@@ -6381,7 +6381,7 @@ class ElementSolid(DynaKeyword):
         return None, 0
 
     @staticmethod
-    def _parse_ten_nodes_block(block, expect=10):
+    def _parse_ten_nodes_block(block, expect=10, stats=None):
         # *ELEMENT_SOLID 2-카드 블록 → [헤더(EID,PID), 노드10필드] 쌍 리스트.
         # 🔴 expect = Card 2 의 절점 개수. 키워드 선언이 진실이다.
         #    "(ten nodes format)" → 10 / 옵션 없는 순수 *ELEMENT_SOLID → 8.
@@ -6402,6 +6402,10 @@ class ElementSolid(DynaKeyword):
         #    (폭이 섞인 블록·잡문·쉼표 카드·정수 잡줄 포함 — tests/test_element_solid_tennodes.py).
         #    절삭 카드 뒤에 2개씩 넘긴 카드가 오면 모양만으론 경계를 못 가린다 → 🔴 로 알린다.
         #    미리 보기는 block 을 인덱스로 직접 본다(줄 목록을 새로 만들지 않는다 — 대형 덱 메모리).
+        # 🔴 카드 3(2026-11-28, A06): 10절점을 다 받은 요소 바로 뒤의 '0 아닌 정수 10칸' 줄은 20절점 육면체 같은 고차 요소의
+        #    카드 3(N11~N20)이다. R16 은 그 카드를 키워드 옵션(*ELEMENT_SOLID_H20 등)에서만 받는다 — 예전엔 그 줄을 버리고
+        #    요소를 10절점 사면체로 읽었다(rc 0). 파싱 결과는 그대로 두고 stats['card3']·['card3_eid'] 로 세어 돌려준다
+        #    (parse 가 🔴 종료 코드 1 로 멈춘다).
         parameterList = []
         header = None
         nodes = []
@@ -6415,6 +6419,9 @@ class ElementSolid(DynaKeyword):
         cur_ambig = False         # 지금 요소의 n9·n10 을 모호한 자리에서 붙였나
         start_after_ambig = False # 지금 요소가 그런 요소 바로 뒤에서 시작했나
         last_ambig = False
+        last_full10 = False       # 바로 앞 요소가 절점 10개를 다 받고 끝났나(카드 3 판정)
+        card3 = 0                 # 고차 요소 카드 3 으로 보이는 줄 수
+        card3_eid = None
 
         def _int_ok(f):
             try:
@@ -6474,9 +6481,10 @@ class ElementSolid(DynaKeyword):
             return False
 
         def finalize():
-            nonlocal header, nodes, line_counts, cur_ambig, last_ambig, pair_after_ambig, trunc_cards
+            nonlocal header, nodes, line_counts, cur_ambig, last_ambig, pair_after_ambig, trunc_cards, last_full10
             if header is None:
                 return
+            last_full10 = len(nodes) >= 10
             if expect == 10 and len(nodes) == 8:
                 trunc_cards += 1
             if len(nodes) < 10:
@@ -6508,13 +6516,24 @@ class ElementSolid(DynaKeyword):
             if header is None:
                 # 공백 분리 우선, 실패 시 고정폭(16/20) 2등분 — 8자리 ID 가 붙어
                 # 공백이 사라진 헤더도 인식한다 (_split_header 주석 참조)
+                prev_width = width
                 toks, width = ElementSolid._split_header(s)
                 if toks is None:
+                    if last_full10:
+                        f3 = _node_fields(s, stripped, prev_width, 0)
+                        if len(f3) == 10 and all(_int_ok(f) and int(f) != 0 for f in f3):
+                            card3 += 1          # 고차 요소의 카드 3 — 파싱 결과는 예전 그대로(이 줄만 뺀다)
+                            if card3_eid is None and parameterList:
+                                card3_eid = parameterList[-2][0]
+                            last_full10 = False
+                            continue
+                    last_full10 = False
                     if warn_cnt < 5:
                         print("  Warning: ELEMENT_SOLID ten-nodes 헤더 형식 이상 — 라인 무시:", s[:40])
                     warn_cnt += 1
                     skipped += 1
                     continue
+                last_full10 = False
                 if width == 10:
                     saw_i10 = True
                 header = toks
@@ -6548,10 +6567,14 @@ class ElementSolid(DynaKeyword):
         if reinterp and pair_after_ambig:
             print(f"  🔴 ELEMENT_SOLID ten-nodes 블록: n9·n10 을 생략한 카드({reinterp}곳)와 2개씩 넘긴 카드({pair_after_ambig}개)가 "
                   "섞여 있다 — 모양만으로 요소 경계를 못 가렸을 수 있다(카드 형식 확인)")
+        if stats is not None:
+            stats['card3'] = card3
+            stats['card3_eid'] = card3_eid
         return parameterList, saw_i10
 
     def parse(self, elementSolidKeywords):
         fmts0 = getattr(self, 'block_formats', [])
+        card3, card3_eid = 0, None     # 고차 요소 카드 3(A06) — 끝에서 🔴 종료 코드 1
         for i in range(len(elementSolidKeywords)):
             # 콤마 줄은 먼저 그 블록 폭의 고정폭 줄로 — 아래 판정(2줄 꼴·I10·1줄 길이)이 그대로 맞는다(v131 리뷰 R1)
             elementSolidKeywords[i] = [_comma_to_fixed(l, 10 if (i < len(fmts0) and fmts0[i] == 'i10') else 8)
@@ -6578,7 +6601,11 @@ class ElementSolid(DynaKeyword):
             if probe is not None and ElementSolid._split_header(probe_raw)[0] is not None:
                 _tn = getattr(self, 'block_tennodes', [])
                 _is_ten = bool(_tn[i]) if i < len(_tn) else False
-                params_tn, saw_i10 = self._parse_ten_nodes_block(block, 10 if _is_ten else 8)
+                st = {}
+                params_tn, saw_i10 = self._parse_ten_nodes_block(block, 10 if _is_ten else 8, st)
+                if st.get('card3'):
+                    card3 += st['card3']
+                    card3_eid = card3_eid if card3_eid is not None else st.get('card3_eid')
                 if saw_i10:
                     self.has_i10 = True
                 self.parameters.append(params_tn)
@@ -6643,6 +6670,14 @@ class ElementSolid(DynaKeyword):
                     parameters = self.parse_whole(rows[j], spaceVector2)
                 parameterList.append(parameters)
             self.parameters.append(parameterList)
+        if card3:
+            # 옵션 없는 *ELEMENT_SOLID 는 카드 1(EID PID)·카드 2(N1~N10)만 받는다 — 카드 3(N11~)은 고차 요소 옵션에서만(R16).
+            # 예전엔 카드 3 을 버리고 10절점 사면체로 읽어 rc 0 이었다(엉뚱한 요소). 정본 *ELEMENT_SOLID_H20 은 원문 그대로 지나간다.
+            print(f"🔴 *ELEMENT_SOLID 2줄 꼴 블록에 카드 3(N11~N20, 0 아닌 정수 10칸)이 붙은 요소가 {card3}개 있다(첫 EID {card3_eid}). "
+                  "R16 에서 카드 3 은 20절점 육면체 같은 고차 요소의 키워드 옵션(*ELEMENT_SOLID_H20·_H27·_T20 등)에서만 쓴다 — "
+                  "옵션 없는 *ELEMENT_SOLID 로는 10절점 사면체로 잘못 읽힌다. 키워드를 정본 *ELEMENT_SOLID_H20 으로 고치면 "
+                  "KMM 이 원문 그대로 넘긴다 (종료 코드 1)")
+            raise SystemExit(1)
     
     def write(self, stream):
         for i in range(len(self.parameters)):
