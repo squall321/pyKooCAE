@@ -1,0 +1,168 @@
+# 전처리 미룬 일 묶음 — 체크리스트
+
+약칭: 초안 = /data/koopark/Test_remaining_20261121/report_part2_draft.md · R21 = docs/kmm_kcr_remaining_20261121 · v126 = docs/kmm_bundle_20261027 · v130 = docs/kmm_existing_defects_20261103 · v131 = docs/kmm_remaining_defects_20261104 · v134 = docs/doe_schedule_v134_20261108 · v135 = docs/kmm_cumulative_chain_20261108 · v136 = docs/kmm_reader_crashes_20261109 · v139 = docs/kcr_stcx_requests_20261117 · RDE(133) = docs/rigid_drop_endtime(_v133)_20261107 · RR = docs/result_return_20261028 · SPH = docs/sphere_scaling_20261026 · FR = docs/fix_remaining_20261023 · TC = docs/thermal_chain · TSD = docs/thermal_shock_drop/REQUIREMENTS.md · VIB = docs/vibration_massive · cn = context-notes.md · ck = checklist.md. 크기 S ≤ 1일 · M 2~4일 · L 1주 이상.
+
+## 준비
+- [x] 미룬 일 조사(A 79 · B 31 · C 3묶음 · D 34)
+- [x] 작업 폴더 /data/koopark/Test_pre_deferred_20261128(기준 나무 gen_721fc9a, tools/corpus_run.py, kcr_tmp)
+- [ ] 말뭉치 기준 캐시(runs/corpus_base) + 같은 코드 자기 대조 25/25 같음
+- [ ] B 큰 넷(B01·B04·B12·B17) 사용자에게 묻기
+
+## A — 작업 묶음별
+
+### R1 리더 작은 결함
+- [ ] A06 HEXA20 2필드 머리 덱 — TETRA10 으로 읽던 것을 원문 통과 또는 rc 1(정본 *ELEMENT_SOLID_H20) · S · 메모리 project_element_solid_tennodes
+- [ ] A07 *MAT_ELASTIC 카드 1.1(E<0) — 지금 rc 3, 카드 1.1 을 읽고 쓴다 · S · R21/cn:31
+- [ ] A10 *DEFINE_CURVE 점 카드 10칸 덱 traceback — 재현 덱 → KooDefine._curve_points 원인 → rc 1 · S · 초안:37
+- [ ] A12 비게 된 세그먼트·요소 셋 알림(63ce543 은 절점 셋만) · S · FR/cn:113 · R21/cn:52
+- [ ] A14 *PARAMETER 남은 꼴 — d 지수·0 으로 시작하는 정수 식·쉼표 줄 안 <식>·문자형 값 공백·*_LOCAL 배치·DECOMPOSE 식 순서 · S~M · R21/cn:37 · FR/cn:134,153
+- [ ] A15 KooDynaResult 처방 운동 호출 인자 차례(호출 (node,1,2,lcid…) ↔ 정의 (name,node,dof,vad,lcid…)) · S · SPH/cn:95
+- [ ] A16 사소한 결함 — *ELEMENT_MASS PID 미치환 & → PID 0, '&x' 하나뿐인 제목 거짓 경보, AddMatViscoelasticTitle 인자 뒤바뀜, 재질 오류 줄번호, _StoreWithID 열쇠≠lid · S · FR/cn:102,132 · fix_mat_title_mismatch
+- [ ] A17 재현만(이미 풀렸을 수도) — 쉼표 MAT_ADD_EROSION MID 0, 쉼표 *ELEMENT_MASS, 덤프·DOE I10 표기, 셸 첫 줄 폭, 무마커 58칸 노드덱, IGA 인라인 경로 · S
+- [ ] A19 part_yield MAT_024 커브 끝 빈 줄 점(εp=0 값 흐림 규칙) · S · SPH/cn:110
+- [ ] A20 *INITIAL_STRESS_SOLID NHISV>3 왕복 시험(합성 dynain) · S · d2r_usable/USAGE.md:146
+
+### M2 DWI·충격·낙하 모드
+- [ ] A25 DWI BoundaryDistance 절점 삭제 범위 — 질량·*SET_NODE·SPC 만 가리키는 절점은 남기거나 알림 · M · FR/cn:101
+- [ ] A26 파트 지정 DWI 3단 원통(지금 NotImplementedError) · M · R21/cn:38 · docs/PLAN_Cylinder3Stage_Impactor.md
+- [ ] A29 IncludeWallInGeneral + RobustContact(모델 GENERAL) 함께(지금 rc 1) · M · v135/cn:75
+- [ ] A30 도움말에 IncludeWallInGeneral 의 rc 1 조건 · S · v135/cn:63
+- [ ] A31 v131 R8 남은 둘 — 「짝」 D2R 덱 닫힘, 비 Fast RigidWall AttributeError · S · v131/cn:110
+- [ ] A32 mesh_size 가드(실린더 최대 치수)·단위계 판정(짝수 재질 중앙값) · S · FR/cn:33,34
+
+### C1 KCR 명령·DOE
+- [ ] A44 collect 명령(일반 갈래 「not yet implemented」) — 무엇을 모을지 정한 뒤 구현 · M · v139/cn:14
+- [ ] A45 large-scale(%N) 을 jobs.json·rerun·harvest 에 잇기 · M~L · v134/PLAN.md:10,28
+- [ ] A55 DOE schedule 작은 셋 — 칸별 --time, 요약 두 번, 표 밖 DOE · S · v134/cn:27,43,44
+- [ ] A56 REMAP-only 인데 DOE 가 26개 · S · 메모리 project_remap_runner_only
+- [ ] A60 코너 폴더 이름을 비교하는 스크립트 확인 · S · upstream_patches/PR_BODY.md:71
+
+### R2 파라미터·인클루드
+- [ ] A03 보존 인클루드의 파라미터가 메인 원문에 숫자로 박힘 → &참조로(못 하면 알림) · M · FR/cn:102
+- [ ] A04 이름 SECID — R16 확인 뒤 이름→번호 · M · v130/cn:75
+- [ ] A02 *PARAMETER_LOCAL 통과 인클루드 안 *PART 를 쓰는 본 파일 요소 소실(rc 3) — 읽기 전용 등록, 출력은 *INCLUDE 그대로, 그 뒤 IGA 자동 보존 대문자 비교 · L · v126/cn:98 · R21/cn:55
+
+### M1 좌표 카드 따라가기
+- [ ] A21 TRANSFORM 이 원문 좌표 카드(DEFINE_BOX(_LOCAL)·VECTOR·SD_ORIENTATION·RIGIDWALL·IVG·CROSS_SECTION·*_INERTIA)도 옮기기(지금 알림만) · M~L · R21/cn:46
+- [ ] A22 처방 운동 카드 3 을 회전(90° 배수)·거울·파트 이동에 맞춰(지금 rc 3) · M · R21/cn:60
+- [ ] A28 MIRROR 가 원문 요소 키워드(TSHELL 외)도 처리 · M · v131/cn:55
+- [ ] A33 PART_EXCHANGE 를 *PIDS 여러 파트로 · M · v130/cn:20
+
+### C3 판정·후처리 배선
+- [ ] A46 회전 런에도 한쪽 KE 비교(첫 KE ≥ ½Mv²·(1−허용치)) · M · v139/cn:145
+- [ ] A47 stcx 판 성능(덱 두 번 훑기, 64 MB JSON 통째) · S~M · v139/cn:150
+- [ ] A54 sphere 자원 산정 남은 셋 — 파티션 합쳐 보기, 명시 0 일 때 W, has_opt 오인 · S~M · SPH/cn:92,93,122
+- [ ] A58 DWI separate_job, .impact_root 이름 · S~M · RR/PLAN.md:30
+- [ ] A59 impact_conditions 제한 확장(한 단계 DROP 만, exclude_parts 금지) · M · RDE/cn:92,108
+
+### R3 여러 개체·이름·TSHELL 변형
+- [ ] A08 표에 없는 재질·단면 꼴의 한 블록 여러 개체 — 매뉴얼로 크기를 확인한 꼴부터 _ENTITY_CARDS 에 · M · R21/cn:31
+- [ ] A09 무니-리블린 해석 길(리더 클래스·가져오기 이름 맞춤) · M · R21/cn:49
+- [ ] A05 *ELEMENT_TSHELL_BETA 등 변형을 TSHELL8 로 읽어 낙하 접촉에 · M · v130/cn:50
+
+### M3 그 밖 모드
+- [ ] A23 ELASTIC_TO_RIGID 로 원문 재질 강체화(원문 칸에서 RO·E·PR) · M · R21/cn:67
+- [ ] A27 SolidStructuredZSlack 변환(지금 rc 1) · M · fix_layersplit/cn:95
+- [ ] A11 PART_VALIDATION_SPLIT 기록기 — 두께·2차 요소 중간 절점·I10 폭, 요소 소실 장부 · M · v126/cn:53 · v131/cn:37
+- [ ] A35 REMESH_TETRA 외곽면 품질·최소 dt, 초기응력 소실 · M · PLAN_AutomationInventory_ThermalSimulation.md:66
+- [ ] A34 IMPORT_MERGE_K 가 구속·감쇠·강체벽·D2R 번호도 밀어 옮기기(지금 rc 3) · L · v131/cn:47
+- [ ] A36 RobustContact Tied 감지 한계(맞물린 메시만) · L · v130/cn:23
+
+### C2 러너
+- [ ] A49 REMAP 러너 셋 — try 밖 IO·'running' 고착, dti-fallback strict 무시, timeout·resume · M · 메모리 project_remap_runner_only
+- [ ] A50 REMAP op 출력의 *PART 없는 요소 사전 검사 · S · v126/cn:106
+- [ ] A51 누적 러너가 조용히 삼키는 셋 — include 복사 실패, rsync size-only, 충격 위치 (0,0)·자세 0 기본값(먼저 경고로) · M · 메모리 project_cumulative_drop_dr_chain
+- [ ] A52 --requeue 무한 재큐, DR 순서 엣지 · S · 같은 메모리
+- [ ] A53 euler_to_vec 가 lat/lon 을 씀 → KooEndTimeTable.drop_direction · S~M · 메모리 project_drop_sampling_physical_frame
+- [ ] A48 계산 노드 squashfuse 정리를 잡 자기 APPTAINER_TMPDIR 로 좁히기(+ sleep(5)) · M · **위험 높음** — 노드 실검증 막힘(C-2) · v139/cn:109,151
+
+### V1 진동
+- [ ] A62 P4 relative_mode 노출(지금 "Explicit" 고정) · S · VIB/PHASES.md:62
+- [ ] A64 P6 CircuitSuggester · S~M · PHASES.md:98
+- [ ] A65 CSV 곡선·curve_library · S~M · VibrationSource.py:254,602
+- [ ] A66 list-vibration-sources·validate-scenario · S · PHASES.md:145
+- [ ] A67 진동 시험·예제·회귀 R1~R10(tests/·Examples/vibration_source 없음) · S~M · PHASES.md:153
+- [ ] A68 DOE ≥1000 streaming · M · VIB/PLAN.md:53
+- [ ] A63 P5 절점·세그먼트 하중(LoadTarget, Part 기본이면 바이트 동일, SF 단위계는 B13) · L
+- [ ] A61 P3 cap_combination·가드·미리보기 — B12 결정 뒤(throttle 은 따로) · M
+
+### K1 KAM
+- [ ] A69 AIRMESH 예제 사다리 4종 · S · AirMesh_checklist.md:49
+- [ ] A70 AIRMESH 배포본 스모크(SIF 안) · S · AirMesh_checklist.md:44
+- [ ] A72 PackageGenerator 가 SIDR 자리에 이름 글을 넣음 · S · SPH/cn:74 · PackageGenerator.py:2251,2337
+- [ ] A73 곡선 식에 쉼표(여러 인자 함수) · S~M · v126/cn:12
+
+### R4 실수 칸 감사
+- [ ] A13 남은 >10.3f·>10.3e 실수 칸(약 184곳) 가운데 덱 값이 들어오는 칸만 _e10/_real10 으로 — 0.000 잘림에 기대던 상수 경로를 먼저 찾는다 · M · SPH/cn:45,76 · v131/cn:81 · RDE/cn:86,107 · v136/cn:25
+
+### T1 열
+- [ ] A38 ThermalSet.json 메타(scenario_mode "%DROP%" 그대로, 온도·CTE 없음) · S · TSD:128
+- [ ] A39 ICPower 열물성이 빠진 파트 → rc 1(지금 무증상 0 카드) · S · TSD:106
+- [ ] A40 THERM 에 DR 배선(준정적, 키 없으면 바이트 동일) · M · TSD:94
+- [ ] A41 ICPower 2-pass 결과를 다음 단계로 이월(T4) · M · 메모리 project_thermal_p2_icpower
+- [ ] A42 러너 비최종 THERM 스텝의 _dti.k 시험 · S · TC/ck:19
+- [ ] A57 thermal_conditions 가 이름뿐 → 조건마다 물리값 · M · TSD:21 · CumulativeDesigner.py:281
+
+### R5 관성·강체 성질
+- [ ] A01 *PART_INERTIA 를 파트로 읽기(관성 칸 원문 그대로, RDE TM 더하기·32b9368 무게중심 이동과 두 번 세지 않게) · M · RDE/PLAN.md:268
+- [ ] A24 VIBRATION_LOAD 질량에 셸 두께·*ELEMENT_MASS·밀도 0 반영 · M · R21/cn:54
+- [ ] A43 RDE 작은 것 — drterm 전역 tFinal, PresimStrongContact 하한, strong_vn_max, 마지막 접촉 시각 칸, reach 가 RigidWall 을 안 봄, 0.2 기준 csv · S씩 · RDE/PLAN.md:275
+
+### R6·K2·리뷰
+- [ ] A18 long('+') 블록 해석 확대(지금 rc 1) · L · v130/cn:22
+- [ ] A71 AIRMESH Phase 5(헥사코어+오면체, KooElement 5절점 선행) · L · AirMesh_checklist.md:53
+- [ ] A37 v135 적대 리뷰 다시(체인·DTI, 강체벽) · M · v135/ck:18
+
+### 메인 — SIF·빌드·문서
+- [ ] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S
+- [ ] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S
+- [ ] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21
+- [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S
+- [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
+- [ ] A79 낡은 메모리 표기 · S
+
+## 합치기·배포
+- [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
+- [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
+
+## B — 사용자 결정 필요
+| # | 결정할 것 | 기록된 선택지 | 권장 |
+|---|---|---|---|
+| B01 | KCR 후처리 키(세트 후처리·impact V6 플래그·헤드 동시 수·단면 영상) | CLI 와 1:1 이름 키 추가, 키 없으면 sh 바이트 동일 / 지금처럼 *_extra_args | 키 추가 |
+| B02·B03 | F 예제·/data/scenario 바닥판 SI 값(Grid5x5·Spacing5mm 도 같은 뿌리) | 프리셋과 예제 같이 / 예제만 / 그대로 | 사용자 판단(운영 결과가 바뀜) |
+| B04 | IMPACT 기본값이 SI 크기 | 덱 단위계를 따름 / 키 필수 / 그대로(관문 경고) | 덱 단위계 + 알림 |
+| B05 | 옛 sphere·impact .sh 재생성 길 | --regen-sh 를 둠 / 안 둠 | 보류 |
+| B06 | DWI solver_command 가 /data/apptainers | /opt 로 / 그대로 | /opt(실행 검증은 C-1) |
+| B07 | LPT 대 라운드로빈 | 짧은 쪽 규칙 / 그대로(최대 약 2%) | 그대로 |
+| B08 | tolerance × part_doe | 허용+경고 / 금지 | 허용+경고(현재안) |
+| B09 | harvest 기본 선별 | top 우선 / hot-only | top 우선(현재안) |
+| B10 | 물성 파일 경로 | 사용자가 줌 | 입력 필요 |
+| B11 | 진동 P2.12 하드코드 검사 HOLD | 검토 뒤 커밋 / 버림 | 보류 |
+| B12 | 진동 DOE 정책 — Q8 「명시 강제」와 코드 기본값 500 이 어긋남 | Q8 대로 / 기본값 500 을 문서화 | 사용자 판단 |
+| B13 | 진동 SF 단위계(UNITS.md) | 사용자 검토 | 입력 필요 |
+| B14 | components_ref | 다시 연다 / YAGNI | YAGNI(현행) |
+| B15 | 15파이 충격체 500 g 대 600 g | — | 입력 필요 |
+| B16 | H8·H9 전달이 닿았는지 | — | 확인만 |
+| B17 | KooDynaFloat 의 조용한 기본값 | 그대로 / 알림 / 오류 | 알림 |
+| B18 | edge_map E5~E8 | 주석만 / 값 고침 / 새 이름 | 주석만 |
+| B19 | DROP V2 남은 P5~P7 | 아직 필요 / 버림 | 사용자 판단 |
+| B20 | robust DEPTH=3 을 바닥판 S2S 에도 | 고침(DROP 결과 바뀜) / 그대로 | 그대로 |
+| B21 | DTI 를 파트 단위로 | 한다 / 키워드 종류 단위 그대로 | 보류 |
+| B22 | timeout_per_step 기본 7일 | 줄임 / 그대로 | 사용자 판단 |
+| B23 | KAM 라이선스 게이트 2027-12-31 | 연장 / 그대로 | 사용자 판단 |
+| B24 | KAM LSDYNADOE 스텁 | 사양 필요 | 보류 |
+| B25 | sphere 샤드 모드 | 실측(C-2) 뒤 | 보류 |
+| B26 | 중복 tar v83(root 소유, v84 와 크기 같음) | 지움 / 둠 | 사용자 판단 |
+| B27 | 헤드 /opt/SmartTwinPreprocessor 옛 사본 | 지움 / 둠 | 사용자 판단 |
+| B28 | 죽은 코드 지우기 | 지움 / 보고만 | 보고만(현행) |
+| B29 | 포털 ⑥ images.json | 함 / 안 함 | 안 함(현행) |
+| B30 | SIMULATION_AUTOMATION 모드 | 폐기 / 유지 | 사용자 판단 |
+| B31 | 다음 빌드·굽기·헤드 교체 | — | 개발을 합친 뒤 묻는다 |
+
+## C — 막힘(풀리면 확인)
+- C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
+- C-2 계산 노드 VM 꺼짐: Pre v141·Post v55+ 노드 배포(헤드 /opt 백업 먼저), 적응 샘플링 e2e, RiskCondition e2e, DOE 실제 제출, sphere 워커 RSS, A48 실검증, node001 2 CPU·4 GB.
+- C-3 외부: Post --impact-map 구면 지도(오면 KCR 배선 M), stcx 문턱·tar 풀기·v137/v138 교체, DF-04 형식, 현장 자료(V0/V1/V2 덱 등), KooRemapper 예제.
+
+## D — 이미 해결(34)
+D01 v141 배포 · D02 셸 THICKNESS(ac0f58e) · D03 MERGE_K secid(v131 M2) · D04 v141 묶음 · D05 v131 다음 판 · D06 v130 범위 밖 · D07 리더 크래시·DTI 도움말 · D08·D09 v134 KCR 결함·진동 sbatch(7b3f5cc) · D10~D13 thermal pass2·P2·thermal→drop·TC 시험 · D14 time_limit · D15 RDE G · D16 *_INERTIA XC/YC/ZC(32b9368) · D17 calm · D18 AIRMESH 실 STEP · D19 진동 Q1~Q9 · D20 status · D21 DWI SI 폴백 · D22 IMPACT dtmin · D23 누적 DR · D24 Conformal · D25 sphere · D26 좌표계·BPM·DEATH/BIRTH·LOAD_SEGMENT · D27 낡은 기록 · D28 PLAN 만 있던 셋 · D29 코너·라벨 · D30 핫스팟·deep 프로필 · D31 DROP V2 P1~P4 · D32 벽 파트 · D33 cli_help · D34 fullangle --json.
