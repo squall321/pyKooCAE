@@ -132,7 +132,7 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 - `config` (선택): YAML ops 설정 객체. 러너가 `model`/`output`(=`Remap_dti.k`) 을 자동 주입하므로 사용자는 넣지 않는다. `matdb` 는 `database` 미지정 시 기본 DB 사용.
 - `argv` (선택, `config` 없을 때만): positional 인자. 입력=`input.k`, 출력은 반드시 `*_dti.k` 로 직접 명시해야 다음 스텝이 이어받는다.
 - 예: `["DROP","REMAP","DROP"]` → step1 낙하 → step2 REMAP(dti 재작성) → step3 누적낙하. 입력/출력 dti 핸드오프는 러너의 `*_dti.k` glob 이 담당한다.
-- ⚠️ REMAP-only 시퀀스(예 `["REMAP"]`)는 DROP 프로세서를 경유해 `angle_source` 기본값(cuboid 26방향)만큼 DOE 가 생성된다. 단일 변환만 원하면 DROP 과 혼합하거나 `angle_source` 를 단일 방향으로 지정한다.
+- REMAP-only 시퀀스(예 `["REMAP"]`)는 `angle_source` 가 없으면 DOE 하나(이름 `REMAP`, 각도 0/0/0)로 만들고 `[REMAP]` 안내 한 줄을 찍는다(2026-11-28 A56 — 예전엔 DROP 프로세서의 `angle_source` 기본값(cuboid 26방향)만큼 같은 변환을 하는 DOE 가 생겼다). `angle_source` 를 주면 예전처럼 그 각도 수만큼 만들고, DOE 가 둘 이상이면 ⚠️ 한 줄로 알린다(변환은 각도·자세·파트 이동을 쓰지 않아 모두 같은 일을 한다).
 
 ### 2-4. DROP 모드 필드
 

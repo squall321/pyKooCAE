@@ -494,7 +494,8 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
                                 "KooRemapper 명령 옵션은 KooRemapper help matdb."],
                        verify={"kind": "cumulative", "doe_count": 2, "modes": ["DROP", "REMAP", "DROP"],
                                "step_params": {"2": {"op": "matdb"}}})],
-     notes=['REMAP 만 있는 시퀀스는 DROP 경로를 타서 기본 angle_source(26 방향)만큼 DOE 가 생긴다.'],
+     notes=['REMAP 만 있는 시퀀스는 angle_source 가 없으면 DOE 하나(이름 REMAP, 각도 0/0/0)다. angle_source 를 주면 그 수만큼 '
+            '만들고 둘 이상이면 ⚠️ — 변환은 각도를 쓰지 않아 모두 같은 일을 한다.'],
      related=["DROP"])
 
 PV = _j({"project_name": "PartValidation", "mode": "part_validation", "model_file": "model.k",

@@ -225,9 +225,33 @@ class CumulativeDesigner:
         elif has_impact:
             return self._process_impact_scenario(scenario_cfg, scenario_name,
                                                   cumulative_cfg, num_steps, mode_sequence)
+        elif mode_sequence and all(m == SimulationMode.REMAP for m in mode_sequence):
+            return self._process_remap_only_scenario(scenario_cfg, scenario_name,
+                                                      cumulative_cfg, num_steps, mode_sequence)
         else:
             return self._process_drop_scenario(scenario_cfg, scenario_name,
                                                 cumulative_cfg, num_steps, mode_sequence)
+
+    def _process_remap_only_scenario(self, scenario_cfg: Dict[str, Any], scenario_name: str,
+                                     cumulative_cfg: Dict[str, Any], num_steps: int,
+                                     mode_sequence: List[SimulationMode]) -> ScenarioConfig:
+        """REMAP(KooRemapper 변환)만 있는 시퀀스 (A56). 변환은 각도·자세·파트 이동을 쓰지 않는다.
+
+        angle_source 가 없으면 DOE 하나(이름 REMAP, 각도 0/0/0)로 만든다 — 예전엔 DROP 프로세서의 angle_source 기본값
+        (cuboid 26 방향)으로 같은 변환을 하는 DOE 가 26 개 생겼다. angle_source 를 주면 예전처럼 그 각도 수만큼 만들고,
+        DOE 가 둘 이상이면 알린다(모두 같은 일을 한다). 스텝 구성은 DROP 프로세서 그대로다(러너는 각도를 무시한다).
+        """
+        if not scenario_cfg.get("angle_source"):
+            scenario_cfg = {**scenario_cfg, "angle_source": {"source_type": "explicit", "explicit": {
+                "angles": [{"name": "REMAP", "roll": 0.0, "pitch": 0.0, "yaw": 0.0}]}}}
+            print("  [REMAP] REMAP 만 있는 시나리오 — angle_source 가 없어 DOE 하나(각도 0/0/0)로 만든다 "
+                  "(예전엔 cuboid 기본 26 방향만큼 같은 변환을 했다)")
+        sc = self._process_drop_scenario(scenario_cfg, scenario_name, cumulative_cfg, num_steps, mode_sequence)
+        n_doe = len({s.doe_index for s in sc.steps})
+        if n_doe > 1:
+            print(f"  ⚠️  [REMAP] REMAP 만 있는 시나리오인데 DOE 가 {n_doe} 개다 — KooRemapper 변환은 각도·자세·파트 이동을 "
+                  f"쓰지 않아 모두 같은 일을 한다(angle_source·tolerance·part_doe 를 확인)")
+        return sc
 
     def _defer_impact_conditions(self, scenario_cfg: Dict[str, Any], scenario_name: str, num_steps: int,
                                  mode_sequence: List[SimulationMode]) -> ScenarioConfig:

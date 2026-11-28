@@ -11,9 +11,16 @@
       ③ rerun --does 의 캠페인 밖 DOE(1~doe_count 밖) — 내지 않고 ⚠️ 한 줄, 나머지만 낸 뒤 종료 1. 예전엔 맨 뒤에 그대로
          냈다 — 그 번호의 옛 run_doe_NNN.sh 를 내거나, 칸 스크립트가 러너가 모르는 DOE 를 조건 코드 각도로 돌렸다
          (--doe 0 은 러너가 모든 DOE 를 돈다). 일정 켬·끔·표 없음 모두
+  [A56] REMAP(KooRemapper 변환)만 있는 시나리오 (메모리 project_remap_runner_only 17줄)
+      angle_source 가 없으면 DOE 하나(각도 0/0/0, 이름 REMAP)·안내 한 줄. 예전엔 DROP 프로세서의 angle_source 기본값(cuboid
+      26 방향)으로 같은 변환을 하는 DOE 가 26 개 생겼다. angle_source 를 준 REMAP 만 시나리오·DROP 이 섞인 시나리오의
+      runner_config 는 바꾸기 전 코드와 바이트 동일(GOLDEN — 721fc9a 에서 --print-golden 으로 뽑았다), DOE 가 둘 이상이면
+      ⚠️ 한 줄. `KooChainRun prepare` 명령으로도 DOE 하나
 """
 import argparse
 import contextlib
+import copy
+import hashlib
 import io
 import json
 import os
@@ -31,6 +38,12 @@ import Runner.DoeSchedule as S  # noqa: E402
 from Runner.EndTimePresim import doe_time_factors  # noqa: E402
 
 FAILS = []
+# 바꾸기 전 코드(721fc9a)로 뽑은 runner_config sha256(임시 폴더 → <TMP>) — 바뀌지 않아야 하는 경우들
+GOLDEN = {
+    "drop_remap": "ea6536ba0df0263e56688a2d506aa80d0b7f166152f153636c2a60bba4d320b6",
+    "remap_explicit3": "7fd0cc827684310dbd7e53d6616a6081e528bb58fdbcad52d524885b329e32d9",
+    "remap_faces": "d96e7a2b4bb984d0ed2f42365b15491ec72f9ef2d9f6341433959ee781086307",
+}
 
 
 def check(name, cond, detail=""):
@@ -205,10 +218,85 @@ def test_a55(kcr):
               seq9 == [[4]] and res9["code"] == 1, f"{seq9} {res9['code']}")
 
 
-TESTS = {"A55": test_a55}
+# ── [A56] REMAP 만 있는 시나리오 ────────────────────────────────
+def remap_user(tmp, seq, **extra):
+    """REMAP 시나리오 — REMAP 스텝마다 step_params(op matdb). extra 는 시나리오 키(angle_source 등)."""
+    return {"project_name": "RemapOnly", "base_dir": tmp,
+            "environment": {"koomeshmodifier_path": "/opt/x/bin/KooMeshModifier",
+                            "kooremapper_path": "/opt/x/bin/KooRemapper", "lsdyna_path": "/opt/x/ls-dyna"},
+            "simulation_params": {"height": 1000, "tFinal": 0.004},
+            "scenarios": [{"scenario_name": "Remap", "template": "model.k",
+                           "cumulative": {"num_steps": len(seq), "mode_sequence": seq,
+                                          "step_params": {str(i + 1): {"op": "matdb", "config": {"materials": []}}
+                                                          for i, m in enumerate(seq) if m == "REMAP"}},
+                           **copy.deepcopy(extra)}]}
+
+
+def designer(tag, seq, **extra):
+    """Designer(prepare 의 앞부분) → (임시 폴더, runner_config, 화면 출력, runner_config sha256 — 임시 폴더는 <TMP>)."""
+    tmp = os.path.realpath(T.EPT.new_tmp(f"c1_a56_{tag}_"))
+    rc, out = T.EPT.designer_prepare(tmp, remap_user(tmp, seq, **extra))
+    text = Path(tmp, "runner_config.json").read_text(encoding="utf-8")
+    return tmp, rc, out, hashlib.sha256(text.replace(tmp, "<TMP>").encode("utf-8")).hexdigest()
+
+
+EXPLICIT3 = {"source_type": "explicit", "explicit": {"angles": [
+    {"name": "A", "roll": 0, "pitch": 0}, {"name": "B", "roll": 90, "pitch": 0}, {"name": "C", "roll": 0, "pitch": 90}]}}
+FACES = {"source_type": "cuboid_geometry",
+         "cuboid_geometry": {"include_faces": True, "include_edges": False, "include_corners": False}}
+# 바뀌지 않아야 하는 경우 → (모드 순서, 시나리오 키, DOE 수, REMAP ⚠️ 줄이 나오는가)
+A56_SAME = {"drop_remap": (["DROP", "REMAP"], {}, 26, False),
+            "remap_explicit3": (["REMAP"], {"angle_source": EXPLICIT3}, 3, True),
+            "remap_faces": (["REMAP", "REMAP"], {"angle_source": FACES}, 6, True)}
+
+
+def test_a56(kcr):
+    print("[A56] REMAP 만 있는 시나리오 — angle_source 가 없으면 DOE 하나(각도 0/0/0)")
+    for tag, seq in (("one", ["REMAP"]), ("two", ["REMAP", "REMAP"])):
+        tmp, rc, out, _ = designer(tag, seq)
+        sc = rc["scenario"]
+        want = {str(s): {"angle_name": "REMAP", "roll": 0.0, "pitch": 0.0, "yaw": 0.0} for s in range(1, len(seq) + 1)}
+        check(f"{seq}: doe_count 1 · doe_angles = 이름 REMAP 각도 0/0/0 · 스텝 condition REMAP · step_params 그대로",
+              sc["doe_count"] == 1 and sc["doe_angles"] == {"1": want}
+              and [(s["mode"], s["condition"]) for s in sc["steps"]] == [("REMAP", "REMAP")] * len(seq)
+              and all(s["params"] == {"op": "matdb", "config": {"materials": []}} for s in sc["steps"]),
+              json.dumps(sc, ensure_ascii=False)[:400])
+        check(f"{seq}: 안내 한 줄 '[REMAP] … DOE 하나' · ⚠️ 없음", out.count("[REMAP]") == 1 and "DOE 하나" in out
+              and "⚠️" not in out, out[-300:])
+        ls_steps = rc["scenarios"][0]["steps"]
+        check(f"{seq}: scenarios(대규모 모드용) 스텝 {len(seq)}개 — doe_index 0 · 각도 REMAP 0/0/0",
+              len(ls_steps) == len(seq) and all(s["doe_index"] == 0 and s["angle"] == {"name": "REMAP", "roll": 0.0,
+                                                "pitch": 0.0, "yaw": 0.0} for s in ls_steps), str(ls_steps)[:300])
+    for name, (seq, extra, n, warn) in A56_SAME.items():
+        tmp, rc, out, dg = designer(name, seq, **extra)
+        check(f"{name}: runner_config sha256 == 바꾸기 전 · DOE {n}", GOLDEN.get(name) == dg
+              and rc["scenario"]["doe_count"] == n, f"{dg} != {GOLDEN.get(name)} · {rc['scenario']['doe_count']}")
+        line = f"⚠️  [REMAP] REMAP 만 있는 시나리오인데 DOE 가 {n} 개다"
+        check(f"{name}: REMAP ⚠️ 줄 {'있음' if warn else '없음'}", (line in out) == warn and ("[REMAP]" in out) == warn,
+              out[-300:])
+    tmp = os.path.realpath(T.EPT.new_tmp("c1_a56_cli_"))
+    code, out = T.EPT.cli_prepare(tmp, remap_user(tmp, ["REMAP"]))
+    rc = json.load(open(os.path.join(tmp, "runner_config.json"), encoding="utf-8")) if code == 0 else {}
+    check("KooChainRun prepare(REMAP 만) — 종료 0 · doe_count 1 · 안내 줄",
+          code == 0 and rc["scenario"]["doe_count"] == 1 and "[REMAP]" in out, out[-400:])
+
+
+def print_golden():
+    """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
+    out = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        for name, (seq, extra, n, warn) in A56_SAME.items():
+            out[name] = designer(name, seq, **extra)[3]
+    print(json.dumps(out, indent=1))
+
+
+TESTS = {"A55": test_a55, "A56": test_a56}
 
 
 def main():
+    if "--print-golden" in sys.argv:
+        print_golden()
+        return
     with contextlib.redirect_stdout(io.StringIO()):
         kcr = T.EPT.load_kcr()
     picked = [a for a in sys.argv[1:] if a in TESTS] or list(TESTS)
