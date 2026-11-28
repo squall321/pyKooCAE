@@ -9,10 +9,10 @@
       (키 순서만 제출 순서), slurm_scripts/schedule.json·요약 한 줄·알림 줄(시간 단위 짐작), 첫 sbatch 가 실패하면
       긴 것부터 첫 DOE 에서 멈춘다
   [2] --sequential --nodes K — 칸 수 = 상한(--nodes·licenses÷licenses_per_job·DOE 수) 안 무릎(knee_tolerance 0), 칸 DOE =
-      lpt_lanes(칸 안도 긴 것부터), 칸 --time = 기준 × 칸 F_d 합의 최대(모든 칸 같음), jobs.json sequential_slot, 슬롯 스크립트
+      lpt_lanes(칸 안도 긴 것부터), 칸 --time = 기준 × 그 칸 F_d 합(칸별 — A55), jobs.json sequential_slot, 슬롯 스크립트
       echo 는 DOE 목록, --nodes 보다 적은 칸이면 ⚠️ 한 줄(같으면 없음), 마지막 요약의 칸 수
-  [3] rerun — 대상을 긴 것부터, --does 일부, 표 밖 DOE 는 맨 뒤(기본·--sequential), --sequential rerun 은 대상만으로 짠
-      무릎·lpt_lanes(--nodes 상한·자동 감지면 다시 짬·칸이 줄면 ⚠️), --dry-run 도 [schedule] 줄
+  [3] rerun — 대상을 긴 것부터, --does 일부, 표 밖 DOE 는 내지 않는다(기본·--sequential — A55), --sequential rerun 은
+      대상만으로 짠 무릎·lpt_lanes(--nodes 상한·자동 감지면 다시 짬·요약 한 번·칸이 줄면 ⚠️), --dry-run 도 [schedule] 줄
   [4] batch_koomeshmodifier — .done 이 함께 보이면 긴 것부터, KMM 이 끝난 뒤 남은 DOE 도 긴 것부터, --sequential 을 함께
       주면 batch 가 이겨 칸 없이 submit 으로 적는다
   [5] 틀린 environment.schedule — submit·--sequential·rerun 이 sbatch 전에 ❌ 종료 1, jobs.json 을 건드리지 않고 rerun 은
@@ -334,10 +334,10 @@ def check_lanes(label, res, rc_path, lanes, prefix, slot_word):
           len(seq) == len(lanes) and [script_does(seq[n]) for n in names] == lanes,
           str([script_does(seq[n]) for n in names]))
     check(f"{label}: sbatch 순서 = 슬롯 0, 1, … ({slot_word})", res["order"] == names, str(res["order"]))
-    slot_f = max(sum(fd[d] for d in lane) for lane in lanes)
-    want = f"#SBATCH --time={slot_f}:00:00"
-    check(f"{label}: 슬롯 --time = 01:00:00 × 칸 F_d 합의 최대 {slot_f} (지금 식)",
-          all(sbatch_time(seq[n]) == [want] for n in names), str([sbatch_time(seq[n]) for n in names]))
+    # A55(2026-11-28) — 칸마다 01:00:00 × 그 칸 F_d 합(예전엔 가장 큰 칸 값을 모든 칸에)
+    want = [[f"#SBATCH --time={sum(fd[d] for d in lane)}:00:00"] for lane in lanes]
+    check(f"{label}: 슬롯 --time = 01:00:00 × 그 칸 F_d 합 (칸별, A55)",
+          [sbatch_time(seq[n]) for n in names] == want, str([sbatch_time(seq[n]) for n in names]))
     j = jobs(res)["jobs"]
     check(f"{label}: jobs.json — DOE 마다 sequential_slot = 칸 번호, 잡 번호 = 칸 순서",
           all(j[str(d)]["sequential_slot"] == i and j[str(d)]["job_id"] == str(res["first"] + i)
@@ -471,22 +471,23 @@ def test_rerun(kcr):
     p6 = plan_of(res6, S.RERUN_SCHEDULE_FILE)
     check("--sequential rerun 자동 감지(1 노드) → 노드 수로 다시 짠 계획: 상한 1(nodes 1)·칸 1 = 긴 것부터 모두",
           p6 is not None and p6["cap_from"] == {"nodes": 1, "doe_count": 10} and p6["lanes"] == [LPT]
-          and res6["out"].count("[schedule]") == 2 and "자동 감지된 노드 수: 1" in res6["out"], res6["out"][-500:])
+          and res6["out"].count("[schedule]") == 1 and "자동 감지된 노드 수: 1" in res6["out"], res6["out"][-500:])
 
-    # 표 밖 DOE(doe_count 10 밖의 11) — 계획은 표 안 DOE 만, 11 은 받은 순서대로 맨 뒤에 그대로 낸다(예전처럼 그 DOE 만 실패)
+    # 표 밖 DOE(doe_count 10 밖의 11) — A55(2026-11-28) 부터 캠페인 밖 DOE 는 내지 않는다(⚠️ 뒤 나머지만, 종료 1).
+    # 예전엔 계획은 표 안 DOE 만, 11 은 맨 뒤에 그대로 냈다(옛 run_doe_011.sh 가 있으면 그것을 냈다)
     tmp7, rc7 = prepared("on_rerun_oor")
     run_submit(kcr, rc7)
     Path(tmp7, "output", "slurm_scripts", "run_doe_011.sh").write_text("#!/bin/bash\n# 표 밖 DOE 시험용\n", encoding="utf-8")
     res7 = run_rerun(kcr, tmp7, does="11,5,3")
     p7 = plan_of(res7, S.RERUN_SCHEDULE_FILE)
-    check("rerun --does 11,5,3 → 계획은 3·5(긴 것부터), 11 은 맨 뒤 — sbatch 3, 5, 11 · 알림 '표 밖 DOE [11]'",
-          [doe_of(s) for s in res7["order"]] == [3, 5, 11] and p7 is not None and p7["order"] == [3, 5]
-          and p7["doe_count"] == 2 and "    · 표 밖 DOE [11] 는 계획에서 빼고 맨 뒤에 그대로 낸다" in res7["out"],
-          f"{res7['order']} {res7['out'][-400:]}")
+    check("rerun --does 11,5,3 → 계획은 3·5(긴 것부터), 11 은 내지 않는다 — sbatch 3, 5 · ⚠️ · 종료 1",
+          [doe_of(s) for s in res7["order"]] == [3, 5] and p7 is not None and p7["order"] == [3, 5]
+          and p7["doe_count"] == 2 and "--does 의 DOE [11] 는 이 캠페인(DOE 1~10) 밖이라 내지 않는다" in res7["out"]
+          and res7["code"] == 1, f"{res7['order']} {res7['out'][-400:]}")
     res8 = run_rerun(kcr, tmp7, sequential=True, nodes=2, does="3,11", first=4001)
     seq8 = [v for k, v in sorted(res8["files"].items()) if k.startswith("rerun_seq_")]
-    check("--sequential rerun --does 3,11 → 칸 1 개에 DOE 3 다음 11(맨 뒤)",
-          len(seq8) == 1 and script_does(seq8[0]) == [3, 11] and (plan_of(res8, S.RERUN_SCHEDULE_FILE) or {}).get("lanes") == [[3]],
+    check("--sequential rerun --does 3,11 → 칸 1 개에 DOE 3 만(11 은 내지 않는다)",
+          len(seq8) == 1 and script_does(seq8[0]) == [3] and (plan_of(res8, S.RERUN_SCHEDULE_FILE) or {}).get("lanes") == [[3]],
           f"{[script_does(s) for s in seq8]} {res8['out'][-300:]}")
 
     res9 = run_rerun(kcr, tmp, dry_run=True, first=5001)

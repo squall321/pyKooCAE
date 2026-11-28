@@ -170,8 +170,8 @@ KooChainRun - DOE 상태 확인
 
 9. **v134 실행 순서·칸 수 (`environment.schedule`)** — 사전 해석 ENDTIM 표(`scenario.doe_endtim`)가 있고 꺼지지 않았으면 submit 과 같은 규칙을 대상 DOE 에만 쓴다(`commands/submit.md` 4-5, `Runner/DoeSchedule.py`).
    - 계획은 재실행 대상이 정해진 바로 뒤에 짠다. 틀린 값이면 확인 묻기·`--cleanup-stale` 삭제 전에 `❌` 후 종료 1 이고, `--dry-run` 도 `[schedule]` 요약 줄을 찍는다.
-   - 일반 모드는 대상을 예상 시간이 긴 것부터 다시 낸다. `--does` 의 표 밖 DOE(doe_count 밖)는 계획에서 빼고 맨 뒤에 받은 순서 그대로 낸다(예전처럼 그 DOE 만 실패한다).
-   - sequential 모드는 칸 수가 무릎 대수다(상한 = 노드 수·licenses·max_concurrent·대상 수). 긴 것부터 가장 덜 찬 칸에 넣고, 표 밖 DOE 는 마지막 칸 맨 뒤에 둔다. `--nodes` 없이 자동 감지하면 감지한 노드 수로 다시 짠다(요약 줄이 두 번 나온다). 노드 수보다 적게 쓰면 ⚠️ 한 줄로 알린다.
+   - 일반 모드는 대상을 예상 시간이 긴 것부터 다시 낸다. `--does` 의 캠페인 밖 DOE(1~doe_count 밖)는 내지 않는다(아래 5절, 2026-11-28 A55).
+   - sequential 모드는 칸 수가 무릎 대수다(상한 = 노드 수·licenses·max_concurrent·대상 수). 긴 것부터 가장 덜 찬 칸에 넣고, 칸 `--time` 은 칸마다 기준 × 그 칸 F_d 합이다(A55). `--nodes` 없이 자동 감지하면 감지한 노드 수로 다시 짠다(요약 줄은 다시 짠 것 한 번만 — A55, 예전엔 두 번). 노드 수보다 적게 쓰면 ⚠️ 한 줄로 알린다.
    - 계획은 `slurm_scripts/schedule_rerun.json` 에 남긴다(submit 의 `schedule.json` 은 그대로). 표가 없거나 꺼지면 예전과 같다.
 
 ---
@@ -181,6 +181,7 @@ KooChainRun - DOE 상태 확인
 - **(2026-11-22) 기본 rerun 과 `--sequential` 로 낸 DOE**: `jobs.json` 에 `sequential_slot` 이 있는 DOE 는 칸 스크립트(`run_seq_NNN.sh`)를 DOE 마다 다시 내지 않는다(예전엔 같은 칸이 DOE 수만큼 겹쳐 돌았다). DOE 하나짜리 스크립트(`run_doe_NNN.sh`)가 있으면 그것으로 내고, 없으면 `rerun --sequential` 을 쓰라고 알린다.
 - **(2026-11-22) `jobs.json` 이 없을 때**: 기본 경로 `slurm_scripts/run_doe_NNN.sh` 로 내고 `jobs.json` 을 새로 쓴다(예전엔 FileNotFoundError).
 - **(2026-11-22) 종료 코드**: 기본·`--sequential` 모두 내지 못한 DOE·칸이 있으면 🔴 + 종료 코드 1.
+- **(2026-11-28 A55) `--does` 의 캠페인 밖 DOE**: 1~doe_count 밖 번호는 내지 않고 ⚠️ 한 줄 뒤 나머지만 낸 다음 🔴 + 종료 코드 1(밖 번호뿐이면 아무것도 내지 않고 종료 1). 예전엔 맨 뒤에 그대로 냈다 — 다시 prepare 하기 전의 옛 `run_doe_NNN.sh` 가 남아 있으면 그것을 냈고, `--sequential` 칸은 러너가 모르는 DOE 를 조건 코드 각도로 돌렸다(`--doe 0` 은 러너가 모든 DOE 를 돈다).
 - **상태 파일 의존**: 상태 판정은 `jobs.json` + `simulation_index.json` + Slurm 조회 결과에 의존합니다. `runner_config.json` 이 없으면 `get_doe_status` 단계에서 `FileNotFoundError` 로 종료(exit 1) — `JobManager.py:71-72`, `KooChainRun:2375-2377`. (단 `jobs.json` 자체는 손상/없을 때 경고 후 빈 상태로 진행 — `JobManager.py:294-297`.)
 - **JSON 손상 DOE 는 자동 재실행 안 됨**: `json_corrupted` DOE 는 자동 대상에서 빠지고 경고만 출력됩니다. 단, `--does` 로 명시하면 해당 DOE 도 대상이 될 수 있습니다 (`--does` 분기는 손상 여부를 검사하지 않음 — `KooChainRun:2398-2399`).
 - **Slurm 조회 실패 시 `UNKNOWN`**: `sacct`/`squeue` 가 실패하면 Slurm 상태가 `"UNKNOWN"` 으로 잡히며, step 도 완료가 아니면 `not_started` 로 분류되어 재실행 대상에 포함될 수 있습니다 — `JobManager.py:103`, `382-383`.

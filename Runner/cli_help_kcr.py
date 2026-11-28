@@ -289,7 +289,7 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
          K("environment.schedule", "bool / 객체", "true",
            "v134 — 사전 해석 ENDTIM 표(doe_endtim)가 있으면 submit 이 DOE 를 예상 시간이 긴 것부터 내고(동시 상한 없이 순서만, 이득은 "
            "사실상 0 — −1.2 ~ +0.5%), --sequential 은 칸 수를 무릎 대수(상한 안에서 완료 시각이 더 줄지 않는 가장 작은 칸 수)로 정해 "
-           "긴 것부터 가장 덜 찬 칸에 넣는다. --nodes 보다 적은 칸을 쓰면 ⚠️ 한 줄. 슬롯 --time 은 칸 F_d 합의 최대를 모든 칸에 같게 준다. "
+           "긴 것부터 가장 덜 찬 칸에 넣는다. --nodes 보다 적은 칸을 쓰면 ⚠️ 한 줄. 슬롯 --time 은 칸마다 기준 × 그 칸 F_d 합이다. "
            "rerun 도 대상 DOE 만으로 같다(틀린 값은 확인·--cleanup-stale 전에 멈춘다). slurm_scripts/schedule.json(rerun 은 "
            "schedule_rerun.json)에 비용·순서·칸·대수별 예상 완료를 남긴다. DOE 번호·jobs.json 형식은 그대로다. null 은 켬과 같다. "
            "false(또는 enabled false)거나 표가 없으면 다른 키를 보지 않고 예전과 바이트 동일. impact_conditions 심각도 순서·progressive "

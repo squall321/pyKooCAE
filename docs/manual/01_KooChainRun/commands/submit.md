@@ -172,7 +172,7 @@
 ### 4-5. 실행 순서·칸 수 (v134, `environment.schedule`)
 사전 해석 ENDTIM 표(`scenario.doe_endtim`)가 있고 `environment.schedule` 이 꺼지지 않았으면(없음·`true`·`null` 은 켬) `Runner/DoeSchedule.py` 로 DOE 마다 예상 시간을 셈하고 다음을 한다. DOE 번호·스크립트 이름·`jobs.json` 형식은 그대로다(`jobs.json` 키 순서만 제출 순서).
 - 일반 모드는 sbatch 를 긴 것부터 낸다. 동시 상한은 두지 않고 순서만 바꾼다 — 빈 노드는 Slurm 이 차례로 채운다. 이득은 사실상 0 이다(−1.2 ~ +0.5%). batch 모드도 함께 보인 `.done` 을 긴 것부터 낸다.
-- `--sequential` 은 칸 수를 무릎 대수로 정한다(상한 = `--nodes`·라이선스·`max_concurrent`·DOE 수, 기본 `knee_tolerance` 0 이면 예상 완료가 더 줄지 않는 가장 작은 칸 수). `--nodes` 보다 적게 쓰면 `⚠️  --sequential: --nodes N 가운데 K 칸만 쓴다 — …` 한 줄로 알린다. DOE 는 긴 것부터 가장 덜 찬 칸에 넣는다. 슬롯 `--time` 은 예전 식 그대로 칸마다 DOE 배율 F_d 합을 셈해 그 최대를 모든 칸에 같게 준다. 슬롯 스크립트의 `DOEs:` 줄은 범위가 아니라 DOE 목록(앞 6 개 + …)이다. `licenses`·`max_concurrent` 는 이 칸 수에만 걸린다. batch 와 함께 주면 batch 가 이겨 칸 없이 기록한다.
+- `--sequential` 은 칸 수를 무릎 대수로 정한다(상한 = `--nodes`·라이선스·`max_concurrent`·DOE 수, 기본 `knee_tolerance` 0 이면 예상 완료가 더 줄지 않는 가장 작은 칸 수). `--nodes` 보다 적게 쓰면 `⚠️  --sequential: --nodes N 가운데 K 칸만 쓴다 — …` 한 줄로 알린다. DOE 는 긴 것부터 가장 덜 찬 칸에 넣는다. 슬롯 `--time` 은 칸마다 기준 × 그 칸 DOE 배율 F_d 합이다(2026-11-28 A55 — 예전엔 그 최대를 모든 칸에 같게 줬다). 파티션 최대를 넘는 칸만 파티션 최대로 자른다. 슬롯 스크립트의 `DOEs:` 줄은 범위가 아니라 DOE 목록(앞 6 개 + …)이다. `licenses`·`max_concurrent` 는 이 칸 수에만 걸린다. batch 와 함께 주면 batch 가 이겨 칸 없이 기록한다.
 - rerun 도 대상 DOE 만으로 같은 순서·칸 배정이다(`commands/rerun.md`).
 - 요약 한 줄(`[schedule] DOE … · 무릎 … 칸 · 예상 완료 …`)과 그 아래 알림(시간 단위 짐작·D2R·표 밖 DOE)을 찍고 `slurm_scripts/schedule.json`(rerun 은 `schedule_rerun.json`)을 남긴다. 예상 시간은 가정값(`overhead_seconds`·`seconds_per_ms`)이라 보정 안 됨이다.
 - 틀린 값이면 sbatch·`jobs.json` 전에 `❌` 후 종료 1 이다.
