@@ -93,6 +93,16 @@ scenario.json / CLI 예제: TRANSFORM 모드를 직접 트리거하는 scenario.
 - **mirror는 좌표 + 요소 connectivity를 함께 반전**하여 요소 jacobian 부호를 보존합니다. 단, 미러 처리는 헤더에서 지원하는 평면이 `xy`/`yz`/`xz` 3종뿐이며 그 외 문자열은 무시됩니다 (`:3115-3138`).
 - **(2026-11-22) 처방 운동 카드 3**: `*BOUNDARY_PRESCRIBED_MOTION` 의 카드 3(|DOF| 9·10·11 또는 VAD 4) 가운데 회전축 점 OFFSET1·OFFSET2 는 `translation`·`scale` 을 따라간다(DOF 9: y·z, 10: z·x, 11: x·y). LRB·NODE1·NODE2(번호)는 객체로 들어 번호를 따라간다.
 - **(2026-11-30) 처방 운동 카드 3 — 90° 배수 회전·거울**: 전역 축을 전역 축으로 보내는 변환(90° 배수 `rotation`, `mirror`, 결과가 90° 배수인 `vectorrotation`·`vectortovectorrotation`)은 회전축이 다시 전역 축에 평행하다 — 축(DOF 9·10·11 이 서로 바뀜, 음의 DOF 는 부호 유지), 축이 지나는 점(OFFSET1·OFFSET2), 돌림 방향(축이 음의 방향으로 가거나 거울이 돌림을 뒤집으면 카드 1 SF 부호 — SF 0 은 기본값 1.0 으로 보고 −1.0)을 같이 옮긴다. 90° 배수가 아닌 회전은 축이 전역 축에 평행하지 않아 옮길 수 없다 → 🔴 + 종료 코드 3(카드는 그대로 쓴다).
+- **(2026-11-30) 좌표 카드도 같이 옮긴다**: 예전(2026-11-22~)엔 절점·`*DEFINE_COORDINATE_SYSTEM` 점만 옮기고 아래 카드는 ⚠️ 알림만 냈다. 이제 단계를 모은 아핀 변환 하나(x' = A·x + b)로 R16 뜻대로 옮기고, 값이 바뀐 칸만 고쳐 쓴다(항등이면 덱 그대로).
+  - 원문 `*DEFINE_BOX(_TITLE)`: 축에 나란히 남는 변환(이동·배율·90° 배수 회전·거울)은 범위를 고친다. 그 밖의 회전은 `*DEFINE_BOX_LOCAL(_TITLE)` 로 바꿔 쓴다(R16 — LS-DYNA 도 `*INCLUDE_TRANSFORM` 회전에서 그렇게 한다).
+  - 원문 `*DEFINE_BOX_LOCAL(_TITLE)`: 원점 CX~CZ 는 점, 국부 축·xy 벡터는 방향, 국부 크기는 배율을 따른다. 거울이면 국부 z 가 뒤집혀 ZMN·ZMX 를 맞바꾼다.
+  - 원문 `*DEFINE_VECTOR(_TITLE)`(CID 0)·`*DEFINE_COORDINATE_VECTOR(_TITLE)`: 방향이라 평행 이동에 안 바뀌고 회전·거울을 따른다. `*DEFINE_SD_ORIENTATION` IOP 0·1 의 벡터도 같다(IOP 2·3 은 절점).
+  - 원문 `*DATABASE_CROSS_SECTION_PLANE(_ID)`: 꼬리·법선 머리·모서리 머리는 점, RADIUS·LENL·LENM 은 길이. RADIUS < 0 이면 XCT·XCH 가 절점이라 반지름만. 유한 평면을 거울에 비추면 원점을 LENM 쪽으로 옮겨 같은 사각형을 덮는다.
+  - 원문 `*PART_INERTIA…`·`*CONSTRAINED_NODAL_RIGID_BODY…INERTIA…`: NODEID 0 인 무게중심은 점, IRCS 0 텐서는 Q·I·Qᵀ, IRCS 1 은 국부 축을 돌리고 거울이면 IXZ·IYZ 부호를 바꾼다. 초기 병진 속도는 회전을, 회전 속도는 유사 벡터(거울이 돌림을 뒤집는다)로.
+  - 해석한 `*RIGIDWALL_PLANAR(_ID)·_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID)`: 꼬리·법선 머리·모서리 머리(XHEV — R16 「모서리 벡터 머리 좌표」)는 점, OFFSET·LENL·LENM 은 길이.
+  - 해석한 `*INITIAL_VELOCITY_GENERATION`: 회전 중심은 점(NX −999 면 절점이라 그대로), ICID 0 이면 VX~VZ 는 회전을, NX~NZ 는 유사 벡터를 따른다(OMEGA 그대로). ICID 가 있으면 좌표계가 따라가 그대로.
+  - 원문 `*BOUNDARY_PRESCRIBED_MOTION_SET(_ID)` 의 DOF 9·10·11 카드 3: 해석한 처방 운동과 같은 규칙(축에 나란히 남는 변환은 점·DOF·SF 부호, 그 밖의 회전은 🔴 종료 코드 3). 예전엔 평행 이동도 따라가지 않았고 알림도 없었다.
+  - 배율은 기하만 바꾼다 — 질량·관성·속도의 크기는 그대로다. 축마다 다른 배율에서 뜻이 갈리는 카드(법선·속도·텐서·길이가 든 카드)와 `*DEFINE_BOX_ADAPTIVE` 같은 상자 변형·원문 강체벽 변형(`*RIGIDWALL_GEOMETRIC_*` 등)은 덱 그대로 두고 ⚠️ 한 줄로 알린다(종료 코드 0).
 - **키워드 부분 문자열 매칭**: 라인 키워드는 부분 문자열로 검사되므로 오타·혼동에 주의해야 합니다(2장 매칭 순서 참조).
 - **예제·테스트 부재**: 본 모드에 대한 Examples/scenario.json 예제가 없어 실사용 입력 포맷의 세부(콤마 공백 허용 여부 등)는 코드 근거 외 검증되지 않았습니다("확인 필요").
 

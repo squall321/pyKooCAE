@@ -10,7 +10,7 @@
         합칠 때만
   [A12] IMPORT_MERGE_K 침식 원문의 빈 카드·빈 칸과 0 을 다르게 봐 같은 침식에 거짓 rc 3 → rc 0
   [A13] IMPORT_MERGE_K 가 가지(SSTYP 7)를 가리키는 접촉을 옮겨 기준 덱의 같은 번호 가지를 조용히 가리켰다 → 옮기지 않고 🔴 rc 3
-  [A14] TRANSFORM 이 *DEFINE_BOX·강체벽 등의 좌표를 옮기지 않으면서 알리지 않았다 → ⚠️ 알림(rc 0)
+  [A14] TRANSFORM 이 *DEFINE_BOX·강체벽 등의 좌표를 옮기지 않으면서 알리지 않았다 → ⚠️ 알림(rc 0) — 미룬 일 A21 부터는 옮긴다
 
 실행: venv312/bin/python tests/test_remaining_modes.py (KMM 약 15회, 1~3분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -143,7 +143,11 @@ def a14():
     box = "*DEFINE_BOX\n" + f10(1, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
     opt = "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\nTranslation,10,0,0\n**EndTransform\n*End\n"
     d, rc, log = R.run("md_a14", {"model.k": R.cube_deck(box)}, opt)
-    check("[A14] rc 0, ⚠️ 알림에 *DEFINE_BOX", rc == 0 and "TRANSFORM" in log and "*DEFINE_BOX(1)" in log, f"rc={rc} " + log[-300:])
+    b = [rows for _, rows in R.kw_blocks(R.read(d, "model_trans.k"), "*DEFINE_BOX")]
+    xr = R.try_(lambda: R.floats(b[0][0], 10)[1:3], None)
+    # 미룬 일 A21 부터 알림 대신 상자를 옮긴다(tests/test_pre_deferred_m1.py) — 여기서는 x 범위 0~1 → 10~11 만 본다
+    check("[A14] rc 0, *DEFINE_BOX 가 이동을 따른다(x 0~1 → 10~11, 미룬 일 A21)", rc == 0 and xr == [10.0, 11.0] and "옮기지 않고" not in log,
+          f"rc={rc} {xr} " + log[-300:])
     d, rc, log = R.run("md_a14_none", {"model.k": R.cube_deck()}, opt)
     check("[A14] 그런 카드가 없으면 알림 없음", rc == 0 and "*DEFINE_BOX" not in log and "좌표·벡터는 그대로" not in log, log[-200:])
 

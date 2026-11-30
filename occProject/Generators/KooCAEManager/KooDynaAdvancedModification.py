@@ -95,42 +95,15 @@ def _shift_inertia_centres(imp, d):
     DROP_ATTITUDE 는 모델을 돌리지 않고(바닥판 법선·속도를 돌린다) 원점 맞춤으로 옮기기만 하므로 관성 텐서는 그대로 맞다. 예전엔 중심이
     옛 자리에 남아 그 몸체의 질량이 옮긴 기기와 어긋났다(남은 결함 43⑤, 리뷰 M3)."""
     from KooCAEManager.KooRigidBodyProperties import _Deck
+    from KooCAEManager.KooRawCoordTransform import inertia_bodies   # 몸체 카드 자리는 TRANSFORM 과 같이 쓴다(미룬 일 A21)
     dk, n = _Deck(imp), 0
-
-    def move(block, pos, lines, j, fmt):
-        nonlocal n
+    for kw, block, pos, lines, fmt, j in inertia_bodies(dk):
         c = dk.fields(lines[j], fmt, 6)
         if dk.int(c[5], 0) != 0:
-            return
+            continue
         xyz = [dk.num(c[i], 0.0) + d[i] for i in range(3)]
         block[pos[j]] = _put_lead_fields(block[pos[j]], fmt, xyz)
         n += 1
-
-    for kw in list(dk.raw):
-        tok = kw.split("_")
-        if tok[0] == "PART" and "INERTIA" in tok[1:]:
-            extra = sum(o in tok for o in ("REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "FIELD"))
-            for lines, fmt, block, pos in dk.blocks(kw, keep_blank=True, where=True):
-                k = 0
-                while k + 5 <= len(lines):
-                    c2, c3 = dk.fields(lines[k + 1], fmt, 8), dk.fields(lines[k + 2], fmt, 6)
-                    if dk.int(c2[0], 0) > 0:
-                        move(block, pos, lines, k + 2, fmt)
-                    k += 5 + (dk.int(c3[4], 0) == 1) + extra
-        head = "CONSTRAINED_NODAL_RIGID_BODY"
-        ctok = kw[len(head):].split("_") if kw.startswith(head) else []
-        if "INERTIA" in ctok:
-            title, spc = "TITLE" in ctok, "SPC" in ctok
-            for lines, fmt, block, pos in dk.blocks(kw, keep_blank=title, where=True):
-                k = 0
-                while k + title + spc + 4 <= len(lines):
-                    j = k + title + 1 + spc
-                    ircs = dk.int(dk.fields(lines[j], fmt, 6)[4], 0)
-                    move(block, pos, lines, j, fmt)
-                    size = title + 1 + spc + 3 + (ircs == 1) + ("THERMAL" in ctok)
-                    if "OVERRIDE" in ctok and len(lines) % size and not len(lines) % (size + 1):
-                        size += 1
-                    k += size
     return n
 
 
@@ -3921,11 +3894,6 @@ class KooDynaAdvancedModification:
         if outPathListFile is not None:
             outPathListFile.close()
 
-    # TRANSFORM 이 옮기지 않는 좌표·벡터를 지닌 키워드(이름 앞부분) — 절점·*DEFINE_COORDINATE_SYSTEM 점만 옮긴다
-    _UNMOVED_COORD_KW = ("DEFINE_BOX", "DEFINE_VECTOR", "DEFINE_COORDINATE_VECTOR", "DEFINE_SD_ORIENTATION", "RIGIDWALL_",
-                         "INITIAL_VELOCITY_GENERATION", "DATABASE_CROSS_SECTION_PLANE", "PART_INERTIA",
-                         "CONSTRAINED_NODAL_RIGID_BODY_INERTIA", "CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA")
-
     def _PMAxisEntries(self):
         """카드 3 이 있는 DOF 9·10·11 처방 운동(회전축이 OFFSET1·OFFSET2 점을 지나는 전역 축) → [(경계, 여러 절점 그릇의 자리 또는
         None, 카드 3)] — 카드 1 의 DOF·SF 는 경계(…dof·sf 또는 …dofs[i]·sfs[i])가 든다."""
@@ -3998,14 +3966,10 @@ class KooDynaAdvancedModification:
     def Transform(self, option):
         nodeMan : NodeManager = self.dynaImporter.nodeManager
         defMan = self.dynaImporter.defineManager
-        # 옮기지 않는 좌표 카드를 알린다 — 예전엔 *DEFINE_BOX·강체벽·*INITIAL_VELOCITY_GENERATION 중심 등이 rc 0 으로 그대로 남아
-        # 옮긴 모델과 어긋났다(남은 결함 A14)
-        _seen = getattr(self.dynaImporter.dynaManager, "_raw_keywords_seen", None) or []
-        _raw = getattr(self.dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}
-        _hit = [k for k in dict.fromkeys(_seen) if isinstance(k, str) and k.startswith(self._UNMOVED_COORD_KW)]
-        if _hit and option:
-            print("  ⚠️ TRANSFORM 은 절점과 *DEFINE_COORDINATE_SYSTEM 점만 옮긴다 — 다음 카드의 좌표·벡터는 그대로다(덱 확인): "
-                  + ", ".join(f"*{k}({len(_raw.get(k) or [])})" for k in _hit))
+        # 좌표 카드(원문 *DEFINE_BOX·*DEFINE_VECTOR·*_INERTIA … 와 해석한 강체벽·IVG)는 단계를 모은 아핀 변환으로 끝에 한 번 옮긴다 —
+        # 예전엔 알림만 내고 그대로 남아 옮긴 모델과 어긋났다(남은 결함 A14 → 미룬 일 A21)
+        from KooCAEManager.KooRawCoordTransform import Affine, move_coord_cards
+        aff = Affine()
 
         def cs_trsf(trsf):   # 점으로 정의한 좌표계도 절점과 같은 변환으로 — 좌표계를 출력에 쓰기 시작해서(v131 리뷰 R3)
             def f(x, y, z):
@@ -4023,6 +3987,7 @@ class KooDynaAdvancedModification:
                 defMan.TransformCoordinateSystemPoints(lambda x, y, z: (x + tx, y + ty, z + tz))
                 for c3 in self._PMAxisCards():   # 처방 운동 회전축 점(카드 3)도 같이(적대 리뷰 F2)
                     c3.Translate((tx, ty, tz))
+                aff.then([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], (tx, ty, tz))
             elif curOptionMode.lower() == "rotation":
                 angleX = curOption[1]
                 angleY = curOption[2]
@@ -4040,6 +4005,7 @@ class KooDynaAdvancedModification:
                 combinedTrsf = combinedTrsf.Multiplied(trsfZ)
                 nodeMan.Transform(combinedTrsf)
                 cs_trsf(combinedTrsf)
+                aff.then_trsf(combinedTrsf)
                 if angleX or angleY or angleZ:
                     self._PMAxisFollow(combinedTrsf, "Rotation")   # 90° 배수면 회전축(카드 3)도 같이, 아니면 🔴(미룬 일 A22)
             elif curOptionMode.lower() == "scale":
@@ -4050,6 +4016,7 @@ class KooDynaAdvancedModification:
                 defMan.TransformCoordinateSystemPoints(lambda x, y, z: (x * sx, y * sy, z * sz))   # 절점처럼 원점 기준
                 for c3 in self._PMAxisCards():   # 처방 운동 회전축 점(카드 3)도 원점 기준으로(적대 리뷰 F2)
                     c3.Scale((sx, sy, sz))
+                aff.then([[sx, 0.0, 0.0], [0.0, sy, 0.0], [0.0, 0.0, sz]])
             elif curOptionMode.lower() == "mirror":
                 mode = curOption[1]
                 
@@ -4080,6 +4047,7 @@ class KooDynaAdvancedModification:
                 if mode.lower() in ("xy", "yz", "xz"):
                     self.dynaImporter.MirrorRawElementRows(mode.lower())   # 원문 TSHELL 줄도 뒤집는다(v131 M6)
                     cs_trsf(trsf)
+                    aff.then_trsf(trsf)
                     self._PMAxisFollow(trsf, "Mirror")   # 회전축(카드 3)·DOF·돌림 방향도 같이(미룬 일 A22)
             elif curOptionMode.lower() == "vectorrotation":
                 x = curOption[1]
@@ -4103,6 +4071,7 @@ class KooDynaAdvancedModification:
                 trsf.SetRotation(ax, angleBetweenXR)
                 nodeMan.Transform(trsf)
                 cs_trsf(trsf)
+                aff.then_trsf(trsf)
                 self._PMAxisFollow(trsf, "VectorRotation")
             elif curOptionMode.lower() == "vectortovectorrotation":
                 x1 = curOption[1]
@@ -4129,7 +4098,9 @@ class KooDynaAdvancedModification:
                 trsf.SetRotation(ax, angleBetweenVector1Vector2)
                 nodeMan.Transform(trsf)
                 cs_trsf(trsf)
+                aff.then_trsf(trsf)
                 self._PMAxisFollow(trsf, "VectorToVectorRotation")
+        move_coord_cards(self.dynaImporter, aff)   # 원문 좌표 카드·강체벽·IVG(미룬 일 A21) — 항등이면 덱 그대로
                 
     # 낙하추 충격(DWI) 재질 폴백 감시 — 세 DWI 함수 공용
     # 🔴 폴백값이 SI(E=2.07e11 Pa, rho=7800 kg/m^3)인데 이 프로젝트의 모델은

@@ -1003,7 +1003,15 @@ Scale,0.001,0.001,0.001
                        verify={"mode": "TRANSFORM", "id": 1, "expect": {
                            "@list": [["Translation", 0.0, 0.0, 10.0], ["Rotation", 0.0, 0.0, 90.0],
                                      ["Scale", 0.001, 0.001, 0.001]]}})],
-     notes=["키는 Translation (Translate 아님 — Translate 는 무시된다)."],
+     notes=["키는 Translation (Translate 아님 — Translate 는 무시된다).",
+            "좌표 카드도 같이 옮긴다 — 원문 *DEFINE_BOX(_LOCAL)·*DEFINE_VECTOR·*DEFINE_COORDINATE_VECTOR·*DEFINE_SD_ORIENTATION·"
+            "*DATABASE_CROSS_SECTION_PLANE·*_INERTIA·*BOUNDARY_PRESCRIBED_MOTION_SET 카드 3 과 해석한 강체벽·"
+            "*INITIAL_VELOCITY_GENERATION(점·방향·속도·돌림·길이·텐서를 R16 뜻대로, 값이 바뀐 칸만). 회전 뒤 축에 나란하지 않은 "
+            "전역 *DEFINE_BOX 는 *DEFINE_BOX_LOCAL 로 바뀐다. 배율은 기하만 — 질량·속도 크기는 그대로.",
+            "축마다 다른 배율에서 뜻이 갈리는 카드(법선·속도·텐서)와 *DEFINE_BOX_ADAPTIVE 같은 변형·원문 강체벽 변형은 덱 그대로 "
+            "두고 ⚠️ 로 알린다(종료 코드 0).",
+            "DOF 9·10·11 처방 운동(카드 3 회전축)은 이동·배율·90° 배수 회전·좌표 평면 거울을 따라간다(축·DOF·SF 부호). "
+            "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3."],
      related=["PART_TRANSLATE"])
 
 mode("PART_TRANSLATE", "특정 파트만 이동 (이동 유지 — 뒤 모드가 이동된 형상 사용)",
