@@ -104,9 +104,9 @@ def t1():
         miss = list((B - A).elements())
         # 헛판정 막기: 키워드 둘 출력(B)이 바탕 덱보다 두 개체 몫(줄 둘 이상)을 더 가져야 한다 — 안 쓰는 개체를 버리는 기록기면 무의미
         extra = sum((B - base).values())
-        # E < 0 재료의 카드 1.1 은 KMM 이 옮기지 않는다 — 둘 다 🔴 + 종료 코드 3 (조용히 빠지지 않는다)
-        want = 3 if name == "MAT_ELASTIC_E<0" else 0
-        loud_ok = want == 0 or ("카드 1.1" in la and "카드 1.1" in lb)
+        # E < 0 재료의 카드 1.1 도 옮긴다(미룬 일 A07 — 예전엔 둘 다 🔴 + 종료 코드 3) — 개체 둘 블록 출력에 카드 1.1 이 한 번
+        want = 0
+        loud_ok = name != "MAT_ELASTIC_E<0" or A.get("       0.0       0.0       0.0", 0) == 1
         check(f"[1] {name}: rc {want}·{want}, 개체 둘 블록 출력 = 키워드 둘 출력(데이터 줄 모음, B 의 더한 줄 {extra})",
               rca == want and rcb == want and loud_ok and oa and A == B and extra >= 2,
               f"rc={rca}/{rcb} A에없음={miss[:4]} A에만={list((A - B).elements())[:4]} " + (la[-300:] if rca else ""))

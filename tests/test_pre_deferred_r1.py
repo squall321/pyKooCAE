@@ -4,6 +4,8 @@
 
   [A06] 2필드 머리 *ELEMENT_SOLID 블록의 20절점 카드(카드 3)를 버리고 10절점 사면체로 읽었다(rc 0)
         → 🔴 종료 코드 1(정본 *ELEMENT_SOLID_H20 은 원문 그대로 지나간다)
+  [A07] *MAT_ELASTIC(_TITLE) E < 0(곡선 영률)의 카드 1.1(EFUNC·CNVT·ITERLM)을 옮기지 못해 rc 3, 카드 1.1 이 없는 덱도
+        거짓 rc 3 → 카드 1.1 을 읽고 덱 글 그대로 쓴다. 같은 기록기가 DA·DB·K(카드 1 끝 칸)를 rc 0 으로 버리던 것도 쓴다
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -26,6 +28,27 @@ def check(name, cond, detail=""):
 
 def f8(*v):
     return "".join(f"{x:>8}" for x in v) + "\n"
+
+
+def rows(text, kw, keep_tail=False):
+    """정확히 kw 인 블록마다 데이터 줄(주석 뺌, 빈 줄은 남김 — keep_tail 이 아니면 끝 빈 줄은 뗀다)."""
+    out, cur = [], None
+    for ln in text.splitlines():
+        if ln.startswith("*"):
+            if cur is not None and not keep_tail:
+                while cur and not cur[-1].strip():
+                    cur.pop()
+            cur = None
+            if ln.split()[0].upper() == kw:
+                cur = []
+                out.append(cur)
+            continue
+        if cur is not None and not ln.startswith("$"):
+            cur.append(ln.rstrip())
+    if cur is not None and not keep_tail:
+        while cur and not cur[-1].strip():
+            cur.pop()
+    return out
 
 
 # ── A06 ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -90,9 +113,57 @@ def a06():
     check("[A06] 함수 — 0 이 낀 10칸 줄(15절점 꼴)은 카드 3 으로 세지 않는다(예전처럼 버림·🔴)", st.get("card3") == 0, f"{st}")
 
 
+# ── A07 ────────────────────────────────────────────────────────────────────────────────────────────────
+CURVE9 = "*DEFINE_CURVE\n" + f10(9) + f"{0.0:>20}{1000.0:>20}\n{1.0:>20}{2000.0:>20}\n"   # |E| = 9 → 영률 곡선
+RO = "7.85E-09"
+
+
+def mat_deck(mat, extra=""):
+    return R.cube_deck(extra).replace(R.ELASTIC, mat + CURVE9)
+
+
+def a07():
+    print("[A07] *MAT_ELASTIC 카드 1.1(E < 0)·DA·DB·K")
+    card1_neg = "         1 7.850e-09-9.000e+00 3.000e-01"
+    cases = (
+        ("plain", "*MAT_ELASTIC\n" + f10(1, RO, -9, 0.3) + f10("P", "1.0E-4", 5), "*MAT_ELASTIC_TITLE",
+         ["Elastic1", card1_neg, "         P    1.0E-4         5"]),
+        ("title", "*MAT_ELASTIC_TITLE\nsteel curve\n" + f10(1, RO, -9, 0.3) + f10("P", "", ""), "*MAT_ELASTIC_TITLE",
+         ["steel curve", card1_neg, "         P"]),
+        ("comma", "*MAT_ELASTIC\n1," + RO + ",-9,0.3\nP,1.0E-4,5\n", "*MAT_ELASTIC_TITLE",
+         ["Elastic1", card1_neg, "         P    1.0E-4         5"]),
+        ("noc11", "*MAT_ELASTIC\n" + f10(1, RO, -9, 0.3), "*MAT_ELASTIC_TITLE", ["Elastic1", card1_neg]),
+    )
+    for tag, mat, kw, want in cases:
+        d, rc, log = R.run("a07_" + tag, {"model.k": mat_deck(mat)})
+        got = rows(R.read(d, "model_trans.k"), kw)
+        check(f"[A07] {tag} — rc 0, 카드 손실 알림 없음, 카드 1·카드 1.1 = 덱 값({len(want) - 1}장)",
+              rc == 0 and "카드 1.1" not in log and got == [want], f"rc={rc} {got} " + log[-300:])
+    # 한 블록 두 개체(E < 0 개체 = 2장, 다음 개체 = 1장) — 나누어 읽고 카드 1.1 은 앞 개체에만
+    two = "*MAT_ELASTIC\n" + f10(1, RO, -9, 0.3) + f10("P", "1.0E-4", 5) + f10(2, RO, 210000.0, 0.3)
+    d, rc, log = R.run("a07_two", {"model.k": mat_deck(two, R.part(2, 1, 2))})
+    got = sorted(rows(R.read(d, "model_trans.k"), "*MAT_ELASTIC_TITLE"))
+    want = [["Elastic1", card1_neg, "         P    1.0E-4         5"], ["Elastic2", "         2 7.850e-09 2.100e+05 3.000e-01"]]
+    check("[A07] 한 블록 두 개체 — MID 1(카드 1.1 포함)·MID 2(예전 글 그대로) 둘 다, rc 0", rc == 0 and got == want, f"rc={rc} {got}")
+    # DA·DB·K — 0 이 아니면 쓴다(예전엔 rc 0 으로 빠짐), 0 인 끝 칸은 예전처럼 쓰지 않는다
+    for tag, vals, want1 in (("dadb", (0.1, 0.2), "         1 7.850e-09 2.100e+05 3.000e-01 1.000e-01 2.000e-01"),
+                             ("k", (0.0, 0.0, 1.5e3), "         1 7.850e-09 2.100e+05 3.000e-01 0.000e+00 0.000e+00 1.500e+03"),
+                             ("zero", (0.0, 0.0, 0.0), "         1 7.850e-09 2.100e+05 3.000e-01")):
+        d, rc, log = R.run("a07_" + tag, {"model.k": mat_deck("*MAT_ELASTIC\n" + f10(1, RO, 210000.0, 0.3, *vals))})
+        got = rows(R.read(d, "model_trans.k"), "*MAT_ELASTIC_TITLE")
+        check(f"[A07] DA·DB·K {vals} — 카드 1 = {want1.split()[4:] or '끝 칸 없음'}", rc == 0 and got == [["Elastic1", want1]],
+              f"rc={rc} {got}")
+    # DROP 덱(바닥판 재질과 함께 쓰는 기록기)에도 카드 1.1 이 실린다
+    d, rc, log = R.run("a07_drop", {"model.k": mat_deck(cases[0][1])}, R.drop([0]))
+    ds = R.dropsets(d)
+    got = [b for t in ds for b in rows(t, "*MAT_ELASTIC_TITLE") if b and b[0] == "Elastic1"]
+    check("[A07] DROP_ATTITUDE — DropSet.k 의 MID 1 에 카드 1.1 이 실린다", rc == 0 and len(ds) == 1 and got == [cases[0][3]],
+          f"rc={rc} {got} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06),):
+    for name, fn in (("a06", a06), ("a07", a07)):
         if not only or name in only:
             fn()
     print()

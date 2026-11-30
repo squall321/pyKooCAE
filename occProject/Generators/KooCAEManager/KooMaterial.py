@@ -29,6 +29,19 @@ def _f10_3(v):
         return s
 
 
+def _elastic_tail(mat, card1, card11):
+    """*MAT_ELASTIC 카드 1 의 DA·DB·K 와 카드 1.1(E < 0 — EFUNC·CNVT·ITERLM 덱 글 칸)을 재질에 싣는다(미룬 일 A07).
+    예전엔 RO·E·PR 만 옮겨 DA·DB·K 는 rc 0 으로, 카드 1.1 은 🔴 rc 3 으로 빠졌다. 읽지 못하는 칸은 예전처럼 쓰지 않는다(0)."""
+    tail = []
+    for j in (4, 5, 6):
+        try:
+            tail.append(KooDynaFloat(str(card1[j]), 0.0) if j < len(card1) else 0.0)
+        except ValueError:
+            tail.append(0.0)
+    mat.da, mat.db, mat.k = tail
+    mat.card11 = list(card11) if card11 is not None else None
+
+
 class KooEOS:
     def __init__(self, id):
         self.nastranKeywordString = ""
@@ -493,6 +506,8 @@ class KooMaterialElastic(KooMaterial):
         self.rho = rho
         self.E = E
         self.nu = nu
+        self.da = self.db = self.k = 0.0   # 카드 1 끝 칸 DA·DB·K(덱 값, A07)
+        self.card11 = None                 # E < 0(곡선 영률)의 카드 1.1 덱 글 칸 [EFUNC, CNVT, ITERLM](A07)
         
     def GetE(self):
         return self.E
@@ -510,7 +525,14 @@ class KooMaterialElastic(KooMaterial):
         keywordString = "*MAT_ELASTIC_TITLE\n"
         keywordString += "{0}\n".format(self.name)
         # 10 digit for each float
-        formatted_string = "{:10d}{}{}{}\n".format(self.id, _e10(self.rho), _e10(self.E), _e10(self.nu))
+        formatted_string = "{:10d}{}{}{}".format(self.id, _e10(self.rho), _e10(self.E), _e10(self.nu))
+        # DA·DB·K 는 0 이 아닌 칸까지만 쓴다(0 인 끝 칸은 예전처럼 쓰지 않는다 — 바이트 동일). 카드 1.1 은 덱 글 칸 그대로(A07)
+        tail = [getattr(self, a, 0.0) or 0.0 for a in ("da", "db", "k")]
+        while tail and tail[-1] == 0:
+            tail.pop()
+        formatted_string += "".join(_e10(v) for v in tail) + "\n"
+        if getattr(self, "card11", None) is not None:
+            formatted_string += "".join(f"{f:>10}" for f in self.card11).rstrip() + "\n"
         
         keywordString += formatted_string
         self.SetDynaKeyword(keywordString)
@@ -1373,6 +1395,7 @@ class KooMaterialManager():
                 id = forcedid
            
             mat = KooMaterialElastic(id, name, rho, E, nu)
+            _elastic_tail(mat, firstLine, dynaMaterial[3] if len(dynaMaterial) > 3 else None)
             self.AddMaterial(mat)
         elif dynaMaterial[0] == "*MAT_RIGID":
             firstLine = dynaMaterial[1]
@@ -1470,6 +1493,7 @@ class KooMaterialManager():
             if forcedid != 0:
                 id = forcedid            
             mat = KooMaterialElastic(id, name, rho, E, nu)
+            _elastic_tail(mat, firstLine, dynaMaterial[2] if len(dynaMaterial) > 2 else None)
             self.AddMaterial(mat)
         elif dynaMaterial[0] == "*MAT_PLASTIC_KINEMATIC_TITLE":
             firstLine = dynaMaterial[1]

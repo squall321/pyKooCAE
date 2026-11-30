@@ -8164,16 +8164,36 @@ class MatCSCMConcreteTitle(DynaKeyword):
                     formatted_elements = f"{str(parameter[j][k]):>10}"
                     stream.write(formatted_elements)
                 stream.write("\n")
+
+
+def _mat_elastic_card11(kw, card1, rest):
+    """*MAT_ELASTIC 카드 1.1(E < 0 — |E| 는 영률 곡선 ID, EFUNC·CNVT·ITERLM) 덱 글 칸(앞뒤 공백 뺌). E ≥ 0 이거나 카드가 없으면 None.
+    예전엔 카드 1 만 읽어 카드 1.1 이 출력에서 빠졌다(🔴 rc 3, 미룬 일 A07). KMM 은 이 값을 바꾸지 않으니 덱 글 그대로 쓴다."""
+    try:
+        e = float(str(card1[2]).strip())
+    except (ValueError, IndexError, TypeError):
+        return None
+    if e >= 0 or not rest:
+        return None
+    return [str(f).strip() for f in kw.parse_whole(rest[0], [10, 10, 10])]
+
+
+def _mat_elastic_card11_line(card11):
+    return "".join(f"{f:>10}" for f in card11).rstrip() + "\n"
+
+
 # Mat 1 
 class MatElastic(DynaKeyword):
     def __init__(self):
         super(MatElastic,self).__init__("MAT_ELASTIC")
+        self.card11 = []   # 개체마다 카드 1.1 칸(없으면 None) — A07
     
     def parse(self, mat_keywords):
         for i in range(len(mat_keywords)):
             #parameters = mat_keywords[i][0].parse_whole([10, 10, 10, 10, 10, 10, 10])
             parameters = self.parse_whole(mat_keywords[i][0], [10, 10, 10, 10, 10, 10, 10])
             self.parameters.append(parameters)
+            self.card11.append(_mat_elastic_card11(self, parameters, mat_keywords[i][1:2]))
     
     def AddMatElastic(self, MID, RO, E, PR, DA="", DB="", K=""):
         parameterList = []
@@ -8207,6 +8227,8 @@ class MatElastic(DynaKeyword):
             curMat = [] 
             curMat.append("*MAT_ELASTIC")
             curMat.append(self.parameters[i])
+            if i < len(self.card11) and self.card11[i] is not None:
+                curMat.append(self.card11[i])
             matList.append(curMat)
         return matList            
     
@@ -8217,10 +8239,13 @@ class MatElastic(DynaKeyword):
             stream.write("$$     MID        RO         E        PR        DA        DB         K\n")
             formatted_elements = f"{str(parameter[0]):>10}{str(parameter[1]):>10}{str(parameter[2]):>10}{str(parameter[3]):>10}{str(parameter[4]):>10}{str(parameter[5]):>10}{str(parameter[6]):>10}\n"
             stream.write(formatted_elements)
+            if i < len(self.card11) and self.card11[i] is not None:
+                stream.write(_mat_elastic_card11_line(self.card11[i]))
 # Mat 1 
 class MatElasticTitle(DynaKeyword):
     def __init__(self):
         super(MatElasticTitle,self).__init__("MAT_ELASTIC_TITLE")
+        self.card11 = []   # 개체마다 카드 1.1 칸(없으면 None) — A07
     
     def parse(self, mat_keywords):
         for i in range(len(mat_keywords)):
@@ -8232,6 +8257,7 @@ class MatElasticTitle(DynaKeyword):
             parameters = self.parse_whole(mat_keywords[i][1], [10, 10, 10, 10, 10, 10, 10])
             parameterList.append(parameters)
             self.parameters.append(parameterList)
+            self.card11.append(_mat_elastic_card11(self, parameters, mat_keywords[i][2:3]))
 
     def AddMatElasticTitle(self, Name, MID, RO, E, PR, DA="", DB="", K=""):
         # float to exponential notation
@@ -8278,6 +8304,8 @@ class MatElasticTitle(DynaKeyword):
             curMat.append("*MAT_ELASTIC_TITLE")
             curMat.append(parameter[0])
             curMat.append(parameter[1])
+            if i < len(self.card11) and self.card11[i] is not None:
+                curMat.append(self.card11[i])
             matList.append(curMat)
             
         return matList
@@ -8291,6 +8319,8 @@ class MatElasticTitle(DynaKeyword):
             stream.write("$$     MID        RO         E        PR        DA        DB         K\n")
             formatted_elements = f"{str(parameter[1][0]):>10}{str(parameter[1][1]):>10}{str(parameter[1][2]):>10}{str(parameter[1][3]):>10}{str(parameter[1][4]):>10}{str(parameter[1][5]):>10}{str(parameter[1][6]):>10}\n"
             stream.write(formatted_elements)
+            if i < len(self.card11) and self.card11[i] is not None:
+                stream.write(_mat_elastic_card11_line(self.card11[i]))
 # Mat 3 
 class MatPlasticKinematic(DynaKeyword):
     def __init__(self):
@@ -14322,12 +14352,7 @@ class DynaManager():
                 elif len(pieces) == 1 and kw != "RIGIDWALL_PLANAR":
                     pieces = [block]          # 한 개체 — 블록 그대로(끝 빈 줄 포함, 예전과 같다)
                 for piece in pieces:
-                    card1 = piece[1] if kw.endswith("_TITLE") and len(piece) > 1 else (piece[0] if piece else "")
-                    if kw in ("MAT_ELASTIC", "MAT_ELASTIC_TITLE") and _card_num(card1, 2) < 0:
-                        print(f"🔴 *{kw}: E < 0(곡선 영률)의 카드 1.1(EFUNC·CNVT·ITERLM)은 KMM 이 옮기지 않는다 — 출력에서 빠진다")
-                        from KooCAEManager.KooElement import note_content_loss
-                        note_content_loss(f"*{kw} 카드 1.1(E < 0)", 1)
-                    out.append(piece)
+                    out.append(piece)   # *MAT_ELASTIC 카드 1.1(E < 0)은 MatElastic(Title) 이 읽고 재질이 쓴다(미룬 일 A07)
                     for k, meta in enumerate(metas):
                         if meta is not None:
                             out_meta[k].append(meta[bi])
