@@ -223,7 +223,9 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     collect_parser = subparsers.add_parser(
         'collect',
         help='Collect simulation results',
-        description='Gather completed results from execution directory'
+        description='Gather completed results from execution directory — 누적 캠페인은 정상 종료 + deep 리포트가 있는 Run 의 '
+                    'report/ 를 analysis_results/ 에 심볼릭 링크로 모은다(sphere_report 입력, 복사 없음). '
+                    'part_validation·drop_weight_impact 는 PASS/FAIL 리포트'
     )
     collect_parser.add_argument(
         'config',
@@ -232,8 +234,8 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     collect_parser.add_argument(
         'output_dir',
         nargs='?',
-        default='./results',
-        help='Output directory for collected results (default: ./results)'
+        default=None,
+        help='링크를 모을 폴더 (기본: <테스트 폴더>/analysis_results — sphere_report 가 읽는 자리)'
     )
 
     # ========================================================================
@@ -3087,29 +3089,46 @@ def cmd_collect(args):
         collect_drop_weight_impact(str(config_path))
         return
 
-    from Runner.LargeScaleDOEManager import LargeScaleDOEManager
-    output_dir = Path(args.output_dir).resolve()
-
     print("=" * 80)
     print("KooChainRun - Collect Results")
     print("=" * 80)
     print(f"Config:     {config_path}")
-    print(f"Output dir: {output_dir}")
+
+    # A44 — large-scale 캠페인(jobs.json mode large-scale)은 결과가 <data_root>/<project>/runid_*/StepYYY 에 그대로 있고 deep
+    # 리포트가 없다 — 자리와 끝난 수만 알린다(복사·링크 없음). 예전 이 갈래는 'not yet implemented' 만 찍고, LargeScaleDOEManager
+    # 생성자가 /data/<project_name> 를 만들었다
+    from Runner.LargeScaleJobs import load_jobs, doe_status
+    _ls = load_jobs(config_path.parent)
+    if _ls is not None:
+        st = doe_status(_ls, {})
+        done = sum(1 for i in st.values() if i["status"] == "completed")
+        print(f"large-scale 캠페인 — 결과는 {_ls.get('project_dir')}/runid_*/StepYYY 그대로다: 끝난 DOE {done}/{len(st)} · "
+              f"끝난 단계 폴더 {sum(i['steps_completed'] for i in st.values())}개(.lock)")
+        print("  배열 스크립트는 deep 리포트를 만들지 않아 analysis_results 를 만들지 않는다. "
+              f"수확은 `KooChainRun harvest {config_path.parent}`, 다시 내기는 rerun")
+        return
+
+    # A44 — 누적 캠페인: 정상 종료 + deep 리포트가 있는 Run 의 report/ 를 analysis_results/ 에 링크로(sphere_report.sh 와 같은
+    # 규칙, Runner/CollectResults.py). 기본 자리는 sphere_report 가 읽는 <테스트 폴더>/analysis_results
+    from Runner.CollectResults import build_analysis_links
+    sim_dir = Path(_report_output_dir(rc, config_path))
+    target = Path(args.output_dir).resolve() if args.output_dir else sim_dir.parent / "analysis_results"
+    print(f"Runs:       {sim_dir}")
+    print(f"Links:      {target}")
     print()
-
     try:
-        manager = LargeScaleDOEManager(
-            runner_config_path=str(config_path),
-            data_root=args.data_root if hasattr(args, 'data_root') else '/data'
-        )
-
-        # TODO: Implement result collection
-        print("⚠️  Result collection not yet implemented")
-        print("Manual collection:")
-        print(f"  cp -r RUNDIR/runid_*/ {output_dir}/")
-
-    except Exception as e:
+        R = build_analysis_links(str(sim_dir), str(target))
+    except OSError as e:
         print(f"❌ Error: {e}")
+        sys.exit(1)
+    print(f"정상 종료 + deep 리포트 {len(R['linked'])} / {R['runs']} Run — 링크 {target}/<Run> → Run_*/Output/report")
+    print(f"  deep 리포트 없음 {len(R['no_deep'])} · 정상 종료 아님 {len(R['abnormal'])}"
+          + (f" · 지운 옛 링크 {len(R['stale'])}" if R['stale'] else "")
+          + (f" · 같은 이름이 링크가 아니라 건너뜀 {R['skipped']}" if R['skipped'] else ""))
+    if R["no_deep"]:
+        print(f"    deep 리포트 없는 Run: {', '.join(R['no_deep'][:8])}{' …' if len(R['no_deep']) > 8 else ''}")
+    if not R["linked"]:
+        print(f"❌ 모을 Run 이 없다 — deep 리포트를 먼저 만들 것: `KooChainRun postprocess {config_path} --deep` (종료 코드 1)")
         sys.exit(1)
 
 

@@ -25,6 +25,11 @@
       ③ stop — 배열 작업을 통째로 scancel
       ④ harvest — runid_XXXXX/StepYYY 아래 result.json 을 런 하나씩(이름 runid_XXXXX_StepYYY)으로, 각도는 DOE(= 배열 번호 + 1)의
          doe_angles. 테스트 폴더의 jobs.json 이 large-scale 이면 project_dir 을 훑는다. Run_ 폴더(누적) 수확은 그대로
+  [A44] collect — 사양 근거: Examples/fullangle_drop_cluster_e2e/README.md·scripts/regen_sphere_report.sh 가 「analysis_results/
+      는 KooChainRun collect 가 만드는 심볼릭 링크 모음」이라 적었는데 collect 는 'not yet implemented' 였다. 누적 캠페인은
+      sphere_report.sh 와 같은 규칙(Run_*/Output 의 mes0000*·d3hsp*·*.log 에 정상 종료 문구 + report/ 에 result.json 또는
+      analysis_result.json)으로 <테스트 폴더>/analysis_results/<Run> → Run_*/Output/report 링크를 만든다(output_dir 을 주면
+      거기). 다시 하면 링크만 새로 — 사람이 둔 파일은 지우지 않는다. 모을 것이 없으면 종료 1. large-scale 은 결과 자리만 알린다
 """
 import argparse
 import contextlib
@@ -342,6 +347,8 @@ def ls_call(fn, args, fake, answers=None):
             fn(args)
     except SystemExit as e:
         code = e.code
+    except Exception as e:   # 죽으면 판정이 FAIL 로 남게(바꾸기 전 코드로 돌릴 때)
+        code = f"예외 {type(e).__name__}: {e}"
     finally:
         subprocess.run, builtins.input = real, real_input
     return buf.getvalue(), code
@@ -532,6 +539,83 @@ def test_a45(kcr_unused):
           and _run_id_from_path("/x/foo/result.json") == "foo", "")
 
 
+# ── [A44] collect ───────────────────────────────────────────────
+NORMAL = " N o r m a l    t e r m i n a t i o n \n"
+
+
+def fake_run(out_dir, name, normal_in=None, report=()):
+    """Run 폴더 하나 — normal_in(파일 이름)에 정상 종료 문구, report 에 든 파일 이름으로 Output/report/ 를 만든다."""
+    o = Path(out_dir, name, "Output")
+    o.mkdir(parents=True, exist_ok=True)
+    Path(o, "d3plot").write_text("x", encoding="utf-8")
+    if normal_in:
+        Path(o, normal_in).write_text("...\n" + NORMAL, encoding="utf-8")
+    for f in report:
+        Path(o, "report").mkdir(exist_ok=True)
+        Path(o, "report", f).write_text("{}", encoding="utf-8")
+
+
+def links(d):
+    return {p.name: os.readlink(p) for p in Path(d).iterdir() if p.is_symlink()} if Path(d).is_dir() else {}
+
+
+def test_a44(kcr):
+    print("[A44] collect — 정상 종료 + deep 리포트가 있는 Run 의 report/ 를 analysis_results/ 에 링크(sphere 입력)")
+    tmp = os.path.realpath(T.EPT.new_tmp("c1_a44_"))
+    user = T.EPT.scen_faces2(tmp)
+    user["project_name"] = proj = f"C1Collect{os.getpid()}"   # 옛 갈래가 /data/<이름> 을 만들면 알아보고 지운다
+    T.EPT.designer_prepare(tmp, user)
+    rc = os.path.join(tmp, "runner_config.json")
+    out = json.load(open(rc, encoding="utf-8"))["project"]["output_dir"]
+    fake_run(out, "Run_A", "d3hsp", ("result.json", "analysis_result.json"))
+    fake_run(out, "Run_B", "mes0000", ("analysis_result.json",))
+    fake_run(out, "Run_C", "d3hsp")                                   # 정상 종료, deep 리포트 없음
+    fake_run(out, "Run_D", None, ("result.json",))                    # 정상 종료 문구 없음
+    fake_run(out, "Run_E", "run.log", ("result.json",))
+    ar = os.path.join(tmp, "analysis_results")
+    o1, c1 = ls_call(kcr.cmd_collect, argparse.Namespace(config=rc, output_dir=None), FakeSlurmLS())
+    want = {n: os.path.join(out, n, "Output", "report") for n in ("Run_A", "Run_B", "Run_E")}
+    check("기본 — <테스트 폴더>/analysis_results 에 Run_A·B·E 링크(→ Run_*/Output/report) · 종료 0",
+          c1 == 0 and links(ar) == want, f"{c1} {links(ar)} {o1[-500:]}")
+    check("화면 — 정상 종료 + deep 리포트 3 / Run 5 · deep 리포트 없음 1(Run_C) · 정상 종료 아님 1(Run_D)",
+          "3 / 5" in o1 and "deep 리포트 없음 1" in o1 and "정상 종료 아님 1" in o1 and "not yet implemented" not in o1,
+          o1[-500:])
+    for f in ("result.json", "analysis_result.json"):
+        os.remove(os.path.join(out, "Run_A", "Output", "report", f))
+    Path(ar).mkdir(exist_ok=True)
+    Path(ar, "keep.txt").write_text("사람이 둔 파일\n", encoding="utf-8")
+    o2, c2 = ls_call(kcr.cmd_collect, argparse.Namespace(config=rc, output_dir=None), FakeSlurmLS())
+    check("다시 collect — 리포트가 사라진 Run_A 링크는 지우고(링크만), 사람이 둔 파일은 그대로",
+          c2 == 0 and set(links(ar)) == {"Run_B", "Run_E"} and Path(ar, "keep.txt").exists(), f"{links(ar)} {o2[-300:]}")
+    custom = os.path.join(tmp, "results_x")
+    o3, c3 = ls_call(kcr.cmd_collect, argparse.Namespace(config=rc, output_dir=custom), FakeSlurmLS())
+    check("output_dir 을 주면 거기에 같은 링크", c3 == 0 and set(links(custom)) == {"Run_B", "Run_E"}, f"{links(custom)}")
+    made = os.path.isdir(f"/data/{proj}")
+    if made and not os.listdir(f"/data/{proj}"):
+        os.rmdir(f"/data/{proj}")   # 시험이 남긴 빈 폴더는 치운다
+    check("/data/<project_name> 를 만들지 않는다(예전 갈래는 LargeScaleDOEManager 생성자가 만들었다)", not made, "")
+
+    junk_before = os.path.exists("/data/EtpReg")   # 옛 갈래는 아래 두 캠페인(EtpReg)에서도 /data/EtpReg 를 만든다
+    tmp0 = os.path.realpath(T.EPT.new_tmp("c1_a44_none_"))
+    T.EPT.designer_prepare(tmp0, T.EPT.scen_faces2(tmp0))
+    rc0 = os.path.join(tmp0, "runner_config.json")
+    fake_run(json.load(open(rc0, encoding="utf-8"))["project"]["output_dir"], "Run_X", "d3hsp")
+    o4, c4 = ls_call(kcr.cmd_collect, argparse.Namespace(config=rc0, output_dir=None), FakeSlurmLS())
+    check("모을 것이 없으면(정상 종료 Run 에 deep 리포트 없음) 종료 1 · postprocess --deep 안내",
+          c4 == 1 and "postprocess" in o4 and links(os.path.join(tmp0, "analysis_results")) == {}, f"{c4} {o4[-300:]}")
+
+    tmp_l, rc_l, data_l, *_ = ls_campaign("collect")
+    lock(data_l, 0, 1)
+    lock(data_l, 0, 2)
+    lock(data_l, 1, 1)
+    o5, c5 = ls_call(kcr.cmd_collect, argparse.Namespace(config=rc_l, output_dir=None), FakeSlurmLS())
+    check("large-scale(jobs.json) — 링크·복사 없이 결과 자리(project_dir)와 끝난 DOE 1/6 · 끝난 단계 폴더 3 을 알린다 · 종료 0",
+          c5 == 0 and os.path.join(data_l, "EtpReg") in o5 and "1/6" in o5 and "3" in o5
+          and not os.path.exists(os.path.join(tmp_l, "analysis_results")), f"{c5} {o5[-400:]}")
+    if not junk_before and os.path.isdir("/data/EtpReg") and not os.listdir("/data/EtpReg"):
+        os.rmdir("/data/EtpReg")   # 옛 갈래(바꾸기 전 코드로 돌릴 때)가 남긴 빈 폴더
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -543,7 +627,7 @@ def print_golden():
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"A55": test_a55, "A56": test_a56, "A45": test_a45}
+TESTS = {"A55": test_a55, "A56": test_a56, "A45": test_a45, "A44": test_a44}
 
 
 def main():
