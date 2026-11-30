@@ -2906,6 +2906,7 @@ class KooDynaImporter():
         DROP·DWI 의 캐시 판, TRANSLATION_DOE·PART_LOCATION_DOE 의 노드 뒤 캐시)도 같이 쓴다 — 예전엔 Fast 출력에서 원문 블록이
         모두 빠졌다(v131 M3). 매니저가 같은 내용으로 이미 쓴 블록은 written_before + 이 stream 에 쓴 글로 판단한다."""
         written = lambda: written_before + stream.getvalue()
+        self._warn_passthrough_dropped()
         # 미인터프리트 키워드 raw 보존 — 매니저에 없는 키워드(SET_BEAM,
         # MAT_GENERAL_VISCOELASTIC 등)가 DropSet.k/ThermalSet.k 출력에서 유실되는 것 방지.
         # (WriteModifiedFile._write_uninterpreted_raw_blocks 와 동일 규약을 공유 writer 에도 적용)
@@ -2965,6 +2966,23 @@ class KooDynaImporter():
                               f"{', '.join('*' + k for k in kept)} (LS-DYNA 는 빈 카드를 기본값으로 읽는다)")
         except Exception as e:
             print(f"  Warning: uninterpreted raw 보존 실패 (skip): {e}")
+
+    def _warn_passthrough_dropped(self):
+        """통과 인클루드(IGA 자동 보존·*PreserveIncludes)는 주 출력·MERGE_K 에만 *INCLUDE 로 남는다(R21 결정 17). 모드가 쓰는 덱
+        (DropSet.k·Fast 캐시 판 등 — _pt_defer 없이 이 꼬리를 쓰는 덱)에는 들어가지 않아 그 안의 카드가 그 덱에 없다. 동작은 그대로
+        두고 한 실행에 한 번 알린다(미룬 일 A87). 없는 인클루드는 읽을 때 이미 알린다."""
+        try:
+            if getattr(self, '_pt_defer', None) is not None or getattr(self, '_pt_drop_warned', False):
+                return
+            names = [os.path.basename(e.get('file', '')) for e in getattr(self.dynaManager, '_include_passthrough_data', None) or []
+                     if not e.get('missing')]
+            if not names:
+                return
+            self._pt_drop_warned = True
+            print(f"  ⚠️ 통과 인클루드 {', '.join(dict.fromkeys(names[:5]))}{' …' if len(names) > 5 else ''} 는 주 출력에만 *INCLUDE 로 "
+                  f"남고 모드가 쓰는 덱(DropSet.k 등)에는 들어가지 않는다 — 그 안의 카드(IGA·파트·재질·파라미터 등)는 그 덱에 없다(덱 확인)")
+        except Exception:   # 알림만 — 덱 쓰기를 막지 않는다
+            pass
 
     def WritePassthroughParamBlocks(self, stream, deferred):
         """보존 인클루드 파라미터를 쓰는 원문 블록(WriteStreamRawTail 이 _pt_defer 에 옮겨 둔 것)을 그 *INCLUDE 뒤에 &참조 판으로

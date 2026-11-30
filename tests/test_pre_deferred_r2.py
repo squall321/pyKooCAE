@@ -340,9 +340,28 @@ def a14():
           f"rc={rc}")
 
 
+# ── A87 일부 ───────────────────────────────────────────────────────────────────────────────────────────
+INC_IGA = "*KEYWORD\n*PARAMETER_LOCAL\nR q        1.0\n*DATABASE_SPRING_FORWARD\n         1\n*END\n"   # LOCAL 이 있어 자동 보존
+
+
+def a87():
+    print("[A87] 통과 인클루드가 모드 덱에서 빠질 때 알림(동작은 그대로)")
+    deck = R.cube_deck("*INCLUDE\niga.k\n")
+    d, rc, log = R.run("a87_drop", {"model.k": deck, "iga.k": INC_IGA}, R.drop([0, 90]))
+    ds = R.dropsets(d)
+    n = log.count("모드가 쓰는 덱")
+    check("[A87] DROP 두 각도 — ⚠️ 한 번(iga.k·모드 덱에 없다), DropSet.k 에는 예전처럼 *INCLUDE 없음, rc 0",
+          rc == 0 and n == 1 and "iga.k" in log and len(ds) == 2 and all("*INCLUDE" not in t for t in ds), f"rc={rc} n={n} " + log[-400:])
+    check("[A87] 주 출력(model_drop.k)은 예전처럼 *INCLUDE iga.k", "*INCLUDE\n iga.k" in R.read(d, "model_drop.k"), "")
+    d, rc, log = R.run("a87_trans", {"model.k": deck, "iga.k": INC_IGA})
+    check("[A87] 주 출력만 쓰는 TRANSFORM — 알림 없음", rc == 0 and "모드가 쓰는 덱" not in log, f"rc={rc} " + log[-300:])
+    d, rc, log = R.run("a87_plain", {"model.k": R.cube_deck()}, R.drop([0]))
+    check("[A87] 통과 인클루드 없는 덱의 DROP — 알림 없음", rc == 0 and "모드가 쓰는 덱" not in log, f"rc={rc}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a03", a03), ("a04", a04), ("a02", a02), ("a14", a14)):
+    for name, fn in (("a03", a03), ("a04", a04), ("a02", a02), ("a14", a14), ("a87", a87)):
         if not only or name in only:
             fn()
     print()
