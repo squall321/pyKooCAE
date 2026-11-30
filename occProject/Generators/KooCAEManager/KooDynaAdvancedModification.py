@@ -4139,6 +4139,21 @@ class KooDynaAdvancedModification:
                         pass
         return out
 
+    def _NodeIDsReferencedOutsideElements(self):
+        """파트 요소 밖에서 절점을 가리키는 카드의 절점 번호 — 뿌리 요소 매니저(PID 0 *ELEMENT_MASS 등)·절점 셋·절점을 든 경계
+        (*BOUNDARY_SPC_NODE·처방 운동 _NODE 등). 요소를 지우며 그 절점까지 지우면 카드가 *NODE 에 없는 절점을 가리킨다(남은 결함 A25)."""
+        imp = self.dynaImporter
+        out = set()
+        for e in imp.partManager.elementManager.elements.values():
+            out.update(n.id for n in (getattr(e, "nodes", None) or []) if isinstance(n, Node))
+        for ns in imp.nodeSetManager.nodeSets.values():
+            out.update(ns.nodes)   # 열쇠 = 절점 번호
+        for b in imp.boundaryNodeManager.boundaries.values():
+            for attr in ("node", "nodes"):   # 하나짜리는 절점 객체, 여러 개짜리(…Nodes)는 목록
+                v = getattr(b, attr, None)
+                out.update(n.id for n in (v if isinstance(v, (list, tuple)) else [v]) if isinstance(n, Node))
+        return out
+
     def _DwiDeckMaterial(self, mid, key):
         """충격 장치 파트에 쓸 덱 재질(옵션 key = MaterialID…) — KMM 이 해석한 재질이면 그 객체, 해석하지 않고 원문 그대로 내보내는
         재질(*MAT_001 같은 번호 꼴·*MAT_SIMPLIFIED_RUBBER 등)이면 None(부르는 곳이 파트에 번호만 넣는다 — 덱 파트와 같다). 덱에 그
@@ -5195,9 +5210,19 @@ class KooDynaAdvancedModification:
                 # 통째로 바꿔 시편 파트가 둘 이상이면 시편 절점이 *NODE 에서 사라졌다(리뷰 G). 복원 루프는 지운 것만 되돌린다
                 usedNodeIds = {n.id for p in self.dynaImporter.partManager.parts.values()
                                for e in p.elementManager.elements.values() for n in e.nodes}
+                # 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 등)가 가리키는 절점도 남긴다 — 예전엔 지워 그 카드가
+                # *NODE 에 없는 절점을 가리켰다(남은 결함 A25). 요소 없는 절점으로 남기고 알린다
+                refNodeIds = self._NodeIDsReferencedOutsideElements()
+                keptRefNodes = set()
                 for pid in removedNodeList:
-                    removedNodeList[pid] = {nid: n for nid, n in removedNodeList[pid].items() if nid not in usedNodeIds}
+                    keptRefNodes |= {nid for nid in removedNodeList[pid] if nid in refNodeIds and nid not in usedNodeIds}
+                    removedNodeList[pid] = {nid: n for nid, n in removedNodeList[pid].items()
+                                            if nid not in usedNodeIds and nid not in refNodeIds}
                     nodeMan.RemoveNodes(removedNodeList[pid])
+                if keptRefNodes:
+                    print(f"  ⚠️ DWI BoundaryDistance: 지운 바깥 요소의 절점 {len(keptRefNodes)}개({sorted(keptRefNodes)[:10]}"
+                          f"{' …' if len(keptRefNodes) > 10 else ''})는 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 등)가 "
+                          f"가리켜 지우지 않고 요소 없는 절점으로 남긴다")
 
                 nodeSetInside.AddNodes(boundaryNodes)
                 
