@@ -118,13 +118,13 @@
 - [ ] A37 v135 적대 리뷰 다시(체인·DTI, 강체벽) · M · v135/ck:18
 
 ### 메인 — SIF·빌드·문서
-- [ ] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S
+- [x] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S → **serviceApptainers/BuildAll.sh(백업 .bak-20261201-f6) — Post 날짜 KST, Post 판 해시·release.json, Pre·Post 따로 --release-json/--sums, SKIP_NOTIFY 는 ALL_SKIP_NOTIFY 로 따로. 문법·논리만 확인(굽기로 끝까지는 다음 통합 굽기 때)**
 - [x] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S → **11-30: SIF 안 VERSION 첫 줄 v142(KooSlurm 정규식으로 읽힘), 판 해시·release.json 만듦, 헤드 교체**
-- [ ] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21
+- [x] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21 → **502515a — --jobs=${NUITKA_JOBS:-8}(기본 그대로)**
 - [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S
 - [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
 - [ ] A79 낡은 메모리 표기 · S
-- [ ] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh
+- [x] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh → **502515a(build_without·build_all_312·build_KooChainRun_312 가 시작 때 커밋을 잡아 lib/<모듈>/BUILD_COMMIT) + BuildSmartTwinPreprocessor.sh(백업 .bak-20261201-bc)가 그것을 판 글자·release.json 에 — 셋 같으면 그 커밋, 다르면 KMM=…,KCR=…,KAM=…, 없으면 unknown(세 경우 set -euo pipefail 로 시험)**
 
 ## 새로 찾은 것(묶음 중 발견 — 다음 차례 후보)
 - [x] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3 → **7a45157 — diagnose 는 병합을 메모리로만(status 는 원래 읽기만), rerun 은 그대로 씀**
