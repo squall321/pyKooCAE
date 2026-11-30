@@ -9,6 +9,7 @@
   [A29] IncludeWallInGeneral + RobustContact 에 모델 GENERAL 이 있으면 rc 1 이었다(RobustContact 가 바뀐 SINGLE_SURFACE 를 세그먼트
         묶음으로 바꿔 바닥판을 넣을 곳이 없었다) → 한 각도는 바닥판 바깥 면을 그 세그먼트 묶음에 넣는다. 여러 각도는 그 묶음을
         각도마다 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 예전처럼 rc 1 + 까닭
+  [A30] 도움말 IncludeWallInGeneral 에 종료 코드 1 조건
 
 실행: venv312/bin/python tests/test_pre_deferred_m2.py [a25 a26 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -159,7 +160,7 @@ def a26():
                   f"{counts}")
 
 
-# ── A29 IncludeWallInGeneral + RobustContact(모델 GENERAL) ─────────────────────────────────────────────────────
+# ── A29·A30 IncludeWallInGeneral + RobustContact(모델 GENERAL) ─────────────────────────────────────────────────────
 GEN9 = ("*SET_PART_LIST\n" + f10(9) + f10(1) + "*CONTACT_AUTOMATIC_GENERAL_ID\n" + f"{5:10d}usergen\n" + f10(9, 0, 2, 0)
         + f10(0.2, 0.1) + f10(1.0, 1.0))
 
@@ -213,6 +214,16 @@ def a29():
               and "Fast DOE mode 초기화 실패" in log3, f"rc={rc3} " + log3[-400:])
 
 
+def a30():
+    print("[A30] 도움말 — IncludeWallInGeneral 의 종료 코드 1 조건")
+    sys.path.insert(0, str(R.GEN))
+    from KooCLIHelp import kmm_catalog   # noqa: E402
+    keys = [k for m in kmm_catalog.CATALOG.modes if m.name == "DROP_ATTITUDE" for k in m.keys if k.name == "IncludeWallInGeneral"]
+    desc = keys[0].desc if keys else ""
+    check("[A30] DROP_ATTITUDE IncludeWallInGeneral 설명에 종료 코드 1 조건(분해·범위·여러 각도 RobustContact)이 있다",
+          "종료 코드 1" in desc and "DecomposeGeneralContact" in desc and "RobustContact" in desc and "여러 각도" in desc, desc)
+
+
 # ── 여러 각도 DROP 의 비 Fast 경로 ───────────────────────────────────────────────────────────────────────────────
 # Fast 초기화를 일부러 실패시켜 여러 각도 DROP 의 비 Fast 경로를 탄다(_CacheBaseKeyword 가 예외) — 소스로만 돌 수 있다
 WRAP = """# 시험용 — Fast 초기화를 실패시켜 KMM 을 돌린다
@@ -240,7 +251,7 @@ def run_nofast(name, files, opt):
 
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a26)
-    for f in (a25, a26, a29):
+    for f in (a25, a26, a29, a30):
         if only and f.__name__ not in only:
             continue
         try:

@@ -269,7 +269,7 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
          K("D2RDtmax/D2ROffset", "실수", "0", "강체 전환 시 최대 dt / OFFSET"),
          K("D2RLrb", "정수", "0", "전환 파트들을 합칠 선도 강체 파트 ID. 0 이면 파트별 독립 강체(파트 간 CNRB 가 있으면 Error 30164)"),
          K("NonReflectingBoundary", "True/False", "False", "바닥판 아랫면 BOUNDARY_NON_REFLECTING (응력파 흡수)"),
-         K("IncludeWallInGeneral", "True/False", "False", "바닥판을 일반 접촉에 포함"),
+         K("IncludeWallInGeneral", "True/False", "False", "바닥판을 일반 접촉에 포함 — 모델 AUTOMATIC_GENERAL 이 있으면 그것이 바뀐 범위(파트 묶음·모든 파트·RobustContact 세그먼트 묶음)에 바닥판을 넣고, 없으면 바닥판까지 든 GENERAL 을 만든다. 종료 코드 1: GENERAL 을 DecomposeGeneralContact 로 분해했거나 범위가 그 셋이 아닐 때, RobustContact 와 여러 각도를 한 번에 돌릴 때(각도마다 따로)"),
          K("ConvertGeneralToSingleSurface", "True/False", "True", "모델의 일반 접촉을 SINGLE_SURFACE 로 전환"),
          K("EnsureSingleSurface", "True/False", "False", "SINGLE_SURFACE 접촉이 없으면 생성"),
          K("DecomposeGeneralContact", "True/False", "False", "AUTOMATIC_GENERAL 을 파트쌍 접촉으로 자동 분해"),
