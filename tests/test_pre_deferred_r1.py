@@ -334,9 +334,10 @@ def a14():
     opt = "*Inputfile\nmodel.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
     d, rc, log = R.run("a14_dec", {"model.k": main2, "inc2.k": inc2}, opt)
     master = R.read(Path(d) / "dec", "master.k")
-    check("[A14] DECOMPOSE_K — 보존 인클루드(inc2.k)가 정의하는 thk 를 globals.k 의 식이 먼저 쓴다 → ⚠️, master.k 는 예전 그대로",
-          rc == 0 and "⚠️" in log and "thk" in log and "inc2.k" in log and master.index("globals.k") < master.index("inc2.k"),
-          f"rc={rc} " + log[-400:])
+    # R2(미룬 일 A14 남은 것)부터는 알림 대신 그 식을 globals_after.k 로 옮겨 master.k 에서 inc2.k 뒤에 읽는다
+    check("[A14] DECOMPOSE_K — 보존 인클루드(inc2.k)가 정의하는 thk 를 쓰는 식은 globals_after.k 로 옮겨 inc2.k 뒤에 읽는다",
+          rc == 0 and "globals_after.k" in log and "thk" in R.read(Path(d) / "dec", "globals_after.k")
+          and master.index("globals.k") < master.index("inc2.k") < master.index("globals_after.k"), f"rc={rc} " + log[-400:])
     main3 = R.cube_deck("*INCLUDE\ninc2.k\n*PARAMETER_EXPRESSION\nR t2        loc0*2\n").replace(
         "*KEYWORD\n", "*KEYWORD\n*PARAMETER\nR loc0    1.0\n")
     d, rc, log = R.run("a14_dec_ok", {"model.k": main3, "inc2.k": inc2}, opt)

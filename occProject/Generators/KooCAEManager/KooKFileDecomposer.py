@@ -102,11 +102,13 @@ class KFileDecomposer:
         for grp in all_groups:
             self._write_group_file(grp, groups_dir)
 
-        # 4. 공통 파일들 출력
+        # 4. 공통 파일들 출력 — 보존 인클루드 정의를 써야 하는 원문 블록은 globals.k 대신 globals_after.k 로(미룬 일 A14·A03)
+        self._after_ids, self._after = self._pt_after_blocks()
         self._write_sections_file()
         self._write_materials_file()
         self._write_inter_group_contacts_file()
         self._write_globals_file()
+        self._write_globals_after_file()
         self._write_controls_file()
 
         # 5. master.k
@@ -619,6 +621,8 @@ class KFileDecomposer:
                       f"KMM 은 *CASE 를 지원하지 않아 구간 안 카드는 모든 케이스에 들어간다(덱 확인)")
             wrote_header = False
             for kw_name, block in self._iter_uninterpreted_filtered(exclude_prefix="SECTION_"):
+                if id(block) in getattr(self, '_after_ids', ()):   # globals_after.k 에 쓴다(보존 인클루드 뒤에 읽는다)
+                    continue
                 if not wrote_header:
                     f.write("$\n$--- Uninterpreted keywords (raw, preserved) ---\n$\n")
                     wrote_header = True
@@ -673,19 +677,98 @@ class KFileDecomposer:
                 f.write("$$ --- Preserved passthrough includes (IGA/PARAMETER_LOCAL/user-specified) ---\n")
                 for base in copied_includes:
                     f.write(f"*INCLUDE\n{base}\n")
+            # 보존 인클루드의 정의를 쓰는 원문 블록 — 그 *INCLUDE 뒤에 읽는다(미룬 일 A14·A03)
+            if os.path.exists(os.path.join(self.output_dir, "globals_after.k")):
+                f.write("*INCLUDE\nglobals_after.k\n")
             f.write("*END\n")
         print(f"  → {master_path} (passthrough includes preserved: {len(copied_includes)})")
         if copied_includes:
             self._warn_param_order()
-            # 보존 인클루드 파라미터를 쓴 원문 블록 — master.k 가 globals.k 등을 보존 인클루드보다 먼저 읽어 &참조로 둘 수 없다(미룬 일 A03)
+            # 보존 인클루드 파라미터를 쓴 원문 블록 — globals_after.k 에 &참조 판으로 쓴 것 말고는 숫자로 남는다(미룬 일 A03)
             warn = getattr(self.dynaImporter, 'WarnPassthroughParams', None)
             if warn is not None:
-                warn([], "DECOMPOSE_K 출력")
+                warn([(kw, b) for kw, b, alt in getattr(self, '_after', ()) if alt is not None], "DECOMPOSE_K 출력")
+
+    def _pt_after_blocks(self):
+        """globals.k 에 갈 원문 블록 가운데 master.k 에서 보존 인클루드 뒤에 읽어야 하는 것 → (블록 id 집합, [(키워드, 블록, &참조
+        판 또는 None)]) (미룬 일 A14 남은 것·A03). ① 보존 인클루드에서만 정의한 전역 이름을 맨이름으로 쓰는 *PARAMETER_EXPRESSION
+        블록과, 옮긴 블록이 정의한 이름을 쓰는 식 블록(차례로) — 예전엔 globals.k 가 보존 인클루드보다 먼저 읽혀 정의 전 참조였다.
+        ② 보존 인클루드 파라미터를 &참조로 둔 판이 있는 원문 블록(A03). 옮길 식 블록이 globals.k 에 남는 LOCAL 정의를 쓰면(다른
+        파일에서는 보이지 않는다) ①은 옮기지 않는다 — 예전처럼 ⚠️(_warn_param_order)."""
+        import re
+        from KooCAEManager.KooParameterResolver import ParameterResolver
+        dm = self.dynaImporter.dynaManager
+        pt = set(getattr(dm, '_pt_defs', None) or {}) - set(getattr(dm, '_pt_inline_defs', None) or ())
+        if not pt or not getattr(dm, '_include_passthrough_data', None):
+            return set(), []
+        res = ParameterResolver()
+        info = []   # (블록, 머리, 정의한 이름, 맨이름으로 쓴 이름)
+        for kw, block in self._iter_uninterpreted_filtered(prefix="PARAMETER"):
+            hdr = res.ParseHeader(kw)
+            if hdr is None or hdr[0] == 'dup':
+                continue
+            defs, refs = set(), set()
+            for ln in block:
+                s = str(ln)
+                if not s.strip() or s.lstrip().startswith('$'):
+                    continue
+                if hdr[0] == 'param':
+                    defs.update(n for _, n, _ in res._split_parameter_line(s))
+                    continue
+                e = res._split_expression_line(s) if s[:10].strip() else ('R', '', s.strip())
+                if not e:
+                    continue
+                if e[1]:
+                    defs.add(e[1])
+                if e[0] != 'C':
+                    refs.update(t.lower() for t in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', e[2]))
+            info.append((block, hdr, defs, refs))
+        moved = {id(b) for b, h, d, r in info if h[0] == 'expr' and r & pt}
+        while True:
+            names = set().union(*[d for b, h, d, r in info if id(b) in moved])
+            more = {id(b) for b, h, d, r in info if id(b) not in moved and h[0] == 'expr' and r & names}
+            if not more:
+                break
+            moved |= more
+        local_left = set().union(*[d for b, h, d, r in info if id(b) not in moved and 'LOCAL' in h[1]])
+        if any(r & local_left for b, h, d, r in info if id(b) in moved):
+            moved = set()
+        alts = getattr(dm, '_pt_block_alts', None) or {}
+        out = []
+        for kw, block in self._iter_uninterpreted_filtered(exclude_prefix="SECTION_"):
+            a = alts.get(id(block))
+            if id(block) in moved:
+                out.append((kw, block, None))
+            elif a is not None and a[0] is block and not kw.startswith('PARAMETER'):
+                out.append((kw, block, a[1]))
+        return {id(b) for _, b, _ in out}, out
+
+    def _write_globals_after_file(self):
+        """globals_after.k — master.k 에서 보존 인클루드 뒤에 읽는 원문 블록(_pt_after_blocks). &참조 판이 있으면 그 판으로."""
+        if not getattr(self, '_after', None):
+            return
+        out_path = os.path.join(self.output_dir, "globals_after.k")
+        dm = self.dynaImporter.dynaManager
+        with open(out_path, 'w') as f:
+            f.write("*KEYWORD\n$ KOO_DECOMPOSED_NO_AUTO_PASSTHROUGH\n")
+            f.write("$\n$--- Raw blocks using definitions of preserved includes (read after them in master.k) ---\n$\n")
+            for kw_name, block, alt in self._after:
+                f.write(raw_keyword_line(dm, kw_name, block))
+                for k, line in enumerate(block):
+                    s = alt[k][0] if alt and k in alt else line
+                    f.write(s if s.endswith('\n') else s + '\n')
+            f.write("*END\n")
+        moved = [kw for kw, _, alt in self._after if alt is None]
+        if moved:
+            print(f"  DECOMPOSE_K: 보존 인클루드의 정의를 쓰는 *PARAMETER_EXPRESSION 블록 {len(moved)}개를 globals_after.k 로 옮겨 master.k 에서 "
+                  f"그 *INCLUDE 뒤에 읽는다(LS-DYNA 는 읽는 차례로 정의를 본다 — 예전엔 globals.k 가 먼저 읽혔다)")
+        print(f"  → {out_path}")
 
     def _warn_param_order(self):
         """master.k 는 globals.k(덱의 *PARAMETER 계열 원문 블록)를 보존 인클루드보다 먼저 읽는다. globals.k 의 식이 보존 인클루드가
         정의하는 전역 파라미터를 쓰면 LS-DYNA 는 정의 전 참조로 읽는다(R16 — 정의는 읽는 차례로 보인다. 덱에서는 *INCLUDE 뒤였다,
-        미룬 일 A14). 출력은 그대로 두고 그 이름을 알린다 — 원래 차례를 되살리려면 블록과 *INCLUDE 의 원래 자리가 필요하다."""
+        미룬 일 A14). 그런 블록은 globals_after.k 로 옮겨 그 *INCLUDE 뒤에 읽게 한다(_pt_after_blocks) — 옮기지 못한 것(globals.k 에
+        남는 LOCAL 정의를 쓰는 식, 훑기를 못 한 덱)만 그 이름을 알린다."""
         import re
         from KooCAEManager.KooParameterResolver import ParameterResolver
         res = ParameterResolver()
@@ -717,7 +800,7 @@ class KFileDecomposer:
         hits = {}
         for kw_name, block in self._iter_uninterpreted_filtered(prefix="PARAMETER"):
             hdr = res.ParseHeader(kw_name)
-            if hdr is None or hdr[0] != 'expr':
+            if hdr is None or hdr[0] != 'expr' or id(block) in getattr(self, '_after_ids', ()):   # globals_after.k 로 옮긴 블록은 됐다
                 continue
             for ln in block:
                 s = str(ln)

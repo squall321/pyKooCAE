@@ -135,12 +135,13 @@ def a03():
     inc = at(t, "*INCLUDE\n prm.k")
     check("[A03] MERGE_K — *DEFINE_FRICTION '&fric' 이 보존 *INCLUDE prm.k 뒤", rc == 0 and inc >= 0 and at(t, "*DEFINE_FRICTION") > inc
           and rows(t, "*DEFINE_FRICTION") and cell(rows(t, "*DEFINE_FRICTION")[0], 1) == "&fric", f"rc={rc} {inc} " + log[-300:])
-    # DECOMPOSE_K — globals.k 를 보존 인클루드보다 먼저 읽어 &참조로 둘 수 없다 → 숫자 + ⚠️
+    # DECOMPOSE_K — 원문 블록은 globals_after.k 에 &참조 그대로(master.k 에서 보존 인클루드 뒤), 해석하는 카드는 숫자 + ⚠️
     dopt = "*Inputfile\nmodel.k\n*PreserveIncludes\nprm.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
     d, rc, log = R.run("a03_dec", {"model.k": a03_deck(), "prm.k": PRM}, dopt)
-    g = R.read(Path(d) / "dec", "globals.k")
-    check("[A03] DECOMPOSE_K — globals.k 의 원문 블록은 숫자 0.15, ⚠️ 로 알림(prm.k·&fric)",
-          rc == 0 and "&fric" not in g and "0.15" in g and "⚠️" in log and "&fric" in log and "prm.k" in log, f"rc={rc} " + log[-400:])
+    g, ga, ms = R.read(Path(d) / "dec", "globals.k"), R.read(Path(d) / "dec", "globals_after.k"), R.read(Path(d) / "dec", "master.k")
+    check("[A03] DECOMPOSE_K — *DEFINE_FRICTION '&fric' 은 globals_after.k(master.k 에서 prm.k 뒤), globals.k 엔 없다, 해석 카드는 ⚠️",
+          rc == 0 and "DEFINE_FRICTION" not in g and rows(ga, "*DEFINE_FRICTION") and cell(rows(ga, "*DEFINE_FRICTION")[0], 1) == "&fric"
+          and 0 <= ms.find("prm.k") < ms.find("globals_after.k") and "⚠️" in log and "*CONTROL_TERMINATION" in log, f"rc={rc} " + log[-400:])
 
 
 # ── A04 ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -302,9 +303,46 @@ def a02():
           repr(s.getvalue()))
 
 
+# ── A14 남은 것 ───────────────────────────────────────────────────────────────────────────────────────────
+DEC = "*Inputfile\nmodel.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
+INC2 = "*KEYWORD\n*PARAMETER_LOCAL\nR loc      1.0\n*PARAMETER\nR thk      2.0\n*END\n"   # LOCAL 이 있어 자동 보존, thk 는 전역
+
+
+def a14():
+    print("[A14] DECOMPOSE_K — 보존 인클루드 정의를 쓰는 식을 그 *INCLUDE 뒤에 읽게")
+    main = R.cube_deck("*INCLUDE\ninc2.k\n*PARAMETER_EXPRESSION\nR t2        thk*2\n*PARAMETER_EXPRESSION\nR t3        t2+1\n"
+                       "*PARAMETER\nR k9       5.0\n*CONTROL_TERMINATION\n" + f10("&t3"))
+    d, rc, log = R.run("a14_dec", {"model.k": main, "inc2.k": INC2}, DEC)
+    g, ga, ms = R.read(Path(d) / "dec", "globals.k"), R.read(Path(d) / "dec", "globals_after.k"), R.read(Path(d) / "dec", "master.k")
+    check("[A14] 식 t2(thk 를 씀)·t3(t2 를 씀)은 globals_after.k, master.k 에서 inc2.k 뒤 — 평범한 *PARAMETER k9 는 globals.k 에 그대로",
+          rc == 0 and "thk*2" in ga and "t2+1" in ga and "thk*2" not in g and "t2+1" not in g and "k9" in g
+          and 0 <= ms.find("inc2.k") < ms.find("globals_after.k") and ms.find("globals.k") < ms.find("inc2.k"), f"rc={rc} " + log[-400:])
+    check("[A14] 정의 전 참조 ⚠️ 없이 옮겼다고 알림", rc == 0 and "먼저 읽는다" not in log and "globals_after.k" in log, log[-400:])
+    # 의미 — master.k 를 다시 읽으면 t3 = 2·2+1 = 5 (보존 인클루드 뒤에 식을 세어 정의 전 참조 알림 없음)
+    if ms:
+        d2, rc2, log2 = R.run("a14_dec_reread", {}, "*Inputfile\n@D@/dec/master.k\n*Mode\nTRANSFORM,1\n**Transform,1\nTranslation,0,0,0\n"
+                              "**EndTransform\n*End\n".replace("@D@", str(d)))
+        t2 = R.read(Path(d) / "dec", "master_trans.k")
+        term = rows(t2, "*CONTROL_TERMINATION")
+        check("[A14] master.k 다시 읽기 — 식을 정의보다 뒤 값으로 센 알림·미해결 없음(LS-DYNA 처럼 읽는 차례로 정의된다), ENDTIM 5.0",
+              rc2 == 0 and term and R.try_(lambda: float(cell(term[0], 0))) == 5.0 and "정의보다 뒤에 나온 값" not in log2
+              and "미해결" not in log2, f"rc={rc2} {term} " + log2[-400:])
+    # globals.k 에 남는 LOCAL 정의를 쓰는 식 — 옮기면 보이지 않는다 → 예전처럼 globals.k + ⚠️
+    loc = R.cube_deck("*INCLUDE\ninc2.k\n*PARAMETER_LOCAL\nR mm       3.0\n*PARAMETER_EXPRESSION\nR t2        thk*mm\n")
+    d, rc, log = R.run("a14_dec_local", {"model.k": loc, "inc2.k": INC2}, DEC)
+    g = R.read(Path(d) / "dec", "globals.k")
+    check("[A14] 식이 globals.k 의 LOCAL(mm)도 쓰면 옮기지 않는다 — globals.k 그대로 + 예전 ⚠️(thk ← inc2.k), globals_after.k 없음",
+          rc == 0 and "thk*mm" in g and not (Path(d) / "dec" / "globals_after.k").exists() and "먼저 읽는다" in log, f"rc={rc} " + log[-400:])
+    # 보존 인클루드 없는 덱 — globals_after.k 없음(예전 그대로)
+    d, rc, log = R.run("a14_dec_plain", {"model.k": R.cube_deck("*PARAMETER\nR thk      2.0\n*PARAMETER_EXPRESSION\nR t2        thk*2\n")}, DEC)
+    check("[A14] 보존 인클루드 없는 덱 — globals_after.k 없음, master.k 에 그 줄 없음",
+          rc == 0 and not (Path(d) / "dec" / "globals_after.k").exists() and "globals_after" not in R.read(Path(d) / "dec", "master.k"),
+          f"rc={rc}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a03", a03), ("a04", a04), ("a02", a02)):
+    for name, fn in (("a03", a03), ("a04", a04), ("a02", a02), ("a14", a14)):
         if not only or name in only:
             fn()
     print()
