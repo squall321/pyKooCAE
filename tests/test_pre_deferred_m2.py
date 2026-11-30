@@ -4,8 +4,10 @@
 
   [A25] DWI BoundaryDistance(DampingSpring)가 바깥 요소를 지울 때 PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 만 가리키는
         절점까지 *NODE 에서 지워 그 카드가 없는 절점을 가리켰다 → 그 절점은 남기고 알린다
+  [A26] 파트 지정(GenerationMode Part) DWI 의 3단 원통(Dimension 7값)이 NotImplementedError 로 죽었다 → 가운데 단 파트·재질·
+        TIED 둘·초기 속도를 다른 두 경로와 같게 만든다
 
-실행: venv312/bin/python tests/test_pre_deferred_m2.py (KMM 열 번 안팎, 몇 분)
+실행: venv312/bin/python tests/test_pre_deferred_m2.py [a25 a26 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -48,6 +50,11 @@ def dwi2(mode, imp, extra, xs, ys):
                      f"Height,{rep(100)}\nInitialVelocityX,{rep(0)}\nInitialVelocityY,{rep(0)}\nInitialVelocityZ,{rep(0)}\n"))
 
 
+def runs_in_order(d, deck_name):
+    """C.runs_of 와 같되 만든 차례(덱 mtime)로 — Run_<시각>_<무작위> 는 같은 초에 만든 폴더끼리 이름 차례가 만든 차례와 다르다."""
+    return sorted(C.runs_of(d, deck_name), key=lambda r: (Path(r[0]) / deck_name).stat().st_mtime_ns)
+
+
 def rows_of(text, kw):
     """정확히 kw 인 블록들의 데이터 줄(주석·빈 줄 뺌)을 한 목록으로."""
     return [r for _, rows in R.kw_blocks(text, kw) for r in rows]
@@ -82,8 +89,78 @@ def a25():
     check("[A25] 남긴 절점을 알린다(⚠️·「요소 밖 카드」)", "⚠️" in log and "요소 밖 카드" in log, log[-600:])
 
 
+# ── A26 파트 지정 DWI 3단 원통 ────────────────────────────────────────────────────────────────────────────────────
+def bypart(imp, locmode="1X1", extra=""):
+    """파트 지정(GenerationMode Part) DWI — 판 파트 1, 충격점은 LocationMode 로."""
+    return ("*Inputfile\nmodel.k\n*RunDirectoryMode,True,runs\n*Mode\nDROP_WEIGHT_IMPACT_TEST,1\n**DropWeightImpactTest,1\nTFinal,0.0001\n"
+            "DT,1e-05\nHeight,100\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nGravity,9810\n" + imp
+            + "MeshSize,0.25\nDensityImpactor,7.85e-09\nYoungsModulusImpactor,200000.0\nPoissonRatioImpactor,0.3\n"
+            f"GenerationMode,Part\nPartIDs,1\nLocationMode,{locmode}\n{extra}OffsetDistance,0.05\nYoungsModulusWall,10000.0\n"
+            "PoissonRatioWall,0.3\nDensityWall,1e-09\n**EndDropWeightImpactTest\n*End\n")
+
+
+def card1s(t, kw):
+    """kw(_ID 꼴) 블록마다 ID 카드 다음 카드 1 의 앞 네 칸(SSID·MSID·SSTYP·MSTYP)."""
+    return [R.try_(lambda: R.ints(rows[1][:40], 10), []) for _, rows in R.kw_blocks(t, kw) if len(rows) > 1]
+
+
+def elastic_rho(t):
+    """*MAT_ELASTIC(_TITLE) → {MID: RO}."""
+    out = {}
+    for kw in ("*MAT_ELASTIC", "*MAT_ELASTIC_TITLE"):
+        for _, rows in R.kw_blocks(t, kw):
+            r = rows[1] if kw.endswith("_TITLE") and len(rows) > 1 else (rows[0] if rows else "")
+            mid, rho = R.try_(lambda: int(r[:10]), None), R.try_(lambda: float(r[10:20]), None)
+            if mid is not None:
+                out[mid] = rho
+    return out
+
+
+def a26():
+    print("[A26] 파트 지정(GenerationMode Part) DWI 3단 원통 — 고무 끝·가운데 단·본체 (예전엔 NotImplementedError)")
+    imp3 = C.IMPS[1][1]   # 반지름 0.3·바깥 0.4·앞 높이 0.2·가운데 반지름 0.35·가운데 높이 0.2·본체 반지름 0.4·본체 높이 0.2
+    for tag, locmode, nrun, extra, want_rho in (("1x1", "1X1", 1, "DensityImpactorMid,5e-09\n", 5.0e-9), ("2x1", "2X1", 2, "", 7.85e-9)):
+        d, rc, log = R.run("m2_a26_" + tag, {"model.k": C.PLATE}, bypart(imp3, locmode, extra))
+        rs = runs_in_order(d, "DropWeightImpactTestSet.k")
+        check(f"[A26] {locmode}: rc 0·Traceback 없음, Run 덱 {nrun}개", rc == 0 and R.no_tb(log) and len(rs) == nrun,
+              f"rc={rc} runs={len(rs)} " + log[-500:])
+        counts = []
+        for k, (_, t, dti) in enumerate(rs):
+            ties = [(f[0], f[1]) for f in card1s(t, "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID") if len(f) >= 2]
+            floor = [f[1] for f in card1s(t, "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID") if len(f) >= 2]
+            ivg = [R.try_(lambda: int(rows[0][:10]), -1) for _, rows in R.kw_blocks(t, "*INITIAL_VELOCITY_GENERATION")]
+            # 묶음 둘: 앞 → 가운데, 가운데 → 본체
+            front, mid, body = (ties[0][0], ties[0][1], ties[1][1]) if len(ties) == 2 and ties[0][1] == ties[1][0] else (None, None, None)
+            check(f"[A26] {locmode} 덱 {k + 1}: TIED 둘(앞→가운데→본체), 바닥 접촉은 앞 단, 초기 속도 셋(앞·가운데·본체)",
+                  mid is not None and front in floor and sorted(ivg) == sorted([front, mid, body]), f"ties={ties} floor={floor} ivg={ivg}")
+            nd = R.nodes(t)
+            mel = [nodes for eid, lst in R.elements(t).items() for pid, nodes in lst if pid == mid]
+            zs = [nd[n][2] for ns in mel for n in ns if n in nd]
+            # 가운데 단 = 앞 단 위(시편 꼭대기 0 + 띄움 0.05 + 앞 높이 0.2)부터 가운데 높이 0.2
+            check(f"[A26] {locmode} 덱 {k + 1}: 가운데 단 솔리드가 있고 높이가 0.25 ~ 0.45", bool(mel) and zs and abs(min(zs) - 0.25) < 1e-4
+                  and abs(max(zs) - 0.45) < 1e-4, f"요소 {len(mel)} z={min(zs) if zs else None}~{max(zs) if zs else None}")
+            mid_mid = R.part_cards(t).get(mid, (None, None))[1]
+            check(f"[A26] {locmode} 덱 {k + 1}: 가운데 단 재질 밀도 {want_rho:g}" + (" (DensityImpactorMid)" if extra else " (키 없으면 본체 값)"),
+                  mid_mid is not None and R.near(elastic_rho(t).get(mid_mid) or 0.0, want_rho), f"MID {mid_mid} {elastic_rho(t)}")
+            rm = C.directive(dti, "RemovePartbyID") or []
+            check(f"[A26] {locmode} 덱 {k + 1}: 다음 단계 DTI 가 가운데 단 파트도 지운다", mid is not None and str(mid) in rm, f"{rm} mid={mid}")
+            # 앞 충격점의 가운데 단이 남으면 절점이 두 원통(3 떨어짐)에 흩어진다 — 경계 상자가 원통 하나(지름 0.7) 크기여야 한다
+            xs, ys = [nd[n][0] for ns in mel for n in ns if n in nd], [nd[n][1] for ns in mel for n in ns if n in nd]
+            box = (max(xs) - min(xs), max(ys) - min(ys)) if xs else (-1.0, -1.0)
+            cx = (max(xs) + min(xs)) / 2.0 if xs else None
+            counts.append((len(ties), len(ivg), round(cx, 3) if cx is not None else None))
+            check(f"[A26] {locmode} 덱 {k + 1}: 가운데 단 절점이 원통 하나(지름 0.7) 크기 안", 0.0 <= max(box) <= 0.7 + 1e-4, f"box={box}")
+        if nrun > 1:   # 2X1 충격점 = 판 파트 x 최소·최대(0·3), y 가운데. 경계 상자 가운데는 사면체 절점 탓에 조금(< 0.05) 어긋난다
+            check(f"[A26] {locmode}: 충격점마다 장치가 쌓이지 않는다(TIED·초기 속도 수가 같고 가운데 단은 제 충격점 x 0·3 에)",
+                  len({c[:2] for c in counts}) == 1 and [c[2] is not None and abs(c[2] - x) < 0.05 for c, x in zip(counts, (0.0, 3.0))] == [True, True],
+                  f"{counts}")
+
+
 if __name__ == "__main__":
-    for f in (a25,):
+    only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a26)
+    for f in (a25, a26):
+        if only and f.__name__ not in only:
+            continue
         try:
             f()
         except Exception as e:   # 한 묶음이 죽어도 나머지는 본다(수정 전 코드로 돌릴 때)

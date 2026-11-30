@@ -5565,13 +5565,6 @@ class KooDynaAdvancedModification:
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
         self._dwiSpecimenModified = ""
         fall_g = self._ResolveFallGravity(option, "DROP_WEIGHT_IMPACT_TEST")
-        # 3단 실린더(dimension 7값)는 byPart(GenerationMode=Part) 경로 미지원.
-        # 주 경로(DampingSpring/OutsideRigid)를 사용하거나 2단으로 입력할 것.
-        _dim = option.get("Dimension", [])
-        if option.get("Type", "").lower() == "cylinder" and len(_dim) >= 7:
-            raise NotImplementedError(
-                "[IMPACT] 3단 실린더(7값 dimension)는 GenerationMode=Part(byPart) 미지원. "
-                "GenerationMode를 DampingSpring 또는 OutsideRigidElement로 사용하세요.")
         if "TFinal" in option:
             tfinal = option["TFinal"]
         else:
@@ -5698,8 +5691,11 @@ class KooDynaAdvancedModification:
         secMan = self.dynaImporter.sectionManager
         
         impactFrontPart = None   # 구 임팩터는 앞 단이 없다 — 다음 단계 DTI 가 지울 DWI 접촉을 고를 때 쓴다(v131 리뷰 R7)
+        impactMidPart = None     # 3단 원통(dimension 7값)의 가운데 단 — 다른 두 DWI 경로와 같다. 예전엔 NotImplementedError(남은 결함 A26)
         if impactorType.lower() == "cylinder":
             impactorPart, materialImpactor, sectionImpactor, impactElemMan, impactFrontPart, materialImpactorFront, sectionImpactorFront, impactFrontElemMan = self.CreateCylinderImpactorPart(option)
+            if len(dimension) >= 7:
+                impactMidPart, materialImpactorMid, sectionImpactorMid, impactMidElemMan = self.CreateCylinderMidImpactorPart(option)
         else:
             impactorPart, materialImpactor, sectionImpactor, impactElemMan = self.CreateSphereImpactorPart(option)
         wallPart, materialWall, sectionWall, wallElemMan = self.CreateWallPart(option)        
@@ -5727,6 +5723,8 @@ class KooDynaAdvancedModification:
                 reusable_pids = {impactorPart.id, wallPart.id}
                 if impactorType.lower() == "cylinder":
                     reusable_pids.add(impactFrontPart.id)
+                if impactMidPart is not None:
+                    reusable_pids.add(impactMidPart.id)
                 cached_base, base_state = self._CacheBaseKeyword(
                     reusable_part_ids=reusable_pids)
                 print(f"Fast DOE mode 활성화 (DropWeightImpactTestbyPart): 베이스 캐시 완료 ({len(cached_base)//1024//1024}MB)")
@@ -5791,6 +5789,8 @@ class KooDynaAdvancedModification:
                         if impactorType.lower() == "cylinder":
                             if pid == impactFrontPart.id:
                                 continue
+                        if impactMidPart is not None and pid == impactMidPart.id:
+                            continue
                         pidPart = self.dynaImporter.partManager.parts[pid]
                         elemMan : ElementManager = pidPart.elementManager
                         if pid in removedElemList:
@@ -5817,6 +5817,11 @@ class KooDynaAdvancedModification:
                     if impactorType.lower() == "cylinder":
                         self.dynaImporter.initialManager.RemoveInitial(initVFront.id)
                         self.dynaImporter.contactManager.RemoveContact(tiedContactImpactortoFront)
+                    if impactMidPart is not None:   # 가운데 단도 충격점마다 새로 만든다(다른 두 경로와 같다)
+                        nodeMan.RemoveNodes(impactMidElemMan.GetElementNodes())
+                        impactMidElemMan.RemoveAllElements()
+                        self.dynaImporter.initialManager.RemoveInitial(initVMid.id)
+                        self.dynaImporter.contactManager.RemoveContact(tiedContactMidtoBack)
                     self.dynaImporter.SyncronizeMaxID()
                 
                 removedElemList = {}
@@ -5834,17 +5839,25 @@ class KooDynaAdvancedModification:
                 elif impactorType.lower() == "cylinder":
                     radius = dimension[0]
                     outerRadius = dimension[1]
-                    height1 = dimension[2]
-                    height2 = dimension[3]
-                    backRadius = dimension[4]
+                    if impactMidPart is not None:   # 3단(7값): [radius, outerRadius, hFront, midRadius, hMid, backRadius, hBack]
+                        height1, midRadius, heightMid, backRadius, height2 = dimension[2:7]
+                    else:                           # 2단(5값): [radius, outerRadius, hFront, hBack, backRadius]
+                        height1 = dimension[2]
+                        height2 = dimension[3]
+                        backRadius = dimension[4]
+                        midRadius = 0
+                        heightMid = 0
                     impactLoc = [locX[j], locY[j], zMax+offset_distance]
                     zDir = np.array([0.0, 0.0, 1.0])
-                    simodule = self.moduleManager.CreateCylinderwithMassImpactModule("Impact Cylinder", radius, outerRadius, height1, height2, impactLoc, zDir, backRadius)
+                    simodule = self.moduleManager.CreateCylinderwithMassImpactModule("Impact Cylinder", radius, outerRadius, height1, height2, impactLoc, zDir, backRadius, midRadius, heightMid)
                     simodule.SetMeshSize(meshSize)
                     simodule.GenerateShape()
                     impactorPart.GenerateTetraMeshfromShapes(simodule.shapesBack, meshSize, meshSize, 3)
                     self.dynaImporter.SyncronizeMaxID()
                     impactFrontPart.GenerateTetraMeshfromShapes(simodule.shapesFront, meshSize, meshSize, 3)
+                    if impactMidPart is not None:
+                        self.dynaImporter.SyncronizeMaxID()
+                        impactMidPart.GenerateTetraMeshfromShapes(simodule.shapesMid, meshSize, meshSize, 3)
                 self.dynaImporter.SyncronizeMaxID()
                 wallLocation = [locX[j], locY[j], zMin]
                 zDir = np.array([0.0, 0.0, -1.0])
@@ -5863,14 +5876,24 @@ class KooDynaAdvancedModification:
                     MSID = impactFrontPart.id
                     contactImpactortoObjects = self.dynaImporter.contactManager.CreateContactAutomaticSurfacetoSurface(SSID, MSID, SSTYP, MSTYP, SBOXID, MBOXID, SPR, MPR, FS, FD, DC, VC, VDC, PENCHK, BT, DT, SFS, SFM, SST, MST, SFST, SFMT, FSF, VSF)
                     contactImpactortoObjects.SetOptCardA(2)
-                    initVFront = self.dynaImporter.initialManager.CreateInitialVelocityGeneration(impactFrontPart.id, 2, 0, velocity[0], velocity[1], velocity[2])            
-                    MSID = impactorPart.id
-                    SSID = impactFrontPart.id            
-                    tiedContactImpactortoFront = self.dynaImporter.contactManager.CreateContactTiedSurfacetoSurfaceOffset(SSID, MSID, 3, 3, SBOXID, MBOXID, SPR, MPR, FS, FD, DC, VC, VDC, PENCHK, BT, DT, SFS, SFM, SST, MST, SFST, SFMT, FSF, VSF)
+                    initVFront = self.dynaImporter.initialManager.CreateInitialVelocityGeneration(impactFrontPart.id, 2, 0, velocity[0], velocity[1], velocity[2])
+                    if impactMidPart is not None:
+                        # 3단: 앞↔가운데↔본체 TIED 둘 + 가운데 단 초기 속도(다른 두 경로와 같다)
+                        initVMid = self.dynaImporter.initialManager.CreateInitialVelocityGeneration(impactMidPart.id, 2, 0, velocity[0], velocity[1], velocity[2])
+                        MSID = impactMidPart.id
+                        SSID = impactFrontPart.id
+                        tiedContactImpactortoFront = self.dynaImporter.contactManager.CreateContactTiedSurfacetoSurfaceOffset(SSID, MSID, 3, 3, SBOXID, MBOXID, SPR, MPR, FS, FD, DC, VC, VDC, PENCHK, BT, DT, SFS, SFM, SST, MST, SFST, SFMT, FSF, VSF)
+                        MSID = impactorPart.id
+                        SSID = impactMidPart.id
+                        tiedContactMidtoBack = self.dynaImporter.contactManager.CreateContactTiedSurfacetoSurfaceOffset(SSID, MSID, 3, 3, SBOXID, MBOXID, SPR, MPR, FS, FD, DC, VC, VDC, PENCHK, BT, DT, SFS, SFM, SST, MST, SFST, SFMT, FSF, VSF)
+                    else:
+                        MSID = impactorPart.id
+                        SSID = impactFrontPart.id
+                        tiedContactImpactortoFront = self.dynaImporter.contactManager.CreateContactTiedSurfacetoSurfaceOffset(SSID, MSID, 3, 3, SBOXID, MBOXID, SPR, MPR, FS, FD, DC, VC, VDC, PENCHK, BT, DT, SFS, SFM, SST, MST, SFST, SFMT, FSF, VSF)
                 
                 if self.runDirectoryMode:   # DampingSpring 과 같은 Run_<id>/ 자리 — 예전엔 무시하고 Run_* 밖에 썼다(v131 M5)
                     self._WriteDwiRunDirectory(option, filePath, n_out, None, use_fast_mode, cached_base, base_state, impactorPart,
-                                               (wallPart, impactFrontPart))
+                                               (wallPart, impactFrontPart, impactMidPart))
                     n_out += 1
                 elif len(locX) > 1:
                     modifiedKeyword = "_MODE_DWIP"
@@ -6021,6 +6044,26 @@ class KooDynaAdvancedModification:
             impactorPartFront.SetMaterialID(matIDImpactorFront)
         self.dynaImporter.partManager.CreatePartfromKooPart(impactorPartFront)
         return impactorPart, materialImpactor, sectionImpactor, impactElemMan, impactorPartFront, materialImpactorFront, sectionImpactorFront, impactFrontElemMan
+
+    def CreateCylinderMidImpactorPart(self, option):
+        """3단 원통(dimension 7값)의 가운데 단 파트 — 파트 지정 DWI 용(남은 결함 A26). MaterialIDImpactorMid 면 덱 재질, 아니면
+        …ImpactorMid 키, 없으면 본체(…Impactor) 키, 그것도 없으면 CreateCylinderImpactorPart 의 본체 기본값 — 다른 두 DWI 경로의
+        가운데 단처럼 본체 값을 물려받는다."""
+        matIDImpactorMid = option.get("MaterialIDImpactorMid", 0)
+        EImpactorMid = option.get("YoungsModulusImpactorMid", option.get("YoungsModulusImpactor", 2.07e5))
+        nuImpactorMid = option.get("PoissonRatioImpactorMid", option.get("PoissonRatioImpactor", 0.3))
+        rhoImpactorMid = option.get("DensityImpactorMid", option.get("DensityImpactor", 7.800E-9))
+        if matIDImpactorMid != 0:
+            materialImpactorMid = self._DwiDeckMaterial(matIDImpactorMid, "MaterialIDImpactorMid")
+        else:
+            materialImpactorMid = self.dynaImporter.matManager.CreateElasticMaterial("ImpactorMidMaterial", rhoImpactorMid, EImpactorMid, nuImpactorMid)
+        sectionImpactorMid : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorMidSection", 1)
+        impactMidElemMan : ElementManager = ElementManager(self.dynaImporter.nodeManager)
+        impactMidPart = KooPart(self.dynaImporter.nodeManager, impactMidElemMan, materialImpactorMid, sectionImpactorMid, self.dynaImporter.nodeSetManager)
+        if materialImpactorMid is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
+            impactMidPart.SetMaterialID(matIDImpactorMid)
+        self.dynaImporter.partManager.CreatePartfromKooPart(impactMidPart)
+        return impactMidPart, materialImpactorMid, sectionImpactorMid, impactMidElemMan
 
     def MaterialExchange(self, option, filePath = ""):
         
