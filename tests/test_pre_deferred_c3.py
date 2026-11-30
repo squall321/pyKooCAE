@@ -11,6 +11,7 @@
 """
 import argparse
 import contextlib
+import csv
 import hashlib
 import io
 import json
@@ -1043,6 +1044,103 @@ def test_a58(kcr):
                                  project_name="Chain1").encode("utf-8")).hexdigest() == GOLDEN_A80["impact_dwi"], "")
 
 
+# ── [A59] impact_conditions 제한 확장 ───────────────────────────────────────
+def ic_prepare(tag, n_steps=1, mixing=None, ic=None):
+    """test_kcr_impact_conditions 의 가짜 KMM(피보나치 12 방향·대표 6)으로 DROP n 스텝 충격 조건 시나리오를 Designer 로 →
+    (임시 폴더, runner_config dict, 화면 출력 또는 예외, runner_config 글)."""
+    import test_kcr_impact_conditions as ICT
+    tmp = os.path.realpath(EPT.new_tmp(f"c3_a59_{tag}_"))
+    user = ICT.scen_ic(tmp, ic, koomeshmodifier_path=ICT.write_fake(tmp, "ok"))
+    cum = {"num_steps": n_steps, "mode_sequence": ["DROP"] * n_steps}
+    if mixing:
+        cum["angle_mixing"] = {"strategy": mixing}
+    user["scenarios"][0]["cumulative"] = cum
+    try:
+        rc, out = EPT.designer_prepare(tmp, user)
+    except Exception as e:   # noqa: BLE001 — 바꾸기 전 코드는 여러 스텝을 ImpactConditionsError 로 막는다
+        return tmp, {}, e, ""
+    return tmp, rc, out, Path(tmp, "runner_config.json").read_text(encoding="utf-8")
+
+
+def test_a59(kcr):
+    print("[A59] impact_conditions — 여러 DROP 스텝(같은 충격 조건 되풀이 — 누적 기본 same_angle), 다른 섞기·모드는 그대로 막음")
+    tmp1, rc1, out1, text1 = ic_prepare("one")
+    steps1 = EPT.runner_step_configs(rc1) if rc1 else {}
+    dg1 = {"rc": EPT.digest(tmp1, {"rc": text1}), "steps": EPT.digest(tmp1, steps1)}
+    check("1 스텝(예전 그대로) — runner_config·단계 설정 sha256 == 바꾸기 전", dg1 == GOLDEN_A59.get("one"),
+          f"{dg1} != {GOLDEN_A59.get('one')}")
+
+    tmp, rc, out, text = ic_prepare("three", 3)
+    sc = rc.get("scenario") or {}
+    st = sc.get("doe_impact_state") or {}
+    et = sc.get("doe_endtim") or {}
+    check("DROP 3 스텝 — prepare 됨 · total_steps 3 · 스텝 셋 다 DROP · DOE 6",
+          isinstance(out, str) and sc.get("total_steps") == 3 and [s["mode"] for s in sc.get("steps", [])] == ["DROP"] * 3
+          and sc.get("doe_count") == 6, f"{out if not isinstance(out, str) else out[-300:]}")
+    check("doe_impact_state·doe_endtim — DOE 마다 스텝 1~3 이 같은 상태·같은 종료 시간",
+          len(st) == 6 and all(sorted(v) == ["1", "2", "3"] and v["1"] == v["2"] == v["3"] for v in st.values())
+          and all(sorted(v) == ["1", "2", "3"] and v["1"] == v["2"] == v["3"] for v in et.values()), str(st)[:300])
+    check("알림 한 줄 — '같은 충격 조건을 모든 스텝에 되풀이'(누적 기본 same_angle, 2 스텝부터 근사)",
+          isinstance(out, str) and "같은 충격 조건을 모든 스텝에 되풀이" in out, out[-400:] if isinstance(out, str) else str(out))
+    steps = EPT.runner_step_configs(rc) if rc else {}
+    keys = ("EulerRolling", "EulerPitching", "EulerYawing", "Height", "InitialVelocityX", "InitialVelocityY", "InitialVelocityZ",
+            "RigidAngularVelocityX", "RigidAngularVelocityY", "RigidAngularVelocityZ", "EndTimeTable")
+    by_doe = {}
+    for name, t in steps.items():   # step_config_doe001_s001.txt
+        m = re.search(r"doe(\d+)_s(\d+)", name)
+        kv = kv_of(t)
+        by_doe.setdefault(m.group(1) if m else name, []).append(tuple(kv.get(k) for k in keys))
+    check("러너 단계 설정 18개 — DOE 마다 세 스텝의 자세·높이 0·초기 속도·강체 각속도·EndTimeTable 줄이 같다",
+          len(steps) == 18 and all(len(v) == 3 and len(set(v)) == 1 and v[0][3] == "0.0" and v[0][-1] for v in by_doe.values()),
+          str(list(by_doe.items())[:1])[:300])
+    ls = EPT.large_scale_configs(os.path.join(tmp, "runner_config.json"), os.path.join(tmp, "ls_root")) if rc else {}
+    ls_steps = [kv_of(t) for k, t in ls.items() if k.endswith("step_config.txt")]
+    check("대규모(배열) 경로도 단계마다 충격 상태 줄(RigidAngularVelocity·InitialVelocity)",
+          len(ls_steps) == 18 and all(kv.get("RigidAngularVelocityX") and kv.get("Height") == "0.0" for kv in ls_steps),
+          f"{len(ls_steps)}")
+
+    for label, mix in (("cyclic", "cyclic"), ("random", "random")):
+        _, rcx, outx, _ = ic_prepare(f"mix_{mix}", 2, mixing=mix)
+        check(f"여러 스텝 + angle_mixing {label} → 막음(같은 조건 되풀이 same_angle 만)·표식",
+              not rcx and "same_angle" in str(outx) and "[IMPACT_CONDITIONS_FAILED]" in str(outx), str(outx)[:300])
+    _, rcs, outs, _ = ic_prepare("mix_same", 2, mixing="same_angle")
+    check("여러 스텝 + angle_mixing same_angle(누적 기본을 적은 것) → 됨", bool(rcs), str(outs)[-200:])
+    _, rcx2, outx2, _ = ic_prepare("excl", 1, ic={"exclude_parts": [3]})
+    check("exclude_parts 는 여전히 막음(KMM DROP_ATTITUDE 가 회전 중심·절점 셋에서 파트를 빼지 못한다)",
+          not rcx2 and "exclude_parts" in str(outx2), str(outx2)[:200])
+
+    print("[A59] harvest --impact-map — 여러 스텝이면 DOE 마다 마지막 스텝 Run 결과(완료 먼저)")
+    from Runner.ImpactConditions import harvest_impact_map
+    outd = rc["project"]["output_dir"] if rc else tmp
+    runs = {}
+    peak_want = {}
+    for d in range(1, 7):
+        for s, letter in ((1, "c"), (2, "b"), (3, "a")):   # 폴더 이름 차례는 스텝 차례와 반대 — 이름으로 고르면 틀린다
+            if d == 5 and s == 3:
+                continue                                    # DOE 5 는 마지막 스텝 결과 없음 → 스텝 2 를 쓰고 알림
+            folder = f"Run_{letter}{d}"
+            os.makedirs(os.path.join(outd, folder, "Output", "report"), exist_ok=True)
+            pk = 100.0 * s + d
+            json.dump({"parts": {"1": {"name": "Case", "peak_stress": pk}}},
+                      open(os.path.join(outd, folder, "Output", "report", "result.json"), "w"))
+            runs[f"EtpIC_CUM003_DOE{d:03d}_S{s:03d}_DROP_IC{d:03d}"] = {"run_id": folder[4:], "status": "completed",
+                                                                          "folder": folder}
+        peak_want[d] = 100.0 * (2 if d == 5 else 3) + d
+    json.dump({"project": "EtpIC", "scenarios": [{"runs": runs}]}, open(os.path.join(outd, "simulation_index.json"), "w"))
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            harvest_impact_map(tmp, os.path.join(tmp, "per_angle_risk.csv"))
+        rows = list(csv.DictReader(open(os.path.join(tmp, "per_angle_risk.csv"), encoding="utf-8")))
+    except Exception as e:   # noqa: BLE001
+        rows = []
+        buf.write(f"예외 {e}")
+    got = {int(r["doe"]): float(r["peak_stress"]) for r in rows if r.get("peak_stress")}
+    check("DOE 마다 마지막 스텝(3) 결과 · DOE 5 는 스텝 2 결과 + '마지막 스텝 결과가 없어' 알림",
+          bool(got) and got == {d: peak_want[d] for d in got} and len(got) == 6 and "마지막 스텝" in buf.getvalue(),
+          f"{got} {buf.getvalue()[-400:]}")
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -1082,8 +1180,12 @@ GOLDEN_A80 = {
 GOLDEN_A58 = {"run_sh_nodeep": "c415680f1cc08d03f3920b161ad8fb104c9caa3112a61f2245b368a53192823c",
               "run_sh_inline": "f4ea89230f69937a0d595781c378db9c130b7ef09f0da6aeb1a7c34aff0c23a9"}
 
+# 바꾸기 전 코드(9a44c5c)로 뽑은 1 스텝 충격 조건 시나리오의 runner_config·단계 설정 sha256(임시 폴더 → <TMP>)
+GOLDEN_A59 = {"one": {"rc": "c98a38dce7ef413ba870267b0a037a799563cd1efbaf1e7afeb345dd1d1bfc7f",
+                      "steps": "cb328440b769a460c89ec35167107f5864eb31c548c2bf515c51febc8861ee17"}}
+
 TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46, "A47": test_a47, "A54": test_a54,
-         "A58": test_a58}
+         "A58": test_a58, "A59": test_a59}
 
 
 def main():

@@ -224,7 +224,9 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
          K("angle_source.impact_conditions (source_type impact_conditions)", "객체", "-",
            "prepare 가 KMM RIGID_DROP_ENDTIME(Fibonacci num_directions, 중력 켬)으로 충돌 직전 상태(<base>_impacts.csv)를 받아 "
            "대표 count 개를 골라 DOE 하나씩(1 스텝 DROP: 자세=충돌 순간 자세, InitialVelocity=v, RigidAngularVelocity=w, Height 0, "
-           "EndTimeTable=impact_conditions/endtime.csv). 1 스텝 DROP 만, tolerance·part_doe·endtime_presim 과 함께 못 쓴다. "
+           "EndTimeTable=impact_conditions/endtime.csv). DROP 스텝만 — 여러 DROP 스텝이면 DOE 마다 같은 충격 조건을 모든 스텝에 "
+           "되풀이한다(누적 기본 angle_mixing same_angle 만, 앞 스텝 dynain 이음, harvest --impact-map 은 마지막 스텝 Run). "
+           "tolerance·part_doe·endtime_presim·exclude_parts 와 함께 못 쓴다. "
            "기록 output/impact_conditions/index.json, runner_config scenario.doe_impact_meta·doe_impact_state. "
            "prepare 가 표 줄을 읽을 KMM(러너의 apptainer_sif 안 또는 koomeshmodifier_path, batch_koomeshmodifier 면 그 헤드 노드 "
            "KMM)의 --help 로 EndTimeTable·RigidAngularVelocityX 를 확인하고 모르면(v131 이하) 멈춘다 — 노드의 러너도 KMM 출력에 "

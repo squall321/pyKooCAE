@@ -553,7 +553,8 @@ def _run_matches(run_dir, cond):
 
 
 def _index_runs(output_dir):
-    """simulation_index.json → {Run 폴더 이름: (DOE 1-based, status)} — alias 의 DOExxx 로 DOE 를 잇는다."""
+    """simulation_index.json → {Run 폴더 이름: (DOE 1-based, status, 스텝)} — alias 의 DOExxx·_Sxxx_ 로 DOE·스텝을 잇는다
+    (스텝을 못 읽으면 1)."""
     import re
     try:
         with open(os.path.join(output_dir, "simulation_index.json"), encoding="utf-8") as f:
@@ -564,9 +565,10 @@ def _index_runs(output_dir):
     for sc in d.get("scenarios") or []:
         for alias, info in (sc.get("runs") or {}).items():
             m = re.search(r"DOE0*(\d+)", alias)
+            ms = re.search(r"_S0*(\d+)_", alias)
             folder = info.get("folder") or (f"Run_{info['run_id']}" if info.get("run_id") else None)
             if m and folder:
-                out[folder] = (int(m.group(1)), info.get("status"))
+                out[folder] = (int(m.group(1)), info.get("status"), int(ms.group(1)) if ms else 1)
     return out
 
 
@@ -588,7 +590,8 @@ def harvest_impact_map(test_dir, out_csv=None, parts_filter=None, yields=None):
     per_angle_risk.csv(배정마다 한 줄)와 per_angle_risk_summary.csv(원래 각도마다 e·충격 차수 가운데 지배 줄). → 통계 dict.
     지배 = 항복강도가 있으면 σ/항복 비가 가장 큰 파트·줄, 없으면 최대 응력(_doe_peak·_governs). peak_stress 칸은 그 파트의 응력.
     Run 고르기: step_config.txt 의 자세·속도·각속도가 index.json 대표와 다르면(다시 prepare 하기 전 Run) 뺀다. 남은 것 가운데
-    status completed 가 먼저, 그다음 폴더 이름이 늦은 Run 이다.
+    status completed 가 먼저, 그다음 스텝이 늦은 것(여러 DROP 스텝 — 같은 조건을 되풀이한 누적의 마지막, A59), 그다음 폴더
+    이름이 늦은 Run 이다. 마지막 스텝 결과가 없어 앞 스텝을 쓴 DOE 는 알린다.
     """
     from Runner.AdaptiveOrientation import harvest
     from Runner.RiskHarvester import _apply_yield
@@ -617,7 +620,7 @@ def harvest_impact_map(test_dir, out_csv=None, parts_filter=None, yields=None):
     # 가운데 status completed 가 먼저, 그다음 폴더 이름이 늦은 것 — 뒤에 실패한 재실행이 결과를 남겨도 완료 결과를 덮지 않는다
     best, stale, unverified = {}, [], []
     for rid in sorted(samples):
-        doe, status = runs.get(rid, (None, None))
+        doe, status, step = runs.get(rid, (None, None, 1))
         if doe is None and rid.split("Run_")[-1].isdigit():
             doe = int(rid.split("Run_")[-1])
         if doe not in conds:
@@ -628,11 +631,19 @@ def harvest_impact_map(test_dir, out_csv=None, parts_filter=None, yields=None):
             continue
         if ok is None:
             unverified.append(rid)
-        rank = (status == "completed", rid)
+        rank = (status == "completed", step, rid)
         if doe not in best or rank > best[doe][0]:
             best[doe] = (rank, samples[rid]["parts"])
     per_doe = {d: v[1] for d, v in best.items()}
     not_completed = sorted(d for d, v in best.items() if not v[0][0])
+    try:
+        total_steps = int((rc.get("scenario") or {}).get("total_steps") or 1)
+    except (TypeError, ValueError):
+        total_steps = 1
+    early = sorted(d for d, v in best.items() if v[0][1] < total_steps)
+    if early:
+        print(f"  ⚠️  마지막 스텝({total_steps}) 결과가 없어 앞 스텝 결과를 쓴 DOE {len(early)}개: "
+              f"{', '.join(f'{d}(스텝 {best[d][0][1]})' for d in early[:15])}{' …' if len(early) > 15 else ''}")
     _apply_yield(per_doe, yields or {})
     if parts_filter and not any(p in parts_filter for parts in per_doe.values() for p in parts):
         raise ImpactConditionsError(f"지정한 파트 {sorted(parts_filter)} 가 어느 결과에도 없다 (parts not found)")

@@ -255,14 +255,23 @@ class CumulativeDesigner:
 
     def _defer_impact_conditions(self, scenario_cfg: Dict[str, Any], scenario_name: str, num_steps: int,
                                  mode_sequence: List[SimulationMode]) -> ScenarioConfig:
-        """angle_source impact_conditions — 조건을 검사하고 요청을 남긴다. 스텝은 save_runner_config 가 채운다."""
+        """angle_source impact_conditions — 조건을 검사하고 요청을 남긴다. 스텝은 save_runner_config 가 채운다.
+        DROP 만인 여러 스텝이면(A59) DOE 마다 같은 충격 조건을 모든 스텝에 되풀이한다 — 누적 각도 섞기 기본 same_angle 과 같은 뜻
+        (다른 섞기 전략은 충격 상태에 옮길 수 없어 막는다)."""
         from Runner.ImpactConditions import ImpactConditionsError, impact_options
         from Runner.EndTimePresim import presim_options
         why = []
         if self._n_scenarios != 1:
             why.append("첫 시나리오에서만 쓸 수 있다")
-        if num_steps != 1 or mode_sequence != [SimulationMode.DROP]:
-            why.append(f"1 스텝 DROP 시나리오만 된다 (지금 {num_steps} 스텝 {[m.value for m in mode_sequence]})")
+        if num_steps < 1 or mode_sequence != [SimulationMode.DROP] * num_steps:
+            why.append(f"DROP 스텝만 된다 — 1 스텝 DROP 또는 같은 충격 조건을 되풀이하는 여러 DROP 스텝 "
+                       f"(지금 {num_steps} 스텝 {[m.value for m in mode_sequence]})")
+        elif num_steps > 1:
+            strategy = str(((scenario_cfg.get("cumulative") or {}).get("angle_mixing") or {}).get("strategy",
+                                                                                                  "same_angle")).lower()
+            if strategy != "same_angle":
+                why.append(f"여러 DROP 스텝은 DOE 마다 같은 충격 조건을 되풀이(angle_mixing same_angle — 누적 기본)만 된다 "
+                           f"(지금 {strategy})")
         if scenario_cfg.get("tolerance"):
             why.append("tolerance 와 함께 쓸 수 없다")
         if self._part_moves:
@@ -274,6 +283,7 @@ class CumulativeDesigner:
         self._impact_request = {
             "opts": impact_options(scenario_cfg["angle_source"].get("impact_conditions")),
             "template": select_template_for_scenario(mode_sequence)[0].value,
+            "num_steps": num_steps,
         }
         return ScenarioConfig(scenario_id=f"{scenario_name}_S{num_steps:03d}", scenario_name=scenario_name,
                               total_steps=num_steps, steps=[])
@@ -288,11 +298,19 @@ class CumulativeDesigner:
         from Runner.ImpactConditions import prepare_impact_conditions
         impact = prepare_impact_conditions(req["opts"], runner_config.simulation_params or {}, runner_config.environment,
                                            model_file, output_dir, self.scenario_dir, batch=batch)
+        n = int(req.get("num_steps", 1))
         runner_config.scenarios[0].steps = [
-            StepConfig(step_number=1, template=req["template"], mode="DROP", angle_name=c["name"],
+            StepConfig(step_number=s, template=req["template"], mode="DROP", angle_name=c["name"],
                        angle_roll=c["roll"], angle_pitch=c["pitch"], angle_yaw=c["yaw"],
-                       input_file="Step001.k", output_dir="Step001", dynain_source=None, doe_index=c["doe"] - 1)
-            for c in impact["conditions"]]
+                       input_file=f"Step{s:03d}.k", output_dir=f"Step{s:03d}",
+                       dynain_source=f"Step{s - 1:03d}/dynain" if s > 1 else None, doe_index=c["doe"] - 1)
+            for c in impact["conditions"] for s in range(1, n + 1)]
+        if n > 1:
+            # A59 — 여러 DROP 스텝: DOE 마다 같은 충돌 직전 상태·종료 시간을 모든 스텝에(러너·대규모는 스텝마다 읽는다)
+            for key in ("doe_impact_state", "doe_endtim"):
+                impact[key] = {d: {str(s): v["1"] for s in range(1, n + 1)} for d, v in impact[key].items()}
+            print(f"  [impact_conditions] DROP {n} 스텝 — DOE 마다 같은 충격 조건을 모든 스텝에 되풀이한다(누적 기본 same_angle, "
+                  f"앞 스텝 dynain 을 잇는다). 사전 해석은 원래 강체 형상이라 2 스텝부터는 근사다")
         return impact
 
     def _process_thermal_scenario(self, scenario_cfg: Dict[str, Any],

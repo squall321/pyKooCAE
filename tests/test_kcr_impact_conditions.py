@@ -553,8 +553,11 @@ def test_errors(kcr):
             check(label, MARK in str(e) and all(w in str(e) for w in words), str(e))
 
     def multi(t, f):
+        # 2026-11-30 A59 — DROP 만인 여러 스텝은 이제 된다(같은 조건 되풀이, tests/test_pre_deferred_c3.py [A59]).
+        # 같은 조건 되풀이(same_angle)가 아닌 섞기 전략은 여전히 막는다
         u = scen_ic(t, koomeshmodifier_path=f)
-        u["scenarios"][0]["cumulative"] = {"num_steps": 2, "mode_sequence": ["DROP", "DROP"]}
+        u["scenarios"][0]["cumulative"] = {"num_steps": 2, "mode_sequence": ["DROP", "DROP"],
+                                           "angle_mixing": {"strategy": "cyclic"}}
         return u
 
     def therm(t, f):
@@ -578,7 +581,7 @@ def test_errors(kcr):
         u["simulation_params"]["endtime_presim"] = {"enabled": True}
         return u
 
-    expect("다중 스텝", multi, ["1 스텝 DROP", "unsupported scenario"])
+    expect("다중 스텝 + cyclic 섞기", multi, ["same_angle", "unsupported scenario"])
     expect("THERM→DROP", therm, ["1 스텝 DROP"])
     expect("tolerance 함께", tol, ["tolerance"])
     expect("part_doe 함께", part, ["part_doe"])
