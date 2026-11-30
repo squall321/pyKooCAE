@@ -10,6 +10,10 @@
         *DEFINE_COORDINATE_VECTOR·*DEFINE_SD_ORIENTATION·강체벽·*INITIAL_VELOCITY_GENERATION·*DATABASE_CROSS_SECTION_PLANE·*_INERTIA)는
         알림만 냈다 → 단계를 모은 아핀 변환으로 R16 뜻대로(점·방향·속도·돌림·길이·텐서) 옮긴다. 회전 뒤 축에 나란하지 않은 전역 상자는
         *DEFINE_BOX_LOCAL 로 바꾸고, 축마다 다른 배율에서 뜻이 갈리는 카드와 변형 키워드는 덱 그대로 + ⚠️
+  [A28] MIRROR 가 원문 *ELEMENT_TSHELL 줄 밖의 원문 요소 키워드는 알리기만 해 미러 뒤 요소가 뒤집혔다(자코비안 음수·법선 반대) →
+        표준 카드와 같은 8절점 솔리드(*ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64 — LS-DYNA 퇴화 꼴 유지)와 3·4절점 셸(THICKNESS·MCID·
+        OFFSET·DOF·SHL4_TO_SHL8 — 두께·DOF 절점은 절점을 따라간다)의 절점 차례를 뒤집는다. 재질 각도(BETA·COMPOSITE)·방향 벡터
+        (ORTHO)·고차 요소는 예전처럼 ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m1.py [a22 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -319,9 +323,101 @@ def a21():
 TRANS0 = "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\nTranslation,0,0,0\n**EndTransform\n*End\n"
 
 
+# ── A28 MIRROR 가 원문 요소 키워드(TSHELL 외)의 절점 차례도 뒤집는다 ─────────────────────────────────────────────────────
+HEX_FACES = ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))   # 바르게 놓인 육면체의 바깥 면
+
+
+def hex_volume(X):
+    """8절점(퇴화 사면체·오면체 포함) 부호 붙은 부피 — 바깥 면을 삼각형으로 나눠 발산 정리로(퇴화 면은 0). 양수 = 바르게 놓였다."""
+    v = 0.0
+    for f in HEX_FACES:
+        for a, b, c in ((f[0], f[1], f[2]), (f[0], f[2], f[3])):
+            p, q, r = X[a], X[b], X[c]
+            v += p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])
+    return v / 6.0
+
+
+def raw_rows(t, kw, w=8):
+    """kw 블록의 데이터 줄 → 칸 정수 목록(고정폭 w)."""
+    return [R.try_(lambda: R.ints(r, w), []) for b in rows(t, kw) for r in b if r.strip()]
+
+
+def a28():
+    print("[A28] MIRROR — 원문 요소 키워드(*ELEMENT_SOLID_TET4TOTET10·*ELEMENT_SHELL_OFFSET·_MCID 등)의 절점 차례도 뒤집는다")
+    # 파트 1 육면체(절점 1~8) 옆에 원문 요소 — 사면체 101(LS-DYNA 꼴 N4 되풀이)·오면체 102(N1 N2 N3 N4 N5 N5 N6 N6)·육면체 103,
+    # 셸 OFFSET 201(사각형)·202(삼각형 N4=N3), MCID 셸 301(두께 THIC1~4 가 절점마다 다르다), 바뀌지 않는 꼴 BETA 셸 401
+    pts = dict(R.cubes(1))
+    pts.update({20: (3.0, 0.0, 0.0), 21: (4.0, 0.0, 0.0), 22: (3.0, 1.0, 0.0), 23: (3.0, 0.0, 1.0)})
+    pts.update({30: (6.0, 0.0, 0.0), 31: (7.0, 0.0, 0.0), 32: (7.0, 1.0, 0.0), 33: (6.0, 1.0, 0.0), 34: (6.0, 0.0, 1.0), 35: (6.0, 1.0, 1.0)})
+    pts.update({40 + k: (9.0 + x, y, z) for k, (x, y, z) in enumerate(R.CUBE)})
+    pts.update({60: (0.0, 3.0, 0.0), 61: (1.0, 3.0, 0.0), 62: (1.0, 4.0, 0.0), 63: (0.0, 4.0, 0.0)})
+    pts.update({24: (3.0, 3.0, 0.0), 25: (4.0, 3.0, 0.0), 26: (3.0, 4.0, 0.0), 27: (3.0, 3.0, 1.0)})   # 2줄 꼴·뒤 칸 0 사면체 104
+    deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC
+            + R.part(2, 2, 1) + "*SECTION_SOLID\n" + f10(2, 10) + R.part(3, 3, 1) + "*SECTION_SHELL\n" + f10(3, 2) + f10(0.1, 0.1, 0.1, 0.1)
+            + "*ELEMENT_SOLID_TET4TOTET10\n" + "".join(f"{e:8d}{2:8d}" + "".join(f"{n:8d}" for n in ns) + "\n" for e, ns in (
+                (101, (20, 21, 22, 23, 23, 23, 23, 23)), (102, (30, 31, 32, 33, 34, 34, 35, 35)), (103, tuple(range(40, 48)))))
+            + "*ELEMENT_SOLID_TET4TOTET10\n" + f"{104:8d}{2:8d}\n" + f"{24:8d}{25:8d}{26:8d}{27:8d}\n"
+            + "*ELEMENT_SHELL_OFFSET\n" + f"{201:8d}{3:8d}{60:8d}{61:8d}{62:8d}{63:8d}\n" + f"{0.05:16.4f}\n"
+            + f"{202:8d}{3:8d}{60:8d}{61:8d}{62:8d}{62:8d}\n" + f"{-0.05:16.4f}\n"
+            + "*ELEMENT_SHELL_MCID\n" + f"{301:8d}{3:8d}{60:8d}{61:8d}{62:8d}{63:8d}\n" + "".join(f"{x:16.4f}" for x in (0.1, 0.2, 0.3, 0.4)) + f"{90:16d}\n"
+            + "*ELEMENT_SHELL_BETA\n" + f"{401:8d}{3:8d}{60:8d}{61:8d}{62:8d}{63:8d}\n" + "".join(f"{x:16.4f}" for x in (0.1, 0.1, 0.1, 0.1, 30.0)) + "\n"
+            + "*DEFINE_COORDINATE_SYSTEM\n" + f10(90, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0) + f10(0.0, 1.0, 0.0) + "*END\n")
+    for plane, M in (("XY", (1, 1, -1)), ("YZ", (-1, 1, 1)), ("XZ", (1, -1, 1))):
+        d, rc, log = R.run("m1_a28_" + plane, {"model.k": deck}, trans(f"Mirror,{plane}"))
+        t = R.read(d, "model_trans.k")
+        nd = R.nodes(t)
+        rr = raw_rows(t, "*ELEMENT_SOLID_TET4TOTET10")
+        sol = {r[0]: r[2:10] for r in rr if len(r) >= 10}
+        for k in range(len(rr) - 1):   # 2줄 꼴 — EID PID 줄 다음이 절점 줄(뒤 칸 0 → 사면체)
+            if len(rr[k]) == 2 and rr[k][0] == 104:
+                sol[104] = (rr[k + 1] + [0] * 8)[:4] + [rr[k + 1][3]] * 4 if len(rr[k + 1]) >= 4 else []
+        vols = {e: R.try_(lambda: hex_volume([nd[n] for n in ns]), None) for e, ns in sol.items()}
+        tet = sol.get(101, [])
+        check(f"[A28] MIRROR {plane}: 원문 *ELEMENT_SOLID_TET4TOTET10 사면체(1줄·2줄 꼴)·오면체·육면체 부피가 모두 양수(뒤집히지 않았다), LS-DYNA 꼴 유지"
+              f"(사면체 N4~N8 같음·오면체 N5=N6·N7=N8)",
+              rc == 0 and R.no_tb(log) and len(vols) == 4 and all(v is not None and v > 0 for v in vols.values())
+              and len(set(tet[3:])) == 1 and len(sol.get(102, [])) == 8 and sol[102][4] == sol[102][5] and sol[102][6] == sol[102][7],
+              f"rc={rc} {sol} {vols} " + log[-300:])
+        # 셸 — 뒤집은 차례의 법선이 원래 법선의 거울 상(M·n)이어야 한다(위·아래 면·OFFSET 쪽이 그대로)
+        shells = {}
+        for kw in ("*ELEMENT_SHELL_OFFSET", "*ELEMENT_SHELL_MCID"):
+            b = [r for blk in rows(t, kw) for r in blk if r.strip()]
+            k = 0
+            while k + 1 < len(b):
+                c1 = R.try_(lambda: R.ints(b[k][:48], 8), [])
+                shells[c1[0] if c1 else -k] = (c1[2:6] if len(c1) >= 6 else None, b[k + 1])
+                k += 2
+
+        def normal(ns):
+            p = [nd[n] for n in ns[:3]]
+            u = [p[1][i] - p[0][i] for i in range(3)]
+            v = [p[2][i] - p[0][i] for i in range(3)]
+            return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        want_n = [0.0 * M[0], 0.0 * M[1], 1.0 * M[2]]   # 원래 법선 +z(절점 60→61→62 반시계)의 거울 상
+        ok_n = all(ns is not None and all(abs(a - b) < 1e-9 for a, b in zip(normal(ns), want_n)) for ns, _ in shells.values())
+        tri = shells.get(202, (None, ""))[0]
+        check(f"[A28] MIRROR {plane}: 원문 셸 201·202(OFFSET)·301(MCID) 법선이 원래 법선의 거울 상 M·n, 삼각형은 N4 = N3, OFFSET 값 그대로",
+              len(shells) == 3 and ok_n and tri is not None and tri[2] == tri[3]
+              and R.near(R.floats(shells[201][1], 16)[0], 0.05) and R.near(R.floats(shells[202][1], 16)[0], -0.05),
+              f"{shells}")
+        # MCID 셸 두께 THIC1~4 는 절점을 따라간다 — 절점 60·61·62·63 의 두께 0.1·0.2·0.3·0.4
+        ns, th = shells.get(301, (None, ""))
+        thic = R.try_(lambda: R.floats(th, 16)[:4], [])
+        want_t = {60: 0.1, 61: 0.2, 62: 0.3, 63: 0.4}
+        check(f"[A28] MIRROR {plane}: 원문 MCID 셸 두께 THIC1~4 가 절점을 따라간다, MCID 90 그대로",
+              ns is not None and len(thic) == 4 and all(R.near(thic[i], want_t[ns[i]]) for i in range(4))
+              and R.try_(lambda: R.ints(th[64:80], 16)[0], None) == 90, f"{ns} {thic} {th!r}")
+        # 각도를 지닌 꼴(BETA)은 뒤집지 못해 덱 그대로 + ⚠️(예전과 같은 알림, 이제 그 꼴만)
+        beta = raw_rows(t, "*ELEMENT_SHELL_BETA")
+        alarm = [ln for ln in log.splitlines() if "MIRROR" in ln and "⚠️" in ln]
+        check(f"[A28] MIRROR {plane}: *ELEMENT_SHELL_BETA 는 그대로 + ⚠️ 에 그 키워드만(뒤집은 꼴은 알림에서 빠진다)",
+              beta and beta[0][2:6] == [60, 61, 62, 63] and len(alarm) == 1 and "*ELEMENT_SHELL_BETA" in alarm[0]
+              and "TET4TOTET10" not in alarm[0] and "OFFSET" not in alarm[0] and "MCID" not in alarm[0], f"{beta[:1]} {alarm}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a22)
-    for f in (a22, a21):
+    for f in (a22, a21, a28):
         if only and f.__name__ not in only:
             continue
         try:

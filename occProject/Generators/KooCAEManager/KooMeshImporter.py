@@ -921,9 +921,123 @@ class KooDynaImporter():
             print(f"  MIRROR: 원문 *ELEMENT_TSHELL 줄 {n}개의 절점 순서도 뒤집었다")
         other = sorted(k for k in raw if k.startswith(("ELEMENT_SHELL", "ELEMENT_SOLID", "ELEMENT_TSHELL_"))
                        and not self.keywordInterpreted.get(k, False) and raw.get(k))
+        done = {}
+        for k in other:   # 원문 솔리드(8절점 꼴)·셸(3·4절점) 변형도 뒤집는다(미룬 일 A28) — 뒤집지 못하는 꼴만 아래에서 알린다
+            m = self._mirror_raw_solid_shell(k, perm)
+            if m is not None:
+                done[k] = m
+        if done:
+            print("  MIRROR: 원문 요소 키워드의 절점 순서도 뒤집었다 — " + ", ".join(f"*{k} {m}줄" for k, m in done.items()))
+        other = [k for k in other if k not in done]
         if other:
             print(f"  ⚠️  MIRROR: 원문 요소 키워드 {', '.join('*' + k for k in other)} 는 절점 순서를 뒤집지 못한다 — 그 요소는 미러 뒤 "
                   f"뒤집힌다(법선·자코비안 부호, 덱 확인)")
+
+    # MIRROR 가 뒤집는 원문 요소 꼴(미룬 일 A28) — 표준 카드와 같은 8절점 솔리드, 3·4절점 셸(두께·MCID·OFFSET·DOF 카드). 재질 각도
+    # (BETA·COMPOSITE)·방향 벡터(ORTHO)·절점별 칸(솔리드 DOF)·고차 요소는 거울에서 칸 뜻이 바뀌어 뒤집지 않고 알린다
+    _MIRROR_SOLID_TOK = (set(), {"TET4TOTET10"}, {"H8TOH20"}, {"H8TOH27"}, {"H8TOH64"})
+    _MIRROR_SHELL_TOK = {"THICKNESS", "MCID", "OFFSET", "DOF", "SHL4", "TO", "SHL8"}
+
+    def _mirror_raw_solid_shell(self, kw, perm8):
+        """원문 *ELEMENT_SOLID…·*ELEMENT_SHELL… 블록의 절점 차례를 뒤집는다 → 바꾼 요소 수, 뒤집지 못하는 꼴이면 None(블록은 그대로).
+        솔리드는 LS-DYNA 퇴화 꼴을 지킨다 — 사면체 N1 N2 N3 N4 N4 N4 N4 N4 → N1 N3 N2 N4…, 오면체 N1 N2 N3 N4 N5 N5 N6 N6 →
+        N2 N1 N4 N3 N5 N5 N6 N6, 그 밖은 육면체 뒤집기(perm8 — 해석한 HEXA8 과 같다). 셸은 사각형 N1 N4 N3 N2, 삼각형(N4 = N3)
+        N1 N3 N2 N2 — 두께 THIC1~4·DOF 스칼라 절점 NS1~4 는 절점을 따라가고 MCID·OFFSET 은 그대로다(법선을 거울 상 M·n 으로 지키므로
+        OFFSET 쪽도 그대로 맞다). 1줄 꼴(EID PID N1…N8)·2줄 꼴(EID PID / N1…N10)·콤마 줄을 읽는 차례로 본다."""
+        mgr = self.dynaManager
+        blocks = (getattr(mgr, "_raw_keyword_dict", None) or {}).get(kw) or []
+        fmts = (getattr(mgr, "_block_formats", None) or {}).get(kw) or []
+        tens = (getattr(mgr, "_block_tennodes", None) or {}).get(kw) or []
+        solid = kw.startswith("ELEMENT_SOLID")
+        tok = set(kw[len("ELEMENT_SOLID" if solid else "ELEMENT_SHELL"):].split("_")) - {""}
+        if kw.startswith("ELEMENT_TSHELL_") or (solid and tok not in self._MIRROR_SOLID_TOK) or (not solid and not tok <= self._MIRROR_SHELL_TOK):
+            return None
+        if any(f == "long" for f in fmts[:len(blocks)]) or any(tens[:len(blocks)]):
+            return None   # long(20칸)·10절점 꼴은 칸을 다르게 읽는다
+        ids = lambda fs: [KooDynaInt(str(x).strip(), 0) for x in fs]
+
+        def split(body, w, nf):
+            return body.split(",") if "," in body else [body[k * w:(k + 1) * w] for k in range(nf)]
+
+        def join(body, w, f, start, newf):   # 칸 start… 를 newf 로 — 고정폭은 칸 글자를 그대로 옮긴다
+            if "," in body:
+                f = list(f)
+                f[start:start + len(newf)] = newf
+                return ",".join(f)
+            body = body.ljust((start + len(newf)) * w)
+            return (body[:start * w] + "".join(newf) + body[(start + len(newf)) * w:]).rstrip()
+
+        new_blocks, count = [], 0
+        for bi, block in enumerate(blocks):
+            fmt = fmts[bi] if bi < len(fmts) else None
+            w = 10 if fmt == "i10" else 8
+            out = [str(x) for x in block]
+            idx = [i for i, s in enumerate(out) if s.strip() and not s.lstrip().startswith("$")]
+            if solid:
+                k = 0
+                while k < len(idx):
+                    i = idx[k]
+                    body, nl = (out[i][:-1], "\n") if out[i].endswith("\n") else (out[i], "")
+                    f = split(body, w, 10)
+                    if len(f) > 2 and str(f[2]).strip():      # 1줄 꼴 — 절점이 칸 2…9
+                        j, start = i, 2
+                    else:                                     # 2줄 꼴 — 다음 줄이 절점 카드(N1…N10)
+                        if k + 1 >= len(idx):
+                            return None
+                        k += 1
+                        j, start = idx[k], 0
+                        body, nl = (out[j][:-1], "\n") if out[j].endswith("\n") else (out[j], "")
+                        f = split(body, w, 10)
+                        if any(ids(f[8:10])):
+                            return None                       # 9·10절점 — 사면체 10절점 등은 뒤집지 않는다
+                    nf = (list(f[start:start + 8]) + [" " * w] * 8)[:8]
+                    n = ids(nf)
+                    if all(x in (n[3], 0) for x in n[4:]):    # 사면체 — N5~N8 이 N4 되풀이(LS-DYNA 꼴) 또는 0. 뒤 칸은 그대로
+                        p = (0, 2, 1, 3, 4, 5, 6, 7)
+                    elif 0 in n:
+                        return None                           # 0 이 섞인 그 밖의 꼴(6절점 0 0 등)은 뜻이 갈려 뒤집지 않는다
+                    elif n[4] == n[5] and n[6] == n[7]:       # 오면체(LS-DYNA 꼴 N5 N5 N6 N6 — 각뿔 N5×4 도 같다)
+                        p = (1, 0, 3, 2, 4, 5, 6, 7)
+                    else:
+                        p = perm8
+                    out[j] = join(body, w, f, start, [nf[q] for q in p]) + nl
+                    count += 1
+                    k += 1
+            else:
+                size = 1 + bool(tok & {"THICKNESS", "MCID"}) + ("OFFSET" in tok) + ("DOF" in tok)
+                rows_ = list(range(len(out)))
+                while rows_ and not out[rows_[-1]].strip():
+                    rows_.pop()
+                if not rows_ or len(rows_) % size:
+                    return None
+                for e in range(0, len(rows_), size):
+                    i = rows_[e]
+                    body, nl = (out[i][:-1], "\n") if out[i].endswith("\n") else (out[i], "")
+                    f = split(body, w, 10)
+                    n = ids((list(f[2:10]) + ["0"] * 8)[:8])
+                    if any(n[4:]):
+                        return None                           # 6·8절점 셸은 뒤집지 않는다
+                    p = (0, 2, 1, 1) if n[3] in (0, n[2]) else (0, 3, 2, 1)   # 삼각형 N1 N3 N2 N2(N4 = 새 N3)
+                    nf = (list(f[2:6]) + [" " * w] * 4)[:4]
+                    out[i] = join(body, w, f, 2, [nf[q] for q in p]) + nl
+                    r = i + 1
+                    if tok & {"THICKNESS", "MCID"}:           # THIC1~4(16칸) — 절점을 따라간다, 칸 4(BETA·MCID)는 그대로
+                        tb, tnl = (out[r][:-1], "\n") if out[r].endswith("\n") else (out[r], "")
+                        tf = split(tb, 16, 5)
+                        tt = (list(tf[0:4]) + [" " * 16] * 4)[:4]
+                        out[r] = join(tb, 16, tf, 0, [tt[q] for q in p]) + tnl
+                        r += 1
+                    r += "OFFSET" in tok                      # OFFSET — 법선을 거울 상으로 지키므로 그대로
+                    if "DOF" in tok:                          # NS1~4(칸 2…5) — 절점을 따라간다
+                        db, dnl = (out[r][:-1], "\n") if out[r].endswith("\n") else (out[r], "")
+                        df = split(db, w, 6)
+                        dd = (list(df[2:6]) + [" " * w] * 4)[:4]
+                        out[r] = join(db, w, df, 2, [dd[q] for q in p]) + dnl
+                    count += 1
+            new_blocks.append(out)
+        for block, out in zip(blocks, new_blocks):   # 모두 읽은 뒤 바꾼다 — 한 블록이라도 못 읽으면 덱 그대로
+            block[:] = out
+        return count
 
     def _keep_raw_tshell_rows(self, keyword, leftover):
         """KMM 이 파트로 읽지 않는 PID 의 *ELEMENT_TSHELL 줄만 원문 블록에 남기고 해석 표시를 푼다 — 원문 기록기가 그 줄을

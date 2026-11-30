@@ -1011,7 +1011,9 @@ Scale,0.001,0.001,0.001
             "축마다 다른 배율에서 뜻이 갈리는 카드(법선·속도·텐서)와 *DEFINE_BOX_ADAPTIVE 같은 변형·원문 강체벽 변형은 덱 그대로 "
             "두고 ⚠️ 로 알린다(종료 코드 0).",
             "DOF 9·10·11 처방 운동(카드 3 회전축)은 이동·배율·90° 배수 회전·좌표 평면 거울을 따라간다(축·DOF·SF 부호). "
-            "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3."],
+            "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3.",
+            "Mirror 는 원문 요소 줄의 절점 차례도 뒤집는다 — *ELEMENT_TSHELL, 8절점 *ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64, "
+            "3·4절점 *ELEMENT_SHELL_ THICKNESS·MCID·OFFSET·DOF. 재질 각도(BETA·COMPOSITE)·ORTHO·고차 요소는 덱 그대로 + ⚠️."],
      related=["PART_TRANSLATE"])
 
 mode("PART_TRANSLATE", "특정 파트만 이동 (이동 유지 — 뒤 모드가 이동된 형상 사용)",
