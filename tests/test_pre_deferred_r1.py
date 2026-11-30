@@ -122,15 +122,21 @@ def a06():
         blk = [f([base + 1, 1]), f(range(base + 1, base + 11)), f(range(base + 11, base + 21)),
                f([base + 2, 1]), f(range(base + 21, base + 31))]
         st = {}
-        with contextlib.redirect_stdout(io.StringIO()):
-            got, _ = ElementSolid._parse_ten_nodes_block([ln + "\n" for ln in blk], 10, st)
+        try:   # 고치기 전 판은 stats 인자가 없다 — FAIL 로 센다
+            with contextlib.redirect_stdout(io.StringIO()):
+                got, _ = ElementSolid._parse_ten_nodes_block([ln + "\n" for ln in blk], 10, st)
+        except TypeError as e:
+            got = repr(e)
         want = [[str(base + 1), "1"], [str(base + k) for k in range(1, 11)], [str(base + 2), "1"], [str(base + k) for k in range(21, 31)]]
         check(f"[A06] 함수 W{w} — HEXA20 뒤 TET10: 결과 = 예전(요소 1 의 카드 3 만 빠짐), 카드 3 1줄(EID {base + 1})",
               got == want and st.get("card3") == 1 and str(st.get("card3_eid")) == str(base + 1), f"{got} {st}")
     t15 = [fmt[8]([1, 1]), fmt[8](range(1, 11)), fmt[8]([11, 12, 13, 14, 15, 0, 0, 0, 0, 0])]
     st = {}
-    with contextlib.redirect_stdout(io.StringIO()):
-        ElementSolid._parse_ten_nodes_block([ln + "\n" for ln in t15], 10, st)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ElementSolid._parse_ten_nodes_block([ln + "\n" for ln in t15], 10, st)
+    except TypeError as e:
+        st = {"error": repr(e)}
     check("[A06] 함수 — 0 이 낀 10칸 줄(15절점 꼴)은 카드 3 으로 세지 않는다(예전처럼 버림·🔴)", st.get("card3") == 0, f"{st}")
 
 
