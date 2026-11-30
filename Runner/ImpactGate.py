@@ -4,6 +4,7 @@
 모르는 키(prepare 때 늘): simulation_params.impact 의 키를 러너가 읽는 표와 견줘 경고(did you mean). 하위 객체(`"sphere": {...}`)는
   러너가 읽지 않는다 — 그때 Dimension 기본값 0.008 이 들어갔다(KOOCHAINRUN_IMPACT_MODE_PITFALLS).
 SI 크기 기본값: 모델이 mm 단위계인데 height·dimension·dt·tFinal 을 주지 않으면 러너 기본값(0.5·0.008·1e-6·0.001)이 덱 단위로 들어간다 — 경고.
+  A81(11-30)부터는 prepare(Designer)가 impact_unit_defaults 로 덱 단위 값을 runner_config 에 채우므로, 채운 키는 경고하지 않는다.
 생성 덱 점검(`prepare --check-impact`, 표본 또는 전부): 러너와 같은 경로(단계 설정 → KMM)로 덱을 만들고
   - 충격추 파트(초기 속도 GENERATION 파트) 수가 설계 단 수와 같고 파트마다 요소 > 0 (몸통 요소 0 → 거절)
   - 충격추 질량(요소 부피 × 밀도) 대 설계(구·원통 단) — 큰 차이만 경고(메시가 원을 깎아 몇 % 작게 나온다)
@@ -24,6 +25,103 @@ IMPACT_KEYS = {"height", "type", "dimension", "cylinder_stages", "mesh_size", "d
                "youngs_modulus", "poisson_ratio", "poisson", "tFinal", "dt", "offset_distance", "gravity", "dtmin"}
 STAGE_KEYS = {"role", "diameter", "outer_diameter", "height", "density", "youngs_modulus", "poisson", "poisson_ratio"}
 RUNNER_DEFAULTS = {"height": 0.5, "dimension": 0.008, "dt": 1e-6, "tFinal": 0.001}
+
+# A81(사용자 결정 B04) — 러너 기본값 가운데 SI 크기인 넷(길이 m: height·dimension, 시간 s: dt·tFinal)을 prepare 가 모델 덱 단위계로
+# 바꿔 runner_config simulation_params.impact 에 적는다(러너·관문·예산이 그 값을 읽고, 캠페인 도중 rerun 도 같은 값을 쓴다).
+# 단위계 근거는 관문(si_default_warnings)과 같은 모델 덱 재질 밀도 띠(DeckScan), 밀도로 못 정하면 gravity(KMM 폴백의 Gravity 키).
+# SI(m-kg-s)·모름이면 runner_config 를 건드리지 않는다(바이트 그대로)
+_LENGTH_KEYS, _TIME_KEYS = ("height", "dimension"), ("dt", "tFinal")
+_G_BANDS = (("mm-t-s", 9000.0, 10500.0), ("m-kg-s", 9.0, 10.5), ("mm-kg-ms", 9.0e-3, 10.5e-3))
+_UNITS_CACHE: Dict[Any, Optional[str]] = {}
+
+
+def deck_units(model_file: Optional[str]) -> Optional[str]:
+    """모델 덱 단위계(재질 밀도 중앙값 띠 — DeckScan). 한 프로세스에서 같은 파일(경로·크기·mtime)은 한 번만 훑는다."""
+    try:
+        st = os.stat(model_file)
+    except (OSError, TypeError):
+        return None
+    key = (os.path.realpath(model_file), st.st_size, st.st_mtime_ns)
+    if key not in _UNITS_CACHE:
+        try:
+            from Runner.DeckScan import scan_deck
+            _UNITS_CACHE[key] = scan_deck(model_file)["units"]
+        except Exception:
+            _UNITS_CACHE[key] = None
+    return _UNITS_CACHE[key]
+
+
+def _units_from_gravity(g) -> Optional[str]:
+    try:
+        g = float(g)
+    except (TypeError, ValueError):
+        return None
+    return next((n for n, lo, hi in _G_BANDS if lo <= g <= hi), None)
+
+
+def _is_staged_cylinder(imp: Dict[str, Any]) -> bool:
+    """러너가 dimension 대신 cylinder_stages 로 치수를 만드는가(type cylinder + 단)."""
+    return bool(imp.get("cylinder_stages")) and str(imp.get("type", "Sphere")).lower() == "cylinder"
+
+
+def _material_default_keys(sim: Dict[str, Any], imp: Dict[str, Any]) -> List[str]:
+    """러너가 재질 기본값(mm-t-s 크기)을 쓰게 되는 빈 키 — 충격추(실린더는 앞·가운데 단, 본체 단은 impact 최상위로 물려받음)·벽."""
+    out = []
+    stages = imp.get("cylinder_stages") if _is_staged_cylinder(imp) else None
+    for k in ("density", "youngs_modulus"):
+        if stages:
+            out += [f"impact.cylinder_stages[{i}].{k}" for i, s in enumerate(stages[:-1]) if k not in (s or {})]
+            if k not in (stages[-1] or {}) and k not in imp:
+                out.append(f"impact.{k}")
+        elif k not in imp:
+            out.append(f"impact.{k}")
+    wall = sim.get("wall") if isinstance(sim.get("wall"), dict) else {}
+    return out + [f"wall.{k}" for k in ("density", "youngs_modulus") if k not in wall]
+
+
+def impact_unit_defaults(sim_params: Optional[Dict[str, Any]], model_file: Optional[str]):
+    """IMPACT 의 SI 크기 빈 기본값을 모델 덱 단위계로 → (simulation_params, 알림 줄).
+
+    바꿀 것이 없으면 받은 객체를 그대로 돌려준다. 바꾸면 사본의 impact 에 채운 값을 더하고 simulation_params.impact_unit_defaults
+    (units·basis·filled)에 적는다. 재질 기본값(밀도 7.85e-9·E 2.01e5·벽 1e-9·1e4)은 mm-t-s 크기 — 다른 단위계면 알리기만 한다."""
+    sim = sim_params or {}
+    raw = sim.get("impact")
+    if raw is not None and not isinstance(raw, dict):
+        return sim_params, []
+    imp = raw or {}
+    need_len = [k for k in _LENGTH_KEYS if k not in imp and not (k == "dimension" and _is_staged_cylinder(imp))]
+    need_time = [k for k in _TIME_KEYS if k not in imp]
+    mats = _material_default_keys(sim, imp)
+    if not (need_len or need_time or mats):
+        return sim_params, []
+    units, basis = deck_units(model_file), "모델 덱 재질 밀도"
+    if units is None:
+        g = imp.get("gravity", sim.get("gravity"))
+        units = _units_from_gravity(g)
+        basis = f"gravity {float(g):g}" if units else None
+    lines = []
+    if units is None:
+        if need_len or need_time:
+            lines.append(f"⚠️  [IMPACT] 모델 덱 단위계를 정하지 못했다(재질 밀도·gravity 로) — impact 에 없는 "
+                         + " · ".join(f"{k} {RUNNER_DEFAULTS[k]:g}" for k in need_len + need_time)
+                         + " 는 SI 크기 기본값 그대로 쓴다. 모델 단위로 줄 것")
+        return sim_params, lines
+    if units != "mm-t-s" and mats:
+        lines.append(f"⚠️  [IMPACT] 모델이 {units} 인데 {', '.join(mats)} 가 없다 — 러너 재질 기본값(밀도 7.85e-9·벽 1e-9, "
+                     f"E 2.01e5·벽 1e4)은 mm-t-s 크기다. 값은 바꾸지 않았다 — 모델 단위로 줄 것")
+    lf = 1000.0 if units.startswith("mm") else 1.0
+    tf = 1000.0 if units.endswith("-ms") else 1.0
+    filled = {k: float(f"{RUNNER_DEFAULTS[k] * lf:.12g}") for k in need_len if lf != 1.0}
+    filled.update({k: float(f"{RUNNER_DEFAULTS[k] * tf:.12g}") for k in need_time if tf != 1.0})
+    if not filled:
+        return sim_params, lines
+    new = json.loads(json.dumps(sim))
+    new.setdefault("impact", {}).update(filled)
+    new["impact_unit_defaults"] = {"units": units, "basis": basis, "filled": filled}
+    lines.insert(0, f"[IMPACT] 모델 단위계 {units}({basis}) — impact 에 없는 SI 크기 기본값을 덱 단위로 바꿨다: "
+                    + " · ".join(f"{k} {RUNNER_DEFAULTS[k]:g} → {v:g}" for k, v in filled.items())
+                    + " (runner_config simulation_params.impact 에 적음)")
+    return new, lines
 
 
 def check_impact_keys(sim_params: Optional[Dict[str, Any]]) -> List[str]:
@@ -61,10 +159,15 @@ def si_default_warnings(sim_params: Optional[Dict[str, Any]], units: Optional[st
     for k in missing:
         out.append(f"⚠ 모델이 {units} 인데 impact.{k} 가 없어 러너 기본값 {RUNNER_DEFAULTS[k]} 이 {units} 로 들어간다"
                    f"({'높이 0.5 mm' if k == 'height' else '충격추 0.008 mm'})")
+    filled = ((sim_params or {}).get("impact_unit_defaults") or {}).get("filled") or {}   # A81 — prepare 가 덱 단위로 채운 값
     if "dt" not in imp:
         tf = float(imp.get("tFinal", RUNNER_DEFAULTS["tFinal"]))
         out.append(f"⚠ impact.dt 가 없어 기본값 1e-6 — d3plot·ELOUT·NODOUT·INTFOR 간격이 1e-6 이라 tFinal {tf:g} 에 "
                    f"{tf / 1e-6:.0f}상태(런당 수백 GB 사례 — 486 GB)")
+    elif "dt" in filled:
+        dt, tf = float(imp["dt"]), float(imp.get("tFinal", RUNNER_DEFAULTS["tFinal"]))
+        out.append(f"⚠ impact.dt 를 주지 않아 덱 단위로 바꾼 기본값 {dt:g} — d3plot·ELOUT·NODOUT·INTFOR 간격이 {dt:g} 이라 "
+                   f"tFinal {tf:g} 에 {tf / dt:.0f}상태(런당 수백 GB 사례 — 486 GB)")
     if units == "mm-kg-ms" and "tFinal" not in imp:
         out.append("⚠ 모델이 mm-kg-ms(시간 ms)인데 impact.tFinal 이 없어 기본값 0.001 = 0.001 ms 다")
     return out

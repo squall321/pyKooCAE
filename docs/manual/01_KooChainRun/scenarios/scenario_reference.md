@@ -283,17 +283,19 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 | 필드 | 기본값 | 의미 |
 |---|---|---|
 | `type` | `Sphere` | `Sphere` 또는 `cylinder` |
-| `dimension` | 0.008 | 충격자 치수 (Sphere). cylinder 는 `cylinder_stages` 로 대체 |
-| `height` | 0.5 | 낙하 높이 |
+| `dimension` | 0.008 (mm 덱 8) | 충격자 치수 (Sphere). cylinder 는 `cylinder_stages` 로 대체 |
+| `height` | 0.5 (mm 덱 500) | 낙하 높이 |
 | `mesh_size` | (미지정) | 요소 크기. 없으면 KMM 이 정한다 — 치수/0.001 이 100 분할을 넘으면 치수/8(mm 모델), 아니면 0.001 |
 | `dimension_damper` | (미지정) | 댐퍼 치수 `[폭,높이,오프셋]`. 없으면 KMM 이 모델 단위계(재질 밀도)로 정한다 — ton-mm-s 1.0 mm, SI 0.001 m |
 | `density` | 7.85e-9 | 충격자 밀도 |
 | `youngs_modulus` | 2.01e5 | 충격자 E |
 | `poisson_ratio` | 0.3 | 충격자 ν |
-| `tFinal` | 0.001 | s |
-| `dt` | 1e-6 | s |
+| `tFinal` | 0.001 (시간 ms 덱 1) | 모델 시간 단위 |
+| `dt` | 1e-6 (시간 ms 덱 0.001) | 모델 시간 단위 |
 | `offset_distance` | 1e-5 | mm |
 | `cylinder_stages` | — | 다단 실린더(아래) |
+
+> 단위계 기본값(2026-11-30 A81): `height`·`dimension`·`dt`·`tFinal` 의 러너 기본값(0.5·0.008·1e-6·0.001)은 SI 크기다. 이 키를 주지 않으면 `prepare` 가 모델 덱 단위계(재질 밀도 중앙값 띠 — `prepare --check-impact` 관문과 같은 판정, 밀도로 못 정하면 `gravity`)로 바꿔 runner_config 의 `simulation_params.impact` 에 적고 알린다 — mm 덱은 높이 500·반지름 8, 시간이 ms 인 덱(mm-kg-ms·mm-g-ms)은 dt 0.001·tFinal 1 도. 바꾼 값은 `simulation_params.impact_unit_defaults`(`units`·`basis`·`filled`)에 남는다. SI 덱과 단위계를 정하지 못한 덱은 runner_config 를 건드리지 않는다(바이트 그대로, 모름이면 알림). 재질 기본값(`density` 7.85e-9·`youngs_modulus` 2.01e5·벽 1e-9·1e4)은 mm-t-s 크기라 다른 단위계 덱이면 알리기만 하고 바꾸지 않는다. prepare 때 정하므로 이미 만든 runner_config 로 rerun 하는 캠페인은 예전 값 그대로다.
 
 `cylinder_stages` (type=cylinder 시, CumulativeScenarioRunner.py:1212-1244): 2단 `[front, back]` 또는 3단 `[front, mid, back]`. 각 stage 필드 — `role`, `diameter`, `outer_diameter`(front 필렛, 기본=diameter), `height`, `density`, `youngs_modulus`, `poisson`.
 

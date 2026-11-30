@@ -1045,6 +1045,15 @@ class CumulativeDesigner:
                                 **common_fields,
                             }
 
+        # A81 — IMPACT 단계가 있으면 impact 에 없는 SI 크기 러너 기본값(height·dimension·dt·tFinal)을 모델 덱 단위계로 바꿔 적고
+        # 알린다(캠페인 도중 rerun 도 같은 값을 쓰게 prepare 때 정한다). SI 덱·단위계 모름이면 받은 그대로라 바이트 같음
+        sim_params_out = runner_config.simulation_params
+        if any(s["mode"] == "IMPACT" for s in runner_steps):
+            from Runner.ImpactGate import impact_unit_defaults
+            sim_params_out, _unit_notes = impact_unit_defaults(runner_config.simulation_params, model_file)
+            for _note in _unit_notes:
+                print(_note)
+
         data = {
             # CumulativeScenarioRunner 호환 섹션
             "project": {
@@ -1091,7 +1100,7 @@ class CumulativeDesigner:
             },
             "environment": runner_config.environment,
             # simulation_params (있으면 추가)
-            **({"simulation_params": runner_config.simulation_params} if runner_config.simulation_params else {}),
+            **({"simulation_params": sim_params_out} if sim_params_out else {}),
             # postprocess (있으면 추가) — KooD3plotReader pipeline
             **({"postprocess": runner_config.postprocess} if runner_config.postprocess else {}),
             # health (있으면 추가) — 단계마다 정상 종료·건강 판정 문턱(KC-02). 없으면 키가 없어 바이트 그대로

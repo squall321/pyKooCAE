@@ -819,14 +819,9 @@ def _prepare_kcr_checks(rc, scenario_path, output_path, args):
     pp = rc.get("postprocess") or {}
     # KC-08 — IMPACT 모르는 키·SI 기본값
     if any(s.get("mode") == "IMPACT" for s in steps):
-        from Runner.ImpactGate import check_impact_keys, si_default_warnings
-        units = None
-        try:
-            from Runner.DeckScan import scan_deck
-            mf = (rc.get("project") or {}).get("model_file")
-            units = scan_deck(mf)["units"] if mf and os.path.isfile(mf) else None
-        except Exception:
-            units = None
+        from Runner.ImpactGate import check_impact_keys, si_default_warnings, deck_units
+        # A81 — Designer 가 같은 덱을 이미 훑었으면(빈 기본값을 덱 단위로 바꿀 때) 그 판정을 다시 쓴다
+        units = deck_units((rc.get("project") or {}).get("model_file"))
         for w in check_impact_keys(sim) + si_default_warnings(sim, units):
             print(w)
     # KC-05 — 후처리 프로필

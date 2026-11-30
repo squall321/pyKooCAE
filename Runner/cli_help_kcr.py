@@ -392,18 +392,21 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
          K("position_source.manual.file", "경로", "-", "JSON {\"positions\": [...]}(scenario.json 기준) — positions 와 함께 쓰지 않는다"),
          K("position_source.face", "문자", "-", "sites.csv 의 face 칸(TOP·BOT) — 표시만"),
          K("simulation_params.impact.type", "Sphere | cylinder", "Sphere", "충격추 형상"),
-         K("simulation_params.impact.dimension", "실수", "0.008", "구 반지름"),
+         K("simulation_params.impact.dimension", "실수", "0.008 (mm 덱 8)", "구 반지름 — 없으면 prepare 가 덱 단위계로"),
          K("simulation_params.impact.cylinder_stages", "배열", "-", "[front, back] 또는 [front, mid, back]. 각 role, diameter, outer_diameter(front), height, density, youngs_modulus, poisson"),
-         K("simulation_params.impact.height", "실수", "0.5", "낙하 높이 (모델 단위)"),
+         K("simulation_params.impact.height", "실수", "0.5 (mm 덱 500)", "낙하 높이 (모델 단위) — 없으면 prepare 가 덱 단위계로"),
          K("simulation_params.impact.gravity", "실수", "재질 밀도로 판정", "자유낙하 g (모델 단위, --help units)"),
          K("simulation_params.impact.mesh_size / offset_distance", "실수", "미지정 → KMM 이 치수로 정함 / 1e-5", "충격추 요소 크기 / 초기 간격"),
          K("simulation_params.impact.dimension_damper", "[폭,높이,길이]", "미지정 → KMM 이 단위계로 정함", "댐퍼 보 치수 (ton-mm-s 1,1,1 / SI 0.001×3)"),
          K("simulation_params.impact.density / youngs_modulus / poisson_ratio", "실수", "7.85e-9 / 2.01e5 / 0.3", "구 재질 (실린더는 stage 값 우선, back 단 = 본체)"),
-         K("simulation_params.impact.tFinal / dt / dtmin", "실수", "0.001 / 1e-6 / -", "시간"),
+         K("simulation_params.impact.tFinal / dt / dtmin", "실수", "0.001 / 1e-6 / - (시간 ms 덱 1 / 0.001)", "시간"),
          K("simulation_params.wall.density / youngs_modulus / poisson_ratio / num_x,y,z", "-", "1e-9 / 1e4 / 0.3 / 10", "바닥 벽"),
      ],
      notes=["impact 아래 모르는 키·하위 객체(예 \"sphere\": {\"diameter\": …})는 러너가 읽지 않는다 — prepare 가 경고한다. 구 크기는 impact.dimension(반지름)",
-            "height·dimension·dt·tFinal 기본값은 SI 크기다 — mm 모델이면 꼭 줄 것(prepare 가 경고). dt 가 d3plot·ELOUT·NODOUT·INTFOR 간격",
+            "height·dimension·dt·tFinal 을 주지 않으면 prepare 가 모델 덱 단위계(재질 밀도 — 못 정하면 gravity)로 바꿔 runner_config 의 "
+            "impact 에 적고 알린다(mm 덱: 높이 500·반지름 8, 시간 ms 덱: dt 0.001·tFinal 1, 기록 simulation_params.impact_unit_defaults). "
+            "SI 덱·단위계 모름이면 SI 크기 그대로. 재질 기본값(밀도 7.85e-9·E 2.01e5·벽 1e-9·1e4)은 mm-t-s 크기 — 다른 단위계면 알리기만 한다. "
+            "dt 가 d3plot·ELOUT·NODOUT·INTFOR 간격",
             "제출 전 관문: KooChainRun prepare scenario.json --check-impact [--sample N|all] — 충격추 요소(몸통 0 거절)·질량·VZ 대 √(2gh)·자리 오차·접촉 겹침·상태 수"],
      examples=[
          Example("반지름 8 mm 강구, 80×80 영역 3×3 위치, 500 mm 낙하", IMP_SPHERE,
