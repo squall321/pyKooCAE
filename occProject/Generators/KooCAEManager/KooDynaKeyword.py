@@ -12721,6 +12721,28 @@ def split_lines_keepends(text):
     return lines
 
 
+class _HiddenParams:
+    """파라미터 값 표에서 몇 이름을 숨긴 보기 — 그 이름의 &참조는 치환하지 않고 남는다(보존 인클루드 파라미터, 미룬 일 A03).
+    ParameterResolver.SubstituteLine 이 쓰는 꼴(in·[]·get·참거짓)만 낸다."""
+
+    def __init__(self, base, hidden):
+        self._base, self._hidden = base, hidden
+
+    def __contains__(self, name):
+        return name not in self._hidden and name in self._base
+
+    def __getitem__(self, name):
+        if name in self._hidden:
+            raise KeyError(name)
+        return self._base[name]
+
+    def get(self, name, default=None):
+        return self[name] if name in self else default
+
+    def __bool__(self):
+        return any(k not in self._hidden for k in self._base)
+
+
 class DynaKeywordManager():
     def __init__(self):
         self.keywords = {}
@@ -12882,27 +12904,36 @@ class DynaManager():
             if len(self._include_stack) == 1:
                 self._param_resolver.BeginDeck()
                 self._param_plans = {}
+                self._pt_walk_begin()
                 try:
                     _late = []
                     _plan = self._param_walk(path, raw_lines, self._param_plans, [os.path.realpath(path)], True, _late)
                     self._param_fill_late(_late, '덱 끝')
                     self._param_resolver.ReportPending()
+                    self._pt_walk_finish()
                 except Exception as e:   # 훑지 못하면 파일마다 그 파일 정의로만 치환한다(_apply_param_plan)
                     print(f"  Warning: *PARAMETER 를 읽는 차례로 훑지 못했다 — 파일마다 따로 해석한다: {e}")
                     self._param_resolver.ResetDuplicateState()   # 훑다 만 정의를 다시 받을 때 중복으로 치지 않게
                     self._param_plans, _plan = None, None
+                    self._pt_walk_begin()
+                    self._pt_sites = None   # 보존 인클루드 파라미터 &참조 되살리기(A03)도 하지 않는다
             elif getattr(self, '_param_plans', None):
                 _q = self._param_plans.get(os.path.realpath(path))
                 _plan = _q.pop(0) if _q else None
             raw_lines = self._apply_param_plan(path, raw_lines, _plan, getattr(self, '_param_plans', None) is not None)
         except Exception as e:
             print(f"  Warning: PARAMETER 해석 실패 (원본 유지): {e}")
+        # 이 파일 줄 가운데 보존 인클루드 파라미터를 &참조 그대로 둔 판(_pt_walk_finish) — 계획대로 치환된 줄만(미룬 일 A03)
+        _alts = {}
+        _ent = getattr(self, '_pt_plan_alts', {}).get(id(_plan)) if _plan is not None else None
+        if _ent is not None and _ent[0] is _plan:
+            _alts = {i: a for i, a in _ent[1].items() if i < len(raw_lines) and raw_lines[i] == _plan[i][1]}
 
         latest_fmt = default_fmt or ('i10' if getattr(self, '_global_i10', False) else None)
         latest_tennodes = False
         seen_end = False  # 이 파일을 *END 에서 멈췄나 — 멈췄으면 마지막 블록은 이미 마감됐다
 
-        def _store_block(kw, block, fmt, tennodes):
+        def _store_block(kw, block, fmt, tennodes, alt=None):
             if kw not in keyword_dict:
                 keyword_dict[kw] = []
             keyword_dict[kw].append(block)
@@ -12913,7 +12944,10 @@ class DynaManager():
             if kw not in self._include_sources:
                 self._include_sources[kw] = []
             self._include_sources[kw].append(path)
+            if alt:   # 보존 인클루드 파라미터를 &참조로 둔 줄 판 {블록 안 자리: (줄, 이름들)} — 블록 객체에 묶는다(미룬 일 A03)
+                self._pt_block_alts[id(block)] = (block, dict(alt), kw)
 
+        curAlt = {}
         for _ln, line in enumerate(raw_lines):
                 # Check if the line starts with an asterisk
                 if line.startswith('*'):
@@ -12931,7 +12965,7 @@ class DynaManager():
                         line = line.split(' ')[0].strip().rstrip('%+-')
                     lines_with_asterisk.append(line[1:])
                     if len(curLines) > 0:
-                        _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes)
+                        _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes, curAlt)
                     elif latest_keyword == "CONTROL_MPP_IO_NODUMP":
                         self._empty_keyword_names.append(latest_keyword)
                     elif latest_keyword == "":
@@ -12945,6 +12979,7 @@ class DynaManager():
 
 
                     curLines = []
+                    curAlt = {}
 
                     latest_keyword = line[1:].strip()
                     if latest_keyword == 'END':
@@ -12989,6 +13024,8 @@ class DynaManager():
                     continue
                 else:
                     curLines.append(line)
+                    if _ln in _alts:
+                        curAlt[len(curLines) - 1] = _alts[_ln]
 
         # 파일 끝 — 블록은 다음 '*' 줄을 만날 때만 마감돼, *END 없이 끝나는 파일의 마지막 블록이
         # 사라졌다(마지막이 *INCLUDE 면 그 파일을 아예 읽지 않아 요소가 무증상으로 빠졌다).
@@ -12998,7 +13035,7 @@ class DynaManager():
             if latest_keyword == 'INCLUDE':
                 includedList.extend((l, latest_fmt) for l in curLines)
             if curLines:
-                _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes)
+                _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes, curAlt)
             elif latest_keyword == 'CONTROL_MPP_IO_NODUMP':
                 self._empty_keyword_names.append(latest_keyword)
             elif latest_keyword != 'KEYWORD':
@@ -13105,7 +13142,7 @@ class DynaManager():
         res = self._param_resolver
         res.BeginFile()
         plan, late = {}, []
-        hdr, in_include = None, False
+        hdr, in_include, kwname = None, False, None
         try:
             for i, line in enumerate(lines):
                 if line.startswith('*'):
@@ -13115,7 +13152,7 @@ class DynaManager():
                         self._param_sub(path, lines, i, plan, late, False)
                     if name == 'END':
                         break
-                    hdr, in_include = res.ParseHeader(name), name == 'INCLUDE'
+                    hdr, in_include, kwname = res.ParseHeader(name), name == 'INCLUDE', name
                     continue
                 if line.startswith('$'):
                     if '&' in line:
@@ -13123,6 +13160,7 @@ class DynaManager():
                     continue
                 if hdr is not None:   # 정의 줄 — 그 자리 값으로 치환해 둔다
                     sub = self._param_sub(path, lines, i, plan, None, False) if '&' in line else line
+                    self._pt_note_def(hdr, line, inline)
                     # 평문 값의 &참조는 그 자리 값으로 받는다(R16 "referenced anywhere" — 예전엔 'R b &a' 를 '&a' 글자로 받아
                     # 카드가 0, 출력 원문 블록과도 어긋났다, 리뷰 K). 식은 원문으로 — &a 를 글자로 바꾸면 -3**2 처럼 우선순위가 바뀐다
                     if res.DefineLine(hdr, sub if hdr[0] == 'param' else line) == 'end':
@@ -13130,7 +13168,7 @@ class DynaManager():
                     continue
                 if not in_include:
                     if '&' in line or ('<' in line and ',' in line):   # 쉼표 줄의 <식>(R16 EXPRESSION Remark 1, 미룬 일 A14)
-                        self._param_sub(path, lines, i, plan, late, True)
+                        self._param_sub(path, lines, i, plan, late, True, alt=inline and kwname not in ('TITLE', 'COMMENT'))
                     continue
                 # 파일 이름 줄은 칸 폭이 없다 — 글자 수에 매이지 않게 치환한다(긴 이름이 빠지지 않게, 리뷰 K)
                 inc_line = res.SubstituteToken(line, res.Visible()) if '&' in line else line
@@ -13154,9 +13192,16 @@ class DynaManager():
                         raw = f.readlines()   # 리더와 같은 읽기(errors='replace', 텍스트 모드 줄 나누기)
                 except OSError:
                     continue
-                sub_inline = (inline and not getattr(self, 'preserve_includes', False)
-                              and self._include_passthrough_reason(inc, inc_lines=raw) is None)
-                sub_plan = self._param_walk(inc, strip_trailing_ctrl_z(raw), plans, stack + [real], sub_inline, deck_late)
+                preserve = getattr(self, 'preserve_includes', False)
+                reason = None if (preserve or not inline) else self._include_passthrough_reason(inc, inc_lines=raw)
+                sub_inline = inline and not preserve and reason is None
+                prev_root = getattr(self, '_pt_root', None)
+                if inline and reason is not None:
+                    self._pt_root = real   # 보존 인클루드 — 리더가 *INCLUDE 로 남긴다(그 안 정의를 적는다, 미룬 일 A03)
+                try:
+                    sub_plan = self._param_walk(inc, strip_trailing_ctrl_z(raw), plans, stack + [real], sub_inline, deck_late)
+                finally:
+                    self._pt_root = prev_root
                 del raw
                 if sub_inline:
                     plans.setdefault(real, []).append(sub_plan)
@@ -13165,17 +13210,89 @@ class DynaManager():
             res.EndFile()
         return plan
 
-    def _param_sub(self, path, lines, i, plan, late, warn):
+    def _param_sub(self, path, lines, i, plan, late, warn, alt=False):
         """lines[i] 를 지금 보이는 값으로 치환해 바뀌었으면 plan 에 적는다. 정의 전이라 못 푼 참조가 남으면 그 자리의 범위
-        사슬과 함께 late 에 넣는다(나중에 채울 때 그 자리 LOCAL 만 보게)."""
+        사슬과 함께 late 에 넣는다(나중에 채울 때 그 자리 LOCAL 만 보게). alt(인라인 파일의 데이터 줄)면 보존 인클루드
+        파라미터를 &참조로 둔 판도 적는다(_pt_note_site)."""
         res = self._param_resolver
         vis = res.Visible()
         new = res.SubstituteLine(lines[i], vis)
         if new != lines[i]:
             plan[i] = (lines[i], new)
+            if alt and getattr(self, '_pt_sites', None) is not None and self._pt_defs:
+                self._pt_note_site(plan, i, lines[i], new, vis)
         if late is not None and '&' in new and any(n not in vis for n in res.RefNames(new)):
             late.append((plan, i, lines[i], new, warn, path, res.ScopeChain()))
         return new
+
+    # ── 보존 인클루드 파라미터를 본 파일 원문 블록에 &참조로 남기기(미룬 일 A03) ───────────────────────────────────
+    # 보존 인클루드(*PreserveIncludes·IGA 자동 보존)는 출력에 *INCLUDE 로 남는데, 그 파일이 정의한 전역 *PARAMETER 를 본 파일
+    # 원문 블록이 쓰면 읽을 때 숫자로 바뀌어 출력에 박혔다 — 그 파일을 DOE 로 바꿔도 출력은 따라가지 않았다(fix_remaining 10-23
+    # 남긴 것). 훑기에서 보존 인클루드의 전역 정의와 그 이름을 쓴 인라인 파일 데이터 줄을 적고, 그 이름만 &참조로 둔 줄 판을
+    # 블록에 묶어 둔다. 주 출력·MERGE_K 기록기가 그 원문 블록을 *INCLUDE 뒤로 옮겨 그 판으로 쓴다(LS-DYNA 는 읽는 차례로 정의를
+    # 본다). 본 파일·인라인 인클루드에서도 정의한 이름(출력에서는 본 파일 *PARAMETER 가 *INCLUDE 앞이라 값이 달라질 수 있다),
+    # 그 자리에서 LOCAL 이 가린 이름, 그 뒤 값이 바뀐 이름은 예전처럼 숫자다.
+    def _pt_walk_begin(self):
+        self._pt_sites = []          # [(계획, 줄 번호, 치환문, &참조 판, {이름: 그 자리 값})] — 훑기 중에만 리스트
+        self._pt_defs = {}           # 보존 인클루드가 정의한 전역 이름 → 보존 인클루드 실경로 집합
+        self._pt_inline_defs = set() # 본 파일·인라인 인클루드에서 정의한 이름(LOCAL 포함, 받아들였든 아니든)
+        self._pt_root = None         # 지금 훑는 보존 인클루드(그 안 중첩 인클루드도 같다)
+        self._pt_plan_alts = {}      # id(계획) → (계획, {줄 번호: (&참조 판, 이름들)})
+        self._pt_block_alts = {}     # id(블록) → (블록, {블록 안 자리: (&참조 판, 이름들)}, 키워드)
+
+    def _pt_off(self, e):
+        """이 기능에서 예외가 나면 이 덱은 예전처럼(숫자) 쓴다 — 공용 훑기를 멈추지 않는다."""
+        self._pt_sites = None
+        self._pt_plan_alts = {}
+        print(f"  Warning: 보존 인클루드 파라미터 &참조 되살리기를 건너뛴다(출력은 예전처럼 숫자): {e}")
+
+    def _pt_note_def(self, hdr, line, inline):
+        if getattr(self, '_pt_sites', None) is None or hdr[0] not in ('param', 'expr'):
+            return
+        try:
+            res = self._param_resolver
+            if hdr[0] == 'param':
+                names = [n for _, n, _ in res._split_parameter_line(line)]
+            else:
+                e = res._split_expression_line(line) if line[:10].strip() else None
+                names = [e[1]] if e else []
+            if inline:
+                self._pt_inline_defs.update(names)
+            elif self._pt_root and 'LOCAL' not in hdr[1]:
+                for n in names:
+                    self._pt_defs.setdefault(n, set()).add(self._pt_root)
+        except Exception as e:
+            self._pt_off(e)
+
+    def _pt_note_site(self, plan, i, orig, new, vis):
+        try:
+            res = self._param_resolver
+            names = res.RefNames(orig)
+            for ex in re.findall(r'<([^<>]*)>', orig) if '<' in orig else ():
+                names |= {t.lower() for t in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', ex)}
+            hidden = {n for n in names if n in self._pt_defs and n not in self._pt_inline_defs and n in res.params
+                      and not any(n in sc['vals'] for sc in res._scopes)}
+            if not hidden:
+                return
+            alt = res.SubstituteLine(orig, _HiddenParams(vis, hidden))
+            if alt != new:
+                self._pt_sites.append((plan, i, new, alt, {n: res.params[n] for n in hidden}))
+        except Exception as e:
+            self._pt_off(e)
+
+    def _pt_walk_finish(self):
+        """훑기 끝 — 적은 자리 가운데 그 이름이 끝까지 보존 인클루드에서만 정의됐고 값이 그대로인 것만 계획에 묶는다."""
+        sites, self._pt_sites = self._pt_sites, None
+        try:
+            res = self._param_resolver
+            for plan, i, new, alt, vals in sites or ():
+                if plan.get(i, (None, None))[1] != new:   # 정의 전 참조를 나중에 채운 줄 — 그대로 숫자
+                    continue
+                if any(n in self._pt_inline_defs or res.params.get(n) != v for n, v in vals.items()):
+                    continue
+                self._pt_plan_alts.setdefault(id(plan), (plan, {}))[1][i] = (alt, frozenset(vals))
+        except Exception as e:
+            self._pt_off(e)
 
     def _param_fill_late(self, entries, label):
         """앞 참조가 남은 줄(entries)을 그 줄 자리의 범위 사슬로 지금 보이는 값(그 뒤 정의 포함)으로 다시 치환한다 — 예전 KMM

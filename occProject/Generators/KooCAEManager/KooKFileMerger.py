@@ -80,8 +80,13 @@ def merge_k_file(dynaImporter, cur_dir, input_filename, option):
     # 출력
     with open(output_path, 'w') as f:
         f.write(dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(옵션 포함) — 예전엔 '*KEYWORD' 로 고정했다(v131 M3)
-        # 매니저 내용 (이미 인라인된 일반 include 포함)
-        f.write(dynaImporter.WriteStreamDynaKeyword())
+        # 매니저 내용 (이미 인라인된 일반 include 포함). 보존 인클루드 파라미터를 쓰는 원문 블록은 그 인클루드(보존 *INCLUDE·펼친
+        # 본문) 뒤로 옮겨 &참조 판으로 쓴다(미룬 일 A03)
+        dynaImporter._pt_defer = [] if passthrough_data else None
+        try:
+            f.write(dynaImporter.WriteStreamDynaKeyword())
+        finally:
+            deferred, dynaImporter._pt_defer = dynaImporter._pt_defer, None
 
         # 인라인 후보: content 그대로 펼침 (단, *KEYWORD/*END 줄은 제거)
         for entry in inline_entries:
@@ -104,9 +109,12 @@ def merge_k_file(dynaImporter, cur_dir, input_filename, option):
                     shutil.copy2(src, dst)
                 except Exception as e:
                     print(f"  Warning: failed to copy {base}: {e}")
+        if passthrough_data:
+            dynaImporter.WritePassthroughParamBlocks(f, deferred)
+            dynaImporter.WarnPassthroughParams(deferred)
 
-        # 미인터프리트 키워드 raw 보존
-        _write_uninterpreted_raw_blocks(f, dynaImporter)
+        # 미인터프리트 키워드 raw 보존 — 위에서 &참조 판으로 쓴 블록은 빼고
+        _write_uninterpreted_raw_blocks(f, dynaImporter, {id(b) for _, b in deferred or ()})
 
         f.write("*END\n")
 
@@ -151,8 +159,8 @@ def _strip_keyword_end(content):
     return ''.join(out_lines)
 
 
-def _write_uninterpreted_raw_blocks(f, dynaImporter):
-    """KooDynaImporter가 파싱 못 한 키워드들을 raw text로 보존 (손실 방지)."""
+def _write_uninterpreted_raw_blocks(f, dynaImporter, skip_ids=()):
+    """KooDynaImporter가 파싱 못 한 키워드들을 raw text로 보존 (손실 방지). skip_ids = 이미 다른 판으로 쓴 블록의 id."""
     try:
         dyna_mgr = dynaImporter.dynaManager
         raw_dict = getattr(dyna_mgr, '_raw_keyword_dict', None)
@@ -172,7 +180,7 @@ def _write_uninterpreted_raw_blocks(f, dynaImporter):
             written_so_far = ""
         pending = filter_duplicate_raw_blocks(raw_dict, interpreted, written_so_far, SKIP)
         # *CASE 표지는 공용 기록기가 일부러 빼고 이미 알렸다 — 여기서 다시 쓰면 짝 잃은 BEGIN 이 덱 끝에 남았다(리뷰 G)
-        pending = [(k, b) for k, b in pending if not is_case_marker(k)]
+        pending = [(k, b) for k, b in pending if not is_case_marker(k) and id(b) not in skip_ids]
         wrote_header = False
         for kw_name, block in pending:
             if not wrote_header:

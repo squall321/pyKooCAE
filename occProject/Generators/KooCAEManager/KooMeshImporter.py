@@ -2769,7 +2769,14 @@ class KooDynaImporter():
                 if case_marks:
                     print(f"  ⚠️  *CASE 구간 표지 {len(case_marks)}개({', '.join('*' + k for k in case_marks)})는 쓰지 않는다 — "
                           f"KMM 은 *CASE 를 지원하지 않아 구간 안 카드는 모든 케이스에 들어간다(덱 확인)")
+                defer = getattr(self, '_pt_defer', None)   # 보존 *INCLUDE 를 함께 쓰는 출력만 — 그 뒤로 옮겨 &참조 판으로(미룬 일 A03)
+                alts = getattr(self.dynaManager, '_pt_block_alts', None) or {}
                 for kw_name, block in pending:
+                    if defer is not None and alts and not kw_name.startswith('PARAMETER'):
+                        a = alts.get(id(block))
+                        if a is not None and a[0] is block:
+                            defer.append((kw_name, block))
+                            continue
                     if not wrote_header:
                         stream.write("$\n$--- Uninterpreted keywords (raw, preserved) ---\n$\n")
                         wrote_header = True
@@ -2797,6 +2804,57 @@ class KooDynaImporter():
                               f"{', '.join('*' + k for k in kept)} (LS-DYNA 는 빈 카드를 기본값으로 읽는다)")
         except Exception as e:
             print(f"  Warning: uninterpreted raw 보존 실패 (skip): {e}")
+
+    def WritePassthroughParamBlocks(self, stream, deferred):
+        """보존 인클루드 파라미터를 쓰는 원문 블록(WriteStreamRawTail 이 _pt_defer 에 옮겨 둔 것)을 그 *INCLUDE 뒤에 &참조 판으로
+        쓴다(미룬 일 A03). 부르는 쪽이 보존 *INCLUDE 줄을 먼저 쓴다 — LS-DYNA 는 읽는 차례로 정의를 본다(R16)."""
+        if not deferred:
+            return
+        from KooCAEManager.KooRawKeywordDedup import raw_keyword_line
+        alts = getattr(self.dynaManager, '_pt_block_alts', None) or {}
+        stream.write("$\n$--- Raw keywords using parameters of preserved includes (&refs kept, read after *INCLUDE) ---\n$\n")
+        for kw_name, block in deferred:
+            ent = alts.get(id(block))
+            alt = ent[1] if ent is not None and ent[0] is block else {}
+            stream.write(raw_keyword_line(self.dynaManager, kw_name, block))
+            for k, line in enumerate(block):
+                s = alt[k][0] if k in alt else line
+                stream.write(s if s.endswith('\n') else s + '\n')
+
+    def WarnPassthroughParams(self, kept, where=""):
+        """보존 인클루드 파라미터를 쓴 블록을 알린다 — kept(&참조 판으로 쓴 원문 블록)는 한 줄, 나머지(KMM 이 해석해 다시 쓰는
+        카드·where 출력처럼 *INCLUDE 앞에서 읽히는 곳)는 숫자로 박혀 그 파일을 바꿔도 따라가지 않는다고 ⚠️(미룬 일 A03)."""
+        try:
+            self._warn_passthrough_params(kept, where)
+        except Exception as e:   # 알림만 — 출력은 이미 썼다
+            print(f"  Warning: 보존 인클루드 파라미터 알림을 만들지 못했다: {e}")
+
+    def _warn_passthrough_params(self, kept, where):
+        alts = getattr(self.dynaManager, '_pt_block_alts', None) or {}
+        if not alts:
+            return
+        defs = getattr(self.dynaManager, '_pt_defs', None) or {}
+        done = {id(b) for _, b in kept or ()}
+        groups = {True: (set(), []), False: (set(), [])}
+        for block, alt, kw in alts.values():
+            names, kws = groups[id(block) in done]
+            names.update(n for a in alt.values() for n in a[1])
+            if '*' + kw not in kws:
+                kws.append('*' + kw)
+
+        def desc(names, kws):
+            files = sorted({os.path.basename(f) for n in names for f in defs.get(n, ())})
+            ns = sorted(names)
+            return (f"보존 인클루드({', '.join(files)})의 파라미터 {'·'.join('&' + n for n in ns[:6])}{' …' if len(ns) > 6 else ''}",
+                    f"{', '.join(kws[:6])}{' …' if len(kws) > 6 else ''}")
+        if groups[True][1]:
+            src, kws = desc(*groups[True])
+            print(f"  {src} 를 쓰는 원문 블록({kws})은 &참조 그대로 그 *INCLUDE 뒤에 쓴다 — 그 파일을 바꾸면 따라간다")
+        if groups[False][1]:
+            src, kws = desc(*groups[False])
+            print(f"  ⚠️ {src} 가 {where + '의 ' if where else ''}카드({kws})에는 숫자로 들어갔다 — "
+                  f"{'그 출력은 보존 인클루드보다 먼저 읽혀' if where else 'KMM 이 해석해 다시 쓰는 카드라'} &참조로 둘 수 없다. "
+                  f"그 파일을 바꿔도 이 카드는 따라가지 않는다(덱 확인)")
 
     def WriteStreamBaseKeyword(self, exclude_nodeset_sids=None, exclude_d2r=True):
         """베이스 모델 직렬화 (FastDOE용). nodeSetFixed와 D2R을 제외."""

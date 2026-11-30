@@ -668,6 +668,10 @@ class KFileDecomposer:
         print(f"  → {master_path} (passthrough includes preserved: {len(copied_includes)})")
         if copied_includes:
             self._warn_param_order()
+            # 보존 인클루드 파라미터를 쓴 원문 블록 — master.k 가 globals.k 등을 보존 인클루드보다 먼저 읽어 &참조로 둘 수 없다(미룬 일 A03)
+            warn = getattr(self.dynaImporter, 'WarnPassthroughParams', None)
+            if warn is not None:
+                warn([], "DECOMPOSE_K 출력")
 
     def _warn_param_order(self):
         """master.k 는 globals.k(덱의 *PARAMETER 계열 원문 블록)를 보존 인클루드보다 먼저 읽는다. globals.k 의 식이 보존 인클루드가

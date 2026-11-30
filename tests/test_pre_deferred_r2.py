@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+# 전처리 미룬 일 묶음 R2(KMM 파라미터·인클루드) 항목을 작은 덱으로 판정하는 시험
+"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) R2 — KMM 파라미터·인클루드.
+
+  [A03] 보존 인클루드(*PreserveIncludes·IGA 자동 보존)가 정의한 *PARAMETER 를 본 파일 원문 블록이 &참조로 쓰면 출력 원문 블록에
+        숫자로 박혔다 — 그 파일을 DOE 로 바꿔도 출력은 따라가지 않았다 → 원문 블록은 &참조 그대로 그 *INCLUDE 뒤에 쓴다(주 출력·
+        MERGE_K). KMM 이 해석해 다시 쓰는 카드·DECOMPOSE_K 출력처럼 숫자로 남는 곳은 ⚠️ 로 알린다. 본 파일·인라인 인클루드도
+        정의한 이름, 본 파일 LOCAL 이 가린 이름은 예전처럼 숫자(출력 차례에서 값이 달라질 수 있다)
+
+실행: venv312/bin/python tests/test_pre_deferred_r2.py [a03 …] (KMM 수십 번, 몇 분)
+수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_v131_review as R   # noqa: E402 — 실행·읽기·덱 조각을 같이 쓴다
+
+FAILS = []
+f10 = R.f10
+
+
+def check(name, cond, detail=""):
+    print("  %-104s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, detail))
+
+
+def rows(text, kw):
+    """정확히 kw 인 블록마다 데이터 줄(주석 뺌, 끝 빈 줄 뗌)."""
+    out, cur = [], None
+    for ln in text.splitlines():
+        if ln.startswith("*"):
+            cur = None
+            if ln.split()[0].upper() == kw:
+                cur = []
+                out.append(cur)
+            continue
+        if cur is not None and not ln.startswith("$"):
+            cur.append(ln.rstrip())
+    for b in out:
+        while b and not b[-1].strip():
+            b.pop()
+    return out
+
+
+def at(text, needle):
+    """needle 이 처음 나오는 자리(없으면 -1)."""
+    return text.find(needle)
+
+
+def cell(block, k, w=10):
+    return block[0][w * k:w * (k + 1)].strip() if block and block[0] else ""
+
+
+# ── A03 ────────────────────────────────────────────────────────────────────────────────────────────────
+PRESERVE = R.TRANS.replace("*Mode", "*PreserveIncludes\nprm.k\n*Mode")
+
+
+def a03_deck(prm_first=True, main_extra=""):
+    """prm.k(보존)가 thk·fric 을, 본 파일이 dm 을 정의한다. 원문 블록 *DEFINE_FRICTION·*CONTROL_IMPLICIT_GENERAL·
+    *DATABASE_SPRING_FORWARD(KMM 이 해석하지 않는 키워드), 해석하는 *SECTION_SHELL·*CONTROL_TERMINATION 이 그 이름을 쓴다."""
+    extra = ("*SECTION_SHELL\n" + f10(2, 2) + f10("&thk", "&thk", "&thk", "&thk")
+             + "*CONTROL_TERMINATION\n" + f10("&thk")
+             + "*DEFINE_FRICTION\n" + f10(1, "&fric", "&dm")
+             + "*CONTROL_IMPLICIT_GENERAL\n" + f10(0, "&thk")
+             + "*DATABASE_SPRING_FORWARD\n" + f10(1) + main_extra)
+    head = "*KEYWORD\n" + ("*INCLUDE\nprm.k\n*PARAMETER\nR dm      0.25\n" if prm_first else "*PARAMETER\nR dm      0.25\n*INCLUDE\nprm.k\n")
+    return R.cube_deck(extra).replace("*KEYWORD\n", head)
+
+
+PRM = "*KEYWORD\n*PARAMETER\nR thk     2.5       R fric    0.15\n*END\n"
+
+
+def a03():
+    print("[A03] 보존 인클루드의 파라미터 — 본 파일 원문 블록은 &참조 그대로")
+    d, rc, log = R.run("a03_main", {"model.k": a03_deck(), "prm.k": PRM}, PRESERVE)
+    t = R.read(d, "model_trans.k")
+    fr, ig = rows(t, "*DEFINE_FRICTION"), rows(t, "*CONTROL_IMPLICIT_GENERAL")
+    inc = at(t, "*INCLUDE\n prm.k")
+    check("[A03] 원문 블록 *DEFINE_FRICTION 은 '&fric'·본 파일 값 0.25, *CONTROL_IMPLICIT_GENERAL 은 '&thk' (예전엔 0.15·2.5)",
+          rc == 0 and fr and cell(fr[0], 1) == "&fric" and R.try_(lambda: float(cell(fr[0], 2))) == 0.25 and ig
+          and cell(ig[0], 1) == "&thk", f"rc={rc} {fr} {ig} " + log[-300:])
+    check("[A03] &참조 원문 블록은 *INCLUDE prm.k 뒤에 쓴다(LS-DYNA 는 읽는 차례로 정의를 본다)",
+          inc >= 0 and at(t, "*DEFINE_FRICTION") > inc and at(t, "*CONTROL_IMPLICIT_GENERAL") > inc, f"{inc} {at(t, '*DEFINE_FRICTION')}")
+    sec, term = rows(t, "*SECTION_SHELL_TITLE"), rows(t, "*CONTROL_TERMINATION")
+    check("[A03] 해석해 다시 쓰는 카드(*SECTION_SHELL·*CONTROL_TERMINATION)는 숫자 2.5 그대로 + ⚠️(prm.k·thk·그 키워드)",
+          sec and R.try_(lambda: float(sec[0][2][:10])) == 2.5 and term and R.try_(lambda: float(cell(term[0], 0))) == 2.5
+          and "⚠️" in log and "prm.k" in log and "&thk" in log and "*SECTION_SHELL" in log and "*CONTROL_TERMINATION" in log,
+          f"{sec} {term} " + log[-500:])
+    check("[A03] 키워드가 해석하지 않는 *DATABASE_SPRING_FORWARD(&참조 없음)는 예전 자리", 0 <= at(t, "*DATABASE_SPRING_FORWARD") < inc,
+          f"{at(t, '*DATABASE_SPRING_FORWARD')} {inc}")
+    # 의미 — 출력과 함께 prm.k 를 바꾸면(DOE) 원문 블록이 따라간다: 출력 덱 + 바꾼 prm.k 를 KMM 이 LS-DYNA 처럼 읽는 차례로
+    # 펼쳐 읽게(보존 없이) 하면 원문 블록에 바꾼 값이 들어간다
+    if t:
+        d2, rc2, log2 = R.run("a03_follow", {"model.k": t, "prm.k": PRM.replace("2.5 ", "3.5 ").replace("0.15", "0.35")}, R.TRANS)
+        t2 = R.read(d2, "model_trans.k")
+        fr2, ig2 = rows(t2, "*DEFINE_FRICTION"), rows(t2, "*CONTROL_IMPLICIT_GENERAL")
+        check("[A03] 출력 + 바꾼 prm.k(thk 3.5·fric 0.35)를 펼쳐 읽으면 원문 블록 값이 따라간다(3.5·0.35, 본 파일 값 0.25 그대로)",
+              rc2 == 0 and ig2 and R.try_(lambda: float(cell(ig2[0], 1))) == 3.5 and fr2 and R.try_(lambda: float(cell(fr2[0], 1))) == 0.35
+              and R.try_(lambda: float(cell(fr2[0], 2))) == 0.25 and "정의보다 앞 줄" not in log2, f"rc={rc2} {fr2} {ig2} " + log2[-300:])
+    # 본 파일이 같은 이름을 다시 정의(DFLAG 1 — 무시)하면 출력 차례에서 값이 달라진다 → 예전처럼 숫자
+    d, rc, log = R.run("a03_redef", {"model.k": a03_deck(main_extra="*PARAMETER\nR thk     9.0\n"), "prm.k": PRM}, PRESERVE)
+    t = R.read(d, "model_trans.k")
+    ig = rows(t, "*CONTROL_IMPLICIT_GENERAL")
+    check("[A03] 본 파일도 정의한 thk(무시된 재정의)는 숫자 2.5 그대로, fric 은 &참조", rc == 0 and ig and R.try_(lambda: float(cell(ig[0], 1))) == 2.5
+          and cell(rows(t, "*DEFINE_FRICTION")[0], 1) == "&fric", f"rc={rc} {ig} " + log[-300:])
+    # 인라인 인클루드의 원문 블록·쉼표 줄 <식>(R16 EXPRESSION Remark 1)도 — 본 파일 LOCAL 이 가린 이름은 숫자
+    inl = "*KEYWORD\n*DEFINE_FRICTION\n" + f10(2, "&fric") + "*DATABASE_SPRING_FORWARD\n<fric*2>,\n*END\n"
+    loc = a03_deck().replace("*PARAMETER\nR dm      0.25\n", "*PARAMETER\nR dm      0.25\n*PARAMETER_LOCAL\nR thk     7.0\n")
+    d, rc, log = R.run("a03_inline", {"model.k": loc.replace("*END\n", "*INCLUDE\ninl.k\n*END\n"), "inl.k": inl, "prm.k": PRM}, PRESERVE)
+    t = R.read(d, "model_trans.k")
+    fr = rows(t, "*DEFINE_FRICTION")
+    sp = rows(t, "*DATABASE_SPRING_FORWARD")
+    check("[A03] 인라인 인클루드의 원문 블록(&fric)·쉼표 줄 <fric*2> 도 &참조·식 그대로 *INCLUDE 뒤, LOCAL 이 가린 thk 는 7.0",
+          rc == 0 and len(fr) == 2 and all(cell(b, 1) == "&fric" for b in fr) and any(b and b[0].startswith("<fric*2>") for b in sp)
+          and at(t, "<fric*2>") > at(t, "*INCLUDE\n prm.k") > 0 and R.try_(lambda: float(cell(rows(t, "*CONTROL_IMPLICIT_GENERAL")[0], 1))) == 7.0,
+          f"rc={rc} {fr} {sp} " + log[-300:])
+    # 보존 인클루드가 없는 덱 — 원문 블록은 예전처럼 숫자, 출력 차례 그대로
+    plain = a03_deck().replace("*INCLUDE\nprm.k\n", "*PARAMETER\nR thk     2.5       R fric    0.15\n")
+    d, rc, log = R.run("a03_plain", {"model.k": plain}, R.TRANS)
+    t = R.read(d, "model_trans.k")
+    check("[A03] 보존 인클루드 없는 덱 — 원문 블록 숫자(0.15·2.5), &참조·새 알림 없음",
+          rc == 0 and "&" not in t.replace("&thk", "?") and cell(rows(t, "*DEFINE_FRICTION")[0], 1) == "0.15"
+          and "보존 인클루드" not in log, f"rc={rc} " + log[-300:])
+    # 모드 덱(DROP DropSet.k) — 보존 인클루드가 들어가지 않으니 숫자가 맞다
+    d, rc, log = R.run("a03_drop", {"model.k": a03_deck(), "prm.k": PRM}, R.drop([0]).replace("*Mode", "*PreserveIncludes\nprm.k\n*Mode"))
+    ds = R.dropsets(d)
+    check("[A03] DROP 모드 덱(DropSet.k)은 보존 인클루드가 없어 원문 블록이 숫자(0.15)", rc == 0 and ds and "&fric" not in ds[0]
+          and cell(rows(ds[0], "*DEFINE_FRICTION")[0], 1) == "0.15", f"rc={rc} " + log[-300:])
+    # MERGE_K — 보존 *INCLUDE 뒤 원문 블록에 &참조
+    mopt = "*Inputfile\nmodel.k\n*PreserveIncludes\nprm.k\n*Mode\nMERGE_K,1\n**MergeK,1\nOutputFile,merged.k\n**EndMergeK\n*End\n"
+    d, rc, log = R.run("a03_merge", {"model.k": a03_deck(), "prm.k": PRM}, mopt)
+    t = R.read(d, "merged.k")
+    inc = at(t, "*INCLUDE\n prm.k")
+    check("[A03] MERGE_K — *DEFINE_FRICTION '&fric' 이 보존 *INCLUDE prm.k 뒤", rc == 0 and inc >= 0 and at(t, "*DEFINE_FRICTION") > inc
+          and rows(t, "*DEFINE_FRICTION") and cell(rows(t, "*DEFINE_FRICTION")[0], 1) == "&fric", f"rc={rc} {inc} " + log[-300:])
+    # DECOMPOSE_K — globals.k 를 보존 인클루드보다 먼저 읽어 &참조로 둘 수 없다 → 숫자 + ⚠️
+    dopt = "*Inputfile\nmodel.k\n*PreserveIncludes\nprm.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
+    d, rc, log = R.run("a03_dec", {"model.k": a03_deck(), "prm.k": PRM}, dopt)
+    g = R.read(Path(d) / "dec", "globals.k")
+    check("[A03] DECOMPOSE_K — globals.k 의 원문 블록은 숫자 0.15, ⚠️ 로 알림(prm.k·&fric)",
+          rc == 0 and "&fric" not in g and "0.15" in g and "⚠️" in log and "&fric" in log and "prm.k" in log, f"rc={rc} " + log[-400:])
+
+
+def main():
+    only = set(sys.argv[1:])
+    for name, fn in (("a03", a03),):
+        if not only or name in only:
+            fn()
+    print()
+    if FAILS:
+        print(f"FAIL {len(FAILS)}건")
+        for f in FAILS:
+            print("  -", f)
+        sys.exit(1)
+    print("ALL PASS")
+
+
+if __name__ == "__main__":
+    main()

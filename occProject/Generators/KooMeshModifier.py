@@ -3479,16 +3479,21 @@ class KooMeshModifier(KooSimulationGenerator):
                   f"입력 {self.inputFileName} 을 다시 쓰지 않고 멈춘다 (종료 코드 1)")
             sys.exit(1)
         outputDir = os.path.dirname(filePath)
+        passthrough_data = getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', [])
         with open(filePath, "w") as f:
             f.write(self.dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(I10=Y·메모리 옵션 등) — 예전엔 '*KEYWORD' 로 고정해 옵션이 빠졌다(v131 M3)
-            f.write(self.dynaImporter.WriteStreamDynaKeyword())
+            # 보존 인클루드 파라미터를 쓰는 원문 블록은 그 *INCLUDE 뒤로 옮겨 &참조 판으로 쓴다(미룬 일 A03)
+            self.dynaImporter._pt_defer = [] if passthrough_data else None
+            try:
+                f.write(self.dynaImporter.WriteStreamDynaKeyword())
+            finally:
+                deferred, self.dynaImporter._pt_defer = self.dynaImporter._pt_defer, None
 
             # IGA Include 문 추가 (FEM_TO_IGA 모드에서 생성된 경우)
             if len(self.dynaImporter.partManager.igaParts) > 0:
                 self.dynaImporter.partManager.WriteIGAIncludes(f)
 
             # passthrough *INCLUDE 출력 (IGA 등 PARAMETER_LOCAL 스코프 유지)
-            passthrough_data = getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', [])
             if passthrough_data:
                 f.write("$\n$--- Include Files (passthrough) ---\n$\n")
                 for entry in passthrough_data:
@@ -3496,6 +3501,8 @@ class KooMeshModifier(KooSimulationGenerator):
                     f.write("*INCLUDE\n")
                     # 없는 인클루드는 덱에 쓴 글 그대로(경로 포함) — 복사할 파일이 없다(남은 결함 A15)
                     f.write(f" {entry['line'] if entry.get('missing') else os.path.basename(inc_file)}\n")
+                self.dynaImporter.WritePassthroughParamBlocks(f, deferred)
+                self.dynaImporter.WarnPassthroughParams(deferred)
 
             # 미인터프리트 키워드 raw 보존은 공유 writer(WriteStreamDynaKeyword)가 이미 한다.
             # 여기서 또 부르면 같은 카드가 두 번 나가고, 누적 해석은 스텝마다 왕복하므로
