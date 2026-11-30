@@ -13,6 +13,8 @@
   [A31] v131 리뷰 R8 남은 둘 — F2 짝이라 적었지만 상대가 되가리키지 않는 D2R 세트를 지울 때 그 상대(남은 사용자 짝)까지 지웠다 →
         서로 가리키는 짝만 함께 지운다(지운 세트를 가리키는 짝 아닌 세트는 예전처럼 지우되 알린다). F3 Fast 초기화가 실패한 여러 각도
         DROP 의 비 Fast 경로가 RigidWall 둘째 각도에서 AttributeError(바닥판이 없음), 앞 각도 바닥 벽도 지우지 않았다
+  [A32] 임팩터 메시 크기 가드가 실린더의 가장 큰 치수로 크기를 정해 앞 끝이 거칠 수 있다·짝수 재질의 밀도 중앙값이 위쪽 값 —
+        동작은 그대로 두고(사양 없음) 알린다
 
 실행: venv312/bin/python tests/test_pre_deferred_m2.py [a25 a26 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -310,9 +312,31 @@ def a31():
               len(w) == 1 and w == wf and rm == [str(w[0][1])], f"비 Fast {w} Fast {wf} 지움 {rm}")
 
 
+# ── A32 mesh_size 가드·단위계 판정(짝수 재질 중앙값) ─────────────────────────────────────────────────────────────────
+def a32():
+    print("[A32] 임팩터 메시 크기 가드(실린더 가장 큰 치수)·짝수 재질 밀도 중앙값 — 동작은 그대로, 알린다")
+    import json
+    # MeshSize 없음 — 기본값 0.001 이 치수에 비해 너무 잘아 가장 큰 치수(본체 높이 2.0)/8 = 0.25 로 바뀐다. 앞 반지름 0.3 은 요소 두 개도 안 된다
+    imp = "ImpactorType,Cylinder\nImpactorDimension,0.3,0.4,0.2,2.0,0.4\n"
+    d, rc, log = R.run("m2_a32_mesh", {"model.k": C.PLATE}, C.dwi_opt("DampingSpring", imp).replace("MeshSize,0.25\n", ""))
+    rs = runs_in_order(d, "DropWeightImpactTestSet.k")
+    js = sorted(Path(d).glob("runs/Run_*/DropWeightImpactTestSet.json"))
+    ms = R.try_(lambda: json.loads(js[0].read_text())["impactor"]["mesh_size"], None) if js else None
+    check("[A32] 실린더 MeshSize 없음: rc 0, 메시 크기는 예전처럼 가장 큰 치수/8 = 0.25", rc == 0 and len(rs) == 1 and ms is not None and R.near(ms, 0.25),
+          f"rc={rc} mesh_size={ms} " + log[-300:])
+    check("[A32] 실린더 MeshSize 없음: 가장 작은 치수(0.2)가 메시 크기의 두 배도 안 돼 그 부분이 거칠다고 알린다(⚠️·MeshSize)",
+          "⚠️" in log and "거칠" in log and "MeshSize" in log, log[-600:])
+    # 재질 둘(짝수) — 밀도 2.7e-9(ton-mm-s)·1000(kg-m-s): 가운데 두 값의 단위계가 엇갈린다. 예전처럼 위쪽(1000 → g 9.81)으로 판정하고 알린다
+    two = C.PLATE.replace("*END\n", "*MAT_ELASTIC\n" + f10(2, 1000.0, 70000, 0.33) + "*END\n")
+    opt = C.dwi_opt("DampingSpring", C.IMPS[0][1]).replace("Gravity,9810\n", "")
+    d, rc, log = R.run("m2_a32_median", {"model.k": two}, opt)
+    check("[A32] 짝수 재질(2.7e-9·1000), Gravity 없음: rc 0, 예전처럼 위쪽 값으로 g = 9.81", rc == 0 and "g = 9.81" in log, f"rc={rc} " + log[-400:])
+    check("[A32] 짝수 재질: 가운데 두 밀도의 단위계가 엇갈린다고 알린다(⚠️·Gravity 키)", "엇갈" in log and "Gravity" in log and "⚠️" in log, log[-600:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a26)
-    for f in (a25, a26, a29, a30, a31):
+    for f in (a25, a26, a29, a30, a31, a32):
         if only and f.__name__ not in only:
             continue
         try:

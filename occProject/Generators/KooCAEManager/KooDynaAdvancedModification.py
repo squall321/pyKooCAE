@@ -2201,6 +2201,7 @@ class KooDynaAdvancedModification:
         if rhos:
             rhos.sort()
             med = rhos[len(rhos) // 2]
+            self._WarnEvenDensityMedian(rhos, context)
             if med < 1.0e-7:
                 print(f"{context}: 재질 밀도 중앙값 {med:.3e} → ton-mm-s, g = 9810")
                 return lambda h: 9810.0
@@ -2212,6 +2213,19 @@ class KooDynaAdvancedModification:
               f"(ton-mm-s < 1e-7, kg-m-s 100~1e5 만 자동 판정). "
               f"옛 추정(height > 100 → mm g=9810, 이하 → m g=9.81) 사용")
         return lambda h: 9810.0 if h > 100 else 9.81
+
+    @staticmethod
+    def _WarnEvenDensityMedian(rhos, context):
+        """재질 밀도 중앙값으로 단위계를 정할 때(_ResolveFallGravity·_DwiFallbacks) 재질이 짝수 개면 위쪽 가운데 값으로 정한다. 가운데 두
+        값의 판정(ton-mm-s < 1e-7 · kg-m-s 100~1e5 · 그 밖)이 엇갈리면 판정은 그대로 두고 알린다 — 덱만으로는 어느 쪽이 맞는지 모른다
+        (남은 결함 A32). rhos 는 정렬한 양수 밀도."""
+        if len(rhos) < 2 or len(rhos) % 2:
+            return
+        unit = lambda r: "ton-mm-s" if r < 1.0e-7 else ("kg-m-s" if 100.0 <= r <= 1.0e5 else "판정 밖")
+        lo, hi = rhos[len(rhos) // 2 - 1], rhos[len(rhos) // 2]
+        if unit(lo) != unit(hi):
+            print(f"  ⚠️ {context}: 재질 {len(rhos)}개(짝수)의 가운데 두 밀도 {lo:.3e}({unit(lo)})·{hi:.3e}({unit(hi)}) 의 단위계가 엇갈린다 — "
+                  f"예전처럼 위쪽 값으로 판정한다. 다르면 Gravity 키로 단위계를 정할 것")
 
     def _ResolveImpactorDimension(self, option, context):
         """임팩터 치수를 정한다. 기본값 [0.008] 은 SI(m) 기준이라 mm 모델에서는
@@ -2231,10 +2245,12 @@ class KooDynaAdvancedModification:
             return option["MeshSize"]
         meshSize = 0.001
         ref = 0.0
+        vals = []
         if dimension is not None:
             for v in (dimension if isinstance(dimension, (list, tuple)) else [dimension]):
                 try:
                     ref = max(ref, abs(float(v)))
+                    vals.append(abs(float(v)))
                 except (TypeError, ValueError):
                     continue
         if ref > 0.0 and ref / meshSize > 100.0:
@@ -2243,6 +2259,12 @@ class KooDynaAdvancedModification:
                   f"{int(ref / meshSize)} 분할해 메시 생성이 폭주한다. {newMeshSize:g} 로 대체함. "
                   f"단위계에 맞는 MeshSize 를 옵션 파일에 지정할 것")
             meshSize = newMeshSize
+            # 실린더는 가장 큰 치수(본체 높이·반지름)로 크기를 정해 앞 끝(반지름·높이)이 요소 두 개도 안 될 수 있다 — 더 잘게 나누면 요소가
+            # 수백만으로 늘 수 있어 크기는 그대로 두고 알린다(남은 결함 A32)
+            small = min((x for x in vals if x > 0.0), default=0.0)
+            if 0.0 < small < 2.0 * newMeshSize:
+                print(f"  ⚠️ {context}: 임팩터 치수 가운데 가장 작은 값({small:g})이 대체 메시 크기({newMeshSize:g})의 두 배도 안 돼 그 부분"
+                      f"(앞 끝 반지름·높이 등)의 메시가 거칠다 — MeshSize 를 지정할 것")
         return meshSize
 
     def _ResolveDropEndTimes(self, option, RxList, RyList, RzList, fall_g):
@@ -4132,6 +4154,8 @@ class KooDynaAdvancedModification:
             rhos.sort()
             med = rhos[len(rhos) // 2]
             d_unit = "ton-mm-s" if med < 1.0e-7 else ("SI" if 100.0 <= med <= 1.0e5 else None)
+            if not g_unit:   # Gravity 로 정했으면 밀도 중앙값은 판정에 쓰지 않는다
+                self._WarnEvenDensityMedian(rhos, context)
         if g_unit and d_unit and g_unit != d_unit:
             # 둘 다 뚜렷한데 엇갈리면 하나가 틀렸다 — 조용히 고르지 않는다(리뷰 F). 순서는 _ResolveFallGravity 와 같게 Gravity.
             print(f"  🔴 {context}: Gravity {g:g} 는 {g_unit} 인데 모델 재질 밀도 중앙값 {med:.3g} 는 {d_unit} 다 — 폴백 재질은 "
