@@ -216,6 +216,175 @@ def _normalize_hotspot_criterion(value):
     return ",".join(out) if out else None
 
 
+# ── A80(사용자 결정 B01) 후처리 전용 키 — 이름은 도구 CLI 와 1:1. 키가 없으면 만들어지는 셸은 예전 바이트 그대로 ────────────
+# koo_impact_report V6 플래그(앞에 impact_ — impact_yield_stress 와 같은 관례). 그 SIF 의 도구 --help 에 있는 옵션만 넘긴다
+# (KooD3plotReader V6 원문 「--help 로 지원될 때만 방출」 — 옛 SIF 가 모르는 옵션으로 rc 2·빈 리포트가 되지 않게).
+# impact_parallel_runs 는 따로(헤드 상한 impact_head_parallel_runs 와 함께 정한다)
+IMPACT_VALUE_KEYS = (("impact_threads_per_run", "--threads-per-run", int), ("impact_g_limit", "--g-limit", float),
+                     ("impact_stress_limit", "--stress-limit", float))
+IMPACT_SWITCH_KEYS = (("impact_no_cache", "--no-cache"), ("impact_refresh_cache", "--refresh-cache"),
+                      ("impact_single_file", "--single-file"), ("impact_chunked", "--chunked"))
+# koo_custom_report(세트 후처리) — 런마다 deep 뒤·d3plot 지우기 전에 같은 deep_report.sh 안에서 돈다
+CUSTOM_KEYS = ("custom_config", "custom_part_set", "custom_sets", "custom_max_frames", "custom_extra_args")
+_TRUE, _FALSE = ("true", "1", "yes", "on"), ("false", "0", "no", "off", "")
+
+
+def _bool_value(v):
+    """True·False·'true'·'off'·1·0 → bool, 모르는 값 → None."""
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    return True if s in _TRUE else (False if s in _FALSE else None)
+
+
+def _switch(opts, key):
+    """postprocess[key] 스위치 — 켰을 때만 True. 모르는 값은 ⚠️ 하고 끈 것으로."""
+    if opts.get(key) is None:
+        return False
+    b = _bool_value(opts[key])
+    if b is None:
+        print(f"  ⚠️  postprocess.{key}: true/false 가 아니라 무시 — {opts[key]!r}")
+    return bool(b)
+
+
+def _positive_str(opts, key, cast):
+    """postprocess[key] → 셸에 넣을 양수 글(cast int 면 정수). 없으면 None, 틀리면 ⚠️ 하고 None."""
+    v = opts.get(key)
+    if v is None or v == "":
+        return None
+    try:
+        if isinstance(v, bool):
+            raise ValueError
+        f = float(v)
+        if not math.isfinite(f) or f <= 0 or (cast is int and f != int(f)):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        print(f"  ⚠️  postprocess.{key}: 양의 {'정수' if cast is int else '수'}가 아니라 무시 — {v!r}")
+        return None
+    if cast is int:
+        return str(int(f))
+    return v.strip() if isinstance(v, str) else (repr(v) if isinstance(v, float) else str(v))
+
+
+def _id_list(opts, key):
+    """postprocess[key] (정수·목록·'5,7') → 숫자 글 목록. 숫자가 아닌 것은 ⚠️ 하고 버린다."""
+    v = opts.get(key)
+    if v is None or v == "" or v == [] or isinstance(v, bool):
+        return []
+    items = [str(x).strip() for x in (v if isinstance(v, (list, tuple)) else str(v).split(","))]
+    good = [x for x in items if re.fullmatch(r"[0-9]+", x)]
+    bad = [x for x in items if x and x not in good]
+    if bad:
+        print(f"  ⚠️  postprocess.{key}: 숫자가 아닌 값 무시 — {bad}")
+    return good
+
+
+def _sh_has_opt(name, help_var):
+    """셸 함수 글 — 도구 --help 의 argparse 옵션 정의 줄(줄 머리 공백 정확히 두 칸 뒤 '-')의 옵션 부분에서 그 옵션을 찾는다
+    (sphere_report.sh 의 has_opt·Python _help_has_option 과 같은 규칙)."""
+    return (name + "() {\n"
+            "    printf '%s\\n' \"$" + help_var + "\" | awk -v f=\"$1\" '\n"
+            "        { sub(/\\r$/, \"\") }\n"
+            "        substr($0, 1, 3) == \"  -\" && substr($0, 1, 4) != \"  - \" {\n"
+            "            inv = substr($0, 3); sub(/  .*/, \"\", inv)\n"
+            "            n = split(inv, parts, \", \")\n"
+            "            for (i = 1; i <= n; i++) { split(parts[i], w, /[ =]/); if (w[1] == f) found = 1 }\n"
+            "        }\n"
+            "        END { exit found ? 0 : 1 }'\n"
+            "}")
+
+
+def _impact_opts_block(opts):
+    """impact 전용 키 → (셸 블록, 명령 뒤 인자 글). 키가 없으면 ("", "").
+
+    impact_head_parallel_runs: Slurm 잡 밖(헤드에서 KooChainRun postprocess --impact)일 때의 동시 런 상한 — 도구 기본(auto)은
+    CPU 수 // threads-per-run 이라 헤드에서 16 프로세스가 됐다. impact_parallel_runs 도 주면 헤드는 둘 중 작은 값."""
+    par = _positive_str(opts, "impact_parallel_runs", int)
+    head = _positive_str(opts, "impact_head_parallel_runs", int)
+    vals = [(flag, _positive_str(opts, key, cast)) for key, flag, cast in IMPACT_VALUE_KEYS]
+    vals = [(f, v) for f, v in vals if v is not None]
+    sw = [flag for key, flag in IMPACT_SWITCH_KEYS if _switch(opts, key)]
+    if "--single-file" in sw and "--chunked" in sw:
+        print("  ⚠️  postprocess.impact_single_file 과 impact_chunked 를 함께 켰다 — 도구는 single_file 을 따른다")
+    if not (par or head or vals or sw):
+        return "", ""
+    lines = ["# koo_impact_report 전용 키(A80) — 이 SIF 의 도구 --help 에 있는 옵션만 넘긴다(옛 판이 모르는 옵션으로 죽지 않게)",
+             'IMPACT_HELP="$(apptainer exec "$SIF_PATH" python3 -m koo_impact_report --help 2>&1 || true)"',
+             _sh_has_opt("impact_has_opt", "IMPACT_HELP"),
+             "IMPACT_OPTS=()",
+             'impact_opt() { if impact_has_opt "$1"; then IMPACT_OPTS+=("$@"); '
+             'else echo "[impact_report] 이 SIF 의 koo_impact_report 는 $1 을 모른다 — 넘기지 않음" >&2; fi; }']
+    if head:
+        lines += ['if [ -z "${SLURM_JOB_ID:-}" ]; then   # 헤드(Slurm 잡 밖) 동시 런 상한 — 도구 기본은 CPU 수 // threads-per-run',
+                  f"    impact_opt --parallel-runs {min(int(head), int(par)) if par else head}"]
+        if par:
+            lines += ["else", f"    impact_opt --parallel-runs {par}"]
+        lines.append("fi")
+    elif par:
+        lines.append(f"impact_opt --parallel-runs {par}")
+    lines += [f"impact_opt {f} {shlex.quote(v)}" for f, v in vals] + [f"impact_opt {f}" for f in sw]
+    return "\n".join(lines) + "\n", ' \\\n    "${IMPACT_OPTS[@]}"'
+
+
+def _section_view_flags(opts):
+    """파트별 단면 영상 키(koo_deep_report CLI 와 1:1 — section_view_axes 등과 같은 관례, Post v50 부터) → [[플래그, 값…], …]."""
+    out = []
+    kw = opts.get("section_view_part_keywords")
+    if kw not in (None, "", []):
+        items = [str(x) for x in kw] if isinstance(kw, (list, tuple)) else re.split(r"[,\s]+", str(kw))
+        items = [x.strip() for x in items if x.strip()]
+        if items:
+            out.append(["--section-view-part-keywords"] + items)
+    ids = _id_list(opts, "section_view_target_ids")
+    if ids:
+        out.append(["--section-view-target-ids"] + ids)
+    if opts.get("section_view_per_part") not in (None, ""):
+        b = _bool_value(opts["section_view_per_part"])
+        if b is None:
+            print(f"  ⚠️  postprocess.section_view_per_part: true/false 가 아니라 무시 — {opts['section_view_per_part']!r}")
+        else:
+            out.append(["--section-view-per-part" if b else "--no-section-view-per-part"])
+    return out
+
+
+def _custom_report_block(opts, config_path):
+    """세트 후처리(koo_custom_report) 블록 — custom_config 나 custom_part_set 이 있을 때만, 없으면 "".
+    상대 경로(custom_config·custom_sets)는 runner_config.json 폴더(= scenario.json 폴더) 기준, 그것을 모르면 지금 폴더 기준."""
+    present = [k for k in CUSTOM_KEYS if opts.get(k) not in (None, "", [])]
+    if not present:
+        return ""
+    base = os.path.dirname(os.path.abspath(str(config_path))) if config_path else os.getcwd()
+    cfg, sets = ((os.path.normpath(os.path.join(base, str(opts[k]))) if opts.get(k) not in (None, "") else None)
+                 for k in ("custom_config", "custom_sets"))
+    sids = _id_list(opts, "custom_part_set")
+    frames = _positive_str(opts, "custom_max_frames", int)
+    if not cfg and not sids:
+        print(f"  ⚠️  postprocess.{', '.join(present)}: custom_config(세트 설정 YAML)나 custom_part_set(파트셋 번호)이 없어 "
+              f"세트 후처리를 하지 않는다")
+        return ""
+    args = (["--config", cfg] if cfg else []) + (["--sets", sets] if sets else []) \
+        + [x for s in sids for x in ("--part-set", s)] + (["--max-frames", frames] if frames else [])
+    tail = " ".join(x for x in (" ".join(shlex.quote(a) for a in args), _extra_args_str(opts, "custom_extra_args")) if x)
+    binds = "".join(f",{shlex.quote(d)}:{shlex.quote(d)}"
+                    for d in sorted({os.path.dirname(p) for p in (cfg, sets) if p and not p.startswith("/data/")}))
+    return f"""
+# 세트 후처리(koo_custom_report, A80) — 리포트 폴더에 custom_report.html·set_reports/. d3plot 을 지우기 전에 돈다
+# 이 SIF 에 도구가 없거나 도구가 실패하면 종료 코드 3(후처리 실패 — d3plot 은 남긴다)
+if ! apptainer exec "$SIF_PATH" python3 -c "import koo_custom_report" >/dev/null 2>&1; then
+    echo "[deep_report] ERROR: 이 SIF 에 koo_custom_report 가 없다(옛 판) — 세트 후처리를 하지 못했다(종료 코드 3): $SIF_PATH" >&2
+    exit 3
+fi
+echo "[deep_report] custom start: $RUN_DIR"
+if ! apptainer exec --bind /data:/data,"$RUN_DIR":"$RUN_DIR"{binds} \\
+    "$SIF_PATH" python3 -m koo_custom_report "$RUN_DIR" \\
+    -o "$REPORT_DIR" {tail}; then
+    echo "[deep_report] ERROR: 세트 후처리(koo_custom_report) 실패 — 종료 코드 3(d3plot 은 남긴다): $RUN_DIR" >&2
+    exit 3
+fi
+echo "[deep_report] custom done: $REPORT_DIR/custom_report.html"
+"""
+
+
 def build_deep_report_sh(run_dir, sif_path=None, options=None, kcr_cmd=None, config_path=None, run_key=None):
     """단일 시뮬용 deep_report.sh 텍스트 생성.
 
@@ -240,6 +409,11 @@ def build_deep_report_sh(run_dir, sif_path=None, options=None, kcr_cmd=None, con
             - profile: "screening" | "detail" (KC-05) — screening 은 파트별 단면뷰를 끈다(--no-section-view-per-part,
               그 SIF 의 도구가 아는 옵션일 때만). 없으면 예전 그대로
             - delete_d3plot_after_deep: True 면 관문(KC-03)을 지난 런만 d3plot 을 지운다
+            - section_view_part_keywords·section_view_target_ids·section_view_per_part (A80) — 파트별 단면 영상
+              (--section-view-part-keywords KW… · --section-view-target-ids ID… · --[no-]section-view-per-part, 도구가 아는 옵션만,
+              프로필 뒤라 둘 다 주면 이 키가 이긴다)
+            - custom_config·custom_part_set·custom_sets·custom_max_frames·custom_extra_args (A80) — 세트 후처리
+              koo_custom_report 를 deep 뒤·d3plot 지우기 전에 같은 런에(-o 리포트 폴더). 도구가 없거나 실패하면 3
         kcr_cmd: 관문을 부를 KooChainRun 명령(셸 문자열). 없으면 리포트 JSON 끝 바이트만 보고 지운다
         config_path: 관문에 넘길 runner_config.json(필수 추출·삭제 허가 설정)
         run_key: 관문·기록에 쓸 런 이름(index 별칭)
@@ -309,6 +483,18 @@ def build_deep_report_sh(run_dir, sif_path=None, options=None, kcr_cmd=None, con
             'deep_has_opt() { printf \'%s\\n\' "$DEEP_HELP" | grep -qE "^  +$1([ ,=]|$)"; }\n'
             'DEEP_PROFILE=()\n' + checks)
         profile_arg = ' "${DEEP_PROFILE[@]}"'
+    # A80 — 파트별 단면 영상 키. 프로필 블록과 같은 확인(deep_has_opt)을 쓰고, 프로필 인자 뒤에 붙는다
+    sv_flags = _section_view_flags(opts)
+    sv_block, sv_arg = "", ""
+    if sv_flags:
+        helpers = "" if prof_flags else (
+            'DEEP_HELP="$(apptainer exec "$SIF_PATH" python3 -m koo_deep_report --help 2>&1 || true)"\n'
+            'deep_has_opt() { printf \'%s\\n\' "$DEEP_HELP" | grep -qE "^  +$1([ ,=]|$)"; }\n')
+        sv_block = ('# 파트별 단면 영상 키 (A80) — 이 SIF 의 도구가 아는 옵션만\n' + helpers + 'DEEP_SV=()\n'
+                    + "".join(f'if deep_has_opt {fv[0]}; then DEEP_SV+=({" ".join(shlex.quote(x) for x in fv)}); '
+                              f'else echo "[deep_report] 이 SIF 의 도구는 {fv[0]} 를 모른다 — 넘기지 않음" >&2; fi\n' for fv in sv_flags))
+        sv_arg = ' "${DEEP_SV[@]}"'
+    custom_block = _custom_report_block(opts, config_path)
 
     return f"""#!/bin/bash
 # Auto-generated by KooChainRun PostprocessShellGenerator
@@ -331,7 +517,7 @@ if [ ! -f "$SIF_PATH" ]; then
     echo "[deep_report] ERROR: SIF not found: $SIF_PATH" >&2
     exit 2
 fi
-{profile_block}
+{profile_block}{sv_block}
 # 실측 최대 RSS(KB) — 메모리 예약을 실측 이상으로 잡게(KC-05·07). GNU time 이 없으면 건너뛴다
 TIME_PREFIX=()
 if [ -x /usr/bin/time ]; then TIME_PREFIX=(/usr/bin/time -f "%M" -o "$RUN_DIR/deep_report.maxrss_kb"); fi
@@ -346,7 +532,7 @@ echo "[deep_report] start: $RUN_DIR"
     --section-view-axes {axes_str} \\
     --section-view-fields {fields_str} \\
     --ua-threads {ua} \\
-    --sv-threads {sv}{profile_arg}{hotspot_line}{extra_line}
+    --sv-threads {sv}{profile_arg}{sv_arg}{hotspot_line}{extra_line}
 
 # 도구가 0 으로 끝나도 리포트가 비었거나 잘렸으면 실패(3) — 예전엔 빈 폴더가 성공으로 보였다.
 # result.json·analysis_result.json 중 하나 이상이 끝까지 쓰였고, 있는 것 중 잘린 것이 없어야 한다(옛 SIF 는 한 파일만 쓴다)
@@ -361,7 +547,7 @@ if [ "$N_OK" -eq 0 ] || [ "$N_BAD" -gt 0 ]; then
     exit 3
 fi
 echo "[deep_report] done: $REPORT_DIR"
-{cleanup_block}"""
+{custom_block}{cleanup_block}"""
 
 
 def build_sphere_report_sh(output_dir, sif_path=None, options=None, runs_subdir="runs"):
@@ -544,6 +730,9 @@ def build_impact_report_sh(output_dir, sif_path=None, options=None, scenario_jso
             - impact_yield_stress: float (optional). 있으면 --yield-stress 부착,
               없으면 per-part *MAT 카드 사용 (impact 단위는 deck 의존이므로
               sphere 의 yield_stress_mpa 를 재사용하지 않는다).
+            - impact_parallel_runs·impact_threads_per_run·impact_g_limit·impact_stress_limit·impact_no_cache·
+              impact_refresh_cache·impact_single_file·impact_chunked (A80) — koo_impact_report V6 플래그(CLI 와 1:1),
+              그 SIF 의 도구 --help 에 있는 옵션만. impact_head_parallel_runs — Slurm 잡 밖(헤드)의 동시 런 상한
 
         scenario_json: scenario.json 경로 (optional). output_dir 이름이 output 이 아닐 때
             test_dir 에 링크해 리포트의 project_name 을 살린다.
@@ -567,6 +756,8 @@ def build_impact_report_sh(output_dir, sif_path=None, options=None, scenario_jso
     # 임의 koo_impact_report 인자 pass-through (고정 플래그 뒤 → override 가능)
     extra = _extra_args_str(opts, "impact_extra_args")
     extra_line = f" \\\n    {extra}" if extra else ""
+    # A80 — V6 전용 키·헤드 동시 수 상한(--help 확인 뒤). extra_args 보다 앞이라 둘 다 주면 extra_args 가 이긴다
+    impact_opts_block, impact_opts_arg = _impact_opts_block(opts)
 
     if os.path.basename(os.path.normpath(str(output_dir))) == "output":
         test_dir_block = """# impact_report 는 test_dir = output_dir 의 parent (base_dir)
@@ -616,13 +807,13 @@ if ! apptainer exec "$SIF_PATH" python3 -c "import koo_impact_report" >/dev/null
     exit {IMPACT_RC_NO_TOOL}
 fi
 
-echo "[impact_report] start: test_dir=$TEST_DIR"
+{impact_opts_block}echo "[impact_report] start: test_dir=$TEST_DIR"
 apptainer exec --bind /data:/data,"{bind_dir}":"{bind_dir}" \\
     "$SIF_PATH" python3 -m koo_impact_report \\
     --test-dir "$TEST_DIR" \\
     --format html json \\
     --output "$REPORT_HTML" \\
-    --json "$REPORT_JSON"{yield_line}{extra_line}
+    --json "$REPORT_JSON"{yield_line}{impact_opts_arg}{extra_line}
 
 echo "[impact_report] done: $REPORT_HTML"
 """

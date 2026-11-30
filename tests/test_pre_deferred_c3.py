@@ -11,6 +11,7 @@
 """
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -308,6 +309,272 @@ def test_a81(kcr):
           and "높이 0.5 mm" not in out_p, out_p[-600:])
 
 
+# ── [A80] KCR 후처리 키 ────────────────────────────────────────────────────
+# 가짜 apptainer — exec [--bind X] SIF python3 (-m 모듈 인자… | -c 코드 인자…) 를 FAKE_LOG 에 JSON 한 줄씩 적는다.
+# --help 는 FAKE_<IMPACT|DEEP>_HELP 파일 글, import 확인은 FAKE_NO_<모듈> 이 있으면 실패, 도구 실행은 FAKE_<모듈>_RC 로 끝난다.
+# koo_deep_report 실행은 -o 폴더에 result.json·analysis_result.json 을 쓴다(빈 리포트 검사를 지나게)
+FAKE_APPTAINER = r'''#!{py}
+# 가짜 apptainer — 시험용(실제 컨테이너를 띄우지 않는다)
+import json, os, sys
+a = sys.argv[1:]
+log = os.environ.get("FAKE_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps(a) + "\n")
+if a[:1] != ["exec"]:
+    sys.exit(0)
+a = a[1:]
+while a and a[0].startswith("--"):
+    a = a[2:] if a[0] == "--bind" else a[1:]
+a = a[1:]                       # SIF
+if a[:2] == ["python3", "-c"]:
+    code = a[2]
+    for mod in ("koo_impact_report", "koo_custom_report"):
+        if f"import {mod}" in code and os.environ.get("FAKE_NO_" + mod.upper()):
+            sys.exit(1)
+    sys.exit(0)
+if a[:2] == ["python3", "-m"]:
+    mod, rest = a[2], a[3:]
+    if rest == ["--help"]:
+        p = os.environ.get("FAKE_" + mod.split("_")[1].upper() + "_HELP")
+        print(open(p, encoding="utf-8").read() if p else "usage: " + mod)
+        sys.exit(0)
+    if mod == "koo_deep_report" and "-o" in rest:
+        o = rest[rest.index("-o") + 1]
+        os.makedirs(o, exist_ok=True)
+        for n in ("result.json", "analysis_result.json"):
+            open(os.path.join(o, n), "w").write("{}")
+    sys.exit(int(os.environ.get("FAKE_" + mod.upper() + "_RC", "0")))
+sys.exit(0)
+'''
+IMPACT_HELP_NEW = """usage: koo_impact_report [-h] (--test-dir TEST_DIR | --from-json JSON_FILE)
+options:
+  -h, --help            show this help message and exit
+  --test-dir TEST_DIR   Path to test directory
+  --yield-stress YIELD_STRESS
+                        Global yield-stress override
+  --parallel-runs N     Concurrent DOE run workers (process pool). 0 = auto: SLURM_CPUS_PER_TASK (or CPU count) //
+                        threads-per-run.
+  --threads-per-run N   unified_analyzer threads per DOE worker (default 2).
+  --single-file         HTML 출력 모드를 inline 단일 파일로 강제
+  --chunked             HTML 출력 모드를 chunked 로 강제.
+  --g-limit G           설계 가속도 한계 [G].
+  --stress-limit MPa    설계 응력 한계
+  --no-cache            per-run 증분 캐시 끔.
+  --refresh-cache       캐시를 무시하고 전량 재계산
+"""
+IMPACT_HELP_OLD = """usage: koo_impact_report [-h] --test-dir TEST_DIR
+options:
+  -h, --help            show this help message and exit
+  --test-dir TEST_DIR   Path to test directory
+  --yield-stress YIELD_STRESS
+                        Global yield-stress override
+"""
+DEEP_HELP_NEW = """usage: koo_deep_report [-h] run_dir
+options:
+  --section-view-per-part
+                        파트별 단면뷰를 모든 파트에 강제 ON (느리다). 기본은 이름에 --section-view-part-keywords(기본 BGA)가
+  --no-section-view-per-part
+                        파트별 단면뷰 끄기
+  --section-view-target-ids ID [ID ...]
+                        이 파트들만
+  --section-view-part-keywords KW [KW ...]
+                        이름 키워드
+"""
+DEEP_HELP_OLD = """usage: koo_deep_report [-h] run_dir
+options:
+  --section-view        단면뷰
+"""
+
+
+def fake_bin(tag):
+    d = os.path.realpath(EPT.new_tmp(f"c3_a80_bin_{tag}_"))
+    p = os.path.join(d, "apptainer")
+    Path(p).write_text(FAKE_APPTAINER.replace("{py}", sys.executable), encoding="utf-8")
+    os.chmod(p, 0o755)
+    for name, text in (("impact_new", IMPACT_HELP_NEW), ("impact_old", IMPACT_HELP_OLD),
+                       ("deep_new", DEEP_HELP_NEW), ("deep_old", DEEP_HELP_OLD)):
+        Path(d, name + ".txt").write_text(text, encoding="utf-8")
+    Path(d, "fake.sif").write_text("x", encoding="utf-8")
+    return d
+
+
+def run_sh(sh_text, workdir, binp, env_extra=None):
+    """셸 글을 workdir 에 쓰고 가짜 apptainer 로 돌린다 → (rc, 출력, [apptainer 호출 인자 목록])."""
+    sh = os.path.join(workdir, "t.sh")
+    Path(sh).write_text(sh_text, encoding="utf-8")
+    log = os.path.join(workdir, "apptainer.log")
+    if os.path.exists(log):
+        os.remove(log)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("FAKE_", "SLURM_"))}
+    env.update({"PATH": binp + ":" + os.environ["PATH"], "FAKE_LOG": log})
+    env.update(env_extra or {})
+    p = subprocess.run(["bash", sh], cwd=workdir, capture_output=True, text=True, env=env, timeout=120)
+    calls = [json.loads(ln) for ln in open(log, encoding="utf-8")] if os.path.exists(log) else []
+    return p.returncode, p.stdout + p.stderr, calls
+
+
+def tool_args(calls, module):
+    """가짜 apptainer 기록에서 그 도구를 실제로 돌린 호출(--help 빼고)의 모듈 뒤 인자."""
+    out = []
+    for c in calls:
+        if "-m" in c and c[c.index("-m") + 1] == module and c[-1] != "--help":
+            out.append(c[c.index("-m") + 2:])
+    return out
+
+
+def a80_fixtures():
+    """키가 없을 때(또는 예전 키만) 셸 — 바꾸기 전 코드와 바이트가 같아야 한다."""
+    from Runner.PostprocessShellGenerator import build_deep_report_sh, build_impact_report_sh, build_sphere_report_sh
+    rich = {"hotspot_clusters": True, "hotspot_top_percent": 3.0, "profile": "screening",
+            "deep_extra_args": ["--per-part-render"], "delete_d3plot_after_deep": True}
+    return {
+        "deep_base": build_deep_report_sh("/data/c/output/Run_1/Output", "/opt/x/post.sif", {}),
+        "deep_rich": build_deep_report_sh("/data/c/output/Run_1/Output", "/opt/x/post.sif", rich,
+                                          kcr_cmd="/opt/x/KooChainRun", config_path="/data/c/runner_config.json",
+                                          run_key="R1"),
+        "deep_detail_nokcr": build_deep_report_sh("/data/c/output/Run_1/Output", None,
+                                                  {"profile": "detail", "delete_d3plot_after_deep": True}),
+        "deep_dwi": build_deep_report_sh("${1:?usage: deep_report_case.sh <LS-DYNA 실행 폴더>}", None, {"enabled": True}),
+        "impact_base": build_impact_report_sh("/data/c/output", "/opt/x/post.sif", {}),
+        "impact_extra": build_impact_report_sh("/data/c/output", None, {"impact_yield_stress": 300,
+                                                                       "impact_extra_args": ["--g-limit", "50"]}),
+        "impact_dwi": build_impact_report_sh("/data/c/dwi_output", None, {}, scenario_json="/data/c/scenario.json"),
+        "sphere_base": build_sphere_report_sh("/data/c/output", None, {"yield_stress_mpa": 300}),
+    }
+
+
+def test_a80(kcr):
+    from Runner.PostprocessShellGenerator import build_deep_report_sh, build_impact_report_sh
+    print("[A80] 후처리 키 — 키가 없으면 셸 바이트 그대로")
+    with contextlib.redirect_stdout(io.StringIO()):
+        fx = a80_fixtures()
+    for name, text in fx.items():
+        dg = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        check(f"{name}: 셸 sha256 == 바꾸기 전", dg == GOLDEN_A80.get(name), f"{dg} != {GOLDEN_A80.get(name)}")
+
+    binp = fake_bin("v6")
+    sif = os.path.join(binp, "fake.sif")
+    print("[A80] ② impact V6 전용 키 — 이 SIF 의 도구 --help 에 있는 옵션만 넘긴다")
+    work = os.path.realpath(EPT.new_tmp("c3_a80_imp_"))
+    out_dir = os.path.join(work, "output")
+    os.makedirs(out_dir)
+    v6 = {"impact_parallel_runs": 4, "impact_threads_per_run": 3, "impact_g_limit": 50, "impact_stress_limit": 300.5,
+          "impact_no_cache": True, "impact_refresh_cache": False, "impact_single_file": True, "impact_chunked": False,
+          "impact_extra_args": ["--threads-per-run", "1"]}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        text = build_impact_report_sh(out_dir, sif, v6)
+    rc, out, calls = run_sh(text, work, binp, {"FAKE_IMPACT_HELP": os.path.join(binp, "impact_new.txt"),
+                                               "SLURM_JOB_ID": "77"})
+    args = tool_args(calls, "koo_impact_report")
+    want = ["--parallel-runs", "4", "--threads-per-run", "3", "--g-limit", "50", "--stress-limit", "300.5",
+            "--no-cache", "--single-file"]
+    got = args[0] if args else []
+    check("새 도구(Slurm 잡 안): 값 있는 키만 순서대로 · 끈 스위치(refresh_cache·chunked)는 없음 · extra_args 가 뒤에(이긴다) · rc 0",
+          rc == 0 and len(args) == 1 and got[got.index("--json") + 2:] == want + ["--threads-per-run", "1"],
+          f"{rc} {got} {out[-300:]}")
+    check("--help 확인 호출 한 번(koo_impact_report --help)",
+          sum(1 for c in calls if c[-2:] == ["koo_impact_report", "--help"]) == 1, str(calls)[:300])
+    rc_o, out_o, calls_o = run_sh(text, work, binp, {"FAKE_IMPACT_HELP": os.path.join(binp, "impact_old.txt"),
+                                                     "SLURM_JOB_ID": "77"})
+    args_o = tool_args(calls_o, "koo_impact_report")
+    check("옛 도구(--help 에 V6 없음): V6 플래그를 넘기지 않고 플래그마다 '모른다 — 넘기지 않음' · 도구는 돈다 · rc 0",
+          rc_o == 0 and args_o and not any(f in args_o[0] for f in ("--parallel-runs", "--g-limit", "--no-cache"))
+          and out_o.count("넘기지 않음") == 6, f"{rc_o} {args_o} {out_o[-500:]}")
+    bad = io.StringIO()
+    with contextlib.redirect_stdout(bad):
+        t_bad = build_impact_report_sh(out_dir, sif, {"impact_parallel_runs": "많이", "impact_g_limit": -3,
+                                                      "impact_single_file": True, "impact_chunked": True})
+    check("틀린 값(정수 아님·0 이하)은 ⚠️ 하고 버린다 · single_file+chunked 함께면 ⚠️(도구는 single_file 이 이긴다)",
+          "impact_parallel_runs" in bad.getvalue() and "impact_g_limit" in bad.getvalue() and "--parallel-runs" not in t_bad
+          and "--g-limit" not in t_bad and "single_file" in bad.getvalue() and "chunked" in bad.getvalue(), bad.getvalue())
+
+    print("[A80] ③ 헤드 동시 수 상한(impact_head_parallel_runs) — Slurm 잡 밖에서만")
+    with contextlib.redirect_stdout(io.StringIO()):
+        t_head = build_impact_report_sh(out_dir, sif, {"impact_head_parallel_runs": 2})
+        t_both = build_impact_report_sh(out_dir, sif, {"impact_head_parallel_runs": 2, "impact_parallel_runs": 8})
+        t_low = build_impact_report_sh(out_dir, sif, {"impact_head_parallel_runs": 4, "impact_parallel_runs": 1})
+    help_env = {"FAKE_IMPACT_HELP": os.path.join(binp, "impact_new.txt")}
+    pr = lambda t, env: (lambda a: a[0][a[0].index("--parallel-runs") + 1] if a and "--parallel-runs" in a[0] else None)(  # noqa: E731
+        tool_args(run_sh(t, work, binp, {**help_env, **env})[2], "koo_impact_report"))
+    check("헤드(SLURM_JOB_ID 없음) → --parallel-runs 2 · Slurm 잡 안 → 넘기지 않음(도구 auto)",
+          pr(t_head, {}) == "2" and pr(t_head, {"SLURM_JOB_ID": "5"}) is None, f"{pr(t_head, {})} {pr(t_head, {'SLURM_JOB_ID': '5'})}")
+    check("impact_parallel_runs 8 + 헤드 상한 2 → 헤드 2 · 잡 안 8, impact_parallel_runs 1 + 상한 4 → 헤드 1",
+          pr(t_both, {}) == "2" and pr(t_both, {"SLURM_JOB_ID": "5"}) == "8" and pr(t_low, {}) == "1",
+          f"{pr(t_both, {})} {pr(t_both, {'SLURM_JOB_ID': '5'})} {pr(t_low, {})}")
+
+    print("[A80] ④ 파트별 단면 영상 키(section_view_part_keywords·target_ids·per_part) — 도구가 아는 옵션만")
+    run = os.path.realpath(EPT.new_tmp("c3_a80_deep_"))
+    od = os.path.join(run, "Output")
+    os.makedirs(od)
+    sv = {"section_view_part_keywords": ["PKG", "PMIC"], "section_view_target_ids": "12,15", "section_view_per_part": False}
+    with contextlib.redirect_stdout(io.StringIO()):
+        t_sv = build_deep_report_sh(od, sif, sv)
+        t_sv2 = build_deep_report_sh(od, sif, {"profile": "screening", "section_view_per_part": True})
+    deep_env = {"FAKE_DEEP_HELP": os.path.join(binp, "deep_new.txt")}
+    rc_d, out_d, calls_d = run_sh(t_sv, run, binp, deep_env)
+    a_d = (tool_args(calls_d, "koo_deep_report") or [[]])[0]
+    check("새 도구: --section-view-part-keywords PKG PMIC · --section-view-target-ids 12 15 · --no-section-view-per-part · rc 0",
+          rc_d == 0 and " ".join(a_d).endswith("--section-view-part-keywords PKG PMIC --section-view-target-ids 12 15 "
+                                              "--no-section-view-per-part"), f"{rc_d} {a_d} {out_d[-300:]}")
+    rc_d2, out_d2, calls_d2 = run_sh(t_sv2, run, binp, deep_env)
+    a_d2 = (tool_args(calls_d2, "koo_deep_report") or [[]])[0]
+    check("screening 프로필 + section_view_per_part true → 프로필 --no-… 뒤에 --section-view-per-part(키가 이긴다)",
+          rc_d2 == 0 and "--no-section-view-per-part" in a_d2 and "--section-view-per-part" in a_d2
+          and a_d2.index("--no-section-view-per-part") < a_d2.index("--section-view-per-part"), str(a_d2))
+    rc_d3, out_d3, calls_d3 = run_sh(t_sv, run, binp, {"FAKE_DEEP_HELP": os.path.join(binp, "deep_old.txt")})
+    a_d3 = (tool_args(calls_d3, "koo_deep_report") or [[]])[0]
+    check("옛 도구: 단면 영상 키를 넘기지 않고 '모른다 — 넘기지 않음' 셋 · deep 은 돈다 · rc 0",
+          rc_d3 == 0 and not any("section-view-part" in x or "target-ids" in x or "per-part" in x for x in a_d3)
+          and out_d3.count("넘기지 않음") == 3, f"{rc_d3} {a_d3} {out_d3[-400:]}")
+
+    print("[A80] ① 세트 후처리 키(custom_config·custom_part_set·custom_sets·custom_max_frames·custom_extra_args)")
+    cfgdir = os.path.realpath(EPT.new_tmp("c3_a80_cfg_"))
+    Path(cfgdir, "sets.yaml").write_text("set_reports: []\n", encoding="utf-8")
+    rcp = os.path.join(cfgdir, "runner_config.json")
+    cu = {"custom_config": "sets.yaml", "custom_part_set": [5, 7], "custom_max_frames": 60,
+          "custom_extra_args": ["--no-html"], "delete_d3plot_after_deep": True}
+    with contextlib.redirect_stdout(io.StringIO()):
+        t_cu = build_deep_report_sh(od, sif, cu, config_path=rcp)
+    Path(od, "d3plot").write_text("x", encoding="utf-8")
+    rc_c, out_c, calls_c = run_sh(t_cu, run, binp, deep_env)
+    a_c = tool_args(calls_c, "koo_custom_report")
+    want_c = [od, "-o", os.path.join(od, "report"), "--config", os.path.join(cfgdir, "sets.yaml"), "--part-set", "5",
+              "--part-set", "7", "--max-frames", "60", "--no-html"]
+    check("deep 뒤 koo_custom_report <런> -o report --config <runner_config 폴더 기준 절대 경로> --part-set 5 --part-set 7 "
+          "--max-frames 60 --no-html · rc 0", rc_c == 0 and a_c == [want_c], f"{rc_c} {a_c} {out_c[-400:]}")
+    order = [c for c in calls_c if "-m" in c and c[-1] != "--help"]
+    binds = [c[c.index("--bind") + 1] for c in calls_c if "koo_custom_report" in c and "--bind" in c]
+    check("deep 다음에 custom(차례) · /data 밖 설정 폴더도 bind · d3plot 은 관문 뒤 지움(성공)",
+          [c[c.index("-m") + 1] for c in order] == ["koo_deep_report", "koo_custom_report"]
+          and binds and (cfgdir in binds[0] or cfgdir.startswith("/data/")) and not os.path.exists(os.path.join(od, "d3plot")),
+          f"{order} {binds}")
+    Path(od, "d3plot").write_text("x", encoding="utf-8")
+    rc_f, out_f, _ = run_sh(t_cu, run, binp, {**deep_env, "FAKE_KOO_CUSTOM_REPORT_RC": "1"})
+    check("세트 후처리 실패 → 종료 코드 3 · d3plot 남김 · 🔴 줄", rc_f == 3 and os.path.exists(os.path.join(od, "d3plot"))
+          and "세트 후처리" in out_f, f"{rc_f} {out_f[-300:]}")
+    rc_n, out_n, _ = run_sh(t_cu, run, binp, {**deep_env, "FAKE_NO_KOO_CUSTOM_REPORT": "1"})
+    check("이 SIF 에 koo_custom_report 없음(옛 판) → 종료 코드 3 · d3plot 남김",
+          rc_n == 3 and os.path.exists(os.path.join(od, "d3plot")) and "koo_custom_report" in out_n, f"{rc_n} {out_n[-300:]}")
+    w = io.StringIO()
+    with contextlib.redirect_stdout(w):
+        t_only = build_deep_report_sh(od, sif, {"custom_max_frames": 30, "custom_part_set": ["x"]})
+    check("custom_config·custom_part_set(숫자) 없이 다른 custom 키만 → ⚠️ 하고 세트 후처리 블록 없음",
+          "koo_custom_report" not in t_only and "custom" in w.getvalue(), w.getvalue())
+
+    print("[A80] prepare — impact 키가 runner_config 로 그대로 가고 impact_report.sh 에 확인 장치")
+    tmp = os.path.realpath(EPT.new_tmp("c3_a80_prep_"))
+    user = impact_user(tmp, "7.85e-9", dict(IMP_BASE, height=500, dimension=8, tFinal=0.001, dt=1e-05))
+    user["postprocess"] = {"enabled": True, "sif_path": sif, "impact_parallel_runs": 4, "impact_head_parallel_runs": 2,
+                           "section_view_part_keywords": "BGA", "custom_part_set": 3}
+    rc_p, out_p = EPT.designer_prepare(tmp, user)
+    ish = Path(tmp, "output", "impact_report.sh").read_text(encoding="utf-8") if Path(tmp, "output", "impact_report.sh").exists() else ""
+    check("runner_config postprocess 에 새 키 그대로 · impact_report.sh 에 --help 확인과 V6 키",
+          rc_p.get("postprocess", {}).get("impact_head_parallel_runs") == 2 and "koo_impact_report --help" in ish
+          and "--parallel-runs 4" in ish, ish[-600:])
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -315,6 +582,7 @@ def print_golden():
         for name, (rho, imp, g) in {**A81_SAME, **A81_CHANGE}.items():
             tmp, rc, o, text, steps = a81_prepare(f"golden_{name}", rho, imp, g)
             out[name] = a81_digests(tmp, text, steps)
+        out["A80"] = {k: hashlib.sha256(v.encode("utf-8")).hexdigest() for k, v in a80_fixtures().items()}
     print(json.dumps(out, indent=1))
 
 
@@ -329,7 +597,19 @@ GOLDEN_A81 = {
                         "steps": "95af5048d7843e587ed9d80d312fc2063a315275032b6670c8353cecce5b63c0"},
 }
 
-TESTS = {"A84": test_a84, "A81": test_a81}
+# 바꾸기 전 코드(b1b0249 — PostprocessShellGenerator 는 9a44c5c 와 같다)로 뽑은 셸 sha256 — 키가 없을 때 바이트 그대로
+GOLDEN_A80 = {
+    "deep_base": "ca0ba2fa9dc071c35f1499df3b76384c58d7d27de601e6a9a94e05065da19935",
+    "deep_rich": "7106321a31a8b0d007d66eedad9cd9a50450e516c7c2e225eda241420ae42c6a",
+    "deep_detail_nokcr": "c10d79c8621294d56cd870f3bd8082ad72cae827294d57a361f945dae4e32de6",
+    "deep_dwi": "9a50f0f3ce62fbb8de678d8fdc4e84df02624c5d871a5bdd9878a2000ca5d96b",
+    "impact_base": "0d29249ca68d5c4d9a24390ebbd910d259892f9451e3cab6bd150baf39fce3c0",
+    "impact_extra": "a9e241d323eeee5002deadde5fbec77651e9a901bf4d039a46e790628d776071",
+    "impact_dwi": "c52e40d5e6a56b5f92dc9d937fdb114620491b965fcdf93c127e52b928764529",
+    "sphere_base": "752d3ba931e770a54944550ea63f571cf5c30e6e073ae7a67aa2e587eabfc1ec",
+}
+
+TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80}
 
 
 def main():

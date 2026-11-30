@@ -48,6 +48,12 @@ KooChainRun 의 후처리 파이프라인은 LS-DYNA 시뮬레이션 결과(`d3p
 | `ua_threads` | `8` | unified_analyzer threads (`--ua-threads`). | PostprocessShellGenerator.py:80,126 |
 | `sv_threads` | `8` | section view 렌더 threads (`--sv-threads`). | PostprocessShellGenerator.py:81,127 |
 | `delete_d3plot_after_deep` | `false` | deep_report **성공 시에만** `Run_*/Output/d3plot*` 삭제 (디스크 절약). | PostprocessShellGenerator.py:93-100 |
+| `section_view_part_keywords` | 없음 | 파트별 단면 영상을 찍을 파트 이름 키워드(`--section-view-part-keywords PKG PMIC`, 목록 또는 `"PKG, PMIC"`). 2026-11-30 A80 | `_section_view_flags` |
+| `section_view_target_ids` | 없음 | 이 파트 ID 들만(`--section-view-target-ids 12 15`, 키워드 무시). A80 | `_section_view_flags` |
+| `section_view_per_part` | 없음 | `true` → `--section-view-per-part`(모든 파트), `false` → `--no-section-view-per-part`(끔). 프로필(screening) 뒤에 붙어 둘 다 주면 이 키가 이긴다. A80 | `_section_view_flags` |
+| `custom_config` / `custom_part_set` / `custom_sets` / `custom_max_frames` / `custom_extra_args` | 없음 | 세트 후처리 `koo_custom_report`(`--config` YAML · `--part-set N`(여럿) · `--sets` .k · `--max-frames` · 그 밖 인자). `custom_config` 나 `custom_part_set` 이 있으면 deep_report.sh 가 deep 뒤·d3plot 지우기 전에 같은 런에 돌려 리포트 폴더에 `custom_report.html`·`set_reports/` 를 둔다. 상대 경로는 runner_config.json 폴더 기준. SIF 에 도구가 없거나 실패하면 종료 코드 3(d3plot 은 남긴다). A80 | `_custom_report_block` |
+
+> 단면 영상 키는 그 SIF 의 `koo_deep_report --help` 에 있는 옵션만 넘긴다(Post v50 부터 있는 옵션 — 옛 판이면 「모른다 — 넘기지 않음」 한 줄). 키는 deep_report.sh 를 만들 때 읽는다 — 이미 만든 런에 새 키를 먹이려면 그 런의 deep_report.sh 를 지우고 `postprocess --deep`.
 
 ### 2.3 종합 리포트 콘텐츠 옵션
 
@@ -55,6 +61,11 @@ KooChainRun 의 후처리 파이프라인은 LS-DYNA 시뮬레이션 결과(`d3p
 |---|---|---|---|---|
 | `yield_stress_mpa` | `350` | sphere | 안전계수 계산 기준 (`--yield-stress`, MPa). | PostprocessShellGenerator.py:159,225 |
 | `impact_yield_stress` | 없음(미부착) | impact | 있으면 `--yield-stress` 부착, 없으면 per-part *MAT 카드 사용. sphere 의 `yield_stress_mpa` 를 재사용하지 않음. | PostprocessShellGenerator.py:257-260 |
+| `impact_parallel_runs` / `impact_threads_per_run` / `impact_g_limit` / `impact_stress_limit` | 없음 | impact | koo_impact_report `--parallel-runs`·`--threads-per-run`·`--g-limit`·`--stress-limit`(양수). 2026-11-30 A80 | `_impact_opts_block` |
+| `impact_no_cache` / `impact_refresh_cache` / `impact_single_file` / `impact_chunked` | `false` | impact | `true` 면 `--no-cache`·`--refresh-cache`·`--single-file`·`--chunked`. single_file 과 chunked 를 함께 켜면 도구는 single_file 을 따른다. A80 | `_impact_opts_block` |
+| `impact_head_parallel_runs` | 없음 | impact | Slurm 잡 밖(헤드에서 `KooChainRun postprocess --impact`)일 때 동시 런 상한 — 도구 기본(auto)은 CPU 수 ÷ threads-per-run 이라 헤드에서 16 프로세스가 된다. `impact_parallel_runs` 도 주면 헤드는 둘 중 작은 값, 잡 안은 `impact_parallel_runs`. A80 | `_impact_opts_block` |
+
+> impact 전용 키는 impact_report.sh 가 그 SIF 의 `koo_impact_report --help` 에 있는 옵션만 넘긴다(옛 판이면 플래그마다 「모른다 — 넘기지 않음」). 키가 하나도 없으면 셸은 예전과 바이트가 같다. `impact_extra_args` 가 뒤에 붙어 둘 다 주면 이긴다.
 
 ### 2.4 임의 인자 pass-through (extra_args)
 
