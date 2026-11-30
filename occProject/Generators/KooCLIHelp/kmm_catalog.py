@@ -622,7 +622,8 @@ mode("PART_EXCHANGE", "파트의 재료·단면·요소 형식 교체 (솔리드
              "(변환) *ConvertHexato,TShell,(nx,ny,nz),<각도공차>",
              "(변환) *UnstructuredtoStructured,(NX,NY,NZ) [+ *LayerThickness … *EndLayerThickness]",
              "**EndPartExchange"],
-     keys=[K("*PID / *PIDS", "정수 | ALL", "-", "대상 파트"),
+     keys=[K("*PID / *PIDS", "정수 | ALL", "-", "대상 파트 — 단면·재료 교체는 둘 다(합친 파트), 정렬 격자 변환은 *PIDS, "
+             "*ConvertHexato·*PART_COMPOSITE·*Layup 은 *PID 하나"),
            K("*SECTION_... / *MAT_... / *EOS / *HOURGLASS", "카드 원문", "-", "교체할 카드. ID 칸에 SID/MID 등 문자를 쓰면 새 ID 로 채운다"),
            K("*ConvertHexato", "TShell,(방향),각도", "-", "헥사 솔리드 → 두께 방향 TShell"),
            K("*UnstructuredtoStructured", "(NX,NY,NZ)", "-", "비정렬 → 정렬 격자"),

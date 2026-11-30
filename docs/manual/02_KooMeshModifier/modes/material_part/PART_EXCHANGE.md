@@ -42,7 +42,7 @@
 | 하위 키워드 | 형식 | 의미 | 근거 |
 |-------------|------|------|------|
 | `*pid,<PID>` | 정수 1개 | 교체/변환 대상 단일 파트 ID. `curOptions["PID"]` | line 1939-1942 |
-| `*pids,<PID1>,<PID2>,...` | 정수 다수 (문자열로 보관) | 정렬격자 변환 대상 파트 ID 리스트. `curOptions["PIDS"]` | line 1933-1937 |
+| `*pids,<PID1>,<PID2>,...` | 정수 다수 (문자열로 보관), `ALL` = 모든 파트 | 정렬격자 변환 대상 파트 ID 리스트. `curOptions["PIDS"]`. (2026-11-30) 섹션·재료 교체도 이 파트들에 한다(`*pid` 와 같이 주면 합친 파트, 덱에 없는 번호는 ⚠️ 로 알리고 건너뜀). `*converthexato`·`*part_composite`·`*layup` 은 `*pid` 하나에만 | line 1933-1937 |
 | `*converthexato,(<Type>,<vx>,<vy>,<vz>,<tolAngle>[,<zx>,<zy>,<zz>])` | 콤마 구분 (괄호 제거됨) | 요소정식 변환 옵션. `Type` ∈ Shell/TShell/Solid/SolidComp/SolidwithSlack/SolidStructuredZSlack. `Vector`=방향벡터, `ToleranceAngle`=면 판별 허용각. `solidwithslack` 일 때만 z방향 3성분(미지정 시 0,0,1) 추가 | line 1967-1993 |
 | `*unstructuredtostructured,(<NX>,<NY>,<NZ>)` | 정수 3개 (괄호 제거됨) | 비정렬→정렬 격자 분할 수. `curOptions["UnstructuredtoStructured"]` | line 1943-1953 |
 | `*layerthickness` (다음 줄들) | 줄당 실수 1개 | 정렬격자 변환 시 레이어별 두께 리스트. `*` 만나면 종료, `$` 줄 건너뜀 | line 1954-1966 |
@@ -135,7 +135,7 @@ part_exchange,1
 ## 5. 주의사항·한계
 
 - **하나의 모드 블록에서 여러 종류 변환이 조건부로 결합**된다(섹션/재료 교체 + part_composite + layup + converthexato + unstructuredtostructured). 의도치 않은 옵션 조합 시 동작이 복잡해질 수 있으므로 필요한 변환만 단일 목적으로 두는 것을 권장.
-- **part 가 None 이면** (PID 미존재) 섹션/재료 교체는 건너뛰고 `"Invalid part ID"` 만 출력된다 (KooMeshModifier.py:2694-2695). 단 이후 `mats`/`eoss`/`hgids` 등록 루프는 그대로 실행되므로 부분 동작에 주의.
+- **part 가 None 이면** (PID 미존재) 섹션/재료 교체는 건너뛰고 `"Invalid part ID"` 만 출력된다 (KooMeshModifier.py:2694-2695). 단 이후 `mats`/`eoss`/`hgids` 등록 루프는 그대로 실행되므로 부분 동작에 주의. (2026-11-30) `*pids` 파트가 있으면 섹션·재료 교체는 그 파트들에 하고 이 문구는 나오지 않는다. 예전엔 `*pids` 는 정렬격자 변환에만 쓰여 `*pids` 만 준 섹션·재료 카드는 어느 파트에도 붙지 않았다.
 - **카드 본문은 10폭×8 고정폭 필드**로 파싱된다 (line 2079, 2112). `*MAT`/`*EOS`/`*HGID` 및 layup 토큰 치환은 토큰 문자열 일치에 의존하므로, 토큰 이름이 카드 필드와 정확히 매칭되도록 작성해야 한다. **확인 필요** (폭/공백 정렬은 사용자 입력 책임).
 - **`*desiredlengthratiostatistics` 필드 수가 6 미만이면 `exit()`** 로 프로그램이 종료된다 (line 2003-2005). 입력 오류 시 즉시 중단됨.
 - `converthexato` 의 `Type` 이 `solid` 면 변환이 일어나지 않는다(pass) (KooDynaAdvancedModification.py:999-1000).

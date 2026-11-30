@@ -3211,6 +3211,18 @@ class KooMeshModifier(KooSimulationGenerator):
                         pass
             
         
+        # *PIDS(여러 파트, ALL = 모든 파트 — 정렬 격자 변환과 같은 규칙) — 단면·재료 교체도 그 파트들에 한다. 예전엔 *PIDS 는 정렬 격자
+        # 변환에만 쓰이고 교체는 *PID 하나에만 했다(미룬 일 A33, v130 cn:20). 요소 변환(*ConvertHexato)·*PART_COMPOSITE·*Layup 은 *PID 하나
+        parts = self.dynaImporter.partManager.parts
+        pidsSel = []
+        for s in curPIDs:
+            if "all" in str(s).lower():
+                pidsSel = list(parts.keys())
+                break
+            pidsSel.append(KooDynaInt(str(s), 0))
+        pidsParts = [parts[p] for p in dict.fromkeys(pidsSel) if p in parts and parts[p] is not part]
+        pidsMissing = [p for p in dict.fromkeys(pidsSel) if p not in parts]
+
         if part is not None:
             if section is not None:
                 # SECID 도 새 단면으로 — 예전엔 part.section 만 바꿔 PART 카드가 옛 SECID 를 가리켰고(모든 단면 형식),
@@ -3224,8 +3236,21 @@ class KooMeshModifier(KooSimulationGenerator):
                 part.mid = mat.id
             else:
                 print("Invalid material ID")
-        else:
+        elif not pidsParts:
             print("Invalid part ID")
+        if pidsParts and (section is not None or mat is not None):
+            for p in pidsParts:
+                if section is not None:
+                    p.SetSection(section)
+                    self._WarnSectionElementMismatch(p, section, convertHexaToOption)
+                if mat is not None:
+                    p.mid = mat.id
+            print(f"  PART_EXCHANGE: *PIDS 파트 {[p.id for p in pidsParts]} 의 "
+                  f"{'·'.join(x for x, y in (('단면', section), ('재료', mat)) if y is not None)}도 바꿨다")
+            if part is None and (convertHexaToOption is not None or partComp is not None or layup is not None):
+                print("  ⚠️  PART_EXCHANGE: *ConvertHexato·*PART_COMPOSITE·*Layup 은 *PID 하나에만 한다 — *PIDS 파트에는 하지 않았다")
+        if pidsMissing and (section is not None or mat is not None):
+            print(f"  ⚠️  PART_EXCHANGE: *PIDS 의 파트 {pidsMissing} 는 덱에 없어 건너뛰었다(덱 확인)")
             
         
         mattoid = {}

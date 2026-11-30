@@ -14,6 +14,8 @@
         표준 카드와 같은 8절점 솔리드(*ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64 — LS-DYNA 퇴화 꼴 유지)와 3·4절점 셸(THICKNESS·MCID·
         OFFSET·DOF·SHL4_TO_SHL8 — 두께·DOF 절점은 절점을 따라간다)의 절점 차례를 뒤집는다. 재질 각도(BETA·COMPOSITE)·방향 벡터
         (ORTHO)·고차 요소는 예전처럼 ⚠️
+  [A33] PART_EXCHANGE 의 *PIDS(여러 파트)는 정렬 격자 변환에만 쓰이고 단면·재료 교체는 *PID 하나에만 했다 → *PIDS 파트(ALL = 모든
+        파트, *PID 와 같이 주면 합친 파트)에도 단면·재료를 바꾼다. 덱에 없는 번호는 ⚠️ 로 알리고 건너뛴다
 
 실행: venv312/bin/python tests/test_pre_deferred_m1.py [a22 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -415,9 +417,48 @@ def a28():
               and "TET4TOTET10" not in alarm[0] and "OFFSET" not in alarm[0] and "MCID" not in alarm[0], f"{beta[:1]} {alarm}")
 
 
+# ── A33 PART_EXCHANGE 를 *PIDS 여러 파트로 ──────────────────────────────────────────────────────────────────────────────
+PEX_CARDS = ("*SECTION_SOLID_TITLE\nNewSection\n" + f"{'SID':>10}{2:>10}\n"
+             + "*MAT_ELASTIC_TITLE\nNewSteel\n" + f"{'MID':>10}{'7.850e-09':>10}{'2.100e+05':>10}{'3.000e-01':>10}\n")
+
+
+def new_ids(t):
+    """출력의 새 단면·재질 번호 — 덱의 1 말고 가장 큰 번호(KMM 은 PART_EXCHANGE 단면 제목을 NewSolidSection 으로 쓴다)."""
+    def top(kw):
+        ids = [R.try_(lambda: int(b[1][:10]), None) for b in rows(t, kw) if len(b) >= 2]
+        ids = [i for i in ids if i not in (None, 1)]
+        return max(ids) if ids else None
+    return top("*SECTION_SOLID_TITLE"), top("*MAT_ELASTIC_TITLE")
+
+
+def a33():
+    print("[A33] PART_EXCHANGE — 단면·재료 교체를 *PIDS 여러 파트에도(예전엔 *PID 하나에만)")
+    deck = ("*KEYWORD\n" + R.node_block(R.cubes(3)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.hex_row(3, 3, 17)
+            + R.part(1) + R.part(2) + R.part(3) + R.SOLID1 + R.ELASTIC + "*END\n")
+    pex = lambda sel: opt("PART_EXCHANGE", "**PartExchange,1\n" + sel + PEX_CARDS + "**EndPartExchange\n")
+    for tag, sel, changed in (("pids", "*PIDS,2,3\n", {2, 3}), ("pid_pids", "*PID,1\n*PIDS,3\n", {1, 3}), ("all", "*PIDS,ALL\n", {1, 2, 3}),
+                              ("pid", "*PID,2\n", {2})):
+        d, rc, log = R.run("m1_a33_" + tag, {"model.k": deck}, pex(sel))
+        t = R.read(d, "model_pex.k")
+        sid, mid = new_ids(t)
+        pc = R.part_cards(t)
+        want = {p: ((sid, mid) if p in changed else (1, 1)) for p in (1, 2, 3)}
+        check(f"[A33] {sel.strip().replace(chr(10), ' ')}: rc 0, 파트 {sorted(changed)} 는 새 단면·재료({sid}, {mid}), 나머지는 그대로(1, 1)",
+              rc == 0 and R.no_tb(log) and sid not in (None, 1) and mid not in (None, 1) and all(pc.get(p) == w for p, w in want.items()),
+              f"rc={rc} {pc} sid={sid} mid={mid} " + log[-300:])
+    # 덱에 없는 파트가 섞이면 있는 파트만 바꾸고 알린다
+    d, rc, log = R.run("m1_a33_miss", {"model.k": deck}, pex("*PIDS,2,9\n"))
+    t = R.read(d, "model_pex.k")
+    sid, mid = new_ids(t)
+    pc = R.part_cards(t)
+    check("[A33] *PIDS,2,9(9 는 덱에 없다): rc 0, 파트 2 만 바뀌고 9 를 알린다(⚠️)",
+          rc == 0 and pc.get(2) == (sid, mid) and pc.get(1) == (1, 1) and pc.get(3) == (1, 1) and "⚠️" in log and "9" in log
+          and "PIDS" in log, f"rc={rc} {pc} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a22)
-    for f in (a22, a21, a28):
+    for f in (a22, a21, a28, a33):
         if only and f.__name__ not in only:
             continue
         try:
