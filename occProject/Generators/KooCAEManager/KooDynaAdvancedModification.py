@@ -3926,46 +3926,74 @@ class KooDynaAdvancedModification:
                          "INITIAL_VELOCITY_GENERATION", "DATABASE_CROSS_SECTION_PLANE", "PART_INERTIA",
                          "CONSTRAINED_NODAL_RIGID_BODY_INERTIA", "CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA")
 
-    def _PMAxisCards(self):
-        """카드 3 이 있는 DOF 9·10·11 처방 운동(회전축이 OFFSET1·OFFSET2 점을 지나는 전역 축)의 카드 3 객체들."""
+    def _PMAxisEntries(self):
+        """카드 3 이 있는 DOF 9·10·11 처방 운동(회전축이 OFFSET1·OFFSET2 점을 지나는 전역 축) → [(경계, 여러 절점 그릇의 자리 또는
+        None, 카드 3)] — 카드 1 의 DOF·SF 는 경계(…dof·sf 또는 …dofs[i]·sfs[i])가 든다."""
         out = []
         for b in self.dynaImporter.boundaryNodeManager.boundaries.values():
-            if getattr(b, "card3", None) is not None:
-                out.append(b.card3)
-            out.extend((getattr(b, "card3s", None) or {}).values())
-        return [c for c in out if abs(c.dof) in (9, 10, 11)]
+            c3 = getattr(b, "card3", None)
+            if c3 is not None and abs(c3.dof) in (9, 10, 11):
+                out.append((b, None, c3))
+            out.extend((b, i, c) for i, c in (getattr(b, "card3s", None) or {}).items() if abs(c.dof) in (9, 10, 11))
+        return out
+
+    def _PMAxisCards(self):
+        """카드 3 이 있는 DOF 9·10·11 처방 운동의 카드 3 객체들."""
+        return [c for _, _, c in self._PMAxisEntries()]
 
     def _PMAxisLoud(self, what):
-        """회전·거울은 DOF 9·10·11 회전축을 옮길 수 없다(축이 전역 축에 평행해야 한다) → 🔴 종료 코드 3(적대 리뷰 F2)."""
+        """90° 배수가 아닌 회전은 DOF 9·10·11 회전축을 옮길 수 없다(축이 전역 축에 평행해야 한다) → 🔴 종료 코드 3(적대 리뷰 F2)."""
         n = len(self._PMAxisCards())
         if n:
             from KooCAEManager.KooElement import note_content_loss
             print(f"🔴 TRANSFORM {what}: DOF 9·10·11 처방 운동 {n}개의 회전축(카드 3 OFFSET1·OFFSET2, 전역 축에 평행)은 {what} 을 "
-                  f"따라갈 수 없다 — 카드 3 은 그대로 썼다(덱 확인, 종료 코드 3)")
-            note_content_loss("처방 운동 회전축(카드 3)을 회전·거울로 옮길 수 없음", n)
+                  f"따라갈 수 없다(90° 배수 회전·좌표 평면 거울만 축이 다시 전역 축에 평행하다) — 카드 3 은 그대로 썼다(덱 확인, 종료 코드 3)")
+            note_content_loss("처방 운동 회전축(카드 3)을 90° 배수가 아닌 회전으로 옮길 수 없음", n)
 
-    def _PMAxisLoudParts(self, pids, what):
-        """파트만 옮기는 모드 — 옮기는 파트의 절점(강체 조건은 그 파트)에 걸린 DOF 9·10·11 처방 운동의 회전축 점(카드 3)은 따라가지
-        않는다(절점 밖 글을 한 번 만들어 다시 쓰는 DOE 도 있다) → 🔴 종료 코드 3(적대 리뷰 F2)."""
-        parts = self.dynaImporter.partManager.parts
-        pids = set(pids)
-        nids = set()
-        for pid in pids:
-            if pid in parts:
-                nids.update(parts[pid].elementManager.GetElementNodes())
-        n = 0
-        for b in self.dynaImporter.boundaryNodeManager.boundaries.values():
-            c3 = getattr(b, "card3", None)
-            if c3 is not None and abs(c3.dof) in (9, 10, 11):
-                tid = getattr(getattr(b, "node", None), "id", None)
-                n += (tid in pids) if "Rigid" in type(b).__name__ else (tid in nids)
-            for i, c in (getattr(b, "card3s", None) or {}).items():
-                n += abs(c.dof) in (9, 10, 11) and b.nodes[i].id in nids
-        if n:
-            from KooCAEManager.KooElement import note_content_loss
-            print(f"🔴 {what}: 옮기는 파트에 걸린 DOF 9·10·11 처방 운동 {n}개의 회전축 점(카드 3 OFFSET1·OFFSET2)은 파트 이동을 "
-                  f"따라가지 않는다 — 카드 3 은 그대로 썼다(덱 확인, 종료 코드 3)")
-            note_content_loss("처방 운동 회전축(카드 3)을 파트 이동으로 옮길 수 없음", n)
+    def _PMAxisFollow(self, trsf, what):
+        """TRANSFORM 회전·거울 뒤 DOF 9·10·11 회전축 — 선형 부분이 부호 붙은 치환 행렬(90° 배수 회전·좌표 평면 거울)이면 축이 다시
+        전역 축에 평행하다: 점(카드 3)·축(DOF)·돌림 방향(SF 부호)을 옮긴다. 아니면 🔴 종료 코드 3(예전엔 회전·거울이면 늘 종료 코드 3,
+        미룬 일 A22). SF 0 은 LS-DYNA 기본값 1.0 으로 보고 뒤집는다."""
+        entries = self._PMAxisEntries()
+        if not entries:
+            return
+        M = [[trsf.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)]
+        P = [[int(round(x)) for x in row] for row in M]
+        perm = (all(abs(M[r][c] - P[r][c]) <= 1e-9 for r in range(3) for c in range(3))
+                and all(sorted(map(abs, row)) == [0, 0, 1] for row in P) and all(sorted(abs(P[r][c]) for r in range(3)) == [0, 0, 1] for c in range(3)))
+        if not perm:
+            self._PMAxisLoud(what)
+            return
+        tp = trsf.TranslationPart()
+        t = (tp.X(), tp.Y(), tp.Z())
+        for b, i, c3 in entries:
+            if c3.Permute(P, t) < 0:
+                if i is None:
+                    b.sf = -(b.sf or 1.0)
+                else:
+                    b.sfs[i] = -(b.sfs[i] or 1.0)
+            if i is None:
+                b.dof = c3.dof
+            else:
+                b.dofs[i] = c3.dof
+        print(f"  TRANSFORM {what}: DOF 9·10·11 처방 운동 {len(entries)}개의 회전축(카드 3 점·DOF·돌림 방향 SF 부호)을 같이 옮겼다")
+
+    def _PMAxisPartCards(self, pid):
+        """파트 pid 를 옮길 때 같이 옮길 DOF 9·10·11 회전축 점(카드 3) — 절점 조건은 그 파트 요소 절점(KooPart.Translate 가 옮기는
+        절점과 같다), 강체 조건은 그 파트. 예전엔 파트 이동 모드가 🔴 종료 코드 3 이었다(미룬 일 A22)."""
+        part = self.dynaImporter.partManager.parts.get(pid)
+        nids = set(part.elementManager.GetElementNodes()) if part is not None else set()
+        out = []
+        for b, i, c3 in self._PMAxisEntries():
+            if i is not None:
+                hit = b.nodes[i].id in nids
+            elif "Rigid" in type(b).__name__:
+                hit = getattr(getattr(b, "node", None), "id", None) == pid
+            else:
+                hit = getattr(getattr(b, "node", None), "id", None) in nids
+            if hit:
+                out.append(c3)
+        return out
 
     def Transform(self, option):
         nodeMan : NodeManager = self.dynaImporter.nodeManager
@@ -4013,7 +4041,7 @@ class KooDynaAdvancedModification:
                 nodeMan.Transform(combinedTrsf)
                 cs_trsf(combinedTrsf)
                 if angleX or angleY or angleZ:
-                    self._PMAxisLoud("Rotation")
+                    self._PMAxisFollow(combinedTrsf, "Rotation")   # 90° 배수면 회전축(카드 3)도 같이, 아니면 🔴(미룬 일 A22)
             elif curOptionMode.lower() == "scale":
                 sx = curOption[1]
                 sy = curOption[2]
@@ -4052,7 +4080,7 @@ class KooDynaAdvancedModification:
                 if mode.lower() in ("xy", "yz", "xz"):
                     self.dynaImporter.MirrorRawElementRows(mode.lower())   # 원문 TSHELL 줄도 뒤집는다(v131 M6)
                     cs_trsf(trsf)
-                    self._PMAxisLoud("Mirror")
+                    self._PMAxisFollow(trsf, "Mirror")   # 회전축(카드 3)·DOF·돌림 방향도 같이(미룬 일 A22)
             elif curOptionMode.lower() == "vectorrotation":
                 x = curOption[1]
                 y = curOption[2]
@@ -4075,7 +4103,7 @@ class KooDynaAdvancedModification:
                 trsf.SetRotation(ax, angleBetweenXR)
                 nodeMan.Transform(trsf)
                 cs_trsf(trsf)
-                self._PMAxisLoud("VectorRotation")
+                self._PMAxisFollow(trsf, "VectorRotation")
             elif curOptionMode.lower() == "vectortovectorrotation":
                 x1 = curOption[1]
                 y1 = curOption[2]
@@ -4101,7 +4129,7 @@ class KooDynaAdvancedModification:
                 trsf.SetRotation(ax, angleBetweenVector1Vector2)
                 nodeMan.Transform(trsf)
                 cs_trsf(trsf)
-                self._PMAxisLoud("VectorToVectorRotation")
+                self._PMAxisFollow(trsf, "VectorToVectorRotation")
                 
     # 낙하추 충격(DWI) 재질 폴백 감시 — 세 DWI 함수 공용
     # 🔴 폴백값이 SI(E=2.07e11 Pa, rho=7800 kg/m^3)인데 이 프로젝트의 모델은
@@ -6160,7 +6188,17 @@ class KooDynaAdvancedModification:
         pidList = option["PIDs"]
         maskPID = option["MaskPID"]
         obsPidList = option["ObstaclePIDs"]
-        self._PMAxisLoudParts(pidList, "PART_LOCATION_DOE")
+        # 옮기는 파트에 걸린 DOF 9·10·11 회전축 점(카드 3) — 표본마다 같이 옮기고 잡아 둔 값으로 되돌린다(미룬 일 A22)
+        pmCards = {pid: self._PMAxisPartCards(pid) for pid in pidList}
+        pmSaved = [(c, c.offset1, c.offset2) for c in {id(c): c for cs in pmCards.values() for c in cs}.values()]
+
+        def pm_move(pid, d):
+            for c3 in pmCards.get(pid, ()):
+                c3.Translate(d)
+
+        def pm_restore():
+            for c3, o1, o2 in pmSaved:
+                c3.offset1, c3.offset2 = o1, o2
         dx = option["DX"]
         dy = option["DY"]
         dz = option["DZ"]
@@ -6199,8 +6237,11 @@ class KooDynaAdvancedModification:
         else:
             maskPart : KooPart = None
 
-        # === FastDOE 초기화 (CacheExceptNodes) ===
-        use_fast_mode = numofSamples > 1
+        # === FastDOE 초기화 (CacheExceptNodes) === — 회전축 점(카드 3)이 표본마다 바뀌면 절점 밖 글도 바뀌어 쓰지 않는다
+        use_fast_mode = numofSamples > 1 and not pmSaved
+        if pmSaved and numofSamples > 1:
+            print(f"  PART_LOCATION_DOE: 옮기는 파트에 걸린 DOF 9·10·11 처방 운동 {len(pmSaved)}개의 회전축 점(카드 3)을 표본마다 옮긴다 — "
+                  f"Fast 캐시 없이 표본마다 덱 전체를 쓴다")
         cached_pre = None
         cached_post = None
         if use_fast_mode:
@@ -6258,6 +6299,7 @@ class KooDynaAdvancedModification:
                         curDy = samples[i][0] 
                         curDz = samples[i][1]
                         part.Translate(0.0, curDy, curDz)                                                
+                        pm_move(pid, (0.0, curDy, curDz))
                         if part.CheckinsideValidArea(mask, alim, blim, plane):
                             curDyExponent = format(curDy, '.3e')
                             curDzExponent = format(curDz, '.3e')                        
@@ -6271,12 +6313,14 @@ class KooDynaAdvancedModification:
                             print("DY: ", curDy, "DZ: ", curDz, " is not valid")
                                 
                         part.Translate(0.0, -curDy, -curDz)
+                        pm_restore()
                 elif plane == "XZ":
                     for i in range(numofSamples):
                         curDx = samples[i][0] 
                         curDy = 0.0
                         curDz = samples[i][1]
                         part.Translate(curDx, 0.0, curDz)                                                
+                        pm_move(pid, (curDx, 0.0, curDz))
                         if part.CheckinsideValidArea(mask, alim, blim, plane):      
                             curDxExponent = format(curDx, '.3e')
                             curDzExponent = format(curDz, '.3e')                  
@@ -6289,12 +6333,14 @@ class KooDynaAdvancedModification:
                         else:
                             print("DX: ", curDx, "DZ: ", curDz, " is not valid")
                         part.Translate(-curDx, 0.0, -curDz)
+                        pm_restore()
                 elif plane == "XY":
                     for i in range(numofSamples):
                         curDx = samples[i][0] 
                         curDy = samples[i][1]
                         curDz = 0.0
                         part.Translate(curDx, curDy, 0.0)
+                        pm_move(pid, (curDx, curDy, 0.0))
                         if part.CheckinsideValidArea(mask, alim, blim, plane):
                             curDxExponent = format(curDx, '.3e')
                             curDyExponent = format(curDy, '.3e')                        
@@ -6307,6 +6353,7 @@ class KooDynaAdvancedModification:
                         else:
                             print("DX: ", curDx, "DY: ", curDy, " is not valid")
                         part.Translate(-curDx, -curDy, 0.0)
+                        pm_restore()
                
     def RemeshTetra(self, option):
         """사면체 파트 리메시."""
@@ -7912,9 +7959,15 @@ class KooDynaAdvancedModification:
         jsonFile = open(jsonFileName, "w")
         jsonDict = {}
 
-        self._PMAxisLoudParts(translationDict, "TRANSLATION_DOE")
+        # 옮기는 파트에 걸린 DOF 9·10·11 회전축 점(카드 3) — 표본마다 같이 옮기고 되돌린다(값을 잡아 두었다 그대로 — 빼기로 되돌리면
+        # 끝자리가 흔들려 덱 글이 바뀐다). 절점 밖 글이 표본마다 달라지므로 Fast 캐시(절점 밖 글 한 번)를 쓰지 않는다(미룬 일 A22)
+        pmCards = {pid: self._PMAxisPartCards(pid) for pid in translationDict}
+        pmSaved = [(c, c.offset1, c.offset2) for c in {id(c): c for cs in pmCards.values() for c in cs}.values()]
         # === FastDOE 초기화 (CacheExceptNodes) ===
-        use_fast_mode = numofSamples > 1
+        use_fast_mode = numofSamples > 1 and not pmSaved
+        if pmSaved and numofSamples > 1:
+            print(f"  TRANSLATION_DOE: 옮기는 파트에 걸린 DOF 9·10·11 처방 운동 {len(pmSaved)}개의 회전축 점(카드 3)을 표본마다 옮긴다 — "
+                  f"Fast 캐시 없이 표본마다 덱 전체를 쓴다")
         cached_pre = None
         cached_post = None
         if use_fast_mode:
@@ -7933,6 +7986,8 @@ class KooDynaAdvancedModification:
                 transZ = translationDict[pid]["Z"][i]
                 part : KooPart = self.dynaImporter.partManager.parts[pid]
                 part.Translate(transX, transY, transZ)
+                for c3 in pmCards[pid]:
+                    c3.Translate((transX, transY, transZ))
 
             modifiedKeyword = f"_TranslationDOE_{i}.k"
             curPath = filePath + modifiedKeyword
@@ -7960,6 +8015,8 @@ class KooDynaAdvancedModification:
                 part : KooPart = self.dynaImporter.partManager.parts[pid]
                 part.Translate(-transX, -transY, -transZ)
                 jsonDict[i]["parts"][pid] = {"transX": transX, "transY": transY, "transZ": transZ}
+            for c3, o1, o2 in pmSaved:
+                c3.offset1, c3.offset2 = o1, o2
 
         jsonFile.write(json.dumps(jsonDict, indent=4))
         jsonFile.close()
@@ -7991,13 +8048,14 @@ class KooDynaAdvancedModification:
                     f"PartTranslate: PID {pid} 가 모델에 없습니다. "
                     f"사용 가능한 PID 수: {len(parts)}")
 
-        self._PMAxisLoudParts(translationDict, "PART_TRANSLATE")
         for pid in translationDict:
             transX = float(translationDict[pid].get("X", 0.0))
             transY = float(translationDict[pid].get("Y", 0.0))
             transZ = float(translationDict[pid].get("Z", 0.0))
             part: KooPart = parts[pid]
             part.Translate(transX, transY, transZ)
+            for c3 in self._PMAxisPartCards(pid):   # 그 파트에 걸린 DOF 9·10·11 회전축 점(카드 3)도 같이(미룬 일 A22)
+                c3.Translate((transX, transY, transZ))
             print(f"PartTranslate: PID {pid} 이동 ({transX}, {transY}, {transZ})")
 
     def SimulationAutomation(self, jsonOptionList, inputFile, inputObjFile, metaData):

@@ -4,7 +4,8 @@
 
   [F1]  처방 운동 카드 3 이 빈 줄(모든 칸 0)이면 다음 조건의 카드를 카드 3 으로 먹어 조건이 사라졌다 → 빈 카드 3 그대로
   [F2]  카드 3 의 LRB·NODE1·NODE2(번호)·OFFSET1·OFFSET2(좌표)가 IMPORT_MERGE_K·TRANSFORM·DROP 을 따라가지 않았다
-        → 번호는 따라가고, 평행 이동·배율은 좌표도 따라가고, 회전·거울은 🔴 종료 코드 3
+        → 번호는 따라가고, 평행 이동·배율은 좌표도 따라가고, 90° 배수가 아닌 회전은 🔴 종료 코드 3(90° 배수 회전·거울·파트 이동은
+        미룬 일 A22 에서 따라가게 했다)
   [F3]  DWI 덱 재질 재사용 — getter 가 없는 재질이면 앞부분이 E·ρ 0, 해석 안 된 재질·없는 번호면 KeyError
   [F4]  *LOAD_SEGMENT_SET_ID 의 ID 카드 하나 + 카드 여럿이 rc 3 으로 둘째 카드부터 빠졌다
   [F5]  빈(기본값) 카드로 끝나는 마지막 개체(*MAT_RIGID 카드 2·3)를 나누지 못해 첫 개체만 읽었다
@@ -111,8 +112,9 @@ def f2():
         got = [tuple(R.floats(b[0][k][:20], 10)) for k in (1, 3)] if b and len(b[0]) >= 4 else None
         check(f"[F2] TRANSFORM {line} — 카드 3 OFFSET1·OFFSET2 = {want}", rc == 0 and got is not None
               and all(R.near(g, w) for gg, ww in zip(got, want) for g, w in zip(gg, ww)), f"rc={rc} {got} " + log[-300:])
-    d, rc, log = R.run("rv_f2rot", {"model.k": R.cube_deck(pm)}, tr("Rotation,0,0,90"))
-    check("[F2] TRANSFORM Rotation — 🔴 회전축(카드 3)을 옮길 수 없다, 종료 코드 3", rc == 3 and "회전축" in log and "🔴" in log,
+    # 90° 배수 회전·거울은 축을 옮긴다(미룬 일 A22 — tests/test_pre_deferred_m1.py) — 여기서는 90° 배수가 아닌 회전만
+    d, rc, log = R.run("rv_f2rot", {"model.k": R.cube_deck(pm)}, tr("Rotation,0,0,30"))
+    check("[F2] TRANSFORM Rotation 30° — 🔴 회전축(카드 3)을 옮길 수 없다, 종료 코드 3", rc == 3 and "회전축" in log and "🔴" in log,
           f"rc={rc} " + log[-300:])
     # 파트만 옮기는 모드 — 처방 운동 절점(7, 파트 1)이 든 파트를 옮기면 🔴 종료 코드 3, 다른 파트만이면 그대로
     pts = R.cubes(2)
@@ -120,8 +122,10 @@ def f2():
            + R.SOLID1 + R.ELASTIC + "*BOUNDARY_PRESCRIBED_MOTION_NODE\n" + f10(7, 9, 0, 7, 1.0) + f10(0.5, 0.5) + CURVE7 + "*END\n")
     pt = lambda pid: f"*Inputfile\nmodel.k\n*Mode\nPART_TRANSLATE,1\n**PartTranslate,1\nTranslate,{pid},0,100,0\n**EndPartTranslate\n*End\n"
     d, rc, log = R.run("rv_f2pt1", {"model.k": two}, pt(1))
-    check("[F2] PART_TRANSLATE 파트 1(처방 운동 절점 7 이 든 파트) — 🔴 회전축 점은 파트 이동을 따라가지 않는다, 종료 코드 3",
-          rc == 3 and "PART_TRANSLATE" in log and "회전축" in log, f"rc={rc} " + log[-300:])
+    b = rows(R.read(d, "model_pt.k"), "*BOUNDARY_PRESCRIBED_MOTION_NODE")
+    got = tuple(R.floats(b[0][1][:20], 10)) if b and len(b[0]) >= 2 else None
+    check("[F2] PART_TRANSLATE 파트 1(처방 운동 절점 7 이 든 파트) — 회전축 점(DOF 9: y·z)이 파트 이동을 따른다 (100.5, 0.5)(미룬 일 A22)",
+          rc == 0 and got is not None and R.near(got[0], 100.5) and R.near(got[1], 0.5), f"rc={rc} {got} " + log[-300:])
     d, rc, log = R.run("rv_f2pt2", {"model.k": two}, pt(2))
     check("[F2] PART_TRANSLATE 파트 2(처방 운동 절점 없음) — rc 0, 알림 없음", rc == 0 and "회전축" not in log, f"rc={rc} " + log[-300:])
     # DROP 원점 맞춤 이동(-0.5, -0.5, -0.5) — DOF 11: OFFSET1=x, OFFSET2=y

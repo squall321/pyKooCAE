@@ -110,7 +110,8 @@ class _PartRef:
 class _PMCard3:
     """처방 운동 카드 3(R16: OFFSET1 OFFSET2 LRB NODE1 NODE2 — |DOF| 9·10·11 또는 VAD 4 일 때). 번호는 객체로 든다 — LRB 는 _PartRef
     (IMPORT_MERGE_K 가 TYPEID 처럼 민다), NODE1·NODE2 는 절점 객체(번호를 바꾸는 모드를 따라간다). OFFSET1·OFFSET2 는 DOF 9·10·11
-    회전축(전역 x·y·z 에 평행)이 지나는 점의 좌표(9: y·z, 10: z·x, 11: x·y)라 평행 이동·배율을 따라간다. 바뀐 것이 없으면 덱 글을
+    회전축(전역 x·y·z 에 평행)이 지나는 점의 좌표(9: y·z, 10: z·x, 11: x·y)라 평행 이동·배율을 따라간다(90° 배수 회전·좌표 평면
+    거울은 Permute — 축과 돌림 방향도 바뀐다). 바뀐 것이 없으면 덱 글을
     그대로 쓴다. 예전엔 원문 글을 그대로 옮겨 번호·좌표가 모드를 따라가지 않았다(rc 0, 적대 리뷰 F2)."""
     _AXIS = {9: (1, 2), 10: (2, 0), 11: (0, 1)}   # OFFSET1·OFFSET2 가 가리키는 좌표 성분(x=0, y=1, z=2)
 
@@ -141,6 +142,23 @@ class _PMCard3:
         if a:
             self.offset1 *= s[a[0]]
             self.offset2 *= s[a[1]]
+
+    def Permute(self, P, t=(0.0, 0.0, 0.0)):
+        """90° 배수 회전·좌표 평면 거울(부호 붙은 치환 행렬 P — 전역 축을 전역 축으로 보낸다, 원점 이동 t). 축이 지나는 점을 옮기고
+        DOF 를 새 축으로 바꾼다(음의 DOF — 반지름 방향 허용 — 은 부호를 지킨다). 돌림 방향은 유사 벡터라 det(P)·P 를 따른다 → 축이
+        음의 방향으로 가면 -1 을 돌려준다(부르는 곳이 카드 1 SF 부호를 바꾼다). 예전엔 회전·거울이면 🔴 종료 코드 3 이었다(미룬 일 A22)."""
+        k = abs(self.dof) - 9
+        p = [0.0, 0.0, 0.0]
+        a1, a2 = self._AXIS[abs(self.dof)]
+        p[a1], p[a2] = self.offset1, self.offset2
+        q = [sum(P[r][c] * p[c] for c in range(3)) + t[r] + 0.0 for r in range(3)]   # + 0.0: -0.0 을 0.0 으로
+        det = (P[0][0] * (P[1][1] * P[2][2] - P[1][2] * P[2][1]) - P[0][1] * (P[1][0] * P[2][2] - P[1][2] * P[2][0])
+               + P[0][2] * (P[1][0] * P[2][1] - P[1][1] * P[2][0]))
+        j = next(r for r in range(3) if P[r][k])
+        self.dof = (9 + j) * (1 if self.dof > 0 else -1)
+        b1, b2 = self._AXIS[9 + j]
+        self.offset1, self.offset2 = q[b1], q[b2]
+        return P[j][k] * det
 
     def render(self):
         v = self._values()

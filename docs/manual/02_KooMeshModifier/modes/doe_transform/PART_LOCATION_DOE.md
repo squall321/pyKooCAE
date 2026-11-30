@@ -112,7 +112,7 @@ PART_LOCATION_DOE,1
 
 ## 5. 주의사항 · 한계
 
-- **(2026-11-22) 처방 운동 카드 3**: 옮기는 파트에 걸린 `*BOUNDARY_PRESCRIBED_MOTION`(|DOF| 9·10·11)의 회전축 점(카드 3 OFFSET1·OFFSET2)은 파트 이동을 따라가지 않는다 — 🔴 + 종료 코드 3(카드는 그대로 쓴다).
+- **(2026-11-30) 처방 운동 카드 3**: 옮기는 파트에 걸린 `*BOUNDARY_PRESCRIBED_MOTION`(|DOF| 9·10·11 — 절점 조건은 그 파트 요소 절점, 강체 조건은 그 파트)의 회전축 점(카드 3 OFFSET1·OFFSET2)이 표본마다 그 표본 이동을 따른다(표본 뒤에는 잡아 둔 값으로 되돌린다). 그런 조건이 있으면 Fast 캐시를 쓰지 않고 표본마다 덱 전체를 쓴다. 예전(2026-11-22~)엔 🔴 + 종료 코드 3 이었다.
 
 - **세 축 동시 샘플링 불가**: `dx,dy,dz`가 모두 0이 아니면 `"x-y-z sampling is not supported"` 출력 후 아무것도 하지 않고 종료. 반드시 한 축은 0이어야 한다(평면 DOE 전용). (KooDynaAdvancedModification.py:4936-4937, 4976-4978)
 - **샘플링 방법 제한**: 코드 분기는 `samplingMethod == "LatinHypercube"`만 처리한다. 다른 값이면 어떤 파일도 export되지 않는다(else 분기 없음). (KooDynaAdvancedModification.py:4992)
