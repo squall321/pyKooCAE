@@ -11,31 +11,31 @@
 ## A — 작업 묶음별
 
 ### R1 리더 작은 결함
-- [ ] A06 HEXA20 2필드 머리 덱 — TETRA10 으로 읽던 것을 원문 통과 또는 rc 1(정본 *ELEMENT_SOLID_H20) · S · 메모리 project_element_solid_tennodes
-- [ ] A07 *MAT_ELASTIC 카드 1.1(E<0) — 지금 rc 3, 카드 1.1 을 읽고 쓴다 · S · R21/cn:31
-- [ ] A10 *DEFINE_CURVE 점 카드 10칸 덱 traceback — 재현 덱 → KooDefine._curve_points 원인 → rc 1 · S · 초안:37
-- [ ] A12 비게 된 세그먼트·요소 셋 알림(63ce543 은 절점 셋만) · S · FR/cn:113 · R21/cn:52
-- [ ] A14 *PARAMETER 남은 꼴 — d 지수·0 으로 시작하는 정수 식·쉼표 줄 안 <식>·문자형 값 공백·*_LOCAL 배치·DECOMPOSE 식 순서 · S~M · R21/cn:37 · FR/cn:134,153
-- [ ] A15 KooDynaResult 처방 운동 호출 인자 차례(호출 (node,1,2,lcid…) ↔ 정의 (name,node,dof,vad,lcid…)) · S · SPH/cn:95
-- [ ] A16 사소한 결함 — *ELEMENT_MASS PID 미치환 & → PID 0, '&x' 하나뿐인 제목 거짓 경보, AddMatViscoelasticTitle 인자 뒤바뀜, 재질 오류 줄번호, _StoreWithID 열쇠≠lid · S · FR/cn:102,132 · fix_mat_title_mismatch
-- [ ] A17 재현만(이미 풀렸을 수도) — 쉼표 MAT_ADD_EROSION MID 0, 쉼표 *ELEMENT_MASS, 덤프·DOE I10 표기, 셸 첫 줄 폭, 무마커 58칸 노드덱, IGA 인라인 경로 · S
-- [ ] A19 part_yield MAT_024 커브 끝 빈 줄 점(εp=0 값 흐림 규칙) · S · SPH/cn:110
-- [ ] A20 *INITIAL_STRESS_SOLID NHISV>3 왕복 시험(합성 dynain) · S · d2r_usable/USAGE.md:146
+- [x] A06 HEXA20 2필드 머리 덱 — TETRA10 으로 읽던 것을 원문 통과 또는 rc 1(정본 *ELEMENT_SOLID_H20) · S · 메모리 project_element_solid_tennodes → **27c6056 — 카드 3 이 붙은 옵션 없는 *ELEMENT_SOLID 는 🔴 rc 1(정본 _H20 안내)**
+- [x] A07 *MAT_ELASTIC 카드 1.1(E<0) — 지금 rc 3, 카드 1.1 을 읽고 쓴다 · S · R21/cn:31 → **9c4d5f7 — 카드 1.1·DA·DB·K 읽고 씀**
+- [x] A10 *DEFINE_CURVE 점 카드 10칸 덱 traceback — 재현 덱 → KooDefine._curve_points 원인 → rc 1 · S · 초안:37 → **fa793b1 — 20칸에 두 값이면 🔴 rc 1, Fortran 꼴 수는 읽음**
+- [x] A12 비게 된 세그먼트·요소 셋 알림(63ce543 은 절점 셋만) · S · FR/cn:113 · R21/cn:52 → **1cd9d20 — 요소 셋(층 나누기)·세그먼트 셋 ⚠️, 출력 바이트 그대로**
+- [x] A14 *PARAMETER 남은 꼴 — d 지수·0 으로 시작하는 정수 식·쉼표 줄 안 <식>·문자형 값 공백·*_LOCAL 배치·DECOMPOSE 식 순서 · S~M · R21/cn:37 · FR/cn:134,153 → **29b1bc1 — d 지수·0 시작 정수·쉼표 줄 <식>·문자형 공백. *_LOCAL 배치·DECOMPOSE 차례는 알림만(일부)**
+- [x] A15 KooDynaResult 처방 운동 호출 인자 차례(호출 (node,1,2,lcid…) ↔ 정의 (name,node,dof,vad,lcid…)) · S · SPH/cn:95 → **1481c23 — 개발용 경로만, 출력 변화 없음**
+- [x] A16 사소한 결함 — *ELEMENT_MASS PID 미치환 & → PID 0, '&x' 하나뿐인 제목 거짓 경보, AddMatViscoelasticTitle 인자 뒤바뀜, 재질 오류 줄번호, _StoreWithID 열쇠≠lid · S · FR/cn:102,132 · fix_mat_title_mismatch → **99a20b6**
+- [x] A17 재현만(이미 풀렸을 수도) — 쉼표 MAT_ADD_EROSION MID 0, 쉼표 *ELEMENT_MASS, 덤프·DOE I10 표기, 셸 첫 줄 폭, 무마커 58칸 노드덱, IGA 인라인 경로 · S → **a55b476 — 덤프 9자리 I10·무마커 58칸 정수 좌표만 재현돼 고침, 나머지 넷은 재현 안 됨**
+- [x] A19 part_yield MAT_024 커브 끝 빈 줄 점(εp=0 값 흐림 규칙) · S · SPH/cn:110 → **c34ebd3**
+- [x] A20 *INITIAL_STRESS_SOLID NHISV>3 왕복 시험(합성 dynain) · S · d2r_usable/USAGE.md:146 → **2f22fb6 — NHISV>3·열 카드 dynain DTI 왕복(전엔 traceback)**
 
 ### M2 DWI·충격·낙하 모드
-- [ ] A25 DWI BoundaryDistance 절점 삭제 범위 — 질량·*SET_NODE·SPC 만 가리키는 절점은 남기거나 알림 · M · FR/cn:101
-- [ ] A26 파트 지정 DWI 3단 원통(지금 NotImplementedError) · M · R21/cn:38 · docs/PLAN_Cylinder3Stage_Impactor.md
-- [ ] A29 IncludeWallInGeneral + RobustContact(모델 GENERAL) 함께(지금 rc 1) · M · v135/cn:75
-- [ ] A30 도움말에 IncludeWallInGeneral 의 rc 1 조건 · S · v135/cn:63
-- [ ] A31 v131 R8 남은 둘 — 「짝」 D2R 덱 닫힘, 비 Fast RigidWall AttributeError · S · v131/cn:110
-- [ ] A32 mesh_size 가드(실린더 최대 치수)·단위계 판정(짝수 재질 중앙값) · S · FR/cn:33,34
+- [x] A25 DWI BoundaryDistance 절점 삭제 범위 — 질량·*SET_NODE·SPC 만 가리키는 절점은 남기거나 알림 · M · FR/cn:101 → **1ae5903 — 남기고 ⚠️(하중·초기 조건 참조는 범위 밖)**
+- [x] A26 파트 지정 DWI 3단 원통(지금 NotImplementedError) · M · R21/cn:38 · docs/PLAN_Cylinder3Stage_Impactor.md → **6dcaade·db84e35**
+- [x] A29 IncludeWallInGeneral + RobustContact(모델 GENERAL) 함께(지금 rc 1) · M · v135/cn:75 → **66b41dd — 한 각도만, 여러 각도는 rc 1 유지**
+- [x] A30 도움말에 IncludeWallInGeneral 의 rc 1 조건 · S · v135/cn:63 → **6af1151**
+- [x] A31 v131 R8 남은 둘 — 「짝」 D2R 덱 닫힘, 비 Fast RigidWall AttributeError · S · v131/cn:110 → **4356353**
+- [x] A32 mesh_size 가드(실린더 최대 치수)·단위계 판정(짝수 재질 중앙값) · S · FR/cn:33,34 → **ba45070 — 알림만, 판정 그대로**
 
 ### C1 KCR 명령·DOE
-- [ ] A44 collect 명령(일반 갈래 「not yet implemented」) — 무엇을 모을지 정한 뒤 구현 · M · v139/cn:14
-- [ ] A45 large-scale(%N) 을 jobs.json·rerun·harvest 에 잇기 · M~L · v134/PLAN.md:10,28
-- [ ] A55 DOE schedule 작은 셋 — 칸별 --time, 요약 두 번, 표 밖 DOE · S · v134/cn:27,43,44
-- [ ] A56 REMAP-only 인데 DOE 가 26개 · S · 메모리 project_remap_runner_only
-- [ ] A60 코너 폴더 이름을 비교하는 스크립트 확인 · S · upstream_patches/PR_BODY.md:71
+- [x] A44 collect 명령(일반 갈래 「not yet implemented」) — 무엇을 모을지 정한 뒤 구현 · M · v139/cn:14 → **1581562 — Runner/CollectResults.py, analysis_results/ 링크 모음**
+- [x] A45 large-scale(%N) 을 jobs.json·rerun·harvest 에 잇기 · M~L · v134/PLAN.md:10,28 → **7ed58fd — Runner/LargeScaleJobs.py, 후처리·health 배선은 아직**
+- [x] A55 DOE schedule 작은 셋 — 칸별 --time, 요약 두 번, 표 밖 DOE · S · v134/cn:27,43,44 → **8f56c64 — 🔴 캠페인 밖 DOE 는 내지 않고 rc 1(v134 결정을 바꿈 — 러너가 모르는 DOE 를 조건 코드 각도로 돌리고 --doe 0 은 전부 돌기 때문, 메인 검토 승인)**
+- [x] A56 REMAP-only 인데 DOE 가 26개 · S · 메모리 project_remap_runner_only → **b5b5d85**
+- [x] A60 코너 폴더 이름을 비교하는 스크립트 확인 · S · upstream_patches/PR_BODY.md:71 → **확인만 — roll 이 이름에 들어가는 곳은 KMM 다각도 DROP 출력 파일뿐, 고칠 것 없음**
 
 ### R2 파라미터·인클루드
 - [ ] A03 보존 인클루드의 파라미터가 메인 원문에 숫자로 박힘 → &참조로(못 하면 알림) · M · FR/cn:102
@@ -125,7 +125,15 @@
 - [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
 - [ ] A79 낡은 메모리 표기 · S
 
+## 새로 찾은 것(묶음 중 발견 — 다음 차례 후보)
+- [ ] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3
+- [ ] A85 (M2 발견) Fast 차분 기록기(WriteStreamDeltaKeyword)가 새 *SET_SEGMENT 를 쓰지 않음 — 여러 각도 + RobustContact 덱이 없는 세그먼트 묶음을 가리킨 채 rc 0 · M
+- [ ] A86 (M2 발견) 여러 각도 + 모델 AUTOMATIC_GENERAL — 캐시 판에 원본 GENERAL 이 남고 각도 2 부터 변환이 안 됨, 비 Fast 여러 각도는 각도마다 만든 묶음을 되돌리지 않음 · M
+- [ ] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M
+- [ ] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M
+
 ## 합치기·배포
+- [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
