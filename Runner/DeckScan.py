@@ -6,9 +6,12 @@
 *DATABASE_BINARY_D3PLOT DT, *CONTACT_*(종류·면·묶음), *SET_PART_LIST.
 모르는 꼴(LONG 형식, 줄 수를 모르는 옵션)은 `uncertain` 에 적고 추측하지 않는다.
 """
+import copy
 import math
 import os
 import re
+import time
+from collections import OrderedDict
 from typing import Dict, List, Optional
 
 # 밀도 중앙값 → 단위계 (KooRigidBodyProperties._RHO_BANDS 와 같은 띠). g 는 그 단위계의 중력 가속도
@@ -374,12 +377,53 @@ class _Scanner:
         self.info["contacts"].append(rec)
 
 
+# A47 — 한 프로세스에서 같은 덱을 다시 훑지 않는다(러너 한 단계의 provenance·health 가 같은 생성 덱을 두 번 훑었다).
+# 훑은 파일(덱·찾은 include)의 크기·mtime 과 못 찾은 include 가 그대로일 때만 쓰고 사본을 준다. collect_parts 를 주면 늘 새로 훑는다
+_SCAN_CACHE: "OrderedDict[str, tuple]" = OrderedDict()
+_SCAN_CACHE_MAX = 4
+# 훑기 직전 이만큼 안에 바뀐 파일이 있으면 담지 않는다 — mtime 눈금(ext4·NFS 약 4 ms) 안에서 같은 크기로 또 바뀌면 크기·mtime 이
+# 같아 옛 결과를 줄 수 있다(git 의 racy 처리와 같은 생각). 러너의 생성 덱은 KMM 이 훨씬 전에 썼다
+_RACY_NS = 50_000_000
+
+
+def _files_sig(paths):
+    sig = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            sig.append((p, st.st_size, st.st_mtime_ns))
+        except OSError:
+            sig.append((p, -1, -1))   # 없는 파일(못 찾은 include) — 나중에 생기면 다르다
+    return tuple(sig)
+
+
 def scan_deck(path: str, collect_parts=None) -> DeckInfo:
     """덱(과 include)을 훑는다. collect_parts=[pid,…] 를 주면 그 파트 요소의 절점 좌표를 `part_xyz` 로 준다.
 
     결과 칸: files·includes(written·path·exists·relative·parent·lines)·total_lines·keywords·nodes·elements(종류별)·
     elements_by_part·parts·materials·part_sets·initial_velocities·endtim·d3plot_dt·contacts·uncertain·i10·units·gravity
+    collect_parts 없이 같은 덱을 다시 부르면 훑은 파일이 그대로일 때 앞 결과의 사본을 준다(A47).
     """
+    if collect_parts:
+        return _scan(path, collect_parts)
+    key = os.path.realpath(path)
+    hit = _SCAN_CACHE.get(key)
+    if hit and _files_sig([p for p, _, _ in hit[0]]) == hit[0]:
+        _SCAN_CACHE.move_to_end(key)
+        return copy.deepcopy(hit[1])
+    t0, before = time.time_ns(), _files_sig([key])
+    info = _scan(path, None)
+    sig = _files_sig([f["path"] for f in info["files"]] + [i["path"] for i in info["includes"] if not i["exists"]])
+    # 훑는 사이 덱이 바뀌었거나, 훑기 직전에 바뀐 파일이 있으면 담지 않는다
+    if before == _files_sig([key]) and all(m < t0 - _RACY_NS for _, _, m in sig if m >= 0):
+        _SCAN_CACHE[key] = (sig, copy.deepcopy(info))
+        _SCAN_CACHE.move_to_end(key)
+        while len(_SCAN_CACHE) > _SCAN_CACHE_MAX:
+            _SCAN_CACHE.popitem(last=False)
+    return info
+
+
+def _scan(path: str, collect_parts) -> DeckInfo:
     s = _Scanner(collect_parts)
     s.scan_file(path)
     info = s.info

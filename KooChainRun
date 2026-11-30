@@ -3878,12 +3878,14 @@ def cmd_postprocess(args):
              if d.is_dir()}
         )
         print(f"\n[Deep] {len(run_dirs)} Run_* 폴더 발견")
-        from Runner.RunHealth import report_status, update_health_report
+        from Runner.RunHealth import report_status, update_health_report, read_health
         from Runner.D3plotGate import kcr_command
         for rd in run_dirs:
             report_dir = rd / "Output" / "report"
             # 끝까지 쓰인 리포트만 '이미 있음' — 예전엔 파일만 있으면 건너뛰어 잘린 JSON(270~337 MB)이 완료로 셌다(KC-06)
-            if skip_done_deep and report_status(str(rd / "Output"))["complete"]:
+            # A47 — health.json 에 같은 파일(크기·mtime)을 전부 읽은 판정이 있으면 다시 읽지 않는다
+            if skip_done_deep and report_status(str(rd / "Output"),
+                                                cached=(read_health(str(rd)) or {}).get("report"))["complete"]:
                 deep_existing += 1
                 continue
             sh = rd / "deep_report.sh"

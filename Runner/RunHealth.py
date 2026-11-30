@@ -360,12 +360,23 @@ def json_complete(path: str, full: bool = False) -> Dict[str, Any]:
     return rec
 
 
-def report_status(output_dir: str, full: bool = False) -> Dict[str, Any]:
+def report_status(output_dir: str, full: bool = False, cached: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """리포트 JSON 상태. complete = 끝까지 쓰인 파일이 하나 이상이고 있는 파일 중 잘린 것이 없다(sphere_report.sh 와 같은
     '둘 중 하나' 약속 — 옛 SIF 는 한 파일만 쓴다). complete_all = 둘 다 완결(d3plot 삭제 관문 — harvest 는 result.json,
-    impact 는 analysis_result.json 을 d3plot 없이 다시 읽는다)."""
+    impact 는 analysis_result.json 을 d3plot 없이 다시 읽는다).
+    cached = 이 함수가 남긴 기록(health.json 의 report) — 파일이 그대로(크기·mtime)이고 그때 전부 읽은(parse) 판정이면 다시 읽지
+    않고 그것을 쓴다(postprocess --all 건너뛰기 판정이 런마다 64 MB 이하 JSON 둘을 통째로 읽던 것 — A47). full 이면 쓰지 않는다."""
     rd = os.path.join(output_dir, "report")
-    files = {name: json_complete(os.path.join(rd, name), full=full) for name in REPORT_FILES}
+    old = {} if full else ((cached or {}).get("files") or {})
+    files = {}
+    for name in REPORT_FILES:
+        p, c = os.path.join(rd, name), old.get(name) or {}
+        rec = None
+        if c.get("method") == "parse" and c.get("exists") and os.path.isfile(p):
+            st = os.stat(p)
+            if c.get("size") == st.st_size and c.get("mtime") == st.st_mtime:
+                rec = dict(c, path=p, cached=True)
+        files[name] = rec or json_complete(p, full=full)
     present = [v for v in files.values() if v["exists"]]
     complete = bool(present) and all(v["complete"] for v in present)
     return {"dir": rd, "files": files, "complete": complete, "complete_all": all(v["complete"] for v in files.values())}

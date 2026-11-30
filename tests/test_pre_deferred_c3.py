@@ -714,6 +714,122 @@ def test_a46(kcr):
           H.get("verdict") != "invalid" and not H.get("ke0_one_sided"), f"{H.get('verdict')} {H.get('reasons')}")
 
 
+# ── [A47] stcx 판 성능 — 덱 두 번 훑기·64 MB 이하 리포트 JSON 통째 읽기 ───────────────────
+class _CountingJson:
+    """RunHealth 의 json 모듈 자리 — load 부른 수를 센다(나머지는 진짜 json)."""
+
+    def __init__(self):
+        self.loads = 0
+
+    def load(self, f, *a, **k):
+        self.loads += 1
+        return json.load(f, *a, **k)
+
+    def __getattr__(self, name):
+        return getattr(json, name)
+
+
+def test_a47(kcr):
+    import Runner.DeckScan as DS
+    import Runner.RunHealth as RH
+    from Runner.RunProvenance import build_provenance
+    print("[A47] 러너 한 단계 — provenance 와 health 가 같은 생성 덱을 한 번만 훑는다(파일이 그대로일 때)")
+    run, deck, rc, out = spin_run("perf")
+    inc = run / "extra_inc.k"
+    inc.write_text("*KEYWORD\n*PARAMETER\nR dummy   1.0\n*END\n", encoding="utf-8")
+    (run / "DropSet.k").write_text(deck.replace("*END", "*INCLUDE\nextra_inc.k\n*END", 1), encoding="utf-8")
+    masses = spin_masses(run)
+    write_spin_outputs(run, 1.0, masses)
+
+    def age(*paths):   # 러너의 생성 덱은 KMM 이 단계 시작 전에 썼다 — 방금 바뀐 파일은 캐시에 담지 않는다(mtime 눈금 안 재기록 대비)
+        t = time.time() - 30
+        for q in paths:
+            os.utime(q, (t, t))
+    age(run / "DropSet.k", inc)
+    calls = []
+    real_scan = DS._Scanner.scan_file
+
+    def counting(self, path, written=None, parent=None):
+        if written is None:
+            calls.append(os.path.basename(path))
+        return real_scan(self, path, written, parent)
+    DS._Scanner.scan_file = counting
+    try:
+        cfg = {"project": {"output_dir": str(run.parent)}, "environment": {}}
+        with contextlib.redirect_stdout(io.StringIO()):
+            P = build_provenance(str(run), cfg, None, str(run / "DropSet.k"), doe=1, step=1)
+            H = RH.evaluate_run(str(run), use_binout=False)
+        n_same = calls.count("DropSet.k")
+        check("provenance(단계 시작) + health(LS-DYNA 뒤) — 덱 훑기 한 번(예전 두 번) · 결과는 같다",
+              n_same == 1 and (P.get("deck_counts") or {}).get("nodes") and H.get("units") == "mm-t-s", f"{calls}")
+        calls.clear()
+        Path(run / "DropSet.k").write_text(Path(run / "DropSet.k").read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        age(run / "DropSet.k")
+        RH.evaluate_run(str(run), use_binout=False)
+        check("덱이 바뀌면(크기·mtime) 다시 훑는다", calls.count("DropSet.k") == 1, f"{calls}")
+        calls.clear()
+        inc.write_text("*KEYWORD\n*PARAMETER\nR dummy   2.0\nR other   3.0\n*END\n", encoding="utf-8")
+        age(inc)
+        RH.evaluate_run(str(run), use_binout=False)
+        check("include 가 바뀌어도 다시 훑는다(덱 파일은 그대로)", calls.count("DropSet.k") == 1, f"{calls}")
+        p = run / "DropSet.k"
+        txt = p.read_text(encoding="utf-8")
+        p.write_text(txt, encoding="utf-8")                       # 방금 바뀐 덱
+        st0 = os.stat(p)
+        DS.scan_deck(str(p))
+        p.write_text(txt.replace("*KEYWORD", "*Keyword", 1), encoding="utf-8")   # 같은 크기로 또 바뀜
+        os.utime(p, ns=(st0.st_atime_ns, st0.st_mtime_ns))       # 같은 mtime 눈금 안이라 크기·mtime 이 같다
+        calls.clear()
+        DS.scan_deck(str(p))
+        check("방금(50 ms 안) 바뀐 덱은 캐시에 담지 않는다 — 같은 크기·mtime 으로 또 바뀌어도 다시 훑는다",
+              calls.count("DropSet.k") == 1, f"{calls}")
+        age(p, inc)
+        calls.clear()
+        DS.scan_deck(str(run / "DropSet.k"))
+        calls.clear()
+        a = DS.scan_deck(str(run / "DropSet.k"))
+        a["nodes"] = -1
+        b = DS.scan_deck(str(run / "DropSet.k"))
+        check("캐시는 사본을 준다(받은 쪽이 고쳐도 다음 결과 그대로) · collect_parts 는 늘 새로 훑는다",
+              b["nodes"] > 0 and calls.count("DropSet.k") == 0
+              and DS.scan_deck(str(run / "DropSet.k"), collect_parts=[1]) is not None and calls.count("DropSet.k") == 1,
+              f"{b['nodes']} {calls}")
+    finally:
+        DS._Scanner.scan_file = real_scan
+
+    print("[A47] postprocess --all 건너뛰기 판정 — health.json 에 같은 파일(크기·mtime)의 완결 판정이 있으면 다시 읽지 않는다")
+    od = run / "Output"
+    (od / "report").mkdir(exist_ok=True)
+    big = {"rows": [{"i": i, "v": [0.1] * 20} for i in range(2000)]}
+    for n in ("result.json", "analysis_result.json"):
+        (od / "report" / n).write_text(json.dumps(big), encoding="utf-8")
+    RH.write_health(str(run), {"verdict": "valid"})
+    RH.update_health_report(str(run))
+    cj = _CountingJson()
+    real_json = RH.json
+
+    rec = (RH.read_health(str(run)) or {}).get("report")   # health.json 읽기는 세지 않는다
+
+    def cached_status():
+        try:
+            return RH.report_status(str(od), cached=rec)
+        except TypeError as e:   # 바꾸기 전 코드 — cached 인자가 없다(판정이 FAIL 로 남게)
+            return {"complete": None, "error": str(e)}
+    RH.json = cj
+    try:
+        st = cached_status()
+        hit = cj.loads if "error" not in st else -1
+        st_plain = RH.report_status(str(od))
+        plain = cj.loads - max(hit, 0)
+        (od / "report" / "result.json").write_text(json.dumps(big)[:-5], encoding="utf-8")   # 잘린 파일(크기·mtime 바뀜)
+        st_cut = cached_status()
+    finally:
+        RH.json = real_json
+    check("같은 파일 → health.json 기록으로 완결(파일 다시 읽기 0번) · 기록 없이 부르면 예전처럼 둘 다 읽는다",
+          st["complete"] is True and hit == 0 and st_plain["complete"] is True and plain == 2, f"{hit} {plain} {st}")
+    check("파일이 바뀌면(잘림) 기록을 쓰지 않고 다시 읽어 미완결", st_cut["complete"] is False, str(st_cut)[:300])
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -748,7 +864,7 @@ GOLDEN_A80 = {
     "sphere_base": "752d3ba931e770a54944550ea63f571cf5c30e6e073ae7a67aa2e587eabfc1ec",
 }
 
-TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46}
+TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46, "A47": test_a47}
 
 
 def main():
