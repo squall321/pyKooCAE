@@ -44,7 +44,7 @@ cd occProject/Generators
 ../../venv/bin/python -m nuitka ./KooMeshModifier.py \
         --standalone \
         --enable-plugin=pyqt5 \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --include-package=OCC \
         --include-package=vtk \
         --include-package=vtkmodules \
@@ -69,7 +69,7 @@ echo ""
 ../../venv/bin/python -m nuitka ./KooAutomatedModeller.py \
         --standalone \
         --enable-plugin=pyqt5 \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --include-package=OCC \
         --include-package=vtk \
         --include-package=vtkmodules \
@@ -97,7 +97,7 @@ echo ""
         --standalone \
         --follow-imports \
         --include-package=Runner \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --show-progress
 
 echo ""

@@ -31,7 +31,7 @@ echo "Nuitka ë¹ë ìì..."
         --follow-imports \
         --include-package=Runner \
         --include-package=occProject \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --show-progress \
         --output-filename=KooChainRun.bin
 

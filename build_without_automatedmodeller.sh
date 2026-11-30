@@ -13,6 +13,11 @@ if [ "$1" == "--clean" ]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# 빌드 커밋 — 시작 때 잡는다(빌드 도중 문서 커밋으로 HEAD 가 움직여도 실행 파일을 만든 커밋을 남기게). 추적 파일이 HEAD 와 다르면 -dirty. 굽기(BuildSmartTwinPreprocessor.sh)가 lib/<모듈>/BUILD_COMMIT 을 판 글자·release.json 에 적는다
+BUILD_STAMP="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+git -C "$SCRIPT_DIR" diff --quiet HEAD -- occProject Runner KooChainRun 2>/dev/null || BUILD_STAMP="${BUILD_STAMP}-dirty"
+BUILD_STAMP_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cd "$SCRIPT_DIR"
 
 # ── glibc 2.35 ê°ì  ê°ë (ê³µíµ ì¤ëí«) ──
@@ -71,7 +76,7 @@ cd occProject/Generators
 ../../venv312/bin/python -m nuitka ./KooMeshModifier.py \
         --standalone \
         --enable-plugin=pyqt5 \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --include-package=OCC \
         --include-package=vtk \
         --include-package=vtkmodules \
@@ -117,7 +122,7 @@ echo ""
         --include-module=Runner.StepConfigBuilder \
         --include-module=Runner.PartValidationWorkflow \
         --include-module=Runner.DropWeightImpactWorkflow \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --show-progress
 
 echo ""
@@ -192,6 +197,11 @@ du -sh "$BUILD_DIR"
 du -sh "$LIB_DIR/KooMeshModifier"
 du -sh "$LIB_DIR/KooChainRun"
 echo ""
+
+# 빌드 커밋 도장 — 이 스크립트가 만든 모듈에만
+for m in KooChainRun KooMeshModifier; do
+    if [ -d "$LIB_DIR/$m" ]; then echo "$BUILD_STAMP $BUILD_STAMP_TIME" > "$LIB_DIR/$m/BUILD_COMMIT"; fi
+done
 
 # SmartTwinPreprocessor ì¤ì¹
 STP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/SmartTwinPreprocessor"

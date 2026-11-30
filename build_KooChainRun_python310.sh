@@ -29,7 +29,7 @@ echo "Nuitka ë¹ë ìì..."
         --standalone \
         --follow-imports \
         --include-package=Runner \
-        --jobs=8 \
+        --jobs=${NUITKA_JOBS:-8} \
         --show-progress
 
 echo ""
