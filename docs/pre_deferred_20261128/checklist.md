@@ -119,7 +119,7 @@
 
 ### 메인 — SIF·빌드·문서
 - [ ] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S
-- [ ] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S
+- [x] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S → **11-30: SIF 안 VERSION 첫 줄 v142(KooSlurm 정규식으로 읽힘), 판 해시·release.json 만듦, 헤드 교체**
 - [ ] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21
 - [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S
 - [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
