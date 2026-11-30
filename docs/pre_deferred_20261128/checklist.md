@@ -49,13 +49,13 @@
 - [ ] A33 PART_EXCHANGE 를 *PIDS 여러 파트로 · M · v130/cn:20
 
 ### C3 판정·후처리 배선
-- [ ] A80 (B01 결정) KCR 후처리 키 — 세트 후처리·impact V6 플래그·헤드 동시 수 상한·단면 영상, CLI 와 1:1 이름, 키 없으면 sh 바이트 동일 · M · 메모리 project_kcr_postprocess_key_gaps
-- [ ] A81 (B04 결정) IMPACT 기본값(높이 0.5·크기 0.008·dt 1e-6)을 덱 단위계로 바꾸고 알림 — SI 덱은 그대로 · S~M · v139/PLAN.md KC-08
-- [ ] A46 회전 런에도 한쪽 KE 비교(첫 KE ≥ ½Mv²·(1−허용치)) · M · v139/cn:145
-- [ ] A47 stcx 판 성능(덱 두 번 훑기, 64 MB JSON 통째) · S~M · v139/cn:150
-- [ ] A54 sphere 자원 산정 남은 셋 — 파티션 합쳐 보기, 명시 0 일 때 W, has_opt 오인 · S~M · SPH/cn:92,93,122
-- [ ] A58 DWI separate_job, .impact_root 이름 · S~M · RR/PLAN.md:30
-- [ ] A59 impact_conditions 제한 확장(한 단계 DROP 만, exclude_parts 금지) · M · RDE/cn:92,108
+- [x] A80 (B01 결정) KCR 후처리 키 — 세트 후처리·impact V6 플래그·헤드 동시 수 상한·단면 영상, CLI 와 1:1 이름, 키 없으면 sh 바이트 동일 · M · 메모리 project_kcr_postprocess_key_gaps → **533a33f — custom_*(세트)·impact V6 8키(+--help 확인)·impact_head_parallel_runs·section_view_* 키, 키 없으면 셸 바이트 그대로**
+- [x] A81 (B04 결정) IMPACT 기본값(높이 0.5·크기 0.008·dt 1e-6)을 덱 단위계로 바꾸고 알림 — SI 덱은 그대로 · S~M · v139/PLAN.md KC-08 → **b1b0249 — prepare 가 모델 덱 단위계(밀도 띠 → gravity)로 빈 키만 runner_config 에 적고 impact_unit_defaults·알림. SI·모르는 덱은 그대로**
+- [x] A46 회전 런에도 한쪽 KE 비교(첫 KE ≥ ½Mv²·(1−허용치)) · M · v139/cn:145 → **61eab2c — 하한 ½Mv² + min(0, M·v·(ω×(x̄−c))), 50 % 밑 invalid·5 % 밑 warn, 질량·무게중심을 다 알 때만**
+- [x] A47 stcx 판 성능(덱 두 번 훑기, 64 MB JSON 통째) · S~M · v139/cn:150 → **2b4ea85 — DeckScan 프로세스 안 캐시(크기·mtime), report_status(cached)**
+- [x] A54 sphere 자원 산정 남은 셋 — 파티션 합쳐 보기, 명시 0 일 때 W, has_opt 오인 · S~M · SPH/cn:92,93,122 → **80c2e19 — 쉼표 파티션은 파티션마다, 명시 --mem=0 워커 수, --help 탐지는 usage 에도 있어야(deep_report.sh 쪽 deep_has_opt 는 아직 느슨)**
+- [x] A58 DWI separate_job, .impact_root 이름 · S~M · RR/PLAN.md:30 → **55536d5 — DWI separate_job deep sbatch, build_impact_report_sh(project_name)**
+- [x] A59 impact_conditions 제한 확장(한 단계 DROP 만, exclude_parts 금지) · M · RDE/cn:92,108 → **6df12a6 — DROP 만인 여러 스텝(DOE 마다 같은 조건 되풀이 = same_angle), harvest 는 마지막 스텝. exclude_parts 는 막아 둠(일부 — B32)**
 
 ### R3 여러 개체·이름·TSHELL 변형
 - [ ] A08 표에 없는 재질·단면 꼴의 한 블록 여러 개체 — 매뉴얼로 크기를 확인한 꼴부터 _ENTITY_CARDS 에 · M · R21/cn:31
@@ -127,7 +127,7 @@
 - [ ] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh
 
 ## 새로 찾은 것(묶음 중 발견 — 다음 차례 후보)
-- [ ] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3
+- [x] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3 → **7a45157 — diagnose 는 병합을 메모리로만(status 는 원래 읽기만), rerun 은 그대로 씀**
 - [ ] A85 (M2 발견) Fast 차분 기록기(WriteStreamDeltaKeyword)가 새 *SET_SEGMENT 를 쓰지 않음 — 여러 각도 + RobustContact 덱이 없는 세그먼트 묶음을 가리킨 채 rc 0 · M
 - [ ] A86 (M2 발견) 여러 각도 + 모델 AUTOMATIC_GENERAL — 캐시 판에 원본 GENERAL 이 남고 각도 2 부터 변환이 안 됨, 비 Fast 여러 각도는 각도마다 만든 묶음을 되돌리지 않음 · M
 - [ ] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M
@@ -135,6 +135,7 @@
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
+- [x] C3 → main(1974222)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -171,6 +172,8 @@
 | B29 | 포털 ⑥ images.json | 함 / 안 함 | 안 함(현행) |
 | B30 | SIMULATION_AUTOMATION 모드 | 폐기 / 유지 | 사용자 판단 |
 | B31 | 다음 빌드·굽기·헤드 교체 | — | 개발을 합친 뒤 묻는다 |
+| B32 | (C3) impact_conditions 의 exclude_parts — 그 파트를 FEM 덱에서 지울지 남길지, KMM 에 파트 빼기 기능을 넣을지. 여러 스텝의 뜻(지금은 「같은 조건 되풀이」, 1·2차 충돌 잇기는 새 설계) | 지움 / 남김 / 그대로 막음 | 그대로 막음(현행) |
+| B33 | (C3) IMPACT 재질 기본값(밀도 7.85e-9·E 2.01e5 — mm-t-s)을 SI·ms 덱에서 | 덱 단위계로 바꿈 / 알림만(현행) | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
