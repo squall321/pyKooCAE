@@ -124,6 +124,7 @@
 - [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S
 - [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
 - [ ] A79 낡은 메모리 표기 · S
+- [ ] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh
 
 ## 새로 찾은 것(묶음 중 발견 — 다음 차례 후보)
 - [ ] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3
