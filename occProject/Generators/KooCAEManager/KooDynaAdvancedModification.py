@@ -3390,6 +3390,7 @@ class KooDynaAdvancedModification:
                     _i = lambda v: int(float(str(v).strip() or 0))
                     pm_, cm_ = self.dynaImporter.partManager, self.dynaImporter.contactManager
                     scopes = []
+                    robustFast = False
                     for cid_g in general_cids:
                         c_g = cm_.contacts.get(cid_g) or next(
                             (x for x in cm_.contacts.values() if getattr(x, "name", "") == "SS_from_GENERAL_CID{0}".format(cid_g)), None)
@@ -3403,6 +3404,22 @@ class KooDynaAdvancedModification:
                         elif styp == 5 or (styp == 6 and sid in pm_.partSets
                                            and all(_i(p) != part.id for p in pm_.partSets[sid].pids)):
                             scopes.append(f"CID {c_g.cid}(모든 파트)")
+                        elif styp == 0 and robust_contact and sid == ss_seg_set.sid:
+                            # RobustContact 가 바뀐 SINGLE_SURFACE 를 세그먼트 묶음으로 바꿨다 — 바닥판 바깥 면을 그 묶음에 더한다(파트 묶음에
+                            # 파트를 넣는 것과 같은 범위). 예전엔 넣을 곳이 없다며 rc 1 이었다(남은 결함 A29). 여러 각도는 각도마다 만드는
+                            # 세그먼트 묶음을 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 넣지 않고 아래에서 멈춘다
+                            if len(RxList) > 1:
+                                robustFast = True
+                                continue
+                            if not any("RobustContact 세그먼트 묶음" in s for s in scopes):   # GENERAL 이 여럿이어도 묶음은 하나다 — 한 번만
+                                plateSegs = [s for s in part.elementManager.GetExternalBoundary(False) if len(set(s)) >= 3]
+                                ss_seg_set.AddSegments(plateSegs)
+                            scopes.append(f"CID {c_g.cid}(RobustContact 세그먼트 묶음 {sid}, 바닥판 면 {len(plateSegs)}개)")
+                    if not scopes and robustFast:
+                        print(f"🔴 DROP_ATTITUDE: IncludeWallInGeneral + RobustContact — 여러 각도는 RobustContact 세그먼트 묶음을 각도마다 덱에 "
+                              f"바르게 싣지 못해 바닥판(PID={part.id})을 넣을 수 없다. 각도를 하나씩 돌리거나 IncludeWallInGeneral 없이 바닥판 "
+                              f"접촉을 따로 만들 것 (종료 코드 1)")
+                        sys.exit(1)
                     if not scopes:
                         print(f"🔴 DROP_ATTITUDE: IncludeWallInGeneral — 바닥판(PID={part.id})을 넣을 GENERAL 이 없다(GENERAL {general_cids} 이 "
                               f"분해됐거나 파트 묶음·모든 파트가 아닌 범위다). DecomposeGeneralContact 를 끄거나 IncludeWallInGeneral 없이 "

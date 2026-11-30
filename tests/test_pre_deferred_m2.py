@@ -6,6 +6,9 @@
         절점까지 *NODE 에서 지워 그 카드가 없는 절점을 가리켰다 → 그 절점은 남기고 알린다
   [A26] 파트 지정(GenerationMode Part) DWI 의 3단 원통(Dimension 7값)이 NotImplementedError 로 죽었다 → 가운데 단 파트·재질·
         TIED 둘·초기 속도를 다른 두 경로와 같게 만든다
+  [A29] IncludeWallInGeneral + RobustContact 에 모델 GENERAL 이 있으면 rc 1 이었다(RobustContact 가 바뀐 SINGLE_SURFACE 를 세그먼트
+        묶음으로 바꿔 바닥판을 넣을 곳이 없었다) → 한 각도는 바닥판 바깥 면을 그 세그먼트 묶음에 넣는다. 여러 각도는 그 묶음을
+        각도마다 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 예전처럼 rc 1 + 까닭
 
 실행: venv312/bin/python tests/test_pre_deferred_m2.py [a25 a26 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -156,9 +159,88 @@ def a26():
                   f"{counts}")
 
 
+# ── A29 IncludeWallInGeneral + RobustContact(모델 GENERAL) ─────────────────────────────────────────────────────
+GEN9 = ("*SET_PART_LIST\n" + f10(9) + f10(1) + "*CONTACT_AUTOMATIC_GENERAL_ID\n" + f"{5:10d}usergen\n" + f10(9, 0, 2, 0)
+        + f10(0.2, 0.1) + f10(1.0, 1.0))
+
+
+def seg_sets(t):
+    """*SET_SEGMENT(_TITLE) → {SID: [절점 넷 frozenset…]}."""
+    out = {}
+    for kw in ("*SET_SEGMENT", "*SET_SEGMENT_TITLE"):
+        for _, rows in R.kw_blocks(t, kw):
+            k = 1 if kw.endswith("_TITLE") else 0
+            if len(rows) <= k:
+                continue
+            sid = R.try_(lambda: int(rows[k][:10]), -1)
+            out[sid] = [frozenset(R.try_(lambda: R.ints(r[:40], 10), [])) for r in rows[k + 1:]]
+    return out
+
+
+def a29():
+    print("[A29] IncludeWallInGeneral + RobustContact(모델에 GENERAL) — 바닥판을 RobustContact 세그먼트 묶음에 넣는다 (예전엔 rc 1)")
+    # 파트 1·2 정육면체가 x=1 면에서 TIED 로 붙고, 모델 GENERAL(파트 묶음 9 = 1·2)
+    tied = "*CONTACT_TIED_SURFACE_TO_SURFACE_ID\n" + f"{7:10d}bond\n" + f10(1, 2, 3, 3) + f10(0.0, 0.0) + f10(1.0, 1.0)
+    gen12 = GEN9.replace(f10(9) + f10(1), f10(9) + f10(1, 2))
+    deck = ("*KEYWORD\n" + R.node_block(R.cubes(2, dx=1.0)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.part(1)
+            + R.part(2) + R.SOLID1 + R.ELASTIC + tied + gen12 + "*END\n")
+    d, rc, log = R.run("m2_a29_one", {"model.k": deck}, R.drop([0], "IncludeWallInGeneral,True\nRobustContact,True\n"))
+    rs = runs_in_order(d, "DropSet.k")
+    t = rs[0][1] if rs else ""
+    check("[A29] 한 각도: rc 0·Traceback 없음, DropSet.k 하나", rc == 0 and R.no_tb(log) and len(rs) == 1, f"rc={rc} " + log[-500:])
+    plate = sorted(set(R.part_cards(t)) - {1, 2})
+    pn = {n for lst in R.elements(t).values() for pid, ns in lst if plate and pid == plate[0] for n in ns}
+    ss = [f for f in card1s(t, "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID") if len(f) >= 3]
+    sets = seg_sets(t)
+    segs = sets.get(ss[0][0], []) if len(ss) == 1 and ss[0][2] == 0 else []
+    on_plate = [s for s in segs if s and s <= pn]
+    check("[A29] 한 각도: 모델 GENERAL 이 바뀐 SINGLE_SURFACE 하나가 세그먼트 묶음(SSTYP 0)을 가리키고 그 묶음에 바닥판 면이 든다",
+          len(plate) == 1 and len(ss) == 1 and ss[0][2] == 0 and len(on_plate) > 0, f"plate={plate} ss={ss} 묶음 {list(sets)} 바닥판 면 {len(on_plate)}")
+    # x=1 에서 맞붙은 두 면(파트 1 의 절점 2·3·7·6, 파트 2 의 9·12·16·13)은 TIED 면 — 모델 면은 12 - 2 = 10
+    tied_faces = [s for s in segs if s in (frozenset({2, 3, 7, 6}), frozenset({9, 12, 16, 13}))]
+    check("[A29] 한 각도: TIED 로 붙은 x=1 면은 여전히 묶음에서 빠진다(바닥판만 더했다)", bool(segs) and not tied_faces and len(segs) - len(on_plate) == 10,
+          f"TIED 면 {tied_faces} 모델 면 {len(segs) - len(on_plate)}")
+    check("[A29] 한 각도: 바닥판을 RobustContact 세그먼트 묶음 범위에 넣었다고 알린다", "IncludeWallInGeneral" in log and "세그먼트 묶음" in log,
+          log[-500:])
+    # 여러 각도는 RobustContact 세그먼트 묶음을 각도마다 덱에 바르게 싣지 못한다(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함)
+    # — 예전처럼 rc 1 로 멈추고 까닭을 알린다
+    two = R.drop([0, 30], "IncludeWallInGeneral,True\nRobustContact,True\n")
+    d2, rc2, log2 = R.run("m2_a29_two", {"model.k": deck}, two)
+    check("[A29] 여러 각도(Fast): 예전처럼 rc 1, 까닭(여러 각도)을 알린다", rc2 == 1 and R.no_tb(log2) and "여러 각도" in log2, f"rc={rc2} " + log2[-400:])
+    if R.KMM_CMD[0] == R.PY:   # 비 Fast 경로(Fast 초기화 실패)는 소스로만 탈 수 있다
+        d3, rc3, log3 = run_nofast("a29_two_nofast", {"model.k": deck}, two)
+        check("[A29] 여러 각도(비 Fast): 예전처럼 rc 1, 까닭(여러 각도)을 알린다", rc3 == 1 and R.no_tb(log3) and "여러 각도" in log3
+              and "Fast DOE mode 초기화 실패" in log3, f"rc={rc3} " + log3[-400:])
+
+
+# ── 여러 각도 DROP 의 비 Fast 경로 ───────────────────────────────────────────────────────────────────────────────
+# Fast 초기화를 일부러 실패시켜 여러 각도 DROP 의 비 Fast 경로를 탄다(_CacheBaseKeyword 가 예외) — 소스로만 돌 수 있다
+WRAP = """# 시험용 — Fast 초기화를 실패시켜 KMM 을 돌린다
+import runpy, sys
+gen = sys.argv[1]
+sys.path.insert(0, gen)
+import KooCAEManager.KooDynaAdvancedModification as M
+def _boom(self, *a, **k):
+    raise RuntimeError("시험: Fast 초기화 실패")
+M.KooDynaAdvancedModification._CacheBaseKeyword = _boom
+sys.argv = [gen + "/KooMeshModifier.py", "opt.txt"]
+runpy.run_path(gen + "/KooMeshModifier.py", run_name="__main__")
+"""
+
+
+def run_nofast(name, files, opt):
+    import subprocess, tempfile, os
+    d = Path(tempfile.mkdtemp(prefix=f"m2_{name}_", dir=os.environ.get("V131_TMP") or None))
+    for fn, text in {**files, "wrap.py": WRAP}.items():
+        (d / fn).write_text(text)
+    (d / "opt.txt").write_text(opt)
+    r = subprocess.run([R.PY, "wrap.py", str(R.GEN)], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+    return d, r.returncode, r.stdout + r.stderr
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a26)
-    for f in (a25, a26):
+    for f in (a25, a26, a29):
         if only and f.__name__ not in only:
             continue
         try:
