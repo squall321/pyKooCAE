@@ -395,7 +395,8 @@ _VALUE_TYPES = {"KooDefineCurve", "KooHourglass", "KooDefineCoordinateSystem", "
 
 def _values(obj):
     """값 비교용 — 이름 칸을 뺀 속성(번호는 같은 키로 견주므로 같다). 곡선 SFA·SFO 의 0 은 LS-DYNA 가 1.0 으로 읽어 맞춘다."""
-    v = {k: (tuple(x) if isinstance(x, list) else x) for k, x in vars(obj).items() if k not in _NAME_KEYS}
+    v = {k: (tuple(x) if isinstance(x, list) else x) for k, x in vars(obj).items()
+         if k not in _NAME_KEYS and k != "blank_points"}   # 빈 점 카드 자리(파트 항복 셈용, 미룬 일 A19)는 카드 값이 아니다
     for k in ("sfa", "sfo"):
         if k in v and not v[k]:
             v[k] = 1.0

@@ -23,6 +23,8 @@
         리더 덤프의 *ELEMENT_SOLID·SHELL·BEAM 이 9자리 번호를 8칸으로 붙여 써 덤프를 다시 읽으면 요소가 빠졌다 → 10칸(%)으로,
         무마커 58칸(10칸 NID·TC/RC 없음) 정수 좌표 *NODE 를 8칸으로 잘라 NID 가 겹쳤다 → 8칸 NID 가 겹치고 10칸으로는 모두
         다르면 I10 으로 읽는다. IGA 인클루드가 출력에 인라인되는 길은 재현 안 됨
+  [A19] part_yield — 첫 점 x 가 0 이 아닌 MAT_024 LCSS 커브 끝 빈 줄 점 (0,0) 이 εp=0 기준점이 돼 항복이 0(맵에서 빠짐)
+        → 빈 줄 점은 εp=0 값 셈에서 뺀다(덱 출력은 그대로)
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -470,10 +472,31 @@ def a17():
           for k, p in pts.items()}, f"rc={rc} {got}")
 
 
+# ── A19 ────────────────────────────────────────────────────────────────────────────────────────────────
+def a19():
+    print("[A19] part_yield — MAT_024 LCSS 커브 끝 빈 줄 점")
+    import json
+    z8 = f10(*([0.0] * 8))
+    mats = ("*MAT_PIECEWISE_LINEAR_PLASTICITY\n" + f10(1, "7.85E-09", 210000, 0.3, 999.0, 0.0, 0.0, 0.0)
+            + f10(0.0, 0.0, 11, 0, 0.0) + z8 + z8
+            + "*DEFINE_CURVE\n" + f10(11, 0, 1.0, 1.0, 0.0, 0.0) + f"{0.002:>20}{255.0:>20}\n{0.1:>20}{300.0:>20}\n\n")
+    deck = R.cube_deck().replace(R.ELASTIC, mats)
+    d, rc, log = R.run("a19_yield", {"model.k": deck}, R.drop([0]))
+    js = sorted(Path(d).glob("runs/Run_*/DropSet.json"))
+    parts = json.loads(js[0].read_text())["model"].get("part_yield", {}).get("parts", {}) if js else {}
+    y = (parts.get("1") or {}).get("yield")
+    want = 255.0 - 0.002 * 45.0 / 0.098
+    check("[A19] LCSS (0.002,255)(0.1,300) + 끝 빈 줄 — εp=0 값 = 끝 빈 줄 점을 뺀 외삽 254.08(예전엔 0 → 맵에서 빠짐)",
+          rc == 0 and y is not None and abs(y - want) < 1e-9, f"rc={rc} {parts} " + log[-300:])
+    out = R.read(d, "runs/" + js[0].parent.name + "/DropSet.k") if js else ""
+    crv = [b for b in rows(out, "*DEFINE_CURVE") if b and b[0][:10].strip() == "11"]
+    check("[A19] 덱 출력의 커브 11 은 예전처럼 점 셋(빈 줄 점 (0,0) 포함 — R16 부록 V)", len(crv) == 1 and len(crv[0]) == 4, f"{crv}")
+
+
 def main():
     only = set(sys.argv[1:])
     for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15), ("a16", a16),
-                     ("a17", a17)):
+                     ("a17", a17), ("a19", a19)):
         if not only or name in only:
             fn()
     print()

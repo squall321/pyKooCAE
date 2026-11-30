@@ -251,8 +251,12 @@ class KooDynaImporter():
                     if (isinstance(cv, KooDefineCurve) and cv.a1 and cv.o1
                             and not (int(cv.dattyp or 0) == 0 and float(cv.offa) > 0)):
                         sfa, sfo = float(cv.sfa) or 1.0, float(cv.sfo) or 1.0
-                        y0 = _value_at_zero([sfa * (float(a) + float(cv.offa)) for a in cv.a1],
-                                            [sfo * (float(o) + float(cv.offo)) for o in cv.o1])
+                        # 빈 점 카드(부록 V 로 (0,0))는 εp=0 셈에서 뺀다 — 첫 점 x 가 0 이 아니면 그 (0,0) 이 εp=0 기준점이
+                        # 돼 항복이 0(맵에서 빠짐)이었다(미룬 일 A19). 다 빈 점이면 예전처럼 다 쓴다
+                        blank = set(getattr(cv, "blank_points", ()) or ())
+                        keep = [k for k in range(min(len(cv.a1), len(cv.o1))) if k not in blank] or list(range(len(cv.a1)))
+                        y0 = _value_at_zero([sfa * (float(cv.a1[k]) + float(cv.offa)) for k in keep],
+                                            [sfo * (float(cv.o1[k]) + float(cv.offo)) for k in keep])
                         if y0 is not None:
                             got = (y0, f"MAT_024 LCSS {lcss} εp=0(SFA·OFFA·SFO·OFFO 적용)")
                 elif any(v > 0 for v in es):

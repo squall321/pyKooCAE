@@ -37,6 +37,12 @@ def _curve_points(rows, lcid):
     return a1, o1
 
 
+def _blank_rows(rows):
+    """빈 점 카드(두 칸 다 빈 줄 — R16 부록 V 로 점 (0,0))의 자리. 덱 출력에는 점으로 남기고, 파트 항복(εp=0) 셈에서만 뺀다 —
+    첫 점 x 가 0 이 아닌 MAT_024 LCSS 커브 끝 빈 줄 (0,0) 이 εp=0 기준점이 돼 항복이 0 이 됐다(미룬 일 A19)."""
+    return [i for i, p in enumerate(rows) if not str(p[0]).strip() and not str(p[1]).strip()]
+
+
 def _curve_num(t):
     """점 카드 칸 글 → 실수. Fortran 이 받는 꼴(1.0D+02·4.5+01)도 읽는다 — 예전엔 float() 가 죽었다(미룬 일 A10). 못 읽으면 ValueError."""
     if _FORTRAN_D.match(t):
@@ -389,6 +395,7 @@ class KooDefineManager:
             LCINT = KooDynaInt(firstLine[7])
             A1, O1 = _curve_points(parameters[1:], LCID)
             define = self.CreateDefineCurvewithID(LCID,SIDR,SFA,SFO,OFFA,OFFO,DATTYP,LCINT,A1,O1)
+            define.blank_points = _blank_rows(parameters[1:])
         if dynaDefine[0] == "*DEFINE_CURVE_TITLE":
             parameters = dynaDefine[1] 
             name = parameters[0][0]
@@ -403,6 +410,7 @@ class KooDefineManager:
             LCINT = KooDynaInt(firstLine[7])
             A1, O1 = _curve_points(parameters[2:], LCID)
             define = self.CreateDefineCurvewithID(LCID,SIDR,SFA,SFO,OFFA,OFFO,DATTYP,LCINT,A1,O1,name)
+            define.blank_points = _blank_rows(parameters[2:])
                             
             
             
