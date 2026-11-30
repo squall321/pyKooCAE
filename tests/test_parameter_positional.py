@@ -187,9 +187,10 @@ CASES = {
     "Y3_noecho_local": ({"model.k": "*KEYWORD\n*INCLUDE\na.k\n*END\n",
                          "a.k": "*KEYWORD\n*PARAMETER_NOECHO_LOCAL\nRxmin     1.0\n*PARAMETER_EXPRESSION\nR span    5.0-xmin\n" + ct("&span") + "*END\n"},
                         {"a.k": [[4.0]]}, {"nowarn": ["미해결", "치환되지 않은"]}),
+    # 소문자 LOCAL 머리 — IGA 자동 보존이 대소문자를 가리지 않게 된 뒤(미룬 일 A02)엔 A_remark5 처럼 자동 보존을 끄고 본다
     "Y4_lowercase_local": ({"model.k": "*KEYWORD\n*INCLUDE\na.k\n*END\n",
                             "a.k": "*KEYWORD\n*parameter_local\nRxmin     1.0\n*parameter_expression\nR span    5.0-xmin\n" + ct("&span") + "*END\n"},
-                           {"a.k": [[4.0]]}, {"nowarn": ["미해결", "치환되지 않은"]}),
+                           {"a.k": [[4.0]]}, {"noiga": True, "nowarn": ["미해결", "치환되지 않은"]}),
     # 식 안 참조의 '&'(R16 "with or without the leading &"), 문자형 식은 세지 않고 글 그대로
     "Z_expr_amp_and_char": ({"model.k": "*KEYWORD\n" + P(("R", "a", "1.5")) + "*PARAMETER_EXPRESSION\nR b       &a*2.0\nC s       abc\n"
                              + ct("&b") + "*TITLE\n&s\n*END\n"},

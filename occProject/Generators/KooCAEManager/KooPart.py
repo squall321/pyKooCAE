@@ -24,6 +24,24 @@ def _undefined_node(nodeManager, nids):
     DROP 경계 계산(SetBoundaries)에서 IndexError, TRANSFORM 은 원인 없이 내보내기 소실(2026-11-03)."""
     return any(n and nodeManager.FindNodefromID(n) is None for n in nids)
 
+
+# 통과 인클루드 파트(external_include — 카드가 KMM 이 읽지 않는 *INCLUDE 파일에 있다)를 쓰는 출력이 그 인클루드도 함께 쓰는가.
+# 주 출력·MERGE_K·DECOMPOSE_K 가 켠다. 꺼진 출력(모드 덱 DropSet.k 등 — 그 인클루드가 들어가지 않는다)에 그 파트 요소가 나가면
+# 파트 카드가 어디에도 없다 → 🔴 카드 소실(종료 코드 3, 미룬 일 A02 — 예전엔 읽을 때 그 요소를 버려 역시 종료 코드 3)
+PASSTHROUGH_OUTPUT = {"on": False}
+_EXTERNAL_NOTED = set()
+
+
+def _note_external_part(part):
+    n = len(part.elementManager.elements)
+    if PASSTHROUGH_OUTPUT["on"] or not n or part.id in _EXTERNAL_NOTED:
+        return
+    _EXTERNAL_NOTED.add(part.id)
+    print(f"  🔴 통과 인클루드 {part.external_include} 의 *PART {part.id} 를 쓰는 요소 {n}개가 모드 덱에 나가는데 그 인클루드는 모드 덱에 "
+          f"들어가지 않는다 — 파트 카드가 없어 LS-DYNA 가 멈춘다(주 출력은 *INCLUDE 로 온전)")
+    note_content_loss(f"모드 덱 — 통과 인클루드 {part.external_include} 의 *PART {part.id} 카드 없음")
+
+
 class KooConstraintPart():
     def __init__(self, id = 0, name = ""):
         self.id = id
@@ -1048,6 +1066,9 @@ class KooPart():
         return curString
 
     def WritetoDynaPart(self,startPID = 0):
+        if getattr(self, "external_include", None):   # 통과 인클루드의 파트 — 카드는 그 인클루드에 있다(미룬 일 A02)
+            _note_external_part(self)
+            return ""
         # *PART_CONTACT 처럼 덱의 *PART 변형은 그 키워드와 추가 카드(접촉 카드 8 원문)를 그대로 쓴다(v131 P1)
         curString = getattr(self, "dynaPartKeyword", "*PART") + "\n"
         curString += f"{self.name}\n"        
@@ -1060,6 +1081,9 @@ class KooPart():
         return curString
     
     def WriteStreamDynaPart(self, stream, startPID = 0):
+        if getattr(self, "external_include", None):   # 통과 인클루드의 파트 — 카드는 그 인클루드에 있다(미룬 일 A02)
+            _note_external_part(self)
+            return
         stream.write(getattr(self, "dynaPartKeyword", "*PART") + "\n")   # *PART_CONTACT 등 덱의 변형 그대로(v131 P1)
         stream.write(f"{self.name}\n")
         stream.write("$$     PID     SECID       MID     EOSID      HGID      GRAV    ADPOPT      TMID\n")

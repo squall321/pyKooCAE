@@ -1309,6 +1309,7 @@ class KooDynaImporter():
                 part = self.partManager.CreatePartComposite(id,name,elform, shrf,nloc,marea,hgid,adpopt,thshel,self.nodeManager)
                 part.SetLaminates(midi, thicki, bi, tmidi)
 
+        self._pt_register_parts()   # 통과 인클루드의 *PART 를 읽기 전용 파트로 — 본 파일 요소가 그 PID 를 쓴다(미룬 일 A02)
         if elementMassKeyword is not None:
             parametersMass = elementMassKeyword.parameters
             self.partManager.AddMassElementsfromDyna(parametersMass, "MASS")
@@ -1337,6 +1338,7 @@ class KooDynaImporter():
             _left = self.partManager.AddTShellElementsfromDyna(elementTShellKeyword.parameters)
             if _left:
                 self._keep_raw_tshell_rows(elementTShellKeyword, _left)
+        maxID = max(maxID, self._pt_prune_parts())   # 요소가 붙지 않은 읽기 전용 파트는 뺀다(그런 덱은 예전 그대로)
         _ts_variants = sorted(k for k in (getattr(self.dynaManager, "_raw_keyword_dict", None) or {})   # 셸 변형(*ELEMENT_SHELL_BETA 등)도 같다(v131 P2)
                               if k.startswith(("ELEMENT_TSHELL_", "ELEMENT_SHELL_")) and not self.keywordInterpreted.get(k))
         if _ts_variants:   # 조용히 빠지지 않게 알린다(리뷰 W)
@@ -1367,6 +1369,163 @@ class KooDynaImporter():
             for setPart in setParts:
                 self.partManager.AddPartSetfromDyna(setPart)
         return maxID
+
+    # ── 통과 인클루드의 *PART·단면·재질을 읽기 전용으로(미룬 일 A02) ────────────────────────────────────────────
+    # *PARAMETER_LOCAL·IGA 자동 보존이나 *PreserveIncludes 로 KMM 이 읽지 않고 *INCLUDE 로 남기는 파일에 *PART 가 있고, 본 파일
+    # 요소가 그 PID 를 쓰면 예전엔 파트가 없어 요소를 버렸다(rc 3, v126 J_Y5). 리더가 그 파일의 *PART·*SECTION_*·*MAT_* 블록을
+    # 그 자리 파라미터 값으로 뽑아 두면(entry['defs']), 따로 읽어(_pt_sub_import) 파트를 external_include 표시와 함께 등록한다 —
+    # 본 파일 요소가 그 파트에 붙는다. 카드는 그 인클루드에 남고 KMM 기록기는 쓰지 않는다. 요소가 붙지 않은 파트는 다시 빼서
+    # 그런 덱(IGA 예제 등)은 출력·번호가 예전 그대로다. 단면·재질은 남은 파트가 쓰는데 본 파일에 없는 것만 같은 표시로 넣는다.
+    def _pt_sub_import(self, entry):
+        """entry['defs'] 블록만 든 덱을 따로 읽은 KooDynaImporter(실패하면 None). 읽는 동안의 알림은 숨기고, 요소 소실 장부·
+        I10 클래스 기본값·작업 폴더는 되돌린다(이 덱의 판정에 섞이지 않게)."""
+        import shutil
+        import tempfile
+        from KooCAEManager import KooElement as _KE
+        mark = {"i10": " %", "long": " +", "std": " -"}
+        text = [self.GetKeywordLine()]
+        for kw, blocks in (entry.get("defs") or {}).items():
+            for lines, fmt in blocks:
+                text.append(f"*{kw}{mark.get(fmt, '')}\n")
+                text += [ln if ln.endswith("\n") else ln + "\n" for ln in lines]
+        text.append("*END\n")
+        snap = (dict(_KE.IMPORT_LOSS), dict(_KE.CONTENT_LOSS), _KE.EXPORT_LOSS["n"], list(_KE.EXPORT_LOSS["eids"]))
+        cwd, d = os.getcwd(), tempfile.mkdtemp(prefix="kmm_passthrough_")
+        try:
+            p = os.path.join(d, "passthrough_defs.k")
+            with open(p, "w") as f:
+                f.write("".join(text))
+            sub = KooDynaImporter()
+            sub.dynaManager._preserve_include_patterns = []
+            sub.dynaManager._disable_auto_iga_passthrough = True
+            with keep_i10_class_defaults(), contextlib.redirect_stdout(StringIO()):
+                sub.importDynaFile(p, writeLog=False)
+                sub.importKeywordstoManager()
+            return sub
+        except (Exception, SystemExit) as e:
+            print(f"  Warning: 통과 인클루드 {os.path.basename(entry.get('file', ''))} 의 *PART·단면·재질을 읽지 못했다 — "
+                  f"읽기 전용 등록을 건너뛴다(그 파트를 쓰는 본 파일 요소는 예전처럼 빠진다): {e}")
+            return None
+        finally:
+            _KE.IMPORT_LOSS.clear()
+            _KE.IMPORT_LOSS.update(snap[0])
+            _KE.CONTENT_LOSS.clear()
+            _KE.CONTENT_LOSS.update(snap[1])
+            _KE.EXPORT_LOSS["n"], _KE.EXPORT_LOSS["eids"] = snap[2], snap[3]
+            os.chdir(cwd)
+            shutil.rmtree(d, ignore_errors=True)
+
+    def _pt_main_elem_pids(self):
+        """본 파일 요소 카드가 쓸 수 있는 PID 후보 — 칸 폭(8·10·20)·쉼표·띄어 쓴 꼴을 모두 넉넉히 본다(더 많아도 등록 뒤 빼면 되고,
+        빠지면 안 된다). 통과 인클루드를 따로 읽을지만 정한다."""
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        out = set()
+        for kw, blocks in (getattr(self.dynaManager, "_raw_keyword_dict", None) or {}).items():
+            if not isinstance(kw, str) or not kw.startswith("ELEMENT_"):
+                continue
+            for block in blocks:
+                for ln in block if isinstance(block, list) else ():
+                    s = str(ln).replace("\n", "")
+                    cands = [s[8:16], s[10:20], s[20:40]] + s.split()[1:2] + s.split(",")[1:2]
+                    out.update(v for v in (_whole_int(c) for c in cands) if v)
+        return out
+
+    def _pt_defs_pids(self, entry):
+        """통과 인클루드 *PART 블록의 PID(그 자리 파라미터 값으로)."""
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        with contextlib.redirect_stdout(StringIO()):
+            p = Part()
+            p.parse([lines for lines, _ in entry["defs"]["PART"]])
+            rows = p.getPartList()
+        return {v for v in (_whole_int(r[1]) for r in rows if len(r) > 1) if v}
+
+    def _pt_register_parts(self):
+        """요소를 읽기 전에 — 통과 인클루드의 *PART 를 읽기 전용 파트로 등록한다(본 파일에 없는 PID 만). 본 파일 요소 카드가 그
+        PID 를 쓸 수 없으면 따로 읽지도 않는다(IGA 예제 등 — 예전과 같은 길)."""
+        self._pt_ext, self._pt_kept = [], []
+        self._pt_maxid_snap = self.partManager.maxID
+        need, main_pids = None, set(self.partManager.parts)
+        for entry in getattr(self.dynaManager, "_include_passthrough_data", None) or []:
+            if not (entry.get("defs") or {}).get("PART"):
+                continue
+            try:
+                cheap = self._pt_defs_pids(entry)
+                if need is None:
+                    need = self._pt_main_elem_pids()
+            except Exception as e:   # 미리 보기를 못 하면 예전처럼(등록 안 함)
+                print(f"  Warning: 통과 인클루드 {os.path.basename(entry.get('file', ''))} 의 *PART 를 미리 보지 못했다 — 읽기 전용 등록을 "
+                      f"건너뛴다: {e}")
+                continue
+            dups = sorted(cheap & main_pids)
+            if not (cheap - set(self.partManager.parts)) & need:
+                if dups:
+                    self._pt_ext.append((entry, None, [], dups))
+                continue
+            sub = self._pt_sub_import(entry)
+            if sub is None:
+                continue
+            pids = []
+            for pid, sp in sub.partManager.parts.items():
+                if type(sp) is not KooPart or pid in self.partManager.parts:
+                    continue
+                em = ElementManager(self.nodeManager, pid)
+                part = self.partManager.CreatePart(pid, sp.name, sp.secid, sp.mid, sp.eosid, sp.hgid, sp.grav, sp.adpopt, sp.tmid,
+                                                   self.nodeManager, em)
+                if part is None:
+                    continue
+                part.external_include = os.path.basename(entry["file"])
+                self.elementManager[pid] = em
+                pids.append(pid)
+            self._pt_ext.append((entry, sub, pids, dups))
+
+    def _pt_prune_parts(self):
+        """요소를 읽은 뒤 — 요소가 붙지 않은 읽기 전용 파트는 빼고(번호 예약도 되돌린다), 남은 파트를 알린다. 남은 PID 최댓값."""
+        kept = []
+        ext = getattr(self, "_pt_ext", None) or []
+        if not ext:
+            return 0
+        reg_max = max([0] + [pid for _, _, pids, _ in ext for pid in pids])
+        for entry, sub, pids, dups in ext:
+            base = os.path.basename(entry["file"])
+            for pid in pids:
+                part = self.partManager.parts.get(pid)
+                n = len(part.elementManager.elements) if part is not None else 0
+                if n:
+                    kept.append((entry, sub, pid, n))
+                elif part is not None:
+                    self.partManager.RemovePart(pid)
+                    self.elementManager.pop(pid, None)
+            if dups:
+                print(f"  ⚠️ 본 파일과 통과 인클루드 {base} 가 둘 다 *PART {', '.join(map(str, dups[:8]))} 를 정의한다 — 본 파일 것을 쓴다"
+                      f"(LS-DYNA 는 같은 PID 가 둘이면 멈출 수 있다, 덱 확인)")
+        self._pt_kept = kept
+        if self.partManager.maxID <= reg_max:   # 등록한 파트가 올린 번호만 되돌린다(다른 데서 올린 번호는 그대로)
+            self.partManager.maxID = max([self._pt_maxid_snap] + list(self.partManager.parts))
+        if kept:
+            by = {}
+            for entry, _, pid, n in kept:
+                by.setdefault(os.path.basename(entry["file"]), []).append((pid, n))
+            for base, ps in by.items():
+                print(f"  ⚠️ 통과 인클루드 {base} 의 *PART {', '.join(str(p) for p, _ in ps)} 를 읽기 전용으로 등록했다 — 본 파일 요소 "
+                      f"{sum(n for _, n in ps)}개가 그 파트를 쓴다. 그 파트의 *PART·단면·재질은 그 인클루드에 남고 KMM 은 쓰지 않는다"
+                      f"(모드가 바꾸는 파트 성질은 이 파트 카드에 들어가지 않는다)")
+        return max([0] + [pid for _, _, pid, _ in kept])
+
+    def _pt_register_defs(self, what):
+        """남은 읽기 전용 파트가 쓰는 단면(what='section')·재질('material') 가운데 본 파일에 없는 것을 그 인클루드에서 같은 표시로
+        넣는다 — 모드가 두께·밀도를 본다. KMM 기록기는 쓰지 않는다(external_include)."""
+        for entry, sub, pid, _ in getattr(self, "_pt_kept", None) or []:
+            sp = sub.partManager.parts.get(pid)
+            if what == "section":
+                rid, mine, theirs, mgr = getattr(sp, "secid", 0), self.sectionManager.sections, sub.sectionManager.sections, self.sectionManager
+            else:
+                rid, mine, theirs, mgr = getattr(sp, "mid", 0), self.matManager.materials, sub.matManager.materials, self.matManager
+            if not isinstance(rid, int) or rid <= 0 or rid in mine or rid not in theirs:
+                continue
+            obj = theirs[rid]
+            obj.external_include = os.path.basename(entry["file"])
+            mine[rid] = obj
+            mgr.maxid = max(mgr.maxid, rid)
 
     def importSection(self):
         dynaKeyword = self.dynaManager.dynaKeywordMan.keywords
@@ -1441,6 +1600,7 @@ class KooDynaImporter():
             sections = sectionTShellTitleKeyword.getSectionTShells()
             for section in sections:
                 self.sectionManager.AddSectionfromDyna(section)
+        self._pt_register_defs("section")   # 읽기 전용 파트의 단면 — 그 통과 인클루드에만 있으면 읽기 전용으로(미룬 일 A02)
         for part in self.partManager.parts:
             curPart : KooPart = self.partManager.parts[part]
             if curPart.secid > 0:
@@ -1695,6 +1855,7 @@ class KooDynaImporter():
         #print ("Material Import Done")
         #for mat in self.matManager.materials:
         #    print(self.matManager.materials[mat])
+        self._pt_register_defs("material")   # 읽기 전용 파트의 재질 — 그 통과 인클루드에만 있으면 읽기 전용으로(미룬 일 A02)
         for part in self.partManager.parts:
             curPart : KooPart = self.partManager.parts[part]
             if curPart.mid > 0:

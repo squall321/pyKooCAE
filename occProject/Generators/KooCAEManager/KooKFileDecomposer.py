@@ -75,6 +75,15 @@ class KFileDecomposer:
     # 진입
     # --------------------------------------------------------------------
     def run(self):
+        # master.k 는 통과 인클루드를 함께 읽는다 — 그 인클루드의 읽기 전용 파트·단면·재질 카드는 그 안에 있다(미룬 일 A02)
+        from KooCAEManager.KooPart import PASSTHROUGH_OUTPUT
+        PASSTHROUGH_OUTPUT["on"] = True
+        try:
+            self._run()
+        finally:
+            PASSTHROUGH_OUTPUT["on"] = False
+
+    def _run(self):
         os.makedirs(self.output_dir, exist_ok=True)
         groups_dir = os.path.join(self.output_dir, self.groups_subdir) if self.groups_subdir else self.output_dir
         os.makedirs(groups_dir, exist_ok=True)

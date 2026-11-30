@@ -1897,6 +1897,8 @@ class KooMaterialManager():
         keywordString = ""
         for id in self.materials:
             mat = self.materials[id]
+            if getattr(mat, "external_include", None):   # 통과 인클루드의 재질 — 카드는 그 인클루드에 있다(미룬 일 A02)
+                continue
             mat.id = startID + id
             if type(mat) == KooMaterial:
                 pass
@@ -1920,6 +1922,8 @@ class KooMaterialManager():
     def WriteStreamDynaKeyword(self,stream, startID):
         for id in self.materials:
             mat = self.materials[id]
+            if getattr(mat, "external_include", None):   # 통과 인클루드의 재질 — 카드는 그 인클루드에 있다(미룬 일 A02)
+                continue
             mat.id = startID + id
             if type(mat) == KooMaterial:
                 pass

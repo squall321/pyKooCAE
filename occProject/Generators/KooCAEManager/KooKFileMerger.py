@@ -50,7 +50,7 @@ def merge_k_file(dynaImporter, cur_dir, input_filename, option):
             continue
 
         # 안전 검사: PARAMETER_LOCAL이 있으면 무조건 보존
-        has_param_local = '*PARAMETER_LOCAL' in content
+        has_param_local = '*PARAMETER_LOCAL' in content.upper()   # 키워드는 대소문자를 가리지 않는다(리더 자동 보존과 같은 판정, A02)
         if has_param_local:
             if force_inline_iga or force_inline_preserved:
                 print(f"  [MERGE_K] Warning: '{base}' has *PARAMETER_LOCAL → 강제 보존 (스코프 보호)")
@@ -82,11 +82,14 @@ def merge_k_file(dynaImporter, cur_dir, input_filename, option):
         f.write(dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(옵션 포함) — 예전엔 '*KEYWORD' 로 고정했다(v131 M3)
         # 매니저 내용 (이미 인라인된 일반 include 포함). 보존 인클루드 파라미터를 쓰는 원문 블록은 그 인클루드(보존 *INCLUDE·펼친
         # 본문) 뒤로 옮겨 &참조 판으로 쓴다(미룬 일 A03)
+        from KooCAEManager.KooPart import PASSTHROUGH_OUTPUT   # 이 출력은 통과 인클루드를 함께 쓴다 — 읽기 전용 파트 카드는 그 안에(A02)
         dynaImporter._pt_defer = [] if passthrough_data else None
+        PASSTHROUGH_OUTPUT["on"] = True
         try:
             f.write(dynaImporter.WriteStreamDynaKeyword())
         finally:
             deferred, dynaImporter._pt_defer = dynaImporter._pt_defer, None
+            PASSTHROUGH_OUTPUT["on"] = False
 
         # 인라인 후보: content 그대로 펼침 (단, *KEYWORD/*END 줄은 제거)
         for entry in inline_entries:

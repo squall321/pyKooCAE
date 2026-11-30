@@ -3482,12 +3482,16 @@ class KooMeshModifier(KooSimulationGenerator):
         passthrough_data = getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', [])
         with open(filePath, "w") as f:
             f.write(self.dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(I10=Y·메모리 옵션 등) — 예전엔 '*KEYWORD' 로 고정해 옵션이 빠졌다(v131 M3)
-            # 보존 인클루드 파라미터를 쓰는 원문 블록은 그 *INCLUDE 뒤로 옮겨 &참조 판으로 쓴다(미룬 일 A03)
+            # 보존 인클루드 파라미터를 쓰는 원문 블록은 그 *INCLUDE 뒤로 옮겨 &참조 판으로 쓴다(미룬 일 A03). 이 출력은 통과 인클루드를
+            # 함께 쓴다 — 그 인클루드의 읽기 전용 파트 카드를 쓰지 않아도 된다(미룬 일 A02)
+            from KooCAEManager.KooPart import PASSTHROUGH_OUTPUT
             self.dynaImporter._pt_defer = [] if passthrough_data else None
+            PASSTHROUGH_OUTPUT["on"] = True
             try:
                 f.write(self.dynaImporter.WriteStreamDynaKeyword())
             finally:
                 deferred, self.dynaImporter._pt_defer = self.dynaImporter._pt_defer, None
+                PASSTHROUGH_OUTPUT["on"] = False
 
             # IGA Include 문 추가 (FEM_TO_IGA 모드에서 생성된 경우)
             if len(self.dynaImporter.partManager.igaParts) > 0:

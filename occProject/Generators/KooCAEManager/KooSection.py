@@ -747,6 +747,8 @@ class KooSectionManager():
         keywordString = ""
         for id in self.sections:
             sec = self.sections[id]
+            if getattr(sec, "external_include", None):   # 통과 인클루드의 단면 — 카드는 그 인클루드에 있다(미룬 일 A02)
+                continue
             sec.id = startID + id
             sec.GenerateDynaKeyword()
             keywordString += sec.dynaKeywordString
@@ -755,6 +757,8 @@ class KooSectionManager():
     def WriteStreamDynaKeyword(self, stream):
         for id in self.sections:
             sec = self.sections[id]
+            if getattr(sec, "external_include", None):   # 통과 인클루드의 단면 — 카드는 그 인클루드에 있다(미룬 일 A02)
+                continue
             sec.GenerateDynaKeyword()
             stream.write(sec.dynaKeywordString)
     

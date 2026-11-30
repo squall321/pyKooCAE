@@ -223,9 +223,88 @@ def a04():
           and R.try_(lambda: float(secs[2][2])) == 0.5 and 3 in secs, f"rc={rc} {secs} {parts} " + log[-300:])
 
 
+# ── A02 ────────────────────────────────────────────────────────────────────────────────────────────────
+INC_LOCAL = ("*KEYWORD\n*PARAMETER_LOCAL\nI pid     2         I sec     2\nR thk     0.5\n"
+             "*PART\nskin\n" + f10("&pid", "&sec", 1) + "*SECTION_SHELL\n" + f10("&sec", 2) + f10("&thk", "&thk", "&thk", "&thk") + "*END\n")
+
+
+def a02_deck(inc="inc.k", extra=""):
+    """파트 1(솔리드) + 본 파일 셸 9개(PID 2) — PID 2 의 *PART·단면은 통과 인클루드(inc)에만 있다."""
+    return R.cube_deck(GRID + SHELLS2 + f"*INCLUDE\n{inc}\n" + extra)
+
+
+def part_ids(text):
+    return [pid for pid in R.part_cards(text)]
+
+
+def a02():
+    print("[A02] 통과 인클루드의 *PART 를 쓰는 본 파일 요소 — 읽기 전용 등록")
+    d, rc, log = R.run("a02_trans", {"model.k": a02_deck(), "inc.k": INC_LOCAL})
+    t = R.read(d, "model_trans.k")
+    sh = R.elements(t, "*ELEMENT_SHELL")
+    check("[A02] *PARAMETER_LOCAL 인클루드(IGA 자동 보존)의 *PART 2 — 본 파일 셸 9개가 남고 rc 0(예전엔 rc 3·셸 소실)",
+          rc == 0 and len(sh) == 9 and all(v[0][0] == 2 for v in sh.values()) and "요소 소실" not in log, f"rc={rc} {len(sh)} " + log[-400:])
+    check("[A02] 주 출력에 *PART 2·*SECTION_SHELL 2 를 다시 쓰지 않고(그 인클루드에 있다) *INCLUDE inc.k 그대로",
+          2 not in R.part_cards(t) and 2 not in sections(t) and "*INCLUDE\n inc.k" in t, f"{R.part_cards(t)} {sections(t)}")
+    check("[A02] 읽기 전용 등록을 알린다(inc.k·PID 2·셸 9개)", "inc.k" in log and "읽기 전용" in log, log[-400:])
+    # 의미 — 주 출력 + inc.k 를 다시 읽으면 같은 모델(파트 2 정의는 한 번, 셸 9개)
+    if t:
+        d2, rc2, log2 = R.run("a02_reread", {"model.k": t, "inc.k": INC_LOCAL})
+        t2 = R.read(d2, "model_trans.k")
+        check("[A02] 주 출력 + inc.k 다시 읽기 — rc 0, 셸 9개, *PART 2 정의는 inc.k 하나뿐",
+              rc2 == 0 and len(R.elements(t2, "*ELEMENT_SHELL")) == 9 and t.count("*PART\nskin") == 0, f"rc={rc2} " + log2[-300:])
+    # 인클루드가 자기 재질을 정의 — 재질도 다시 쓰지 않는다
+    inc_mat = INC_LOCAL.replace(f10("&pid", "&sec", 1), f10("&pid", "&sec", 5)).replace(
+        "*END\n", "*MAT_ELASTIC\n" + f10(5, "2.70E-09", 70000.0, 0.33) + "*END\n")
+    d, rc, log = R.run("a02_mat", {"model.k": a02_deck(), "inc.k": inc_mat})
+    t = R.read(d, "model_trans.k")
+    check("[A02] 인클루드의 *MAT_ELASTIC 5 도 주 출력에 다시 쓰지 않는다(재질 5 줄 없음), 셸 9개 rc 0",
+          rc == 0 and len(R.elements(t, "*ELEMENT_SHELL")) == 9 and not any(b and b[0][:10].strip() == "5"
+                                                                            for b in rows(t, "*MAT_ELASTIC_TITLE") + rows(t, "*MAT_ELASTIC")),
+          f"rc={rc} " + log[-300:])
+    # *PreserveIncludes(사용자 보존) 인클루드 — LOCAL 없는 *PART 도 같은 길
+    plain = "*KEYWORD\n*PART\nskin\n" + f10(2, 2, 1) + "*SECTION_SHELL\n" + f10(2, 2) + f10(0.5, 0.5, 0.5, 0.5) + "*END\n"
+    d, rc, log = R.run("a02_user", {"model.k": a02_deck("keep.k"), "keep.k": plain}, R.TRANS.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode"))
+    t = R.read(d, "model_trans.k")
+    check("[A02] *PreserveIncludes 인클루드의 *PART — 셸 9개 rc 0, *PART 2 는 주 출력에 없다",
+          rc == 0 and len(R.elements(t, "*ELEMENT_SHELL")) == 9 and 2 not in R.part_cards(t), f"rc={rc} " + log[-300:])
+    # DROP — 주 출력(model_drop.k)은 *INCLUDE 로 온전, 모드 덱(DropSet.k)은 인클루드가 없어 파트 2 카드가 빠진다 → 🔴 rc 3(예전처럼)
+    d, rc, log = R.run("a02_drop", {"model.k": a02_deck(), "inc.k": INC_LOCAL}, R.drop([0]))
+    main_out = R.read(d, "model_drop.k")
+    ds = R.dropsets(d)
+    check("[A02] DROP 주 출력 model_drop.k — 셸 9개 + *INCLUDE inc.k, 바닥판 PID 는 2 가 아니다(인클루드 PID 2 를 비켜 간다)",
+          len(R.elements(main_out, "*ELEMENT_SHELL")) == 9 and "*INCLUDE\n inc.k" in main_out and 2 not in R.part_cards(main_out)
+          and len(R.part_cards(main_out)) >= 2, f"{R.part_cards(main_out)} " + log[-300:])
+    check("[A02] DROP 모드 덱 DropSet.k 는 통과 인클루드가 없어 파트 2 카드가 빠진다 → 🔴 알림 + 종료 코드 3(예전에도 rc 3)",
+          rc == 3 and ds and 2 not in R.part_cards(ds[0]) and "🔴" in log and "inc.k" in log, f"rc={rc} " + log[-500:])
+    # 본 파일도 같은 PID 를 정의 — 본 파일 것을 쓴다(등록 안 함) + 알림
+    d, rc, log = R.run("a02_dup", {"model.k": a02_deck(extra="*PART\nskin2\n" + f10(2, 1, 1)), "inc.k": INC_LOCAL})
+    t = R.read(d, "model_trans.k")
+    check("[A02] 본 파일과 인클루드가 둘 다 *PART 2 — 본 파일 파트(SECID 1)를 쓰고 ⚠️, 셸 9개", rc == 0 and R.part_cards(t).get(2) == (1, 1)
+          and len(R.elements(t, "*ELEMENT_SHELL")) == 9 and "⚠️" in log, f"rc={rc} {R.part_cards(t)} " + log[-300:])
+    # 소문자 *parameter_local — 대문자처럼 자동 보존(예전엔 인라인으로 읽어 LOCAL 블록이 본 출력으로 갔다)
+    low = INC_LOCAL.replace("*PARAMETER_LOCAL", "*parameter_local")
+    d, rc, log = R.run("a02_lower", {"model.k": a02_deck(), "inc.k": low})
+    t = R.read(d, "model_trans.k")
+    check("[A02] 소문자 *parameter_local 인클루드 — 자동 보존(*INCLUDE inc.k), 셸 9개 rc 0, 출력에 LOCAL 블록·*PART 2 없음",
+          rc == 0 and "*INCLUDE\n inc.k" in t and len(R.elements(t, "*ELEMENT_SHELL")) == 9 and "PARAMETER_LOCAL" not in t.upper()
+          and 2 not in R.part_cards(t), f"rc={rc} " + log[-300:])
+    # 함수 — 읽기 전용 파트는 *PART 카드를 쓰지 않는다
+    sys.path.insert(0, str(R.GEN))
+    import io
+    from KooCAEManager.KooPart import KooPart
+    p = KooPart()
+    p.SetPartProperty(7, "ext", 1, 1, "", "", "", "", "")
+    p.external_include = "inc.k"
+    s = io.StringIO()
+    p.WriteStreamDynaPart(s)
+    check("[A02] 함수 — external_include 파트의 WriteStreamDynaPart·WritetoDynaPart 는 빈 글", s.getvalue() == "" and p.WritetoDynaPart() == "",
+          repr(s.getvalue()))
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a03", a03), ("a04", a04)):
+    for name, fn in (("a03", a03), ("a04", a04), ("a02", a02)):
         if not only or name in only:
             fn()
     print()
