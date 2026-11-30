@@ -97,6 +97,11 @@ KooChainRun 의 후처리 파이프라인은 LS-DYNA 시뮬레이션 결과(`d3p
 | `impact_partition` | `env.partition` → `""` | impact | PostprocessShellGenerator.py:443 |
 | `impact_time_limit` | `env.impact_time_limit` → `"04:00:00"` | impact | PostprocessShellGenerator.py:444 |
 
+> sphere 잡 자원은 런 수로 잰다(`_sphere_auto_resources` — 요청은 한 노드가 받아야 한다). 2026-11-30 A54 로 바뀐 셋:
+> ① `sphere_partition` 을 쉼표로 여럿 주면 파티션마다 따로(그 파티션의 MaxTime·노드로) 맞춰 한도 때문에 깎는 경고가 가장 적은(같으면 앞) 파티션의 계획을 쓴다 — 예전엔 가장 긴 MaxTime 과 모든 노드를 합쳐 맞춰, 짧은 파티션의 큰 노드와 긴 파티션의 시간을 함께 청해 어느 파티션에도 못 들어갔다.
+> ② 명시 `sphere_memory: "0"`(노드 메모리 전부)이면, 그 CPU 수를 받는 메모리 아는 노드 모두에 모형 메모리(6 + 0.5 GB × 워커)가 들어가는 워커 수로 줄인다 — 예전엔 RealMemory 미설정 노드의 코어로 워커를 골라, 메모리가 모자란 아는 노드에 앉으면 OOM 이라 🔴 만 냈다.
+> ③ 도구 `--help` 옵션 탐지(sphere_report.sh·impact_report.sh 의 has_opt, Python `_help_has_option`)는 정의 줄의 이름(별칭 포함) 가운데 하나가 usage 에도 있어야 한다 — argparse 그룹 설명·RawDescription epilog 의 두 칸 들인 `  --flag …` 를 옵션 정의로 오인하지 않는다.
+
 ### 2.6 인프라
 
 | 옵션 | default | 의미 | 코드 근거 |

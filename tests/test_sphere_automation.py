@@ -167,8 +167,9 @@ def test_sizing():
     check("옛 도구 ncpu 8 + 2c/4G·미설정 64c → --mem=0, 2코어 노드는 못 앉으니 🔴 아님", (c, m) == ("8", "0") and "🔴" not in out,
           f"{(c, m, t)} {out[-200:]}")
     (c, m, t), out = build(979, {"--parallel-runs"}, opts={"sphere_memory": "0"}, limits={"nodes": [(16, 12.0), (16, 0.0)]})
-    check("새 도구 명시 0 + 16c/12G·미설정 16c → 16워커·--mem=0, 12G 노드에 앉으면 14G 에 모자라니 🔴", m == "0" and "🔴" in out
-          and "12G" in out, f"{(c, m, t)} {out[-200:]}")
+    # 2026-11-30 A54 — 예전엔 16워커 + 🔴(12G 노드에 앉으면 14G 에 모자람)였다. 이제 그 노드에도 들어가는 12워커로 줄인다
+    check("새 도구 명시 0 + 16c/12G·미설정 16c → 12워커·--mem=0(12G 노드에도 6+0.5·12 = 12G 가 들어간다, 🔴 없음)",
+          (c, m) == ("12", "0") and "🔴" not in out and "12G" in out, f"{(c, m, t)} {out[-200:]}")
     # 성질 — 무작위 노드 모양·명시값에서 요청은 늘 한 노드가 받는다(코어 ≤ 노드 코어, --mem=0 이거나 메모리 ≤ RealMemory,
     # 미설정 노드는 --mem=0 만). 리뷰 L~O 가 이 규칙을 깬 꼴을 차례로 찾았다 — 고정 시드로 굳힌다.
     import random

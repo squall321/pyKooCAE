@@ -424,8 +424,17 @@ def tool_args(calls, module):
     return out
 
 
+def norm_has_opt(text):
+    """sphere_report.sh 의 has_opt 함수(A54 가 usage 대조를 더해 일부러 바꾼 곳)를 자리표로 — A80 의 '키가 없으면 그대로' 판정은 그 밖을 본다."""
+    i = text.find("has_opt() {")
+    if i < 0:
+        return text
+    j = text.rfind("# (Python _help_has_option", 0, i)   # 바로 위 규칙 설명 주석 줄도
+    return text[:j if j >= 0 else i] + "has_opt() {…}\n" + text[text.index("\n}\n", i) + 3:]
+
+
 def a80_fixtures():
-    """키가 없을 때(또는 예전 키만) 셸 — 바꾸기 전 코드와 바이트가 같아야 한다."""
+    """키가 없을 때(또는 예전 키만) 셸 — 바꾸기 전 코드와 바이트가 같아야 한다(sphere 는 has_opt 함수 밖)."""
     from Runner.PostprocessShellGenerator import build_deep_report_sh, build_impact_report_sh, build_sphere_report_sh
     rich = {"hotspot_clusters": True, "hotspot_top_percent": 3.0, "profile": "screening",
             "deep_extra_args": ["--per-part-render"], "delete_d3plot_after_deep": True}
@@ -441,7 +450,7 @@ def a80_fixtures():
         "impact_extra": build_impact_report_sh("/data/c/output", None, {"impact_yield_stress": 300,
                                                                        "impact_extra_args": ["--g-limit", "50"]}),
         "impact_dwi": build_impact_report_sh("/data/c/dwi_output", None, {}, scenario_json="/data/c/scenario.json"),
-        "sphere_base": build_sphere_report_sh("/data/c/output", None, {"yield_stress_mpa": 300}),
+        "sphere_base": norm_has_opt(build_sphere_report_sh("/data/c/output", None, {"yield_stress_mpa": 300})),
     }
 
 
@@ -830,6 +839,112 @@ def test_a47(kcr):
     check("파일이 바뀌면(잘림) 기록을 쓰지 않고 다시 읽어 미완결", st_cut["complete"] is False, str(st_cut)[:300])
 
 
+# ── [A54] sphere 자원 산정 남은 셋 ───────────────────────────────────────────
+def fits_partition(cpus, mem, minutes, part):
+    """요청(코어·메모리 글·분)을 그 파티션의 어느 노드가 받고 시간이 한도 안인가."""
+    from Runner import PostprocessShellGenerator as P
+    if part.get("max_minutes") and minutes > part["max_minutes"]:
+        return False
+    for c, m in P._node_shapes(part):
+        if c and int(cpus) > c:
+            continue
+        if mem == "0" or m is None or (m > 0 and m >= P._mem_gb(mem)):
+            return True
+    return False
+
+
+def test_a54(kcr):
+    from Runner import PostprocessShellGenerator as P
+    print("[A54] ① 쉼표로 준 sphere_partition — 파티션마다 따로 맞춰 본다(합쳐 보면 어느 파티션에도 못 들어가는 요청)")
+    fb = Path(os.path.realpath(EPT.new_tmp("c3_a54_slurm_")))
+    (fb / "scontrol").write_text(
+        '#!/bin/bash\n[ "$1" = -o ] && shift\n[ "$1" = show ] && [ "$2" = partition ] || exit 0\n'
+        'case "$3" in short) echo "PartitionName=short Default=NO MaxTime=1-00:00:00 State=UP";;\n'
+        '  long) echo "PartitionName=long Default=NO MaxTime=30-00:00:00 State=UP";; esac\n')
+    (fb / "sinfo").write_text(
+        '#!/bin/bash\np=""; prev=""; for a in "$@"; do [ "$prev" = -p ] && p="$a"; prev="$a"; done\n'
+        'case "$p" in short) echo "64 524288";; long) echo "8 32768";; "short,long") echo "64 524288"; echo "8 32768";; esac\n')
+    for f in ("scontrol", "sinfo"):
+        (fb / f).chmod(0o755)
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = f"{fb}:{old_path}"
+    try:
+        lim2, lim1 = P.partition_limits("short,long"), P.partition_limits("short")
+    finally:
+        os.environ["PATH"] = old_path
+    parts = lim2.get("partitions") or []
+    check("partition_limits('short,long') — 합친 값은 예전 그대로 + 파티션마다 MaxTime·노드(partitions)",
+          lim2.get("max_minutes") == 43200 and lim2.get("nodes") == [(8, 32.0), (64, 512.0)]
+          and [(p.get("name"), p.get("max_minutes"), p.get("nodes")) for p in parts]
+          == [("short", 1440, [(64, 512.0)]), ("long", 43200, [(8, 32.0)])], str(lim2))
+    check("파티션 하나면 예전과 같은 dict(partitions 칸 없음)",
+          lim1 == {"max_minutes": 1440, "nodes": [(64, 512.0)], "max_cpus": 64, "max_mem_gb": 512.0}, str(lim1))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        c, m, t, par = P._sphere_auto_resources(10000, None, "short,long", None, None, None,
+                                                tool_flags={"--parallel-runs"}, limits=lim2)
+    mins = P._slurm_minutes(t)
+    ok_parts = [p["name"] for p in parts if fits_partition(c, m, mins, p)]
+    check("1만 런·병렬 도구 — 요청이 한 파티션(long: 8코어 노드·30일)에 들어간다(예전엔 64코어 노드 16워커 + 39시간 반 = 어디에도 안 맞음)",
+          ok_parts == ["long"] and (c, m) == (8, "10G") and "파티션 long 기준" in buf.getvalue(), f"{(c, m, t)} {ok_parts} {buf.getvalue()[-400:]}")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        c2, m2, t2, _ = P._sphere_auto_resources(500, None, "short,long", None, None, None,
+                                                 tool_flags={"--parallel-runs"}, limits=lim2)
+    check("500 런 — 두 파티션 다 🔴 없이 맞으면 앞(short)을 따른다(10워커·11G)",
+          (c2, m2) == (10, "11G") and "파티션 short 기준" in buf.getvalue() and "🔴" not in buf.getvalue(),
+          f"{(c2, m2, t2)} {buf.getvalue()[-300:]}")
+
+    print("[A54] ② 명시 --mem=0 — 그 CPU 수로 앉을 수 있는 메모리 아는 노드 모두에 모형 메모리가 들어가는 W")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        c3, m3, t3, _ = P._sphere_auto_resources(979, None, "", None, "0", None, tool_flags={"--parallel-runs"},
+                                                 limits={"nodes": [(16, 12.0), (16, 0.0)]})
+    check("16c/12G·미설정 16c + 명시 0 → 12워커(6+0.5·12 = 12G 가 12G 노드에 맞음)·--mem=0·🔴 없음(예전 16워커 + 🔴)",
+          (c3, m3) == (12, "0") and "🔴" not in buf.getvalue() and "워커 16 → 12" in buf.getvalue(),
+          f"{(c3, m3, t3)} {buf.getvalue()[-300:]}")
+    with contextlib.redirect_stdout(io.StringIO()):
+        c4, m4, _, _ = P._sphere_auto_resources(979, None, "", None, "0", None, tool_flags={"--parallel-runs"},
+                                                limits={"nodes": [(4, 32.0), (64, 0.0)]})
+    check("4c/32G·미설정 64c + 명시 0 → 16워커 그대로(16코어를 받는 아는 노드가 없다)", (c4, m4) == (16, "0"), str((c4, m4)))
+
+    print("[A54] ③ --help 탐지 — 그룹 설명·RawDescription epilog 의 두 칸 들인 '  --flag' 를 옵션 정의로 오인하지 않는다(usage 대조)")
+    import argparse
+    ap = argparse.ArgumentParser(prog="koo_sphere_report", formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog="v2 notes:\n  --parallel-runs N   needs the v2 SIF\n")
+    ap.add_argument("--yield-stress", type=float)
+    g = ap.add_argument_group("v2", "--yield-map FILE  is only in the v2 SIF")   # 그룹 설명은 두 칸 들여 찍힌다
+    g.add_argument("--viewer")
+    old_help = ap.format_help()
+    ap_new = argparse.ArgumentParser(prog="koo_sphere_report")
+    ap_new.add_argument("--parallel-runs", type=int)
+    ap_new.add_argument("--yield-map")
+    new_help = ap_new.format_help()
+    py = {k: (P._help_has_option(h, "--parallel-runs"), P._help_has_option(h, "--yield-map"))
+          for k, h in (("old", old_help), ("new", new_help))}
+    check("Python _help_has_option — 옛 도구(설명·epilog 속 '  --flag')는 (False, False), 새 도구는 (True, True)",
+          py == {"old": (False, False), "new": (True, True)}, f"{py}\n{old_help}")
+    sh_txt = P.build_sphere_report_sh("/data/x/output", sif_path="/x.sif", options={})
+    with contextlib.redirect_stdout(io.StringIO()):
+        imp_txt = P.build_impact_report_sh("/data/x/output", "/x.sif", {"impact_no_cache": True})
+    fns = {"sphere": (sh_txt, "has_opt", "TOOL_HELP"), "impact": (imp_txt, "impact_has_opt", "IMPACT_HELP")}
+    hd = Path(os.path.realpath(EPT.new_tmp("c3_a54_help_")))
+    got = {}
+    for name, (text, fn, var) in fns.items():
+        i = text.index(f"{fn}() {{")
+        body = text[i:text.index("\n}\n", i) + 3]
+        for k, h in (("old", old_help), ("new", new_help)):
+            hf = hd / f"{name}_{k}.txt"
+            hf.write_text(h, encoding="utf-8")
+            res = []
+            for flag in ("--parallel-runs", "--yield-map"):
+                r = subprocess.run(["bash", "-c", f'{var}="$(cat "$1")"\n' + body + f'{fn} "$2"', "x", str(hf), flag])
+                res.append(r.returncode == 0)
+            got[(name, k)] = tuple(res)
+    check("셸 has_opt(sphere_report.sh)·impact_has_opt(impact_report.sh)도 같은 답",
+          all(got[(n, k)] == py[k] for n in fns for k in ("old", "new")), str(got))
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -861,10 +976,11 @@ GOLDEN_A80 = {
     "impact_base": "0d29249ca68d5c4d9a24390ebbd910d259892f9451e3cab6bd150baf39fce3c0",
     "impact_extra": "a9e241d323eeee5002deadde5fbec77651e9a901bf4d039a46e790628d776071",
     "impact_dwi": "c52e40d5e6a56b5f92dc9d937fdb114620491b965fcdf93c127e52b928764529",
-    "sphere_base": "752d3ba931e770a54944550ea63f571cf5c30e6e073ae7a67aa2e587eabfc1ec",
+    # sphere 는 has_opt 함수·그 위 규칙 주석을 자리표로 바꾼 글(A54 가 일부러 바꾼 곳) — 9a44c5c 나무로 다시 뽑았다
+    "sphere_base": "d44492183386a54033549fa893be3ec9cb365d263f634855285c4389163b74fe",
 }
 
-TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46, "A47": test_a47}
+TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46, "A47": test_a47, "A54": test_a54}
 
 
 def main():
