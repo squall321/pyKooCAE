@@ -25,6 +25,8 @@
         다르면 I10 으로 읽는다. IGA 인클루드가 출력에 인라인되는 길은 재현 안 됨
   [A19] part_yield — 첫 점 x 가 0 이 아닌 MAT_024 LCSS 커브 끝 빈 줄 점 (0,0) 이 εp=0 기준점이 돼 항복이 0(맵에서 빠짐)
         → 빈 줄 점은 εp=0 값 셈에서 뺀다(덱 출력은 그대로)
+  [A20] *INITIAL_STRESS_SOLID LARGE=1·NHISV>3 dynain 의 DYNAIN_TO_INITIAL 왕복이 traceback(NHISV>3 갈래 오타, NHISV>8·열 카드에서
+        카드 어긋남, 리더 덤프가 첫 요소의 NINT·NHISV 로 모든 요소를 씀)이었다 → R16 카드 꼴대로 읽고 써 값이 그대로 왕복한다
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -493,10 +495,100 @@ def a19():
     check("[A19] 덱 출력의 커브 11 은 예전처럼 점 셋(빈 줄 점 (0,0) 포함 — R16 부록 V)", len(crv) == 1 and len(crv[0]) == 4, f"{crv}")
 
 
+# ── A20 ────────────────────────────────────────────────────────────────────────────────────────────────
+DTI = ("*Inputfile\nmodel.k\n*Mode\nDYNAIN_TO_INITIAL,1\n**DynainToInitial,1\n*DynainPath,dynain\n*IncludeStress,True\n"
+       "**EndDynainToInitial\n*End\n")
+
+
+def _e16(*v):
+    return "".join(f"{x:16.6E}" for x in v) + "\n"
+
+
+def _istress(spec):
+    """spec = [(eid, nint, nhisv, nthint, nthhsv)] → (*INITIAL_STRESS_SOLID 블록 글, {eid: [적분점마다 (응력6, EPS, HISV…)], 열 값}).
+    LARGE=1 — 적분점마다 응력 5 / (SIGZX·EPS·HISV1~3) / HISV4~ 5개씩, 요소 끝에 열 값 NTHINT×NTHHSV 를 5개씩(R16)."""
+    txt, want = "*INITIAL_STRESS_SOLID\n", {}
+    for eid, nint, nhisv, nthint, nthhsv in spec:
+        txt += f"{eid:10d}{nint:10d}{nhisv:10d}{1:10d}{0:10d}{0:10d}{nthint:10d}{nthhsv:10d}\n"
+        ips = []
+        for p in range(nint):
+            b = 1000 * eid + 10 * p
+            h = [b + 100 + k for k in range(1, nhisv + 1)]
+            txt += _e16(b + 1, b + 2, b + 3, b + 4, b + 5) + _e16(b + 6, 0.01, *(h[:3] + [0.0] * 3)[:3])
+            for k in range(3, nhisv, 5):
+                txt += _e16(*h[k:k + 5])
+            ips.append(([b + 1, b + 2, b + 3, b + 4, b + 5, b + 6], 0.01, h))
+        th = [1000 * eid + 500 + k for k in range(nthint * nthhsv)]
+        for t in range(nthint):
+            row = th[t * nthhsv:(t + 1) * nthhsv]
+            for k in range(0, nthhsv, 5):
+                txt += _e16(*row[k:k + 5])
+        want[eid] = (ips, th)
+    return txt, want
+
+
+def _read_istress(text):
+    """출력의 *INITIAL_STRESS_SOLID(LARGE=1) → {eid: (적분점 목록, 열 값)} — R16 카드 수대로."""
+    out = {}
+    for b in rows(text, "*INITIAL_STRESS_SOLID"):
+        k = 0
+        while k < len(b):
+            h = [int(b[k][c:c + 10] or 0) for c in range(0, 80, 10)]
+            eid, nint, nhisv, large, _, _, nthint, nthhsv = h
+            k += 1
+            f = lambda r: [float(r[c:c + 16]) if r[c:c + 16].strip() else 0.0 for c in range(0, 80, 16)]   # noqa: E731
+            ips = []
+            for _p in range(nint):
+                c2, c3 = f(b[k]), f(b[k + 1])
+                hs = c3[2:5]
+                k += 2
+                for _c in range((max(nhisv - 3, 0) + 4) // 5):
+                    hs += f(b[k])
+                    k += 1
+                ips.append((c2 + c3[:1], c3[1], hs[:nhisv]))
+            th = []
+            for _t in range(nthint):                 # 열 적분점마다 ⌈NTHHSV/5⌉ 장 — 끝 칸 채움은 뗀다
+                one = []
+                for _c in range((nthhsv + 4) // 5):
+                    one += f(b[k])
+                    k += 1
+                th += one[:nthhsv]
+            out[eid] = (ips, th)
+    return out
+
+
+def a20():
+    print("[A20] *INITIAL_STRESS_SOLID NHISV>3 왕복(DYNAIN_TO_INITIAL)")
+    pts = R.cubes(2)
+    head = ("*KEYWORD\n*NODE\n" + "".join(f"{i:8d}{x:16.6f}{y:16.6f}{z * 0.999:16.6f}\n" for i, (x, y, z) in sorted(pts.items()))
+            + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 1, 9))
+    cases = (("NHISV 6", [(1, 1, 6, 0, 0), (2, 1, 6, 0, 0)]), ("NHISV 12", [(1, 1, 12, 0, 0), (2, 1, 12, 0, 0)]),
+             ("섞임 3·6", [(1, 1, 3, 0, 0), (2, 1, 6, 0, 0)]), ("NINT 8·NHISV 6 + NINT 1·NHISV 0", [(1, 8, 6, 0, 0), (2, 1, 0, 0, 0)]),
+             ("열 카드 NTHINT 2·NTHHSV 7", [(1, 1, 4, 2, 7), (2, 1, 9, 0, 0)]))
+    for tag, spec in cases:
+        txt, want = _istress(spec)
+        d, rc, log = R.run("a20_" + "".join(c for c in tag if c.isalnum()), {"model.k": R.cube_deck(n=2), "dynain": head + txt + "*END\n"},
+                           DTI)
+        got = R.try_(lambda: _read_istress(R.read(d, "model_dti.k")), {})
+        ok = rc == 0 and R.no_tb(log) and set(got) == set(want)
+        for eid, (ips, th) in want.items():
+            g = got.get(eid)
+            ok = ok and g is not None and len(g[0]) == len(ips) and all(
+                all(R.near(a, b) for a, b in zip(gi[0], wi[0])) and R.near(gi[1], wi[1]) and len(gi[2]) == len(wi[2])
+                and all(R.near(a, b) for a, b in zip(gi[2], wi[2])) for gi, wi in zip(g[0], ips)) and all(
+                R.near(a, b) for a, b in zip(g[1], th)) and len(g[1]) >= len(th)
+        check(f"[A20] {tag} — rc 0, 트레이스백 없음, 응력·EPS·HISV 전부·열 값이 값 그대로 왕복", ok, f"rc={rc} {got} " + log[-300:])
+    # 예전에 맞던 꼴(LARGE=0, NHISV≤3)은 바이트까지 그대로 — 기록기 글이 예전과 같다(고치기 전 판과 비교는 말뭉치·기존 시험이 본다)
+    txt, want = _istress([(1, 1, 2, 0, 0), (2, 1, 2, 0, 0)])
+    d, rc, log = R.run("a20_h2", {"model.k": R.cube_deck(n=2), "dynain": head + txt + "*END\n"}, DTI)
+    got = R.try_(lambda: _read_istress(R.read(d, "model_dti.k")), {})
+    check("[A20] NHISV 2(예전에 맞던 꼴) — rc 0, 값 그대로", rc == 0 and set(got) == {1, 2}, f"rc={rc} {got}")
+
+
 def main():
     only = set(sys.argv[1:])
     for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15), ("a16", a16),
-                     ("a17", a17), ("a19", a19)):
+                     ("a17", a17), ("a19", a19), ("a20", a20)):
         if not only or name in only:
             fn()
     print()

@@ -31,6 +31,18 @@ class KooInitialStressSolid:
     def SetID(self, id):
         self.id = id
         
+    def _more_cards(self, i, j):
+        """요소 i 적분점 j 의 HISV4~ 덧 카드 값(카드마다 5칸, 덱에서 읽은 그대로) — dynain 에서 읽은 객체만 있다(미룬 일 A20)."""
+        more = getattr(self, "hisv_more", None)
+        if not more or i >= len(more) or j >= len(more[i]):
+            return None
+        return more[i][j]
+
+    def _thermal_cards(self, i):
+        """요소 i 의 열 카드 값(NTHINT×⌈NTHHSV/5⌉ 장, 카드마다 5칸) — dynain 에서 읽은 객체만 있다(미룬 일 A20)."""
+        th = getattr(self, "thermal", None)
+        return th[i] if th and i < len(th) else []
+
     def WritetoDynaKeyword(self, starteid=0):
         keyword = "*INITIAL_STRESS_SOLID\n"
         for i in range(len(self.eid)):
@@ -88,12 +100,15 @@ class KooInitialStressSolid:
                         keyword += format(self.hisv2[i][j], '>16.3e')
                         keyword += format(self.hisv3[i][j], '>16.3e')
                         keyword += "\n"
-                        keyword += format(self.hisv4[i][j], '>16.3e')
-                        keyword += format(self.hisv5[i][j], '>16.3e')
-                        keyword += format(self.hisv6[i][j], '>16.3e')
-                        keyword += format(self.hisv7[i][j], '>16.3e')
-                        keyword += format(self.hisv8[i][j], '>16.3e')
-                        keyword += "\n"
+                        more = self._more_cards(i, j)
+                        if more is None:
+                            more = [self.hisv4[i][j], self.hisv5[i][j], self.hisv6[i][j], self.hisv7[i][j], self.hisv8[i][j]]
+                        for c in range(0, len(more), 5):   # HISV4~ 를 5개씩(NHISV>8 이면 여러 장 — 미룬 일 A20)
+                            keyword += "".join(format(v, '>16.3e') for v in more[c:c + 5]) + "\n"
+                if self.large[i] == 1:
+                    th = self._thermal_cards(i)
+                    for c in range(0, len(th), 5):         # 요소 끝 열 카드(R16 Thermal Data Cards)
+                        keyword += "".join(format(v, '>16.3e') for v in th[c:c + 5]) + "\n"
 
 
         return keyword
@@ -161,12 +176,15 @@ class KooInitialStressSolid:
                         stream.write(format(self.hisv2[i][j], '>16.9e'))
                         stream.write(format(self.hisv3[i][j], '>16.9e'))
                         stream.write("\n")
-                        stream.write(format(self.hisv4[i][j], '>16.9e'))
-                        stream.write(format(self.hisv5[i][j], '>16.9e'))
-                        stream.write(format(self.hisv6[i][j], '>16.9e'))
-                        stream.write(format(self.hisv7[i][j], '>16.9e'))
-                        stream.write(format(self.hisv8[i][j], '>16.9e'))
-                        stream.write("\n")
+                        more = self._more_cards(i, j)
+                        if more is None:
+                            more = [self.hisv4[i][j], self.hisv5[i][j], self.hisv6[i][j], self.hisv7[i][j], self.hisv8[i][j]]
+                        for c in range(0, len(more), 5):   # HISV4~ 를 5개씩(NHISV>8 이면 여러 장 — 미룬 일 A20)
+                            stream.write("".join(format(v, '>16.9e') for v in more[c:c + 5]) + "\n")
+                if self.large[i] == 1:
+                    th = self._thermal_cards(i)
+                    for c in range(0, len(th), 5):         # 요소 끝 열 카드(R16 Thermal Data Cards)
+                        stream.write("".join(format(v, '>16.9e') for v in th[c:c + 5]) + "\n")
 
 class KooInitialStressSolidSet:
     def __init__(self, sid = [], nint=[], nhisv=[], large=[], iveflg=[], ialeg=[], nthint=[], nthhsv=[], sigxx=[], sigyy=[], sigzz=[], sigxy=[], sigyz=[], sigzx=[], eps=[]):
@@ -551,6 +569,8 @@ class KooInitialManager:
             hisv6 = []
             hisv7 = [] 
             hisv8 = [] 
+            more = []      # 요소마다 적분점별 HISV4~ 덧 카드 값(카드마다 5칸) — 미룬 일 A20
+            thermal = []   # 요소마다 열 카드 값(NTHINT×⌈NTHHSV/5⌉ 장, 카드마다 5칸)
 
             i = 1  # 헤더는 0번째로 가정
             while i < len(initKeyword):
@@ -584,6 +604,8 @@ class KooInitialManager:
                 hisv6.append([])
                 hisv7.append([])
                 hisv8.append([])
+                more.append([])
+                thermal.append([])
 
                 if large[-1] == 0:
                     for j in range(nint_val):
@@ -598,8 +620,13 @@ class KooInitialManager:
                             eps[-1].append(KooDynaFloat(svector2[6]))
 
                     i += nint_val + 1  # 헤더 포함하여 다음 블록으로 이동
-                elif large[-1] == 1 and nhisv[-1] <= 3:
-                    for j in range(0,numline*nint_val,numline):                        
+                elif large[-1] == 1:
+                    # 적분점마다 카드 2(응력 5)·카드 3(SIGZX·EPS·HISV1~3)·NHISV>3 이면 HISV4~ 를 5개씩, 요소 끝에 열 카드
+                    # NTHINT×⌈NTHHSV/5⌉ 장(R16). 예전엔 NHISV>3 갈래가 없는 svector2 를 읽어 죽거나 앞 요소 응력을 썼고, HISV 는
+                    # 8개까지·열 카드는 읽지 않아 뒤 요소가 어긋났다(미룬 일 A20). 덧 카드·열 카드는 칸 그대로 담아 그대로 쓴다
+                    nmore = (max(nhisv[-1] - 3, 0) + 4) // 5
+                    numline = 2 + nmore
+                    for j in range(0,numline*nint_val,numline):
                         svector2 = initKeyword[i + j + 1]
                         sigxx[-1].append(KooDynaFloat(svector2[0]))
                         sigyy[-1].append(KooDynaFloat(svector2[1]))
@@ -612,30 +639,19 @@ class KooInitialManager:
                         hisv1[-1].append(KooDynaFloat(svector3[2]))
                         hisv2[-1].append(KooDynaFloat(svector3[3]))
                         hisv3[-1].append(KooDynaFloat(svector3[4]))
-                    i += numline * nint_val + 1  # 헤더 포함하여 다음 블록으로 이동
-                elif large[-1] == 1:
-                    for j in range(0,numline*nint_val,numline):
-                        vector2 = initKeyword[i + j + 1]
-                        sigxx[-1].append(KooDynaFloat(svector2[0]))
-                        sigyy[-1].append(KooDynaFloat(svector2[1]))
-                        sigzz[-1].append(KooDynaFloat(svector2[2]))
-                        sigxy[-1].append(KooDynaFloat(svector2[3]))
-                        sigyz[-1].append(KooDynaFloat(svector2[4]))
-                        svector3 = initKeyword[i + j + 2]
-                        sigzx[-1].append(KooDynaFloat(svector3[0]))
-                        eps[-1].append(KooDynaFloat(svector3[1]))
-                        hisv1[-1].append(KooDynaFloat(svector3[2]))
-                        hisv2[-1].append(KooDynaFloat(svector3[3]))
-                        hisv3[-1].append(KooDynaFloat(svector3[4]))
-                        svector4 = initKeyword[i + j + 3]
-                        hisv4[-1].append(KooDynaFloat(svector4[0]))
-                        hisv5[-1].append(KooDynaFloat(svector4[1]))
-                        hisv6[-1].append(KooDynaFloat(svector4[2]))
-                        hisv7[-1].append(KooDynaFloat(svector4[3]))
-                        hisv8[-1].append(KooDynaFloat(svector4[4]))
-                    i += numline * nint_val + 1  # 헤더 포함하여 다음 블록으로 이동
+                        extra = [KooDynaFloat(str(x)) for c in range(nmore) for x in list(initKeyword[i + j + 3 + c])[:5]]
+                        if nmore:
+                            for lst, v in zip((hisv4, hisv5, hisv6, hisv7, hisv8), (extra + [0.0] * 5)[:5]):
+                                lst[-1].append(v)
+                        more[-1].append(extra)
+                    rows_th = max(nthint[-1], 0) * ((max(nthhsv[-1], 0) + 4) // 5)
+                    t0 = i + numline * nint_val + 1
+                    thermal[-1] = [KooDynaFloat(str(x)) for r in initKeyword[t0:t0 + rows_th] for x in list(r)[:5]]
+                    i += numline * nint_val + rows_th + 1  # 헤더 포함하여 다음 블록으로 이동
 
-            self.CreateInitialStressSolid(eid, nint, nhisv, large, iveflg, ialeg, nthint, nthhsv, sigxx, sigyy, sigzz, sigxy, sigyz, sigzx, eps, hisv1, hisv2, hisv3, hisv4, hisv5, hisv6, hisv7, hisv8)
+            obj = self.CreateInitialStressSolid(eid, nint, nhisv, large, iveflg, ialeg, nthint, nthhsv, sigxx, sigyy, sigzz, sigxy, sigyz, sigzx, eps, hisv1, hisv2, hisv3, hisv4, hisv5, hisv6, hisv7, hisv8)
+            obj.hisv_more = more
+            obj.thermal = thermal
 
         elif initKeyword[0] == "*INITIAL_STRESS_SOLID_SET":
             sid = []

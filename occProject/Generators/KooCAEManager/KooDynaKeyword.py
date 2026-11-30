@@ -6916,6 +6916,26 @@ class Hourglass(DynaKeyword):
                 stream.write(f"{str(field):>10}")
             stream.write("\n")
         
+def _dyna_int0(s, default=0):
+    """정수 칸 글 → 정수(빈 칸·못 읽는 글은 default)."""
+    t = str(s).strip()
+    try:
+        return int(t)
+    except ValueError:
+        try:
+            return int(float(t))
+        except ValueError:
+            return default
+
+
+def _istress_large_rows(nint, nhisv, hdr):
+    """*INITIAL_STRESS_SOLID LARGE=1 요소 하나의 데이터 줄 수(머리 카드 뺌) — 적분점마다 2장 + HISV4~ 를 5개씩(NHISV>3),
+    요소 끝에 열 카드 NTHINT×⌈NTHHSV/5⌉ 장(R16 Additional History Cards·Thermal Data Cards, 미룬 일 A20)."""
+    nthint = _dyna_int0(hdr[6], 0) if len(hdr) > 6 else 0
+    nthhsv = _dyna_int0(hdr[7], 0) if len(hdr) > 7 else 0
+    return (2 + (max(nhisv - 3, 0) + 4) // 5) * nint + max(nthint, 0) * ((max(nthhsv, 0) + 4) // 5)
+
+
 class InitialStressSolid(DynaKeyword):
     def __init__(self):
         super(InitialStressSolid,self).__init__("INITIAL_STRESS_SOLID")
@@ -6946,19 +6966,13 @@ class InitialStressSolid(DynaKeyword):
                             parameterList.append(parameter)
                     j += nint + 1  # j 수동 증가
                 elif large == 1:
-                    numLine = 2 
-                    if nhisv >3:
-                        numLine = 3                         
-                    for k in range(j+1, j+1+numLine*nint, numLine):
-                        parameterA = self.parse_whole(initialStressSolidKeywords[i][k], [16, 16, 16, 16, 16])                        
-                        parameterList.append(parameterA)
-                        parameterB = self.parse_whole(initialStressSolidKeywords[i][k+1], [16, 16, 16, 16, 16])
-                        parameterList.append(parameterB)
-                        if nhisv >3: 
-                            parameterC = self.parse_whole(initialStressSolidKeywords[i][k+2], [16, 16, 16, 16, 16])
-                            parameterList.append(parameterC)
-
-                    j += numLine*nint + 1  # j 수동 증가
+                    # 줄 수 — 적분점마다 2장 + HISV4~ 5개씩(NHISV>3), 요소 끝에 열 카드 NTHINT×⌈NTHHSV/5⌉ 장(R16). 예전엔 NHISV>3
+                    # 이면 3장으로 고정해 NHISV>8·열 카드가 있으면 뒤 요소가 어긋났다(미룬 일 A20). NHISV≤8 은 예전과 같다
+                    nrows = _istress_large_rows(nint, nhisv, parameters1)
+                    for k in range(j + 1, j + 1 + nrows):
+                        if k < len(initialStressSolidKeywords[i]):
+                            parameterList.append(self.parse_whole(initialStressSolidKeywords[i][k], [16, 16, 16, 16, 16]))
+                    j += nrows + 1  # j 수동 증가
 
             self.parameters.append(parameterList)
 
@@ -7068,33 +7082,21 @@ class InitialStressSolid(DynaKeyword):
             
             
             j = 0
-            large = 0
-            nhisv = 0
-            numline = 1
-            
             while j < len(parameter):
                 if j == 0:
                     stream.write("$$     EID      NINT     NHISV    LARGE    IVEFLG     IALEG    NTHINT    NTHHSV\n")                
-                    nint = int(parameter[j][1])
-                    nhisv = int(parameter[j][2])
-                    large = int(parameter[j][3])
-                    if large == 1:
-                        if nhisv <= 3:
-                            numline = 2
-                        else:
-                            numline = 3
-                    else:
-                        numline = 1
+                # 요소마다 그 머리 카드로 줄 수를 센다 — 예전엔 첫 요소의 NINT·NHISV 로 모든 요소를 써 섞인 블록에서 죽었고,
+                # 줄을 누적해 거듭 썼다(미룬 일 A20)
+                hdr = parameter[j]
+                nint = _dyna_int0(hdr[1], 1)
+                nhisv = _dyna_int0(hdr[2], 0)
+                large = _dyna_int0(hdr[3], 0)
+                nrows = _istress_large_rows(nint, nhisv, hdr) if large == 1 else nint
                 formatted_elements = f"{str(parameter[j][0]):>10}{str(parameter[j][1]):>10}{str(parameter[j][2]):>10}{str(parameter[j][3]):>10}{str(parameter[j][4]):>10}{str(parameter[j][5]):>10}{str(parameter[j][6]):>10}{str(parameter[j][7]):>10}\n"
                 stream.write(formatted_elements)
-                
-                formatted_elements = ""
-                for k in range(j+1, j+1+numline*nint):
-                    for m in range(len(parameter[k])):
-                        formatted_elements += f"{str(parameter[k][m]):>10}"
-                    formatted_elements += "\n"  
-                    stream.write(formatted_elements)
-                j += nint * numline + 1  # 여기서 건너뜀
+                for k in range(j + 1, min(j + 1 + nrows, len(parameter))):
+                    stream.write("".join(f"{str(x):>{16 if large == 1 else 10}}" for x in parameter[k]) + "\n")
+                j += nrows + 1  # 여기서 건너뜀
 
 
 class InitialStressSolidSet(DynaKeyword):
