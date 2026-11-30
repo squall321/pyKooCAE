@@ -140,6 +140,7 @@ KooChainRun - 실패 원인 진단
 - **단순 우선순위 매칭의 한계**: 분류는 위→아래 우선순위 if/elif 이다. 예컨대 라이선스 문자열과 메모리 문자열이 한 로그에 함께 있으면 먼저 매칭되는 `license_error` 로 분류된다 (Runner/JobManager.py:488-505).
 - **로그 패턴 한정**: 발췌 추출은 `[ERROR]`/`FATAL`/`MPI_ABORT`/`Error termination` 키워드에만 반응한다. 이 패턴이 없는 실패 로그는 발췌가 비어 출력에 `>` 줄이 나타나지 않는다 (Runner/JobManager.py:222-231).
 - **읽기 전용**: `diagnose` 는 진단 결과를 출력만 한다. 재제출이나 정리 동작은 하지 않는다(재실행은 별도 `rerun` 커맨드). cmd_diagnose 함수에 파일 쓰기·작업 제출 코드가 없다 (KooChainRun:2661-2716).
+  scratch_run 캠페인의 DOE 별 `simulation_index_doe_*.json` 도 메모리에서만 합쳐 본다 — 메인 `simulation_index.json` 을 다시 쓰거나 새로 만들지 않는다(`get_doe_status(persist_index=False)`, 2026-11-30 A84. 그 전에는 diagnose 가 병합본으로 메인 index 를 덮어썼다). `rerun` 은 예전처럼 병합본을 메인 index 에 쓴다.
 - **출력 절단**: 로그 발췌는 그룹별로 첫 DOE 의 것만, 최대 3줄·줄당 120자로 잘려 표시된다. 전체 로그 확인은 직접 로그 파일을 열어야 한다 (KooChainRun:2710-2715).
 
 ---

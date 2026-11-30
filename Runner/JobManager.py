@@ -122,11 +122,12 @@ class JobManager:
             condition = step_config["condition"]
         return f"{project}_CUM{total_steps:03d}_DOE{doe_index:03d}_S{step_num:03d}_{mode}_{condition}"
 
-    def _load_simulation_index(self, runner_config: dict) -> dict:
+    def _load_simulation_index(self, runner_config: dict, persist: bool = True) -> dict:
         """simulation_index.json 로드
 
         scratch_run 모드에서는 DOE별 index 파일들을 자동 병합합니다.
         손상된 DOE 인덱스 파일 목록은 self._corrupted_doe_files에 기록됩니다.
+        persist=False 면 병합본을 메인 index 에 쓰지 않는다 — 조회 명령(diagnose)용(A84).
         """
         self._corrupted_doe_files = []  # 손상된 DOE 인덱스 파일 추적
         output_dir = runner_config["project"].get("output_dir", "")
@@ -158,8 +159,8 @@ class JobManager:
                         merged["scenarios"][0]["runs"].update(doe_runs)
 
             if merged:
-                # 병합 결과를 메인 index에도 저장 (atomic write)
-                if index_file:
+                # 병합 결과를 메인 index에도 저장 (atomic write) — 조회 명령은 메모리로만(persist=False, A84)
+                if index_file and persist:
                     try:
                         dir_path = os.path.dirname(index_file) or "."
                         fd, tmp_path = tempfile.mkstemp(dir=dir_path, suffix=".tmp")
@@ -288,8 +289,8 @@ class JobManager:
     # 핵심 기능: get_doe_status
     # ========================================================================
 
-    def get_doe_status(self) -> Dict[int, dict]:
-        """모든 DOE의 완료/실패/중단 상태 분석"""
+    def get_doe_status(self, persist_index: bool = True) -> Dict[int, dict]:
+        """모든 DOE의 완료/실패/중단 상태 분석 — persist_index=False 면 scratch DOE별 index 병합을 메모리로만(A84)"""
         try:
             jobs_data = self.load_jobs()
         except (json.JSONDecodeError, FileNotFoundError) as e:
@@ -302,7 +303,7 @@ class JobManager:
         total_steps = runner_config["scenario"]["total_steps"]
         doe_count = runner_config["scenario"]["doe_count"]
 
-        sim_index = self._load_simulation_index(runner_config)
+        sim_index = self._load_simulation_index(runner_config, persist=persist_index)
         runs = sim_index.get("scenarios", [{}])[0].get("runs", {})
 
         # 손상된 DOE 인덱스 파일에서 DOE 번호 추출
@@ -475,8 +476,8 @@ class JobManager:
     # ========================================================================
 
     def diagnose_failures(self) -> List[dict]:
-        """실패 DOE 원인 진단"""
-        status_map = self.get_doe_status()
+        """실패 DOE 원인 진단 — 조회만 한다: scratch DOE별 index 병합은 메모리로만, 메인 index 를 쓰지 않는다(A84)"""
+        status_map = self.get_doe_status(persist_index=False)
         runner_config = self.load_runner_config()
         output_dir = runner_config["project"]["output_dir"]
 
