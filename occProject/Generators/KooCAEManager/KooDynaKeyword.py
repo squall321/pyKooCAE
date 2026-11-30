@@ -24,6 +24,12 @@ def _card_num(line, j):
         return 0.0
 
 
+def _dump_width(rows):
+    """리더 덤프(*_dump.k) 요소 블록의 칸 폭 — 8칸을 넘는 칸(9자리 이상 번호)이 있으면 10칸(I10 '%'), 아니면 예전처럼 8칸.
+    예전엔 늘 8칸이라 9자리 번호가 칸 경계 없이 붙어, 덤프를 다시 읽으면 요소가 빠졌다(미룬 일 A17)."""
+    return 10 if any(len(str(x).strip()) > 8 for r in rows for x in (r if isinstance(r, (list, tuple)) else [r])) else 8
+
+
 # 한 키워드 블록에 개체가 여럿일 때 개체 하나의 카드 수(R16 매뉴얼) — 평범한 꼴만 나눈다(남은 결함 A5). 함수면 개체 첫 줄로 정한다
 _ENTITY_CARDS = {
     "MAT_ELASTIC": lambda c: 2 if _card_num(c, 2) < 0 else 1,   # E < 0 이면 카드 1.1
@@ -5953,11 +5959,12 @@ class ElementBeam(DynaKeyword):
     def write(self, stream):
         for i in range(len(self.parameters)):
             parameter = self.parameters[i]
-            stream.write("*ELEMENT_BEAM\n")
+            w = _dump_width(parameter)
+            stream.write("*ELEMENT_BEAM %\n" if w == 10 else "*ELEMENT_BEAM\n")
             stream.write("$$   EID     PID      N1      N2      N3     RT1     RR1     RT2     RR2   LOCAL\n")
             for j in range(len(parameter)):
                 for k in range(len(parameter[j])):
-                    formatted_elements = f"{str(parameter[j][k]):>8}"
+                    formatted_elements = f"{str(parameter[j][k]).strip():>10}" if w == 10 else f"{str(parameter[j][k]):>8}"
                     stream.write(formatted_elements)
                 stream.write("\n")
 
@@ -6113,11 +6120,12 @@ class ElementShell(DynaKeyword):
     def write(self, stream):
         for i in range(len(self.parameters)):
             parameter = self.parameters[i]
-            stream.write("*ELEMENT_SHELL\n")
+            w = _dump_width(parameter)
+            stream.write("*ELEMENT_SHELL %\n" if w == 10 else "*ELEMENT_SHELL\n")
             stream.write("$$   EID     PID      N1      N2      N3      N4      N5      N6      N7      N8\n")
             for j in range(len(parameter)):
                 for k in range(len(parameter[j])):
-                    formatted_elements = f"{str(parameter[j][k]):>8}"
+                    formatted_elements = f"{str(parameter[j][k]).strip():>10}" if w == 10 else f"{str(parameter[j][k]):>8}"
                     stream.write(formatted_elements)
                 stream.write("\n")
 
@@ -6682,11 +6690,12 @@ class ElementSolid(DynaKeyword):
     def write(self, stream):
         for i in range(len(self.parameters)):
             parameter = self.parameters[i]
-            stream.write("*ELEMENT_SOLID\n")
+            w = _dump_width(parameter)
+            stream.write("*ELEMENT_SOLID %\n" if w == 10 else "*ELEMENT_SOLID\n")
             stream.write("$$   EID     PID      N1      N2      N3      N4      N5      N6      N7      N8\n")
             for j in range(len(parameter)):
                 for k in range(len(parameter[j])):
-                    formatted_elements = f"{str(parameter[j][k]):>8}"
+                    formatted_elements = f"{str(parameter[j][k]).strip():>10}" if w == 10 else f"{str(parameter[j][k]):>8}"
                     stream.write(formatted_elements)
                 stream.write("\n")
 
@@ -10150,6 +10159,7 @@ class DynaNode(DynaKeyword):
         # 제로회귀 게이트: 레거시 [8,16,16,16,8,8] 변환이 실제 실패하는 라인이 있고
         # 그 라인이 I10 [10,16,16,16,10,10] 으로는 전부 변환될 때만 True.
         # 오늘 정상 임포트되는 I8 노드 덱은 legacy 가 전부 통과하므로 절대 오분류 불가.
+        seen = []
         for line in block[:200]:
             s = str(line).rstrip('\r\n')
             if not s.strip() or s.lstrip().startswith('$'):
@@ -10159,8 +10169,15 @@ class DynaNode(DynaKeyword):
                 # 72칸 초과 + I10 정합이면 I10 확정 (정수좌표 덱 위음성 방지)
                 if len(s.rstrip()) > 72 and cls._slice_parses(s, [10, 16, 16, 16, 10, 10]):
                     return True
+                seen.append(s)
                 continue
             return cls._slice_parses(s, [10, 16, 16, 16, 10, 10])
+        # 모든 줄이 레거시도 통과했다 — 무마커 58칸(10칸 NID·TC/RC 없음) 정수 좌표 덱은 8칸으로 잘려 NID 가 겹친다(위음성,
+        # 미룬 일 A17). R16 NID 는 겹치지 않는다 — 8칸 NID 가 겹치는데 10칸으로는 모두 읽히고 NID 가 모두 다를 때만 I10.
+        legacy = [s[:8].strip() for s in seen]
+        if len(set(legacy)) < len(legacy) and all(cls._slice_parses(s, [10, 16, 16, 16, 10, 10]) for s in seen):
+            ids = [s[:10].strip() for s in seen]
+            return len(set(ids)) == len(ids)
         return False
 
     def parse(self, node_keywords):

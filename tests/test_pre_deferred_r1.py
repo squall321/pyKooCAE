@@ -19,6 +19,10 @@
   [A16] 사소한 결함 — *ELEMENT_MASS PID 칸 미치환 &참조가 PID 0(파트 없는 질량)이 되는 것을 그 뜻으로 알리고, 제목이 '&x'
         뿐인 *PART·_TITLE 의 거짓 🔴, 재질 AddtoDynaKeyword 의 이름·번호 뒤바뀜(Viscoelastic·Elastic·PiecewiseLinear),
         재질 MID 오류에 파일:줄 없음, KooLoadManager.RemoveLoad 가 덱 ID 가 겹친 하중 대신 다른 하중을 지우던 것
+  [A17] 이미 풀렸을 수도 있는 것 재현 — 쉼표 MAT_ADD_EROSION MID·쉼표 *ELEMENT_MASS·셸 첫 줄 폭은 재현 안 됨(지금 맞다),
+        리더 덤프의 *ELEMENT_SOLID·SHELL·BEAM 이 9자리 번호를 8칸으로 붙여 써 덤프를 다시 읽으면 요소가 빠졌다 → 10칸(%)으로,
+        무마커 58칸(10칸 NID·TC/RC 없음) 정수 좌표 *NODE 를 8칸으로 잘라 NID 가 겹쳤다 → 8칸 NID 가 겹치고 10칸으로는 모두
+        다르면 I10 으로 읽는다. IGA 인클루드가 출력에 인라인되는 길은 재현 안 됨
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -406,9 +410,70 @@ def a16():
     check("[A16] RemoveLoad(덱 ID 가 겹친 하중 b) — b 가 지워지고 a 가 남는다", left == ["a"], f"{left}")
 
 
+# ── A17 ────────────────────────────────────────────────────────────────────────────────────────────────
+def a17():
+    print("[A17] 재현 — 쉼표 침식·쉼표 질량·셸 첫 줄 폭(지금 맞다), 리더 덤프 9자리 번호")
+    ero = "*MAT_ADD_EROSION\n1,,,,0.5,,1,1\n0.0,,,0.3\n"
+    d, rc, log = R.run("a17_ero", {"model.k": R.cube_deck(ero)})
+    e = rows(R.read(d, "model_trans.k"), "*MAT_ADD_EROSION")
+    check("[A17] 쉼표 *MAT_ADD_EROSION — MID 1·EFFEPS 0.5·MXEPS 0.3 그대로(MID 0 아님)",
+          rc == 0 and e and e[0][0][:10].strip() == "1" and float(e[0][0][40:50]) == 0.5 and float(e[0][1][30:40]) == 0.3,
+          f"rc={rc} {e}")
+    d, rc, log = R.run("a17_mass", {"model.k": R.cube_deck("*ELEMENT_MASS\n100,5,0.5,1\n101, 6, 0.25\n")})
+    m = [r for b in rows(R.read(d, "model_trans.k"), "*ELEMENT_MASS") for r in b]
+    got = sorted((int(r[:8]), int(r[8:16]), float(r[16:32]), int(r[32:40] or 0)) for r in m)
+    check("[A17] 쉼표 *ELEMENT_MASS — (100,5,0.5,PID 1)·(101,6,0.25,PID 0)", rc == 0 and got == [(100, 5, 0.5, 1), (101, 6, 0.25, 0)],
+          f"rc={rc} {got}")
+    pts = {k + 1: (x, y, 0.0) for k, (x, y) in enumerate([(0, 0), (1, 0), (1, 1), (0, 1), (2, 0), (2, 1)])}
+    sh = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SHELL\n" + f8(1, 2, 1, 2, 3) + f8(2, 2, 2, 5, 6, 3) + R.part(2, 2, 1)
+          + "*SECTION_SHELL\n" + f10(2, 2, 0.8333, 2) + f10(0.5, 0.5, 0.5, 0.5) + R.ELASTIC + "*END\n")
+    d, rc, log = R.run("a17_shell", {"model.k": sh})
+    s = R.elements(R.read(d, "model_trans.k"), "*ELEMENT_SHELL")
+    check("[A17] 셸 첫 줄 3절점(40자) 뒤 4절점 줄 — 뒤 줄 N4 가 잘리지 않는다",
+          rc == 0 and s.get(2, [(0, [])])[0][1][:4] == [2, 5, 6, 3] and s.get(1, [(0, [])])[0][1][:3] == [1, 2, 3], f"rc={rc} {s}")
+    # 리더 덤프 — 9자리 번호 SOLID·SHELL·BEAM 을 10칸(%)으로 쓴다(다시 읽어도 요소가 남는다)
+    B = 100000000
+    pts = {B + k + 1: p for k, p in enumerate(R.CUBE)}
+    pts.update({B + 100 + k: (x + 3.0, y, 0.0) for k, (x, y, z) in enumerate(R.CUBE[:4])})
+    pts.update({B + 200: (6.0, 0.0, 0.0), B + 201: (7.0, 0.0, 0.0), B + 202: (6.0, 1.0, 0.0)})
+    i10 = lambda *v: "".join(f"{x:>10}" for x in v) + "\n"   # noqa: E731
+    deck = ("*KEYWORD\n*NODE %\n" + "".join(f"{i:10d}{x:16.6f}{y:16.6f}{z:16.6f}\n" for i, (x, y, z) in sorted(pts.items()))
+            + "*ELEMENT_SOLID %\n" + i10(B + 1, 1, *[B + 1 + j for j in range(8)])
+            + "*ELEMENT_SHELL %\n" + i10(B + 2, 2, B + 100, B + 101, B + 102, B + 103)
+            + "*ELEMENT_BEAM %\n" + i10(B + 3, 3, B + 200, B + 201, B + 202)
+            + R.part(1) + R.part(2, 2, 1) + R.part(3, 3, 1) + R.SOLID1 + "*SECTION_SHELL\n" + f10(2, 2) + f10(0.5, 0.5, 0.5, 0.5)
+            + "*SECTION_BEAM\n" + f10(3, 1) + f10(1.0, 1.0) + R.ELASTIC + "*END\n")
+    d, rc, log = R.run("a17_dump", {"model.k": deck})
+    dump = R.read(d, "model_dump.k")
+    heads = [ln.strip() for ln in dump.splitlines() if ln.startswith(("*ELEMENT_SOLID", "*ELEMENT_SHELL", "*ELEMENT_BEAM"))]
+    d2, rc2, log2 = R.run("a17_dump2", {"model.k": dump})
+    t2 = R.read(d2, "model_trans.k")
+    ok2 = (R.elements(t2).get(B + 1) and R.elements(t2, "*ELEMENT_SHELL").get(B + 2) and R.elements(t2, "*ELEMENT_BEAM").get(B + 3))
+    check("[A17] 9자리 번호 덱의 리더 덤프 — *ELEMENT_SOLID %·SHELL %·BEAM %, 덤프를 다시 읽어도 요소 셋 그대로(rc 0)",
+          rc == 0 and sorted(heads) == ["*ELEMENT_BEAM %", "*ELEMENT_SHELL %", "*ELEMENT_SOLID %"] and rc2 == 0 and bool(ok2),
+          f"rc={rc}/{rc2} {heads} " + log2[-300:])
+    d, rc, log = R.run("a17_dump8", {"model.k": R.cube_deck()})
+    check("[A17] 8칸 덱의 리더 덤프 — 예전처럼 % 없는 8칸", rc == 0 and "*ELEMENT_SOLID\n" in R.read(d, "model_dump.k")
+          and "%" not in R.read(d, "model_dump.k"), f"rc={rc}")
+    # 무마커 58칸 *NODE — 10칸 NID + 정수 좌표(소수점 없음), TC·RC 없음
+    pts = {101 + k: p for k, p in enumerate(R.CUBE)}
+    nd = "*NODE\n" + "".join(f"{i:10d}{int(x):16d}{int(y):16d}{int(z):16d}\n" for i, (x, y, z) in sorted(pts.items()))
+    deck = "*KEYWORD\n" + nd + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 101) + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n"
+    d, rc, log = R.run("a17_node58", {"model.k": deck})
+    got = R.try_(lambda: R.nodes(R.read(d, "model_trans.k")), {})
+    check("[A17] 무마커 58칸 정수 좌표 *NODE — NID 101~108·좌표 그대로, 요소 남음(rc 0)",
+          rc == 0 and got == {k: tuple(float(c) for c in p) for k, p in pts.items()}, f"rc={rc} {got} " + log[-300:])
+    nd8 = "*NODE\n" + "".join(f"{i:8d}{int(x):16d}{int(y):16d}{int(z):16d}\n" for i, (x, y, z) in sorted(pts.items()))
+    d, rc, log = R.run("a17_node56", {"model.k": deck.replace(nd, nd8)})
+    got = R.try_(lambda: R.nodes(R.read(d, "model_trans.k")), {})
+    check("[A17] 8칸 NID 정수 좌표 *NODE(56칸) — 예전처럼 8칸으로 바르게", rc == 0 and got == {k: tuple(float(c) for c in p)
+          for k, p in pts.items()}, f"rc={rc} {got}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15), ("a16", a16)):
+    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15), ("a16", a16),
+                     ("a17", a17)):
         if not only or name in only:
             fn()
     print()
