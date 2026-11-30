@@ -1,5 +1,6 @@
 from __future__ import annotations
 from KooCAEManager.KooOperator import *
+from KooCAEManager.KooOperator import _fortran_float, _FORTRAN_D
 
 def _real10(v):
     """10칸 실수 칸 — >10.3f 가 값을 그대로 담으면 예전 출력 그대로, 아니면 10칸 안에서 값에 가장 가까운(같으면 짧은) 표기.
@@ -25,12 +26,40 @@ def _curve_points(rows, lcid):
         x, y = str(points[0]).strip(), str(points[1]).strip()
         if not x and not y:
             blank += 1
-        a1.append(float(x) if x else 0.0)
-        o1.append(float(y) if y else 0.0)
+        try:
+            a1.append(_curve_num(x) if x else 0.0)
+            o1.append(_curve_num(y) if y else 0.0)
+        except ValueError:
+            _curve_card_stop(lcid, str(points[0]) + str(points[1]))
     if blank:
         print(f"  Warning: DEFINE_CURVE {lcid} 의 빈 점 카드 {blank}개를 (0,0) 으로 읽었다 — R16 Appendix V"
               f"(A1·O1 기본값 0.0). 블록 끝 빈 줄이라면 지울 것")
     return a1, o1
+
+
+def _curve_num(t):
+    """점 카드 칸 글 → 실수. Fortran 이 받는 꼴(1.0D+02·4.5+01)도 읽는다 — 예전엔 float() 가 죽었다(미룬 일 A10). 못 읽으면 ValueError."""
+    if _FORTRAN_D.match(t):
+        return float(t.replace("D", "E").replace("d", "E"))
+    return _fortran_float(t)
+
+
+def _curve_card_stop(lcid, raw):
+    """A1·O1(20칸 두 칸)로 읽지 못하는 점 카드 — 예전엔 ValueError traceback 으로 죽었다(미룬 일 A10). 10칸으로 쓴 꼴이면 그렇게
+    짐작해 알리고 🔴 종료 코드 1 로 멈춘다(값을 짐작해 읽지 않는다 — LS-DYNA 는 20칸으로 읽는다)."""
+    raw = raw.rstrip()
+    cells = [raw[k:k + 10].strip() for k in range(0, len(raw), 10)]
+    vals = [c for c in cells if c]
+    ten = len(vals) >= 2
+    for c in vals:
+        try:
+            _curve_num(c)
+        except ValueError:
+            ten = False
+    hint = f" — 값 {len(vals)}개를 10칸으로 쓴 것 같다" if ten else ""
+    print(f"🔴 *DEFINE_CURVE {lcid}: 점 카드 '{raw.strip()[:60]}' 를 A1·O1 로 읽지 못한다{hint}. R16 점 카드는 20칸 두 칸"
+          f"(A1 1~20열·O1 21~40열)이다 — 칸을 맞추거나 쉼표로 나눠 쓸 것 (종료 코드 1)")
+    raise SystemExit(1)
 
  
 class KooDefine:

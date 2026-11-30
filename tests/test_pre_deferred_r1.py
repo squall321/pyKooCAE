@@ -6,6 +6,8 @@
         → 🔴 종료 코드 1(정본 *ELEMENT_SOLID_H20 은 원문 그대로 지나간다)
   [A07] *MAT_ELASTIC(_TITLE) E < 0(곡선 영률)의 카드 1.1(EFUNC·CNVT·ITERLM)을 옮기지 못해 rc 3, 카드 1.1 이 없는 덱도
         거짓 rc 3 → 카드 1.1 을 읽고 덱 글 그대로 쓴다. 같은 기록기가 DA·DB·K(카드 1 끝 칸)를 rc 0 으로 버리던 것도 쓴다
+  [A10] *DEFINE_CURVE 점 카드를 10칸으로 쓴 덱이 ValueError traceback 으로 죽었다 → 🔴 종료 코드 1(R16 점 카드 = 20칸 두 칸).
+        같은 자리에서 죽던 Fortran 꼴 수(1.0D+02·2.0+02)는 바르게 읽는다
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -161,9 +163,38 @@ def a07():
           f"rc={rc} {got} " + log[-300:])
 
 
+# ── A10 ────────────────────────────────────────────────────────────────────────────────────────────────
+def a10():
+    print("[A10] *DEFINE_CURVE 점 카드 10칸 덱")
+    bad = (("10칸 두 값", "*DEFINE_CURVE\n" + f10(9) + f10(0.0, 100.0) + f10(1.0, 200.0)),
+           ("TITLE 10칸 두 값", "*DEFINE_CURVE_TITLE\nmy curve\n" + f10(9) + f10(0.0, 100.0) + f10(1.0, 200.0)),
+           ("10칸 네 값(한 줄 두 점)", "*DEFINE_CURVE\n" + f10(9) + f10(0.0, 100.0, 1.0, 200.0)))
+    for tag, crv in bad:
+        d, rc, log = R.run("a10_" + "".join(c for c in tag if c.isalnum()), {"model.k": R.cube_deck(crv)})
+        check(f"[A10] {tag} — 🔴 종료 코드 1(곡선 9·20칸 안내·10칸 짐작), 트레이스백 없음, 출력 없음",
+              rc == 1 and "🔴" in log and "DEFINE_CURVE 9" in log and "20칸" in log and "10칸" in log and R.no_tb(log)
+              and not R.read(d, "model_trans.k"), f"rc={rc} " + log[-400:])
+    # 글자 칸(미치환 &참조 등)도 트레이스백 없이 멈춘다 — 10칸 짐작은 하지 않는다
+    d, rc, log = R.run("a10_text", {"model.k": R.cube_deck("*DEFINE_CURVE\n" + f10(9) + f"{'&xx':>20}{1.0:>20}\n")})
+    check("[A10] 숫자 아닌 점 칸('&xx') — 🔴 종료 코드 1, 10칸 짐작 없음, 트레이스백 없음",
+          rc == 1 and "🔴" in log and "10칸" not in log and R.no_tb(log), f"rc={rc} " + log[-300:])
+    # Fortran 꼴 수 — 예전엔 같은 자리에서 죽었다. 값을 바르게 읽는다
+    crv = "*DEFINE_CURVE\n" + f10(9) + f"{'0.0D+00':>20}{'1.0D+02':>20}\n{'1.0':>20}{'2.0+02':>20}\n"
+    d, rc, log = R.run("a10_fortran", {"model.k": R.cube_deck(crv)})
+    pts = [tuple(float(r[k:k + 20]) for k in (0, 20)) for b in rows(R.read(d, "model_trans.k"), "*DEFINE_CURVE") for r in b[1:]]
+    check("[A10] Fortran 꼴(0.0D+00·1.0D+02·2.0+02) — rc 0, 점 (0,100)·(1,200)", rc == 0 and pts == [(0.0, 100.0), (1.0, 200.0)],
+          f"rc={rc} {pts} " + log[-300:])
+    # 바른 20칸 덱은 예전 그대로
+    crv = "*DEFINE_CURVE\n" + f10(9) + f"{0.0:>20}{100.0:>20}\n{1.0:>20}{200.0:>20}\n"
+    d, rc, log = R.run("a10_ok", {"model.k": R.cube_deck(crv)})
+    got = rows(R.read(d, "model_trans.k"), "*DEFINE_CURVE")
+    check("[A10] 바른 20칸 덱 — rc 0, 점 카드 글 예전 그대로", rc == 0 and got and got[0][1:] ==
+          [" 0.0000000000000e+00 1.0000000000000e+02", " 1.0000000000000e+00 2.0000000000000e+02"], f"rc={rc} {got}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06), ("a07", a07)):
+    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10)):
         if not only or name in only:
             fn()
     print()
