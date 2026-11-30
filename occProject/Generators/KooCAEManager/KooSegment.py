@@ -1,5 +1,17 @@
 from __future__ import annotations
 
+_EMPTY_WARNED = set()   # 빈 세그먼트 셋 알림은 셋마다 한 번(같은 모델을 여러 번 쓰는 Fast DOE 등)
+
+
+def _warn_empty_segment_set(sid):
+    """세그먼트가 하나도 없는 셋은 예전처럼 쓰지 않는다(빈 셋 카드를 LS-DYNA 가 받는지 확인하지 못했다) — 예전엔 조용히 뺐다.
+    이 셋을 가리키는 카드(접촉·경계)가 있으면 출력 덱이 없는 셋을 가리킨다(미룬 일 A12, 절점 셋은 63ce543)."""
+    if sid in _EMPTY_WARNED:
+        return
+    _EMPTY_WARNED.add(sid)
+    print(f"  ⚠️ 세그먼트가 하나도 없는 세그먼트 셋 {sid} 을 출력에서 뺐다 — 이 셋을 가리키는 카드가 있으면 덱 확인")
+
+
 class KooSegmentSet:
     def __init__(self, sid, da1=0.0, da2= 0.0, da3 = 0.0, da4 = 0.0, solver = "MECH", its = 0,name=""):
         self.sid = sid         
@@ -67,6 +79,7 @@ class KooSegmentSet:
     
     def WritetoDynaKeyword(self, startID):
         if len(self.segments) == 0:
+            _warn_empty_segment_set(self.sid + startID)
             return ""
         keyword = ""
         keyword += "*SET_SEGMENT_TITLE\n"
@@ -95,6 +108,7 @@ class KooSegmentSet:
     
     def WriteStreamDynaKeyword(self, stream, startID):
         if len(self.segments) == 0:
+            _warn_empty_segment_set(self.sid + startID)
             return
         stream.write("*SET_SEGMENT_TITLE\n")
         stream.write(format(self.name, ">80") + "\n")

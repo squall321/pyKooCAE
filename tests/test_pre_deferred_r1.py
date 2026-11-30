@@ -8,6 +8,8 @@
         거짓 rc 3 → 카드 1.1 을 읽고 덱 글 그대로 쓴다. 같은 기록기가 DA·DB·K(카드 1 끝 칸)를 rc 0 으로 버리던 것도 쓴다
   [A10] *DEFINE_CURVE 점 카드를 10칸으로 쓴 덱이 ValueError traceback 으로 죽었다 → 🔴 종료 코드 1(R16 점 카드 = 20칸 두 칸).
         같은 자리에서 죽던 Fortran 꼴 수(1.0D+02·2.0+02)는 바르게 읽는다
+  [A12] 요소가 남지 않은 요소 셋(층 나누기 변환 등)·세그먼트가 없는 세그먼트 셋이 출력에서 조용히 빠졌다(절점 셋만 알렸다, 63ce543)
+        → ⚠️ 셋 번호를 알린다(셋은 예전처럼 쓰지 않는다 — 출력 바이트 그대로). 세그먼트 셋 알림은 셋마다 한 번
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -192,9 +194,58 @@ def a10():
           [" 0.0000000000000e+00 1.0000000000000e+02", " 1.0000000000000e+00 2.0000000000000e+02"], f"rc={rc} {got}")
 
 
+# ── A12 ────────────────────────────────────────────────────────────────────────────────────────────────
+PEX_SOLIDCOMP = """*Inputfile
+model.k
+*Mode
+PART_EXCHANGE,1
+**PartExchange,1
+*PID,1
+*ConvertHexato,SolidComp,(0,0,1),5.0
+*MID01,*MAT_ELASTIC_TITLE
+LayerA
+$$     MID        RO         E        PR
+     MID01    1.2E-9    1000.0      0.30
+*THK01,1.0
+*NUMEA,2
+*Layup
+THK01,MID01,EOS,HGID,NUMEA
+*EndLayup
+**EndPartExchange
+*End
+"""
+
+
+def a12():
+    print("[A12] 비게 된 요소 셋·세그먼트 셋 알림")
+    import tempfile
+    import test_layer_split as LS   # 판 덱(4×3×2 육면체, 파트 1)을 같이 쓴다
+    src = Path(tempfile.mkdtemp(prefix="r1_a12_", dir=R.os.environ.get("V131_TMP") or None)) / "plate.k"
+    LS.write_box(str(src))
+    sets = "*SET_SOLID\n" + f10(5) + f10(*range(1, 9)) + f10(*range(9, 17)) + f10(*range(17, 25))
+    d, rc, log = R.run("a12_pex", {"model.k": src.read_text().replace("*END", sets + "*END")}, PEX_SOLIDCOMP)
+    out = R.read(d, "model_pex.k")
+    check("[A12] PART_EXCHANGE SolidComp — 변환한 솔리드만 든 *SET_SOLID 5 를 뺄 때 ⚠️(셋 이름), rc 0, 셋은 예전처럼 안 씀",
+          rc == 0 and "⚠️" in log and "요소가 남지 않은 요소 셋 ['*SET_SOLID 5']" in log and out and "*SET_SOLID" not in out,
+          f"rc={rc} " + log[-400:])
+    seg = "*SET_SEGMENT\n" + f10(7) + "*SET_SEGMENT\n" + f10(8) + f10(1, 2, 3, 4)
+    d, rc, log = R.run("a12_seg", {"model.k": R.cube_deck(seg)})
+    t = R.read(d, "model_trans.k")
+    sids = [int(b[1][:10]) for b in rows(t, "*SET_SEGMENT_TITLE") if len(b) > 1]
+    check("[A12] 빈 *SET_SEGMENT 7 — ⚠️ 한 줄(셋 7), 세그먼트가 있는 셋 8 은 그대로 쓰고 셋 7 은 예전처럼 안 씀",
+          rc == 0 and log.count("세그먼트가 하나도 없는 세그먼트 셋 7 ") == 1 and "세그먼트 셋 8 " not in log and sids == [8],
+          f"rc={rc} {sids} " + log[-300:])
+    d, rc, log = R.run("a12_seg_drop", {"model.k": R.cube_deck(seg)}, R.drop([0, 90]))
+    check("[A12] 여러 각도 DROP(덱을 여러 번 씀) — 빈 세그먼트 셋 알림은 한 번", rc == 0 and log.count("세그먼트가 하나도 없는 세그먼트 셋") == 1,
+          f"rc={rc} n={log.count('세그먼트가 하나도 없는 세그먼트 셋')} " + log[-300:])
+    d, rc, log = R.run("a12_seg_ok", {"model.k": R.cube_deck("*SET_SEGMENT\n" + f10(8) + f10(1, 2, 3, 4))})
+    check("[A12] 빈 셋이 없는 덱 — 셋 알림 없음", rc == 0 and "세그먼트가 하나도 없는" not in log and "요소가 남지 않은" not in log,
+          f"rc={rc} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10)):
+    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12)):
         if not only or name in only:
             fn()
     print()

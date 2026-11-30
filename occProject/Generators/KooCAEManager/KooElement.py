@@ -3712,6 +3712,10 @@ class ElementManager:
                 self.sets[i].elemList = newElemList
         for key in removedSet:
             del self.sets[key]
+        if removedSet:   # 예전엔 조용히 지웠다 — 이 셋을 가리키는 카드가 있으면 출력 덱이 없는 셋을 가리킨다(미룬 일 A12, 절점 셋은 63ce543)
+            names = [f"*SET_{k[0]} {k[1]}" if isinstance(k, tuple) else str(k) for k in removedSet]
+            print(f"  ⚠️ 요소가 남지 않은 요소 셋 {names[:10]}{' …' if len(names) > 10 else ''} 을 출력에서 뺐다 — "
+                  f"이 셋을 가리키는 카드가 있으면 덱 확인")
                    
                     
     
