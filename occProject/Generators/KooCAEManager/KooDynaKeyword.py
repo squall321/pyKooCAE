@@ -13041,6 +13041,7 @@ class DynaManager():
             lines_with_asterisk.remove(keyword)
         if len(self._include_stack) == 1:   # 맨 위 파일 — 인클루드까지 다 읽은 뒤
             self._warn_unresolved_params(keyword_dict)
+            self._warn_inlined_local_params(keyword_dict)
             self._param_plans = None         # 이 덱의 치환 계획은 다 썼다
         self._include_stack.pop()
         return lines_with_asterisk, keyword_dict
@@ -13109,7 +13110,7 @@ class DynaManager():
                         hdr = None
                     continue
                 if not in_include:
-                    if '&' in line:
+                    if '&' in line or ('<' in line and ',' in line):   # 쉼표 줄의 <식>(R16 EXPRESSION Remark 1, 미룬 일 A14)
                         self._param_sub(path, lines, i, plan, late, True)
                     continue
                 # 파일 이름 줄은 칸 폭이 없다 — 글자 수에 매이지 않게 치환한다(긴 이름이 빠지지 않게, 리뷰 K)
@@ -13228,6 +13229,60 @@ class DynaManager():
             names = ', '.join(f"&{n}" for n in list(seen)[:8]) + (' …' if len(seen) > 8 else '')
             print(f"  🔴 치환되지 않은 &참조 {len(seen)}개({names}) — 그 칸은 0 으로 읽힌다. *PARAMETER 정의가 있는지 확인할 것"
                   f"(*END 뒤·다른 파일의 *PARAMETER_LOCAL 정의는 먹지 않는다)")
+        # 셀 수 없어 남은 쉼표 줄의 <식> 칸(R16 EXPRESSION Remark 1) — KMM 이 읽는 칸이면 0 으로 읽힌다(미룬 일 A14)
+        from KooCAEManager.KooParameterResolver import ParameterResolver
+        left = []
+        for kw, blocks in keyword_dict.items():
+            if not isinstance(kw, str) or kw.startswith(('PARAMETER', 'TITLE', 'COMMENT', 'INCLUDE', '_')):
+                continue
+            for block in blocks:
+                if not isinstance(block, list):
+                    continue
+                for line in block:
+                    s = str(line)
+                    if '<' in s and ',' in s and not s.lstrip().startswith('$'):
+                        left += [c.strip() for c in s.rstrip('\r\n').split(',') if ParameterResolver.INLINE_EXPR.match(c)]
+        if left:
+            print(f"  🔴 셀 수 없는 쉼표 줄 <식> {len(left)}개({', '.join(left[:5])}{' …' if len(left) > 5 else ''}) — KMM 이 읽는 칸이면 "
+                  f"0 으로 읽힌다. 식의 이름이 그 자리 앞에서 정의됐는지·R16 함수인지 확인할 것")
+
+    def _warn_inlined_local_params(self, keyword_dict):
+        """인라인으로 읽은 인클루드의 *PARAMETER…_LOCAL 블록은 출력 본 파일에 원문으로 들어간다 — R16 LOCAL 은 "disappear when the
+        input parser finishes reading the file in which they appear" 인데 출력에서는 그 자리부터 파일 끝까지 보인다. 덱의 &참조는 이미
+        그 자리 값으로 바뀌었지만, 출력에서 뒤에 읽히는 보존 인클루드·남은 &참조는 그 LOCAL 값을 보고, 같은 이름의 다른 LOCAL·전역과
+        겹치면 *PARAMETER_DUPLICATION 규칙을 탄다(미룬 일 A14). 출력은 그대로 두고 알린다 — 자동 보존을 대소문자·옵션 차례까지
+        넓히면 그 인클루드의 *PART 를 쓰는 본 파일 요소가 빠진다(R21 결정 32)."""
+        from KooCAEManager.KooParameterResolver import ParameterResolver
+        main = self._include_stack[0]   # 지금 읽는 맨 위 파일(실경로) — _main_file 은 이 인스턴스가 처음 읽은 파일에 머문다
+        res = ParameterResolver()
+        hits = {}
+        for kw, blocks in keyword_dict.items():
+            hdr = ParameterResolver.ParseHeader(kw) if isinstance(kw, str) else None
+            if hdr is None or hdr[0] == 'dup' or 'LOCAL' not in hdr[1]:
+                continue
+            srcs = self._include_sources.get(kw, [])
+            for bi, block in enumerate(blocks):
+                src = srcs[bi] if bi < len(srcs) else None
+                if not src or os.path.realpath(src) == main or not isinstance(block, list):
+                    continue
+                names = hits.setdefault(os.path.basename(src), [])
+                for line in block:
+                    s = str(line)
+                    if not s.strip() or s.lstrip().startswith('$'):
+                        continue
+                    if hdr[0] == 'param':
+                        got = [n for _, n, _ in res._split_parameter_line(s)]
+                    elif s[:10].strip():
+                        e = res._split_expression_line(s)
+                        got = [e[1]] if e else []
+                    else:
+                        got = []
+                    names += [n for n in got if n not in names]
+        if hits:
+            desc = '; '.join(f"{f}: {', '.join(n[:5])}{' …' if len(n) > 5 else ''}" for f, n in hits.items())
+            print(f"  ⚠️ 인라인으로 읽은 인클루드의 *PARAMETER…_LOCAL 블록이 출력 본 파일로 들어간다({desc}) — LOCAL 범위가 그 자리부터 "
+                  f"출력 파일 끝까지 넓어진다(R16 은 그 인클루드 안에서만). 덱의 &참조는 이미 그 자리 값으로 바뀌었다 — 출력에서 뒤에 "
+                  f"읽히는 보존 인클루드·남은 &참조는 그 값을 본다(덱 확인)")
 
     def WriteOutputFile(self, outputFileName,controlKeywords="", contactKeywords="", initialKeywords="", setKeywords="",rigidKeywords="",boundaryKeywords="",interfaceKeywords="",defineKeywords="",sectionKeywords="",materialKeywords="",loadKeywords="",meshKeywords="",databaseKeywords=""):
         dynaKeywords = self.dynaKeywordMan.keywords

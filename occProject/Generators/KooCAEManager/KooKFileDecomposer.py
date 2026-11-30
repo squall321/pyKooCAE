@@ -666,6 +666,60 @@ class KFileDecomposer:
                     f.write(f"*INCLUDE\n{base}\n")
             f.write("*END\n")
         print(f"  → {master_path} (passthrough includes preserved: {len(copied_includes)})")
+        if copied_includes:
+            self._warn_param_order()
+
+    def _warn_param_order(self):
+        """master.k 는 globals.k(덱의 *PARAMETER 계열 원문 블록)를 보존 인클루드보다 먼저 읽는다. globals.k 의 식이 보존 인클루드가
+        정의하는 전역 파라미터를 쓰면 LS-DYNA 는 정의 전 참조로 읽는다(R16 — 정의는 읽는 차례로 보인다. 덱에서는 *INCLUDE 뒤였다,
+        미룬 일 A14). 출력은 그대로 두고 그 이름을 알린다 — 원래 차례를 되살리려면 블록과 *INCLUDE 의 원래 자리가 필요하다."""
+        import re
+        from KooCAEManager.KooParameterResolver import ParameterResolver
+        res = ParameterResolver()
+        defined = {}   # 보존 인클루드가 정의하는 전역 이름 → 파일 이름
+        for entry in getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', []):
+            src = entry.get('file', '')
+            try:
+                with open(src, 'r', errors='replace') as fh:
+                    lines = fh.read().splitlines()
+            except OSError:
+                continue
+            hdr = None
+            for ln in lines:
+                if ln.startswith('*'):
+                    m = re.match(r'\*([A-Za-z0-9_]+)', ln)
+                    hdr = res.ParseHeader(m.group(1)) if m else None
+                    continue
+                if hdr is None or hdr[0] == 'dup' or 'LOCAL' in hdr[1] or not ln.strip() or ln.startswith('$'):
+                    continue
+                if hdr[0] == 'param':
+                    names = [n for _, n, _ in res._split_parameter_line(ln)]
+                else:
+                    e = res._split_expression_line(ln) if ln[:10].strip() else None
+                    names = [e[1]] if e else []
+                for n in names:
+                    defined.setdefault(n, os.path.basename(src))
+        if not defined:
+            return
+        hits = {}
+        for kw_name, block in self._iter_uninterpreted_filtered(prefix="PARAMETER"):
+            hdr = res.ParseHeader(kw_name)
+            if hdr is None or hdr[0] != 'expr':
+                continue
+            for ln in block:
+                s = str(ln)
+                if not s.strip() or s.lstrip().startswith('$'):
+                    continue
+                e = res._split_expression_line(s) if s[:10].strip() else ('R', '', s.strip())
+                if not e or e[0] == 'C':
+                    continue
+                for tok in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', e[2]):
+                    if tok.lower() in defined:
+                        hits.setdefault(tok.lower(), defined[tok.lower()])
+        if hits:
+            desc = ', '.join(f"{n} ← {f}" for n, f in list(hits.items())[:5]) + (' …' if len(hits) > 5 else '')
+            print(f"  ⚠️ DECOMPOSE_K: globals.k 의 *PARAMETER_EXPRESSION 이 master.k 에서 뒤에 읽히는 보존 인클루드의 정의를 먼저 읽는다"
+                  f"({desc}) — LS-DYNA 는 읽는 차례로 정의를 본다(R16). master.k 에서 그 *INCLUDE 를 globals.k 앞으로 옮기거나 덱 확인")
 
     def _copy_passthrough_includes(self):
         """IGA/preserved passthrough include 파일들을 output_dir로 복사.

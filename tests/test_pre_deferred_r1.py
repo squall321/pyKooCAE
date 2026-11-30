@@ -10,6 +10,10 @@
         같은 자리에서 죽던 Fortran 꼴 수(1.0D+02·2.0+02)는 바르게 읽는다
   [A12] 요소가 남지 않은 요소 셋(층 나누기 변환 등)·세그먼트가 없는 세그먼트 셋이 출력에서 조용히 빠졌다(절점 셋만 알렸다, 63ce543)
         → ⚠️ 셋 번호를 알린다(셋은 예전처럼 쓰지 않는다 — 출력 바이트 그대로). 세그먼트 셋 알림은 셋마다 한 번
+  [A14] *PARAMETER 남은 꼴 — 식 안 d 지수(1.0d3)·0 으로 시작하는 정수(010)는 구문 오류로 미치환, 쉼표 줄의 <식>(R16 EXPRESSION
+        Remark 1)은 조용히 0·고정폭 칸에 글 그대로, 문자형 값 안 공백('C name    my part')은 값이 잘리고 거짓 이름이 생겼다
+        → R16 대로 센다. 인라인 인클루드의 *_LOCAL 블록이 출력 본 파일로 가는 것·DECOMPOSE 가 식을 그 정의를 든 보존
+        인클루드보다 먼저 읽게 쓰는 것은 출력을 그대로 두고 ⚠️ 로 알린다(원래 차례를 되살리려면 블록 자리 기록이 필요)
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -243,9 +247,86 @@ def a12():
           f"rc={rc} " + log[-300:])
 
 
+# ── A14 ────────────────────────────────────────────────────────────────────────────────────────────────
+def a14():
+    print("[A14] *PARAMETER 남은 꼴")
+    sys.path.insert(0, str(R.GEN))
+    import contextlib
+    import io
+    from KooCAEManager.KooParameterResolver import ParameterResolver as P
+    r = P()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r.DefineLine(P.ParseHeader("PARAMETER"), "I ni      7         R x       2.5\n")
+        r.DefineLine(P.ParseHeader("PARAMETER"), "R a1d3    2.0       R x010    3.0\n")
+        hdr = P.ParseHeader("PARAMETER_EXPRESSION")
+        for line in ("R d1      1.0d3", "R d2      2.5D-2*x", "R d3      1d2", "R d4      x + 1.5d+1", "I z1      010+1",
+                     "R z2      x*007", "R z3      0010.5", "I z4      0", "R n1      a1d3*2", "R n2      x010+1", "R n3      010e1"):
+            r.DefineLine(hdr, line + "\n")
+        r.EndBlock()
+    want = {"d1": 1000.0, "d2": 0.0625, "d3": 100.0, "d4": 17.5, "z1": 11, "z2": 17.5, "z3": 10.5, "z4": 0, "n1": 4.0, "n2": 4.0,
+            "n3": 100.0}
+    got = {k: r.params.get(k) for k in want}
+    check("[A14] 식 안 d 지수(1.0d3·2.5D-2·1d2·1.5d+1)·0 으로 시작하는 정수(010·007) — R16 값, 이름(a1d3·x010)·실수(0010.5·010e1)는 그대로",
+          all(got[k] is not None and float(got[k]) == float(v) for k, v in want.items()) and got["z1"] == "11"
+          and "구문 오류" not in buf.getvalue(), f"{got} " + buf.getvalue()[-300:])
+    # 문자형 값 안 공백 — 고정폭(10칸 칸)·쉼표형
+    r2 = P()
+    with contextlib.redirect_stdout(io.StringIO()):
+        r2.DefineLine(P.ParseHeader("PARAMETER"), "C name    my part   R y       3.0\n")
+        r2.DefineLine(P.ParseHeader("PARAMETER"), "Cttl,a b c,Iq,4\n")
+        r2.DefineLine(P.ParseHeader("PARAMETER"), "R   bndout 1.0000E-03\n")   # 10칸 경계를 넘친 값 — 예전처럼 토큰으로
+    check("[A14] 문자형 값 안 공백 — 'C name    my part' = 'my part', 쉼표형 'Cttl,a b c' = 'a b c', 거짓 이름 없음, 수 값 그대로",
+          r2.params.get("name") == "my part" and r2.params.get("ttl") == "a b c" and r2.params.get("y") == "3.0"
+          and r2.params.get("q") == "4" and "part" not in r2.params and r2.params.get("bndout") == "1.0000E-03", f"{r2.params}")
+    # 덱 — 쉼표 줄의 <식>, d 지수·0 시작 정수 식
+    prm = "*PARAMETER\nrterm, 0.2, istates, 80\n*PARAMETER_EXPRESSION\nR et      1.0d-3*2\nI nc      010+5\n"
+    extra = ("*DATABASE_BINARY_D3PLOT\n<term/(states-30)>,\n*CONTROL_TERMINATION\n<term*5>,<&states+1>\n"
+             "*DATABASE_GLSTAT\n" + f10("&et") + "*DATABASE_MATSUM\n" + f10("&nc") + "\n")
+    d, rc, log = R.run("a14_deck", {"model.k": R.cube_deck(extra).replace("*KEYWORD\n", "*KEYWORD\n" + prm)})
+    t = R.read(d, "model_trans.k")
+    d3 = rows(t, "*DATABASE_BINARY_D3PLOT")
+    term = rows(t, "*CONTROL_TERMINATION")
+    gl = rows(t, "*DATABASE_GLSTAT")
+    ms = rows(t, "*DATABASE_MATSUM")
+    v = lambda b, k: R.try_(lambda: float(b[0][0][10 * k:10 * k + 10]))   # noqa: E731
+    check("[A14] 쉼표 줄 <식> — D3PLOT DT = 0.2/(80-30) = 0.004, ENDTIM = 1.0, ENDCYC = 81(&states 도), 🔴 없음",
+          rc == 0 and d3 and v(d3, 0) == 0.004 and term and v(term, 0) == 1.0 and v(term, 1) == 81 and "<" not in t
+          and "🔴" not in log, f"rc={rc} {d3} {term} " + log[-300:])
+    check("[A14] d 지수·0 시작 정수 식 — GLSTAT DT = 0.002, MATSUM DT = 15(예전엔 구문 오류·🔴 미치환 0)",
+          gl and v(gl, 0) == 0.002 and ms and v(ms, 0) == 15.0 and "구문 오류" not in log, f"{gl} {ms} " + log[-300:])
+    d, rc, log = R.run("a14_bad", {"model.k": R.cube_deck("*DATABASE_BINARY_D3PLOT\n<nope+1>,\n")})
+    check("[A14] 셀 수 없는 <식>(정의 안 된 이름) — 🔴 알림(그 칸은 0), 트레이스백 없음", rc == 0 and "🔴" in log and "<nope+1>" in log
+          and R.no_tb(log), f"rc={rc} " + log[-300:])
+    # 인라인 인클루드의 *_LOCAL 블록 — 출력 본 파일로 간다(그대로) + ⚠️
+    inc = "*KEYWORD\n*PARAMETER_EXPRESSION_LOCAL\nR thk      thk0*3\n*CONTROL_TERMINATION\n" + f10("&thk") + "*END\n"
+    main = R.cube_deck("*INCLUDE\ninc.k\n").replace("*KEYWORD\n", "*KEYWORD\n*PARAMETER\nR thk0    1.0\n")
+    d, rc, log = R.run("a14_local", {"model.k": main, "inc.k": inc})
+    t = R.read(d, "model_trans.k")
+    term = rows(t, "*CONTROL_TERMINATION")
+    check("[A14] 인라인 인클루드의 *PARAMETER_EXPRESSION_LOCAL — ⚠️(inc.k·thk), 값 3.0 은 그대로, 블록은 예전처럼 출력에",
+          rc == 0 and "⚠️" in log and "inc.k" in log and "thk" in log and term and v(term, 0) == 3.0
+          and "*PARAMETER_EXPRESSION_LOCAL" in t, f"rc={rc} " + log[-300:])
+    d, rc, log = R.run("a14_local_main", {"model.k": main.replace("*INCLUDE\ninc.k\n", "*PARAMETER_LOCAL\nR q         2.0\n")})
+    check("[A14] 본 파일 자기 *PARAMETER_LOCAL — LOCAL 알림 없음", rc == 0 and "_LOCAL 블록이 출력 본 파일" not in log, f"rc={rc} " + log[-300:])
+    # DECOMPOSE — globals.k 의 식이 뒤에 읽히는 보존 인클루드의 정의를 쓴다 → ⚠️(출력 그대로)
+    inc2 = "*KEYWORD\n*PARAMETER_LOCAL\nR loc      1.0\n*PARAMETER\nR thk      2.0\n*END\n"
+    main2 = R.cube_deck("*INCLUDE\ninc2.k\n*PARAMETER_EXPRESSION\nR t2        thk*2\n*CONTROL_TERMINATION\n" + f10("&t2"))
+    opt = "*Inputfile\nmodel.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
+    d, rc, log = R.run("a14_dec", {"model.k": main2, "inc2.k": inc2}, opt)
+    master = R.read(Path(d) / "dec", "master.k")
+    check("[A14] DECOMPOSE_K — 보존 인클루드(inc2.k)가 정의하는 thk 를 globals.k 의 식이 먼저 쓴다 → ⚠️, master.k 는 예전 그대로",
+          rc == 0 and "⚠️" in log and "thk" in log and "inc2.k" in log and master.index("globals.k") < master.index("inc2.k"),
+          f"rc={rc} " + log[-400:])
+    main3 = R.cube_deck("*INCLUDE\ninc2.k\n*PARAMETER_EXPRESSION\nR t2        loc0*2\n").replace(
+        "*KEYWORD\n", "*KEYWORD\n*PARAMETER\nR loc0    1.0\n")
+    d, rc, log = R.run("a14_dec_ok", {"model.k": main3, "inc2.k": inc2}, opt)
+    check("[A14] DECOMPOSE_K — 식이 본 파일 정의만 쓰면 차례 알림 없음", rc == 0 and "먼저 읽는다" not in log, f"rc={rc} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12)):
+    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14)):
         if not only or name in only:
             fn()
     print()

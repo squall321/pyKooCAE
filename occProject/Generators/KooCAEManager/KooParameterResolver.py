@@ -189,6 +189,16 @@ def _num_text(text, ptype):
     return float(t.replace('d', 'e').replace('D', 'e'))
 
 
+# 식 안 Fortran 수 꼴 — d 지수(1.0d3·2.5D-2·1d2)와 0 으로 시작하는 정수(010) — 를 파이썬이 읽는 꼴로(미룬 일 A14).
+# 예전엔 구문 오류로 그 파라미터가 미치환이었다. 이름 안 글자(a1d3·x010)·실수(0010.5·010e1)는 건드리지 않는다
+_D_EXP = re.compile(r'(?<![\w.])(\d+\.?\d*|\.\d+)[dD]([+-]?\d+)(?![\w.])')
+_LEAD0 = re.compile(r'(?<![\w.])0+(?=\d)(\d+)(?![\w.])')
+
+
+def _fortran_expr(expr):
+    return _LEAD0.sub(r'\1', _D_EXP.sub(r'\1e\2', str(expr)))
+
+
 def _expr_param_deps(tree):
     """식이 참조하는 '파라미터 후보' 이름(소문자). 함수 호출명(Call.func)은 제외,
     상수(pi/e)는 파라미터가 덮어쓸 수 있으므로 후보에 포함(호출부에서 판정)."""
@@ -449,8 +459,9 @@ class ParameterResolver:
         훑기 전체를 죽여 덱의 &참조가 하나도 치환되지 않았다(리뷰 K)."""
         if ptype == 'C':   # R16: 'For type "C" parameters, the expression is not evaluated in any sense, just stored as a string'
             return str(expr).strip()
+        src = _fortran_expr(expr)
         try:
-            tree = _unary_pow_first(ast.parse(expr, mode='eval').body, expr)
+            tree = _unary_pow_first(ast.parse(src, mode='eval').body, src)
         except SyntaxError as e:
             print(f"  Warning: PARAMETER_EXPRESSION '{name}={expr}' 구문 오류 ({e}) — 미치환 유지")
             return _FAILED
@@ -474,7 +485,7 @@ class ParameterResolver:
         """R16 규칙(정수끼리 나눗셈은 0 쪽으로 버림, 단항 ±가 ** 보다 먼저 — Remark 2a·2d)으로 센 값이 모두 실수로 센 값과 다르면
         알린다. 값은 R16 그대로 쓰지만 'exp(-t**2)' 가 exp(t²) 가 되고 '1/2' 가 0 이 되는 것을 덱 작성자가 모를 수 있다(적대 리뷰 참고)."""
         try:
-            plain_tree = _FloatConstants().visit(ast.parse(expr, mode='eval').body)
+            plain_tree = _FloatConstants().visit(ast.parse(_fortran_expr(expr), mode='eval').body)
             plain = _eval_ast_node(plain_tree, {d: float(_num_text(vis[d], (types.get(d) or 'R').upper())) for d in deps if d in vis})
             if not math.isfinite(plain):
                 return
@@ -525,6 +536,9 @@ class ParameterResolver:
             # 이름은 대소문자를 가리지 않는다 — 예전엔 대문자만 알아봐 소문자 줄의 값에 다음 이름이 붙었다(적대 리뷰 F6)
             rest = self._split_parameter_line(head[20:]) if len(head) > 20 else []
             return [('C', 'cpinlsdnr', head[10:20].strip())] + rest
+        spaced = self._c_value_spaces(head)
+        if spaced is not None:
+            return spaced
         toks = []
         for t in re.split(r'[,\s]+', line.strip()):
             if not t:
@@ -543,6 +557,41 @@ class ParameterResolver:
             if name:
                 out.append((ptype, name, val))
         return out
+
+    _PRMR_FIELD = re.compile(r'^\s*([RrIiCc])\s*([A-Za-z_]\w{0,8})\s*$')
+
+    def _c_value_spaces(self, head):
+        """문자형 값 안에 공백이 있는 줄 → [(형, 이름, 값)], 아니면 None(토큰 읽기). R16 Card 1 은 10칸 칸(PRMR·VAL 번갈아 4쌍)이고
+        쉼표형은 칸마다 쉼표다(Remark 3) — 토큰으로 나누면 'C name    my part' 가 name='my' 와 거짓 이름 'part' 로 갈렸다
+        (미룬 일 A14). 칸으로 읽은 줄이 온전할 때만(이름 칸 = 형 글자 + 9자 이하 이름, 수 값 칸 = 수, 80열 안) 쓴다."""
+        if ',' in head:
+            cells = [c.strip() for c in head.split(',')]
+            while cells and not cells[-1]:
+                cells.pop()
+            if len(cells) % 2:
+                return None
+            pairs = [(cells[k], cells[k + 1]) for k in range(0, len(cells), 2)]
+        else:
+            if len(head.rstrip()) > 80:
+                return None
+            pairs = [(head[k:k + 10], head[k + 10:k + 20].strip()) for k in range(0, len(head.rstrip()), 20)]
+        out, spaced = [], False
+        for prmr, val in pairs:
+            if not prmr.strip() and not val:
+                continue
+            m = self._PRMR_FIELD.match(prmr)
+            if not m:
+                return None
+            ptype, name = m.group(1).upper(), m.group(2).lower()
+            if ptype == 'C':
+                spaced = spaced or ' ' in val
+            else:
+                try:
+                    _num_text(val, ptype)
+                except ValueError:
+                    return None
+            out.append((ptype, name, val))
+        return out if spaced else None
 
     def _split_expression_line(self, line):
         """*PARAMETER_EXPRESSION 데이터 줄 → (형, 이름, 식) 또는 None. 식에는 공백이 올 수 있어 이름부만 떼고 나머지 전체를
@@ -656,6 +705,8 @@ class ParameterResolver:
         정규식 토큰 매칭 → termin/termin_/terminA 접두 충돌 없음, 대소문자 무시.
         """
         params = self.params if params is None else params
+        if '<' in line and ',' in line:
+            line = self._sub_inline_line(line, params)
         if '&' not in line or not params:
             return line
         eol = ''
@@ -706,6 +757,42 @@ class ParameterResolver:
             grow_right = extra - grow_left        # 남으면 trailing 으로
             result = result[:start - grow_left] + v + result[end + grow_right:]
         return result + eol
+
+    INLINE_EXPR = re.compile(r'^\s*<([^<>]*)>\s*$')
+
+    def _sub_inline_line(self, line, params):
+        """쉼표 데이터 줄의 <식> 칸을 값으로 — R16 *PARAMETER_EXPRESSION Remark 1("Expressions can be included in the input when
+        placed between brackets "<>" … fields are comma-delimited", '<term/(states-30)>,'). 예전엔 KMM 이 읽는 칸은 조용히 0,
+        원문 칸은 글 그대로 고정폭 출력에 들어갔다(미룬 일 A14). 칸 전체가 <…> 인 것만 센다(제목·함수 글 안의 < 는 그대로).
+        셀 수 없으면 그대로 둔다 — 리더가 끝에서 🔴 로 알린다."""
+        body, eol = (line[:-1], '\n') if line.endswith('\n') else (line, '')
+        if body.lstrip()[:1] in ('$', '*'):
+            return line
+        cells = body.split(',')
+        hit = False
+        for k, c in enumerate(cells):
+            m = self.INLINE_EXPR.match(c)
+            if m:
+                val = self._eval_inline(m.group(1), params)
+                if val is not None:
+                    cells[k], hit = val, True
+        return ','.join(cells) + eol if hit else line
+
+    def _eval_inline(self, expr, params):
+        """<식> 하나 → 값 글(정수·실수 성질은 R16 그대로 — 식 정의와 같은 평가기). 참조가 없거나 셀 수 없으면 None."""
+        src = _fortran_expr(re.sub(r'&(?=[A-Za-z_])', '', expr))
+        try:
+            tree = _unary_pow_first(ast.parse(src, mode='eval').body, src)
+            deps = _expr_param_deps(tree)
+            if not all(d in params or d in _EXPR_CONSTS for d in deps):
+                return None
+            types = ChainMap(*[sc['types'] for sc in reversed(getattr(self, '_scopes', []))], self.param_types)
+            value = _eval_ast_node(tree, {d: _num_text(params[d], (types.get(d) or 'R').upper()) for d in deps if d in params})
+            if isinstance(value, float) and not math.isfinite(value):
+                return None
+            return str(value) if isinstance(value, int) else repr(float(value))
+        except Exception:
+            return None
 
     def Resolve(self, value_str):
         """&variable 참조를 실제 값으로 치환
