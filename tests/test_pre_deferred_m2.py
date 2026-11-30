@@ -154,9 +154,11 @@ def a26():
             cx = (max(xs) + min(xs)) / 2.0 if xs else None
             counts.append((len(ties), len(ivg), round(cx, 3) if cx is not None else None))
             check(f"[A26] {locmode} 덱 {k + 1}: 가운데 단 절점이 원통 하나(지름 0.7) 크기 안", 0.0 <= max(box) <= 0.7 + 1e-4, f"box={box}")
-        if nrun > 1:   # 2X1 충격점 = 판 파트 x 최소·최대(0·3), y 가운데. 경계 상자 가운데는 사면체 절점 탓에 조금(< 0.05) 어긋난다
+        if nrun > 1:   # 2X1 충격점 = 판 파트 x 최소·최대(0·3), y 가운데. 경계 상자 가운데는 사면체 절점 탓에 조금(< 0.05) 어긋난다.
+            # DWI 는 RunID 를 받지 않아 Run 폴더 차례가 만든 차례와 다를 수 있다 — x 를 정렬해 견준다
             check(f"[A26] {locmode}: 충격점마다 장치가 쌓이지 않는다(TIED·초기 속도 수가 같고 가운데 단은 제 충격점 x 0·3 에)",
-                  len({c[:2] for c in counts}) == 1 and [c[2] is not None and abs(c[2] - x) < 0.05 for c, x in zip(counts, (0.0, 3.0))] == [True, True],
+                  len({c[:2] for c in counts}) == 1 and None not in [c[2] for c in counts]
+                  and [abs(cx - x) < 0.05 for cx, x in zip(sorted(c[2] for c in counts), (0.0, 3.0))] == [True, True],
                   f"{counts}")
 
 
