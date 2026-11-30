@@ -46,6 +46,12 @@ def _run_id_from_path(p: str) -> str:
     for seg in parts:
         if seg.startswith("Run_"):
             return seg
+    # large-scale 배열 런(<project>/runid_XXXXX/StepYYY/…) — runid 와 단계로 이름을 짓는다. 예전엔 위 폴더(parts[-2])라
+    # report/result.json 이 모두 'report' 하나로 겹쳐 한 런만 남았다 (A45)
+    for i, seg in enumerate(parts[:-1]):
+        if re.fullmatch(r"runid_\d+", seg):
+            nxt = parts[i + 1] if i + 1 < len(parts) - 1 else ""
+            return f"{seg}_{nxt}" if re.fullmatch(r"Step\d+", nxt) else seg
     return parts[-2] if len(parts) >= 2 else p
 
 
@@ -173,6 +179,10 @@ def _attach_orientation(samples: List[dict], runner_config: dict, output_dir: Op
             tail = rid.split("Run_")[-1]
             if tail.isdigit():
                 doe = int(tail)
+        if doe is None:  # large-scale runid_<배열 번호> — 배열 번호는 0 부터 doe_index, DOE 는 +1 (A45)
+            m = re.match(r"runid_(\d+)", rid)
+            if m:
+                doe = int(m.group(1)) + 1
         if doe is not None and doe in amap:
             o = amap[doe]
             s["orientation"] = o

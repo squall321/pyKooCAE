@@ -94,6 +94,7 @@ KooChainRun - 작업 취소
    - 그 외 상태(예: RUNNING, PENDING)면 `scancel <job_id>` 실행. 반환코드 0이면 `"success"`로 기록하고 `jobs.json`의 해당 작업 `status`를 `"cancelled"`로 갱신, 0이 아니면 `"error"`(stderr 포함) (`JobManager.py:265-281`).
 5. **jobs.json 갱신** — 변경된 상태를 atomic write(임시파일 → rename, `.bak` 백업)로 저장 (`JobManager.py:283-284`, `48-67`).
 6. **결과 집계 및 출력** — `cmd_stop`에서 `success / already_done / error` 개수를 집계하고, DOE 인덱스 오름차순으로 각 결과를 출력한 뒤 요약 라인을 출력 (`KooChainRun:2078-2093`).
+7. **(2026-11-28 A45) large-scale 캠페인** — `jobs.json` 이 `"mode": "large-scale"`(submit `--mode large-scale` 이 쓴다)이면 DOE 마다가 아니라 `arrays` 의 단계 배열 작업(처음 낸 것·rerun 이 다시 낸 것)을 `scancel <배열>` 로 통째로 취소하고 그 배열에 `cancelled: true` 를 적는다. 이미 끝난 배열은 Slurm 이 오류로 답할 수 있다(그대로 알린다). DOE 마다 작업 하나씩 취소하면 앞 단계의 도는 작업이 남는다.
 
 ## 5. 주의사항 · 한계
 

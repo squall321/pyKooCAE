@@ -16,6 +16,15 @@
       26 방향)으로 같은 변환을 하는 DOE 가 26 개 생겼다. angle_source 를 준 REMAP 만 시나리오·DROP 이 섞인 시나리오의
       runner_config 는 바꾸기 전 코드와 바이트 동일(GOLDEN — 721fc9a 에서 --print-golden 으로 뽑았다), DOE 가 둘 이상이면
       ⚠️ 한 줄. `KooChainRun prepare` 명령으로도 DOE 하나
+  [A45] large-scale(배열 %N)을 jobs.json·rerun·stop·harvest 에 잇기 (docs/doe_schedule_v134_20261108/PLAN.md 10·28)
+      ① submit --mode large-scale 이 jobs.json(mode large-scale — 단계 배열 작업·DOE 마다 배열 작업 번호)을 쓴다. 배열 스크립트
+         slurm_*.sh 는 바꾸기 전 코드와 바이트 동일(GOLDEN). 예전엔 jobs.json 이 없어 stop·rerun 이 아무것도 못 했다
+      ② rerun — 단계마다 runid_XXXXX/StepYYY/.lock 과 배열 작업 상태(sacct 한 번, 대기 묶음 '123_[4-5%6]' 풀기)로 DOE 상태를
+         정하고, 끝나지 않은 DOE 를 끝나지 않은 첫 단계부터 단계마다 배열(--array=<목록>%N, 다음 단계는 afterok)로 다시 낸다.
+         --dry-run·--does(끝난 DOE 는 1 단계부터·캠페인 밖은 A55 처럼)·--sequential 무시 알림·앞 단계 실패 알림
+      ③ stop — 배열 작업을 통째로 scancel
+      ④ harvest — runid_XXXXX/StepYYY 아래 result.json 을 런 하나씩(이름 runid_XXXXX_StepYYY)으로, 각도는 DOE(= 배열 번호 + 1)의
+         doe_angles. 테스트 폴더의 jobs.json 이 large-scale 이면 project_dir 을 훑는다. Run_ 폴더(누적) 수확은 그대로
 """
 import argparse
 import contextlib
@@ -43,6 +52,8 @@ GOLDEN = {
     "drop_remap": "ea6536ba0df0263e56688a2d506aa80d0b7f166152f153636c2a60bba4d320b6",
     "remap_explicit3": "7fd0cc827684310dbd7e53d6616a6081e528bb58fdbcad52d524885b329e32d9",
     "remap_faces": "d96e7a2b4bb984d0ed2f42365b15491ec72f9ef2d9f6341433959ee781086307",
+    # large-scale 배열 스크립트 slurm_*.sh (임시 폴더 → <TMP>, 데이터 루트 → <DATA>)
+    "a45_scripts": "be7554432a864f4a8a6f92e11dfd4d0d444a5e5d917b771b39d9b64448cfda39",
 }
 
 
@@ -281,16 +292,258 @@ def test_a56(kcr):
           code == 0 and rc["scenario"]["doe_count"] == 1 and "[REMAP]" in out, out[-400:])
 
 
+# ── [A45] large-scale 배열 ─────────────────────────────────────
+class FakeSlurmLS:
+    """large-scale 용 가짜 Slurm — sbatch(--parsable 이면 번호만)·sinfo %l(7-00:00:00)·sacct(JobID,State 묶음 질의는
+    states 의 'JOB_TASK' 또는 'JOB_[범위%N]' 줄을, State 하나 질의는 그 작업 상태를)·scancel(기록, rc 0). 다른 명령은 멈춘다."""
+
+    def __init__(self, first=1001, states=None, sacct_fail=False, squeue_rows=None):
+        self.next, self.states = first, dict(states or {})
+        self.sbatch, self.scancel = [], []
+        self.sacct_fail, self.squeue_rows = sacct_fail, list(squeue_rows or [])
+
+    def __call__(self, cmd, *a, **k):
+        cp = lambda out, rc=0: subprocess.CompletedProcess(cmd, rc, stdout=out, stderr="")  # noqa: E731
+        if cmd[0] == "sbatch":
+            self.sbatch.append(list(cmd[1:]))
+            jid, self.next = str(self.next), self.next + 1
+            return cp(f"{jid}\n" if "--parsable" in cmd else f"Submitted batch job {jid}\n")
+        if cmd[0] == "sinfo":
+            return cp("7-00:00:00\n" if "%l" in cmd else "")
+        if cmd[0] == "sacct" and self.sacct_fail:
+            return cp("", 1)
+        if cmd[0] == "squeue" and "%i|%T" in cmd:
+            return cp("".join(r + "\n" for r in self.squeue_rows))
+        if cmd[0] == "sacct":
+            ids = cmd[cmd.index("-j") + 1].split(",")
+            fmt = next((x for x in cmd if x.startswith("--format=")), "")
+            if fmt == "--format=JobID,State":
+                rows = [f"{j}|{s}" for j, s in self.states.items() if j.split("_")[0] in ids]
+                return cp("".join(r + "\n" for r in rows))
+            if fmt == "--format=State":
+                return cp(self.states[ids[0]] + "\n" if ids[0] in self.states else "")
+            return cp("")
+        if cmd[0] == "scancel":
+            self.scancel.append(list(cmd[1:]))
+            return cp("")
+        if cmd[0] in ("squeue", "scontrol"):
+            return cp("")
+        raise RuntimeError(f"예상 밖 명령 {cmd}")
+
+
+def ls_call(fn, args, fake, answers=None):
+    import builtins
+    real, real_input, buf, code = subprocess.run, builtins.input, io.StringIO(), 0
+    subprocess.run = fake
+    if answers is not None:
+        builtins.input = lambda prompt="": answers.pop(0) if answers else "n"
+    try:
+        with contextlib.redirect_stdout(buf):
+            fn(args)
+    except SystemExit as e:
+        code = e.code
+    finally:
+        subprocess.run, builtins.input = real, real_input
+    return buf.getvalue(), code
+
+
+def ls_campaign(tag):
+    """육면 6 자세 × 2 스텝(EPT.scen_faces2) — prepare 뒤 large-scale 로 낸다(노드 2 × 노드당 3 → %6). 결과(runid) 폴더는
+    테스트 폴더 밖 다른 임시 폴더. → (테스트 폴더, runner_config, 데이터 루트, 화면 출력, 종료 코드, 가짜 Slurm)."""
+    tmp = os.path.realpath(T.EPT.new_tmp(f"c1_a45_{tag}_"))
+    data = os.path.realpath(T.EPT.new_tmp(f"c1_a45_{tag}_data_"))
+    T.EPT.designer_prepare(tmp, T.EPT.scen_faces2(tmp))
+    rc = os.path.join(tmp, "runner_config.json")
+    args = argparse.Namespace(config=rc, mode="large-scale", nodes=2, jobs_per_node=3, ncpu_per_job=None, partition=None,
+                              memory=None, time_limit=None, data_root=data, sequential=False, pilot=None,
+                              ignore_budget=False)
+    fake = FakeSlurmLS(1001)
+    with contextlib.redirect_stdout(io.StringIO()):
+        kcr = T.EPT.load_kcr()
+    out, code = ls_call(kcr.cmd_submit, args, fake)
+    return tmp, rc, data, out, code, fake, kcr
+
+
+def ls_scripts_digest(tmp, data):
+    """slurm_*.sh 글(임시 폴더 → <TMP>, 데이터 루트 → <DATA>) → sha256."""
+    h = hashlib.sha256()
+    for p in sorted(Path(tmp).glob("slurm_*.sh")):
+        t = p.read_text(encoding="utf-8").replace(data, "<DATA>").replace(tmp, "<TMP>")
+        h.update(p.name.encode("utf-8") + b"\0" + t.encode("utf-8") + b"\0")
+    return h.hexdigest()
+
+
+def jobs_of(tmp):
+    p = os.path.join(tmp, "jobs.json")
+    return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
+
+
+def lock(data, t, step):
+    p = Path(data, "EtpReg", f"runid_{t:05d}", f"Step{step:03d}")
+    p.mkdir(parents=True, exist_ok=True)
+    Path(p, ".lock").write_text('{"exit_code": 0}\n', encoding="utf-8")
+
+
+def ls_rerun(kcr, tmp, fake, does=None, dry_run=False, sequential=False):
+    args = argparse.Namespace(test_dir=tmp, dry_run=dry_run, force=True, does=does, exclude_nodes=None,
+                              sequential=sequential, nodes=None, cleanup_stale=False)
+    return ls_call(kcr.cmd_rerun, args, fake)
+
+
+def strip_ad(text):
+    """배열·의존 줄을 뺀 글 — 다시 내는 스크립트가 원본과 나머지가 같은지 본다."""
+    return "".join(ln for ln in text.splitlines(True)
+                   if not ln.startswith(("#SBATCH --array=", "#SBATCH --dependency=")))
+
+
+def test_a45(kcr_unused):
+    print("[A45] ① submit --mode large-scale 이 jobs.json 을 쓴다 — 배열 스크립트는 그대로")
+    tmp, rc, data, out, code, fake, kcr = ls_campaign("submit")
+    j = jobs_of(tmp)
+    sh1, sh2 = (os.path.join(tmp, f"slurm_Faces2_S002_S00{s}_Array.sh") for s in (1, 2))
+    check("submit 종료 0 · sbatch 2번(단계 배열 둘, --parsable)",
+          code == 0 and [c[-1] for c in fake.sbatch] == [sh1, sh2] and all("--parsable" in c for c in fake.sbatch),
+          f"{code} {fake.sbatch} {out[-300:]}")
+    check("jobs.json — mode large-scale · doe_count 6 · steps_total 2 · project_dir · concurrent_limit 6",
+          j is not None and j.get("mode") == "large-scale" and j.get("doe_count") == 6 and j.get("steps_total") == 2
+          and j.get("project_dir") == os.path.join(data, "EtpReg") and j.get("concurrent_limit") == 6
+          and j.get("config_path") == rc, json.dumps(j, ensure_ascii=False)[:400] if j else "없음")
+    arr = (j or {}).get("arrays") or []
+    check("jobs.json arrays — 단계 1(1001, 0-5, 의존 없음)·단계 2(1002, 0-5, afterok 1001)·스크립트 경로",
+          [(a.get("step"), a.get("job_id"), a.get("tasks"), a.get("dependency"), a.get("script_path")) for a in arr]
+          == [(1, "1001", "0-5", None, sh1), (2, "1002", "0-5", "1001", sh2)], str(arr)[:400])
+    jj = (j or {}).get("jobs") or {}
+    check("jobs.json jobs — DOE 1~6 = 배열 번호 0~5 · runid · 단계별 작업 번호 · job_id 는 마지막 단계 작업",
+          sorted(jj, key=int) == [str(d) for d in range(1, 7)]
+          and all(jj[str(d)].get("task") == d - 1 and jj[str(d)].get("runid") == f"runid_{d - 1:05d}"
+                  and jj[str(d)].get("step_job_ids") == {"1": f"1001_{d - 1}", "2": f"1002_{d - 1}"}
+                  and jj[str(d)].get("job_id") == f"1002_{d - 1}" and jj[str(d)].get("status") == "submitted"
+                  for d in range(1, 7)), str(jj)[:400])
+    check("배열 스크립트 slurm_*.sh — 바꾸기 전 코드와 바이트 동일(GOLDEN)",
+          ls_scripts_digest(tmp, data) == GOLDEN.get("a45_scripts"), ls_scripts_digest(tmp, data))
+    check("화면 — jobs.json 경로·rerun/stop 안내", os.path.join(tmp, "jobs.json") in out and "KooChainRun rerun" in out
+          and "KooChainRun stop" in out, out[-500:])
+
+    print("[A45] ② rerun --dry-run — .lock·배열 작업 상태로 DOE 상태 (단계 1 에 실패가 있어 단계 2 배열이 기다리는 중)")
+    for t in (0, 1, 3, 4):
+        lock(data, t, 1)
+    st_blocked = {"1001_0": "COMPLETED", "1001_1": "COMPLETED", "1001_2": "FAILED", "1001_3": "COMPLETED",
+                  "1001_4": "COMPLETED", "1001_5": "TIMEOUT", "1002_[0-5%6]": "PENDING"}
+    fake2 = FakeSlurmLS(2001, st_blocked)
+    before = Path(tmp, "jobs.json").read_text(encoding="utf-8") if Path(tmp, "jobs.json").exists() else None
+    out_d, code_d = ls_rerun(kcr, tmp, fake2, dry_run=True)
+    rows = {int(m.group(1)): (m.group(2), m.group(3), m.group(4)) for m in
+            re.finditer(r"^\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+/\d+)\s*$", out_d, re.M)}
+    check("상태 표 — 1·2·4·5 running PENDING 1/2 · 3 failed FAILED 0/2 · 6 killed TIMEOUT 0/2 (대기 묶음 1002_[0-5%6] 풀기)",
+          rows == {1: ("running", "PENDING", "1/2"), 2: ("running", "PENDING", "1/2"), 3: ("failed", "FAILED", "0/2"),
+                   4: ("running", "PENDING", "1/2"), 5: ("running", "PENDING", "1/2"),
+                   6: ("killed", "TIMEOUT", "0/2")}, f"{rows} {out_d[-600:]}")
+    check("--dry-run — 대상 DOE [3, 6]·sbatch 없음·jobs.json 그대로·다시 내는 스크립트 없음",
+          "재실행 대상: 2개 - DOE [3, 6]" in out_d and not fake2.sbatch and code_d == 0 and before is not None
+          and Path(tmp, "jobs.json").read_text(encoding="utf-8") == before
+          and not list(Path(tmp).glob("rerun_*")), f"{fake2.sbatch} {out_d[-400:]}")
+    check("앞 단계 실패 알림 — 단계 2 에서 기다리는 DOE [1, 2, 4, 5] 는 afterok 로 영영 안 돌 수 있다 → stop 뒤 rerun",
+          "afterok" in out_d and "[1, 2, 4, 5]" in out_d and "KooChainRun stop" in out_d, out_d[-600:])
+    out_q, code_q = ls_rerun(kcr, tmp, FakeSlurmLS(2001, sacct_fail=True, squeue_rows=["1002_[0-5%6]|PENDING"]),
+                             dry_run=True)
+    rows_q = {int(m.group(1)): m.group(2) for m in re.finditer(r"^\s+(\d+)\s+(\S+)\s+\S+\s+\d+/\d+\s*$", out_q, re.M)}
+    check("sacct 가 안 되면 squeue 로 — 단계 2 대기 DOE 1·2·4·5 는 running(다시 내지 않음), 끝난 작업은 모름 → 3·6 not_started",
+          rows_q == {1: "running", 2: "running", 3: "not_started", 4: "running", 5: "running", 6: "not_started"}
+          and "재실행 대상: 2개 - DOE [3, 6]" in out_q, f"{rows_q} {out_q[-400:]}")
+
+    print("[A45] ③ stop — 배열 작업을 통째로 scancel")
+    fake4 = FakeSlurmLS(4001)
+    out_s, code_s = ls_call(kcr.cmd_stop, argparse.Namespace(test_dir=tmp), fake4)
+    arr4 = (jobs_of(tmp) or {}).get("arrays") or []
+    ids = [a["job_id"] for a in arr4]
+    check("stop — scancel 1001·1002 (작업 하나씩이 아니라 배열째)·종료 0",
+          code_s == 0 and ids == ["1001", "1002"] and fake4.scancel == [["1001"], ["1002"]],
+          f"{code_s} {fake4.scancel} {out_s[-400:]}")
+    check("stop — jobs.json arrays 에 cancelled 표시", arr4 and all(a.get("cancelled") for a in arr4), str(arr4)[:300])
+
+    print("[A45] ② rerun — stop 뒤: 끝나지 않은 첫 단계부터 단계마다 배열(%N, 다음 단계는 afterok)로")
+    st_after = dict(st_blocked)
+    st_after.pop("1002_[0-5%6]")
+    st_after.update({f"1002_{t}": "CANCELLED by 1000" for t in range(6)})
+    fake5 = FakeSlurmLS(2001, st_after)
+    out_r, code_r = ls_rerun(kcr, tmp, fake5)
+    rs = sorted(Path(tmp).glob("rerun_*_slurm_Faces2_S002_S00*_Array.sh"))
+    check("rerun — 대상 6 개 · sbatch 2번: 단계 1 배열(DOE 3·6) 다음 단계 2 배열(DOE 1~6) · --parsable · 종료 0 · 알림 없음",
+          code_r == 0 and "재실행 대상: 6개" in out_r and len(fake5.sbatch) == 2 and len(rs) == 2
+          and [os.path.basename(c[-1]) for c in fake5.sbatch] == [p.name for p in rs]
+          and all("--parsable" in c for c in fake5.sbatch) and "afterok 로" not in out_r,
+          f"{code_r} {fake5.sbatch} {out_r[-500:]}")
+    if len(rs) == 2:
+        t1, t2 = (p.read_text(encoding="utf-8") for p in rs)
+        o1, o2 = (Path(p).read_text(encoding="utf-8") for p in (sh1, sh2))
+        check("단계 1 스크립트 — '#SBATCH --array=2,5%6'·의존 줄 없음·나머지는 원본 그대로",
+              "#SBATCH --array=2,5%6\n" in t1 and "--dependency" not in t1 and strip_ad(t1) == strip_ad(o1), t1[:400])
+        check("단계 2 스크립트 — '#SBATCH --array=0-5%6'·'afterok:2001'(새 단계 1 배열)·나머지는 원본 그대로",
+              "#SBATCH --array=0-5%6\n" in t2 and "#SBATCH --dependency=afterok:2001\n" in t2
+              and strip_ad(t2) == strip_ad(o2), t2[:500])
+    j2 = jobs_of(tmp)
+    a2 = (j2 or {}).get("arrays") or []
+    check("jobs.json arrays — 원래 둘 + 다시 낸 둘(rerun, 2001 단계 1 '2,5' · 2002 단계 2 '0-5' afterok 2001)",
+          len(a2) == 4 and [(a.get("step"), a.get("job_id"), a.get("tasks"), a.get("dependency"), a.get("rerun"))
+                            for a in a2[2:]] == [(1, "2001", "2,5", None, True), (2, "2002", "0-5", "2001", True)],
+          str(a2)[:500])
+    jj2 = (j2 or {}).get("jobs") or {}
+    check("jobs.json jobs — DOE 3·6 단계 1·2 새 작업, 나머지는 단계 2 만 · 모두 resubmitted · job_id 2002_t · prev_job_id",
+          jj2.get("3", {}).get("step_job_ids") == {"1": "2001_2", "2": "2002_2"}
+          and jj2.get("6", {}).get("step_job_ids") == {"1": "2001_5", "2": "2002_5"}
+          and all(jj2.get(k, {}).get("step_job_ids") == {"1": f"1001_{int(k) - 1}", "2": f"2002_{int(k) - 1}"}
+                  for k in ("1", "2", "4", "5"))
+          and all(jj2[k]["status"] == "resubmitted" and jj2[k]["job_id"] == f"2002_{int(k) - 1}"
+                  and jj2[k]["prev_job_id"] == f"1002_{int(k) - 1}" for k in jj2), str(jj2)[:600])
+
+    lock(data, 0, 2)   # DOE 1 은 끝났다
+    fake3 = FakeSlurmLS(3001, {"2002_0": "COMPLETED"})
+    out_3, code_3 = ls_rerun(kcr, tmp, fake3, does="1,7", sequential=True)
+    rs3 = [c[-1] for c in fake3.sbatch]
+    check("--does 1,7 --sequential — 7 은 캠페인 밖(⚠️·종료 1), 끝난 DOE 1 은 단계 1 부터: 배열 '0%6' 둘(afterok 3001)",
+          code_3 == 1 and "⚠️  --does 의 DOE [7] 는 이 캠페인(DOE 1~6) 밖" in out_3 and len(rs3) == 2
+          and "#SBATCH --array=0%6\n" in Path(rs3[0]).read_text(encoding="utf-8")
+          and "#SBATCH --dependency=afterok:3001\n" in Path(rs3[1]).read_text(encoding="utf-8")
+          and "--sequential 은 쓰지 않고" in out_3 and not list(Path(tmp, "output", "slurm_scripts").glob("rerun_seq_*")),
+          f"{code_3} {rs3} {out_3[-500:]}")
+
+    print("[A45] ④ harvest — runid_XXXXX/StepYYY 결과, 각도는 DOE(배열 번호 + 1)의 doe_angles")
+    angles = json.load(open(rc, encoding="utf-8"))["scenario"]["doe_angles"]
+    for t in range(6):
+        p = Path(data, "EtpReg", f"runid_{t:05d}", "Step002", "report")
+        p.mkdir(parents=True, exist_ok=True)
+        Path(p, "result.json").write_text(json.dumps({"parts": {"1": {"name": "Body", "peak_stress": 100.0 + 50 * t},
+                                                                "2": {"name": "Glass", "peak_stress": 80.0 - 5 * t}}}),
+                                          encoding="utf-8")
+    hargs = argparse.Namespace(test_dir=tmp, out=None, top=None, hot_only=False, z_thr=1.5, yield_factor=1.0, parts=None,
+                               from_scenario=None, yield_uniform=None, yield_by_part=None, impact_map=False)
+    out_h, code_h = ls_call(kcr.cmd_harvest, hargs, FakeSlurmLS())
+    doc = json.load(open(os.path.join(tmp, "risk_angles.json"), encoding="utf-8")) if code_h == 0 else {}
+    got = {a["name"]: (a["roll"], a["pitch"], a["yaw"]) for a in doc.get("angles", [])}
+    want = {f"runid_{t:05d}_Step002": (angles[str(t + 1)]["1"]["roll"], angles[str(t + 1)]["1"]["pitch"],
+                                       angles[str(t + 1)]["1"]["yaw"]) for t in range(6)}
+    check("harvest(테스트 폴더) — project_dir 의 result.json 6 개 · 이름 runid_XXXXX_Step002 · 각도 = doe_angles[배열 번호+1]",
+          code_h == 0 and got == want, f"{code_h} {got} {out_h[-400:]}")
+    from Runner.AdaptiveOrientation import _run_id_from_path
+    check("_run_id_from_path — Run_ 폴더(누적)는 그대로, runid/Step 은 runid_XXXXX_StepYYY, 그 밖은 위 폴더",
+          _run_id_from_path("/o/Run_20260101_ab/report/result.json") == "Run_20260101_ab"
+          and _run_id_from_path("/d/P/runid_00003/Step002/report/result.json") == "runid_00003_Step002"
+          and _run_id_from_path("/d/P/runid_00003/result.json") == "runid_00003"
+          and _run_id_from_path("/x/foo/result.json") == "foo", "")
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
     with contextlib.redirect_stdout(io.StringIO()):
         for name, (seq, extra, n, warn) in A56_SAME.items():
             out[name] = designer(name, seq, **extra)[3]
+        tmp, rc, data, *_ = ls_campaign("golden")
+        out["a45_scripts"] = ls_scripts_digest(tmp, data)
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"A55": test_a55, "A56": test_a56}
+TESTS = {"A55": test_a55, "A56": test_a56, "A45": test_a45}
 
 
 def main():

@@ -174,6 +174,12 @@ KooChainRun - DOE 상태 확인
    - sequential 모드는 칸 수가 무릎 대수다(상한 = 노드 수·licenses·max_concurrent·대상 수). 긴 것부터 가장 덜 찬 칸에 넣고, 칸 `--time` 은 칸마다 기준 × 그 칸 F_d 합이다(A55). `--nodes` 없이 자동 감지하면 감지한 노드 수로 다시 짠다(요약 줄은 다시 짠 것 한 번만 — A55, 예전엔 두 번). 노드 수보다 적게 쓰면 ⚠️ 한 줄로 알린다.
    - 계획은 `slurm_scripts/schedule_rerun.json` 에 남긴다(submit 의 `schedule.json` 은 그대로). 표가 없거나 꺼지면 예전과 같다.
 
+10. **(2026-11-28 A45) large-scale 캠페인** — `jobs.json` 이 `"mode": "large-scale"`(submit `--mode large-scale` 이 쓴다)이면 위 1~9 대신 다음처럼 한다(`Runner/LargeScaleJobs.py`). 누적 모드 `jobs.json` 에는 `mode` 가 없어 예전 그대로다.
+   - **상태.** 끝난 단계 = `<data_root>/<project>/runid_<배열 번호>/Step001` 부터 이어진 `.lock` 수. 다 끝났으면 `completed`, 아니면 끝나지 않은 첫 단계의 (마지막으로 낸) 배열 작업 상태를 `sacct -j <배열들> -X` 한 번으로 본다 — `RUNNING`·`PENDING` 등 → `running`, `CANCELLED`·`TIMEOUT` 등 → `killed`, `FAILED`(또는 `COMPLETED` 인데 `.lock` 없음) → `failed`, 작업 없음·모름 → `not_started`. 아직 갈라지지 않은 대기 묶음(`123_[4-6%2]`)도 푼다. DOE 번호 = 배열 번호 + 1.
+   - **대상.** 위 4 와 같다(`failed`·`killed`·`not_started`, 또는 `--does` — 캠페인 밖 번호는 A55 처럼). 앞 단계 배열에 실패가 있어 뒤 단계에서 대기 중인 DOE 가 있으면 ⚠️ 한 줄로 `stop` 뒤 rerun 을 알린다(배열 `afterok` 는 앞 배열이 모두 성공해야 풀린다).
+   - **다시 내기.** DOE 를 끝나지 않은 첫 단계부터(다 끝난 DOE 를 `--does` 로 주면 1 단계부터) 마지막 단계까지, 단계마다 배열 작업 하나로 낸다. 처음 낸 단계 스크립트의 사본 `rerun_rNNN_<원래 이름>` 에서 `#SBATCH --array=<목록>%N`(N = 처음 낸 동시 수)만 바꾸고, 다음 단계는 앞에 다시 낸 배열에 `afterok`(첫 단계는 의존 줄을 뺀다). `sbatch --parsable [--exclude …]`. `jobs.json` 의 `arrays` 에 `rerun: true`·`rerun_round` 로 붙이고, DOE 마다 단계별 작업 번호·`job_id`(예전 것은 `prev_job_id`)·`status: resubmitted` 를 고친다. 어느 단계든 못 내면 그 뒤 단계는 내지 않고 🔴 종료 코드 1.
+   - `--sequential`·`--nodes`·순서 계획(`environment.schedule`)·`--cleanup-stale` 은 쓰지 않는다(`--sequential`·`--cleanup-stale` 은 한 줄로 알린다). `--dry-run`·`--force`·`--exclude-nodes` 는 그대로다.
+
 ---
 
 ## 5. 주의사항 · 한계

@@ -362,7 +362,11 @@ def detect_and_harvest(test_dir: str, z_thr: float = 1.5,
     if os.path.exists(rc_path):
         with open(rc_path, encoding="utf-8") as f:
             rc = json.load(f)
-    rows = harvest_from_results(test_dir, rc, z_thr, yield_factor, parts_filter, yields)
+    # large-scale 캠페인(jobs.json mode large-scale)은 런이 테스트 폴더 밖 <data_root>/<project>/runid_*/ 에 있다 — 거기를 훑는다 (A45)
+    from Runner.LargeScaleJobs import load_jobs
+    ls = load_jobs(test_dir)
+    scan_dir = ls["project_dir"] if ls and ls.get("project_dir") and os.path.isdir(ls["project_dir"]) else test_dir
+    rows = harvest_from_results(scan_dir, rc, z_thr, yield_factor, parts_filter, yields)
     kind = "angles" if any("roll" in r for r in rows) else "positions"
     if kind == "positions":
         raise ValueError(

@@ -101,6 +101,9 @@ class LargeScaleDOEManager:
         # 호환성을 위해 ncpu도 유지 (ncpu_per_job과 동일)
         self.ncpu = ncpu_per_job
 
+        # 낸 단계 배열 작업 기록 — KooChainRun 이 jobs.json(mode large-scale)에 옮긴다 (A45, Runner/LargeScaleJobs.py)
+        self.submitted_arrays = []
+
     # ========================================================================
     # Apptainer Helper
     # ========================================================================
@@ -903,6 +906,10 @@ class LargeScaleDOEManager:
 
         job_id = result.stdout.strip()
         print(f"✅ Job ID: {job_id}")
+        self.submitted_arrays.append({
+            "scenario_id": scenario_id, "step": step_number, "job_id": job_id.split(";")[0], "job_name": job_name,
+            "tasks": f"{doe_start}-{doe_end}", "limit": concurrent_limit, "script_path": script_path,
+            "dependency": dependency_job_id, "submitted_at": datetime.now().isoformat()})
 
         return job_id
 

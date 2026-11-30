@@ -277,6 +277,8 @@ LS-DYNA d3plot  ──[koo_deep_report]──►  Run_*/report/   ──[koo_sph
 
 > jobs.json의 최상위 메타(`project_name`/`config_path`/`scratch_run`/`sequential_slot`)는 submit 워크플로우(LargeScaleDOEManager)가 작성한다 — `LargeScaleDOEManager.py`에서 `scratch_run`/`sequential_slot` 사용 확인. JobManager는 읽기/부분 갱신만 한다(`JobManager.py:26, 245, 441`).
 
+- (2026-11-28 A45) `submit --mode large-scale` 은 다른 꼴의 `jobs.json` 을 쓴다 — 최상위 `"mode": "large-scale"`·`doe_count`·`steps_total`·`project_dir`(`<data_root>/<project_name>`)·`concurrent_limit`(`%N`)·`arrays`(단계 배열 작업마다 `scenario_id`·`step`·`job_id`·`job_name`·`tasks`(`"0-5"`)·`limit`·`script_path`·`dependency`·`submitted_at`, rerun 이 붙인 것은 `rerun`·`rerun_round`, stop 이 취소한 것은 `cancelled`), `jobs["<DOE>"]` 는 DOE(= 배열 번호 + 1)마다 `job_id`(마지막 단계 `<배열>_<번호>`)·`task`·`runid`·`step_job_ids`(단계 → 작업). 누적 모드 jobs.json 에는 `mode` 가 없다. 형식 정본은 `Runner/LargeScaleJobs.py` 머리말.
+
 ### 4-5. dynain
 
 - LS-DYNA가 각 step 종료 시 `Run_*/Output/dynain`에 생성하는 표준 산출물(스프링백/상태전이 deck). Runner는 생성을 폴링 대기한다 — `CumulativeScenarioRunner.py:343-362` (`wait_for_dynain`, 파일 크기 안정화 확인 `:351-354`).
