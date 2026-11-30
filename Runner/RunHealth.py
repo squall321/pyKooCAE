@@ -3,7 +3,8 @@
 
 체인 종료 코드·Slurm 상태와 따로, LS-DYNA 가 목표 시각까지 정상 종료했는지와 에너지가 건강한지를 런 폴더만 보고 판정한다.
 - invalid: 정상 종료 문구 없음 · 오류 종료 · 도달 시각 < 목표(상대 허용 end_time_rel_tol) · NaN · 낙하·충격에서 첫 KE 0 ·
-           첫 KE 가 기대(½mv², v = √(2gh) ⊕ 초기 속도)의 ±ke0_invalid_rel 밖 · d3hsp 없음
+           첫 KE 가 기대(½mv², v = √(2gh) ⊕ 초기 속도)의 ±ke0_invalid_rel 밖(회전 런은 하한 ½Mv² + min(0, 교차항)의
+           −ke0_invalid_rel 밑만 — A46) · d3hsp 없음
 - warn:    에너지비 > energy_ratio_max · HG/IE ≥ hg_over_ie_max · 추가 질량 % > added_mass_pct_max · 첫 KE ±ke0_warn_rel 밖 ·
            파트 IE 튐 · 접촉 에너지 음수 큼 · mes 에 *** Error 줄(정상 종료여도)
 - 미끄럼 에너지 비율은 문턱이 없다(마찰 일이라 55·80 % 도 정상 — 요청서 DROP_RUN_HEALTH_HG_NOT_SLIDING).
@@ -48,6 +49,9 @@ _RE_VERSION = re.compile(r"Version\s*:\s*(.+?)\s*\|?\s*$")
 _RE_REVISION = re.compile(r"Revision\s*:\s*(.+?)\s*\|?\s*$")
 _RE_PART_MASS = re.compile(r"part id\s+(\d+)\s+mass=\s*(" + _NUM + ")")
 _RE_TOTAL_MASS = re.compile(r"t o t a l\s+m a s s\s*=\s*(" + _NUM + ")")
+# 파트별 질량 특성(LS-DYNA 집중 질량의 무게중심) — 회전 런 첫 KE 하한의 교차항(A46)
+_RE_MASS_PROPS = re.compile(r"m a s s\s+p r o p e r t i e s\s+o f\s+p a r t\s*#\s*(\d+)")
+_RE_MASS_CENTER = re.compile(r"([xyz])-coordinate of mass center\s*=\s*(" + _NUM + ")")
 _RE_REASON = re.compile(r"(terminat\w*\s+(?:due|because)|mass increase|negative volume|out[- ]of[- ]range)", re.I)
 
 REPORT_FILES = ("result.json", "analysis_result.json")
@@ -77,10 +81,25 @@ def output_dir_of(run_dir: str) -> str:
 # ── d3hsp ────────────────────────────────────────────────────────────────────
 def parse_d3hsp(path: str) -> Dict[str, Any]:
     out = {"normal": False, "error_termination": False, "termination_time": None, "problem_time": None,
-           "version": None, "revision": None, "mpp": None, "part_mass": {}, "total_mass": None, "reasons": []}
+           "version": None, "revision": None, "mpp": None, "part_mass": {}, "total_mass": None, "reasons": [],
+           "part_com": {}}
     in_mass = False
+    props_pid, props_xyz = None, {}
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
+            if "p r o p e r t i e s" in line:
+                m = _RE_MASS_PROPS.search(line)
+                if m:
+                    props_pid, props_xyz = m.group(1), {}
+                    continue
+            if props_pid is not None and "mass center" in line:
+                m = _RE_MASS_CENTER.search(line)
+                if m:
+                    props_xyz[m.group(1)] = _f(m.group(2))
+                    if len(props_xyz) == 3:
+                        out["part_com"][props_pid] = [props_xyz["x"], props_xyz["y"], props_xyz["z"]]
+                        props_pid = None
+                    continue
             if _RE_NORMAL.search(line):
                 out["normal"] = True
             if _RE_ERRTERM.search(line):
@@ -392,6 +411,41 @@ def _moving_parts(deck_info, d3: Dict[str, Any], binout: Dict[str, Any]):
     return sorted(set(pids)), (mass if mass > 0 else None), basis
 
 
+def _ke0_rotation_lower_bound(deck_info, d3: Dict[str, Any], pids, v_exp: float):
+    """회전 런의 첫 KE 하한(A46) → (하한, 교차항, 근거, 못 정한 까닭).
+
+    회전은 첫 KE 에 ½ωᵀIω(≥ 0)를 더할 뿐이다. 강체 회전 *INITIAL_VELOCITY_GENERATION(OMEGA, 중심 c)은 절점 속도 v + ω×(x − c) 라
+    첫 KE = ½M|v|² + M·v·(ω×(x̄ − c)) + ½Σm|ω×(x − c)|² — x̄ 는 LS-DYNA 집중 질량 무게중심(d3hsp 파트 질량·무게중심). KMM 은 c 를
+    자기 무게중심으로 두므로 교차항은 보통 작지만 0 은 아니다. 하한 = ½M·v_exp² + min(0, 교차항). 절점 회전 속도(*INITIAL_VELOCITY
+    VXR..)·강체 몸체 회전(*INITIAL_VELOCITY_RIGID_BODY)은 따로인 자유도라 교차항이 없다. 교차항을 셈할 근거(카드 2 중심·축, 움직이는
+    파트마다의 d3hsp 무게중심)가 하나라도 없으면 하한을 내지 않는다(보수적 — 거짓 invalid 는 rc 1)."""
+    pm, coms = (d3 or {}).get("part_mass") or {}, (d3 or {}).get("part_com") or {}
+    mass = sum(pm.get(str(p)) or 0.0 for p in pids)
+    if mass <= 0:
+        return None, None, None, "움직이는 파트의 d3hsp 질량이 없다"
+    gens = [iv for iv in (deck_info or {}).get("initial_velocities", [])
+            if iv.get("kw") == "*INITIAL_VELOCITY_GENERATION" and abs(iv.get("omega") or 0.0) > 0]
+    cross, basis = 0.0, "½·M·v²(회전분 ½ωᵀIω ≥ 0 은 뺀 하한)"
+    if len(gens) > 1:
+        return None, None, None, f"강체 회전 카드(*INITIAL_VELOCITY_GENERATION, OMEGA ≠ 0)가 {len(gens)}장"
+    if gens:
+        g = gens[0]
+        axis = g.get("axis") or []
+        an = math.sqrt(sum(a * a for a in axis)) if len(axis) == 3 else 0.0
+        if g.get("center") is None or an == 0.0:
+            return None, None, None, "강체 회전 카드의 회전 중심·축(카드 2)을 모른다"
+        missing = [p for p in pids if str(p) not in coms]
+        if missing:
+            return None, None, None, f"d3hsp 에 움직이는 파트 {missing} 의 무게중심(m a s s  p r o p e r t i e s)이 없다"
+        xbar = [sum((pm.get(str(p)) or 0.0) * coms[str(p)][k] for p in pids) / mass for k in range(3)]
+        w = [g["omega"] * a / an for a in axis]
+        d = [xbar[k] - g["center"][k] for k in range(3)]
+        wxd = [w[1] * d[2] - w[2] * d[1], w[2] * d[0] - w[0] * d[2], w[0] * d[1] - w[1] * d[0]]
+        cross = mass * sum(a * b for a, b in zip(g.get("v") or [0.0, 0.0, 0.0], wxd))
+        basis = "½·M·v² + min(0, M·v·(ω×(x̄−c)))(x̄ = d3hsp 무게중심, c·ω = 강체 회전 카드, 회전분 ½ωᵀIω ≥ 0 은 뺀 하한)"
+    return 0.5 * mass * v_exp ** 2 + min(0.0, cross), cross, basis, None
+
+
 def evaluate_run(run_dir: str, thresholds: Optional[Dict[str, Any]] = None, solver_exit_code: Optional[int] = None,
                  post_sif: Optional[str] = None, use_binout: bool = True, mode: Optional[str] = None,
                  binout_timeout: int = 300) -> Dict[str, Any]:
@@ -523,14 +577,27 @@ def evaluate_run(run_dir: str, thresholds: Optional[Dict[str, Any]] = None, solv
         abs(iv_.get("omega") or 0.0) > 0 or any(abs(x) > 0 for x in (iv_.get("vr") or []))
         for iv_ in (deck_info or {}).get("initial_velocities", []))
     lumped = any(k.startswith("*ELEMENT_MASS") for k in ((deck_info or {}).get("keywords") or {}))
+    # A46 — 회전 런도 한쪽(아래)은 본다: 첫 KE ≥ ½Mv² + min(0, 교차항). 움직이는 파트 질량을 첫 KE 와 따로 알 때만(덱 속도로
+    # 역산한 기대값은 첫 KE 그 자체라 뜻이 없다), 집중 질량은 예전처럼 건너뛴다
+    ke_lo, ke_cross, lo_basis, lo_why = None, None, None, None
+    if ke_exp is not None and rotating and not lumped:
+        if m_moving and v_exp:
+            ke_lo, ke_cross, lo_basis, lo_why = _ke0_rotation_lower_bound(deck_info, d3, pids, v_exp)
+        else:
+            lo_why = "움직이는 파트 질량을 첫 KE 와 따로 모른다(binout matsum·파트 지정 초기 속도 카드 없음)"
     if ke_exp is not None and (rotating or lumped):
-        H["missing"].append("첫 KE 대 ½mv² 비교를 건너뜀 — " + ("초기 회전 속도가 있다(회전 운동에너지)" if rotating
-                                                       else "집중 질량(*ELEMENT_MASS)이 있다"))
+        if ke_lo is None:
+            H["missing"].append("첫 KE 대 ½mv² 비교를 건너뜀 — " + ("초기 회전 속도가 있다(회전 운동에너지)" if rotating
+                                                           else "집중 질량(*ELEMENT_MASS)이 있다")
+                                + (f" · 하한 비교도 못 함: {lo_why}" if lo_why else ""))
         ke_cmp = None
     else:
         ke_cmp = ke_exp
     H["ke0_expected"], H["ke0_expected_basis"], H["moving_parts"] = ke_exp, ke_basis, pids
     H["ke0_compared"] = ke_cmp is not None
+    H["ke0_one_sided"] = ke_lo is not None
+    if ke_lo is not None:
+        H["ke0_lower_bound"], H["ke0_lower_bound_basis"], H["ke0_cross_term"] = ke_lo, lo_basis, ke_cross
     moving_case = H["mode"] in ("DROP", "IMPACT") and ((v_exp or 0) > 0 or (deck_v or 0) > 0)
     if moving_case and ke0 is not None:
         scale = max(abs(ke_exp or 0.0), abs(gl.get("te0") or 0.0), 1e-300)
@@ -543,6 +610,14 @@ def evaluate_run(run_dir: str, thresholds: Optional[Dict[str, Any]] = None, solv
                 invalid.append(f"첫 운동에너지 {ke0:.6g} 가 기대 {ke_exp:.6g} 와 {rel * 100:+.1f} % 다르다")
             elif abs(rel) > th["ke0_warn_rel"]:
                 warn.append(f"첫 운동에너지 {ke0:.6g} 가 기대 {ke_exp:.6g} 와 {rel * 100:+.1f} % 다르다")
+        elif ke_lo:
+            rel = ke0 / ke_lo - 1.0
+            H["ke0_lower_rel"] = rel
+            if rel < -th["ke0_invalid_rel"]:
+                invalid.append(f"첫 운동에너지 {ke0:.6g} 가 회전 런 하한 {ke_lo:.6g}(½Mv² + 교차항) 보다 {-rel * 100:.1f} % 작다 — "
+                               f"병진 초기 속도가 빠졌거나 줄었다")
+            elif rel < -th["ke0_warn_rel"]:
+                warn.append(f"첫 운동에너지 {ke0:.6g} 가 회전 런 하한 {ke_lo:.6g}(½Mv² + 교차항) 보다 {-rel * 100:.1f} % 작다")
     elif moving_case:
         H["missing"].append("첫 운동에너지를 모른다(glstat·binout 없음)")
 

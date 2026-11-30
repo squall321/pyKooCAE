@@ -337,11 +337,14 @@ class _Scanner:
             rec.update(nsid=_int(f1[0]), irigid=_int(f1[3]), v=[_num(x) or 0.0 for x in f2[:3]],
                        vr=[_num(x) or 0.0 for x in f2[3:6]])
         elif kw == "*INITIAL_VELOCITY_GENERATION" and data:
-            for l in data[0::2]:
-                f = self.fields(l, 10, 8)
-                self.info["initial_velocities"].append(
-                    {"kw": kw, "id": _int(f[0]), "styp": _int(f[1]), "omega": _num(f[2]) or 0.0,
-                     "v": [_num(x) or 0.0 for x in f[3:6]]})
+            for i in range(0, len(data), 2):
+                f = self.fields(data[i], 10, 8)
+                rec = {"kw": kw, "id": _int(f[0]), "styp": _int(f[1]), "omega": _num(f[2]) or 0.0,
+                       "v": [_num(x) or 0.0 for x in f[3:6]]}
+                if i + 1 < len(data):   # 카드 2 — 회전 중심 XC·YC·ZC·축 NX·NY·NZ(빈 칸 0) — 회전 런 첫 KE 하한의 교차항(A46)
+                    g = self.fields(data[i + 1], 10, 8)
+                    rec.update(center=[_num(x) or 0.0 for x in g[0:3]], axis=[_num(x) or 0.0 for x in g[3:6]])
+                self.info["initial_velocities"].append(rec)
             return
         elif kw == "*INITIAL_VELOCITY_RIGID_BODY" and data:
             f = self.fields(data[0], 10, 7)

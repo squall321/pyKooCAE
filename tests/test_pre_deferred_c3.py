@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -575,6 +576,144 @@ def test_a80(kcr):
           and "--parallel-runs 4" in ish, ish[-600:])
 
 
+# ── [A46] 회전 런의 첫 KE 한쪽 비교 ─────────────────────────────────────────
+def spin_run(tag):
+    """충격 조건 꼴(높이 0 + 초기 속도 + 강체 각속도)의 DROP 덱을 소스 KMM 으로 만든다(상자 두 파트, 강체벽) →
+    (런 폴더, 덱 글). 런 폴더에 DropSet.k·step_config.txt 를 둔다."""
+    import test_drop_rigid_spin as RS
+    wd = Path(os.path.realpath(EPT.new_tmp(f"c3_a46_{tag}_kmm_")))
+    opt = RS.option("box2.k", [(30, 20, 10)], "RigidWall,0,0,0,0,0,0", w=[(40.0, -25.0, 250.0)], height=0,
+                    extra=("DropContact.FS,0.3",))
+    opt = opt.replace("InitialVelocityX,0", "InitialVelocityX,500").replace("InitialVelocityZ,0", "InitialVelocityZ,-3000")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc, out = RS.run(wd, opt)
+    deck = (wd / "box2_drop.k").read_text(encoding="utf-8") if (wd / "box2_drop.k").exists() else ""
+    run = Path(os.path.realpath(EPT.new_tmp(f"c3_a46_{tag}_run_"))) / "Run_spin"
+    (run / "Output").mkdir(parents=True)
+    (run / "DropSet.k").write_text(deck, encoding="utf-8")
+    (run / "step_config.txt").write_text(opt, encoding="utf-8")
+    return run, deck, rc, out
+
+
+def spin_masses(run):
+    """덱의 파트 질량·무게중심(요소 부피 × 밀도, 절점 평균 — LS-DYNA 집중 질량과 같은 식) → {pid: (질량, [x,y,z])}."""
+    from Runner.DeckScan import scan_deck
+    info = scan_deck(str(run / "DropSet.k"), collect_parts=[1, 2])
+    out = {}
+    for p in ("1", "2"):
+        rho = info["materials"][str(info["parts"][p]["mid"])]["density"]
+        out[p] = (info["part_volume"][p] * rho, list(info["part_centroid"][p]))
+    return out
+
+
+def write_spin_outputs(run, ke0, masses, with_com=True, endtim=0.002):
+    """가짜 LS-DYNA 산출물 — d3hsp(정상 종료·도달 시각·파트 질량·(with_com 이면) 파트 무게중심)·glstat(첫 KE)."""
+    lines = [" ls-dyna 가짜 d3hsp (시험)", ""]
+    if with_com:
+        for p, (m, c) in masses.items():
+            lines += [f"  m a s s   p r o p e r t i e s   o f   p a r t # {p}", f"     total mass of part          = {m:.8E}",
+                      f"     x-coordinate of mass center = {c[0]:.8E}", f"     y-coordinate of mass center = {c[1]:.8E}",
+                      f"     z-coordinate of mass center = {c[2]:.8E}", ""]
+    lines += [" summary of mass "] + [f" part id {p:>20s}  mass= {m:.8E}" for p, (m, c) in masses.items()]
+    lines += [f" t o t a l  m a s s          = {sum(m for m, _ in masses.values()):.8E}", "",
+              f" Problem time       =    {endtim:.4E}", "", " N o r m a l    t e r m i n a t i o n", ""]
+    (run / "Output" / "d3hsp").write_text("\n".join(lines), encoding="utf-8")
+    gl = []
+    for t in (0.0, endtim):
+        gl += [f" time...........................   {t:.5E}", f" kinetic energy.................   {ke0:.5E}",
+               " internal energy................   0.00000E+00", " hourglass energy ..............   0.00000E+00",
+               f" total energy...................   {ke0:.5E}", " total energy / initial energy..   1.00000E+00", ""]
+    (run / "Output" / "glstat").write_text("\n".join(gl), encoding="utf-8")
+
+
+def ivg_of(deck):
+    lines = deck.splitlines()
+    i = lines.index("*INITIAL_VELOCITY_GENERATION")
+    c = [ln for ln in lines[i + 1:i + 6] if not ln.startswith("$")]
+    f = lambda s, k: float(s[10 * k:10 * k + 10])  # noqa: E731
+    om, ax = f(c[0], 2), [f(c[1], k) for k in (3, 4, 5)]
+    n = math.sqrt(sum(a * a for a in ax))
+    return {"v": [f(c[0], k) for k in (3, 4, 5)], "w": [om * a / n for a in ax], "c": [f(c[1], k) for k in (0, 1, 2)],
+            "card2_line": c[1]}
+
+
+def eval_spin(run, matsum_ids=("1", "2")):
+    """RunHealth 를 가짜 binout matsum(움직이는 파트 = 첫 KE > 0 — 운영에서는 Post SIF lasso)으로 돈다."""
+    import Runner.RunHealth as RH
+    real = RH.binout_health
+    RH.binout_health = lambda out_dir, post_sif=None, timeout=300: {"matsum": {"ids": [int(i) for i in matsum_ids],
+                                                                               "kinetic_energy": {"first": [1.0] * len(matsum_ids)}}}
+    try:
+        return RH.evaluate_run(str(run), use_binout=True)
+    finally:
+        RH.binout_health = real
+
+
+def test_a46(kcr):
+    print("[A46] 회전 런 첫 KE ≥ ½Mv²·(1−허용치) + min(0, 교차항 M·v·(ω×(x̄−c))) — 확실할 때만 invalid")
+    run, deck, rc, out = spin_run("base")
+    if rc != 0 or "*INITIAL_VELOCITY_GENERATION" not in deck:
+        check("소스 KMM 이 강체 회전 덱(IVG STYP 3)을 만든다", False, f"rc={rc} {out[-400:]}")
+        return
+    from Runner.DeckScan import scan_deck
+    iv = [x for x in scan_deck(str(run / "DropSet.k"))["initial_velocities"] if x.get("kw") == "*INITIAL_VELOCITY_GENERATION"]
+    card = ivg_of(deck)
+    check("DeckScan — IVG 카드 2 의 회전 중심(XC·YC·ZC)·축(NX·NY·NZ)을 읽는다",
+          len(iv) == 1 and iv[0].get("center") is not None
+          and max(abs(a - b) for a, b in zip(iv[0]["center"], card["c"])) < 1e-6
+          and iv[0].get("axis") and abs(iv[0]["omega"] / math.sqrt(40.0 ** 2 + 25.0 ** 2 + 250.0 ** 2) - 1) < 1e-3,   # KMM 유효 4자리
+          str(iv)[:300])
+    masses = spin_masses(run)
+    M = sum(m for m, _ in masses.values())
+    v_exp = math.sqrt(500.0 ** 2 + 3000.0 ** 2)
+    half = 0.5 * M * v_exp ** 2
+
+    write_spin_outputs(run, 1.03 * half, masses)
+    H = eval_spin(run)
+    check("병진 + 회전(첫 KE 1.03·½Mv²) → valid · 하한 비교함(ke0_one_sided) · 양쪽 비교는 안 함(ke0_compared False)",
+          H.get("verdict") == "valid" and H.get("ke0_one_sided") is True and H.get("ke0_compared") is False
+          and abs((H.get("ke0_lower_bound") or 0) / half - 1) < 0.02, f"{H.get('verdict')} {H.get('reasons')} "
+          f"{H.get('ke0_lower_bound')} {half}")
+    write_spin_outputs(run, 0.02 * half, masses)
+    H = eval_spin(run)
+    check("병진 초기 속도가 빠진 회전 런(첫 KE 0.02·½Mv² — 회전분만) → invalid · 까닭 '하한'",
+          H.get("verdict") == "invalid" and any("하한" in r for r in H.get("invalid_reasons") or []),
+          f"{H.get('verdict')} {H.get('reasons')}")
+    write_spin_outputs(run, 0.9 * half, masses)
+    H = eval_spin(run)
+    check("첫 KE 0.9·½Mv²(하한의 −10 %) → warn(invalid 아님 — 확실할 때만)", H.get("verdict") == "warn"
+          and any("하한" in r for r in H.get("warn_reasons") or []), f"{H.get('verdict')} {H.get('reasons')}")
+
+    # 교차항 — 회전 중심을 LS-DYNA 무게중심 x̄ 에서 d 만큼 옮기면 첫 KE = ½Mv² + M·v·(ω×(x̄−c)) + ½ωᵀIω. 음수 교차항(−15 %)만큼 낮은
+    # 첫 KE 는 정상이다 — 하한이 교차항을 넣으므로 valid(넣지 않으면 −15 % warn)
+    xbar = [sum(m * c[k] for m, c in masses.values()) / M for k in range(3)]
+    v, w = card["v"], card["w"]
+    vxw = [v[1] * w[2] - v[2] * w[1], v[2] * w[0] - v[0] * w[2], v[0] * w[1] - v[1] * w[0]]
+    n = math.sqrt(sum(x * x for x in vxw))
+    s = 0.15 * half / (M * n)
+    c_new = [xbar[k] + s * vxw[k] / n for k in range(3)]          # d = x̄ − c = −s·(v×ω)/|v×ω| → 교차항 = −M·s·|v×ω|
+    new2 = "".join(f"{x:10.4f}" for x in c_new) + card["card2_line"][30:]
+    (run / "DropSet.k").write_text(deck.replace(card["card2_line"], new2), encoding="utf-8")
+    cross = -M * s * n
+    write_spin_outputs(run, half + cross, masses)
+    H = eval_spin(run)
+    check("중심이 무게중심에서 벗어난 덱(교차항 −15 %) + 첫 KE = ½Mv² + 교차항 → valid(하한이 교차항을 넣는다)",
+          H.get("verdict") == "valid" and abs((H.get("ke0_cross_term") or 0) / cross - 1) < 0.02,
+          f"{H.get('verdict')} {H.get('reasons')} cross {H.get('ke0_cross_term')} / {cross}")
+    (run / "DropSet.k").write_text(deck, encoding="utf-8")
+
+    write_spin_outputs(run, 0.02 * half, masses, with_com=False)
+    H = eval_spin(run)
+    check("d3hsp 에 파트 무게중심이 없으면 하한 비교도 건너뛴다(교차항을 모른다 — 보수적) · invalid 아님 · 까닭 기록",
+          H.get("verdict") != "invalid" and H.get("ke0_one_sided") is False
+          and any("무게중심" in x for x in H.get("missing") or []), f"{H.get('verdict')} {H.get('missing')}")
+    write_spin_outputs(run, 0.02 * half, masses)
+    import Runner.RunHealth as RH
+    H = RH.evaluate_run(str(run), use_binout=False)
+    check("움직이는 파트 질량을 모르면(binout 없음·STYP 3 — 기대 KE 가 첫 KE 에서 역산) 하한 비교 없음(예전처럼 건너뜀)",
+          H.get("verdict") != "invalid" and not H.get("ke0_one_sided"), f"{H.get('verdict')} {H.get('reasons')}")
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -609,7 +748,7 @@ GOLDEN_A80 = {
     "sphere_base": "752d3ba931e770a54944550ea63f571cf5c30e6e073ae7a67aa2e587eabfc1ec",
 }
 
-TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80}
+TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46}
 
 
 def main():
