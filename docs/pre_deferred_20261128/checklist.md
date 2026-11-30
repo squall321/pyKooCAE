@@ -5,8 +5,8 @@
 ## 준비
 - [x] 미룬 일 조사(A 79 · B 31 · C 3묶음 · D 34)
 - [x] 작업 폴더 /data/koopark/Test_pre_deferred_20261128(기준 나무 gen_721fc9a, tools/corpus_run.py, kcr_tmp)
-- [ ] 말뭉치 기준 캐시(runs/corpus_base) + 같은 코드 자기 대조 25/25 같음
-- [ ] B 큰 넷(B01·B04·B12·B17) 사용자에게 묻기
+- [x] 말뭉치 기준 캐시(runs/corpus_base) + 같은 코드 자기 대조 — 23 같음, 08_RW_ref·09_RW_out 은 양쪽 rc 1(정해 둔 동작)
+- [x] B 큰 넷 사용자 결정(11-28) — B01 키 추가 · B04 덱 단위계+알림 · B12 기본 500+경고·문서 고침 · B17 알림 → A80~A83
 
 ## A — 작업 묶음별
 
@@ -49,6 +49,8 @@
 - [ ] A33 PART_EXCHANGE 를 *PIDS 여러 파트로 · M · v130/cn:20
 
 ### C3 판정·후처리 배선
+- [ ] A80 (B01 결정) KCR 후처리 키 — 세트 후처리·impact V6 플래그·헤드 동시 수 상한·단면 영상, CLI 와 1:1 이름, 키 없으면 sh 바이트 동일 · M · 메모리 project_kcr_postprocess_key_gaps
+- [ ] A81 (B04 결정) IMPACT 기본값(높이 0.5·크기 0.008·dt 1e-6)을 덱 단위계로 바꾸고 알림 — SI 덱은 그대로 · S~M · v139/PLAN.md KC-08
 - [ ] A46 회전 런에도 한쪽 KE 비교(첫 KE ≥ ½Mv²·(1−허용치)) · M · v139/cn:145
 - [ ] A47 stcx 판 성능(덱 두 번 훑기, 64 MB JSON 통째) · S~M · v139/cn:150
 - [ ] A54 sphere 자원 산정 남은 셋 — 파티션 합쳐 보기, 명시 0 일 때 W, has_opt 오인 · S~M · SPH/cn:92,93,122
@@ -84,7 +86,8 @@
 - [ ] A67 진동 시험·예제·회귀 R1~R10(tests/·Examples/vibration_source 없음) · S~M · PHASES.md:153
 - [ ] A68 DOE ≥1000 streaming · M · VIB/PLAN.md:53
 - [ ] A63 P5 절점·세그먼트 하중(LoadTarget, Part 기본이면 바이트 동일, SF 단위계는 B13) · L
-- [ ] A61 P3 cap_combination·가드·미리보기 — B12 결정 뒤(throttle 은 따로) · M
+- [ ] A61 P3 cap_combination·가드·미리보기(throttle 은 따로) · M
+- [ ] A83 (B12 결정) max_doe_count 기본 500 을 쓸 때 경고, 문서(IMPLEMENTATION·DECISIONS_OPEN)를 「기본 500, 시나리오로 바꿈」으로 · S
 
 ### K1 KAM
 - [ ] A69 AIRMESH 예제 사다리 4종 · S · AirMesh_checklist.md:49
@@ -93,6 +96,7 @@
 - [ ] A73 곡선 식에 쉼표(여러 인자 함수) · S~M · v126/cn:12
 
 ### R4 실수 칸 감사
+- [ ] A82 (B17 결정) KooDynaFloat 가 숫자 아닌 글을 기본값으로 읽을 때 키워드별로 모아 한 줄 ⚠️ — 읽기·출력은 그대로 · S~M
 - [ ] A13 남은 >10.3f·>10.3e 실수 칸(약 184곳) 가운데 덱 값이 들어오는 칸만 _e10/_real10 으로 — 0.000 잘림에 기대던 상수 경로를 먼저 찾는다 · M · SPH/cn:45,76 · v131/cn:81 · RDE/cn:86,107 · v136/cn:25
 
 ### T1 열
@@ -128,9 +132,9 @@
 ## B — 사용자 결정 필요
 | # | 결정할 것 | 기록된 선택지 | 권장 |
 |---|---|---|---|
-| B01 | KCR 후처리 키(세트 후처리·impact V6 플래그·헤드 동시 수·단면 영상) | CLI 와 1:1 이름 키 추가, 키 없으면 sh 바이트 동일 / 지금처럼 *_extra_args | 키 추가 |
+| B01 | KCR 후처리 키(세트 후처리·impact V6 플래그·헤드 동시 수·단면 영상) | CLI 와 1:1 이름 키 추가, 키 없으면 sh 바이트 동일 / 지금처럼 *_extra_args | **결정(11-28): 키 추가 → A80** |
 | B02·B03 | F 예제·/data/scenario 바닥판 SI 값(Grid5x5·Spacing5mm 도 같은 뿌리) | 프리셋과 예제 같이 / 예제만 / 그대로 | 사용자 판단(운영 결과가 바뀜) |
-| B04 | IMPACT 기본값이 SI 크기 | 덱 단위계를 따름 / 키 필수 / 그대로(관문 경고) | 덱 단위계 + 알림 |
+| B04 | IMPACT 기본값이 SI 크기 | 덱 단위계를 따름 / 키 필수 / 그대로(관문 경고) | **결정(11-28): 덱 단위계 + 알림 → A81** |
 | B05 | 옛 sphere·impact .sh 재생성 길 | --regen-sh 를 둠 / 안 둠 | 보류 |
 | B06 | DWI solver_command 가 /data/apptainers | /opt 로 / 그대로 | /opt(실행 검증은 C-1) |
 | B07 | LPT 대 라운드로빈 | 짧은 쪽 규칙 / 그대로(최대 약 2%) | 그대로 |
@@ -138,12 +142,12 @@
 | B09 | harvest 기본 선별 | top 우선 / hot-only | top 우선(현재안) |
 | B10 | 물성 파일 경로 | 사용자가 줌 | 입력 필요 |
 | B11 | 진동 P2.12 하드코드 검사 HOLD | 검토 뒤 커밋 / 버림 | 보류 |
-| B12 | 진동 DOE 정책 — Q8 「명시 강제」와 코드 기본값 500 이 어긋남 | Q8 대로 / 기본값 500 을 문서화 | 사용자 판단 |
+| B12 | 진동 DOE 정책 — Q8 「명시 강제」와 코드 기본값 500 이 어긋남 | Q8 대로 / 기본값 500 을 문서화 | **결정(11-28): 기본 500 + 경고, 문서 고침 → A83** |
 | B13 | 진동 SF 단위계(UNITS.md) | 사용자 검토 | 입력 필요 |
 | B14 | components_ref | 다시 연다 / YAGNI | YAGNI(현행) |
 | B15 | 15파이 충격체 500 g 대 600 g | — | 입력 필요 |
 | B16 | H8·H9 전달이 닿았는지 | — | 확인만 |
-| B17 | KooDynaFloat 의 조용한 기본값 | 그대로 / 알림 / 오류 | 알림 |
+| B17 | KooDynaFloat 의 조용한 기본값 | 그대로 / 알림 / 오류 | **결정(11-28): 알림 → A82** |
 | B18 | edge_map E5~E8 | 주석만 / 값 고침 / 새 이름 | 주석만 |
 | B19 | DROP V2 남은 P5~P7 | 아직 필요 / 버림 | 사용자 판단 |
 | B20 | robust DEPTH=3 을 바닥판 S2S 에도 | 고침(DROP 결과 바뀜) / 그대로 | 그대로 |
