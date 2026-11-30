@@ -10386,6 +10386,7 @@ class Part(DynaKeyword):
                 name_params = self.parse_whole(partith[j], [80])
                 parameterList.append(name_params)
                 data_params = self.parse_whole(partith[j + 1], [10, 10, 10, 10, 10, 10, 10, 10])
+                data_params[1] = _secid_label(data_params[1])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
                 parameterList.append(data_params)
                 parameterMatrix.append(parameterList)
             self.parameters.append(parameterMatrix)
@@ -10530,8 +10531,10 @@ class PartContact(DynaKeyword):
                       f"원문 그대로 둔다(그 파트의 요소는 KMM 이 읽지 못한다)")
                 self.parameters.append([])
                 continue
-            self.parameters.append([[[lines[k][:80]], self.parse_whole(lines[k + 1], [10] * 8), lines[k + 2]]
-                                    for k in range(0, len(lines), 3)])
+            sets = [[[lines[k][:80]], self.parse_whole(lines[k + 1], [10] * 8), lines[k + 2]] for k in range(0, len(lines), 3)]
+            for s in sets:
+                s[1][1] = _secid_label(s[1][1])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
+            self.parameters.append(sets)
 
     def getPartList(self):
         """[이름, PID, SECID, MID, EOSID, HGID, GRAV, ADPOPT, TMID, 접촉 카드 원문] — *PART 의 getPartList 에 접촉 카드를 더한 꼴."""
@@ -10912,6 +10915,7 @@ class SectionBeam(DynaKeyword):
         for i in range(len(section_beam_keywords)):
             parameterList = []
             parameters = self.parse_whole(section_beam_keywords[i][0], [10, 10, 10, 10, 10, 10, 10, 10])
+            parameters[0] = _secid_label(parameters[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
             parameterList.append(parameters)
             # card2 이후 전 라인 보존 — 표준단면(CST≠0, SECTION_NN 라벨)·연속 카드 포함.
             # (기존: 고정 2줄 가정 → 1줄 블록 IndexError, 3줄+ 블록 뒷라인 소실)
@@ -10963,6 +10967,7 @@ class SectionBeamTitle(DynaKeyword):
             parameters = self.parse_whole(section_beam_keywords[i][0], [80])
             parameterList.append(parameters)
             parameters = self.parse_whole(section_beam_keywords[i][1], [10, 10, 10, 10, 10, 10, 10, 10])
+            parameters[0] = _secid_label(parameters[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
             parameterList.append(parameters)
             # card2 이후 전 라인 보존 — 표준단면·연속 카드 포함.
             # (기존: 고정 3줄 가정 → 2줄 블록(title+card1) IndexError, 4줄+ 뒷라인 소실)
@@ -11094,6 +11099,49 @@ def _title_gap(lines, k, fmt):
     return j - k if j + 1 < n and _first_int(lines[j + 1], fmt) is not None else 0
 
 
+# 이름 SECID — R16 *PART Remark 7: SECID 는 *PART·*SECTION 에서 "a 10-character alphanumeric variable … such as "HS Steel""
+# 로도 쓸 수 있다(plabel=y). KMM 단면·파트는 정수 번호만 다뤄, 예전엔 이름 단면을 버리고(알림만) 파트 SECID 가 조용히 0 이었다
+# (미룬 일 A04). ReadInputFile 이 덱마다 이름 → 번호 표를 채우고(DynaManager._map_secid_labels), 단면 카드 1·*PART 카드 2 를
+# 읽는 자리(_secid_label)가 그 번호로 바꾼다 — 출력은 *SECTION·*PART 모두 번호다.
+_SECID_LABELS = {}
+_SECID_SCAN = None   # 미리 훑기 중이면 {'labels': 단면 카드 1 의 이름 집합, 'max': 숫자 SECID 최댓값}
+_NUMERIC_FIELD = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eEdD][+-]?\d+)?")
+
+
+def _secid_is_label(text):
+    """이름 SECID 인가 — 비지 않고, 수가 아니고, 치환 못 한 &참조가 아닌 글."""
+    s = str(text).strip()
+    return bool(s) and not _NUMERIC_FIELD.fullmatch(s) and not s.lstrip('-').startswith('&')
+
+
+def _secid_label(field):
+    """단면 카드 1·*PART 카드 2 의 SECID 칸 — 이 덱에서 번호를 매긴 이름이면 그 번호 글, 아니면 칸 그대로. 미리 훑기 중이면
+    칸을 모으기만 한다(_SECID_SCAN)."""
+    s = str(field).strip()
+    if _SECID_SCAN is not None:
+        v = _whole_int(s)
+        if v is not None:
+            if 0 < v <= 2147483647:
+                _SECID_SCAN['max'] = max(_SECID_SCAN['max'], v)
+        elif _secid_is_label(s):
+            _SECID_SCAN['labels'].add(s)
+        return field
+    n = _SECID_LABELS.get(s) if s else None
+    return str(n) if n is not None else field
+
+
+def _secid_labels_set(mapping):
+    global _SECID_LABELS
+    _SECID_LABELS = dict(mapping)
+
+
+def _secid_scan(on):
+    """미리 훑기를 켜고(on=True) 끈다 — 끌 때 모은 것을 돌려준다."""
+    global _SECID_SCAN
+    got, _SECID_SCAN = _SECID_SCAN, ({'labels': set(), 'max': 0} if on else None)
+    return got
+
+
 def _secid_bad(sid_field, keyword, n_cards):
     """SECID 가 빈 칸·정수 아님·0 이하면 알리고 참 — 그런 카드 묶음으로 단면을 만들면 새 번호(maxid+1)를 받아 뒤의 실제 단면
     번호를 밀어내고 파트가 그 유령을 가리켰다(리뷰 W 🔴1·X 🔴1). KMM 은 이름(문자) SECID 를 지원하지 않는다."""
@@ -11173,6 +11221,7 @@ def _section_card_sets(lines, fmt, title, shell, keyword):
             m = 1 + max(_dyna_int(c5[0], 0), 0) + -(-max(_dyna_int(c5[5], 0), 0) // 8)
             cs.append(("RAW", _long_raw_to_std(lines[k:k + m], fmt, keyword)))   # long 이면 10칸으로(v131 리뷰 R1)
             k += m
+        c1[0] = _secid_label(c1[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
         if _secid_bad(c1[0], keyword, len(cs)):
             continue
         sets.append(cs)
@@ -11436,6 +11485,7 @@ class SectionSolid(DynaKeyword):
                     continue
                 parameters = _card_fields(str(block[j]), fmt)
                 raw, j = _solid_user_cards(block, j + 1, fmt, parameters, "SECTION_SOLID")   # ELFORM 101~105 카드(v131 P4)
+                parameters[0] = _secid_label(parameters[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
                 if _secid_bad(parameters[0], "SECTION_SOLID", 1 + (len(raw[1]) if raw else 0)):
                     continue
                 self.parameters.append([parameters] + ([raw] if raw else []))
@@ -11512,6 +11562,7 @@ class SectionSolidTitle(DynaKeyword):
                 name_params = _title_field(str(block[k]), fmt)
                 data_params = _card_fields(str(block[k + 1]), fmt)
                 raw, k = _solid_user_cards(block, k + 2, fmt, data_params, "SECTION_SOLID_TITLE")   # ELFORM 101~105 카드(v131 P4)
+                data_params[0] = _secid_label(data_params[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
                 if _secid_bad(data_params[0], "SECTION_SOLID_TITLE", 2 + (len(raw[1]) if raw else 0)):
                     continue
                 self.parameters.append([name_params, data_params] + ([raw] if raw else []))
@@ -11578,6 +11629,7 @@ class SectionSolidPeri(DynaKeyword):
             block = section_solid_keywords[i]
             for j in range(0, len(block) - 1, 2):
                 card1 = self.parse_whole(block[j], [10, 10])
+                card1[0] = _secid_label(card1[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
                 card2 = self.parse_whole(block[j + 1], [10, 10])
                 self.parameters.append([card1, card2])
             
@@ -11634,6 +11686,7 @@ class SectionSolidPeriTitle(DynaKeyword):
             for j in range(0, len(block) - 2, 3):
                 name_params = self.parse_whole(block[j], [80])
                 card1 = self.parse_whole(block[j + 1], [10, 10])
+                card1[0] = _secid_label(card1[0])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
                 card2 = self.parse_whole(block[j + 2], [10, 10])
                 self.parameters.append([name_params, card1, card2])
             
@@ -14527,6 +14580,104 @@ class DynaManager():
             file.write("*END\n")
 
 
+    # 단면 카드 1 을 읽는 파서(이름 SECID 를 _secid_label 로 번호로 바꾸는 자리)와 그 키워드 — 임포터가 단면 매니저로 읽는다
+    _SECID_SECTION_PARSERS = (("SECTION_SHELL", "SectionShell"), ("SECTION_SHELL_TITLE", "SectionShellTitle"),
+                              ("SECTION_TSHELL", "SectionTShell"), ("SECTION_TSHELL_TITLE", "SectionTShellTitle"),
+                              ("SECTION_SOLID", "SectionSolid"), ("SECTION_SOLID_TITLE", "SectionSolidTitle"),
+                              ("SECTION_BEAM", "SectionBeam"), ("SECTION_BEAM_TITLE", "SectionBeamTitle"),
+                              ("SECTION_SOLID_PERI", "SectionSolidPeri"), ("SECTION_SOLID_PERI_TITLE", "SectionSolidPeriTitle"))
+
+    def _map_secid_labels(self, keyword_dict):
+        """이름 SECID(R16 *PART Remark 7) → 이 덱의 번호 표를 정한다(미룬 일 A04). *PART·*PART_CONTACT 카드 2 가 이름을 쓰고 KMM 이
+        읽는 단면 카드 1 에 같은 이름이 있으면, 덱의 단면 번호(해석·원문 모두)보다 큰 번호를 첫 쓰임 차례로 매긴다. 어느 *PART 도 쓰지
+        않는 이름 단면은 예전처럼 읽지 않는다(유령 단면 막기 — 리뷰 X). 원문으로 지나가는 *PART 변형(_INERTIA 등)이 같은 이름을
+        쓰면 그 글은 바꿀 수 없어 번호를 매기지 않는다(예전처럼 단면을 버린다). 번호를 매기지 못한 *PART 이름은 🔴 로 알린다."""
+        import contextlib
+        import io
+        _secid_labels_set({})
+        try:
+            fmts = getattr(self, "_block_formats", {}) or {}
+            uses, pc_ok = {}, True   # 이름 → [PID…] (*PART·*PART_CONTACT 카드 2)
+            with contextlib.redirect_stdout(io.StringIO()):
+                rows = []
+                if keyword_dict.get("PART"):
+                    p = Part()
+                    p.parse(keyword_dict["PART"])
+                    rows += p.getPartList()
+                if keyword_dict.get("PART_CONTACT"):
+                    pc = PartContact()
+                    pc.parse(keyword_dict["PART_CONTACT"])
+                    pc_ok = pc.ok
+                    rows += pc.getPartList() if pc.ok else []
+            for row in rows:
+                if len(row) > 2 and _secid_is_label(row[2]):
+                    uses.setdefault(str(row[2]).strip(), []).append(str(row[1]).strip())
+            if not uses:
+                return
+            # 원문으로 지나가는 *PART 변형 — 칸 둘째(SECID 자리)에 그 이름이 있는 줄
+            raw_refs = {}
+            for kw, blocks in keyword_dict.items():
+                if not isinstance(kw, str) or not kw.startswith("PART") or kw == "PART" or (kw == "PART_CONTACT" and pc_ok):
+                    continue
+                kfmts = fmts.get(kw, [])
+                for bi, block in enumerate(blocks):
+                    w = 20 if (bi < len(kfmts) and kfmts[bi] == "long") else 10
+                    for ln in block if isinstance(block, list) else ():
+                        s = str(ln).replace("\n", "")
+                        f = s.split(",")[1] if "," in s else s[w:2 * w]
+                        if f.strip() in uses:
+                            raw_refs.setdefault(f.strip(), set()).add("*" + kw)
+            # 단면 카드 1 — 파서를 조용히 한 번 돌려 이름·숫자 SECID 를 모은다(카드 자리는 파서가 정한다)
+            _secid_scan(True)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    for kw, cls in self._SECID_SECTION_PARSERS:
+                        if keyword_dict.get(kw):
+                            obj = globals()[cls]()
+                            obj.block_formats = fmts.get(kw, [])
+                            try:
+                                obj.parse(keyword_dict[kw])
+                            except Exception:
+                                pass
+            finally:
+                scan = _secid_scan(False)
+            top = scan["max"]
+            parsed = {k for k, _ in self._SECID_SECTION_PARSERS}
+            for kw, blocks in keyword_dict.items():   # 원문 단면(*SECTION_DISCRETE 등) 번호 — 데이터 줄 첫 칸의 순수 정수
+                if not isinstance(kw, str) or not kw.startswith("SECTION_") or kw in parsed:
+                    continue
+                kfmts = fmts.get(kw, [])
+                for bi, block in enumerate(blocks):
+                    w = 20 if (bi < len(kfmts) and kfmts[bi] == "long") else 10
+                    lines = [str(l) for l in block if not str(l).lstrip().startswith("$")] if isinstance(block, list) else []
+                    for ln in (lines[1:] if kw.endswith("_TITLE") else lines):
+                        tok = (ln.split(",")[0] if "," in ln else ln[:w]).strip()
+                        if re.fullmatch(r"\+?\d+", tok) and 0 < int(tok) <= 2147483647:
+                            top = max(top, int(tok))
+            mapping, left = {}, []
+            for lab, pids in uses.items():
+                if lab in raw_refs:
+                    left.append((lab, pids, f"원문으로 지나가는 {', '.join(sorted(raw_refs[lab]))} 도 그 이름을 써(그 글은 바꿀 수 "
+                                            f"없다) 번호로 바꾸지 않는다 — 그 이름의 단면은 예전처럼 읽지 않는다"))
+                elif lab not in scan["labels"]:
+                    left.append((lab, pids, "그 이름의 단면 카드(*SECTION_SHELL·TSHELL·SOLID·BEAM)가 없다"))
+                elif top + 1 > 2147483647:
+                    left.append((lab, pids, "번호가 4바이트 정수를 넘는다"))
+                else:
+                    top += 1
+                    mapping[lab] = top
+            _secid_labels_set(mapping)
+            if mapping:
+                print(f"  ⚠️ 이름 SECID {', '.join(repr(k) + '→' + str(v) for k, v in mapping.items())} — KMM 은 단면을 번호로만 다뤄 "
+                      f"*SECTION·*PART 에 그 번호로 쓴다(R16 *PART Remark 7: 이름은 plabel=y 로 돌린다 — 번호로 바뀐 출력은 필요 없다)")
+            for lab, pids, why in left:
+                print(f"  🔴 *PART {', '.join(pids[:5])}{' …' if len(pids) > 5 else ''}: 이름 SECID {lab!r} — {why}. 그 파트의 SECID 는 "
+                      f"0 으로 읽힌다(덱 확인)")
+        except Exception as e:   # 이 기능에서 예외가 나면 이름은 예전처럼(단면 버림·SECID 0) 둔다
+            _secid_scan(False)
+            _secid_labels_set({})
+            print(f"  Warning: 이름 SECID 를 번호로 바꾸지 못했다(예전처럼 둔다): {e}")
+
     def _split_multi_entity_blocks(self, keyword_dict):
         """한 키워드 블록에 개체가 여럿이면 개체마다 블록으로 나눈다 — 클래스는 블록마다 첫 개체만 읽어 나머지가 rc 0 으로
         빠졌다(남은 결함 A5. KooRemapper 가 *MAT_ELASTIC 두 개체를 한 블록에 쓴다). *RIGIDWALL_PLANAR 는 끝 빈 줄 때문에 세 줄이
@@ -14580,6 +14731,7 @@ class DynaManager():
             self._param_resolver.ResetDuplicateState()   # 중복 규칙은 덱마다 — 값 표는 예전처럼 이어 둔다
         lines_with_asterisk, keyword_dict = self.ReadKeywordsfromFile(path,lines_with_asterisk, keyword_dict)
         self._split_multi_entity_blocks(keyword_dict)   # 한 키워드 아래 여러 개체(남은 결함 A5·A6)
+        self._map_secid_labels(keyword_dict)            # 이름 SECID → 번호(미룬 일 A04) — 아래 단면·*PART 파서가 쓴다
         # 다운스트림 (DECOMPOSE_K, MERGE_K, fallback writer 등)에서 raw 키워드 데이터 접근용
         self._raw_keyword_dict = keyword_dict
         self._raw_keywords_seen = list(dict.fromkeys(lines_with_asterisk))
@@ -16673,6 +16825,7 @@ class DynaManager():
 
             file.write("*END\n")
             file.close()
+            _secid_labels_set({})   # 이 덱의 이름 SECID 표는 파서가 다 썼다(미룬 일 A04)
 
             self.dynaKeywordMan = dynaKeywordMan
             if writelog == True:

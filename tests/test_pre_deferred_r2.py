@@ -143,9 +143,89 @@ def a03():
           rc == 0 and "&fric" not in g and "0.15" in g and "⚠️" in log and "&fric" in log and "prm.k" in log, f"rc={rc} " + log[-400:])
 
 
+# ── A04 ────────────────────────────────────────────────────────────────────────────────────────────────
+GRID = "*NODE\n" + "".join(f"{j * 4 + i + 101:8d}{float(i):16.6f}{float(j):16.6f}{5.0:16.6f}\n" for j in range(4) for i in range(4))
+SHELLS2 = "*ELEMENT_SHELL\n" + "".join(f"{20 + k:8d}{2:8d}{a + 100:8d}{a + 101:8d}{a + 105:8d}{a + 104:8d}\n"
+                                       for k, a in enumerate((1, 2, 3, 5, 6, 7, 9, 10, 11), start=1))
+
+
+def a04_deck(part2="*PART\nskin\n" + f10(2, "skinsec", 1), sec="*SECTION_SHELL\n" + f10("skinsec", 2) + f10(0.5, 0.5, 0.5, 0.5),
+             extra=""):
+    """파트 1(솔리드, 단면 1) + 파트 2(셸 9개, 이름 SECID)."""
+    return R.cube_deck(GRID + SHELLS2 + part2 + sec + extra)
+
+
+def sections(text):
+    """출력 단면 → {SECID: (키워드, 카드 1 둘째 칸, 카드 2 첫 칸)}."""
+    out, lines = {}, text.splitlines()
+    for i, ln in enumerate(lines):
+        u = ln.strip().upper()
+        if not u.startswith("*SECTION_"):
+            continue
+        data = []
+        for x in lines[i + 1:i + 6]:
+            if x.startswith("*"):
+                break
+            if not x.startswith("$"):
+                data.append(x)
+        if u.endswith("_TITLE"):
+            data = data[1:]
+        sid = R.try_(lambda: int(float(data[0][:10])))
+        if sid is not None:
+            out[sid] = (u.replace("_TITLE", ""), data[0][10:20].strip(), data[1][:10].strip() if len(data) > 1 else "")
+    return out
+
+
+def a04():
+    print("[A04] 이름 SECID(R16 *PART Remark 7) — 이름 → 번호")
+    d, rc, log = R.run("a04_shell", {"model.k": a04_deck()})
+    t = R.read(d, "model_trans.k")
+    secs, parts = sections(t), R.part_cards(t)
+    check("[A04] *SECTION_SHELL 'skinsec' → 번호 2(덱의 단면 번호 1 다음), 파트 2 의 SECID 2, 두께 0.5 그대로, ⚠️ 이름·번호",
+          rc == 0 and secs.get(2, ("",))[0] == "*SECTION_SHELL" and R.try_(lambda: float(secs[2][2])) == 0.5
+          and parts.get(2) == (2, 1) and "⚠️" in log and "'skinsec'" in log, f"rc={rc} {secs} {parts} " + log[-400:])
+    check("[A04] 셸 9개가 남는다(요소 소실 없음)", len(R.elements(t, "*ELEMENT_SHELL")) == 9, str(len(R.elements(t, "*ELEMENT_SHELL"))))
+    dump = R.read(d, "model_dump.k")
+    check("[A04] 리더 덤프도 *PART·*SECTION 이 같은 번호(2) — 덤프를 다시 읽을 수 있다", "skinsec" not in dump
+          and R.part_cards(dump).get(2, (0,))[0] == 2 and 2 in sections(dump), f"{R.part_cards(dump)} {sections(dump)}")
+    # 큰 번호·_TITLE·솔리드·공백 든 이름·쉼표 줄
+    deck = a04_deck(part2="*PART\nskin\n2,skin sec,1\n*PART\nblk\n" + f10(3, "solidA", 1),
+                    sec="*SECTION_SHELL_TITLE\nmy shell\nskin sec,2\n0.5,0.5,0.5,0.5\n*SECTION_SOLID_TITLE\nmy solid\n" + f10("solidA", 2)
+                    + "*SECTION_SOLID\n" + f10(40, 1))
+    d, rc, log = R.run("a04_mix", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    secs, parts = sections(t), R.part_cards(t)
+    check("[A04] 쉼표 줄 'skin sec'(공백 든 이름)·_TITLE·솔리드 'solidA' → 41·42(덱 최대 SECID 40 다음), 파트가 그 번호",
+          rc == 0 and parts.get(2, (0,))[0] == 41 and parts.get(3, (0,))[0] == 42 and secs.get(41, ("",))[0] == "*SECTION_SHELL"
+          and secs.get(42, ("",))[0] == "*SECTION_SOLID" and secs.get(40, ("",))[0] == "*SECTION_SOLID", f"rc={rc} {secs} {parts} " + log[-400:])
+    # 단면이 없는 이름 — 예전처럼 SECID 0, 🔴 로 알림
+    d, rc, log = R.run("a04_nosec", {"model.k": a04_deck(sec="*SECTION_SHELL\n" + f10(5, 2) + f10(0.5, 0.5, 0.5, 0.5))})
+    t = R.read(d, "model_trans.k")
+    check("[A04] *PART 의 이름 SECID 에 맞는 단면이 없다 — 🔴 알림(이름), SECID 는 예전처럼 0",
+          rc == 0 and "🔴" in log and "'skinsec'" in log and R.part_cards(t).get(2, (None,))[0] == 0, f"rc={rc} " + log[-400:])
+    # 원문으로 지나가는 *PART_INERTIA 도 그 이름을 쓴다 — 글을 바꿀 수 없어 번호를 매기지 않는다(예전처럼 단면 버림) + 🔴
+    inert = ("*PART_INERTIA\nrigid\n" + f10(9, "skinsec", 1) + f10(0.0, 0.0, 0.0, 1.0, 0, 0) + f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0)
+             + f10(0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+    d, rc, log = R.run("a04_inertia", {"model.k": a04_deck(extra=inert)})
+    t = R.read(d, "model_trans.k")
+    check("[A04] 원문 *PART_INERTIA 도 쓰는 이름 — 번호를 매기지 않고 🔴(그 까닭), *PART_INERTIA 원문 그대로",
+          "🔴" in log and "*PART_INERTIA" in log and "skinsec" in t and 2 not in sections(t), f"rc={rc} {sections(t)} " + log[-400:])
+    # 어느 *PART 도 쓰지 않는 이름 단면 — 예전처럼 읽지 않고 알림(유령 단면 막기, 리뷰 X)
+    d, rc, log = R.run("a04_unref", {"model.k": a04_deck(part2="*PART\nskin\n" + f10(2, 1, 1), sec="*SECTION_SHELL\n" + f10("abc", 2)
+                                                         + f10(0.5, 0.5, 0.5, 0.5))})
+    check("[A04] 쓰는 *PART 가 없는 이름 단면 'abc' — 예전처럼 단면으로 읽지 않고 알림, 번호 매김 알림 없음",
+          rc == 0 and "'abc'" in log and "번호로" not in log, f"rc={rc} " + log[-300:])
+    # DROP — 모드 덱에서도 같은 번호, 바닥판 단면은 그 다음 번호
+    d, rc, log = R.run("a04_drop", {"model.k": a04_deck()}, R.drop([0]))
+    ds = R.dropsets(d)
+    secs, parts = (sections(ds[0]), R.part_cards(ds[0])) if ds else ({}, {})
+    check("[A04] DROP DropSet.k — 파트 2 → 단면 2(셸 두께 0.5), 바닥판 단면은 3", rc == 0 and parts.get(2) == (2, 1)
+          and R.try_(lambda: float(secs[2][2])) == 0.5 and 3 in secs, f"rc={rc} {secs} {parts} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a03", a03),):
+    for name, fn in (("a03", a03), ("a04", a04)):
         if not only or name in only:
             fn()
     print()
