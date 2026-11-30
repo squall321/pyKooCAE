@@ -719,7 +719,7 @@ echo "[sphere_report] done: $REPORT_HTML"
 """
 
 
-def build_impact_report_sh(output_dir, sif_path=None, options=None, scenario_json=None):
+def build_impact_report_sh(output_dir, sif_path=None, options=None, scenario_json=None, project_name=None):
     """전위치 부분충격(IMPACT) 통합 impact_report.sh 텍스트 생성.
 
     sphere_report 와 같은 aggregate 리포트지만 더 단순하다:
@@ -741,6 +741,9 @@ def build_impact_report_sh(output_dir, sif_path=None, options=None, scenario_jso
 
         scenario_json: scenario.json 경로 (optional). output_dir 이름이 output 이 아닐 때
             test_dir 에 링크해 리포트의 project_name 을 살린다.
+        project_name: scenario_json 을 모를 때(체인 Designer) output_dir 이름이 output 이 아니면 test_dir 에
+            {"project_name": …} 만 든 scenario.json 을 쓴다 — 없으면 리포트 이름이 '.impact_root' 가 됐다(A58).
+            이름이 output 이거나 scenario_json 이 있으면 쓰지 않는다(셸 그대로).
 
     Returns:
         sh 스크립트 문자열. 종료 코드: 0 성공, 2 SIF 없음, IMPACT_RC_NO_TOOL 구버전 SIF(건너뜀),
@@ -773,6 +776,11 @@ TEST_DIR="$(dirname "$OUTPUT_DIR")"
         scenario_link = ""
         if scenario_json:
             scenario_link = f'ln -sfn {shlex.quote(os.path.abspath(str(scenario_json)))} "$TEST_DIR/scenario.json"\n'
+        elif project_name:   # A58 — 로더는 test_dir/scenario.json 의 project_name 만 쓴다(없으면 test_dir 이름 '.impact_root')
+            import json as _json
+            scenario_link = (f'rm -f "$TEST_DIR/scenario.json"\n'
+                             f'printf \'%s\\n\' {shlex.quote(_json.dumps({"project_name": str(project_name)}, ensure_ascii=False))}'
+                             f' > "$TEST_DIR/scenario.json"\n')
         # output_dir 자체를 링크하면 output_dir 안에 자기 자신을 가리키는 고리가 생긴다 — 런 폴더만 링크
         test_dir_block = f"""# koo_impact_report 는 <test_dir>/output 만 읽는다 — output_dir 이름이 output 이 아니라서
 # output_dir/.impact_root/output/ 에 런 폴더(Run_*·results) 링크를 만들어 test_dir 로 쓴다
@@ -860,7 +868,7 @@ def report_mode_from_runner_config(runner_config):
 
 
 def build_deep_report_sbatch(run_dir, sh_path, options=None, environment=None,
-                              dependency_id=None, job_name_suffix=""):
+                              dependency_id=None, job_name_suffix="", log_prefix=None):
     """단일 시뮬용 deep_report sbatch (separate_job 모드).
 
     LS-DYNA 잡 끝나면 dependent 잡으로 별도 노드에서 deep_report 실행 → 시뮬 노드 해방.
@@ -872,6 +880,7 @@ def build_deep_report_sbatch(run_dir, sh_path, options=None, environment=None,
         environment: dict (ncpu, memory, partition default fallback)
         dependency_id: Slurm job ID (afterok). 없으면 즉시 실행
         job_name_suffix: 잡 이름 suffix (보통 Run_id)
+        log_prefix: 주면 --output·--error 가 <log_prefix>.slurm.out·.err (DWI 케이스 공용 sbatch 는 %j — A58). 없으면 run_dir 아래
 
     Returns:
         sbatch 텍스트
@@ -892,10 +901,11 @@ def build_deep_report_sbatch(run_dir, sh_path, options=None, environment=None,
     partition_line = f"#SBATCH --partition={partition}\n" if partition else ""
 
     suffix = f"_{job_name_suffix}" if job_name_suffix else ""
+    log = log_prefix or f"{run_dir}/deep_report"
     return f"""#!/bin/bash
 #SBATCH --job-name=deep_report{suffix}
-#SBATCH --output={run_dir}/deep_report.slurm.out
-#SBATCH --error={run_dir}/deep_report.slurm.err
+#SBATCH --output={log}.slurm.out
+#SBATCH --error={log}.slurm.err
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={ncpu}
 #SBATCH --mem={memory}

@@ -945,6 +945,104 @@ def test_a54(kcr):
           all(got[(n, k)] == py[k] for n in fns for k in ("old", "new")), str(got))
 
 
+# ── [A58] DWI separate_job · .impact_root 이름 ─────────────────────────────────
+A58_KMM = r"""#!/bin/bash
+# 가짜 KooMeshModifier — step config 의 *RunDirectoryMode 폴더 아래 Run_*/Output/ 에 덱을 둔다
+dir=$(grep -m1 '^\*RunDirectoryMode' "$1" | cut -d, -f3)
+run="$dir/Run_20261130_000000_kmm"
+mkdir -p "$run/Output"
+echo "*KEYWORD" > "$run/Output/DropWeightImpactTestSet.k"
+"""
+A58_DYNA = "#!/bin/bash\n# 가짜 LS-DYNA — d3plot 만 남긴다\ntouch d3plot\nexit \"${FAKE_DYNA_RC:-0}\"\n"
+A58_SBATCH = ("#!/bin/bash\n# 가짜 sbatch — 인자를 적고 --parsable 이면 번호만\necho \"$@\" >> \"$FAKE_SBATCH_LOG\"\n"
+              "case \" $* \" in *\" --parsable \"*) echo 4242;; *) echo \"Submitted batch job 4242\";; esac\n")
+
+
+def dwi_run_sh_text(deep_sh=None):
+    """_generate_dwi_run_sh 의 글(고정 경로) — 바꾸기 전 코드와 견준다."""
+    from Runner.DropWeightImpactWorkflow import _generate_dwi_run_sh
+    d = os.path.realpath(EPT.new_tmp("c3_a58_runsh_"))
+    p = os.path.join(d, "run.sh")
+    _generate_dwi_run_sh(p, "/data/x/dwi_output", "/data/x/dwi_output/configs", 3,
+                         {"ncpu": 2, "memory": "2G", "partition": "normal", "koomeshmodifier_path": "/opt/x/kmm"},
+                         project_name="RR", deep_sh=deep_sh)
+    return Path(p).read_text(encoding="utf-8")
+
+
+def test_a58(kcr):
+    from Runner.PostprocessShellGenerator import build_impact_report_sh
+    print("[A58] ① DWI auto_deep_mode separate_job — 케이스마다 LS-DYNA 뒤 deep 잡을 따로 낸다(예전엔 알림만·deep 없음)")
+    for name, ds in (("run_sh_nodeep", None), ("run_sh_inline", "/data/x/dwi_output/deep_report_case.sh")):
+        dg = hashlib.sha256(dwi_run_sh_text(ds).encode("utf-8")).hexdigest()
+        check(f"{name}: run.sh(deep 없음·inline) 바이트 == 바꾸기 전", dg == GOLDEN_A58.get(name), f"{dg} != {GOLDEN_A58.get(name)}")
+    tools = Path(os.path.realpath(EPT.new_tmp("c3_a58_tools_")))
+    for n, body in (("kmm", A58_KMM), ("dyna", A58_DYNA), ("sbatch", A58_SBATCH)):
+        (tools / n).write_text(body, encoding="utf-8")
+        (tools / n).chmod(0o755)
+    binp = fake_bin("a58")
+    d = Path(os.path.realpath(EPT.new_tmp("c3_a58_dwi_")))
+    (d / "tiny.k").write_text("*KEYWORD\n*NODE\n       1       0.0       0.0       0.0\n"
+                              "       2     100.0      50.0       0.0\n       3      50.0      25.0       1.0\n*END\n", encoding="utf-8")
+    sc = {"project_name": "C3_DWI", "mode": "drop_weight_impact", "model_file": "tiny.k", "output_dir": "dwi_output",
+          "simulation_params": {"impactor": {"type": "Sphere", "radius": 5.0, "height": 100},
+                                "locations": {"mode": "list", "points": [[10, 10], [20, 10]]}},
+          "environment": {"ncpu": 2, "memory": "2G", "partition": "normal", "koomeshmodifier_path": str(tools / "kmm"),
+                          "solver_command": str(tools / "dyna")},
+          "postprocess": {"enabled": True, "auto_deep_mode": "separate_job", "sif_path": os.path.join(binp, "fake.sif"),
+                          "deep_ncpu": 3, "deep_memory": "6G"}}
+    (d / "scenario.json").write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
+    p = subprocess.run([sys.executable, str(ROOT / "KooChainRun"), "prepare", "scenario.json"], cwd=str(d),
+                       capture_output=True, text=True, timeout=300)
+    out_dir = d / "dwi_output"
+    run_text = (out_dir / "run.sh").read_text(encoding="utf-8") if (out_dir / "run.sh").exists() else ""
+    sb = out_dir / "deep_report_case.sbatch"
+    sbt = sb.read_text(encoding="utf-8") if sb.exists() else ""
+    check("prepare — deep_report_case.sh·deep_report_case.sbatch(deep_ncpu 3·6G, 로그 logs/deep_report_%j, 인자 $1 = 실행 폴더) · "
+          "'지원하지 않는다' 알림 없음", p.returncode == 0 and (out_dir / "deep_report_case.sh").exists()
+          and "#SBATCH --cpus-per-task=3" in sbt and "#SBATCH --mem=6G" in sbt
+          and f"#SBATCH --output={out_dir}/logs/deep_report_%j.slurm.out" in sbt and '"$1"' in sbt
+          and "지원하지 않는다" not in p.stdout and "deep_report_case.sbatch" in run_text, p.stdout[-500:] + sbt[:400])
+    sblog = d / "sbatch.log"
+    env = dict(os.environ, PATH=f"{tools}:{binp}:{os.environ['PATH']}", FAKE_SBATCH_LOG=str(sblog), SLURM_ARRAY_TASK_ID="1")
+    r = subprocess.run(["bash", str(out_dir / "run.sh")], cwd=str(d), env=env, capture_output=True, text=True, timeout=120)
+    runs = sorted((out_dir / "results").glob("dwi_*/Run_*"))
+    exec_dir = str(runs[0] / "Output") if runs else "?"
+    calls = sblog.read_text(encoding="utf-8").splitlines() if sblog.exists() else []
+    jobs = (out_dir / "deep_report_jobs.txt").read_text(encoding="utf-8") if (out_dir / "deep_report_jobs.txt").exists() else ""
+    check("run.sh(케이스 1) — LS-DYNA 정상 뒤 sbatch --parsable deep_report_case.sbatch <실행 폴더> 한 번 · 잡 번호 기록 · PASS",
+          calls == [f"--parsable {sb} {exec_dir}"] and jobs == f"4242\t{runs[0].name}\n"
+          and (runs[0].parent / "status.txt").read_text().strip() == "PASS", f"{calls} {jobs!r} {r.stdout[-400:]} {r.stderr[-300:]}")
+    rr = subprocess.run(["bash", str(sb), exec_dir], cwd=str(d), env=dict(env, FAKE_DEEP_HELP=""), capture_output=True, text=True,
+                        timeout=120)
+    check("deep_report_case.sbatch <실행 폴더> — 그 런에 deep(report/result.json·analysis_result.json) · rc 0",
+          rr.returncode == 0 and (Path(exec_dir) / "report" / "analysis_result.json").exists(), f"{rr.returncode} {rr.stderr[-300:]}")
+    sblog.write_text("", encoding="utf-8")
+    r2 = subprocess.run(["bash", str(out_dir / "run.sh")], cwd=str(d), env=dict(env, SLURM_ARRAY_TASK_ID="2", FAKE_DYNA_RC="1"),
+                        capture_output=True, text=True, timeout=120)
+    check("LS-DYNA 가 실패한 케이스는 deep 잡을 내지 않는다", sblog.read_text(encoding="utf-8") == "", sblog.read_text(encoding="utf-8"))
+
+    print("[A58] ② .impact_root — output_dir 이름이 output 이 아니고 scenario.json 을 모르면 project_name 을 적은 scenario.json")
+    work = Path(os.path.realpath(EPT.new_tmp("c3_a58_imp_")))
+    od2 = work / "out2"
+    (od2 / "Run_1" / "Output").mkdir(parents=True)
+
+    def imp(*a, **k):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return build_impact_report_sh(*a, **k)
+        except TypeError as e:   # 바꾸기 전 코드 — project_name 인자가 없다(판정이 FAIL 로 남게)
+            return f"# {e}"
+    rc_i, out_i, _ = run_sh(imp(str(od2), os.path.join(binp, "fake.sif"), {}, project_name="Chain1"), str(work), binp)
+    scj = od2 / ".impact_root" / "scenario.json"
+    check("체인 꼴(이름 out2·scenario.json 모름) — .impact_root/scenario.json 에 project_name 'Chain1'(예전엔 리포트 이름 .impact_root)",
+          rc_i == 0 and scj.exists() and json.loads(scj.read_text(encoding="utf-8")).get("project_name") == "Chain1",
+          f"{rc_i} {out_i[-300:]}")
+    check("이름이 output 이거나 scenario.json 을 아는 DWI 면 project_name 을 줘도 예전 셸 그대로(GOLDEN impact_dwi)",
+          imp("/data/c/output", None, {}, project_name="Chain1") == imp("/data/c/output", None, {})
+          and hashlib.sha256(imp("/data/c/dwi_output", None, {}, scenario_json="/data/c/scenario.json",
+                                 project_name="Chain1").encode("utf-8")).hexdigest() == GOLDEN_A80["impact_dwi"], "")
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -980,7 +1078,12 @@ GOLDEN_A80 = {
     "sphere_base": "d44492183386a54033549fa893be3ec9cb365d263f634855285c4389163b74fe",
 }
 
-TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46, "A47": test_a47, "A54": test_a54}
+# 바꾸기 전 코드(9a44c5c)로 뽑은 DWI run.sh(_generate_dwi_run_sh, 고정 경로) sha256 — deep 없음·inline
+GOLDEN_A58 = {"run_sh_nodeep": "c415680f1cc08d03f3920b161ad8fb104c9caa3112a61f2245b368a53192823c",
+              "run_sh_inline": "f4ea89230f69937a0d595781c378db9c130b7ef09f0da6aeb1a7c34aff0c23a9"}
+
+TESTS = {"A84": test_a84, "A81": test_a81, "A80": test_a80, "A46": test_a46, "A47": test_a47, "A54": test_a54,
+         "A58": test_a58}
 
 
 def main():

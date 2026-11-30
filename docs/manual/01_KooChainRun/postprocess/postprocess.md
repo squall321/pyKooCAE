@@ -32,7 +32,7 @@ KooChainRun 의 후처리 파이프라인은 LS-DYNA 시뮬레이션 결과(`d3p
 |---|---|---|---|---|
 | `enabled` | bool | `false` (키 없을 때 truthy 검사) | 마스터 토글. false 면 자동 실행 안 함 (sh 만 생성). | CumulativeScenarioRunner.py:708, SlurmSubmitter.py:112 |
 | `auto_deep` | bool | `true` | `enabled=true` 시 각 시뮬 직후 deep_report 자동 실행. | CumulativeScenarioRunner.py:708 |
-| `auto_deep_mode` | str | `"inline"` | `"inline"` / `"separate_job"`. deep_report 실행 방식. | CumulativeScenarioRunner.py:711-714 |
+| `auto_deep_mode` | str | `"inline"` | `"inline"` / `"separate_job"`. deep_report 실행 방식. drop_weight_impact 도 둘 다 — separate_job 이면 run.sh 가 정상 종료 케이스마다 `deep_report_case.sbatch <실행 폴더>` 를 따로 내고 잡 번호를 `<output_dir>/deep_report_jobs.txt` 에 적는다(2026-11-30 A58, 그 전엔 미지원 알림) | CumulativeScenarioRunner.py:711-714 |
 | `auto_sphere` | bool | `true` | DROP 시나리오에서 종합 리포트(sphere) dependent job 제출. | SlurmSubmitter.py:132 |
 | `auto_impact` | bool | `true` | IMPACT 시나리오에서 종합 리포트(impact) dependent job 제출. | SlurmSubmitter.py:126 |
 

@@ -1183,6 +1183,7 @@ class CumulativeDesigner:
                     output_dir=output_dir,
                     sif_path=runner_config.postprocess.get("sif_path"),
                     options=runner_config.postprocess,
+                    project_name=runner_config.project_name,   # A58 — output_dir 이름이 output 이 아닐 때만 쓰인다
                 )
                 impact_sh_path = os.path.join(output_dir, "impact_report.sh")
                 with open(impact_sh_path, 'w', encoding='utf-8') as f:

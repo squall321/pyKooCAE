@@ -355,13 +355,17 @@ def test_dwi_inline_deep():
     check("LS-DYNA 가 실패하면 deep 을 돌지 않음", "deep " not in log.read_text(encoding="utf-8"))
 
     _, _, base = prepare("nopp", None)
-    for tag, pp in (("disabled", {"enabled": False}), ("noauto", {"enabled": True, "auto_deep": False}),
-                    ("separate", {"enabled": True, "auto_deep_mode": "separate_job"})):
+    for tag, pp in (("disabled", {"enabled": False}), ("noauto", {"enabled": True, "auto_deep": False})):
         dx, px, tx = prepare(tag, pp)
         check(f"{tag}: run.sh 는 postprocess 없을 때와 같다(deep 없음)",
               tx.replace(str(dx), "<D>") == base.replace(str(BASE / "f_nopp"), "<D>") and tx != ""
               and not (dx / "dwi_output" / "deep_report_case.sh").exists())
-    check("separate_job: 지원하지 않는다고 알림", "지원하지 않는다" in px.stdout, px.stdout[-300:])
+    # 2026-11-30 A58 — separate_job 은 예전엔 '지원하지 않는다' 알림·deep 없음이었다. 이제 케이스마다 deep 잡을 sbatch 로 낸다
+    # (자세한 판정은 tests/test_pre_deferred_c3.py [A58])
+    dx, px, tx = prepare("separate", {"enabled": True, "auto_deep_mode": "separate_job"})
+    check("separate_job: run.sh 가 deep_report_case.sbatch 를 sbatch 로 낸다 · '지원하지 않는다' 없음",
+          "sbatch --parsable" in tx and "deep_report_case.sbatch" in tx and "지원하지 않는다" not in px.stdout
+          and (dx / "dwi_output" / "deep_report_case.sbatch").exists(), px.stdout[-300:])
 
 
 if __name__ == "__main__":

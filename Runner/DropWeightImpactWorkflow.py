@@ -11,6 +11,7 @@ KooChainRun prepare/submit에서 drop_weight_impact 모드일 때 호출.
 
 import os
 import re
+import shlex
 import sys
 import json
 import subprocess
@@ -106,10 +107,11 @@ def prepare_drop_weight_impact(user_config, scenario_path, output_path):
     # 5. run.sh 생성 — deep_report 는 chain 과 같은 계약(postprocess.enabled && auto_deep, 기본 inline):
     # 케이스마다 LS-DYNA 뒤 그 잡 안에서 돈다. 예전엔 DWI 만 run.sh 에 deep 이 없어 드라이버 postprocess --all 이
     # 유일한 생산자였고, 그것마저 없으면 impact 리포트 잡이 Run 마다 unified_analyzer 를 떠안았다.
-    deep_sh_path, deep_timeout = None, 7200
+    deep_sh_path, deep_timeout, deep_sbatch = None, 7200, None
     pp = user_config.get("postprocess")
     if pp and pp.get("enabled") and pp.get("auto_deep", True):
-        if str(pp.get("auto_deep_mode", "inline")).lower() == "inline":
+        deep_mode = str(pp.get("auto_deep_mode", "inline")).lower()
+        if deep_mode in ("inline", "separate_job"):
             from Runner.PostprocessShellGenerator import build_deep_report_sh
             deep_sh_path = os.path.join(output_dir, "deep_report_case.sh")
             with open(deep_sh_path, 'w', encoding='utf-8') as f:
@@ -117,13 +119,26 @@ def prepare_drop_weight_impact(user_config, scenario_path, output_path):
                                              sif_path=pp.get("sif_path"), options=pp))
             os.chmod(deep_sh_path, 0o755)
             deep_timeout = pp.get("deep_timeout_seconds", 7200)
-        else:
-            print(f"  ⚠️ auto_deep_mode={pp.get('auto_deep_mode')} 는 DWI 에서 지원하지 않는다 — run.sh 에 deep 을 넣지 않음"
+        if deep_mode == "separate_job":
+            # A58 — chain 의 separate_job 과 같은 계약: 케이스마다 LS-DYNA 뒤 deep 을 따로 낸다(시뮬 노드는 바로 해방). 케이스 실행
+            # 폴더는 실행 때 정해지므로 sbatch 인자 $1 로 받는 케이스 공용 sbatch 를 만든다(로그는 logs/deep_report_<잡>.slurm.out)
+            from Runner.PostprocessShellGenerator import build_deep_report_sbatch
+            deep_sbatch = os.path.join(output_dir, "deep_report_case.sbatch")
+            with open(deep_sbatch, 'w', encoding='utf-8') as f:
+                f.write(build_deep_report_sbatch(output_dir, f'{shlex.quote(deep_sh_path)} "$1"', options=pp,
+                                                 environment=environment,
+                                                 job_name_suffix=re.sub(r"[^\w.\-]", "_", str(user_config.get("project_name", "DWI")))[:40],
+                                                 log_prefix=os.path.join(output_dir, "logs", "deep_report_%j")))
+            os.chmod(deep_sbatch, 0o755)
+            print(f"  deep_report: separate_job — 케이스마다 LS-DYNA 뒤 deep 잡을 따로 낸다({deep_sbatch})")
+        elif deep_mode != "inline":
+            print(f"  ⚠️ auto_deep_mode={pp.get('auto_deep_mode')} 를 모른다(inline·separate_job) — run.sh 에 deep 을 넣지 않음"
                   f" (postprocess --all 이 채운다)")
+            deep_sh_path = None
     run_sh_path = os.path.join(output_dir, "run.sh")
     _generate_dwi_run_sh(run_sh_path, output_dir, config_dir, total_cases, environment,
                          project_name=user_config.get("project_name", "DWI"),
-                         deep_sh=deep_sh_path, deep_timeout=deep_timeout)
+                         deep_sh=deep_sh_path, deep_timeout=deep_timeout, deep_sbatch=deep_sbatch)
 
     # 6. runner_config.json
     runner_config = {
@@ -614,8 +629,9 @@ def _write_dwi_step_config(config_path, model_file, output_dir,
 
 
 def _generate_dwi_run_sh(run_sh_path, output_dir, config_dir, total_cases, environment,
-                         project_name="DWI", deep_sh=None, deep_timeout=7200):
-    """Slurm array job용 run.sh. deep_sh 가 있으면 LS-DYNA 정상 종료(rc 0·d3plot) 뒤 그 실행 폴더로 deep_report 를 돈다."""
+                         project_name="DWI", deep_sh=None, deep_timeout=7200, deep_sbatch=None):
+    """Slurm array job용 run.sh. deep_sh 가 있으면 LS-DYNA 정상 종료(rc 0·d3plot) 뒤 그 실행 폴더로 deep_report 를 돈다.
+    deep_sbatch 를 주면(auto_deep_mode separate_job — A58) 그 자리에서 돌지 않고 sbatch <deep_sbatch> <실행 폴더> 로 따로 낸다."""
     env = environment
     ncpu = env.get("ncpu", 4)
     memory = env.get("memory", "4G")
@@ -711,7 +727,20 @@ else
 fi
 """
 
-    if deep_sh:
+    if deep_sbatch:
+        script += f"""
+# 3. deep_report — separate_job(chain 과 같은 계약): 정상 종료 케이스의 실행 폴더로 deep 잡을 따로 낸다(시뮬 노드는 바로 해방).
+#    잡 번호는 deep_report_jobs.txt 에(잡 ⇥ Run 이름). 제출이 실패해도 케이스 결과(status.txt)는 그대로
+if [ $EXIT_CODE -eq 0 ] && [ -f d3plot ]; then
+    if DEEP_JID=$(sbatch --parsable {deep_sbatch} "$PWD" 2>&1); then
+        printf '%s\\t%s\\n' "$DEEP_JID" "$(basename "${{RUNDIR:-$WORKDIR}}")" >> {output_dir}/deep_report_jobs.txt
+        echo "  deep_report 잡 $DEEP_JID (separate_job)"
+    else
+        echo "  deep_report 잡을 내지 못했다: $DEEP_JID"
+    fi
+fi
+"""
+    elif deep_sh:
         script += f"""
 # 3. deep_report (postprocess.enabled && auto_deep, chain 과 같은 계약) — 실패해도 케이스 결과(status.txt)는 그대로
 if [ $EXIT_CODE -eq 0 ] && [ -f d3plot ]; then
