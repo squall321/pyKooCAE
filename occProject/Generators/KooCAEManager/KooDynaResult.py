@@ -187,9 +187,11 @@ class KooDynaNodalResultNodalDisp(KooDynaNodalResult):
                 curveY = self.defineMan.CreateDefineCurve(0,1.0,1.0,0.0,0.0,0,0,A1,O2)
                 curveZ = self.defineMan.CreateDefineCurve(0,1.0,1.0,0.0,0.0,0,0,A1,O3)
                 #vad 2 : displacement
-                self.boundaryNodeMan.CreateBoundaryPrescribedMotionNode(node,1,2,curveX.lcid,1.0,0,1.0e28,0.0,"{0}_X".format(node.id))
-                self.boundaryNodeMan.CreateBoundaryPrescribedMotionNode(node,2,2,curveY.lcid,1.0,0,1.0e28,0.0,"{0}_Y".format(node.id))
-                self.boundaryNodeMan.CreateBoundaryPrescribedMotionNode(node,3,2,curveZ.lcid,1.0,0,1.0e28,0.0,"{0}_Z".format(node.id))                
+                # 정의 차례(name, node, dof, vad, lcid, sf, vid, death, birth)대로 — 예전엔 이름을 끝에 넘겨 이름 칸에 절점, 절점 칸에
+                # DOF, VAD 칸에 곡선 번호가 들어갔다(미룬 일 A15)
+                self.boundaryNodeMan.CreateBoundaryPrescribedMotionNode("{0}_X".format(node.id),node,1,2,curveX.lcid,1.0,0,1.0e28,0.0)
+                self.boundaryNodeMan.CreateBoundaryPrescribedMotionNode("{0}_Y".format(node.id),node,2,2,curveY.lcid,1.0,0,1.0e28,0.0)
+                self.boundaryNodeMan.CreateBoundaryPrescribedMotionNode("{0}_Z".format(node.id),node,3,2,curveZ.lcid,1.0,0,1.0e28,0.0)                
                 
                 
                 

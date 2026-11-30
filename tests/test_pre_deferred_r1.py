@@ -14,6 +14,8 @@
         Remark 1)은 조용히 0·고정폭 칸에 글 그대로, 문자형 값 안 공백('C name    my part')은 값이 잘리고 거짓 이름이 생겼다
         → R16 대로 센다. 인라인 인클루드의 *_LOCAL 블록이 출력 본 파일로 가는 것·DECOMPOSE 가 식을 그 정의를 든 보존
         인클루드보다 먼저 읽게 쓰는 것은 출력을 그대로 두고 ⚠️ 로 알린다(원래 차례를 되살리려면 블록 자리 기록이 필요)
+  [A15] KooDynaResult 처방 운동 — CreateBoundaryPrescribedMotionNode(name, node, dof, vad, lcid…) 를 (node, 1, 2, lcid…) 차례로
+        불러 이름 칸에 절점, 절점 칸에 1, VAD 에 곡선 번호가 들어갔다(KMM 모드에서는 닿지 않는 길 — 단위 시험)
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -324,9 +326,36 @@ def a14():
     check("[A14] DECOMPOSE_K — 식이 본 파일 정의만 쓰면 차례 알림 없음", rc == 0 and "먼저 읽는다" not in log, f"rc={rc} " + log[-300:])
 
 
+# ── A15 ────────────────────────────────────────────────────────────────────────────────────────────────
+def a15():
+    print("[A15] KooDynaResult 처방 운동 호출 인자 차례")
+    sys.path.insert(0, str(R.GEN))
+    from KooCAEManager.KooDynaResult import KooDynaNodalResultNodalDisp
+    from KooCAEManager.KooDefine import KooDefineManager
+    from KooCAEManager.KooBoundaryNode import KooBoundaryNodeManager
+    from KooCAEManager.KooNode import NodeManager
+    nm = NodeManager()
+    nm.CreateNodefromGivenID(408, 0.0, 0.0, 0.0)
+    node = nm.nodes[408]
+    dm, bm = KooDefineManager(), KooBoundaryNodeManager()
+    res = KooDynaNodalResultNodalDisp("", [node], 1e-3, dm, bm)
+    res.time = [0.0, 1.0]
+    res.nodesInterpolatedDisp = [[(0.0, 0.0, 0.0), (0.1, 0.2, 0.3)]]
+    try:
+        res.GenenerateNodalDisp()
+        got = sorted((b.name, getattr(b.node, "id", b.node), b.dof, b.vad, b.lcid, b.sf, b.vid, b.death, b.birth)
+                     for b in bm.boundaries.values())
+    except Exception as e:
+        got = repr(e)
+    lc = sorted(dm.defines)
+    want = [(f"408_{a}", 408, d, 2, lc[d - 1], 1.0, 0, 1.0e28, 0.0) for d, a in ((1, "X"), (2, "Y"), (3, "Z"))]
+    check("[A15] 절점 408 의 X·Y·Z 변위 — 이름 408_X…, 절점 408, DOF 1·2·3, VAD 2(변위), 곡선 X·Y·Z, SF 1, DEATH 1e28",
+          got == want, f"{got}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14)):
+    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15)):
         if not only or name in only:
             fn()
     print()
