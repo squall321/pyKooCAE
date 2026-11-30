@@ -10,6 +10,9 @@
         묶음으로 바꿔 바닥판을 넣을 곳이 없었다) → 한 각도는 바닥판 바깥 면을 그 세그먼트 묶음에 넣는다. 여러 각도는 그 묶음을
         각도마다 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 예전처럼 rc 1 + 까닭
   [A30] 도움말 IncludeWallInGeneral 에 종료 코드 1 조건
+  [A31] v131 리뷰 R8 남은 둘 — F2 짝이라 적었지만 상대가 되가리키지 않는 D2R 세트를 지울 때 그 상대(남은 사용자 짝)까지 지웠다 →
+        서로 가리키는 짝만 함께 지운다(지운 세트를 가리키는 짝 아닌 세트는 예전처럼 지우되 알린다). F3 Fast 초기화가 실패한 여러 각도
+        DROP 의 비 Fast 경로가 RigidWall 둘째 각도에서 AttributeError(바닥판이 없음), 앞 각도 바닥 벽도 지우지 않았다
 
 실행: venv312/bin/python tests/test_pre_deferred_m2.py [a25 a26 …] (KMM 열 번 안팎, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -226,7 +229,31 @@ def a30():
           "종료 코드 1" in desc and "DecomposeGeneralContact" in desc and "RobustContact" in desc and "여러 각도" in desc, desc)
 
 
-# ── 여러 각도 DROP 의 비 Fast 경로 ───────────────────────────────────────────────────────────────────────────────
+# ── A31 v131 리뷰 R8 남은 둘 — 「짝」 D2R 닫힘, 비 Fast 경로 RigidWall ─────────────────────────────────────────────
+def d2r(sw, code, entno, rel, paired):
+    """덱 D2R 한 세트 — paired 1 = 파트 1 변형→강체, -1 = 강체→변형(test_v131_review R6 과 같은 꼴)."""
+    c2 = f10(0, 0, 0, 0.0, 1, 0, 0.0) + f10(1, 0) if paired >= 0 else f10(0, 0, 0, 0.0, 0, 1, 0.0) + f10(1)
+    return "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(sw, code, 0.0, "1e20", 0.0, entno, rel, paired) + c2
+
+
+def d2r_deck(extra):
+    """파트 1·2·3(육면체) + 접촉 1(사용자: 1→2)·2(바닥: 1→3) + extra."""
+    con = lambda cid, name, ms: f"*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID\n{cid:10d}{name}\n" + f10(1, ms, 3, 3) + f10(0.1, 0.1) + f10(1.0, 1.0)
+    return ("*KEYWORD\n*CONTROL_TERMINATION\n" + f10(0.001) + R.node_block(R.cubes(3)) + "*ELEMENT_SOLID\n"
+            + "".join(R.hex_row(k + 1, k + 1, 8 * k + 1) for k in range(3)) + "".join(R.part(k + 1) for k in range(3)) + R.SOLID1 + R.ELASTIC
+            + con(1, "user", 2) + con(2, "floor", 3) + extra + "*END\n")
+
+
+DYN3 = ("*KEYWORD\n" + R.node_block({k: (x, y, z + 0.01) for k, (x, y, z) in R.cubes(3).items()}) + "*ELEMENT_SOLID\n"
+        + "".join(R.hex_row(k + 1, k + 1, 8 * k + 1) for k in range(3)) + "*END\n")
+DTI_FLOOR = ("*Inputfile\nmodel.k\n*Mode\nDYNAIN_TO_INITIAL,1\n**DynainToInitial,1\n*DynainPath,dynain\n*IncludeStress,True\n"
+             "*RemovePartbyID,3\n*RemoveContactbyID,2\n**EndDynainToInitial\n*End\n")
+
+
+def d2r_sws(t):
+    return sorted(R.try_(lambda: int(rows[0][:10]), -1) for _, rows in R.kw_blocks(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC") if rows)
+
+
 # Fast 초기화를 일부러 실패시켜 여러 각도 DROP 의 비 Fast 경로를 탄다(_CacheBaseKeyword 가 예외) — 소스로만 돌 수 있다
 WRAP = """# 시험용 — Fast 초기화를 실패시켜 KMM 을 돌린다
 import runpy, sys
@@ -251,9 +278,41 @@ def run_nofast(name, files, opt):
     return d, r.returncode, r.stdout + r.stderr
 
 
+def a31():
+    print("[A31] v131 리뷰 R8 남은 둘 — 서로 가리키지 않는 「짝」 D2R 닫힘, Fast 초기화가 실패한 여러 각도 RigidWall")
+    # F2 — 바닥 세트 40 이 사용자 세트 10 을 짝(PAIRED 1·RELSW 10)이라 적었지만 10 은 20 과 짝이다. 접촉 2 를 지우면 40 만 지운다
+    d, rc, log = R.run("m2_a31_asym", {"model.k": d2r_deck(d2r(20, 2, 1, 10, 1) + d2r(10, 4, 1, 20, -1) + d2r(40, 2, 2, 10, 1)),
+                                       "dynain": DYN3}, DTI_FLOOR)
+    sws = d2r_sws(R.read(d, "model_dti.k"))
+    check("[A31] F2 바닥 세트 40 이 짝이라 적은 사용자 세트 10(짝은 20)은 남는다 — 40 만 지운다", rc == 0 and sws == [10, 20], f"rc={rc} {sws} " + log[-300:])
+    # 지운 짝(20↔10)을 짝이 아닌 사용자 세트 30(PAIRED 0·RELSW 20)·50(RELSW 30)이 가리키면 — 남기면 없는 세트를 가리켜 예전처럼 함께
+    # 지우되, 짝이 아니라 가리켜서 지운 것을 따로 알린다
+    d, rc, log = R.run("m2_a31_dep", {"model.k": d2r_deck(d2r(20, 2, 2, 10, 1) + d2r(10, 4, 2, 20, -1) + d2r(30, 2, 1, 20, 0)
+                                                          + d2r(50, 4, 1, 30, 0)), "dynain": DYN3}, DTI_FLOOR)
+    sws = d2r_sws(R.read(d, "model_dti.k"))
+    check("[A31] F2 지운 짝을 RELSW 로 가리키는 짝 아닌 세트 30·50: 예전처럼 함께 지우고 「짝이 아니지만」 따로 알린다",
+          rc == 0 and sws == [] and "짝이 아니" in log and "30" in log, f"rc={rc} {sws} " + log[-400:])
+    # F3 — Fast 초기화가 실패하면 여러 각도 DROP 이 비 Fast 경로를 탄다. RigidWall 바닥은 바닥판 파트가 없어 둘째 각도에서 죽었다
+    if R.KMM_CMD[0] != R.PY:
+        check("[A31] F3 비 Fast 경로(컴파일본은 Fast 를 끌 수 없어 건너뜀)", True)
+        return
+    opt = R.drop([0, 30], "DropSurface,RigidWall\nRunID,101,102\n")   # Run 폴더 이름을 고정해 각도 차례로 견준다
+    d, rc, log = run_nofast("a31_nofast", {"model.k": R.cube_deck()}, opt)
+    rs = C.runs_of(d, "DropSet.k")
+    df, rcf, logf = R.run("m2_a31_fast", {"model.k": R.cube_deck()}, opt)
+    rf = C.runs_of(df, "DropSet.k")
+    check("[A31] F3 비 Fast 2각도 RigidWall: rc 0·Traceback 없음, Fast 초기화 실패 경로를 탔다, DropSet.k 둘",
+          rc == 0 and R.no_tb(log) and "Fast DOE mode 초기화 실패" in log and len(rs) == 2, f"rc={rc} runs={len(rs)} " + log[-400:])
+    for k in range(min(len(rs), len(rf))):
+        w, wf = C.walls(rs[k][1]), C.walls(rf[k][1])
+        rm = C.directive(rs[k][2], "RemoveRigidWallbyID")
+        check(f"[A31] F3 각도 {k + 1}: 바닥 강체벽 하나(앞 각도 벽이 남지 않는다), 번호·평면이 Fast 와 같고 다음 단계가 그 벽을 지운다",
+              len(w) == 1 and w == wf and rm == [str(w[0][1])], f"비 Fast {w} Fast {wf} 지움 {rm}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a26)
-    for f in (a25, a26, a29, a30):
+    for f in (a25, a26, a29, a30, a31):
         if only and f.__name__ not in only:
             continue
         try:

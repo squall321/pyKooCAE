@@ -2695,12 +2695,19 @@ class KooDynaAdvancedModification:
                 if use_fast_mode:
                     self._RestoreBaseState(base_state)
                 else:
-                    nodes = part.elementManager.GetElementNodes()
-                    part.elementManager.RemoveAllElements()
-                    part.nodeManager.RemoveNodesExceptNodes(nodes)
+                    # RigidWall 바닥은 바닥판 파트가 없다 — 예전엔 None.elementManager 로 둘째 각도에서 죽었다(v131 리뷰 R8 F3, 남은 결함 A31)
+                    if part is not None:
+                        nodes = part.elementManager.GetElementNodes()
+                        part.elementManager.RemoveAllElements()
+                        part.nodeManager.RemoveNodesExceptNodes(nodes)
                     if surfacetosurfaceContact is not None:
                         self.dynaImporter.contactManager.RemoveContact(surfacetosurfaceContact)
-                    self.dynaImporter.partManager.RemovePart(part.id)
+                    if part is not None:
+                        self.dynaImporter.partManager.RemovePart(part.id)
+                    if dropRigidWallID is not None:
+                        # 앞 각도 바닥 벽 — 지우지 않으면 다음 각도 덱에 벽이 둘이다. Fast 되돌리기처럼 번호도 되돌려 같은 번호로 다시 만든다
+                        self.dynaImporter.additionalManager.rigidwalls.pop(dropRigidWallID, None)
+                        self.dynaImporter.additionalManager.maxRWID = dropRigidWallID - 1
                     self.dynaImporter.initialManager.RemoveInitial(initV.id)
                     if nodeSetFixed != None:
                         nodeSetFixed.Clear()
@@ -7789,15 +7796,19 @@ class KooDynaAdvancedModification:
             v = (c1.split(",") if "," in c1 else [c1[k:k + w] for k in range(0, 8 * w, w)]) + [""] * 8
             sets.append(tuple(_whole_int(v[k].strip()) for k in (0, 1, 5, 6, 7)))
         drop = {bi for bi, (sw, code, entno, rel, pr) in enumerate(sets) if code in (2, 4) and entno in removed}
+        byref = set()   # 짝이 아니지만 지운 세트를 RELSW 로 가리켜 함께 지운 세트(알림용)
         while True:   # 짝 스위치(RELSW 로 서로 가리키는 세트)도 함께 — 한쪽만 지우면 남은 쪽이 없는 SWSET 을 가리켰다(리뷰 R6)
             sws = {sets[bi][0] for bi in drop}
-            # 지운 세트가 가리키는 세트는 PAIRED ±1(짝)일 때만 — PAIRED 0 의 RELSW 는 짝이 아니라 남은 사용자 짝까지 지웠다(리뷰 R7)
-            rels = {sets[bi][3] for bi in drop if sets[bi][4]} - {None, 0}
-            more = {bi for bi, (sw, code, entno, rel, pr) in enumerate(sets)
-                    if bi not in drop and ((sw is not None and sw in rels) or (rel and rel in sws))}
-            if not more:
+            # 지운 세트가 짝(PAIRED ±1)이라 적은 세트는 그 세트도 RELSW 로 되가리킬 때만 짝이다 — 한쪽만 적은 「짝」을 따라가 남은 사용자
+            # 짝까지 지웠다(v131 리뷰 R8 F2, 남은 결함 A31). PAIRED 0 의 RELSW 는 짝이 아니다(리뷰 R7)
+            pair = {bi for bi, (sw, code, entno, rel, pr) in enumerate(sets)
+                    if bi not in drop and sw is not None and any(sets[d][4] and sets[d][3] == sw and rel == sets[d][0] for d in drop)}
+            # 지운 세트를 RELSW 로 가리키는 세트 — 남기면 없는 SWSET 을 가리킨다(리뷰 R6). 짝이 아니어도 예전처럼 함께 지우고 알린다
+            refs = {bi for bi, (sw, code, entno, rel, pr) in enumerate(sets) if bi not in drop and bi not in pair and rel and rel in sws}
+            if not (pair or refs):
                 break
-            drop |= more
+            byref |= refs
+            drop |= pair | refs
         if not drop:
             return
         keep = [b for bi, b in enumerate(blocks) if bi not in drop]
@@ -7810,6 +7821,9 @@ class KooDynaAdvancedModification:
             if fmts_all is not None:
                 fmts_all.pop(kw, None)
         print(f"  DTI: 없어진 접촉 CID {sorted(removed)} 를 가리키는 덱 D2R(SWSET {sorted(sets[bi][0] for bi in drop)}, 짝 포함) 도 지운다")
+        if byref:
+            print(f"  ⚠ DTI: 덱 D2R SWSET {sorted(sets[bi][0] for bi in byref)} 은 짝이 아니지만 지운 세트를 RELSW 로 가리켜(남기면 없는 "
+                  f"SWSET 을 가리킨다) 함께 지웠다 — 덱의 RELSW·PAIRED 를 확인할 것")
 
 
     def _CarryRawInitialStress(self, dynainImporter):
