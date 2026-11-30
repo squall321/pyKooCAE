@@ -2248,6 +2248,7 @@ class KooPartManager():
 
     def AddMassElementsfromDyna(self, parametersMass, mode = "MASS"):
         # parametersMass = [블록][행][컬럼]  (블록 하나의 *ELEMENT_MASS 아래 여러 행 가능)
+        unresolved = []   # PID 칸이 미치환 &참조인 행 (EID, 칸 글) — 미룬 일 A16
         for block in parametersMass:
             for parameters in block:
                 if parameters is None or len(parameters) < 4:
@@ -2261,6 +2262,8 @@ class KooPartManager():
                     # int('') 로 그 행을 조용히 버렸다(리뷰 I)
                     mass = float(parameters[2]) if str(parameters[2]).strip() else 0.0
                     pid = KooDynaInt(str(parameters[3]))
+                    if pid == 0 and '&' in str(parameters[3]):
+                        unresolved.append((eid, str(parameters[3]).strip()))
                 except (ValueError, IndexError):
                     print(f"  Warning: *ELEMENT_MASS 행을 읽지 못해 건너뛴다: {parameters}")
                     note_import_loss("ELEMENT_MASS — 행을 읽지 못함")
@@ -2303,6 +2306,11 @@ class KooPartManager():
                         pe = self.elementManager.AddPointElement(eid, nid, mass)
                     if pe is not None:
                         pe.pid = pid
+        if unresolved:
+            # 미치환 경고(🔴 그 칸은 0)만으로는 PID 0 의 뜻 — 그 질량이 어느 파트에도 들지 않는다 — 이 보이지 않았다(미룬 일 A16).
+            # 읽기는 예전 그대로다(PID 0 — R16 PID 는 생략 가능한 칸)
+            print(f"  🔴 *ELEMENT_MASS 질량 요소 {len(unresolved)}개(첫 EID {unresolved[0][0]})의 PID 칸 {unresolved[0][1]} 을(를) 풀지 못해 "
+                  f"PID 0 — 파트 없는 질량으로 읽었다. 그 질량은 어느 파트에도 들지 않는다(*PARAMETER 정의 확인)")
                 
     
     def AddBeamElementsfromDyna(self, parametersBeam):

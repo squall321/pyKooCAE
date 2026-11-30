@@ -955,10 +955,21 @@ class KooLoadManager:
         return load
 
     def RemoveLoadbyID(self, lid):
-        del self.loads[lid]
+        """그 번호의 하중을 모두 지운다 — 덱 ID 가 겹친 하중은 lid 와 다른 열쇠에 담긴다(_StoreWithID). 예전엔 열쇠로 지워 같은
+        번호의 다른 하중이 남았다(미룬 일 A16). 없으면 예전처럼 KeyError."""
+        keys = [k for k, v in self.loads.items() if getattr(v, 'lid', k) == lid]
+        if not keys:
+            raise KeyError(lid)
+        for k in keys:
+            del self.loads[k]
 
     def RemoveLoad(self, load):
-        del self.loads[load.lid]
+        """그 하중 객체를 지운다 — 열쇠가 load.lid 와 다를 수 있다(_StoreWithID). 예전엔 lid 열쇠로 지워 덱 ID 가 겹친 다른 하중을
+        지웠다(미룬 일 A16). 담기지 않은 하중이면 예전처럼 KeyError."""
+        key = next((k for k, v in self.loads.items() if v is load), None)
+        if key is None:
+            raise KeyError(load.lid)
+        del self.loads[key]
     
     def RemoveAll(self):
         self.maxid = 0 

@@ -519,7 +519,7 @@ class KooMaterialElastic(KooMaterial):
         return self.nu
 
     def AddtoDynaKeyword(self, keyword : MatElasticTitle):
-        keyword.AddMatElasticTitle(self.id,self.name, self.rho, self.E, self.nu)
+        keyword.AddMatElasticTitle(self.name, self.id, self.rho, self.E, self.nu)   # (이름, 번호) 차례 — 예전엔 뒤바뀜(미룬 일 A16)
 
     def GenerateDynaKeyword(self):
         keywordString = "*MAT_ELASTIC_TITLE\n"
@@ -653,7 +653,7 @@ class KooMaterialViscoelastic(KooMaterial):
         return nu
     
     def AddtoDynaKeyword(self, keyword : MatViscoelasticTitle):
-        keyword.AddMatViscoelasticTitle(self.id,self.name, self.rho, self.K, self.G0, self.GI, self.BETA)
+        keyword.AddMatViscoelasticTitle(self.name, self.id, self.rho, self.K, self.G0, self.GI, self.BETA)   # (이름, 번호) — A16
     
     def GenerateDynaKeyword(self):
         keywordString = "*MAT_VISCOELASTIC_TITLE\n"
@@ -883,7 +883,7 @@ class KooMaterialPiecewiseLinearPlasticity(KooMaterial):
         return self.nu
     
     def AddtoDynaKeyword(self, keyword : MatPiecewiseLinearPlasticityTitle):
-        keyword.AddMatPiecewiseLinearPlasticityTitle(self.id,self.name, self.rho, self.E, self.nu, self.sigy, self.etan, self.fail, self.tdel, self.c, self.p, self.lcss, self.lcsr, self.vp, self.eps, self.es)
+        keyword.AddMatPiecewiseLinearPlasticityTitle(self.name, self.id, self.rho, self.E, self.nu, self.sigy, self.etan, self.fail, self.tdel, self.c, self.p, self.lcss, self.lcsr, self.vp, self.eps, self.es)
 
     def GenerateDynaKeyword(self):
         keywordString = "*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE\n"
@@ -1259,7 +1259,7 @@ class KooMaterialManager():
         if has_digit and not bad_alpha:
             return
 
-        raise ValueError(
+        err = ValueError(
             "재질 카드의 MID 필드가 숫자가 아니다 - 키워드와 내용이 맞지 않는다.\n"
             "  키워드   : {kw}\n"
             "  읽은 줄  : {raw!r}\n"
@@ -1270,6 +1270,8 @@ class KooMaterialManager():
             "  참고     : 예전에는 이 상태가 조용히 통과해 MID 가 0 으로 읽히고\n"
             "             maxid+1 로 재부여되어 원래 MID 가 사라졌다.".format(
                 kw=keyword, raw=raw, field=stripped))
+        err.kmm_mat = (keyword, stripped)   # 이 계층엔 줄 정보가 없다 — 가져오기가 덱 파일:줄을 찾아 붙인다(미룬 일 A16)
+        raise err
 
     def AddMaterialfromDyna(self, dynaMaterial,forcedid = 0):
         self._GuardMaterialMID(dynaMaterial)

@@ -16,6 +16,9 @@
         인클루드보다 먼저 읽게 쓰는 것은 출력을 그대로 두고 ⚠️ 로 알린다(원래 차례를 되살리려면 블록 자리 기록이 필요)
   [A15] KooDynaResult 처방 운동 — CreateBoundaryPrescribedMotionNode(name, node, dof, vad, lcid…) 를 (node, 1, 2, lcid…) 차례로
         불러 이름 칸에 절점, 절점 칸에 1, VAD 에 곡선 번호가 들어갔다(KMM 모드에서는 닿지 않는 길 — 단위 시험)
+  [A16] 사소한 결함 — *ELEMENT_MASS PID 칸 미치환 &참조가 PID 0(파트 없는 질량)이 되는 것을 그 뜻으로 알리고, 제목이 '&x'
+        뿐인 *PART·_TITLE 의 거짓 🔴, 재질 AddtoDynaKeyword 의 이름·번호 뒤바뀜(Viscoelastic·Elastic·PiecewiseLinear),
+        재질 MID 오류에 파일:줄 없음, KooLoadManager.RemoveLoad 가 덱 ID 가 겹친 하중 대신 다른 하중을 지우던 것
 
 실행: venv312/bin/python tests/test_pre_deferred_r1.py (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -353,9 +356,59 @@ def a15():
           got == want, f"{got}")
 
 
+# ── A16 ────────────────────────────────────────────────────────────────────────────────────────────────
+def a16():
+    print("[A16] 사소한 결함 묶음")
+    # (a) *ELEMENT_MASS PID 칸의 미치환 &참조 — 예전처럼 PID 0 으로 읽되 그 뜻(파트 없는 질량)을 알린다
+    mass = "*ELEMENT_MASS\n" + f"{100:8d}{1:8d}{0.5:16.8e}{'&pidx':>8}\n"
+    d, rc, log = R.run("a16_mass", {"model.k": R.cube_deck(mass)})
+    rws = rows(R.read(d, "model_trans.k"), "*ELEMENT_MASS")
+    check("[A16] *ELEMENT_MASS PID '&pidx'(정의 없음) — 🔴 '파트 없는 질량'(EID 100·&pidx), 출력 PID 0 은 예전 그대로, rc 0",
+          rc == 0 and "🔴" in log and "파트 없는 질량" in log and "&pidx" in log and "100" in log and rws
+          and rws[0][0][32:40].strip() == "0", f"rc={rc} {rws} " + log[-400:])
+    # (b) 제목 줄의 '&x' 는 0 으로 읽히는 칸이 아니다 — 숫자 칸의 미치환은 예전처럼 알린다
+    deck = R.cube_deck("*CONTROL_TERMINATION\n" + f10("&endt") + "*MAT_ELASTIC_TITLE\n&y\n" + f10(2, "7.85E-09", 210000.0, 0.3))
+    d, rc, log = R.run("a16_title", {"model.k": deck.replace("*PART\npart1\n", "*PART\n&x\n")})
+    alarm = [l for l in log.splitlines() if "치환되지 않은 &참조" in l]
+    check("[A16] *PART·*MAT_ELASTIC_TITLE 제목 '&x'·'&y' — 거짓 🔴 없음, 숫자 칸 &endt 는 예전처럼 🔴",
+          rc == 0 and len(alarm) == 1 and "&endt" in alarm[0] and "&x" not in alarm[0] and "&y" not in alarm[0], f"rc={rc} {alarm}")
+    # (c) 재질 AddtoDynaKeyword — 키워드 클래스는 (이름, 번호) 차례를 받는다
+    sys.path.insert(0, str(R.GEN))
+    from KooCAEManager.KooMaterial import KooMaterialViscoelastic, KooMaterialElastic, KooMaterialPiecewiseLinearPlasticity
+    from KooCAEManager.KooDynaKeyword import MatViscoelasticTitle, MatElasticTitle, MatPiecewiseLinearPlasticityTitle
+    got = []
+    for mat, kw in ((KooMaterialViscoelastic(7, "visc", 1e-9, 1.0, 2.0, 3.0, 4.0), MatViscoelasticTitle()),
+                    (KooMaterialElastic(8, "elas", 7.85e-9, 2.1e5, 0.3), MatElasticTitle()),
+                    (KooMaterialPiecewiseLinearPlasticity(9, "plas", 7.85e-9, 2.1e5, 0.3, 200.0), MatPiecewiseLinearPlasticityTitle())):
+        try:
+            mat.AddtoDynaKeyword(kw) if hasattr(mat, "AddtoDynaKeyword") else mat.AddtoDynakeyword(kw)
+            got.append((kw.parameters[0][0][0], str(kw.parameters[0][1][0]).strip()))
+        except Exception as e:
+            got.append(repr(e))
+    check("[A16] AddtoDynaKeyword — 제목 칸 = 이름, MID 칸 = 번호(Viscoelastic·Elastic·PiecewiseLinear)",
+          got == [("visc", "7"), ("elas", "8"), ("plas", "9")], f"{got}")
+    # (d) 재질 MID 오류에 파일:줄
+    bad = R.cube_deck().replace(R.ELASTIC, "*MAT_ELASTIC\nsteel_title\n" + f10(1, "7.85E-09", 210000.0, 0.3))
+    ln = next(i + 1 for i, l in enumerate(bad.splitlines()) if l == "steel_title")
+    d, rc, log = R.run("a16_matline", {"model.k": bad})
+    check(f"[A16] *MAT_ELASTIC 아래 제목 줄 — MID 오류에 위치 model.k:{ln}", rc != 0 and "재질 카드의 MID 필드가 숫자가 아니다" in log
+          and f"model.k:{ln}" in log, f"rc={rc} " + log[-500:])
+    # (e) KooLoadManager — 덱 ID 가 겹친 하중을 지우면 그 하중이 지워진다
+    from KooCAEManager.KooLoad import KooLoadManager
+    lm = KooLoadManager()
+    a = lm.CreateLoadSegmentSetwithID(1, "a", 11, 0, 1.0, 0.0)
+    b = lm.CreateLoadSegmentSetwithID(1, "b", 12, 0, 1.0, 0.0)   # 덱 ID 1 이 겹친다 — 다른 열쇠에 담긴다
+    try:
+        lm.RemoveLoad(b)
+        left = [x.name for x in lm.loads.values()]
+    except Exception as e:
+        left = repr(e)
+    check("[A16] RemoveLoad(덱 ID 가 겹친 하중 b) — b 가 지워지고 a 가 남는다", left == ["a"], f"{left}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15)):
+    for name, fn in (("a06", a06), ("a07", a07), ("a10", a10), ("a12", a12), ("a14", a14), ("a15", a15), ("a16", a16)):
         if not only or name in only:
             fn()
     print()

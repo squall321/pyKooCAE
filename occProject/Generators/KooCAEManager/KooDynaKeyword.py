@@ -13213,11 +13213,19 @@ class DynaManager():
         for kw, blocks in keyword_dict.items():
             if not isinstance(kw, str) or kw.startswith(('PARAMETER', 'TITLE', 'COMMENT', 'INCLUDE', '_')):
                 continue
+            # 첫 카드가 제목(HEADING·TITLE)인 키워드 — '&x' 하나뿐인 제목은 숫자 줄 모양이라 거짓 🔴 였다(미룬 일 A16)
+            titled = kw == 'PART' or kw.endswith('_TITLE') or kw.startswith(
+                ('PART_INERTIA', 'PART_CONTACT', 'PART_PRINT', 'PART_REPOSITION', 'PART_ATTACHMENT_NODES', 'PART_AVERAGED',
+                 'PART_COMPOSITE'))
             for block in blocks:
                 if not isinstance(block, list):
                     continue
+                first = titled
                 for line in block:
                     s = str(line)
+                    if first and not s.lstrip().startswith('$'):
+                        first = False          # 제목 줄(빈 제목도) — 0 으로 읽히는 칸이 아니다
+                        continue
                     if '&' not in s or s.lstrip().startswith('$'):
                         continue
                     if not all(self._NUMERIC_TOKEN.fullmatch(t) for t in re.split(r'[\s,]+', s.strip()) if t):

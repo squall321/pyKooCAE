@@ -562,6 +562,37 @@ class KooDynaImporter():
         self.constrainedManager.OverwritefromConstrainedManager(other.constrainedManager)
         self.additionalManager.OverwritefromDynaAdditionalManager(other.additionalManager)
 
+    def _locate_material_error(self, e):
+        """재질 MID 오류(KooMaterialManager._GuardMaterialMID)에 덱 파일:줄을 붙인다 — 그 계층은 줄 정보가 없어 원문만 실었다
+        (미룬 일 A16). 그 키워드 블록을 읽은 파일에서 첫 칸(MID 칸 10자)이 같은 데이터 줄을 찾는다(앞 셋)."""
+        info = getattr(e, 'kmm_mat', None)
+        if not info or not e.args:
+            return
+        kwn, field = info[0].lstrip('*').upper(), info[1]
+        srcs = []
+        for p in getattr(self.dynaManager, '_include_sources', {}).get(kwn, []):
+            if p not in srcs:
+                srcs.append(p)
+        hits = []
+        for p in srcs:
+            try:
+                with open(p, 'r', errors='replace') as f:
+                    cur = None
+                    for n, line in enumerate(f, 1):
+                        if line.startswith('*'):
+                            toks = line[1:].split()
+                            cur = toks[0].upper() if toks else ''
+                        elif cur == kwn and not line.startswith('$') and line[:10].strip() == field:
+                            hits.append(f"{os.path.basename(p)}:{n}")
+                            if len(hits) >= 3:
+                                break
+            except OSError:
+                continue
+            if len(hits) >= 3:
+                break
+        if hits:
+            e.args = (f"{e.args[0]}\n  위치     : {', '.join(hits)}",) + tuple(e.args[1:])
+
     def importKeywordstoManager(self):        
         self.importControl()
         print("Control Imported")
@@ -575,7 +606,11 @@ class KooDynaImporter():
         print("NodeSet Imported")
         self.maxSID = self.importSection()
         print("Section Imported")
-        self.maxMID = self.importMaterial()
+        try:
+            self.maxMID = self.importMaterial()
+        except ValueError as e:
+            self._locate_material_error(e)   # 재질 MID 오류에 덱 파일:줄(미룬 일 A16)
+            raise
         print("Material Imported")
         self.maxDID = self.importDefine()
         print("Define Imported")
