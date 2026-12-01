@@ -14,6 +14,11 @@ A 가 닮음(A = s·Q, Q 직교 — 회전·거울·등방 배율과 그 곱)이
 A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상자, 원점을 지나는 방향 벡터(접선 — *DEFINE_COORDINATE_SYSTEM 점과 같다)만
 옮기고 나머지는 덱 그대로 두고 알린다. 옮길 수 없는 꼴(상자 변형 키워드·원문 강체벽 변형)도 예전처럼 ⚠️ 로 알린다(종료 코드 0).
 원문 *BOUNDARY_PRESCRIBED_MOTION_SET(_ID) 의 DOF 9·10·11 카드 3 은 해석한 처방 운동(미룬 일 A22)과 같은 규칙으로 옮긴다.
+방향 칸(미룬 일 A90): 벡터 칸 — *INITIAL_VELOCITY(_NODE·_RIGID_BODY) 병진·돌림 속도, *LOAD_NODE_POINT 힘(성분 줄), *LOAD_BODY_VECTOR·
+*LOAD_BODY_GENERALIZED 가속도·각속도(회전 중심은 점), 원문 *ELEMENT_SOLID_ORTHO 재질 방향 a·d — 는 위 방향 규칙(축마다 다른 배율이면
+그대로 + ⚠️), 원문 빔 방향(*ELEMENT_BEAM_ORIENTATION — 가상 셋째 절점)은 A·v 방향·오프셋(_OFFSET)은 A·w. DOF 꼴 칸 — SPC 고정 플래그,
+처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY DOF 1·2·3·5·6·7, *LOAD_BODY_X·Y·Z·RX·RY·RZ 축 — 은 그 축이 다시 전역 축으로 갈 때만(90° 배수 회전·
+좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가 따라간다.
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
 
@@ -55,6 +60,18 @@ def _differs(a, b):
     return abs(a - b) > 1e-12 * max(1.0, abs(a), abs(b))
 
 
+def _real16(v):
+    """16칸 실수 칸(요소 카드의 방향 벡터 — *ELEMENT_SOLID_ORTHO 카드 4·5) — 16칸 안에서 가장 많은 자리, 소수점은 붙인다."""
+    v = float(v) + 0.0
+    for p in range(10, 0, -1):
+        t = format(v, f".{p}g")
+        if not any(ch in t for ch in ".eEn"):   # 정수 꼴(1, -2)에도 실수 칸 표시
+            t += "."
+        if len(t) <= 16:
+            return t.rjust(16)
+    return format(v, ".1e").rjust(16)
+
+
 class Affine:
     """x' = A·x + b — TRANSFORM 단계를 차례로 쌓는다(then: 지금까지의 변환 뒤에 한 단계)."""
 
@@ -88,6 +105,19 @@ class _Map:
         # 행마다 0 아닌 값이 하나 — 전역 축을 전역 축으로 보낸다(축에 나란한 상자가 축에 나란히 남는다)
         self.monomial = all(sum(1 for x in row if x != 0.0) == 1 for row in A) and _det(A) != 0.0
         self.identity = all(A[i][j] == (1.0 if i == j else 0.0) for i in range(3) for j in range(3)) and not any(self.b)
+        self.dsign = 1.0 if _det(A) > 0 else -1.0   # 거울이 섞였나 — 돌림(유사 벡터)의 부호(미룬 일 A90)
+
+    def axis(self, k):
+        """전역 축 k(0 x·1 y·2 z)가 옮겨 간 전역 축과 부호 (j, ±1) — A·eₖ 가 전역 축에 나란할 때만(90° 배수 회전·좌표 평면 거울·배율과
+        그 곱, 또 그 축을 도는 회전), 아니면 None. DOF 꼴 칸(축 번호)은 이때만 바꿀 수 있다(미룬 일 A90)."""
+        nz = [r for r in range(3) if self.A[r][k] != 0.0]
+        return (nz[0], 1 if self.A[nz[0]][k] > 0 else -1) if len(nz) == 1 else None
+
+    def axes(self, ks):
+        """고정 플래그가 선 축 묶음 ks 가 옮겨 간 전역 축 묶음 — 그 축들이 펼치는 공간이 다시 전역 축들로 펼쳐질 때만(예: z 축을 도는
+        30° 회전의 x·y 둘), 아니면 None."""
+        J = {r for k in ks for r in range(3) if self.A[r][k] != 0.0}
+        return J if len(J) == len(ks) else None
 
     def pt(self, p):
         return [x + y for x, y in zip(_mv(self.A, p), self.b)]
@@ -107,7 +137,8 @@ class _Edit:
     def __init__(self, dk):
         self.dk = dk
 
-    def put(self, block, pos, lines, j, fmt, vals):
+    def put(self, block, pos, lines, j, fmt, vals, w=None):
+        """w 를 주면 고정폭 칸 너비(요소 카드의 16칸 실수 등 — long·콤마는 리더 규칙 그대로)."""
         from KooCAEManager.KooDefine import _real10
         line = str(block[pos[j]])
         eol = "\n" if line.endswith("\n") else ""
@@ -123,11 +154,12 @@ class _Edit:
                     changed = True
             s = ",".join(parts)
         else:
-            w = 20 if fmt == "long" else 10
+            w = 20 if fmt == "long" else (w or 10)
             for i, v in sorted(vals.items()):
                 if _differs(self.dk.num(s[i * w:(i + 1) * w], 0.0), v):
                     s = s.ljust((i + 1) * w)
-                    s = s[:i * w] + (_real10(v) if w == 10 else format(format(float(v), ".14g"), ">20")) + s[(i + 1) * w:]
+                    s = s[:i * w] + (_real10(v) if w == 10 else _real16(v) if w == 16 else format(format(float(v), ".14g"), ">20")) \
+                        + s[(i + 1) * w:]
                     changed = True
         if changed:
             block[pos[j]] = s + eol
@@ -387,15 +419,18 @@ class _Mover:
         q = _mv(self.M.Q, [a / _norm(m) for a in m])
         return [self.M.s * lenm * a for a in q]
 
-    # ── 원문 *BOUNDARY_PRESCRIBED_MOTION_SET(_ID) 의 DOF 9·10·11 카드 3(회전축이 지나는 점) ────────────────────────────────────
+    # ── 원문 *BOUNDARY_PRESCRIBED_MOTION_SET(_ID)·_SET_BOX·_SET_LINE·_SET_SEGMENT 등 — DOF 9·10·11 카드 3(회전축이 지나는 점), DOF 1~7 ──────
     def pm_set(self, kw):
         """해석한 처방 운동(KooBoundaryNode._PMCard3, 미룬 일 A22)과 같은 규칙 — 전역 축을 전역 축으로 보내는 변환이면 점·축(DOF)·돌림
         방향(카드 1 SF 부호)을 옮기고, 아니면 🔴 종료 코드 3. KMM 은 이 키워드를 해석하지 않아 예전엔 평행 이동도 따라가지 않았다(rc 0,
         알림 없음 — R16 Remark 1 은 DOF 9·10·11 을 SET 으로 쓰라고 한다). 카드 묶음은 KooDynaKeyword._pm_card_groups 와 같다: ID·카드 1 은
-        빈 줄을 건너뛰고, 카드 3 은 카드 1 바로 다음 줄이다(빈 줄도 카드 3)."""
+        빈 줄을 건너뛰고, 카드 3 은 카드 1 바로 다음 줄이다(빈 줄도 카드 3). R16 카드 차례: [ID] 카드 1, 카드 2(SET_BOX), 카드 3, 카드
+        4(SET_LINE), 카드 5(BNDOUT2DYNAIN) — 예전엔 SET·SET_ID 만 보아 _SET_BOX 등은 TRANSFORM 을 따라가지 않았다(미룬 일 A90). 카드 1 의
+        DOF 1·2·3·5·6·7 은 그 축이 다시 전역 축으로 갈 때 DOF·SF 부호를 바꾸고, 아니면 그대로 + ⚠️(A90)."""
         from KooCAEManager.KooBoundaryNode import _PMCard3
         M, dk, mgr = self.M, self.dk, self.imp.dynaManager
-        with_id = kw.endswith("_ID")
+        tok = _tokens(kw, "BOUNDARY_PRESCRIBED_MOTION")
+        with_id, box, line, bnd = "ID" in tok, int("BOX" in tok), int("LINE" in tok), int("BNDOUT2DYNAIN" in tok)
         fmts = (getattr(mgr, "_block_formats", None) or {}).get(kw) or []
         lost = 0
         for bi, block in enumerate(mgr._raw_keyword_dict.get(kw) or []):
@@ -417,9 +452,18 @@ class _Mover:
                 j1 = g[-1]
                 c = dk.fields(lines[j1], fmt, 8)
                 dof, vad = dk.int(c[1], 0), dk.int(c[2], 0)
+                sf = dk.num(c[4], 1.0) if c[4].strip() else 1.0
+                r = self._dof(kw, dof, sf)   # DOF 1·2·3·5·6·7(미룬 일 A90)
+                if r is not None:
+                    self._put_int(block, pos, lines, j1, fmt, {1: r[0]})
+                    if r[1] != sf:
+                        self.ed.put(block, pos, lines, j1, fmt, {4: r[1]})
+                    self.done(kw)
+                k += box   # 카드 2(SET_BOX) — BOXID 의 *DEFINE_BOX 는 상자로 옮긴다
                 if not (abs(dof) in (9, 10, 11) or vad == 4) or k >= n:
+                    k += line + bnd   # 카드 4(SET_LINE NBEG NEND — 절점 번호)·카드 5(BNDOUT2DYNAIN)
                     continue
-                j3, k = k, k + 1
+                j3, k = k, k + 1 + line + bnd
                 if abs(dof) not in (9, 10, 11):
                     continue   # VAD 4 — 카드 3 의 OFFSET 은 쓰지 않는다(LRB·NODE 번호뿐)
                 if not M.monomial:
@@ -536,8 +580,357 @@ class _Mover:
             self.done(kw)
 
 
+    # ── 방향 칸(미룬 일 A90) ─────────────────────────────────────────────────────────────────────────────────────────────
+    # 벡터 칸은 방향 규칙(닮음일 때 병진 Q·v, 돌림 — 유사 벡터 — det(Q)·Q·w, 축마다 다른 배율이면 그대로 + ⚠️), DOF 꼴 칸(축 번호·고정 플래그)은
+    # 그 축이 다시 전역 축으로 갈 때만 바꾸고(90° 배수 회전·좌표 평면 거울·배율, 또 그 축을 도는 회전) 아니면 그대로 + ⚠️(종료 코드 0 —
+    # 지금 rc 0 인 덱을 새로 멈추지 않는다). 국부 좌표계(CID·ICID)로 적은 칸은 그 좌표계가 따라가 그대로 둔다.
+    _DOF_WHY = "90° 배수가 아닌 회전 — DOF 축·고정 축이 다시 전역 축으로 가지 않는다"
+
+    def _turn(self, kw, trans, rot=()):
+        """병진 벡터 trans·돌림 rot 를 돌린 (병진, 돌림) — 축마다 다른 배율이면 None(0 벡터가 아니면 알린다)."""
+        M = self.M
+        if not M.sim:
+            if any(trans) or any(rot):
+                self.skip(kw, "축마다 다른 배율 — 속도·힘·재질 방향 벡터의 방향을 정할 수 없다")
+            return None
+        return _mv(M.Q, trans), [M.detQ * a + 0.0 for a in _mv(M.Q, rot)] if rot else []
+
+    def _dof(self, kw, dof, sf, flip_ok=True):
+        """DOF 1·2·3(병진)·5·6·7(돌림 — 유사 벡터) → (새 DOF, 새 SF) 또는 None(바꿀 것이 없거나 바꿀 수 없음 — 알린다). 그 밖 DOF(±4·±8 VID 방향 —
+        *DEFINE_VECTOR 가 따라간다, 팔로워 4·8, ±9·10·11 카드 3, 12 세그먼트 법선)는 None. 방향이 뒤집히면 SF 부호(빈칸·0 은 기본값 1.0)."""
+        a = abs(int(dof or 0))
+        if a not in (1, 2, 3, 5, 6, 7):
+            return None
+        rot = a >= 5
+        m = self.M.axis(a - (5 if rot else 1))
+        if m is None:
+            self.skip(kw, self._DOF_WHY)
+            return None
+        j, s = m
+        if rot:
+            s *= self.M.dsign
+        nd = j + (5 if rot else 1)
+        if s < 0 and not flip_ok:
+            self.skip(kw, "방향이 뒤집히는데 SF 를 쓰지 않는 꼴(SET_ONCE — LCIDSF 곡선)이라 부호를 옮길 수 없다")
+            return None
+        if nd == a and s > 0:
+            return None
+        return nd, (float(sf) if s > 0 else -(float(sf or 0.0) or 1.0))
+
+    def _flags(self, kw, fl):
+        """고정 플래그 [x y z rx ry rz](1 = 고정, R16) → 새 플래그 또는 None(바꿀 것이 없거나 바꿀 수 없음 — 알린다). 고정 축 묶음이 펼치는
+        공간이 다시 전역 축들로 펼쳐져야 한다(모두 고정·모두 풀림이면 어떤 회전에도 그대로)."""
+        try:
+            f = [int(x) for x in fl]
+        except (TypeError, ValueError):
+            return None
+        if any(x not in (0, 1) for x in f):
+            return None
+        out = [0] * 6
+        for base in (0, 3):
+            on = [k for k in range(3) if f[base + k]]
+            J = self.M.axes(on) if on else set()
+            if J is None:
+                self.skip(kw, self._DOF_WHY)
+                return None
+            for j in J:
+                out[base + j] = 1
+        return out if out != f else None
+
+    # 해석한 *INITIAL_VELOCITY·_NODE — 병진·돌림 속도(ICID 국부 좌표면 그대로 — R16: *INCLUDE_TRANSFORM 도 돌리지 않는다)
+    def velocities(self):
+        from KooCAEManager.KooInitial import KooInitialVelocity, KooInitialVelocityNode
+        for iv in self.imp.initialManager.inits.values():
+            if isinstance(iv, KooInitialVelocity):
+                if int(iv.icid or 0) != 0:
+                    continue
+                cards = [("Vx", "Vy", "Vz", "Vxr", "Vyr", "Vzr")]
+                if int(iv.nsidex or 0) > 0:
+                    cards.append(("Vxe", "Vye", "Vze", "Vxre", "Vyre", "Vzre"))
+                for names in cards:
+                    v = [float(getattr(iv, a)) for a in names]
+                    r = self._turn("INITIAL_VELOCITY", v[:3], v[3:])
+                    if r is not None:
+                        for a, x in zip(names, r[0] + r[1]):
+                            setattr(iv, a, x)
+                        self.done("INITIAL_VELOCITY")
+            elif isinstance(iv, KooInitialVelocityNode):
+                for i in range(len(iv.nodes)):
+                    if int(iv.icids[i] or 0) != 0:
+                        continue
+                    v = [float(x[i]) for x in (iv.Vxs, iv.Vys, iv.Vzs, iv.Vxrs, iv.Vyrs, iv.Vzrs)]
+                    r = self._turn("INITIAL_VELOCITY_NODE", v[:3], v[3:])
+                    if r is not None:
+                        for lst, x in zip((iv.Vxs, iv.Vys, iv.Vzs, iv.Vxrs, iv.Vyrs, iv.Vzrs), r[0] + r[1]):
+                            lst[i] = x
+                        self.done("INITIAL_VELOCITY_NODE")
+
+    # 해석한 하중 — *LOAD_NODE_POINT 힘(DOF 1·2·3 — 성분마다 줄이라 어떤 회전에도 같은 곡선의 줄로 정확히 옮긴다), *LOAD_BODY_VECTOR(벡터),
+    # *LOAD_BODY_X·Y·Z(축 — 축이 전역 축으로 갈 때만 이름·SF 부호), *LOAD_BODY_RX·RY·RZ(돌림 축·회전 중심 점). CID 국부 좌표면 그대로
+    def loads(self):
+        from KooCAEManager import KooLoad as L
+        M, lm = self.M, self.imp.loadManager
+        for ld in lm.loads.values():
+            if isinstance(ld, L.KooLoadNodalPoint) and int(ld.cid or 0) == 0:
+                f = [float(ld.fx), float(ld.fy), float(ld.fz)]
+                r = self._turn("LOAD_NODE_POINT", f)
+                if r is not None:
+                    tol = 1e-12 * max(abs(x) for x in f) if any(f) else 0.0
+                    ld.fx, ld.fy, ld.fz = [0.0 if abs(x) <= tol else x for x in r[0]]
+                    self.done("LOAD_NODE_POINT")
+        cls = {"X": L.KooLoadBodyX, "Y": L.KooLoadBodyY, "Z": L.KooLoadBodyZ, "RX": L.KooLoadBodyRX, "RY": L.KooLoadBodyRY,
+               "RZ": L.KooLoadBodyRZ}
+        names = {v: k for k, v in cls.items()}
+        for i, ld in enumerate(lm.bodyLoads):
+            if int(getattr(ld, "cid", 0) or 0) != 0:
+                continue
+            if isinstance(ld, L.KooLoadBodyVector):
+                v = [float(ld.fx), float(ld.fy), float(ld.fz)]
+                r = self._turn("LOAD_BODY_VECTOR", v)
+                if r is not None:
+                    ld.fx, ld.fy, ld.fz = r[0]
+                    self.done("LOAD_BODY_VECTOR")
+                continue
+            key = names.get(type(ld))
+            if key is None:
+                continue
+            kw = "LOAD_BODY_" + key
+            rot = key.startswith("R")
+            m = M.axis("XYZ".index(key[-1]))
+            if m is None:
+                self.skip(kw, self._DOF_WHY)
+                continue
+            j, s = m
+            if rot:
+                s *= M.dsign
+                ld.xc, ld.yc, ld.zc = M.pt([float(ld.xc), float(ld.yc), float(ld.zc)])   # 회전 중심(R16 — 각속도에만 쓴다)
+            newkey = ("R" if rot else "") + "XYZ"[j]
+            if newkey != key or s < 0:
+                sf = float(ld.sf) if s > 0 else -(float(ld.sf or 0.0) or 1.0)
+                lm.bodyLoads[i] = cls[newkey](ld.lcid, sf, ld.lciddr, ld.xc, ld.yc, ld.zc, ld.cid)
+                self.done(kw)
+            elif rot:
+                self.done(kw)
+
+    # 해석한 경계 — *BOUNDARY_SPC_NODE·_SET 고정 플래그(CID 국부 좌표면 그대로), *BOUNDARY_PRESCRIBED_MOTION_NODE·_RIGID DOF 1·2·3·5·6·7
+    def boundaries(self):
+        from KooCAEManager import KooBoundaryNode as B
+        for b in self.imp.boundaryNodeManager.boundaries.values():
+            if isinstance(b, (B.KooBoundarySPCNode, B.KooBoundarySPCNodeSet)):
+                kw = "BOUNDARY_SPC_NODE" if isinstance(b, B.KooBoundarySPCNode) else "BOUNDARY_SPC_SET"
+                if int(b.cid or 0) != 0:
+                    continue
+                nf = self._flags(kw, [b.dofx, b.dofy, b.dofz, b.dofrx, b.dofry, b.dofrz])
+                if nf is not None:
+                    b.dofx, b.dofy, b.dofz, b.dofrx, b.dofry, b.dofrz = nf
+                    self.done(kw)
+            elif isinstance(b, B.KooBoundarySPCNodes):
+                for i in range(len(b.nodes)):
+                    if int(b.cids[i] or 0) != 0:
+                        continue
+                    lists = (b.dofxs, b.dofys, b.dofzs, b.dofrxs, b.dofrys, b.dofrzs)
+                    nf = self._flags("BOUNDARY_SPC_NODE", [x[i] for x in lists])
+                    if nf is not None:
+                        for x, v in zip(lists, nf):
+                            x[i] = v
+                        self.done("BOUNDARY_SPC_NODE")
+            elif isinstance(b, (B.KooBoundaryPrescribedMotionNode, B.KooBoundaryPrescribedMotionRigid)):
+                kw = "BOUNDARY_PRESCRIBED_MOTION_" + ("RIGID" if isinstance(b, B.KooBoundaryPrescribedMotionRigid) else "NODE")
+                r = self._dof(kw, b.dof, b.sf)
+                if r is not None:
+                    b.dof, b.sf = r
+                    self.done(kw)
+            elif isinstance(b, B.KooBoundaryPrescribedMotionNodes):
+                for i in range(len(b.nodes)):
+                    r = self._dof("BOUNDARY_PRESCRIBED_MOTION_NODE", b.dofs[i], b.sfs[i])
+                    if r is not None:
+                        b.dofs[i], b.sfs[i] = r
+                        self.done("BOUNDARY_PRESCRIBED_MOTION_NODE")
+
+    # 원문 *LOAD_NODE_SET(_ONCE)·남은 *LOAD_NODE_POINT 줄·*LOAD_RIGID_BODY — 카드 NID/NSID/PID DOF LCID SF CID M1 M2 M3(R16), _ONCE 는 카드
+    # 2(LCIDSF)가 뒤따르고 SF 를 쓰지 않는다
+    def load_node_raw(self, kw):
+        dk = self.dk
+        once = kw.endswith("_ONCE")
+        for lines, fmt, block, pos in list(dk.blocks(kw, where=True)):
+            j = 0
+            while j < len(lines):
+                c = dk.fields(lines[j], fmt, 8)
+                if dk.int(c[4], 0) == 0:
+                    sf = dk.num(c[3], 1.0) if c[3].strip() else 1.0
+                    r = self._dof(kw, dk.int(c[1], 0), sf, flip_ok=not once)
+                    if r is not None:
+                        self._put_int(block, pos, lines, j, fmt, {1: r[0]})
+                        if r[1] != sf:
+                            self.ed.put(block, pos, lines, j, fmt, {3: r[1]})
+                        self.done(kw)
+                j += 2 if once else 1
+
+    # 원문 *BOUNDARY_SPC_NODE·_SET 의 _BIRTH_DEATH 꼴 — [ID 카드] 카드 1(NID/NSID CID DOFX…DOFRZ) [카드 2 BIRTH DEATH]
+    def spc_raw(self, kw):
+        dk = self.dk
+        tok = _tokens(kw, "BOUNDARY_SPC")
+        groups = _groups(dk, kw, 1 + ("BIRTH" in tok), "ID" in tok)
+        if groups is None:
+            return self.skip(kw, "카드 줄 수가 개체 단위로 나누어떨어지지 않는다")
+        for lines, fmt, block, pos, ents in groups:
+            for e in ents:
+                j = e["ID" in tok]
+                c = dk.fields(lines[j], fmt, 8)
+                if dk.int(c[1], 0) != 0:
+                    continue
+                nf = self._flags(kw, [dk.int(x, 0) for x in c[2:8]])
+                if nf is not None:
+                    self._put_int(block, pos, lines, j, fmt, {2 + i: v for i, v in enumerate(nf)})
+                    self.done(kw)
+
+    # 원문 *ELEMENT_SOLID_ORTHO(_DOF) — 요소마다 카드 1(1줄 EID PID N1~N8 또는 2줄 EID PID / N1~N10), 재질 방향 a(A1 A2 A3)·d(D1 D2 D3 —
+    # 16칸, R16 카드 4·5), _DOF 면 카드 6. d 가 0 이면 A1 은 BETA 각(재질 카드 AOPT 축 기준)이라 그대로 둔다
+    def solid_ortho(self, kw):
+        dk, mgr = self.dk, self.imp.dynaManager
+        tok = _tokens(kw, "ELEMENT_SOLID")
+        if not tok <= {"ORTHO", "DOF"}:
+            return self.skip(kw, "ORTHO 와 함께 쓴 고차 요소 꼴은 카드 차례를 읽지 않는다")
+        tens = (getattr(mgr, "_block_tennodes", None) or {}).get(kw) or []
+        for bi, (lines, fmt, block, pos) in enumerate(list(dk.blocks(kw, where=True))):
+            if fmt == "long":
+                self.skip(kw, "long(20칸) 블록은 옮기지 않는다")
+                continue
+            w = 10 if fmt == "i10" else 8
+            k = 0
+            while k < len(lines):
+                s = lines[k]
+                f = s.split(",") if "," in s else [s[i * w:(i + 1) * w] for i in range(3)]
+                one = not (bi < len(tens) and tens[bi]) and len(f) > 2 and f[2].strip()
+                ja, jd = k + (1 if one else 2), k + (2 if one else 3)
+                k = jd + 1 + ("DOF" in tok)
+                if jd >= len(lines):
+                    self.skip(kw, "요소의 카드 줄이 모자란다")
+                    break
+                a = [dk.num(x, 0.0) for x in dk.fields(lines[ja], fmt, 3, widths=[16, 16, 16])]
+                d = [dk.num(x, 0.0) for x in dk.fields(lines[jd], fmt, 3, widths=[16, 16, 16])]
+                if not any(d):
+                    continue
+                if not self.M.sim:
+                    self.skip(kw, "축마다 다른 배율 — 속도·힘·재질 방향 벡터의 방향을 정할 수 없다")
+                    continue
+                an, dn = _mv(self.M.Q, a), _mv(self.M.Q, d)
+                self.ed.put(block, pos, lines, ja, fmt, {0: an[0], 1: an[1], 2: an[2]}, w=16)
+                self.ed.put(block, pos, lines, jd, fmt, {0: dn[0], 1: dn[1], 2: dn[2]}, w=16)
+                self.done(kw)
+
+    # 원문 *ELEMENT_BEAM_…OFFSET·ORIENTATION — 요소마다 카드 1 + 옵션마다 한 장(R16 차례: THICKNESS·SECTION·SCALAR·SCALR → PID → OFFSET →
+    # ORIENTATION → WARPAGE → ELBOW). 오프셋 WX1…WZ2 는 두 점 사이 벡터라 A·w, 방향 VX VY VZ 는 N1 에서 가상 셋째 절점으로 가는 방향(크기 그대로)
+    _BEAM_OPT = ("THICKNESS", "SECTION", "SCALAR", "SCALR", "PID", "OFFSET", "ORIENTATION", "WARPAGE", "ELBOW")
+
+    def beam_vectors(self, kw):
+        M, dk = self.M, self.dk
+        tok = _tokens(kw, "ELEMENT_BEAM")
+        if not tok <= set(self._BEAM_OPT):
+            return self.skip(kw, "모르는 빔 옵션 — 카드 차례를 정할 수 없다")
+        size = 1 + len(tok)
+        joff = 1 + bool(tok & {"THICKNESS", "SECTION", "SCALAR", "SCALR"}) + ("PID" in tok)
+        jori = joff + ("OFFSET" in tok)
+        groups = _groups(dk, kw, size, 0)
+        if groups is None:
+            return self.skip(kw, "카드 줄 수가 요소 단위로 나누어떨어지지 않는다")
+        for lines, fmt, block, pos, ents in groups:
+            for e in ents:
+                if "OFFSET" in tok:
+                    c = _fields_f(dk, lines[e[joff]], fmt, 6)
+                    w1, w2 = _mv(M.A, c[0:3]), _mv(M.A, c[3:6])
+                    self.ed.put(block, pos, lines, e[joff], fmt, {i: v for i, v in enumerate(w1 + w2)})
+                if "ORIENTATION" in tok:
+                    v = M.dir(_fields_f(dk, lines[e[jori]], fmt, 3))
+                    self.ed.put(block, pos, lines, e[jori], fmt, {0: v[0], 1: v[1], 2: v[2]})
+                self.done(kw)
+
+    # 원문 *LOAD_BODY_GENERALIZED(_SET_NODE·_SET_PART) — 카드 1(N1/SID N2 LCID DRLCID XC YC ZC — 회전 중심 점), 카드 2(AX AY AZ 가속도 ·
+    # OMX OMY OMZ 각속도 — 유사 벡터 · CID ANGTYP). CID 가 있으면 그 국부 좌표계로 적은 칸이라 그대로
+    def load_body_generalized(self, kw):
+        M, dk = self.M, self.dk
+        groups = _groups(dk, kw, 2, 0)
+        if groups is None:
+            return self.skip(kw, "카드 줄 수가 개체 단위로 나누어떨어지지 않는다")
+        for lines, fmt, block, pos, ents in groups:
+            for j1, j2 in ents:
+                c2 = dk.fields(lines[j2], fmt, 8)
+                if dk.int(c2[6], 0) != 0:
+                    continue
+                v = [dk.num(x, 0.0) for x in c2[0:6]]
+                r = self._turn(kw, v[0:3], v[3:6])
+                p = M.pt(_fields_f(dk, lines[j1], fmt, 7)[4:7])
+                self.ed.put(block, pos, lines, j1, fmt, {4: p[0], 5: p[1], 6: p[2]})
+                if r is not None:
+                    self.ed.put(block, pos, lines, j2, fmt, {i: x for i, x in enumerate(r[0] + r[1])})
+                self.done(kw)
+
+    # 원문 *INITIAL_VELOCITY_RIGID_BODY — PID VX VY VZ VXR VYR VZR ICID(R16)
+    def init_velocity_rigid(self, kw):
+        dk = self.dk
+        for lines, fmt, block, pos in list(dk.blocks(kw, where=True)):
+            for j in range(len(lines)):
+                c = dk.fields(lines[j], fmt, 8)
+                if dk.int(c[7], 0) != 0:
+                    continue
+                v = [dk.num(x, 0.0) for x in c[1:7]]
+                r = self._turn(kw, v[0:3], v[3:6])
+                if r is not None:
+                    self.ed.put(block, pos, lines, j, fmt, {1 + i: x for i, x in enumerate(r[0] + r[1])})
+                    self.done(kw)
+
+    def _put_int(self, block, pos, lines, j, fmt, vals):
+        """정수 칸(DOF·고정 플래그)을 고쳐 쓴다 — 값이 바뀐 칸만, 나머지 글자는 덱 그대로."""
+        line = str(block[pos[j]])
+        eol = "\n" if line.endswith("\n") else ""
+        s = line[:-1] if eol else line
+        changed = False
+        if "," in s:
+            parts = s.split(",")
+            for i, v in sorted(vals.items()):
+                parts += [""] * (i + 1 - len(parts))
+                if self.dk.int(parts[i], 0) != int(v):
+                    parts[i] = str(int(v))
+                    changed = True
+            s = ",".join(parts)
+        else:
+            w = 20 if fmt == "long" else 10
+            for i, v in sorted(vals.items()):
+                if self.dk.int(s[i * w:(i + 1) * w], 0) != int(v):
+                    s = s.ljust((i + 1) * w)
+                    s = s[:i * w] + format(int(v), f">{w}") + s[(i + 1) * w:]
+                    changed = True
+        if changed:
+            block[pos[j]] = s + eol
+            lines[j] = s + eol
+        return changed
+
+
+def _raw_dir_handler(kw):
+    """방향 칸(DOF·고정 플래그·속도·힘·재질 방향·빔 방향·오프셋)을 지닌 원문 키워드 → 옮길 _Mover 메서드 이름, 아니면 None(미룬 일 A90 —
+    처방 운동 SET 의 카드 3 은 A21). 해석하는 키워드(*BOUNDARY_SPC_NODE·_SET, *BOUNDARY_PRESCRIBED_MOTION_NODE·_RIGID, *LOAD_NODE_POINT 등)는
+    매니저 객체로 옮기고, 원문으로 남은 줄(*LOAD_NODE_POINT DOF 4~8)만 여기로 온다."""
+    if kw.startswith("BOUNDARY_PRESCRIBED_MOTION_"):
+        tok = _tokens(kw, "BOUNDARY_PRESCRIBED_MOTION")
+        ok = tok <= {"SET", "NODE", "RIGID", "ID", "BOX", "LINE", "SEGMENT", "BNDOUT2DYNAIN"}   # RIGID_LOCAL 은 강체 국부 좌표 — 그대로
+        return "pm_set" if ok else None
+    if kw.startswith("BOUNDARY_SPC_") and _tokens(kw, "BOUNDARY_SPC") <= {"NODE", "SET", "BIRTH", "DEATH", "ID"}:
+        return "spc_raw"
+    if kw in ("LOAD_NODE_POINT", "LOAD_NODE_SET", "LOAD_NODE_SET_ONCE", "LOAD_RIGID_BODY"):
+        return "load_node_raw"
+    if kw.startswith("LOAD_BODY_GENERALIZED") and _tokens(kw, "LOAD_BODY_GENERALIZED") <= {"SET", "NODE", "PART"}:
+        return "load_body_generalized"
+    if kw == "INITIAL_VELOCITY_RIGID_BODY":
+        return "init_velocity_rigid"
+    if kw.startswith("ELEMENT_SOLID") and "ORTHO" in _tokens(kw, "ELEMENT_SOLID"):
+        return "solid_ortho"
+    if kw.startswith("ELEMENT_BEAM_") and _tokens(kw, "ELEMENT_BEAM") & {"OFFSET", "ORIENTATION"}:
+        return "beam_vectors"
+    return None
+
+
 def move_coord_cards(imp, aff):
-    """TRANSFORM 의 쌓인 변환 aff(Affine)로 좌표 카드를 옮긴다. 항등 변환이면 아무것도 하지 않는다(덱 그대로)."""
+    """TRANSFORM 의 쌓인 변환 aff(Affine)로 좌표 카드·방향 칸을 옮긴다. 항등 변환이면 아무것도 하지 않는다(덱 그대로)."""
     M = _Map(aff)
     if M.identity:
         return
@@ -545,8 +938,9 @@ def move_coord_cards(imp, aff):
     raw = getattr(imp.dynaManager, "_raw_keyword_dict", None) or {}
     interpreted = getattr(imp, "keywordInterpreted", {}) or {}
     for kw in list(raw):
-        if kw in ("BOUNDARY_PRESCRIBED_MOTION_SET", "BOUNDARY_PRESCRIBED_MOTION_SET_ID") and not interpreted.get(kw, False):
-            mv.pm_set(kw)
+        h = None if interpreted.get(kw, False) else _raw_dir_handler(kw)
+        if h:
+            getattr(mv, h)(kw)
             continue
         if not kw.startswith(COORD_KW) or kw.startswith(_NO_COORD) or interpreted.get(kw, False):
             continue
@@ -573,8 +967,11 @@ def move_coord_cards(imp, aff):
     mv.inertia()
     mv.rigidwalls()
     mv.ivg()
+    mv.velocities()   # 방향 칸(미룬 일 A90) — 해석한 초기 속도·하중·경계
+    mv.loads()
+    mv.boundaries()
     if mv.moved:
-        print("  TRANSFORM: 좌표 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
+        print("  TRANSFORM: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
     if mv.left:
-        print("  ⚠️ TRANSFORM: 다음 좌표 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
+        print("  ⚠️ TRANSFORM: 다음 좌표·방향 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
               + "; ".join(f"*{k}({len(raw.get(k) or []) or '-'}) — {why}" for k, why in mv.left.items()))

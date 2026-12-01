@@ -1102,8 +1102,12 @@ Scale,0.001,0.001,0.001
             "두고 ⚠️ 로 알린다(종료 코드 0).",
             "DOF 9·10·11 처방 운동(카드 3 회전축)은 이동·배율·90° 배수 회전·좌표 평면 거울을 따라간다(축·DOF·SF 부호). "
             "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3.",
-            "Mirror 는 원문 요소 줄의 절점 차례도 뒤집는다 — *ELEMENT_TSHELL, 8절점 *ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64, "
-            "3·4절점 *ELEMENT_SHELL_ THICKNESS·MCID·OFFSET·DOF. 재질 각도(BETA·COMPOSITE)·ORTHO·고차 요소는 덱 그대로 + ⚠️. "
+            "방향 칸도 옮긴다 — 속도(*INITIAL_VELOCITY·_NODE·_RIGID_BODY)·힘(*LOAD_NODE_POINT DOF 1·2·3)·*LOAD_BODY_VECTOR·"
+            "*LOAD_BODY_GENERALIZED·원문 ORTHO a·d·빔 방향·오프셋은 벡터로 돌리고, SPC 고정 플래그·처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY 의 "
+            "DOF 1·2·3·5·6·7·*LOAD_BODY_X·Y·Z·RX·RY·RZ 는 그 축이 다시 전역 축으로 갈 때만 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). "
+            "CID·ICID 국부 좌표 칸은 그대로.",
+            "Mirror 는 원문 요소 줄의 절점 차례도 뒤집는다 — *ELEMENT_TSHELL, 8절점 *ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64·ORTHO, "
+            "3·4절점 *ELEMENT_SHELL_ THICKNESS·MCID·OFFSET·DOF. 재질 각도(BETA·COMPOSITE)·고차 요소는 덱 그대로 + ⚠️. "
             "오면체는 읽은 꼴 그대로 — R16 꼴 N2 N1 N4 N3 N5 N5 N6 N6, 셸·응집 꼴(N1 N2 N3 N3 N4 N5 N6 N6) N2 N1 N3 N3 N5 N4 N6 N6."],
      related=["PART_TRANSLATE"])
 

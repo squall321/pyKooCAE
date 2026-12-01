@@ -12,6 +12,9 @@
          XY·XZ 거울에서 그 꼴이 깨졌다 → R3 판정(penta_shape)으로 꼴을 가려 그 꼴 그대로(N2 N1 N3 N3 N5 N4 N6 N6) 뒤집는다
   [A90 중 발견] *LOAD_BODY_RX/RY/RZ 가 매니저 판·원문 판 두 번 나갔고, *LOAD_NODE_POINT 의 DOF 4~8(팔로워 힘·모멘트) 줄이 rc 0 으로
          빠졌다 → 회전 몸체 하중은 해석 표시, DOF 4~8 줄은 원문 블록에 남긴다
+  [A90] TRANSFORM 회전·거울이 방향 칸을 바꾸지 않았고 알리지도 않았다 → 벡터 칸(초기 속도·절점 힘·몸체 하중 벡터·일반 몸체 하중·ORTHO
+         a·d·빔 방향·오프셋)은 돌리고, DOF 꼴 칸(SPC 고정 플래그·처방 운동·절점 하중 DOF·*LOAD_BODY_X…RZ)은 그 축이 다시 전역 축으로 갈 때만
+         축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). MIRROR 는 원문 ORTHO 솔리드의 절점 차례도 뒤집는다
 
 실행: venv312/bin/python tests/test_pre_deferred_m4.py [a105 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -209,9 +212,145 @@ def a90pre():
                  if None not in v[:4])
     check("[A90 중 발견] *LOAD_NODE_POINT 네 줄이 모두 남는다 — DOF 5(모멘트)·4·8(팔로워, M1~M3 절점) 줄을 덱 글 그대로",
           rc == 0 and lnp == [(5, 5, 3.0, (0, 0, 0)), (6, 1, 4.0, (0, 0, 0)), (7, 4, 1.0, (1, 2, 3)), (8, 8, 2.0, (1, 2, 3))], f"rc={rc} {lnp}")
+C30, S30 = 3 ** 0.5 / 2, 0.5
+
+
+def a90_deck():
+    """파트 1 육면체(절점 1~8) + 해석하는 방향 칸(초기 속도·절점 힘·몸체 하중·SPC·처방 운동)과 원문 방향 칸(ORTHO 솔리드 a·d, 빔 방향·
+    오프셋, 일반 몸체 하중, 처방 운동 SET·절점 셋 힘의 DOF)."""
+    pts = dict(R.cubes(1))
+    pts.update({30 + k: (3.0 + x, y, z) for k, (x, y, z) in enumerate(R.CUBE)})
+    pts.update({40: (0.0, 3.0, 0.0), 41: (1.0, 3.0, 0.0)})
+    i8 = lambda *v: "".join(f"{x:8d}" for x in v) + "\n"
+    e16 = lambda *v: "".join(f"{x:16.6f}" for x in v) + "\n"
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC
+            + R.part(2, 2, 1) + "*SECTION_SOLID\n" + f10(2, 1) + R.part(3, 3, 1) + "*SECTION_BEAM\n" + f10(3, 1) + f10(0.1, 0.1)
+            + "*SET_NODE_LIST\n" + f10(11) + f10(1, 2, 3, 4) + "*SET_NODE_LIST\n" + f10(12) + f10(5, 6, 7, 8)
+            + "*SET_PART_LIST\n" + f10(9) + f10(1)
+            + "*INITIAL_VELOCITY\n" + f10(11, 0, 0, 0, 0) + f10(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+            + "*INITIAL_VELOCITY_NODE\n" + f10(5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0)
+            + "*LOAD_BODY_VECTOR\n" + f10(7, 1.0) + f10(1.0, 2.0, 3.0)
+            + "*LOAD_BODY_X\n" + f10(7, 9.81) + "*LOAD_BODY_Z\n" + f10(7, 4.0)
+            + "*LOAD_NODE_POINT\n" + f10(6, 1, 7, 10.0)
+            + "*BOUNDARY_SPC_NODE\n" + f10(1, 0, 1, 0, 0, 0, 1, 0) + f10(2, 0, 1, 1, 1, 1, 1, 1)
+            + "*BOUNDARY_PRESCRIBED_MOTION_NODE\n" + f10(7, 1, 0, 7, 2.0) + f10(8, 5, 0, 7, 1.0)
+            + "*BOUNDARY_PRESCRIBED_MOTION_SET\n" + f10(12, 2, 0, 7, 3.0)
+            + "*LOAD_NODE_SET\n" + f10(12, 1, 7, 5.0)
+            + "*ELEMENT_SOLID_ORTHO\n" + i8(201, 2, *range(30, 38)) + e16(1.0, 0.0, 0.0) + e16(0.0, 1.0, 1.0)
+            + "*ELEMENT_BEAM_ORIENTATION\n" + i8(301, 3, 40, 41, 0) + f10(0.0, 1.0, 1.0)
+            + "*ELEMENT_BEAM_OFFSET\n" + i8(302, 3, 40, 41, 0) + f10(0.1, 0.0, 0.2, 0.0, 0.3, 0.0)
+            + "*LOAD_BODY_GENERALIZED_SET_PART\n" + f10(9, 0, 7, 0, 0.5, 0.5, 0.5) + f10(1.0, 2.0, 3.0, 0.1, 0.2, 0.3, 0)
+            + CURVE7 + "*END\n")
+
+
+def a90_read(t):
+    """출력에서 방향 칸을 읽는다 → 이름 → 값."""
+    out = {}
+    r = rows_of(t, "*INITIAL_VELOCITY")
+    out["iv"] = nums(r[0][1])[:6] if r and len(r[0]) > 1 else None
+    r = rows_of(t, "*INITIAL_VELOCITY_NODE")
+    out["ivn"] = nums(r[0][0])[1:7] if r and r[0] else None
+    r = rows_of(t, "*LOAD_BODY_VECTOR")
+    out["lbv"] = nums(r[0][1])[:3] if r and len(r[0]) > 1 else None
+    out["lnp"] = {int(v[1]): v[3] for rows in rows_of(t, "*LOAD_NODE_POINT") for v in map(nums, rows) if v[0] == 6}
+    out["lb"] = {kw[-1]: [nums(rr[0])[1] for rr in rows_of(t, "*LOAD_BODY_" + kw[-1]) if rr] for kw in ("X", "Y", "Z")}
+    data = lambda kw: [r for rows in rows_of(t, kw + "_ID") for r in rows[1:]] + [r for rows in rows_of(t, kw) for r in rows]   # _ID 는 ID 카드 뒤
+    spc = {}
+    for row in data("*BOUNDARY_SPC_NODE"):
+        v = nums(row)
+        if v[0] in (1, 2) and None not in v[:8]:
+            spc[int(v[0])] = [int(x) for x in v[2:8]]
+    out["spc"] = spc
+    pm = {}
+    for row in data("*BOUNDARY_PRESCRIBED_MOTION_NODE"):
+        v = nums(row)
+        if v[0] in (7, 8) and None not in v[:5]:
+            pm[int(v[0])] = (int(v[1]), v[4])
+    out["pm"] = pm
+    r = rows_of(t, "*BOUNDARY_PRESCRIBED_MOTION_SET")
+    out["pms"] = (int(nums(r[0][0])[1]), nums(r[0][0])[4]) if r and r[0] else None
+    r = rows_of(t, "*LOAD_NODE_SET")
+    out["lns"] = (int(nums(r[0][0])[1]), nums(r[0][0])[3]) if r and r[0] else None
+    r = rows_of(t, "*ELEMENT_SOLID_ORTHO")
+    out["ortho"] = (nums(r[0][1], 16, 3), nums(r[0][2], 16, 3), [int(x) for x in nums(r[0][0], 8, 10)[2:10]]) if r and len(r[0]) > 2 else None
+    r = rows_of(t, "*ELEMENT_BEAM_ORIENTATION")
+    out["bo"] = nums(r[0][1])[:3] if r and len(r[0]) > 1 else None
+    r = rows_of(t, "*ELEMENT_BEAM_OFFSET")
+    out["boff"] = nums(r[0][1])[:6] if r and len(r[0]) > 1 else None
+    r = rows_of(t, "*LOAD_BODY_GENERALIZED_SET_PART")
+    out["lbg"] = (nums(r[0][0])[4:7], nums(r[0][1])[:6]) if r and len(r[0]) > 1 else None
+    return out
+
+
+def a90():
+    import test_pre_deferred_m1 as T1
+    print("[A90] TRANSFORM 회전·거울 — 방향 벡터 칸은 돌리고, DOF 꼴 칸(축 번호·고정 플래그)은 전역 축으로 갈 때만 바꾸고 아니면 ⚠️")
+    deck = a90_deck()
+    rot = lambda v, c, s: [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]]   # z 축 회전
+    cases = {
+        "r90": ("Rotation,0,0,90", lambda v: rot(v, 0.0, 1.0), lambda w: rot(w, 0.0, 1.0), lambda p: rot(p, 0.0, 1.0)),
+        "r30": ("Rotation,0,0,30", lambda v: rot(v, C30, S30), lambda w: rot(w, C30, S30), lambda p: rot(p, C30, S30)),
+        "mxy": ("Mirror,XY", lambda v: [v[0], v[1], -v[2]], lambda w: [-w[0], -w[1], w[2]], lambda p: [p[0], p[1], -p[2]]),
+    }
+    for tag, (line, V, W, P) in cases.items():
+        d, rc, log = R.run("m4_a90_" + tag, {"model.k": deck}, T1.trans(line))
+        o = a90_read(R.read(d, "model_trans.k"))
+        warn = " ".join(l for l in log.splitlines() if "⚠️" in l and "TRANSFORM" in l)
+        check(f"[A90] {line}: rc 0, *INITIAL_VELOCITY·_NODE 병진 Q·v·돌림 det(Q)·Q·ω, *LOAD_BODY_VECTOR Q·v",
+              rc == 0 and R.no_tb(log) and close(o["iv"], V([1, 2, 3]) + W([4, 5, 6])) and close(o["ivn"], V([1, 2, 3]) + W([4, 5, 6]))
+              and close(o["lbv"], V([1, 2, 3])), f"rc={rc} iv={o['iv']} ivn={o['ivn']} lbv={o['lbv']} " + log[-300:])
+        f = V([10.0, 0.0, 0.0])
+        want_lnp = {k + 1: x for k, x in enumerate(f) if abs(x) > 1e-9}
+        check(f"[A90] {line}: *LOAD_NODE_POINT 힘 벡터 Q·f — 성분마다 DOF 1·2·3 줄(같은 곡선)",
+              sorted(o["lnp"]) == sorted(want_lnp) and all(abs(o["lnp"][k] - want_lnp[k]) <= 2e-3 * 10 for k in want_lnp), f"{o['lnp']} want {want_lnp}")
+        check(f"[A90] {line}: 원문 ORTHO a·d(Q), 빔 방향 벡터(Q), 빔 오프셋(A·w), *LOAD_BODY_GENERALIZED 가속도(Q)·돌림(det·Q)·중심(점)",
+              o["ortho"] is not None and close(o["ortho"][0], V([1, 0, 0])) and close(o["ortho"][1], V([0, 1, 1]))
+              and close(o["bo"], V([0, 1, 1])) and close(o["boff"], V([0.1, 0, 0.2]) + V([0, 0.3, 0]))
+              and o["lbg"] is not None and close(o["lbg"][1], V([1, 2, 3]) + W([0.1, 0.2, 0.3])) and close(o["lbg"][0], P([0.5, 0.5, 0.5])),
+              f"ortho={o['ortho']} bo={o['bo']} boff={o['boff']} lbg={o['lbg']}")
+        if tag == "r30":   # DOF 꼴 칸은 그대로 + ⚠️ — 단 z 축 몸체 하중은 z 축 회전에서 그대로 맞다(알리지 않는다), 모두 고정 SPC 도
+            check("[A90] Rotation,0,0,30: SPC 플래그·처방 운동 DOF·*LOAD_BODY_X·원문 SET 처방 운동·*LOAD_NODE_SET DOF 는 그대로 + ⚠️, "
+                  "*LOAD_BODY_Z·모두 고정 SPC 는 그대로(알림 없음), rc 0",
+                  o["spc"] == {1: [1, 0, 0, 0, 1, 0], 2: [1] * 6} and o["pm"] == {7: (1, 2.0), 8: (5, 1.0)} and o["lb"] == {"X": [9.81], "Y": [], "Z": [4.0]}
+                  and o["pms"] == (2, 3.0) and o["lns"] == (1, 5.0) and all(k in warn for k in ("BOUNDARY_SPC", "PRESCRIBED_MOTION", "LOAD_BODY_X",
+                                                                                               "LOAD_NODE_SET"))
+                  and "LOAD_BODY_Z" not in warn, f"spc={o['spc']} pm={o['pm']} lb={o['lb']} pms={o['pms']} lns={o['lns']} warn={warn}")
+        elif tag == "r90":   # x → y, y → −x
+            check("[A90] Rotation,0,0,90: SPC x·ry → y·rx, 처방 운동 DOF 1 → 2·5 → 6, *LOAD_BODY_X → _Y, SET 처방 운동 DOF 2 → 1(SF −3), "
+                  "*LOAD_NODE_SET DOF 1 → 2, ⚠️ 없음",
+                  o["spc"] == {1: [0, 1, 0, 1, 0, 0], 2: [1] * 6} and o["pm"] == {7: (2, 2.0), 8: (6, 1.0)}
+                  and o["lb"] == {"X": [], "Y": [9.81], "Z": [4.0]} and o["pms"] == (1, -3.0) and o["lns"] == (2, 5.0) and not warn,
+                  f"spc={o['spc']} pm={o['pm']} lb={o['lb']} pms={o['pms']} lns={o['lns']} warn={warn}")
+        else:   # 거울 XY — z 가 뒤집힌다: 돌림 DOF 5(x 축 돌림)는 SF 부호, *LOAD_BODY_Z 는 SF 부호
+            check("[A90] Mirror,XY: SPC 그대로, 처방 운동 DOF 5 SF −1, *LOAD_BODY_Z SF −4, 원문 ORTHO 요소 부피 양수(절점 차례도 뒤집는다), ⚠️ 없음",
+                  o["spc"] == {1: [1, 0, 0, 0, 1, 0], 2: [1] * 6} and o["pm"] == {7: (1, 2.0), 8: (5, -1.0)}
+                  and o["lb"] == {"X": [9.81], "Y": [], "Z": [-4.0]} and o["pms"] == (2, 3.0) and o["lns"] == (1, 5.0) and not warn
+                  and (R.try_(lambda: T1.hex_volume([R.nodes(R.read(d, "model_trans.k"))[n] for n in o["ortho"][2]]), 0) or 0) > 0,
+                  f"spc={o['spc']} pm={o['pm']} lb={o['lb']} warn={warn} ortho={o['ortho']}")
+    # 축마다 다른 배율 — 벡터 칸은 그대로 + ⚠️(빔 방향은 가상 셋째 절점이라 A·v 방향, 오프셋은 A·w), DOF 꼴 칸은 축이 그대로라 그대로
+    d, rc, log = R.run("m4_a90_scale", {"model.k": deck}, T1.trans("Scale,1,2,3"))
+    o = a90_read(R.read(d, "model_trans.k"))
+    warn = " ".join(l for l in log.splitlines() if "⚠️" in l and "TRANSFORM" in l)
+    bo = [0.0, 2.0, 3.0]
+    bo = [x * 2 ** 0.5 / 13 ** 0.5 for x in bo]
+    check("[A90] Scale,1,2,3: 속도·힘·몸체 하중·ORTHO 벡터는 그대로 + ⚠️, 빔 방향 A·v(크기 그대로)·오프셋 A·w, DOF 꼴 칸 그대로, rc 0",
+          rc == 0 and close(o["iv"], [1, 2, 3, 4, 5, 6]) and close(o["lbv"], [1, 2, 3]) and o["lnp"] == {1: 10.0}
+          and close(o["ortho"][1], [0, 1, 1]) and close(o["bo"], bo) and close(o["boff"], [0.1, 0, 0.6, 0, 0.6, 0])
+          and o["spc"] == {1: [1, 0, 0, 0, 1, 0], 2: [1] * 6} and o["pm"] == {7: (1, 2.0), 8: (5, 1.0)}
+          and all(k in warn for k in ("INITIAL_VELOCITY", "LOAD_BODY_VECTOR", "ELEMENT_SOLID_ORTHO")) and "BOUNDARY_SPC" not in warn,
+          f"rc={rc} {o} warn={warn}")
+    # 항등 변환·평행 이동만 — 방향 칸은 그대로(평행 이동은 일반 몸체 하중의 회전 중심만 옮긴다)
+    d, rc, log = R.run("m4_a90_t", {"model.k": deck}, T1.trans("Translation,1,2,3"))
+    o = a90_read(R.read(d, "model_trans.k"))
+    check("[A90] Translation,1,2,3: 방향 칸 그대로, *LOAD_BODY_GENERALIZED 회전 중심만 (1.5, 2.5, 3.5)",
+          rc == 0 and close(o["iv"], [1, 2, 3, 4, 5, 6]) and o["lnp"] == {1: 10.0} and o["spc"] == {1: [1, 0, 0, 0, 1, 0], 2: [1] * 6}
+          and close(o["bo"], [0, 1, 1]) and close(o["lbg"][0], [1.5, 2.5, 3.5]) and close(o["lbg"][1], [1, 2, 3, 0.1, 0.2, 0.3]),
+          f"rc={rc} {o}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a105)
-    for f in (a105, a102, a90pre):
+    for f in (a105, a102, a90pre, a90):
         if only and f.__name__ not in only:
             continue
         try:

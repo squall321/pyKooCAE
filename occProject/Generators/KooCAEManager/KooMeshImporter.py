@@ -953,8 +953,9 @@ class KooDynaImporter():
                   f"뒤집힌다(법선·자코비안 부호, 덱 확인)")
 
     # MIRROR 가 뒤집는 원문 요소 꼴(미룬 일 A28) — 표준 카드와 같은 8절점 솔리드, 3·4절점 셸(두께·MCID·OFFSET·DOF 카드). 재질 각도
-    # (BETA·COMPOSITE)·방향 벡터(ORTHO)·절점별 칸(솔리드 DOF)·고차 요소는 거울에서 칸 뜻이 바뀌어 뒤집지 않고 알린다
-    _MIRROR_SOLID_TOK = (set(), {"TET4TOTET10"}, {"H8TOH20"}, {"H8TOH27"}, {"H8TOH64"})
+    # (BETA·COMPOSITE)·절점별 칸(솔리드 DOF)·고차 요소는 거울에서 칸 뜻이 바뀌어 뒤집지 않고 알린다. 방향 벡터 꼴(ORTHO)은 절점 차례만
+    # 여기서 뒤집고 a·d 벡터는 TRANSFORM 끝(KooRawCoordTransform.solid_ortho)에서 거울로 옮긴다(미룬 일 A90)
+    _MIRROR_SOLID_TOK = (set(), {"TET4TOTET10"}, {"H8TOH20"}, {"H8TOH27"}, {"H8TOH64"}, {"ORTHO"})
     _MIRROR_SHELL_TOK = {"THICKNESS", "MCID", "OFFSET", "DOF", "SHL4", "TO", "SHL8"}
 
     def _mirror_raw_solid_shell(self, kw, perm8):
@@ -1024,6 +1025,10 @@ class KooDynaImporter():
                     out[j] = join(body, w, f, start, [nf[q] for q in p]) + nl
                     count += 1
                     k += 1
+                    if "ORTHO" in tok:                        # 재질 방향 a·d 카드(R16 카드 4·5) — 절점 카드가 아니다
+                        if k + 2 > len(idx):
+                            return None
+                        k += 2
             else:
                 size = 1 + bool(tok & {"THICKNESS", "MCID"}) + ("OFFSET" in tok) + ("DOF" in tok)
                 rows_ = list(range(len(out)))
