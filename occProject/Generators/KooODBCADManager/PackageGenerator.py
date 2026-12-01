@@ -1002,8 +1002,15 @@ class PackageUserdefined:
                                 else:
                                     materialID = layerMatID
                                 crackList = [] 
+                                lostLines = []   # 균열 줄·빈 줄·주석이 아닌 줄 — EndCrackBox 없이 파일 끝까지 가면 블록이 삼킨 줄로 짚는다(미룬 일 A121)
                                 while True:
                                     line = f.readline()
+                                    if not line:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A121)
+                                        if lostLines:   # 뒤 도형·절을 삼켰다 — 그대로 만들면 모델이 빠진다
+                                            print("🔴 CrackBox 블록(PSID {p}, 원점 {x},{y})이 EndCrackBox 없이 파일 끝까지 가 그 사이 줄 {n}개를 읽지 못했다(첫 줄: {l!r}) — 블록 끝에 EndCrackBox 를 넣을 것 (종료 코드 1)".format(p=curpsid, x=x, y=y, n=len(lostLines), l=lostLines[0]))
+                                            sys.exit(1)
+                                        print("⚠️ CrackBox 블록(PSID {p}, 원점 {x},{y})이 EndCrackBox 없이 파일 끝에서 끝났다 — 읽은 균열 {n}개로 만든다".format(p=curpsid, x=x, y=y, n=len(crackList)))
+                                        break
                                     svector = line.split(",")
                                     if "endcrackbox" in svector[0].lower():
                                         break
@@ -1016,6 +1023,8 @@ class PackageUserdefined:
                                         length = float(svector[6])
                                         curCrack = ["VCrack",originX,originY,angle,width,height,length]
                                         crackList.append(curCrack)                                    
+                                    elif line.strip() and line.lstrip()[0] not in "#$":
+                                        lostLines.append(line.strip())
                                 layer.AddBoxCrack(curpsid,x,y,xLength,yLength,crackList,materialID)        
                             #elif svector[0] == "Box":
                             elif "box" in svector[0].lower():

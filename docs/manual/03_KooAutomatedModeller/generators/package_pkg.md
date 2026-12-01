@@ -41,6 +41,7 @@
 `#`로 시작하는 라인은 주석으로 건너뛴다 (PackageGenerator.py:169-171, 535-536).
 빈 줄은 절 안(`*Layer`·`*Material` 다음 줄·`*Define`·`*Contact`·`*Boundary`·`*Load`)에서도 건너뛴다 — 2026-12-01 전에는 traceback(IndexError)으로 멈췄다.
 `**AddScript` 블록 안의 빈 줄은 원문 그대로 덱에 싣는다(공백만 있는 줄처럼). 공백만 있는 줄은 빈 줄로 보지 않는다(예전 동작 그대로).
+`CrackBox` 블록은 `EndCrackBox` 줄로 끝난다. 그 줄 없이 파일이 끝나면 블록을 거기서 끝낸다 — 블록 안이 균열 줄(`VCrack`)·빈 줄·주석뿐이면 ⚠️ 와 함께 읽은 균열로 만들고, 다른 줄(뒤 도형·절)을 삼켰으면 그 줄을 짚고 종료 코드 1. 2026-12-01 전에는 무한 루프로 멈췄다.
 
 #### 최상위 디렉티브 (`PackageGenerator.ImportPackage`)
 
