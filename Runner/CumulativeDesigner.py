@@ -365,12 +365,13 @@ class CumulativeDesigner:
 
         # 파트 이동 축과 곱하기 (이동 축 없으면 무변경)
         pairs = self._part_move_pairs(len(conditions))
+        cond_moves = []   # 늘린 조건(조건__이동)마다 이동
         if self._part_moves:
             expanded, expanded_vals = [], []
-            for cond_idx, move, doe_idx in pairs:
+            for cond_idx, move, _doe_idx in pairs:
                 expanded.append(f"{conditions[cond_idx]}__{move.name}")
                 expanded_vals.append(cond_values[cond_idx])
-                self._doe_part_moves[doe_idx] = move
+                cond_moves.append(move)
             conditions, cond_values = expanded, expanded_vals
 
         # DOE 목록 — (조건, 각도, 조건 값) 셋. 각도가 없으면 조건만 (기존 동작)
@@ -378,6 +379,11 @@ class CumulativeDesigner:
             doe_list = [(cond, ang, vals) for cond, vals in zip(conditions, cond_values) for ang in cross_angles]
         else:
             doe_list = [(cond, None, vals) for cond, vals in zip(conditions, cond_values)]
+        # 파트 이동 표는 실제 DOE 번호로 — 각도축이 있으면 DOE = 늘린 조건 × 각도라, 예전처럼 늘린 조건 번호를 쓰면 DOE 1~(조건×이동)
+        # 에만 엇갈린 이동이 들어가고 나머지 DOE 는 이동이 없었다(미룬 일 A111). 각도축이 없으면 두 번호가 같다(예전 그대로)
+        n_ang = len(cross_angles) or 1
+        for doe_idx in range(len(doe_list) if cond_moves else 0):
+            self._doe_part_moves[doe_idx] = cond_moves[doe_idx // n_ang]
 
         # A57 — 조건 값이 있는 DOE(0-based) → {"common", "steps"}. runner_config 는 첫 시나리오만 쓴다(doe_angles 처럼)
         doe_thermals = {i: vals for i, (_c, _a, vals) in enumerate(doe_list) if vals}

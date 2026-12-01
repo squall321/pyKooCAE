@@ -10,6 +10,9 @@
   [A115] KMM 이 결정적 오류로 멈춰도(🔴 알림 끝 줄 '(종료 코드 1)' — 예: ICPower 열물성 없음, 요소 소실 '(종료 코드 3)') 러너가
          재시도 대상으로 봐 같은 KMM 을 두 번 더 돌렸다(DTI strict 면 LS-DYNA 까지) → 종료 코드와 표식이 같으면 결정적 실패로 멈춘다.
          보수적으로 — 표식 없는 종료 코드 1·traceback·OS 오류([Errno …])는 예전처럼 재시도
+  [A111] THERM + part_doe + angle_source — Designer 가 파트 이동 표(doe_part_moves)를 늘린 조건(조건__이동) 번호로 써, DOE =
+         조건 × 이동 × 각도일 때 DOE 1~(조건×이동)에만 엇갈린 이동이 들어가고 나머지는 이동이 없었다 → 실제 DOE 번호로. 각도축이
+         없으면 runner_config 바이트 그대로(GOLDEN)
 """
 import json
 import os
@@ -29,6 +32,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 import test_pre_deferred_t1 as t1   # noqa: E402 — TMPDIR 검사·SLURM_JOB_ID 빼기·러너 도우미
 
 FAILS = []
+PRINT_GOLDEN = "--print-golden" in sys.argv
+GOLDEN = {   # 바꾸기 전 나무(cb52a60)에서 --print-golden 으로 뽑은 sha256
+    "a111_no_angles_rc": "da78dea5432657683c853201163165cdeba4597ac9cfee8e5400a26bd25dfb16",
+}
 
 
 def check(name, cond, detail=""):
@@ -39,6 +46,15 @@ def check(name, cond, detail=""):
 
 def new_tmp(prefix):
     return t1.new_tmp(prefix)
+
+
+def golden(key, text, label, tmp=None):
+    """GOLDEN — 바꾸기 전 나무에서 뽑은 sha256 과 같은가(tmp 를 주면 그 경로를 <TMP> 로 바꿔 잰다)."""
+    h = t1.sha(text.replace(tmp, "<TMP>") if tmp else text)
+    if PRINT_GOLDEN:
+        print(f'    "{key}": "{h}",')
+        return
+    check(f"[GOLDEN] {label}", GOLDEN.get(key) == h, f"{key}: {h} != {GOLDEN.get(key)}")
 
 
 # ── [A115] KMM 결정적 실패 → 재시도 없음 ─────────────────────────────────────
@@ -198,7 +214,41 @@ def test_a115():
           and recs[1].get("status") == "completed" and "degraded_input" in recs[1], f"ok={ok} {recs}")
 
 
-TESTS = {"A115": test_a115}
+# ── [A111] THERM + part_doe + angle_source — 파트 이동 표의 DOE 번호 ─────────────────
+PART_DOE = {"apply_step": 2, "sampling": {"method": "explicit"},
+            "cases": [{"name": "MA", "moves": [{"pid": 2, "dx": 1.5}]}, {"name": "MB", "moves": [{"pid": 2, "dx": -2.5}]}]}
+
+
+def test_a111():
+    print("[A111] THERM + part_doe + angle_source — 파트 이동 표(doe_part_moves)가 실제 DOE(조건 × 이동 × 각도) 번호를 따른다")
+    # GOLDEN — 각도축이 없으면(조건 × 이동만) runner_config 가 바꾸기 전과 같다
+    tmp = new_tmp("z1_a111g_")
+    user = t1.therm_user(tmp, ["HOT", "COLD"], seq=("THERM", "DROP"))
+    user["scenarios"][0]["part_doe"] = PART_DOE
+    _rc, _out, text = t1.designer_prepare(tmp, user)
+    golden("a111_no_angles_rc", text, "THERM+DROP + part_doe, 각도축 없음 — runner_config 바이트 그대로", tmp)
+    if PRINT_GOLDEN:
+        return
+
+    tmp = new_tmp("z1_a111_")
+    user = t1.therm_user(tmp, ["HOT", "COLD"], seq=("THERM", "DROP"), angles=3)
+    user["scenarios"][0]["part_doe"] = PART_DOE
+    rc, out, text = t1.designer_prepare(tmp, user)
+    sc = rc["scenario"]
+    n = int(sc["doe_count"])
+    moves = sc.get("doe_part_moves", {})
+    want = {str(d): sc["doe_angles"][str(d)]["2"]["angle_name"].split("__")[1] for d in range(1, n + 1)}
+    got = {d: ((moves.get(d) or {}).get("2") or {}).get("move_name") for d in want}
+    check("조건 2 × 이동 2 × 각도 3 = DOE 12 — DOE 마다 이동이 있고, 그 이름이 그 DOE 단계 이름의 이동(조건__이동__각도)과 같다"
+          "(예전엔 DOE 1~4 에만 조건 단위 번호로 들어가 어긋났다)", n == 12 and got == want, f"n={n} got={got} want={want}")
+    files = t1.runner_step_configs(rc, structural=False)
+    dx = {"MA": "1.5", "MB": "-2.5"}
+    tr = {d: (t1.kv(files.get(f"DOE{int(d):03d}_S002", ""), "Translate") or "") for d in want}
+    check("  러너 DROP 단계(apply_step 2) 스텝 설정의 Translate 줄 = 그 DOE 이동 값(PID 2 dx)",
+          all(tr[d] == f"2,{dx[want[d]]},0.0,0.0" for d in want), str(tr))
+
+
+TESTS = {"A115": test_a115, "A111": test_a111}
 
 
 def main():
@@ -206,6 +256,8 @@ def main():
     for k in want:
         TESTS[k]()
     print()
+    if PRINT_GOLDEN:
+        return
     if FAILS:
         print(f"FAIL {len(FAILS)} 건")
         for f in FAILS:
