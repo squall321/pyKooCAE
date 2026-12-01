@@ -98,6 +98,25 @@ def _long_stop(bad, why=""):
     raise SystemExit(1)
 
 
+def _composite_num(text, where, integer):
+    """얇은 셸 *PART_COMPOSITE 칸 글 → 수(미룬 일 A160). 실수 칸(층 두께·B)은 Fortran 이 받는 꼴(2.5-1·1.0D-1)도 읽고(리포 공용
+    _fortran_float·_FORTRAN_D — R1 A10), 정수 칸(MID·TMID·카드 3a PID·ELFORM)은 정수값 실수('1.0')도 받는다(*PART 칸과 같은 _whole_int).
+    수가 아니면(정수 칸은 정수값이 아니면) where 를 짚고 🔴 종료 코드 1 — 예전엔 float()·int() traceback 으로 모든 모드가 죽었다."""
+    from KooCAEManager.KooOperator import _fortran_float, _FORTRAN_D
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    t = str(text).strip()
+    try:
+        if integer:
+            v = _whole_int(t)
+            if v is None:
+                raise ValueError(t)
+            return v
+        return float(t.replace("D", "E").replace("d", "E")) if _FORTRAN_D.match(t) else _fortran_float(t)
+    except ValueError:
+        print(f"🔴 *PART_COMPOSITE {where} '{t}' 를 {'정수' if integer else '수'}로 읽을 수 없다 — 덱의 그 카드를 확인할 것 (종료 코드 1)")
+        raise SystemExit(1)
+
+
 _NONNUM_KW_LINES = 20    # 키워드 줄 상한(넘으면 나머지는 키워드 수만)
 _NONNUM_PER_KW = 3       # 한 키워드 줄에 적는 글 수(넘으면 나머지는 개수만)
 
@@ -1427,10 +1446,11 @@ class KooDynaImporter():
             for pi, part in enumerate(parts):
                 # all string in part is lstrip
                 name = str(part[0]).lstrip()
-                id = int(part[1][0])
+                # 정수 칸·층 칸은 _composite_num — Fortran 꼴 수도 읽고, 수가 아니면 🔴 종료 코드 1(예전 int()·float() traceback, 미룬 일 A160)
+                id = _composite_num(part[1][0], f"'{name.strip()}' 카드 3a PID", True)
                 if id > maxID:
                     maxID = id
-                elform = int(part[1][1])
+                elform = _composite_num(part[1][1], f"'{name.strip()}' 카드 3a ELFORM", True)
                 # 카드 3a — SHRF·NLOC·MAREA(실수)는 읽은 글 그대로, HGID·ADPOPT·THSHEL(정수)은 *PART 처럼 정수(빈 칸은 빈 칸). 예전엔 칸 글자가
                 # 2·3·4·5·6·7 자보다 길 때만 int() 로 읽어 실수 SHRF(0.833)에서 ValueError 로 죽고, 짧은 정수(HGID 3·THSHEL 1)는 말없이
                 # 비웠다(R16 *PART_COMPOSITE — 미룬 일 R6 중 발견)
@@ -1443,22 +1463,23 @@ class KooDynaImporter():
                 bi = [] 
                 tmidi = []
                 for i in range(len(laminates)):
+                    lay = lambda k, f: f"PID {id} 층 {2 * i + 1 + k} {f}"   # 층 카드 한 줄에 층 둘(MID·THICK·B·TMID 두 벌)
                     if len(laminates[i][0].lstrip())>0:
-                        midi.append(int(laminates[i][0]))
+                        midi.append(_composite_num(laminates[i][0], lay(0, "MID"), True))
                     if len(laminates[i][1].lstrip())>0:
-                        thicki.append(float(laminates[i][1]))
+                        thicki.append(_composite_num(laminates[i][1], lay(0, "THICK"), False))
                     if len(laminates[i][2].lstrip())>0:
-                        bi.append(float(laminates[i][2]))
+                        bi.append(_composite_num(laminates[i][2], lay(0, "B"), False))
                     if len(laminates[i][3].lstrip())>0:
-                        tmidi.append(int(laminates[i][3]))
+                        tmidi.append(_composite_num(laminates[i][3], lay(0, "TMID"), True))
                     if len(laminates[i][4].lstrip())>0:
-                        midi.append(int(laminates[i][4]))
+                        midi.append(_composite_num(laminates[i][4], lay(1, "MID"), True))
                     if len(laminates[i][5].lstrip())>0:
-                        thicki.append(float(laminates[i][5]))
+                        thicki.append(_composite_num(laminates[i][5], lay(1, "THICK"), False))
                     if len(laminates[i][6].lstrip())>0:
-                        bi.append(float(laminates[i][6]))
+                        bi.append(_composite_num(laminates[i][6], lay(1, "B"), False))
                     if len(laminates[i][7].lstrip())>0:
-                        tmidi.append(int(laminates[i][7]))
+                        tmidi.append(_composite_num(laminates[i][7], lay(1, "TMID"), True))
                  
                 
                 part = self.partManager.CreatePartComposite(id,name,elform, shrf,nloc,marea,hgid,adpopt,thshel,self.nodeManager)

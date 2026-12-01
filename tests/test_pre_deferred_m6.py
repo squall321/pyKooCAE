@@ -9,6 +9,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
          gmsh 가 그래도 메시를 못 만들면 🔴 + 종료 코드 1(예전엔 'gmsh 실행 실패' 한 줄에 rc 0)
          (a161f — 이어서) PreserveSharedNodes False 는 다른 파트가 쓰는 절점까지 지워 그 파트 요소가 덱에 없는 절점을 가리켰다(rc 0)
          → 다른 파트가 쓰는 절점은 지우지 않는다(리메시한 파트는 새 절점 — 두 파트가 떨어진다, ⚠️)
+  [A160] 얇은 셸 *PART_COMPOSITE 리더가 층 두께·B 를 float(), MID·TMID 를 int() 로 읽어 Fortran 꼴(2.5-1·1.0D-1)·숫자 아닌 글에서 모든 KMM
+         모드가 traceback 이었다 → 실수 칸은 리포 공용 Fortran 꼴 읽기(R1 A10 _fortran_float·_FORTRAN_D), 정수 칸(MID·TMID·카드 3a PID·ELFORM)은
+         정수값 실수('1.0')도 받고(*PART 와 같은 규칙), 수가 아니면 PID·층·칸·글을 짚고 🔴 종료 코드 1
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -172,7 +175,63 @@ def a161f():
           any("PID 1" in ln and "16" in ln for ln in warn), str(warn))
 
 
-ITEMS = {"a161": a161, "a161f": a161f}
+# ---------------------------------------------------------------- A160
+def a160_deck(card3=None, layers=None):
+    """셸 사각형 하나(파트 7) — 얇은 셸 *PART_COMPOSITE. layers 는 층 카드 줄(MID·THICK·B·TMID 두 벌)."""
+    pts = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0)}
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SHELL\n" + f"{1:8d}{7:8d}{1:8d}{2:8d}{3:8d}{4:8d}\n" + R.ELASTIC
+            + "*PART_COMPOSITE\ncomp\n" + (card3 or f10(7, 2, 0.833, "", "", "", "", "")) + (layers or f10(1, 0.5, 0.0, "", 1, 0.5, 0.0, ""))
+            + "*END\n")
+
+
+def comp_layers(t):
+    """출력 덱 *PART_COMPOSITE 층 카드 → [(MID 글, THICK 값, B 값, TMID 글)…] (줄마다 두 벌)."""
+    out = []
+    for h, rows in R.kw_blocks(t, "*PART_COMPOSITE"):
+        for r in rows[2:]:
+            for k in (0, 40):
+                c = [r[k + 10 * j:k + 10 * (j + 1)].strip() for j in range(4)]
+                if any(c):
+                    out.append((c[0], R.try_(lambda: float(c[1]), None), R.try_(lambda: float(c[2]), None), c[3]))
+    return out
+
+
+def a160():
+    print("[A160] 얇은 셸 *PART_COMPOSITE 층 카드 — 두께·B 를 float(), MID·TMID 를 int() 로 읽어 Fortran 꼴(2.5-1)·숫자 아님에서 모든 모드가 traceback")
+    lay = f10(1, "2.5-1", "4.5+1", "", 1, "1.0D-1", "-3.0+1", "")
+    d, rc, log = R.run("m6_a160_fortran", {"model.k": a160_deck(layers=lay)})
+    got = comp_layers(R.read(d, "model_trans.k"))
+    check("[A160] Fortran 꼴 두께 2.5-1·1.0D-1, B 4.5+1·-3.0+1 — 종료 코드 0(예전 ValueError traceback), 층 (MID 1, 0.25, 45°)·(1, 0.1, −30°)",
+          rc == 0 and R.no_tb(log) and got == [("1", 0.25, 45.0, ""), ("1", 0.1, -30.0, "")], f"rc={rc} {got} " + log[-500:])
+    # (TMID 는 두 층 모두 — 한 층만 적으면 층 목록이 어긋나 기록기가 죽는 것은 따로 남은 결함이다)
+    d, rc, log = R.run("m6_a160_whole", {"model.k": a160_deck(layers=f10("1.0", 0.5, 0.0, "2.0", 1, 0.5, 0.0, 2))})
+    got = comp_layers(R.read(d, "model_trans.k"))
+    check("[A160] 정수값 실수 MID '1.0'·TMID '2.0' 은 정수로(*PART 와 같은 규칙) — 종료 코드 0, 층 MID 1·TMID 2",
+          rc == 0 and R.no_tb(log) and got == [("1", 0.5, 0.0, "2"), ("1", 0.5, 0.0, "2")], f"rc={rc} {got} " + log[-500:])
+    for name, layers, mark in (("mid", f10("abc", 0.5, 0.0, "", 1, 0.5, 0.0, ""), "MID"),
+                               ("tmid", f10(1, 0.5, 0.0, "x1", 1, 0.5, 0.0, ""), "TMID"),
+                               ("thick", f10(1, "0.5x", 0.0, "", 1, 0.5, 0.0, ""), "THICK"),
+                               ("b", f10(1, 0.5, "abc", "", 1, 0.5, 0.0, ""), "B"),
+                               ("mid15", f10("1.5", 0.5, 0.0, "", 1, 0.5, 0.0, ""), "MID")):
+        d, rc, log = R.run("m6_a160_" + name, {"model.k": a160_deck(layers=layers)})
+        red = [ln for ln in log.splitlines() if "🔴" in ln]
+        check(f"[A160] {mark} 칸이 수가 아니다({name}) — 🔴 '*PART_COMPOSITE PID 7 층 1 {mark}'·그 글·(종료 코드 1), traceback 없음",
+              rc == 1 and R.no_tb(log) and any("PID 7" in ln and f"층 1 {mark}" in ln and "(종료 코드 1)" in ln for ln in red),
+              f"rc={rc} red={red} " + log[-400:])
+    for name, card3, mark in (("pid", f10("x7", 2, 0.833, "", "", "", "", ""), "PID"), ("elform", f10(7, "b2", 0.833, "", "", "", "", ""), "ELFORM")):
+        d, rc, log = R.run("m6_a160_" + name, {"model.k": a160_deck(card3=card3)})
+        red = [ln for ln in log.splitlines() if "🔴" in ln]
+        check(f"[A160] 카드 3a {mark} 가 정수가 아니다 — 🔴 \"*PART_COMPOSITE 'comp' 카드 3a {mark}\"·(종료 코드 1), traceback 없음",
+              rc == 1 and R.no_tb(log) and any("'comp'" in ln and f"카드 3a {mark}" in ln and "(종료 코드 1)" in ln for ln in red),
+              f"rc={rc} red={red} " + log[-400:])
+    # 그대로 — 보통 꼴은 예전과 같은 값(고치기 전에도 통과하는 판정)
+    d, rc, log = R.run("m6_a160_plain", {"model.k": a160_deck()})
+    got = comp_layers(R.read(d, "model_trans.k"))
+    check("[A160] 그대로 — 보통 꼴(1, 0.5, 0.0) 두 층: 종료 코드 0 · 층 값 그대로", rc == 0 and got == [("1", 0.5, 0.0, ""), ("1", 0.5, 0.0, "")],
+          f"rc={rc} {got}")
+
+
+ITEMS = {"a161": a161, "a161f": a161f, "a160": a160}
 
 
 def main():
