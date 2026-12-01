@@ -13,6 +13,8 @@
          묶음에 넣는다(이어 온 묶음이면 원래 파트가 든 묶음에)
   [A150] (리뷰 #5 e07) IncludeWallInGeneral 2단계에서 GENERAL 이 없다며 「모든 파트」 GENERAL 을 새로 만들어 모델 자기 접촉이
          두 벌이었다 → 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(SS_from_GENERAL)에 바닥판을 넣고, 그것도 없을 때만 새 GENERAL
+  [A152] (리뷰 #12 e03) BoundaryDistance 가 시편보다 커서 아무것도 자르거나 강체로 바꾸지 않아도 *SpecimenModified 를 적어 다음
+         DTI 가 rc 1 이었다 → 충격점마다 실제로 바꿨을 때만 적고 문구에 바꾼 개수를 적는다
 
 실행: venv312/bin/python tests/test_pre_deferred_f1.py [a147 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -327,9 +329,62 @@ def a150():
     check("[A150] 앞 단계 모델 GENERAL 없음(AllParts_GENERAL_withWall): 2단계도 자기 접촉 한 벌", rc3 == 0 and len(sc) == 1, f"rc={rc3} {sc}")
 
 
+# ── A152 지운 것이 없는데 *SpecimenModified ─────────────────────────────────────────────────────────────────────
+N6 = 6
+NODES6 = {i * N6 + j + 1: (float(j), float(i), 0.0) for i in range(N6) for j in range(N6)}
+QUADS6 = "".join(f"{(N6 - 1) * i + j + 1:8d}{1:8d}" + "".join(f"{n:8d}" for n in (N6 * i + j + 1, N6 * i + j + 2, N6 * i + j + N6 + 2, N6 * i + j + N6 + 1))
+                 + "\n" for i in range(N6 - 1) for j in range(N6 - 1))
+PLATE6 = ("*KEYWORD\n*CONTROL_TERMINATION\n" + f10(0.001) + R.node_block(NODES6) + "*ELEMENT_SHELL\n" + QUADS6 + R.part(1, 1, 1, "plate")
+          + "*SECTION_SHELL\n" + f10(1, 2) + f10(0.5, 0.5, 0.5, 0.5) + "*MAT_ELASTIC\n" + f10(1, "2.70E-09", 70000, 0.33) + "*END\n")
+
+
+def dwi_at(mode, extra, xs, ys):
+    """C.dwi_opt 의 충격점·높이·속도를 여러 점으로."""
+    k = len(xs)
+    rep = lambda v: ",".join([str(v)] * k)
+    return (C.dwi_opt(mode, C.IMPS[0][1], extra)
+            .replace("LocationX,1.5\nLocationY,1.5\n", f"LocationX,{','.join(map(str, xs))}\nLocationY,{','.join(map(str, ys))}\n")
+            .replace("Height,100\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\n",
+                     f"Height,{rep(100)}\nInitialVelocityX,{rep(0)}\nInitialVelocityY,{rep(0)}\nInitialVelocityZ,{rep(0)}\n"))
+
+
+def runs_in_order(d, deck_name):
+    return sorted(C.runs_of(d, deck_name), key=lambda r: (Path(r[0]) / deck_name).stat().st_mtime_ns)
+
+
+def a152():
+    print("[A152] BoundaryDistance 로 실제로 자르거나 강체로 바꿨을 때만 *SpecimenModified — 아무것도 바꾸지 않았으면 DTI 가 이어 간다")
+    for mode in ("DampingSpring", "OutsideRigidElement", "OutsideRigidPart"):
+        d, rc, log = R.run(f"f1_a152_{mode}", {"model.k": C.PLATE}, C.dwi_opt(mode, C.IMPS[0][1], "BoundaryDistance,100.0\n"))
+        rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+        deck, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+        check(f"[A152] {mode} BoundaryDistance 100(시편보다 큼): 덱은 만들고 dynaintoinitial.txt 에 *SpecimenModified 없음, 바꾼 것이 없다고 알린다",
+              rc == 0 and bool(deck) and C.directive(txt, "SpecimenModified") is None and "BoundaryDistance" in log and "바꾸지 않" in log,
+              f"rc={rc} {C.directive(txt, 'SpecimenModified')} " + log[-400:])
+        _, rc2, log2, t2 = C.dti(f"f1_a152_{mode}_dti", "DropWeightImpactTestSet.k", deck, txt, C.dynain_of(C.PLATE, "shell"))
+        check(f"[A152] {mode} BoundaryDistance 100: 다음 단계 DTI 가 rc 0 으로 _dti.k 를 만든다(예전엔 rc 1)", rc2 == 0 and bool(t2),
+              f"rc={rc2} " + log2[-300:])
+    # 충격점 둘 — 가운데(2.5, 2.5)는 3.6 안에 다 들고, 구석 가까이(0.5, 0.5)는 먼 구석 요소가 밖이다: 실행마다 따로 적는다
+    for mode in ("DampingSpring", "OutsideRigidElement"):
+        d, rc, log = R.run(f"f1_a152_two_{mode}", {"model.k": PLATE6}, dwi_at(mode, "BoundaryDistance,3.6\n", [2.5, 0.5], [2.5, 0.5]))
+        rs = runs_in_order(d, "DropWeightImpactTestSet.k")
+        sm = [C.directive(t, "SpecimenModified") for _, _, t in rs]
+        check(f"[A152] {mode} 충격점 둘(BoundaryDistance 3.6): 가운데는 *SpecimenModified 없음, 구석 가까이는 있고 개수를 적는다",
+              rc == 0 and len(sm) == 2 and sm[0] is None and sm[1] is not None and "개" in ",".join(sm[1]), f"rc={rc} {sm} " + log[-300:])
+    # OutsideRigidPart — 충격점 둘레와 겹치는 파트는 그대로라 한 파트 판은 바뀌지 않는다. 멀리 떨어진 둘째 파트만 강체로 바뀐다
+    far = ("*NODE\n" + "".join(f"{100 + k:8d}{x:16.6f}{y:16.6f}{0.0:16.6f}\n" for k, (x, y) in enumerate([(20, 20), (21, 20), (21, 21), (20, 21)]))
+           + "*ELEMENT_SHELL\n" + f"{100:8d}{2:8d}{100:8d}{101:8d}{102:8d}{103:8d}\n" + R.part(2, 1, 1, "far"))
+    d, rc, log = R.run("f1_a152_orp_far", {"model.k": C.PLATE.replace("*END\n", far + "*END\n")},
+                       C.dwi_opt("OutsideRigidPart", C.IMPS[0][1], "BoundaryDistance,5.0\n"))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    sm = C.directive(rs[0][2], "SpecimenModified") if rs else None
+    check("[A152] OutsideRigidPart 멀리 떨어진 파트 2 를 강체로 바꾸면 *SpecimenModified(파트 2)", rc == 0 and sm is not None and "2" in ",".join(sm),
+          f"rc={rc} {sm} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a147)
-    for f in (a147, a149, a151, a150):
+    for f in (a147, a149, a151, a150, a152):
         if only and f.__name__ not in only:
             continue
         try:

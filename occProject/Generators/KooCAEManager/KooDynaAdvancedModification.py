@@ -4760,8 +4760,6 @@ class KooDynaAdvancedModification:
                 if "DistanceMargin" in option:
                     distanceMargin = option["DistanceMargin"]
                     stressWaveDistance = stressWaveVelocity*tfinal*distanceMargin   
-        if stressWaveDistance != 0.0:   # 시편 바깥을 강체로 바꾼다 — 이 결과는 다음 단계로 이어 갈 수 없다(DTI 가 멈춘다)
-            self._dwiSpecimenModified = f"{mode} 가 충격점 둘레 {stressWaveDistance:g} 밖의 시편을 강체로 바꿨다"
             
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
@@ -4911,6 +4909,9 @@ class KooDynaAdvancedModification:
                     self.dynaImporter.partManager.ChangetoRigidElementsOutsideofSphere(impactPoint, stressWaveDistance, exceptPIDs)
                 elif mode == "OutsideRigidPart":
                     self.dynaImporter.partManager.ChangetoRigidPartNotinSphere(impactPoint, stressWaveDistance, exceptPIDs)
+            # 시편 바깥을 실제로 강체로 바꿨을 때만 — 이 결과는 다음 단계로 이어 갈 수 없다(DTI 가 멈춘다). 예전엔 BoundaryDistance 가
+            # 시편보다 커서 아무것도 바꾸지 않아도 적어 다음 DTI 가 rc 1 이었다(미룬 일 A152). 충격점마다 따로(되돌린 뒤 다시 바꾼다)
+            self._dwiSpecimenModified = self._DwiRigidifiedReason(mode, stressWaveDistance) if stressWaveDistance != 0.0 else ""
                     
                                                                     
             self.dynaImporter.SyncronizeMaxID()  
@@ -5021,6 +5022,23 @@ class KooDynaAdvancedModification:
                 self.WriteModifiedFile(filePath, modifiedKeyword)                
     
             
+    def _DwiRigidifiedReason(self, mode, distance):
+        """OutsideRigid* 가 이 충격점에서 강체로 바꾼 시편(시편 파트의 강체 짝 파트에 든 요소)을 세어 *SpecimenModified 까닭 글을 —
+        바꾼 것이 없으면 "" 와 알림(미룬 일 A152). 쉼표는 쓰지 않는다(dynaintoinitial.txt 한 줄 값)."""
+        pm = self.dynaImporter.partManager
+        spec = getattr(self, "_dwiSpecPIDs", None) or set(pm.parts)
+        hit = {pid: len(rp.elementManager.elements) for pid, rp in getattr(pm, "partsRigid", {}).items()
+               if pid in spec and rp.elementManager.elements}
+        n = sum(hit.values())
+        if not n:
+            print(f"  DWI {mode}: BoundaryDistance {distance:g} 밖에 시편이 없어 아무것도 강체로 바꾸지 않았다 — 시편을 바꾸지 않아 다음 단계로 "
+                  f"이어 갈 수 있다")
+            return ""
+        if mode == "OutsideRigidPart":
+            return (f"OutsideRigidPart 가 충격점 둘레 {distance:g} 밖의 시편 파트 {'·'.join(str(p) for p in sorted(hit))}"
+                    f"(요소 {n}개)를 강체로 바꿨다")
+        return f"{mode} 가 충격점 둘레 {distance:g} 밖의 시편 요소 {n}개를 강체로 바꿨다"
+
     def _WriteDwiRunDirectory(self, option, filePath, k, n_total, use_fast_mode, cached_base, base_state, impactorPart, dwiParts=()):
         """DWI 산출 덱을 *RunDirectoryMode 자리(Run_<id>/DropWeightImpactTestSet.k·Output/·DynamicRelaxation/dynaintoinitial.txt·.done)
         에 쓴다. k 는 이 실행의 출력 순번(runid 차례), n_total 은 출력 수(모르면 None). DampingSpring 경로의 블록을 그대로 옮겨
@@ -5349,8 +5367,6 @@ class KooDynaAdvancedModification:
                 if "DistanceMargin" in option:
                     distanceMargin = option["DistanceMargin"]
                     stressWaveDistance = stressWaveVelocity*tfinal*distanceMargin   
-        if stressWaveDistance != 0.0:   # 시편 바깥 요소를 지운다 — 이 결과는 다음 단계로 이어 갈 수 없다(DTI 가 멈춘다)
-            self._dwiSpecimenModified = f"DampingSpring 이 충격점 둘레 {stressWaveDistance:g} 밖의 시편 요소를 지웠다"
             
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
@@ -5594,6 +5610,14 @@ class KooDynaAdvancedModification:
                           f"가리켜 지우지 않고 요소 없는 절점으로 남긴다")
 
                 nodeSetInside.AddNodes(boundaryNodes)
+                # 시편 바깥 요소를 실제로 지웠을 때만 — 이 결과는 다음 단계로 이어 갈 수 없다(DTI 가 멈춘다). 예전엔 지운 것이 없어도
+                # 적었다(미룬 일 A152). 충격점마다 따로(다음 충격점 앞에서 되돌린다)
+                n_cut = sum(len(v) for v in removedElemList.values())
+                self._dwiSpecimenModified = (f"DampingSpring 이 충격점 둘레 {stressWaveDistance:g} 밖의 시편 요소 {n_cut}개를 지웠다"
+                                             if n_cut else "")
+                if not n_cut:
+                    print(f"  DWI DampingSpring: 충격점 ({impactPoint[0]:g}, {impactPoint[1]:g}) 둘레 BoundaryDistance {stressWaveDistance:g} 밖에 "
+                          f"시편 요소가 없어 아무것도 지우지 않았다 — 시편을 바꾸지 않아 다음 단계로 이어 갈 수 있다")
                 
                                           
             else:

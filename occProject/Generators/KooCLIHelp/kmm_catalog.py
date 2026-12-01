@@ -448,7 +448,7 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
            "않는 재질의 파트는 강체로 바꾸지 않는다), Part = PartIDs 파트 표면 격자에 자동 배치. 넷 다 *RunDirectoryMode 를 따른다"),
          K("PartIDs", "정수 리스트", "[]", "GenerationMode,Part 대상 파트"),
          K("LocationMode", "NXM 문자열", "1X1", "파트 표면 격자 배치 (예: 3X3 → 9 케이스)"),
-         K("BoundaryDistance / DistanceMargin / StressWaveVelocity", "실수", "0", "부분 강체화 경계 거리 계산용"),
+         K("BoundaryDistance / DistanceMargin / StressWaveVelocity", "실수", "0", "부분 강체화 경계 거리 계산용 — 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigid*)만 dynaintoinitial.txt 에 *SpecimenModified(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없어 바꾼 것이 없으면 적지 않고 알린다(이어 갈 수 있다)"),
          K("DynainDynamicRelaxation[Nrcyck|Tol|Fctr|Term]", "수", "False/0", "누적 스텝 DR"),
      ],
      examples=[
@@ -1302,7 +1302,8 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
            K("*RemoveRigidWallbyID", "정수 리스트", "[]", "강체벽 제거 — 앞 단계 DROP 이 만든 바닥 벽(DROP 이 dynaintoinitial.txt 에 번호를 적는다). "
              "덱에 그 번호의 벽이 없으면 ⚠"),
            K("*SpecimenModified", "까닭(문자열)", "없음", "앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 시편을 잘라 냈거나 강체로 바꿨다는 표시 — "
-             "그 충격이 dynaintoinitial.txt 에 적는다. 있으면 DTI 가 까닭을 알리고 rc 1 로 멈춘다(바뀐 시편은 다음 단계로 이어 갈 수 없다)")],
+             "그 충격이 충격점마다 실제로 바꿨을 때만(지운·강체로 바꾼 개수와 함께) dynaintoinitial.txt 에 적는다. 있으면 DTI 가 까닭을 "
+             "알리고 rc 1 로 멈춘다(바뀐 시편은 다음 단계로 이어 갈 수 없다)")],
      examples=[Example("dynain 응력 이어받고 바닥판(파트 23) 제거", _opt("drop_step1.k", "DYNAIN_TO_INITIAL,1", """**DynainToInitial,1
 *DynainPath,dynain
 *IncludeStress,True
