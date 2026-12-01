@@ -96,8 +96,8 @@
 - [x] A73 곡선 식에 쉼표(여러 인자 함수) · S~M · v126/cn:12 → **58c71e5 — 괄호 밖 쉼표로만 나눔, 여러 인자 함수 화이트리스트(min·max·pow·atan2 등), 멈추지 않는 꼴(round 큰 음수 자릿수) rc 1 — 예전엔 커브와 뒤 재질 9개가 조용히 빠짐**
 
 ### R4 실수 칸 감사
-- [ ] A82 (B17 결정) KooDynaFloat 가 숫자 아닌 글을 기본값으로 읽을 때 키워드별로 모아 한 줄 ⚠️ — 읽기·출력은 그대로 · S~M
-- [ ] A13 남은 >10.3f·>10.3e 실수 칸(약 184곳) 가운데 덱 값이 들어오는 칸만 _e10/_real10 으로 — 0.000 잘림에 기대던 상수 경로를 먼저 찾는다 · M · SPH/cn:45,76 · v131/cn:81 · RDE/cn:86,107 · v136/cn:25
+- [x] A82 (B17 결정) KooDynaFloat 가 숫자 아닌 글을 기본값으로 읽을 때 키워드별로 모아 한 줄 ⚠️ — 읽기·출력은 그대로 · S~M → **R4 cce61d0 — 덱을 다 읽은 뒤 키워드별 ⚠️ 한 줄(칸·글·쓴 기본값·파일·줄), 글 200·키워드 줄 20 상한, 틀 글·빈 칸 제외**
+- [x] A13 남은 >10.3f·>10.3e 실수 칸(약 184곳) 가운데 덱 값이 들어오는 칸만 _e10/_real10 으로 — 0.000 잘림에 기대던 상수 경로를 먼저 찾는다 · M · SPH/cn:45,76 · v131/cn:81 · RDE/cn:86,107 · v136/cn:25 → **R4 9d2483b~ca80a48 — KooDefine._keep10(예전 꼴이 값을 담으면 예전 바이트, 아니면 10칸에 정확한 표기, 셈한 값은 예전 꼴) — 감쇠·초기 조건·구속·*HOURGLASS·셋·DT2MSF·SHLTRW(11자로 써져 DT2MSLC 칸에 '6' 이 남아 곡선 6 으로 읽히던 것). 제어·DB 실수 칸은 KooDeckEcho 가 덱 글로 되살려 둠(일부)**
 
 ### T1 열
 - [x] A38 ThermalSet.json 메타(scenario_mode "%DROP%" 그대로, 온도·CTE 없음) · S · TSD:128 → **e6181c7 — scenario_mode ThermalLoad + thermal 블록(온도·곡선·CTE·ENDTIM·ICPower 값)**
@@ -151,7 +151,7 @@
 
 - [x] (R3 발견·고침) *MAT_COHESIVE_MIXED_MODE(_TITLE) 가져오기 traceback·빈 GAMMA(R16 기본 1.0), 제목 없는 *MAT_COMPOSITE_DAMAGE 재질 소실 — 실제 CZM 덱 3개 rc 1 → 0·0·3
 - [x] A102 (R3 발견) M1 의 _mirror_raw_solid_shell 이 원문 블록의 셸·응집 꼴 오면체를 육면체 차례로 뒤집음(응집 꼴이 깨짐) · S → **M4 2aa310a — penta_shape 로 셸·응집 꼴 그대로 뒤집음(XY·XZ 거울에서 깨지던 것)**
-- [ ] A103 (R3 발견) 제목 없는 *MAT_LOW_DENSITY_FOAM 가져오기 traceback · S
+- [x] A103 (R3 발견) 제목 없는 *MAT_LOW_DENSITY_FOAM 가져오기 traceback · S → **R4 ac6b1c6 — 제목 없는 *MAT_057 가져오기·생략 카드 2 IndexError, 한 블록 여러 개체 표, 빈 TC·HU·DAMP·SHAPE 는 0 그대로 + ⚠️(B36)**
 - [x] A104 (R3 발견) R2 의 external_include 재질이 materials 에 있어 ELASTIC_TO_RIGID 가 같은 MID 의 강체 재질을 하나 더 만들 수 있음(잠재) · S · M3 에 넘김 → **3c5f851 — 통과 인클루드 재질의 강체 사본을 만들지 않음**
 - [ ] (R3 남김) 무니-리블린 읽기 전용 값을 RIGIDIFY_SMALL_DT·VIBRATION_LOAD 질량이 아직 안 읽음 — R5(A24) 와 같이
 
@@ -184,9 +184,9 @@
 - [x] A125 (M4 남김) TRANSFORM 회전·거울이 *MAT AOPT 전역 벡터, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID·*BOUNDARY_SPC_SYMMETRY_PLANE(알림도 없음)을 안 옮김, long 블록 방향 칸은 경고만 · M → **M5 d818b68 — *MAT 재질 방향(AOPT 점 P·벡터 a·v·d — 원문 MAT_002·T02·086·033_96·122·226·036·133, 해석 MAT_022·054)·*BOUNDARY_SPC_SYMMETRY_PLANE, 처방 방향 곡선·거울 재질 각·AOPT 0 축은 ⚠️**
 
 - [x] (R6 발견·고침) 얇은 셸 *PART_COMPOSITE 카드 3a — 실수 SHRF traceback, 짧은 정수 HGID·ADPOPT·THSHEL 이 비던 것 → dabfa3b
-- [ ] A126 (R6 발견) *PART 계열 밖 long('+') 블록(*SET_NODE_LIST + 등)이 🔴 알림 전에 ValueError traceback · S · R4
+- [x] A126 (R6 발견) *PART 계열 밖 long('+') 블록(*SET_NODE_LIST + 등)이 🔴 알림 전에 ValueError traceback · S · R4 → **R4 40fc54f — 해석 키워드의 long 블록은 읽기 앞에서 🔴 rc 1(SystemExit, traceback 없음), long *ELEMENT_TSHELL_BETA 는 _LONG_OK**
 - [x] A127 (R6 남김) *PART_COMPOSITE_LONG·_CONTACT·_IGA_SHELL, *PART_TITLE(R16 아님) 은 원문 그대로 · S~M → **M5 165a8bd — 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT 를 파트로, _IGA_SHELL 원문 그대로, *PART_TITLE 은 까닭 ⚠️(B45)**
-- [ ] A128 (R6 발견) 얇은 *PART_COMPOSITE 기록기가 층 두께를 10.3e 로 다시 쓰고 OPTCARD 를 버림 · S · R4
+- [x] A128 (R6 발견) 얇은 *PART_COMPOSITE 기록기가 층 두께를 10.3e 로 다시 쓰고 OPTCARD 를 버림 · S · R4 → **R4 5fb193f — 얇은 셸 *PART_COMPOSITE 층 두께 덱 값 그대로, OPTCARD 를 읽고 원문 그대로(예전 int('OPTCARD') traceback)**
 
 - [x] (메인 — R6·M4 통합 결함) R6 뒤 복합재 TSHELL 요소가 해석 길로 와 MIRROR 가 육면체 차례로 뒤집어 셸 꼴 오면체가 XY·XZ 에서 깨짐 → SolidElement._mirror_penta8(원문 줄과 같은 오면체 차례) 281d221
 - [x] A129 (K4 발견) gmsh 메시 잠금 — 같은 세션에서 HXT 가 예외로 실패하면 뒤 generate 가 「I'm busy!」만 남겨 버퍼 사다리·tetra 폴백이 3D 요소 0 → E_INTERNAL(API 로 못 풂 — gmsh 재초기화나 자식 프로세스) · M → **K5 a2ae0c2 — 잠긴 세션을 finalize·initialize 로 다시 띄워 남은 길로 처음부터(gmsh_restarts), 요소 0 이면 실패로 다음 길. 자식 프로세스는 컴파일 KAM 위험으로 안 씀 — 🔴 빌드 뒤 스모크(얇은 틈 구 STEP → E_MESH·gmsh_restarts)**
@@ -210,6 +210,10 @@
 - [ ] A142 (C5 발견) part_doe.file 안의 enabled·apply_step 이 쓰이지 않음(get_apply_step 은 scenario.json 블록만, parse_part_doe 는 파일을 합치기 전에 enabled) · S
 - [ ] A143 (C5 발견, 🔴 조용한 실패) large-scale submit 에서 단계 배열 sbatch 가 실패하면 다음 단계에 --dependency=afterok:FAILED 를 쓴 채 내고 「✅ 모든 Array Job 제출 완료」·종료 0(LargeScaleDOEManager.run_large_scale_workflow, 조절 중 Ctrl-C 도) · S
 
+- [ ] A144 (R4 발견) *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR 가 해석 표시를 세우고도 출력에 안 씀(rc 0 소실, 실제 덱 3450 개에는 없음) · S · M6
+- [ ] A145 (R4 발견) 모드가 옵션 값으로 쓰는 제어·DB 칸이 깎임(예: DROP tFinal 0.0012345 → ENDTIM 1.234e-03) — 되살리기가 바뀐 칸만 값 지키는 표기로 · S~M · M6
+- [ ] A146 (R4 발견) KooDynaInt 도 숫자 아닌 글을 조용히 기본값으로 — A82(B17 알림)와 같게 · S · M6
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -232,6 +236,7 @@
 - [x] K5 → main
 - [x] M5 → main
 - [x] C5 → main
+- [x] R4 → main(KooPart 등 M5 와 다른 자리)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -282,6 +287,7 @@
 | B43 | (K4) PKG 층 본체 <층>_PackageMesh 가 MaterialID 를 안 받아 MID 0(옛 코드·실제 COIL 덱도 같음) — 의도인지 | 그대로(의도) / MaterialID 받기 | 사용자 확인 |
 | B44 | (K5) 솔리드 RectangleTube 벽 두께가 1.5t(바깥 L+t, 안 L−2t — 셸 꼴은 가운데 선 L) — 고치면 STEP 출력이 바뀜 | t 로 고침 / 그대로 | 사용자 판단 |
 | B45 | (M5) *PART_TITLE(R16 에 없음 — 실제 덱 3개, 예제 생성 도구) 을 *PART 별칭으로 받을지 — 지금은 원문 그대로라 그 PID 요소 rc 3 + 까닭 ⚠️ | 별칭으로 받음 / 그대로 | 사용자 판단(LS-DYNA 확인 C-1) |
+| B46 | (R4) 셈하거나 돌린 값(TRANSFORM 이 돌린 *INITIAL_VELOCITY·IVG, RIGID_DROP_ENDTIME OMEGA)이 유효숫자 4자리 — 늘리면 DROP·DWI 출력이 바뀜 | 늘림 / 그대로 | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
