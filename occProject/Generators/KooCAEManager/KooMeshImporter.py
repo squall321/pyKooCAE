@@ -919,6 +919,11 @@ class KooDynaImporter():
                     n += 1
         if n:
             print(f"  MIRROR: 원문 *ELEMENT_TSHELL 줄 {n}개의 절점 순서도 뒤집었다")
+        nb = sum(1 for p in self.partManager.parts.values() for e in p.elementManager.elements.values()
+                 if getattr(e, "tshell_beta", None) is not None)
+        if nb:   # 카드 2a 는 덱 글 그대로 쓴다 — 거울 뒤 요소 축이 바뀌어 같은 BETA 가 다른 재질 방향일 수 있다(미룬 일 A05)
+            print(f"  ⚠️  MIRROR: *ELEMENT_TSHELL_BETA 요소 {nb}개는 절점 차례만 뒤집고 BETA 각은 덱 값 그대로 둔다 — 거울 뒤 재질 방향을 "
+                  f"확인할 것")
         other = sorted(k for k in raw if k.startswith(("ELEMENT_SHELL", "ELEMENT_SOLID", "ELEMENT_TSHELL_"))
                        and not self.keywordInterpreted.get(k, False) and raw.get(k))
         done = {}
@@ -1040,27 +1045,30 @@ class KooDynaImporter():
         return count
 
     def _keep_raw_tshell_rows(self, keyword, leftover):
-        """KMM 이 파트로 읽지 않는 PID 의 *ELEMENT_TSHELL 줄만 원문 블록에 남기고 해석 표시를 푼다 — 원문 기록기가 그 줄을
-        형식 표시(%·+)와 함께 그대로 쓰고, 해석한 줄은 요소 매니저가 쓴다(중복 없음, 리뷰 W 🔴2)."""
+        """KMM 이 파트로 읽지 않는 PID 의 *ELEMENT_TSHELL(_BETA) 줄만 원문 블록에 남기고 해석 표시를 푼다 — 원문 기록기가 그 줄을
+        형식 표시(%·+)와 함께 그대로 쓰고, 해석한 줄은 요소 매니저가 쓴다(중복 없음, 리뷰 W 🔴2). _BETA 는 요소마다 카드 1·2a 두 줄을
+        함께 남긴다(미룬 일 A05)."""
+        kw = keyword.name
         mgr = self.dynaManager
         raw = getattr(mgr, "_raw_keyword_dict", None)
-        if raw is None or "ELEMENT_TSHELL" not in raw:
+        if raw is None or kw not in raw:
             return
         fmts_all = getattr(mgr, "_block_formats", None)
-        fmts = (fmts_all or {}).get("ELEMENT_TSHELL", [])
+        fmts = (fmts_all or {}).get(kw, [])
         keep = {}
         for bi, ri in leftover:
-            keep.setdefault(bi, set()).add(keyword.row_pos[bi][ri])
+            p = keyword.row_pos[bi][ri]
+            keep.setdefault(bi, set()).update(p if isinstance(p, (list, tuple)) else (p,))
         new_blocks, new_fmts = [], []
-        for bi, block in enumerate(raw["ELEMENT_TSHELL"]):
+        for bi, block in enumerate(raw[kw]):
             lines = [ln for j, ln in enumerate(block) if j in keep.get(bi, ())]
             if lines:
                 new_blocks.append(lines)
                 new_fmts.append(fmts[bi] if bi < len(fmts) else None)
-        raw["ELEMENT_TSHELL"] = new_blocks
+        raw[kw] = new_blocks
         if fmts_all is not None:
-            fmts_all["ELEMENT_TSHELL"] = new_fmts
-        self.keywordInterpreted["ELEMENT_TSHELL"] = False
+            fmts_all[kw] = new_fmts
+        self.keywordInterpreted[kw] = False
 
     def importPart(self):
         dynaKeywords = self.dynaManager.dynaKeywordMan.keywords
@@ -1085,6 +1093,8 @@ class KooDynaImporter():
             self.keywordInterpreted["ELEMENT_SOLID"] = True
         if "ELEMENT_TSHELL" in dynaKeywords:
             self.keywordInterpreted["ELEMENT_TSHELL"] = True   # TSHELL8 요소로 읽어 매니저가 쓴다(2026-11-03)
+        if "ELEMENT_TSHELL_BETA" in dynaKeywords:
+            self.keywordInterpreted["ELEMENT_TSHELL_BETA"] = True   # 카드 2a(BETA)를 요소에 붙여 매니저가 쓴다(미룬 일 A05)
         if "SET_PART" in dynaKeywords:
             self.keywordInterpreted["SET_PART"] = True        
         if "SET_PART_LIST" in dynaKeywords:
@@ -1174,6 +1184,7 @@ class KooDynaImporter():
         else:
             elementSolidKeyword = None
         elementTShellKeyword = dynaKeywords.get("ELEMENT_TSHELL")
+        elementTShellBetaKeyword = dynaKeywords.get("ELEMENT_TSHELL_BETA")
         from KooCAEManager.KooDynaKeyword import _whole_int
 
         def _part_int_or_blank(field, default=0):
@@ -1338,6 +1349,23 @@ class KooDynaImporter():
             _left = self.partManager.AddTShellElementsfromDyna(elementTShellKeyword.parameters)
             if _left:
                 self._keep_raw_tshell_rows(elementTShellKeyword, _left)
+        if elementTShellBetaKeyword is not None:   # *ELEMENT_TSHELL_BETA 도 TSHELL8 로 — 카드 2a 는 요소에 붙여 그대로 쓴다(미룬 일 A05)
+            _left = self.partManager.AddTShellElementsfromDyna(elementTShellBetaKeyword.parameters)
+            _lset = set(_left)
+            for bi, rows in enumerate(elementTShellBetaKeyword.parameters):
+                for ri, r in enumerate(rows):
+                    if (bi, ri) in _lset:
+                        continue
+                    try:
+                        eid, pid = int(r[0]), int(r[1])
+                    except (TypeError, ValueError):
+                        continue
+                    part = self.partManager.parts.get(pid)
+                    el = part.elementManager.elements.get(eid) if part is not None else None
+                    if el is not None and getattr(el, "type", "") == "TSHELL8":
+                        el.tshell_beta = elementTShellBetaKeyword.beta_lines[bi][ri]
+            if _left:
+                self._keep_raw_tshell_rows(elementTShellBetaKeyword, _left)
         maxID = max(maxID, self._pt_prune_parts())   # 요소가 붙지 않은 읽기 전용 파트는 뺀다(그런 덱은 예전 그대로)
         _ts_variants = sorted(k for k in (getattr(self.dynaManager, "_raw_keyword_dict", None) or {})   # 셸 변형(*ELEMENT_SHELL_BETA 등)도 같다(v131 P2)
                               if k.startswith(("ELEMENT_TSHELL_", "ELEMENT_SHELL_")) and not self.keywordInterpreted.get(k))
@@ -1346,7 +1374,8 @@ class KooDynaImporter():
                   f"보여 낙하 접촉 집합(SINGLE_SURFACE·바닥판·RobustContact)에 들어가지 않는다")
         # 입력 요소 카드가 I10(*ELEMENT_… %)였으면 출력도 I10 스타일 보존
         if any(getattr(k, 'has_i10', False) for k in
-               (elementShellKeyword, elementShellThickKeyword, elementBeamKeyword, elementSolidKeyword, elementTShellKeyword)
+               (elementShellKeyword, elementShellThickKeyword, elementBeamKeyword, elementSolidKeyword, elementTShellKeyword,
+                elementTShellBetaKeyword)
                if k is not None):
             for _part in self.partManager.parts.values():
                 _part.elementManager.output_i10 = True

@@ -16,6 +16,9 @@
   [A09] *MAT_MOONEY-RIVLIN_RUBBER(_TITLE) — 리더 _TITLE 클래스 이름 오타·가져오기의 밑줄 이름으로 해석 길이 죽어 있었다 →
         이름을 맞추고 읽기 전용으로 해석한다(재질 관리자 passthroughMaterials — 카드는 원문 그대로 나간다). 단위계 판정(재질 밀도
         중앙값)이 그 밀도를 읽는다 — 무니-리블린만 있는 덱의 낙하 g 가 옛 추정(9.81) 대신 밀도 판정(9810)
+  [A05] *ELEMENT_TSHELL_BETA 를 해석하지 않아(원문 통과 + 알림) 그 TSHELL 파트가 낙하 접촉 집합에서 빠졌다 → TSHELL8 로 읽고 카드
+        2a(R16 — 9번째 칸 BETA)를 요소에 붙여 *ELEMENT_TSHELL_BETA 로 그대로 쓴다(출력 칸 폭이 바뀌면 BETA 를 새 9번째 칸으로).
+        KMM 이 파트로 읽지 않는 PID 의 요소는 두 줄 모두 원문 그대로. MIRROR 는 절점 차례만 뒤집고 BETA 는 덱 값 그대로 + ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_r3.py [a92 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
@@ -410,9 +413,101 @@ def a09():
           rc == 0 and "재질 밀도 중앙값 1.200e-09 → ton-mm-s, g = 9810" in log and "단위계 판정 불가" not in log, f"rc={rc} " + log[-500:])
 
 
+# ── A05 *ELEMENT_TSHELL_BETA 를 TSHELL8 로 ─────────────────────────────────────────────────────────────────────────
+def a05_deck(extra="", beta8=(30.0, 12.5), beta10=-45.5, i10_beta=True):
+    """test_tshell_element_contact 의 덱(솔리드 파트 1 위에 TSHELL 파트 2 두 개 — TIED, I10 TSHELL 파트 3 하나)에서 TSHELL 셋을
+    *ELEMENT_TSHELL_BETA 로 — 카드 2a 9번째 칸에 BETA(표준 8칸·I10 10칸)."""
+    import test_tshell_element_contact as TSC
+    t = TSC.deck(extra=extra)
+    old8 = "*ELEMENT_TSHELL\n" + "".join(f"{e:8d}" + "".join(f"{n:8d}" for n in TSC.TS[e]) + "\n" for e in (2, 3))
+    new8 = "*ELEMENT_TSHELL_BETA\n" + "".join(f"{e:8d}" + "".join(f"{n:8d}" for n in TSC.TS[e]) + "\n" + " " * 64 + f"{b:>8}\n"
+                                             for e, b in zip((2, 3), beta8))
+    old10 = "*ELEMENT_TSHELL %\n" + f"{4:10d}" + "".join(f"{n:10d}" for n in TSC.TS[4]) + "\n"
+    new10 = "*ELEMENT_TSHELL_BETA %\n" + f"{4:10d}" + "".join(f"{n:10d}" for n in TSC.TS[4]) + "\n" + " " * 80 + f"{beta10:>10}\n"
+    assert old8 in t and old10 in t
+    t = t.replace(old8, new8)
+    return t.replace(old10, new10) if i10_beta else t
+
+
+def beta_cards(text):
+    """출력의 *ELEMENT_TSHELL_BETA 블록 → {EID: (PID, N1~N8, 카드 2a 9번째 칸 글)}, 블록 머리 줄 목록."""
+    out, heads, lines, i = {}, [], text.splitlines(), 0
+    while i < len(lines):
+        u = lines[i].strip().upper()
+        if u.startswith("*ELEMENT_TSHELL_BETA"):
+            heads.append(lines[i].strip())
+            w = 10 if u.endswith("%") else 8
+            body = [ln for ln in lines[i + 1:] if not ln.startswith("$")]
+            body = body[:next((k for k, ln in enumerate(body) if ln.startswith("*")), len(body))]
+            for k in range(0, len(body) - 1, 2):
+                f = R.try_(lambda: [int(body[k][q * w:(q + 1) * w]) for q in range(10)], None)
+                if f:
+                    out[f[0]] = (f[1], tuple(f[2:]), body[k + 1][8 * w:9 * w].strip())
+        i += 1
+    return out, heads
+
+
+A05_CODE = """
+OUT['ts'] = {}
+for pid, p in imp.partManager.parts.items():
+    for e in p.elementManager.elements.values():
+        if e.type == 'TSHELL8':
+            b = getattr(e, 'tshell_beta', None)
+            OUT['ts'][str(e.id)] = [pid, [n.id for n in e.nodes], (b[0][8 * b[1]:9 * b[1]].strip() if b else None)]
+"""
+
+
+def a05():
+    import test_tshell_element_contact as TSC
+    print("[A05] *ELEMENT_TSHELL_BETA 를 TSHELL8 로 읽어 낙하 접촉에 — 카드 2a(BETA)는 그대로")
+    deck = a05_deck()
+    out, log = probe("a05_read", {"model.k": deck}, A05_CODE)
+    if out is not None:
+        ts = out.get("ts", {})
+        check("[A05] _BETA 세 요소(표준 8칸 2·3, I10 4)가 TSHELL8 요소, BETA 30.0·12.5·-45.5 를 든다(예전엔 원문 통과 — 요소 없음)",
+              ts.get("2", [0, 0, None])[2] == "30.0" and ts.get("3", [0, 0, None])[2] == "12.5" and ts.get("4", [0, 0, None])[2] == "-45.5"
+              and ts.get("2", [0, []])[1] == list(TSC.TS[2][1:]) and ts.get("4", [0])[0] == 3, f"{ts}")
+    d, rc, log = R.run("a05_trans", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    cards, heads = beta_cards(t)
+    want = {e: (TSC.TS[e][0], tuple(TSC.TS[e][1:]), b) for e, b in ((2, "30.0"), (3, "12.5"), (4, "-45.5"))}
+    check("[A05] TRANSFORM 0 — *ELEMENT_TSHELL_BETA 카드 1·2a 가 입력 그대로(BETA 9번째 칸, I10 은 '%' 블록), 한 번씩, rc 0",
+          rc == 0 and cards == want and t.count("*ELEMENT_TSHELL_BETA") == len(heads) == 2, f"rc={rc} {cards} {heads} " + log[-300:])
+    check("[A05] 원문으로 둔다는 알림 없음(예전엔 '*ELEMENT_TSHELL_BETA 는 원문 그대로 둔다 … 접촉 집합에 들어가지 않는다')",
+          "원문 그대로 둔다" not in log and "ELEMENT_TSHELL 개수 검사: 입력 3 = 등록 3" in log, log[-500:])
+    d, rc, log = R.run("a05_drop", {"model.k": deck}, TSC.DROP.format(extra=""))
+    ss = TSC.grab(log, "-> SINGLE_SURFACE(")
+    ds = sorted(Path(d).rglob("DropSet.k"))
+    dcards, _ = beta_cards(ds[0].read_text(errors="replace")) if ds else ({}, [])
+    check("[A05] DROP — GENERAL → SINGLE_SURFACE 파트 셋에 TSHELL 파트까지 3 parts, DropSet.k 에 _BETA 카드 그대로(예전엔 1 part)",
+          rc == 0 and "3 parts" in ss and dcards == want, f"rc={rc} {ss} {dcards}")
+    # KMM 이 파트로 읽지 않는 PID(덱에 *PART 없음) 의 _BETA 요소는 두 줄 모두 원문 그대로
+    orphan = "*ELEMENT_TSHELL_BETA\n" + f"{9:8d}{7:8d}" + "".join(f"{n:8d}" for n in TSC.TS[4][1:]) + "\n" + " " * 64 + f"{60.0:>8}\n"
+    d, rc, log = R.run("a05_orphan", {"model.k": a05_deck(extra=orphan)})
+    t = R.read(d, "model_trans.k")
+    cards, heads = beta_cards(t)
+    check("[A05] *PART 없는 PID 7 의 _BETA 요소 9 — 카드 1·2a 원문 그대로 한 번(파트로 읽은 요소 셋도 그대로)",
+          cards.get(9) == (7, tuple(TSC.TS[4][1:]), "60.0") and all(cards.get(e) == want[e] for e in want) and t.count(f"{9:8d}{7:8d}") == 1,
+          f"rc={rc} {cards} " + log[-300:])
+    # 칸 폭이 바뀌는 출력 — 덱에 I10 *ELEMENT_TSHELL % 블록이 있어 출력이 I10 이 되면 8칸 _BETA 의 BETA 는 10칸 9번째 칸으로 옮긴다
+    d, rc, log = R.run("a05_widen", {"model.k": a05_deck(i10_beta=False)})
+    cards, heads = beta_cards(R.read(d, "model_trans.k"))
+    check("[A05] 출력 I10 승격 — 8칸 _BETA 의 BETA 30.0·12.5 가 10칸 카드 2a 9번째 칸('%' 블록)으로, 카드 1 그대로",
+          rc == 0 and heads == ["*ELEMENT_TSHELL_BETA %"] and {e: c[2] for e, c in cards.items()} == {2: "30.0", 3: "12.5"}
+          and all(cards[e][:2] == want[e][:2] for e in (2, 3)), f"rc={rc} {heads} {cards} " + log[-300:])
+    # MIRROR — 절점 차례는 뒤집고(TSHELL8) BETA 는 덱 값 그대로 + ⚠️
+    d, rc, log = R.run("a05_mirror", {"model.k": deck}, R.TRANS.replace("Translation,0,0,0", "Mirror,XY"))
+    cards, heads = beta_cards(R.read(d, "model_trans.k"))
+    n = TSC.TS[2][1:]
+    flip = (n[0], n[3], n[2], n[1], n[4], n[7], n[6], n[5])   # TSHELL8 XY 거울 차례(HEXA8 과 같다)
+    check("[A05] MIRROR XY — BETA 30.0·12.5·-45.5 그대로, 요소 2 절점 차례 뒤집음, ⚠️(BETA 각은 덱 값 그대로)",
+          rc == 0 and {e: c[2] for e, c in cards.items()} == {2: "30.0", 3: "12.5", 4: "-45.5"}
+          and cards.get(2, (0, ()))[1] == flip and "BETA 각은 덱 값 그대로" in log, f"rc={rc} {cards} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08), ("a09", a09)):
+    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08), ("a09", a09), ("a05", a05)):
         if not only or name in only:
             fn()
     print()

@@ -192,11 +192,12 @@ def main():
           sec_kind.get("RIGID_SmallDT_P3", "").startswith("*SECTION_TSHELL"), str(sec_kind))
     check("🟡4 RigidifyElementIDs: 솔리드와 번호가 같은 TSHELL 2 는 파트 2 에 그대로·알림",
           cards.get(2, (0,))[0] == 2 and "RigidifyElementIDs" in log and "TSHELL 은 그대로" in log, f"{cards.get(2)} {grab(log, 'RigidifyElementIDs')}")
-    # 리뷰 W ⚪ — *ELEMENT_TSHELL_BETA 처럼 원문으로 두는 변형은 접촉에서 빠진다고 알림
+    # 리뷰 W ⚪ → 미룬 일 A05 — *ELEMENT_TSHELL_BETA 도 TSHELL8 로 읽어 접촉 집합에 넣는다(예전엔 원문 그대로 + 알림). 카드 2a 는 그대로
     beta = "*ELEMENT_TSHELL_BETA\n" + f"{9:8d}{3:8d}" + "".join(f"{n:8d}" for n in TS[4][1:]) + "\n" + f"{30.0:16.4f}\n"
     d, rc, log = run("beta", TRANS, deck(extra=beta))
-    check("⚪ *ELEMENT_TSHELL_BETA: 원문 그대로이고 접촉 집합에 안 든다고 알림", "*ELEMENT_TSHELL_BETA" in log and "원문 그대로 둔다" in log,
-          log[-600:])
+    t = (d / "model_trans.k").read_text(errors="replace") if (d / "model_trans.k").exists() else ""
+    check("⚪→A05 *ELEMENT_TSHELL_BETA: TSHELL8 로 읽는다(원문으로 둔다는 알림 없음), _BETA 블록에 카드 2a 그대로",
+          rc == 0 and "원문 그대로 둔다" not in log and "*ELEMENT_TSHELL_BETA" in t and f"{30.0:16.4f}" in t, f"rc={rc} " + log[-600:])
     # 리뷰 Y ⚪4 — *PART_COMPOSITE_TSHELL 만 있는 덱(원문 통과의 대표 사례)의 안내가 '이 덱에 *PART 가 없어' 가 아니다
     only = ("*KEYWORD\n*NODE\n" + "".join(f"{n:8d}{x:16.6f}{y:16.6f}{z:16.6f}\n" for n, (x, y, z)
                                       in enumerate([(x, y, z) for z in (0.0, 0.5) for (x, y) in ((0, 0), (1, 0), (1, 1), (0, 1))], 1))

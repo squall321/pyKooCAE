@@ -4210,19 +4210,33 @@ class ElementManager:
         _ts = [e for e in self.elements.values() if e.type == "TSHELL8"]
         if not _ts:
             return ""
-        out = ["*ELEMENT_TSHELL %\n" if w == 10 else "*ELEMENT_TSHELL\n"]
+        # *ELEMENT_TSHELL_BETA 로 읽은 요소(카드 2a 원문 줄 tshell_beta)는 따로 _BETA 블록 — 카드 2a 는 덱 글 그대로, 칸 폭이 바뀌면
+        # (I10 승격 등) BETA 를 9번째 칸 자리로 옮긴다(미룬 일 A05). 그 밖은 예전 그대로 *ELEMENT_TSHELL
+        groups = (("*ELEMENT_TSHELL", [e for e in _ts if getattr(e, "tshell_beta", None) is None]),
+                  ("*ELEMENT_TSHELL_BETA", [e for e in _ts if getattr(e, "tshell_beta", None) is not None]))
+        out = []
         _skip = 0
-        for element in _ts:
-            try:
-                if len(element.nodes) != 8:
-                    raise ValueError("TSHELL8 절점 수가 8 이 아님")
-                out.append(f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"
-                           + "".join(f"{str(n.id + startNID):>{w}}" for n in element.nodes) + "\n")
-            except Exception:
-                _skip += 1
-                _note_export_loss(element)
-                if _skip <= 5:
-                    print(f"  Warning: TSHELL 요소 출력 실패(EID {getattr(element, 'id', '?')}) — 스킵")
+        for kw, group in groups:
+            if group:
+                out.append(kw + (" %\n" if w == 10 else "\n"))
+            for element in group:
+                try:
+                    if len(element.nodes) != 8:
+                        raise ValueError("TSHELL8 절점 수가 8 이 아님")
+                    card = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"
+                            + "".join(f"{str(n.id + startNID):>{w}}" for n in element.nodes) + "\n")
+                    if getattr(element, "tshell_beta", None) is not None:
+                        b, wb = element.tshell_beta
+                        beta = b[8 * wb:9 * wb].strip() if wb != w and "," not in b else ""
+                        if beta:   # 칸 폭이 바뀌었다 — BETA(9번째 칸)를 새 칸 자리로. 9번째 칸이 비면 줄 그대로(다른 칸은 R16 이 쓰지 않는다)
+                            b = " " * (8 * w) + f"{beta:>{w}}"
+                        card += b + "\n"
+                    out.append(card)
+                except Exception:
+                    _skip += 1
+                    _note_export_loss(element)
+                    if _skip <= 5:
+                        print(f"  Warning: TSHELL 요소 출력 실패(EID {getattr(element, 'id', '?')}) — 스킵")
         if _skip:
             print(f"  Warning: TSHELL 요소 출력 스킵 총 {_skip}개")
         return "".join(out)

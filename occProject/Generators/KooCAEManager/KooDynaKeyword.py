@@ -6336,6 +6336,54 @@ class ElementTShell(DynaKeyword):
                 stream.write("".join(f"{x:>{w}}" for x in r) + "\n")
 
 
+class ElementTShellBeta(ElementTShell):
+    """*ELEMENT_TSHELL_BETA — 요소마다 카드 1(EID PID N1~N8, *ELEMENT_TSHELL 과 같은 칸) + 카드 2a(R16 — 9번째 칸 BETA, 비면 0).
+    카드 2a 는 원문 줄과 그 칸 폭을 그대로 든다(beta_lines) — TSHELL8 요소에 붙여 같은 글로 다시 쓴다(미룬 일 A05, 예전엔 해석하지
+    않아 원문 통과 + 알림 — 그 파트가 낙하 접촉 집합에서 빠졌다). 카드 1 자리의 빈 줄은 건너뛰고, 카드 1 다음 줄은 빈 줄이어도
+    카드 2a 다(BETA 0). row_pos 는 요소마다 [카드 1 줄, 카드 2a 줄] 원문 블록 안 순번."""
+    def __init__(self):
+        DynaKeyword.__init__(self, "ELEMENT_TSHELL_BETA")
+        self.has_i10 = False
+        self.row_pos = []
+        self.beta_lines = []   # 블록마다 요소마다 (카드 2a 원문 줄, 읽은 칸 폭)
+
+    def parse(self, elementTShellKeywords):
+        fmts = getattr(self, "block_formats", None) or []
+        for i, block in enumerate(elementTShellKeywords):
+            fmt = fmts[i] if i < len(fmts) else None
+            w = 10 if fmt == "i10" else (20 if fmt == "long" else 8)
+            if w == 10:
+                self.has_i10 = True
+            lines = [(j, str(line).replace("\n", "").rstrip()) for j, line in enumerate(block)]
+            lines = [(j, s) for j, s in lines if not s.lstrip().startswith("$")]
+            rows, pos, betas, k = [], [], [], 0
+            while k < len(lines):
+                j, s = lines[k]
+                if not s.strip():
+                    k += 1
+                    continue
+                f = [x.strip() for x in s.split(",")] if "," in s else [s[q * w:(q + 1) * w].strip() for q in range(10)]
+                rows.append((f + [""] * 10)[:10])
+                if k + 1 < len(lines):
+                    pos.append([j, lines[k + 1][0]])
+                    betas.append((lines[k + 1][1], w))
+                    k += 2
+                else:                                   # 블록 끝에 카드 2a 가 없다 — 빈 카드(BETA 0)로 둔다
+                    pos.append([j])
+                    betas.append(("", w))
+                    k += 1
+            self.parameters.append(rows)
+            self.row_pos.append(pos)
+            self.beta_lines.append(betas)
+
+    def write(self, stream):
+        for rows, betas in zip(self.parameters, self.beta_lines):
+            w = 10 if any(len(x) > 8 for r in rows for x in r) else 8
+            stream.write("*ELEMENT_TSHELL_BETA %\n" if w == 10 else "*ELEMENT_TSHELL_BETA\n")
+            for r, (b, _w) in zip(rows, betas):
+                stream.write("".join(f"{x:>{w}}" for x in r) + "\n" + b + "\n")
+
+
 class ElementSolid(DynaKeyword):
     def __init__(self):
         super(ElementSolid,self).__init__("ELEMENT_SOLID")
@@ -16070,6 +16118,14 @@ class DynaManager():
                 dynaKeywordMan.addKeyword(etshell)
                 while "ELEMENT_TSHELL" in lines_with_asterisk:
                     lines_with_asterisk.remove("ELEMENT_TSHELL")
+            if "ELEMENT_TSHELL_BETA" in lines_with_asterisk:   # TSHELL8 로 읽고 카드 2a 를 지킨다(미룬 일 A05)
+                etshell_beta = ElementTShellBeta()
+                etshell_beta.block_formats = getattr(self, "_block_formats", {}).get("ELEMENT_TSHELL_BETA", [])
+                etshell_beta.parse(keyword_dict["ELEMENT_TSHELL_BETA"])
+                etshell_beta.write(file)
+                dynaKeywordMan.addKeyword(etshell_beta)
+                while "ELEMENT_TSHELL_BETA" in lines_with_asterisk:
+                    lines_with_asterisk.remove("ELEMENT_TSHELL_BETA")
             if "ELEMENT_SOLID" in lines_with_asterisk:
                 element_solid = keyword_dict["ELEMENT_SOLID"]
                 esolid = ElementSolid()
