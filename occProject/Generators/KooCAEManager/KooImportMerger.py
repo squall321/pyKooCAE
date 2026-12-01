@@ -5,7 +5,8 @@
 - MID/EOSID/HGID·곡선 LCID·좌표계 CID 는 그대로 보존 (재료·곡선은 공통 DB — 재질이 곡선 번호를 참조한다)
 - 기존 모델에 없는 번호만 새로 추가. 곡선·HOURGLASS 가 같은 번호로 내용이 다르면 기준 덱 것을 남기고 🔴(종료 코드 3)
 - 경계 조건은 새 번호로 더한다. INTERFACE·하중·초기 조건·원문 블록은 옮기지 않고 🔴, CONTROL·DATABASE·DAMPING_GLOBAL 은
-  기준 덱 설정을 쓴다(알림)(v131 M2)
+  기준 덱 설정을 쓴다(알림)(v131 M2). 하중·초기 조건·비반사 경계·스프링백 경계 가운데 지닌 번호를 밀 수 있는 꼴은 밀어
+  옮긴다(미룬 일 A106)
 - 구속·부분 감쇠·강체벽·D2R(원문)은 지닌 번호(PID·NID·NSID·PSID·SSID·접촉·벽 차례)를 같이 밀어 옮긴다. 밀 번호를 정할 수
   없는 것(BOXID 강체벽·옮기지 않은 접촉을 가리키는 D2R 등)만 🔴(미룬 일 A34). *CONSTRAINED_RIGID_BODIES(_SET)도 옮긴다(A105)
 - 새 파일의 *INCLUDE는 모두 인라인 (IGA passthrough 비활성)
@@ -360,6 +361,11 @@ def _merge_managers(target_importer, new_importer, off=None):
     walls, wall_pids = _merge_rigidwalls(target_importer, new_importer, off, handled)
     _merge_raw_d2r(target_importer, new_importer, off, walls, handled)
     _merge_part_inertia(target_importer, new_importer, off, handled)   # *PART 변형 원문 줄의 번호(미룬 일 A01·A118)
+    # 하중·초기 조건·비반사 경계·스프링백 경계 — 지닌 번호를 밀 수 있는 꼴만(미룬 일 A106)
+    _merge_loads(target_importer, new_importer, off, handled)
+    _merge_initials(target_importer, new_importer, off, handled)
+    _merge_non_reflecting(target_importer, new_importer, off, handled)
+    _merge_interfaces(target_importer, new_importer, off, handled)
     pm = target_importer.partManager
     pm.maxID = max([pm.maxID or 0] + pids + wall_pids)   # 옮긴 CNRB·DISPLAY 벽 PID 뒤에서 다음 모드가 새 파트 번호를 받게
     return handled
@@ -869,11 +875,182 @@ def _merge_part_inertia(target_importer, new_importer, off, handled):
         note_content_loss("IMPORT_MERGE_K — 가져온 *PART 변형 카드 번호", len(bad))
 
 
+# ── 하중·초기 조건·비반사 경계·스프링백 경계(미룬 일 A106) ─────────────────────────────────────────────────────────────
+# 예전(v131 M2·A34)엔 정수로 지닌 번호를 밀지 않아 옮기지 않고 🔴 + 종료 코드 3 이었다. 번호를 밀 수 있는 꼴만 옮긴다 — 0(모든 절점·
+# 모든 속도)·상자·모든 강체·옮기지 않는 셋을 가리키는 것과 모델 전체에 걸리는 몸체 하중(*LOAD_BODY_*)은 🔴 그대로(몸체 하중은 기준 덱에
+# 같은 값이 모두 있으면 잃는 것이 없어 알리기만 한다)
+_LOAD_KWS = ("LOAD_NODE_POINT", "LOAD_SEGMENT", "LOAD_SEGMENT_ID", "LOAD_SEGMENT_SET", "LOAD_SEGMENT_SET_ID")
+_BODY_KWS = ("LOAD_BODY_X", "LOAD_BODY_Y", "LOAD_BODY_Z", "LOAD_BODY_RX", "LOAD_BODY_RY", "LOAD_BODY_RZ", "LOAD_BODY_VECTOR")
+_INIT_KWS = ("INITIAL_VELOCITY", "INITIAL_VELOCITY_NODE", "INITIAL_VELOCITY_GENERATION", "INITIAL_STRESS_SOLID",
+             "INITIAL_STRESS_SOLID_SET")
+
+
+def _as_int(v):
+    """칸 값 → 정수(정수값 실수도), 읽을 수 없으면 None."""
+    try:
+        return int(round(float(v)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _merge_raw_rows(target_importer, new_importer, kw, fields, off, handled, label, ok=None):
+    """가져온 덱의 원문 블록(KMM 이 해석하지 않는 줄)의 번호 칸 fields = ((칸 자리, 오프셋 열쇠)…)을 밀어 기준 덱 원문 끝에 더한다 — 칸
+    폭·콤마 꼴은 그대로(_put_field), 0·빈 칸은 그대로. ok(칸 글 목록) 가 거짓인 줄(가리키는 셋을 옮기지 않은 꼴)과 칸에 들지 않는 줄은
+    빼고 🔴 카드 소실."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    sm = new_importer.dynaManager
+    blocks = (getattr(sm, "_raw_keyword_dict", None) or {}).get(kw) or []
+    if not blocks or (getattr(new_importer, "keywordInterpreted", {}) or {}).get(kw, False):
+        return
+    fmts = (getattr(sm, "_block_formats", None) or {}).get(kw, [])
+    handled.add(kw)
+    bad = 0
+    for bi, block in enumerate(blocks):
+        w = 20 if (bi < len(fmts) and fmts[bi] == "long") else 10
+        rows = []
+        for i, cells in _cards(block, w):
+            line = str(block[i])
+            if ok is not None and not ok(cells):
+                bad += 1
+                continue
+            for k, key in fields:
+                v = _whole_int(cells[k]) if k < len(cells) else None
+                if line is not None and v is not None and v > 0 and off.get(key):
+                    line = _put_field(line, k, w, v + off[key])
+            if line is None:
+                bad += 1
+                continue
+            rows.append(line if line.endswith("\n") else line + "\n")
+        if rows:
+            _append_raw_block(target_importer, kw, rows, new_importer, bi)
+    if bad:
+        _lost(label, [kw], bad, "가리키는 셋을 옮기지 않았거나 민 번호가 칸에 들지 않는다")
+
+
+def _merge_loads(target_importer, new_importer, off, handled):
+    """하중 — *LOAD_NODE_POINT 의 NID(정수)를 절점 오프셋만큼 밀고, *LOAD_SEGMENT(_ID) 의 절점·*LOAD_SEGMENT_SET(_ID) 의 세그먼트 셋은
+    객체라 오프셋을 따라간다. 하중 번호(_ID 의 ID — 하중 열쇠)는 기준 덱 최댓값 뒤로. KMM 이 읽지 않는 세그먼트 셋을 가리키는 하중은
+    그 셋 원문을 옮기지 않아 옮기지 않는다(🔴). 원문으로 남은 *LOAD_NODE_POINT DOF 4~8 줄(팔로워 힘·모멘트 — 미룬 일 A90)도 NID·M1~M3
+    (절점)를 밀어 더한다. 몸체 하중은 모델 전체에 걸려 옮기지 않는다 — 기준 덱에 같은 값의 몸체 하중이 모두 있으면 알리기만 한다."""
+    from KooCAEManager import KooLoad as L
+    tl, nl = target_importer.loadManager, new_importer.loadManager
+    handled.update(_present(new_importer, _LOAD_KWS))
+    moved, refs = [], []
+    for ld in list(nl.loads.values()):
+        if isinstance(ld, L.KooLoadNodalPoint):
+            ld.node = _sh(ld.node, off['nid'])
+        elif isinstance(ld, L.KooLoadSegmentSet):
+            if isinstance(ld.segmentSet, L._SegmentSetRef):
+                refs.append(ld.segmentSet.sid)
+                continue
+        elif not isinstance(ld, L.KooLoadSegment):
+            continue
+        moved.append(ld)
+    base = max([tl.maxid or 0] + [k for k in tl.loads if isinstance(k, int)])
+    for ld in moved:
+        base += 1
+        ld.lid = base
+        tl.loads[base] = ld
+    tl.maxid = base
+    if refs:
+        _lost("세그먼트 셋 하중", ["LOAD_SEGMENT_SET"], len(refs),
+              f"KMM 이 읽지 않는 세그먼트 셋 {sorted(set(refs))[:5]} 을 가리킨다 — 그 셋 원문을 옮기지 않는다")
+    _merge_raw_rows(target_importer, new_importer, "LOAD_NODE_POINT", ((0, 'nid'), (5, 'nid'), (6, 'nid'), (7, 'nid')), off,
+                    handled, "*LOAD_NODE_POINT DOF 4~8 줄")
+    interp = getattr(new_importer, "keywordInterpreted", {}) or {}
+    body = [k for k in _BODY_KWS if interp.get(k, False)]
+    if body and nl.bodyLoads:
+        have = [(type(b).__name__, _values(b)) for b in tl.bodyLoads]
+        if all((type(b).__name__, _values(b)) in have for b in nl.bodyLoads):
+            handled.update(body)
+            print(f"[IMPORT_MERGE_K] 가져온 덱의 몸체 하중({', '.join('*' + k for k in body)})은 기준 덱에 같은 값이 있어 기준 덱 것을 쓴다")
+
+
+def _merge_initials(target_importer, new_importer, off, handled):
+    """초기 조건 — *INITIAL_VELOCITY 의 NSID·NSIDEX(절점 셋)·IRIGID(≥ 1 이면 파트 셋), *INITIAL_VELOCITY_NODE 의 절점,
+    *INITIAL_VELOCITY_GENERATION 의 ID(STYP 1 파트 셋·2 파트·3 절점 셋 — R16)·NX −999 의 회전축 절점 NY·NZ(IRIGID 는 0·1 플래그),
+    *INITIAL_STRESS_SOLID 의 EID·_SET 의 요소 셋을 민다. 0(모든 절점·모든 속도 — R16)·BOXID(*DEFINE_BOX 를 옮기지 않는다)·
+    *INITIAL_VELOCITY IRIGID 음수(모든 강체)는 병합하면 기준 덱 모델에도 걸려 옮기지 않는다(🔴)."""
+    from KooCAEManager import KooInitial as I
+    ti, ni = target_importer.initialManager, new_importer.initialManager
+    handled.update(_present(new_importer, _INIT_KWS))
+    moved, bad = [], []
+    for obj in list(ni.inits.values()):
+        if isinstance(obj, I.KooInitialVelocity):
+            if not (_as_int(obj.nsid) or 0) > 0 or (_as_int(obj.boxid) or 0) or (_as_int(obj.irigid) or 0) < 0:
+                bad.append("INITIAL_VELOCITY")
+                continue
+            obj.nsid, obj.nsidex = _sh(_as_int(obj.nsid), off['nsid']), _sh(_as_int(obj.nsidex), off['nsid'])
+            obj.irigid = _sh(_as_int(obj.irigid), off['psid'])
+        elif isinstance(obj, I.KooInitialVelocityNode):
+            obj.nodes = [_sh(n, off['nid']) for n in obj.nodes]
+        elif isinstance(obj, I.KooInitialVelocityGeneration):
+            key = {1: 'psid', 2: 'pid', 3: 'nsid'}.get(_as_int(obj.STYP))
+            if key is None or not (_as_int(obj.ID) or 0) > 0:
+                bad.append("INITIAL_VELOCITY_GENERATION")
+                continue
+            obj.ID = _as_int(obj.ID) + off[key]
+            if abs(float(obj.NX) + 999.0) < 1e-6:   # NX −999: NY·NZ 가 회전축 절점(실수 칸으로 읽었다)
+                obj.NY, obj.NZ = (float(_sh(_as_int(v), off['nid'])) for v in (obj.NY, obj.NZ))
+            # IRIGID 는 여기선 0·1 플래그(PART_INERTIA 와 어느 쪽이 우선인가 — R16)라 밀지 않는다
+        elif isinstance(obj, I.KooInitialStressSolid):
+            obj.eid = [_sh(e, off['eid']) for e in obj.eid]
+        elif isinstance(obj, I.KooInitialStressSolidSet):
+            obj.sid = [_sh(s, off['elem_set_sid']) for s in obj.sid]
+        else:   # 읽기가 만들지 않는 꼴 — 키워드가 handled 에 없어 _report_unmerged 가 🔴 로 알린다
+            continue
+        moved.append(obj)
+    base = max([ti.maxid or 0] + [k for k in ti.inits if isinstance(k, int)])
+    for obj in moved:
+        base += 1
+        obj.SetID(base)
+        ti.inits[base] = obj
+    ti.maxid = base
+    if bad:
+        _lost("초기 조건", sorted(set(bad)), len(bad), "모든 절점·모든 속도·모든 강체를 가리키거나 상자로 고른다 — 병합하면 기준 덱 모델에도 "
+              "걸린다")
+
+
+def _merge_non_reflecting(target_importer, new_importer, off, handled):
+    """원문 *BOUNDARY_NON_REFLECTING(SSID AD AS — R16) — 세그먼트 셋 SSID 를 민다. 옮긴 셋(KMM 이 읽은 *SET_SEGMENT)을 가리킬 때만, 읽지
+    않는 셋을 가리키는 줄은 🔴."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    sets = new_importer.segmentSetManager.segmentSetList
+
+    def ok(cells):
+        s = _whole_int(cells[0]) if cells else None
+        return s is not None and s > 0 and s + off['ssid'] in sets
+    _merge_raw_rows(target_importer, new_importer, "BOUNDARY_NON_REFLECTING", ((0, 'ssid'),), off, handled, "비반사 경계", ok)
+
+
+def _merge_interfaces(target_importer, new_importer, off, handled):
+    """*INTERFACE_SPRINGBACK_LSDYNA — 파트 셋 PSID 를 민다. 기준 덱에 이미 있으면(dynain 출력 정의는 덱에 하나) 기준 덱 것을 두고 🔴,
+    PSID 가 0 이하이면(파트 셋이 아니다) 🔴."""
+    kws = _present(new_importer, ("INTERFACE_SPRINGBACK_LSDYNA",))
+    items = list(getattr(new_importer.additionalManager, "interfaces", {}).values())
+    if not kws or not items:
+        return
+    handled.update(kws)
+    ta = target_importer.additionalManager
+    if getattr(ta, "interfaces", None):
+        _lost("스프링백 경계", kws, len(items), "기준 덱에 *INTERFACE_SPRINGBACK_LSDYNA 가 이미 있다 — 기준 덱 것을 쓴다")
+        return
+    ok = [s for s in items if (_as_int(s.PSID) or 0) > 0]
+    for s in ok:
+        s.PSID = _as_int(s.PSID) + off['psid']
+        ta.maxInterface = max([getattr(ta, "maxInterface", 0) or 0] + list(ta.interfaces)) + 1
+        s.ID = ta.maxInterface
+        ta.interfaces[ta.maxInterface] = s
+    if len(ok) < len(items):
+        _lost("스프링백 경계", kws, len(items) - len(ok), "PSID 가 파트 셋 번호가 아니다")
+
+
 # 기준 덱 설정을 쓰므로 옮기지 않아도 되는 것(알리기만 한다). *PARAMETER 는 읽을 때 값을 이미 넣었다
 _SETTINGS_PREFIX = ("CONTROL_", "DATABASE_", "TITLE", "PARAMETER", "DAMPING_GLOBAL", "INCLUDE_PATH")
 _SKIP = {"_INCLUDE_PASSTHROUGH", "INCLUDE", "KEYWORD", "END"}
 # 해석은 하지만 병합하지 않는 것 — 정수로 지닌 PID·NSID·NID·SSID 를 밀 수 없어 합치면 기준 덱 파트·셋을 가리킨다. 구속·부분
-# 감쇠·강체벽·D2R 가운데 밀어 옮기는 꼴(_CONS_KWS·_DAMP_KWS·_RW_KWS·_D2R_KWS, 미룬 일 A34)은 _merge_managers 가 처리했다고 돌려준다
+# 감쇠·강체벽·D2R 가운데 밀어 옮기는 꼴(_CONS_KWS·_DAMP_KWS·_RW_KWS·_D2R_KWS, 미룬 일 A34)과 하중·초기 조건·비반사 경계·스프링백
+# 경계 가운데 밀어 옮기는 꼴(_LOAD_KWS·_INIT_KWS 등, 미룬 일 A106)은 _merge_managers 가 처리했다고 돌려준다
 _NOT_MERGED_PREFIX = ("LOAD_", "INITIAL_", "CONSTRAINED_", "DAMPING_", "RIGIDWALL_", "INTERFACE_", "DEFORMABLE_TO_RIGID",
                       "BOUNDARY_NON_REFLECTING")
 _CONFLICTS = []   # 같은 번호·다른 내용(곡선·HOURGLASS) — import_merge_k 끝에서 🔴 로 알린다
@@ -1069,7 +1246,7 @@ def _report_unmerged(new_importer, handled=frozenset()):
     """가져온 덱에서 병합하지 못한 것을 알린다 — 원문 블록(KMM 이 해석하지 않는 키워드)과, 해석했지만 병합하지 않는 하중·초기
     조건·INTERFACE·비반사 경계. 모델 카드는 🔴 + 종료 코드 3(카드 소실 장부), 설정(CONTROL·DATABASE·TITLE·PARAMETER·
     DAMPING_GLOBAL)은 기준 덱 것을 쓰므로 알리기만 한다(v131 M2). handled 는 _merge_managers 가 옮겼거나 따로 알린 키워드다(구속·
-    부분 감쇠·강체벽·원문 D2R — 미룬 일 A34)."""
+    부분 감쇠·강체벽·원문 D2R — 미룬 일 A34, 하중·초기 조건·비반사 경계·스프링백 경계 — A106)."""
     from KooCAEManager.KooElement import note_content_loss
     mgr = new_importer.dynaManager
     raw = getattr(mgr, "_raw_keyword_dict", None) or {}
@@ -1091,7 +1268,7 @@ def _report_unmerged(new_importer, handled=frozenset()):
     if lost:
         print(f"  🔴 [IMPORT_MERGE_K] 가져온 덱의 다음 카드는 옮기지 못했다 — 병합 결과에 없다: "
               f"{', '.join(f'*{k}({n})' if n else '*' + k for k, n in lost)}")
-        print("     원문 키워드(KMM 이 해석하지 않는 것)와 하중·초기 조건·INTERFACE·비반사 경계는 참조 번호를 함께 밀지 않아 옮기지 "
+        print("     원문 키워드(KMM 이 해석하지 않는 것)와 참조 번호를 밀 수 없는 하중·초기 조건·INTERFACE·비반사 경계는 옮기지 "
               "않는다. 가져올 덱에서 빼거나 병합 뒤 직접 넣을 것")
         for kw, n in lost:
             note_content_loss(f"IMPORT_MERGE_K — 가져온 덱 *{kw}", max(n, 1))

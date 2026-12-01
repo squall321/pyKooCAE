@@ -17,8 +17,11 @@
          바닥판 절점이 지운 번호를 다시 받았다 → 절점 매니저 maxID 와 키 최댓값 가운데 큰 값
   [A106a] IMPORT_MERGE_K PID 오프셋이 기준 덱 원문 강체벽의 표시 파트(GEOMETRIC _DISPLAY 카드 5 PID·PLANAR _DISPLAY_ID 의 RWID)를 넘지 않아
          가져온 CNRB PID 와 겹쳤다 → 그 표시 파트도 넘는다
+  [A106b] IMPORT_MERGE_K 가 가져온 덱의 하중·초기 조건·원문 비반사 경계·스프링백 경계를 옮기지 않고 🔴 종료 코드 3 이었다 → 절점·요소·셋·
+         파트 번호를 밀어 옮긴다. 모든 절점(NSID 0)·상자·모든 강체에 거는 초기 속도와 기준 덱과 다른 몸체 하중은 예전처럼 🔴(같은 값의 몸체
+         하중은 기준 덱 것을 쓰고 알린다)
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e a106a …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e a106a a106b …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -352,7 +355,80 @@ def a106a():
               and cn and min(cn) > top and wall.split("\n")[0] in t, f"rc={rc} 파트 {pids} CNRB {cn} " + log[-400:])
 
 
-TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e, "a106a": a106a}
+def merge_decks(imp_extra="", base_extra=""):
+    """M3 A34 덱 — 기준 덱(파트 1·절점 1~8·절점 셋 1·파트 셋 1·세그먼트 셋 1) + 가져올 덱(imp34 — 파트 1~3·절점 1~24·100·101·절점 셋 1·2·
+    파트 셋 1) + 세그먼트 셋 1·곡선 7."""
+    import test_pre_deferred_m3 as M3
+    seg = "*SET_SEGMENT\n" + f10(1) + f10(1, 2, 3, 4)
+    base = M3.BASE34 + seg + base_extra + "*END\n"
+    imp = M3.imp34(extra=seg + "*DEFINE_CURVE\n" + f10(7) + f"{0.0:>20}{0.0:>20}\n{1.0:>20}{1.0:>20}\n" + imp_extra)
+    return base, imp
+
+
+IMP106 = ("*LOAD_NODE_POINT\n" + f10(100, 3, 7, 2.0) + f10(101, 4, 7, 1.0, 0, 100, 101, 1)
+          + "*LOAD_SEGMENT\n" + f10(7, 1.0, 0.0, 1, 2, 3, 4)
+          + "*LOAD_SEGMENT_SET\n" + f10(1, 7, 1.0, 0.0)
+          + "*INITIAL_VELOCITY\n" + f10(2, 0, 0, 0, 0) + f10(0.0, 0.0, -1000.0, 0.0, 0.0, 0.0)
+          + "*INITIAL_VELOCITY_NODE\n" + f10(100, 0.0, 0.0, -500.0, 0.0, 0.0, 0.0, 0)
+          + "*INITIAL_VELOCITY_GENERATION\n" + f10(1, 2, 0.0, 0.0, 0.0, -100.0, 0, 0) + f10(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 1)
+          + "*INITIAL_STRESS_SOLID\n" + f10(1, 1, 0, 0) + f10(-1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+          + "*BOUNDARY_NON_REFLECTING\n" + f10(1, 0, 0)
+          + "*INTERFACE_SPRINGBACK_LSDYNA\n" + f10(1, 0, 0)
+          + "*LOAD_BODY_Z\n" + f10(7, 9810.0))
+
+
+def first_ints(t, kw, n=8):
+    """정확히 kw 인 블록들의 데이터 줄마다 앞 n 칸 정수(빈 칸·실수는 None)."""
+    out = []
+    for h, rows in R.kw_blocks(t, kw):
+        for r in rows:
+            cells = [r[k:k + 10].strip() for k in range(0, 10 * n, 10)]
+            out.append([int(c) if c.lstrip("-").isdigit() else None for c in cells])
+    return out
+
+
+def a106b():
+    print("[A106] IMPORT_MERGE_K — 가져온 덱의 하중·초기 조건·비반사 경계·스프링백 경계를 번호를 밀어 옮긴다(예전엔 옮기지 않고 🔴 rc 3)")
+    base, imp = merge_decks(IMP106, "*LOAD_BODY_Z\n" + f10(7, 9810.0))
+    d, rc, log = R.run("m5_a106b", {"base.k": base, "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    reds = [l for l in log.splitlines() if "🔴" in l]
+    check("[A106] rc 0 — 하중·초기 조건·비반사 경계·스프링백 경계를 옮기지 못했다는 🔴 가 없다(같은 값의 *LOAD_BODY_Z 는 기준 덱 것)",
+          rc == 0 and R.no_tb(log) and not any(k in "".join(reds) for k in ("LOAD_", "INITIAL_", "NON_REFLECTING", "INTERFACE_")),
+          f"rc={rc} {reds[:3]} " + log[-400:])
+    lnp = first_ints(t, "*LOAD_NODE_POINT")
+    check("[A106] *LOAD_NODE_POINT: NID 100 → 108(절점 오프셋 8), 원문 DOF 4 줄 NID 101 → 109·M1~M3 100·101·1 → 108·109·9",
+          [108, 3] in [r[:2] for r in lnp] and any(r[:2] == [109, 4] and r[5:8] == [108, 109, 9] for r in lnp), str(lnp))
+    seg = [r for h, rows in R.kw_blocks(t, "*LOAD_SEGMENT_ID") for r in rows]
+    check("[A106] *LOAD_SEGMENT: 절점 1~4 → 9~12(가져온 덱 하중 하나 — 기준 덱엔 없다)",
+          any(R.try_(lambda r=r: R.ints(r[30:70], 10), []) == [9, 10, 11, 12] for r in seg), str(seg))
+    ss = first_ints(t, "*LOAD_SEGMENT_SET_ID")
+    check("[A106] *LOAD_SEGMENT_SET: 세그먼트 셋 1 → 2(셋 오프셋 1)", any(r[0] == 2 for r in ss[1::2]), str(ss))
+    iv = first_ints(t, "*INITIAL_VELOCITY", 5)
+    check("[A106] *INITIAL_VELOCITY: NSID 2 → 3(절점 셋 오프셋 1)", any(r[:2] == [3, 0] for r in iv), str(iv))
+    ivn = first_ints(t, "*INITIAL_VELOCITY_NODE", 1)
+    check("[A106] *INITIAL_VELOCITY_NODE: 절점 100 → 108", [108] in ivn, str(ivn))
+    ivg = first_ints(t, "*INITIAL_VELOCITY_GENERATION", 8)
+    check("[A106] *INITIAL_VELOCITY_GENERATION: STYP 2 파트 1 → 2(PID 오프셋 1), IRIGID 1 은 플래그라 그대로 1",
+          [2, 2] in [r[:2] for r in ivg] and [0, 1] in [r[6:8] for r in ivg], str(ivg))
+    st = first_ints(t, "*INITIAL_STRESS_SOLID", 2)
+    check("[A106] *INITIAL_STRESS_SOLID: 요소 1 → 2(EID 오프셋 1)", any(r[0] == 2 for r in st), str(st))
+    nr = first_ints(t, "*BOUNDARY_NON_REFLECTING", 3)
+    check("[A106] *BOUNDARY_NON_REFLECTING(원문): 세그먼트 셋 1 → 2", [2, 0, 0] in nr, str(nr))
+    sb = first_ints(t, "*INTERFACE_SPRINGBACK_LSDYNA", 1)
+    check("[A106] *INTERFACE_SPRINGBACK_LSDYNA: 파트 셋 1 → 2(기준 덱엔 없다)", [2] in sb, str(sb))
+    # 옮길 수 없는 꼴 — NSID 0(모든 절점)·다른 값의 몸체 하중은 예전처럼 🔴 rc 3
+    base, imp = merge_decks("*INITIAL_VELOCITY\n" + f10(0, 0, 0, 0, 0) + f10(0.0, 0.0, -1.0, 0.0, 0.0, 0.0)
+                            + "*LOAD_BODY_Z\n" + f10(7, 9810.0))
+    d, rc, log = R.run("m5_a106b_bad", {"base.k": base, "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    check("[A106] *INITIAL_VELOCITY NSID 0(모든 절점 — 병합하면 기준 덱에도 걸린다)·기준 덱에 없는 *LOAD_BODY_Z 는 옮기지 않고 🔴 rc 3",
+          rc == 3 and "*INITIAL_VELOCITY" not in t and "*LOAD_BODY_Z" not in t
+          and any("🔴" in l and "INITIAL_VELOCITY" in l for l in log.splitlines())
+          and any("🔴" in l and "LOAD_BODY_Z" in l for l in log.splitlines()), f"rc={rc} " + log[-500:])
+
+
+TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e, "a106a": a106a, "a106b": a106b}
 
 
 def main():

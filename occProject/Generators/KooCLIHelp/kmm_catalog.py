@@ -1259,8 +1259,11 @@ mode("IMPORT_MERGE_K", "다른 .k 파일을 불러와 ID 충돌 없이 현재 �
      notes=["재질 MID·EOS·HOURGLASS·곡선 LCID·좌표계 CID 는 번호를 지킨다(공통 DB). 같은 번호에 내용이 다른 곡선·HOURGLASS 는 기준 덱 것을 남기고 🔴(종료 코드 3).",
             "구속(*CONSTRAINED_NODE_SET·NODAL_RIGID_BODY·INTERPOLATION·RIGID_BODIES(_SET — PIDC 는 파트 셋 번호)·EXTRA_NODES·JOINT_SPHERICAL)·부분 감쇠(*DAMPING_PART_*)·강체벽(*RIGIDWALL_PLANAR 네 꼴·"
             "GEOMETRIC_FLAT_DISPLAY)·덱 D2R(*DEFORMABLE_TO_RIGID·_AUTOMATIC·_INERTIA)은 지닌 번호(PID·절점·셋·접촉·벽 차례·SWSET)를 같이 밀어 옮긴다. 가져온 벽은 기준 덱 벽 뒤에 붙는다.",
-            "밀 번호를 정할 수 없는 것(BOXID 강체벽, 기준 덱에 원문 강체벽이 있을 때의 가져온 벽, 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 과 그 짝)과 "
-            "INTERFACE·하중·초기 조건·KMM 이 해석하지 않는 원문 키워드는 옮기지 않고 🔴(종료 코드 3) — 로그 목록을 보고 병합 뒤 직접 넣을 것.",
+            "하중(*LOAD_NODE_POINT·*LOAD_SEGMENT(_SET))·초기 조건(*INITIAL_VELOCITY(_NODE·_GENERATION)·*INITIAL_STRESS_SOLID(_SET))·원문 *BOUNDARY_NON_REFLECTING·"
+            "*INTERFACE_SPRINGBACK_LSDYNA 도 절점·요소·셋·파트 번호를 밀어 옮긴다. 몸체 하중(*LOAD_BODY_*)은 기준 덱에 같은 값이 있으면 기준 덱 것을 쓴다.",
+            "밀 번호를 정할 수 없는 것(BOXID 강체벽, 기준 덱에 원문 강체벽이 있을 때의 가져온 벽, 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 과 그 짝, "
+            "모든 절점·모든 강체·BOXID 에 거는 초기 속도, 기준 덱과 다른 몸체 하중, 기준 덱에 이미 있는 스프링백 경계)과 "
+            "그 밖의 INTERFACE·하중·초기 조건·KMM 이 해석하지 않는 원문 키워드는 옮기지 않고 🔴(종료 코드 3) — 로그 목록을 보고 병합 뒤 직접 넣을 것.",
             "CONTROL·DATABASE·DAMPING_GLOBAL 설정은 기준 덱 것을 쓴다(가져온 설정은 알리기만 한다)."],
      examples=[Example("new_part.k 를 base_model 에 합침", _opt("base_model.k", "IMPORT_MERGE_K,1", """**ImportMergeK,1
 ImportFile,new_part.k
