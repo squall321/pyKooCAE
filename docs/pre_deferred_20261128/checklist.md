@@ -189,14 +189,17 @@
 - [ ] A128 (R6 발견) 얇은 *PART_COMPOSITE 기록기가 층 두께를 10.3e 로 다시 쓰고 OPTCARD 를 버림 · S · R4
 
 - [x] (메인 — R6·M4 통합 결함) R6 뒤 복합재 TSHELL 요소가 해석 길로 와 MIRROR 가 육면체 차례로 뒤집어 셸 꼴 오면체가 XY·XZ 에서 깨짐 → SolidElement._mirror_penta8(원문 줄과 같은 오면체 차례) 281d221
-- [ ] A129 (K4 발견) gmsh 메시 잠금 — 같은 세션에서 HXT 가 예외로 실패하면 뒤 generate 가 「I'm busy!」만 남겨 버퍼 사다리·tetra 폴백이 3D 요소 0 → E_INTERNAL(API 로 못 풂 — gmsh 재초기화나 자식 프로세스) · M
-- [ ] A130 (K4 발견) PKG RectangleFilletCut 블록 무한 루프(`== "EndRectangleFilletCut"` 비교에 줄바꿈) · S
-- [ ] A131 (K4 발견) PackageLayer.py:975 RectangleTube 오타(materialManage·nodesetManagerr) — 솔리드 RectangleTube 메시 모드 AttributeError · S
-- [ ] A132 (K4 발견) PKG 다각형(OE) 블록이 파일 끝에 닿으면 IndexError traceback · S
+- [x] A129 (K4 발견) gmsh 메시 잠금 — 같은 세션에서 HXT 가 예외로 실패하면 뒤 generate 가 「I'm busy!」만 남겨 버퍼 사다리·tetra 폴백이 3D 요소 0 → E_INTERNAL(API 로 못 풂 — gmsh 재초기화나 자식 프로세스) · M → **K5 a2ae0c2 — 잠긴 세션을 finalize·initialize 로 다시 띄워 남은 길로 처음부터(gmsh_restarts), 요소 0 이면 실패로 다음 길. 자식 프로세스는 컴파일 KAM 위험으로 안 씀 — 🔴 빌드 뒤 스모크(얇은 틈 구 STEP → E_MESH·gmsh_restarts)**
+- [x] A130 (K4 발견) PKG RectangleFilletCut 블록 무한 루프(`== "EndRectangleFilletCut"` 비교에 줄바꿈) · S → **K5 23e4511 — 끝 줄 비교를 다른 블록처럼 lower() in, 파일 끝이면 K4 A121 꼴**
+- [x] A131 (K4 발견) PackageLayer.py:975 RectangleTube 오타(materialManage·nodesetManagerr) — 솔리드 RectangleTube 메시 모드 AttributeError · S → **K5 f92b494**
+- [x] A132 (K4 발견) PKG 다각형(OE) 블록이 파일 끝에 닿으면 IndexError traceback · S → **K5 27310c0 — 루프 일곱을 _read_pkg_outline 하나로(파일 끝·빈 줄·삼킨 줄 🔴 rc 1)**
 
 - [ ] A133 (Z1 발견) part_doe 의 apply_step(기본 1)이 THERM 스텝을 가리키면 이동이 어느 스텝 설정에도 안 들어가고 prepare 알림도 없음 · S · C5
 - [ ] A134 (Z1 발견) THERMAL_LOAD Ambient TempCurve 숫자 아닌 줄 → ValueError traceback · S · M5
 - [ ] A135 (Z1 발견) KMM 판 어긋남 검사(_unread_table_keys) 실패는 결정적인데 여전히 재시도 · S · C5
+
+- [x] (K5 발견·고침, 범위 밖) RectangleFilletCut Hexa 판에 자름이 빠진 채 rc 0(자름 면이 판 면보다 0.5 아래) → 프리즘으로 세워 자름 1178fe1(부피 0.4 → 0.3536, 맞는 값 0.3534)
+- [ ] A136 (K5 발견) PKG Composite 층 줄이 파일 끝에 없으면 int('') ValueError traceback(Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Polynomial(Cut) Composite 꼴) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -217,6 +220,7 @@
 - [x] R6 → main(KooImportMerger·KooMeshImporter·KooRawCoordTransform 등 M4 와 다른 자리) — m4 [A102] XY·XZ 통합 실패 → 281d221 로 고침
 - [x] K4 → main(1a0daa2)
 - [x] Z1 → main
+- [x] K5 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -265,6 +269,7 @@
 | B41 | (M4) KMM ELASTIC_TO_RIGID 가 R16 에 없는 *CONSTRAINED_RIGID_BODY(단수)를 씀(R16 은 _BODIES) — LS-DYNA 가 받는지 확인 뒤 이름을 바꿀지 | _BODIES 로 / 그대로 | C-1 확인 뒤 |
 | B42 | (R6) DWI 충격체·REMESH 사면체 메시가 gmsh 실패로 0개여도 rc 0(지금은 🔴 진단만) | rc 1 / rc 3 / 그대로 | rc 1 권함(덱이 망가진 채 나감) |
 | B43 | (K4) PKG 층 본체 <층>_PackageMesh 가 MaterialID 를 안 받아 MID 0(옛 코드·실제 COIL 덱도 같음) — 의도인지 | 그대로(의도) / MaterialID 받기 | 사용자 확인 |
+| B44 | (K5) 솔리드 RectangleTube 벽 두께가 1.5t(바깥 L+t, 안 L−2t — 셸 꼴은 가운데 선 L) — 고치면 STEP 출력이 바뀜 | t 로 고침 / 그대로 | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
