@@ -5,6 +5,11 @@
   [A103] 제목 없는 *MAT_LOW_DENSITY_FOAM 가져오기가 리더가 이미 칸으로 나눈 목록을 다시 칸으로 나눠 AttributeError traceback(rc 1)
          → _TITLE 꼴처럼 목록이면 그대로 읽는다. 한 블록 여러 개체는 R16 카드 수(카드 1·2)로 나눈다(A08 표). 빈 TC·HU·DAMP·SHAPE
          는 _TITLE 과 같이 0 으로 쓴다(R16 기본값으로 바꿀지는 사용자 결정 B36) — 그 칸이 비었으면 ⚠️ 한 줄
+  [A126] *PART 계열 밖 해석 키워드의 long('+') 블록 — _check_long_blocks 가 가져오기 끝에서만 봐, 10칸으로 읽다 죽는 가져오기
+         (*SET_NODE_LIST·*DEFINE_CURVE·*ELEMENT_SHELL·*INITIAL_VELOCITY)·리더 파싱(*INITIAL_STRESS_SOLID·*CONTROL_IMPLICIT_AUTO)은 🔴
+         알림 전에 traceback 으로 멈췄고, 끝 검사도 🔴 뒤에 ValueError traceback 이 붙었다 → 해석 표시를 세우는 순간(읽기 바로 앞)
+         알아보고, 리더 파싱에서 죽으면 long 블록 탓으로 알린 뒤 🔴 종료 코드 1(traceback 없이). *KEYWORD LONG=Y 도 같은 꼴.
+         해석하지 않는 키워드의 long 블록은 예전처럼 원문 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_r4.py [a103 …] (KMM 여러 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r4base)
@@ -94,9 +99,65 @@ def a103():
           and log4.count("SHAPE(R16 기본값 1.0)") == 2, f"rc={rc4} {o1} {o2} " + log4[-600:])
 
 
+# ── A126 *PART 계열 밖 long('+') 블록 ──────────────────────────────────────────────────────────────────────
+def f20(*v):
+    return "".join(f"{x:>20}" for x in v) + "\n"
+
+
+CURVE7 = "*DEFINE_CURVE\n" + f10(7) + f"{0.0:>20}{0.0:>20}\n{1.0:>20}{1.0:>20}\n"
+# 해석 키워드의 long 블록 — (덱 조각, 예전에 멈추던 자리). 가져오기·리더 파싱에서 죽던 것은 🔴 알림 없이 traceback 이었다
+A126_STOP = {
+    "SET_NODE_LIST": ("*SET_NODE_LIST +\n" + f20(5) + f20(1, 2) + "\n", "가져오기"),
+    "DEFINE_CURVE": ("*DEFINE_CURVE +\n" + f20(7) + f20(0.0, 0.0) + f20(1.0, 1.0), "가져오기"),
+    "ELEMENT_SHELL": ("*ELEMENT_SHELL +\n" + f20(5, 1, 1, 2, 3, 4), "가져오기"),
+    "INITIAL_VELOCITY": ("*SET_NODE_LIST\n" + f10(11) + f10(1, 2) + "*INITIAL_VELOCITY +\n" + f20(11, 0, 0) + f20(0.0, 0.0, -1.0), "가져오기"),
+    "INITIAL_STRESS_SOLID": ("*INITIAL_STRESS_SOLID +\n" + f20(1, 1, 0, 0, 0) + f20(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), "리더 파싱"),
+    "CONTROL_IMPLICIT_AUTO": ("*CONTROL_IMPLICIT_AUTO +\n" + f20(1, 11, 5, 0.0, 0.0), "리더 파싱"),
+    "MAT_ELASTIC": ("*MAT_ELASTIC +\n" + f20(5, "7.85E-09", 210000.0, 0.3), "끝 검사(🔴 뒤 traceback)"),
+    "LOAD_NODE_POINT": ("*LOAD_NODE_POINT +\n" + f20(1, 3, 7, 1.0) + CURVE7, "끝 검사(🔴 뒤 traceback)"),
+}
+# 해석하지 않는 키워드의 long 블록은 예전처럼 원문 그대로('+' 표시와 함께) 나간다
+A126_PASS = {"DEFINE_BOX": "*DEFINE_BOX +\n" + f20(5, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0),
+             "CONTROL_IMPLICIT_GENERAL": "*CONTROL_IMPLICIT_GENERAL +\n" + f20(1, 0.001)}
+
+
+def a126():
+    print("[A126] *PART 계열 밖 long('+') 블록 — 해석 키워드는 읽기 전에 알아보고 🔴 종료 코드 1(traceback 없이), 해석 안 하면 원문 그대로")
+    for kw, (extra, was) in A126_STOP.items():
+        d, rc, log = R.run("a126_" + kw.lower(), {"model.k": R.cube_deck(extra)})
+        check(f"[A126] *{kw} + — rc 1·🔴 long('+') 알림에 키워드 이름·traceback 없음·출력 없음(예전: {was})",
+              rc == 1 and "🔴 long('+')" in log and f"*{kw}" in log and R.no_tb(log) and not (d / "model_trans.k").exists(),
+              f"rc={rc} " + log[-500:])
+    for kw, extra in A126_PASS.items():
+        d, rc, log = R.run("a126_pass_" + kw.lower(), {"model.k": R.cube_deck(extra)})
+        t = R.read(d, "model_trans.k")
+        check(f"[A126] 지킴: 해석하지 않는 *{kw} + 는 예전처럼 rc 0, 원문 블록이 '+' 표시·20칸 글 그대로",
+              rc == 0 and f"*{kw} +" in t and extra.split("\n", 1)[1].rstrip("\n") in t and "🔴" not in log, f"rc={rc} " + log[-300:])
+    # 해석 표시를 세웠다가 일부 줄을 원문으로 돌리는 키워드 — *LOAD_NODE_POINT(DOF 4~8 줄)는 DOF 1~3 줄이 10칸으로 읽혀 NID 0 하중이
+    # rc 0 으로 나갔다 → 이제 멈춘다. *ELEMENT_TSHELL_BETA 는 리더가 20칸을 읽는다(표 _LONG_OK 에 빠져 있었다) → 모두·일부 rc 0
+    lnp = "*LOAD_NODE_POINT +\n" + f20(1, 3, 7, 2.5) + f20(2, 5, 7, 1.0) + CURVE7
+    d, rc, log = R.run("a126_lnp_partial", {"model.k": R.cube_deck(lnp)})
+    check("[A126] *LOAD_NODE_POINT + (DOF 3·5 줄) — rc 1·🔴(예전엔 DOF 3 줄을 10칸으로 읽어 NID 0 하중, rc 0)",
+          rc == 1 and "🔴 long('+')" in log and "*LOAD_NODE_POINT" in log and R.no_tb(log), f"rc={rc} " + log[-300:])
+    sec = "*SECTION_TSHELL\n" + f10(5, 1) + "*PART\ntshell\n" + f10(5, 5, 1)
+    tsb = "*ELEMENT_TSHELL_BETA +\n" + f20(11, 5, *range(9, 17)) + f20(*([""] * 8), 30.0)
+    base3 = "*KEYWORD\n" + R.node_block(R.cubes(3)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC + sec
+    for tag, extra in (("all", ""), ("partial", f20(12, 6, *range(17, 25)) + f20(*([""] * 8), 45.0))):
+        d, rc, log = R.run("a126_tsb_" + tag, {"model.k": base3 + tsb + extra + "*END\n"})
+        t = R.read(d, "model_trans.k")
+        blk = [b for b in P5.rows(t, "*ELEMENT_TSHELL_BETA") if b and b[0].split()[:1] == ["11"]]
+        ok = (rc == 0 and blk and [int(x) for x in blk[0][0].split()] == [11, 5, *range(9, 17)] and len(blk[0]) > 1
+              and blk[0][1].split() == ["30.0"] and (tag == "all" or "*ELEMENT_TSHELL_BETA +" in t))
+        check(f"[A126] *ELEMENT_TSHELL_BETA + ({'모든' if tag == 'all' else '일부'} 요소의 파트가 있음) — rc 0, 요소 11 이 20칸 덱 값 그대로·BETA 30.0"
+              f"{'(예전엔 🔴 rc 1)' if tag == 'all' else ', 파트 없는 요소 12 는 원문 long 블록(예전과 같음)'}", ok, f"rc={rc} {blk} " + log[-300:])
+    # 덱 전체 long(*KEYWORD LONG=Y)도 같은 규칙 — 🔴 종료 코드 1, traceback 없이
+    d, rc, log = R.run("a126_longy", {"model.k": R.cube_deck().replace("*KEYWORD\n", "*KEYWORD LONG=Y\n")})
+    check("[A126] *KEYWORD LONG=Y — rc 1·🔴 알림·traceback 없음", rc == 1 and "🔴 *KEYWORD LONG=Y" in log and R.no_tb(log), f"rc={rc} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a103", a103),):
+    for name, fn in (("a103", a103), ("a126", a126)):
         if not only or name in only:
             fn()
     print()

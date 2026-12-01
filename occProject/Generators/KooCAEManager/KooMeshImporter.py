@@ -80,6 +80,42 @@ def _penta_mirror_perm(n):
     return (1, 0, 3, 2, 4, 5, 6, 7) if s[2] == "solid" else (1, 0, 2, 3, 5, 4, 6, 7)
 
 
+def _long_keywords(dm, kws=None):
+    """dm(DynaManager)이 읽은 블록 가운데 long('+'·*INCLUDE +) 블록이 있고 KMM 파서가 20칸으로 읽지 못하는 키워드(kws 가 있으면
+    그 안에서만) — 차례대로."""
+    fmts_all = getattr(dm, "_block_formats", None) or {}
+    return sorted(kw for kw, fl in fmts_all.items()
+                  if (kws is None or kw in kws) and "long" in fl and kw not in KooDynaImporter._LONG_OK)
+
+
+def _long_stop(bad, why=""):
+    """KMM 이 20칸으로 읽지 못하는 long('+') 블록 — 🔴 알리고 종료 코드 1(사용자 결정 11-04 — 덱 전체 LONG=Y·K 와 같은 꼴). 예전엔
+    알림 뒤 ValueError 를 던져 traceback 이 붙었다(미룬 일 A126)."""
+    print(f"🔴 long('+') 블록을 KMM 이 20칸으로 읽지 못하는 키워드: {', '.join('*' + k for k in bad)} — 10칸으로 잘라 값이 틀어지므로 "
+          f"지원하지 않는다. 표준 형식(또는 *INCLUDE -)으로 바꿔 넣어라 (종료 코드 1)")
+    if why:
+        print(f"   {why}")
+    raise SystemExit(1)
+
+
+class _LongGuardMarks(dict):
+    """키워드 해석 표시(keywordInterpreted) — 가져오기는 키워드를 읽기 바로 앞에 해석 표시를 세운다. 그 키워드에 KMM 이 20칸으로 읽지
+    못하는 long('+') 블록이 있으면 읽기 전에 그 자리에서 🔴 종료 코드 1(미룬 일 A126). 예전엔 가져오기 끝(_check_long_blocks)에서만 봐,
+    10칸으로 읽다 죽는 가져오기(*SET_NODE_LIST·*DEFINE_CURVE·*ELEMENT_SHELL·*INITIAL_VELOCITY 등)는 🔴 알림 전에 traceback 으로
+    멈췄다. 해석하지 않는 키워드(표시가 서지 않는다)의 long 블록은 예전처럼 원문 그대로 '+' 표시와 함께 나간다."""
+
+    def __init__(self, marks, dm):
+        super().__init__(marks)
+        self._dm = dm
+
+    def __setitem__(self, kw, value):
+        if value is True:
+            bad = _long_keywords(self._dm, (kw,))
+            if bad:
+                _long_stop(bad)
+        super().__setitem__(kw, value)
+
+
 class KooDynaImporter():
     def __init__(self, nodeManager = None, partManager = None, resultManager = None, matManager = None, sectionManager = None, nodeSetManager = None, loadManager = None, boundaryNodeManager = None, defineManager = None, contactManager = None, segmentSetManager = None, dynaResultManager = None, controlManager = None, dampingManager = None, databaseManager = None, initialManager = None, additionalManager = None, constrainedManager = None):
         self.title = ""
@@ -494,7 +530,17 @@ class KooDynaImporter():
         ext = os.path.splitext(os.path.basename(filePath))[1]
         self.dynaManager.SetInputPath(filePath)
         outFilePath = os.path.join(folderPath, fileNamewithoutext + "_dump.k")
-        self.dynaManager.ReadInputFile(outFilePath,writeLog)
+        try:
+            self.dynaManager.ReadInputFile(outFilePath,writeLog)
+        except Exception as e:
+            # 리더 파싱 단계에서 10칸으로 long 블록을 읽다 죽는 리더(*CONTROL_IMPLICIT_AUTO·*INITIAL_STRESS_SOLID 등)도 🔴 규칙으로
+            # 멈춘다 — long 블록이 없으면 예전처럼 그 예외 그대로(미룬 일 A126)
+            bad = _long_keywords(self.dynaManager)
+            if not bad:
+                raise
+            _long_stop(bad, f"리더가 덱을 읽다 멈췄다({type(e).__name__}: {str(e)[:160]}) — long 블록을 10칸으로 읽은 탓으로 본다")
+        # 해석 표시를 세우는 순간(읽기 바로 앞) long 블록을 알아본다(미룬 일 A126) — 리더·가져오기는 같은 표 객체를 본다
+        self.dynaManager.keywordInterpreted = _LongGuardMarks(self.dynaManager.keywordInterpreted, self.dynaManager)
         self.keywordInterpreted = self.dynaManager.keywordInterpreted
         # include 정보 저장
         self._include_sources = getattr(self.dynaManager, '_include_sources', {})
@@ -762,20 +808,18 @@ class KooDynaImporter():
             self.nodeSetManager.AddNodeSetfromDyna(nodeSets)
             
     # long('+') 블록을 20칸으로 읽는 파서 — 나머지는 10칸으로 잘라 값이 조용히 틀어진다
-    _LONG_OK = {"NODE", "ELEMENT_TSHELL", "SECTION_SHELL", "SECTION_SHELL_TITLE", "SECTION_TSHELL", "SECTION_TSHELL_TITLE",
-                "SECTION_SOLID", "SECTION_SOLID_TITLE"}
+    # *ELEMENT_TSHELL_BETA 는 *ELEMENT_TSHELL 리더를 물려받아 카드 1 을 20칸으로 읽고 카드 2a(BETA)는 그 칸 폭과 함께 든다(미룬 일 A05) —
+    # 표에 빠져 있어 모두 해석한 블록은 멈추고 일부만 해석한 블록은 지나갔다. 해석 표시 때 알아보면서(A126) 표에 넣는다
+    _LONG_OK = {"NODE", "ELEMENT_TSHELL", "ELEMENT_TSHELL_BETA", "SECTION_SHELL", "SECTION_SHELL_TITLE", "SECTION_TSHELL",
+                "SECTION_TSHELL_TITLE", "SECTION_SOLID", "SECTION_SOLID_TITLE"}
 
     def _check_long_blocks(self):
         """해석한 키워드에 long('+'·*INCLUDE +) 블록이 있는데 그 파서가 20칸을 읽지 못하면 알리고 멈춘다(사용자 결정 11-04 —
-        덱 전체 LONG=Y·K 와 같은 꼴). 해석하지 않는 키워드는 원문 그대로 '+' 표시와 함께 나가므로 괜찮다."""
-        fmts_all = getattr(self.dynaManager, "_block_formats", None) or {}
-        bad = sorted(kw for kw, fl in fmts_all.items()
-                     if "long" in fl and self.keywordInterpreted.get(kw, False) and kw not in self._LONG_OK)
+        덱 전체 LONG=Y·K 와 같은 꼴). 해석하지 않는 키워드는 원문 그대로 '+' 표시와 함께 나가므로 괜찮다. 해석 표시를 세우는
+        순간에 먼저 본다(_LongGuardMarks — 미룬 일 A126) — 여기는 남은 그물이다."""
+        bad = [kw for kw in _long_keywords(self.dynaManager) if self.keywordInterpreted.get(kw, False)]
         if bad:
-            msg = (f"🔴 long('+') 블록을 KMM 이 20칸으로 읽지 못하는 키워드: {', '.join('*' + k for k in bad)} — 10칸으로 잘라 "
-                   f"값이 틀어지므로 지원하지 않는다. 표준 형식(또는 *INCLUDE -)으로 바꿔 넣어라")
-            print(msg)
-            raise ValueError(msg)
+            _long_stop(bad)
 
     def _reserve_raw_part_elem_ids(self):
         """원문으로 두는 *PART_* 변형의 PID 와 원문 요소(*ELEMENT_*)의 EID 를 번호 매기기에 넣는다 — KMM 이 새로 만드는 파트

@@ -13374,9 +13374,9 @@ class DynaManager():
                         _lm = re.search(r'LONG=([A-Z])', _kwtail.upper().replace(' ', ''))
                         if _lm and _lm.group(1) in ('Y', 'K') and len(self._include_stack) == 1:
                             _msg = (f"🔴 *KEYWORD LONG={_lm.group(1)} — 덱 전체 long(20칸) 입력은 KMM 이 지원하지 않는다. "
-                                    f"표준 형식으로 바꿔 넣어라(R16: long=y·k 는 long 입력을 읽고, long=s 는 표준 입력을 읽는다)")
+                                    f"표준 형식으로 바꿔 넣어라(R16: long=y·k 는 long 입력을 읽고, long=s 는 표준 입력을 읽는다) (종료 코드 1)")
                             print(_msg)
-                            raise ValueError(_msg)
+                            raise SystemExit(1)   # 예전엔 알림 뒤 ValueError traceback(미룬 일 A126)
                     if _kwtail.endswith('%'):
                         latest_fmt = 'i10'
                     elif _kwtail.endswith('+'):
