@@ -257,6 +257,9 @@ InitialVelocityZ,0,0,0,0
   `*DATABASE_CROSS_SECTION_PLANE`·재질 AOPT 1·4 점·`*BOUNDARY_SPC_SYMMETRY_PLANE` 점·`*LOAD_BODY_RX·RY·RZ`·`*LOAD_BODY_GENERALIZED` 회전 중심, 해석한 강체벽
   (모서리 머리 XHEV 도 점이다)·`*INITIAL_VELOCITY_GENERATION` 중심. 예전엔 해석한 벽 꼬리·머리와 관성·처방 운동만 옮겨 원문 벽·상자가 제자리에 남았고
   (BOXID 벽이 추적 절점을 잃었다) 알림도 없었다. 옮긴 카드는 실행 로그 「DROP_ATTITUDE 원점 이동: 좌표·방향 카드도 같이 옮겼다」 한 줄. 방향(속도·힘·벡터)은 평행 이동에 그대로다.
+- **바닥 벽·바닥판 번호(2026-12-01, 미룬 일 A157)**: RigidWall 바닥 벽 RWID 는 덱의 모든 강체벽 번호(KMM 이 해석하지 않는 원문 `*RIGIDWALL_…_ID` 포함) 뒤, 바닥판
+  PID 는 강체벽 표시 파트 번호(해석한 FLAT_DISPLAY 의 DISPLAY PID, 원문 `*RIGIDWALL_GEOMETRIC_…_DISPLAY` 카드 5 PID·`*RIGIDWALL_PLANAR_…_DISPLAY_ID` 의 RWID) 뒤에서
+  매긴다 — 예전엔 원문 벽 RWID·표시 파트 번호와 같은 번호가 나왔다(R16 「RWID … unique」·「Unique part ID」). 바닥 벽은 덱 강체벽 뒤에 쓴다(한 각도·여러 각도 같은 자리 — 미룬 일 A154).
 
 ---
 

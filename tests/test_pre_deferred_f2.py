@@ -11,6 +11,8 @@
          (move_coord_cards)에 평행 이동으로 맡긴다. 원문 강체벽은 평행 이동이면 점 칸을 옮긴다(TRANSFORM Translation 도). 두 번 옮기지 않는다
   [A154] (리뷰 #8 e04·e05·e01b) 강체벽 정의 차례가 바뀌어 덱 D2R CODE 1·3 ENTNO(= 정의 차례, R16 Remark 2)가 다른 벽을 가리켰다 — 원문 벽이
          해석한 벽 앞, 여러 벽 블록 뒤 다른 종류, DROP 바닥 벽 자리가 한 각도와 여러 각도에서 다름 → 벽 단위 덱 차례로 쓴다(바닥 벽은 덱 벽 뒤)
+  [A157] (리뷰 #11 e01b·e21) DROP 바닥 벽 RWID 가 원문 강체벽 RWID 와, 바닥판 PID 가 강체벽 표시 파트 번호(FLAT_DISPLAY DISPLAY PID, 원문
+         DISPLAY 벽)와 겹쳤다 → 그 번호를 읽을 때 예약한다
 
 실행: venv312/bin/python tests/test_pre_deferred_f2.py [a153 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -304,9 +306,56 @@ def a154():
           and t.index("*RIGIDWALL_PLANAR_FINITE") > t.index("Uninterpreted keywords"), f"rc={rc} {order(t)}")
 
 
+# ── A157 번호 겹침 — 바닥 벽 RWID·바닥판 PID ─────────────────────────────────────────────────────────────────────────
+MOVDISP = ("*RIGIDWALL_PLANAR_MOVING_DISPLAY_ID\n" + RID(3, "movdisp") + f10(0, 0, 0, 0.0, 0.0, "1.0E+20", 1.0)
+           + f10(0.0, 0.0, -4.0, 0.0, 0.0, -3.0, 0.0, 0.0) + f10(5.0, 0.0))
+SPHD = ("*RIGIDWALL_GEOMETRIC_SPHERE_DISPLAY\n" + f10(0, 0, 0) + f10(0.0, 0.0, 5.0, 0.0, 0.0, 6.0, 0.0) + f10(1.0)
+        + f10(900, "7.85E-09", 210000.0, 0.3))
+
+
+def rwids(t):
+    return [R.try_(lambda: int(rows[0][:10])) for kw, rows in rw_sets(t) if "_ID" in kw]
+
+
+def a157():
+    print("[A157] 번호 겹침 — KMM 바닥 벽 RWID 가 원문 강체벽 RWID 를, 바닥판 PID 가 강체벽 표시 파트 번호를 피한다")
+    deck = R.cube_deck(FINID + CYLID)   # 원문 벽만(RWID 1·2) — 예전엔 바닥 벽도 1
+    for name, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d, rc, log = R.run(f"f2_a157_rwid{len(rolls)}", {"model.k": deck}, R.drop(rolls, "DropSurface,RigidWall\n"))
+        rs = C.runs_of(d, "DropSet.k")
+        got = [(rwids(t), C.directive(txt, "RemoveRigidWallbyID")) for _, t, txt in rs]
+        check(f"[A157] DROP {name}: 원문 FINITE_ID 1·CYLINDER_ID 2 와 바닥 벽 3 — 번호가 모두 다르고 DTI 가 지울 번호도 3",
+              rc == 0 and len(rs) == len(rolls) and all(g == ([1, 2, 3], ["3"]) for g in got), f"rc={rc} {got}")
+    rs = C.runs_of(R.run("f2_a157_rwid_chain", {"model.k": deck}, R.drop([0], "DropSurface,RigidWall\n"))[0], "DropSet.k")
+    _, rc2, log2, t2 = C.dti("f2_a157_rwid_dti", "DropSet.k", rs[0][1], rs[0][2], C.dynain_of(deck)) if rs else (None, -1, "", "")
+    check("[A157] DROP → DTI: 바닥 벽 3 만 지우고 원문 벽 1·2 는 남는다", rc2 == 0 and rwids(t2) == [1, 2], f"rc={rc2} {rwids(t2)}")
+    d, rc, log = R.run("f2_a157_rwid_big", {"model.k": R.cube_deck(PID5 + FINID.replace(RID(1, "finA"), RID(9, "finA")))},
+                       R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    got = rwids(rs[0][1]) if rs else []
+    check("[A157] 원문 FINITE_ID 9 가 해석한 PLANAR_ID 5 보다 크면 바닥 벽은 10", rc == 0 and got == [5, 9, 10], f"rc={rc} {got}")
+    # 바닥판 PID — 강체벽 표시 파트 번호(해석한 FLAT_DISPLAY 카드 PID 2, 원문 PLANAR_MOVING_DISPLAY_ID 의 RWID 3, 원문 GEOMETRIC_SPHERE_DISPLAY PID 900)를 피한다
+    for name, walls_, plate in (("해석한 FLAT_DISPLAY_ID DISPLAY PID 2", FLATD, 3), ("원문 PLANAR_MOVING_DISPLAY_ID RWID 3", MOVDISP, 4),
+                                ("원문 GEOMETRIC_SPHERE_DISPLAY PID 900", SPHD, 901), ("표시 파트 없는 벽(바뀌지 않아야)", PID7, 2)):
+        for rolls in ([0], [0, 30]):
+            tag = "".join(c if c.isalnum() else "_" for c in name)[:24]
+            d, rc, log = R.run(f"f2_a157_pid_{tag}_{len(rolls)}", {"model.k": R.cube_deck(walls_)}, R.drop(rolls))
+            rs = C.runs_of(d, "DropSet.k")
+            got = [(C.directive(txt, "RemovePartbyID"), sorted(R.part_cards(t))) for _, t, txt in rs]
+            check(f"[A157] {name} · {len(rolls)}각도: 바닥판 PID {plate}(표시 파트 번호와 겹치지 않는다)",
+                  rc == 0 and len(rs) == len(rolls) and all(g == ([str(plate)], [1, plate]) for g in got), f"rc={rc} {got}")
+    # IMPORT_MERGE_K — 기준 덱 FLAT_DISPLAY 의 표시 파트 2 를 가져온 파트가 받지 않는다(예전엔 오프셋 1 로 가져온 파트 1 → 2)
+    imp = ("*KEYWORD\n" + R.node_block({k: (x + 5.0, y, z) for k, (x, y, z) in R.cubes(1).items()}) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1)
+           + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n")
+    d, rc, log = R.run("f2_a157_imo_flatd", {"base.k": R.cube_deck(FLATD), "imp.k": imp}, R.IMO)
+    pids = sorted(R.part_cards(R.read(d, "base_imported.k")))
+    check("[A157] IMPORT_MERGE_K 기준 덱 FLAT_DISPLAY_ID 표시 파트 2: 가져온 파트는 3(2 와 겹치지 않는다)", rc == 0 and pids == [1, 3],
+          f"rc={rc} {pids} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a153)
-    for f in (a153, a155, a154):
+    for f in (a153, a155, a154, a157):
         if only and f.__name__ not in only:
             continue
         try:

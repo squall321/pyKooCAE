@@ -767,6 +767,7 @@ class KooDynaImporter():
         self._reserve_raw_part_elem_ids()
         self._reserve_raw_sec_mat_ids()
         self._reserve_raw_contact_ids()
+        self._reserve_rigidwall_ids()
         self._check_long_blocks()
         report_nonnumeric(self.dynaManager)   # 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(미룬 일 A82)
         print("Import Completed")
@@ -972,6 +973,37 @@ class KooDynaImporter():
                     top = max(top, int(tok))
         if top > (getattr(self.contactManager, "maxid", 0) or 0):
             self.contactManager.maxid = top
+
+    def _reserve_rigidwall_ids(self):
+        """강체벽이 쓰는 번호를 예약한다 — KMM 이 해석하지 않는 원문 강체벽의 RWID(*RIGIDWALL_…_ID 의 ID 카드)는 강체벽 번호에, 강체벽 표시
+        파트 번호(해석한 FLAT_DISPLAY 의 DISPLAY 카드 PID, 원문 *RIGIDWALL_GEOMETRIC_…_DISPLAY 카드 5 PID·*RIGIDWALL_PLANAR_…_DISPLAY_ID 의
+        RWID)는 파트 번호에. KMM 이 새로 만드는 DROP 바닥 벽이 원문 벽 RWID 를(R16 「RWID … must be a unique number」), 바닥판·충격체
+        파트가 표시 파트 번호를(R16 DISPLAY PID 「Unique part ID」) 받아 같은 번호가 둘 생겼다(미룬 일 A157). 카드 세트는
+        rigidwall_card_sets(R16 Card Summary) — 나눌 수 없는 블록은 건너뛴다(덜 예약할 뿐, 예전과 같다)."""
+        from KooCAEManager.KooDynaKeyword import rigidwall_card_sets, rigidwall_cell
+        from KooCAEManager.KooImportMerger import _raw_wall_display_pids
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        fmts_all = getattr(self.dynaManager, "_block_formats", None) or {}
+        top = 0
+        for kw, blocks in raw.items():
+            if not kw.startswith("RIGIDWALL_") or "ID" not in kw.split("_") or self.keywordInterpreted.get(kw, False):
+                continue
+            fmts = fmts_all.get(kw, [])
+            for bi, block in enumerate(blocks):
+                lines = [str(l) for l in block]
+                cell = rigidwall_cell(lines, fmts[bi] if bi < len(fmts) else None)
+                for s in rigidwall_card_sets(kw, lines, cell) or ():
+                    v = cell(s["id"], 0) if s["id"] is not None else None
+                    if v is not None and 0 < v <= 2147483647:
+                        top = max(top, v)
+        am = self.additionalManager
+        if top > (am.maxRWID or 0):
+            am.maxRWID = top
+        pos = lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0
+        pids = [w.display[0] for w in am.rigidwalls.values() if getattr(w, "display", None) and pos(w.display[0])]
+        pids += _raw_wall_display_pids(self)
+        if pids and max(pids) > (self.partManager.maxID or 0):
+            self.partManager.maxID = max(pids)
 
     def _reserve_raw_set_ids(self):
         """KMM 이 해석하지 않는 *SET_* 원문 블록(GENERAL·ADD 등)의 번호를 셋 매니저에 예약한다 — KMM 이 새로 만드는 셋
