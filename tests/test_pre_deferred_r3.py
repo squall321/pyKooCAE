@@ -19,6 +19,10 @@
   [A05] *ELEMENT_TSHELL_BETA 를 해석하지 않아(원문 통과 + 알림) 그 TSHELL 파트가 낙하 접촉 집합에서 빠졌다 → TSHELL8 로 읽고 카드
         2a(R16 — 9번째 칸 BETA)를 요소에 붙여 *ELEMENT_TSHELL_BETA 로 그대로 쓴다(출력 칸 폭이 바뀌면 BETA 를 새 9번째 칸으로).
         KMM 이 파트로 읽지 않는 PID 의 요소는 두 줄 모두 원문 그대로. MIRROR 는 절점 차례만 뒤집고 BETA 는 덱 값 그대로 + ⚠️
+  [N138] (A08 중 발견) 제목 없는 *MAT_COHESIVE_MIXED_MODE 가져오기가 카드 2 를 없는 자리([3])에서 찾아 IndexError, _TITLE 은 MID 칸을
+        이름으로 쓰고 카드 2 를 두지 않아 NameError — 실제 KooRemapper CZM 예제 덱이 traceback 이었다. 빈 GAMMA 는 R16 기본값 1.0 이
+        아니라 0 으로 쓸 뻔했다. *MAT_COMPOSITE_DAMAGE 는 리더가 개체를 담지 않아 재질이 모두 사라졌다(🔴 재질 MID 소실, rc 0)
+        → 고치고 두 꼴을 개체 표에(_TITLE 은 🔴 rc 3)
 
 실행: venv312/bin/python tests/test_pre_deferred_r3.py [a92 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
@@ -505,9 +509,76 @@ def a05():
           and cards.get(2, (0, ()))[1] == flip and "BETA 각은 덱 값 그대로" in log, f"rc={rc} {cards} " + log[-300:])
 
 
+# ── 새로 찾음(A08 중) — *MAT_138·*MAT_022 한 개체 가져오기 ─────────────────────────────────────────────────────────
+N138 = ("*MAT_COHESIVE_MIXED_MODE\n" + f10(7, "1.00E-09", 0, 1.0, 20000.0, 10000.0, 0.5, 0.5) + f10(2.0, 1.0, 1.0)
+        + "*MAT_COHESIVE_MIXED_MODE_TITLE\ncoh\n" + f10(8, "1.10E-09", 1, 1.0, 30000.0, 15000.0, 0.6, 0.7)
+        + f10(2.0, 1.5, 1.5, 0.1, 0.2, 2.0))
+N022 = "*MAT_COMPOSITE_DAMAGE\n" + "".join(A08_LINES["MAT_COMPOSITE_DAMAGE"][1]).replace(f"{7:>10}", f"{9:>10}", 1)
+
+
+def coh_cards(text):
+    """출력의 *MAT_COHESIVE_MIXED_MODE(_TITLE) → {MID: (제목, 카드 1 수 8, 카드 2 수 6)} (빈 칸은 None)."""
+    out = {}
+    for kw in ("*MAT_COHESIVE_MIXED_MODE", "*MAT_COHESIVE_MIXED_MODE_TITLE"):
+        for b in rows(text, kw):
+            off = 1 if kw.endswith("_TITLE") else 0
+            if len(b) < off + 2:
+                continue
+            c1 = [R.try_(lambda: float(b[off][k:k + 10])) if b[off][k:k + 10].strip() else None for k in range(0, 80, 10)]
+            c2 = [R.try_(lambda: float(b[off + 1][k:k + 10])) if b[off + 1][k:k + 10].strip() else None for k in range(0, 60, 10)]
+            if c1[0] is not None:
+                out[int(c1[0])] = (b[0].strip() if off else "", c1, c2)
+    return out
+
+
+def n138():
+    import test_remaining_multi_entity as ME
+    print("[새로 찾음] *MAT_COHESIVE_MIXED_MODE(_TITLE) 가져오기 traceback·GAMMA 기본값, *MAT_COMPOSITE_DAMAGE 재질 소실")
+    d, rc, log = R.run("n138_one", {"model.k": ME.deck_m(N138 + N022)})
+    t = R.read(d, "model_trans.k")
+    coh = coh_cards(t)
+    c7, c8 = coh.get(7, ("", [None] * 8, [None] * 6)), coh.get(8, ("", [None] * 8, [None] * 6))
+    check("[N138] *MAT_COHESIVE_MIXED_MODE(_TITLE) — rc 0·traceback 없음(예전엔 IndexError·NameError), MID 7·8 값 그대로",
+          rc == 0 and R.no_tb(log) and c7[1][4] == 20000.0 and c7[1][6] == 0.5 and c7[2][:3] == [2.0, 1.0, 1.0]
+          and c8[0] == "coh" and c8[1][2] == 1.0 and c8[1][4] == 30000.0 and c8[2][:5] == [2.0, 1.5, 1.5, 0.1, 0.2],
+          f"rc={rc} {coh} " + log[-400:])
+    check("[N138] 빈 GAMMA 는 R16 기본값 1.0 으로 쓴다(MID 7), 준 GAMMA 2.0 은 그대로(MID 8)", c7[2][5] == 1.0 and c8[2][5] == 2.0,
+          f"{c7} {c8}")
+    m9 = [b for b in rows(t, "*MAT_COMPOSITE_DAMAGE") if b and b[0][:10].strip() == "9"]
+    check("[N138] *MAT_COMPOSITE_DAMAGE MID 9 가 출력에 카드 다섯 그대로(예전엔 리더가 담지 않아 재질 소실 — 🔴 재질 MID 소실)",
+          len(m9) == 1 and [ln.split() for ln in m9[0]] == [ln.split() for ln in N022.splitlines()[1:]], f"{m9} " + log[-300:])
+    # 한 블록 두 개체 — 키워드 둘과 같은 출력(이제 한 개체가 읽히므로 A08 표에도 넣었다), _TITLE 은 🔴 rc 3
+    base = ME.body_lines(R.read(R.run("n138_base", {"model.k": ME.deck_m("")})[0], "model_trans.k"))
+    for name, (kw, e1, e2) in {"MAT_COHESIVE_MIXED_MODE": ("*MAT_COHESIVE_MIXED_MODE", N138.splitlines(True)[1:3],
+                                                           [f10(8, "1.10E-09", 0, 1.0, 30000.0, 15000.0, 0.6, 0.7), f10(2.0, 1.5, 1.5)]),
+                               "MAT_COMPOSITE_DAMAGE": A08_LINES["MAT_COMPOSITE_DAMAGE"]}.items():
+        a = kw + "\n" + "".join(e1) + "".join(e2)
+        b = kw + "\n" + "".join(e1) + kw + "\n" + "".join(e2)
+        da, rca, la = R.run("n138_a_" + name, {"model.k": ME.deck_m(a)})
+        db, rcb, lb = R.run("n138_b_" + name, {"model.k": ME.deck_m(b)})
+        A, B = ME.body_lines(R.read(da, "model_trans.k")), ME.body_lines(R.read(db, "model_trans.k"))
+        extra = sum((B - base).values())   # 키워드 둘 출력이 두 개체 몫을 더 가져야 한다(둘 다 버리면 같아도 헛판정)
+        check(f"[N138] {name} 한 블록 개체 둘 = 키워드 둘(B 의 더한 줄 {extra} ≥ 2), rc 0·0",
+              rca == 0 and rcb == 0 and A == B and extra >= 2 and "🔴" not in la,
+              f"rc={rca}/{rcb} A에없음={list((B - A).elements())[:3]} " + la[-300:])
+    d, rc, log = R.run("n138_loud", {"model.k": ME.deck_m("*MAT_COHESIVE_MIXED_MODE_TITLE\nc1\n" + "".join(N138.splitlines(True)[1:3])
+                                                         + "c2\n" + "".join(N138.splitlines(True)[5:7]))})
+    check("[N138] *MAT_COHESIVE_MIXED_MODE_TITLE 개체 둘 — 🔴 카드 소실 rc 3", rc == 3 and "MAT_COHESIVE_MIXED_MODE_TITLE" in log and R.no_tb(log),
+          f"rc={rc} " + log[-300:])
+    # 실제 덱 — KooRemapper CZM 예제(REMAP 다음 단계로 KMM 이 받는 덱)가 traceback 이었다
+    real = Path("/home/koopark/claude/KooRemapper/examples/offset/06_czm_result.k")
+    if real.exists():
+        d, rc, log = R.run("n138_czm", {"model.k": real.read_text(errors="replace")})
+        cz = coh_cards(R.read(d, "model_trans.k"))
+        # 그 예제는 *PART 없는 PID 의 요소 600개가 있어 원래 rc 3 이다(재질과 무관) — traceback(rc 1) 이 아니면 된다
+        check("[N138] 실제 덱 KooRemapper offset/06_czm_result.k — traceback 없음(예전 rc 1), MID 2 EN 20000·GAMMA 1.0(빈 칸)",
+              rc != 1 and R.no_tb(log) and cz.get(2, ("", [None] * 8, [None] * 6))[1][4] == 20000.0
+              and cz.get(2, ("", [None] * 8, [None] * 6))[2][5] == 1.0, f"rc={rc} {cz} " + log[-400:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08), ("a09", a09), ("a05", a05)):
+    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08), ("a09", a09), ("a05", a05), ("n138", n138)):
         if not only or name in only:
             fn()
     print()

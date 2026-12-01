@@ -46,6 +46,7 @@ _ENTITY_CARDS = {
     # 카드 1·2, *MAT_024 카드 1~4, *MAT_005·*MAT_014(입력이 *MAT_005 와 같다) 카드 1~6. 예전엔 둘째 개체부터 rc 0 으로 빠졌다
     "MAT_VISCOELASTIC": 1, "MAT_NULL": 1, "MAT_PLASTIC_KINEMATIC": 2, "MAT_PIECEWISE_LINEAR_PLASTICITY": 4,
     "MAT_SOIL_AND_FOAM": 6, "MAT_SOIL_AND_FOAM_FAILURE": 6,
+    "MAT_COHESIVE_MIXED_MODE": 2, "MAT_COMPOSITE_DAMAGE": 5,   # *MAT_138 카드 1·2, *MAT_022 카드 1~5(한 개체 가져오기를 고친 뒤)
 }
 # _ID·_TITLE 꼴 — (ID·제목 카드 + 카드) 짝이 되풀이되는지 ID 하나 아래 카드가 여럿인지 매뉴얼이 밝히지 않는다 → 나누지 않고
 # 한 개체보다 길면 알린다. 함수면 제목 다음 줄(카드 1)로 정한다. *LOAD_SEGMENT_SET_ID 는 매뉴얼이 밝힌다(ID 카드 하나 + 카드
@@ -56,7 +57,7 @@ _ENTITY_CARDS_LOUD = {
     "MAT_ELASTIC_TITLE": lambda c: 3 if _card_num(c, 2) < 0 else 2, "MAT_RIGID_TITLE": 4, "RIGIDWALL_PLANAR_ID": 3,
     # 미룬 일 A08 — 위 재질 꼴의 _TITLE 과 한 개체를 읽는 *MAT_057·*MAT_022 _TITLE(예전엔 둘째 개체가 rc 0 으로 빠졌다)
     "MAT_VISCOELASTIC_TITLE": 2, "MAT_PLASTIC_KINEMATIC_TITLE": 3, "MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE": 5,
-    "MAT_LOW_DENSITY_FOAM_TITLE": 3, "MAT_COMPOSITE_DAMAGE_TITLE": 6,
+    "MAT_LOW_DENSITY_FOAM_TITLE": 3, "MAT_COMPOSITE_DAMAGE_TITLE": 6, "MAT_COHESIVE_MIXED_MODE_TITLE": 3,
 }
 
 
@@ -9161,6 +9162,7 @@ class MatCompositeDamage(DynaKeyword):
             parameterList.append(parameters)
             parameters = self.parse_whole(mat_keywords[i][4], [10, 10, 10, 10, 10, 10, 10, 10])
             parameterList.append(parameters)
+            self.parameters.append(parameterList)   # 예전엔 빠져 *MAT_COMPOSITE_DAMAGE 재질이 모두 사라졌다(A08 중 발견)
     
     def getMatList(self):
         matList = [] 
@@ -10108,12 +10110,13 @@ class MatCohesiveMixedModeTitle(DynaKeyword):
             formatted_elements = f"{str(parameter[0][0]):>80}\n"
             stream.write(formatted_elements)
             stream.write("$$     MID        RO     ROFLG   INTFAIL        EN        ET       GIC      GIIC\n")
-            formatted_elements = f"{str(parameter[0][0]):>10}{str(parameter[0][1]):>10}{str(parameter[0][2]):>10}{str(parameter[0][3]):>10}{str(parameter[0][4]):>10}{str(parameter[0][5]):>10}{str(parameter[0][6]):>10}{str(parameter[0][7]):>10}\n"
+            # 카드 1·2 는 제목 다음 parameter[1]·[2] — 예전엔 제목 칸 [0] 에서 읽어 리더 덤프가 IndexError(A08 중 발견)
+            formatted_elements = f"{str(parameter[1][0]):>10}{str(parameter[1][1]):>10}{str(parameter[1][2]):>10}{str(parameter[1][3]):>10}{str(parameter[1][4]):>10}{str(parameter[1][5]):>10}{str(parameter[1][6]):>10}{str(parameter[1][7]):>10}\n"
             stream.write(formatted_elements)
             stream.write("$$     XMU        T         S       UND       UTD     GAMMA\n")
-            formatted_elements = f"{str(parameter[1][0]):>10}{str(parameter[1][1]):>10}{str(parameter[1][2]):>10}{str(parameter[1][3]):>10}{str(parameter[1][4]):>10}{str(parameter[1][5]):>10}\n"
+            formatted_elements = f"{str(parameter[2][0]):>10}{str(parameter[2][1]):>10}{str(parameter[2][2]):>10}{str(parameter[2][3]):>10}{str(parameter[2][4]):>10}{str(parameter[2][5]):>10}\n"
             stream.write(formatted_elements)
-            
+
 #Mat 292
 class MatElasticPeri(DynaKeyword):
     def __init__(self):

@@ -1709,8 +1709,10 @@ class KooMaterialManager():
             firstLine = dynaMaterial[2] 
             secondList = dynaMaterial[3]
             if type(firstLine) == list:
-                name = firstLine[0]
-                pass
+                # 리더가 칸으로 나눈 목록을 준다 — 제목은 제목 카드, 카드 2 도 목록. 예전엔 MID 칸을 이름으로 쓰고 카드 2 를 두지 않아
+                # NameError 로 죽었다(미룬 일 A08 중 발견)
+                name = str(dynaMaterial[1][0]).strip()
+                secondLine = secondList
             else:
                 firstLine = self.parse_whole(firstLine, [10,10,10,10,10,10,10,10])
                 secondLine = self.parse_whole(secondList, [10,10,10,10,10,10])
@@ -1727,14 +1729,14 @@ class KooMaterialManager():
             S = KooDynaFloat(secondLine[2])
             UND = KooDynaFloat(secondLine[3])
             UTD = KooDynaFloat(secondLine[4])
-            GAMMA = KooDynaFloat(secondLine[5])
+            GAMMA = KooDynaFloat(secondLine[5], 1.0)   # R16 *MAT_138 GAMMA 기본값 1.0(빈 칸)
             mat = KooMaterialCohesiveMixedMode(mid, name, RO, ROFLG, INTFAIL, EN, ET, GIC, GIIC, XMU, T, S, UND, UTD, GAMMA)
             self.AddMaterial(mat)
         elif dynaMaterial[0] == "*MAT_COHESIVE_MIXED_MODE":
             firstLine = dynaMaterial[1] 
-            secondList = dynaMaterial[3]
+            secondList = dynaMaterial[2]   # 카드 2 — 예전엔 [3](없는 자리)이라 IndexError, 리더 목록이면 카드 2 를 두지 않았다(A08 중 발견)
             if type(firstLine) == list:
-                pass
+                secondLine = secondList
             else:
                 firstLine = self.parse_whole(firstLine, [10,10,10,10,10,10,10,10])
                 secondLine = self.parse_whole(secondList, [10,10,10,10,10,10])
@@ -1752,7 +1754,7 @@ class KooMaterialManager():
             S = KooDynaFloat(secondLine[2])
             UND = KooDynaFloat(secondLine[3])
             UTD = KooDynaFloat(secondLine[4])
-            GAMMA = KooDynaFloat(secondLine[5])
+            GAMMA = KooDynaFloat(secondLine[5], 1.0)   # R16 *MAT_138 GAMMA 기본값 1.0(빈 칸)
             mat = KooMaterialCohesiveMixedMode(mid, name, RO, ROFLG, INTFAIL, EN, ET, GIC, GIIC, XMU, T, S, UND, UTD, GAMMA)
             self.AddMaterial(mat)
         elif dynaMaterial[0] == "*MAT_ELASTIC_PERI_TITLE":
