@@ -218,6 +218,7 @@ class CumulativeDesigner:
         self._n_scenarios = getattr(self, "_n_scenarios", 0) + 1
         if (scenario_cfg.get("angle_source") or {}).get("source_type") == "impact_conditions":
             return self._defer_impact_conditions(scenario_cfg, scenario_name, num_steps, mode_sequence)
+        self._warn_part_move_step(mode_sequence)
 
         # IMPACT 모드 여부 확인
         has_impact = any(m == SimulationMode.IMPACT for m in mode_sequence)
@@ -480,6 +481,23 @@ class CumulativeDesigner:
             names.append(name)
             values.append({"common": common, "steps": steps} if (common or any(steps.values())) else None)
         return names, values
+
+    def _warn_part_move_step(self, mode_sequence: List[SimulationMode]):
+        """part_doe 이동은 apply_step 스텝 설정에만 들어가고, 러너는 그것을 낙하(DROP)·충격(IMPACT) 스텝 설정에만 넣는다 —
+        apply_step 이 다른 모드 스텝(THERM 등)이거나 스텝 수 밖이면 이동이 어디에도 들어가지 않으므로 알린다(미룬 일 A133, 동작은 그대로)."""
+        if not self._part_moves:
+            return
+        k = self._part_move_apply_step
+        movable = (SimulationMode.DROP, SimulationMode.IMPACT)
+        if 1 <= k <= len(mode_sequence) and mode_sequence[k - 1] in movable:
+            return
+        where = (f"스텝 {k}({mode_sequence[k - 1].value})" if 1 <= k <= len(mode_sequence)
+                 else f"스텝 수({len(mode_sequence)}) 밖")
+        ok_steps = [str(i + 1) for i, m in enumerate(mode_sequence) if m in movable]
+        hint = (f"apply_step 을 낙하·충격 스텝 번호({', '.join(ok_steps)}) 로 줄 것" if ok_steps
+                else "이 시나리오엔 낙하·충격 스텝이 없어 파트 이동을 쓸 수 없다")
+        print(f"  ⚠️  part_doe.apply_step {k} 은 {where}이라 파트 이동이 어느 스텝 설정에도 들어가지 않는다 — 러너는 낙하(DROP)·"
+              f"충격(IMPACT) 스텝 설정에만 이동을 넣고, 뒤 스텝은 앞 스텝 형상(_dti.k)을 이어받아 다시 넣지 않는다. {hint}")
 
     @staticmethod
     def _warn_step_thermal_carry(step_params: Dict[str, Any], mode_sequence: List[SimulationMode]):

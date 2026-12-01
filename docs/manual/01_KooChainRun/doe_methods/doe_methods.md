@@ -359,6 +359,11 @@ condition = "{조건명}__{이동명}"        예: C1_Back_Right_Top__M0003
 에만 엇갈린 이동이 들어갔다). 이동은 낙하(DROP)·충격(IMPACT) 단계 스텝 설정에만 들어간다 — 첫 스텝이 THERM 이면 `apply_step` 을
 낙하 스텝 번호로 줄 것(THERM 스텝을 가리키면 이동이 들어가지 않는다).
 
+**`apply_step` 이 낙하·충격 스텝이 아니면 알린다** (2026-12-01 A133). `apply_step` 이 THERM·VIBRATION·REMAP 스텝이거나 스텝 수 밖이면
+러너가 이동을 어느 스텝 설정에도 넣지 않는다(뒤 스텝은 앞 스텝 형상 `*_dti.k` 를 이어받아 다시 넣지 않는다). `prepare`·
+`validate-scenario` 가 `⚠️  part_doe.apply_step N 은 스텝 N(THERM)이라 …` 한 줄과 넣을 수 있는 스텝 번호를 찍는다. 멈추지는 않는다 —
+종료 코드·runner_config 는 예전 그대로다.
+
 **⚠️ `tolerance` 와 병용하면 3중 곱**이다 (조건 × 산포 × 이동).
 26방향 × 10산포 × 20이동 = 5200 케이스. prepare 시 총 케이스 수가 로그로
 찍히고 1000건 초과 시 경고한다.

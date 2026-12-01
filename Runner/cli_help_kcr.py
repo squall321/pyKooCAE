@@ -574,7 +574,10 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
             "ICPower 2-pass 비최종 단계는 pass2 결과(잔류응력·변형 좌표)를 다음 단계로 넘긴다 — 온도장은 넘어가지 않는다. 끝난 ICPower 단계"
             "(pass2 dynain, 비최종이면 _dti.k 까지)는 resume·rerun 이 건너뛴다(예전엔 pass2 를 다시 돌렸다).",
             "THERM 뒤 VIBRATION 단계는 넘겨받은 열하중(KMM 램프 *LOAD_THERMAL_VARIABLE·곡선·*LOAD_THERMAL_D3PLOT)을 지우고 잔류응력만 받는다"
-            "(thermal_carry 와 무관 — 예전엔 열하중이 남아 진동 단계에서 온도 램프가 다시 돌았다)."],
+            "(thermal_carry 와 무관 — 예전엔 열하중이 남아 진동 단계에서 온도 램프가 다시 돌았다).",
+            "part_doe(파트 이동)를 함께 쓰면 apply_step 을 낙하·충격 스텝 번호로 줄 것 — 이동은 낙하·충격 스텝 설정에만 들어간다. "
+            "apply_step(기본 1)이 THERM 스텝·스텝 수 밖이면 이동이 어디에도 들어가지 않아 prepare·validate-scenario 가 ⚠️ 한다"
+            "(멈추지는 않는다)."],
      related=["VIBRATION"])
 
 REMAP = _scenario("Drop_Remap_Drop", DROP_SIM, {
