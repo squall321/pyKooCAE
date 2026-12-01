@@ -54,6 +54,7 @@ cumulative 포맷의 최상위 키:
 | `nodes_per_job` | int | 1 | 잡당 노드 수 | CumulativeScenarioRunner.py:121 |
 | `timeout_per_step_seconds` | int | 604800 | step wall-clock 타임아웃(초). **발산(NaN·dt붕괴) 케이스의 최종 안전망** — 기본 7일은 사실상 무한이라 발산 시나리오는 반드시 짧게(예 낙하 1스텝 실 walltime의 2~3배) 설정 권장. 초과 시 kill+failed 후 러너가 다음 스텝 진행 | CumulativeDesigner.py:819 |
 | `timeout_koomeshmodifier_seconds` | int | 604800 | KooMeshModifier 타임아웃 | CumulativeDesigner.py:820 |
+| `timeout_kooremapper_seconds` | int | (`timeout_koomeshmodifier_seconds`) | REMAP 단계 KooRemapper 시간 제한(초). 없으면 예전처럼 KMM 시간 제한을 쓴다(2026-11-28 A49). runner_config 를 손으로 쓰면 `execution` 에 둬도 된다 | CumulativeScenarioRunner._run_kooremapper_step |
 | `timeout_dynain_seconds` | int | 604800 | dynain 생성 타임아웃 | CumulativeDesigner.py:821 |
 | `schedule` | bool / object | `true` | v134 — 사전 해석 ENDTIM 표가 있으면 DOE 실행 순서(긴 것부터)·`--sequential` 칸 수를 정한다. 아래 절 | Runner/DoeSchedule.py |
 
@@ -132,6 +133,7 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 - `config` (선택): YAML ops 설정 객체. 러너가 `model`/`output`(=`Remap_dti.k`) 을 자동 주입하므로 사용자는 넣지 않는다. `matdb` 는 `database` 미지정 시 기본 DB 사용.
 - `argv` (선택, `config` 없을 때만): positional 인자. 입력=`input.k`, 출력은 반드시 `*_dti.k` 로 직접 명시해야 다음 스텝이 이어받는다.
 - 예: `["DROP","REMAP","DROP"]` → step1 낙하 → step2 REMAP(dti 재작성) → step3 누적낙하. 입력/출력 dti 핸드오프는 러너의 `*_dti.k` glob 이 담당한다.
+- 러너(2026-11-28 A49): 앞 단계 `*_dti.k` 가 없으면 다른 모드처럼 ⚠️ 경고와 함께 원본 모델로 가고 완료 기록에 `degraded_input` 을 남긴다(예전엔 말없이 원본으로 갔다). `environment.strict_accumulation` 이면 그 REMAP 단계가 실패한다. 끝난 REMAP(완료 기록 + `Output/Remap_dti.k`)은 resume·rerun 이 다시 돌리지 않는다(산출물이 없으면 다시 돈다). 'running' 을 적은 뒤 입력 복사·config 쓰기가 실패하면 failed 로 적는다(예전엔 'running' 에 남았다).
 - REMAP-only 시퀀스(예 `["REMAP"]`)는 `angle_source` 가 없으면 DOE 하나(이름 `REMAP`, 각도 0/0/0)로 만들고 `[REMAP]` 안내 한 줄을 찍는다(2026-11-28 A56 — 예전엔 DROP 프로세서의 `angle_source` 기본값(cuboid 26방향)만큼 같은 변환을 하는 DOE 가 생겼다). `angle_source` 를 주면 예전처럼 그 각도 수만큼 만들고, DOE 가 둘 이상이면 ⚠️ 한 줄로 알린다(변환은 각도·자세·파트 이동을 쓰지 않아 모두 같은 일을 한다).
 
 ### 2-4. DROP 모드 필드

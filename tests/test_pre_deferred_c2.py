@@ -1,0 +1,344 @@
+# 전처리 미룬 일 묶음 C2(KooChainRun 러너 — A49·A50·A51·A52·A53·A48)를 가짜 KooRemapper·KMM·LS-DYNA·pkill 로 검증하는 시험
+"""
+실행: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp venv312/bin/python tests/test_pre_deferred_c2.py [A49 …]
+      (인자를 주면 그 항목만. 실제 sbatch·scontrol·LS-DYNA·KooRemapper 는 부르지 않는다 — 가짜 실행 파일을 쓰고,
+       pkill·fusermount·findmnt 는 기록만 하는 가짜를 PATH 앞에 둔다. SLURM_JOB_ID 는 지우고 시작한다)
+
+  [A49] REMAP 러너 결함 셋 — (1) 'running' 을 적은 뒤 try 밖 입력 준비(입력 복사·config 쓰기)가 실패하면 별칭이 'running' 에
+        고착됐다 → failed 로 적고 예외 분류(결정적/재시도)는 그대로 (2) 앞 단계 *_dti.k 가 없으면 말없이 원본 모델로 갔다
+        (strict_accumulation 무시) → 다른 모드처럼 ⚠️ + degraded_input, strict 면 멈춤 (3) 끝난 REMAP 을 resume·rerun 이
+        다시 돌렸다 → Output/Remap_dti.k 가 있으면 건너뜀, REMAP 전용 시간 제한 timeout_kooremapper_seconds(없으면 예전처럼 KMM 값)
+"""
+import contextlib
+import io
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+FAILS = []
+
+# ── 안전 장치 — 헤드 노드에서 러너 정리(pkill -u 사용자 squashfuse)가 돌면 다른 세션의 컨테이너가 죽는다(11-17 사고) ──
+os.environ.pop("SLURM_JOB_ID", None)
+os.environ.pop("SLURM_RESTART_COUNT", None)
+if tempfile.gettempdir().startswith("/tmp"):
+    print("❌ TMPDIR 를 /data 아래로 줄 것 — 예: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp")
+    sys.exit(2)
+WORK = Path(tempfile.mkdtemp(prefix="c2_"))
+SAFE_BIN = WORK / "safe_bin"
+SAFE_BIN.mkdir()
+for _n in ("pkill", "fusermount", "findmnt"):
+    (SAFE_BIN / _n).write_text(f'#!/bin/bash\necho "$@" >> "{SAFE_BIN}/{_n}.calls"\nexit 0\n')
+    os.chmod(SAFE_BIN / _n, 0o755)
+os.environ["PATH"] = f"{SAFE_BIN}:{os.environ['PATH']}"
+os.environ["APPTAINERENV_PREPEND_PATH"] = str(SAFE_BIN)
+os.environ["KCR_HEALTH"] = "off"          # 가짜 솔버 산출물에는 d3hsp 정상 종료 문구가 없다 — 건강 판정은 이 시험 밖
+# 러너의 logging.basicConfig 가 이 시험 화면에 로그를 쏟지 않게 — 기록은 Cap 으로 받는다
+logging.basicConfig(level=logging.INFO, handlers=[logging.NullHandler()])
+
+from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner  # noqa: E402
+
+
+def check(name, cond, detail=""):
+    print("  %-100s %s" % (name[:100], "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, str(detail)[:700]))
+
+
+class Cap(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.recs = []
+
+    def emit(self, r):
+        self.recs.append((r.levelname, r.getMessage()))
+
+    def text(self, level=None):
+        return "\n".join(m for lv, m in self.recs if level is None or lv == level)
+
+
+@contextlib.contextmanager
+def captured():
+    h = Cap()
+    root = logging.getLogger()
+    root.addHandler(h)
+    try:
+        yield h
+    finally:
+        root.removeHandler(h)
+
+
+def n_lines(p):
+    return len(Path(p).read_text().splitlines()) if Path(p).exists() else 0
+
+
+# ── 덱 ────────────────────────────────────────────────────────────────────
+def node_line(nid, x, y, z):
+    return f"{nid:>8}{x:>16.6f}{y:>16.6f}{z:>16.6f}\n"
+
+
+NODES = "*NODE\n" + "".join(node_line(i + 1, *xyz) for i, xyz in enumerate(
+    [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]))
+SOLID = "*ELEMENT_SOLID\n" + "".join(f"{v:>8}" for v in (1, 1, 1, 2, 3, 4, 5, 6, 7, 8)) + "\n"
+PART1 = ("*PART\nbox\n" + f"{1:>10}{1:>10}{1:>10}\n" + "*SECTION_SOLID\n" + f"{1:>10}{1:>10}\n"
+         + "*MAT_ELASTIC\n" + f"{1:>10}{'7.85E-09':>10}{'210000.0':>10}{'0.3':>10}\n")
+MODEL = "*KEYWORD\n" + NODES + PART1 + SOLID + "*END\n"
+
+
+# ── 가짜 실행 파일 ──────────────────────────────────────────────────────────
+FAKE_KR = r'''#!{py}
+# 가짜 KooRemapper — 받은 인자를 적고, yaml 의 model → output 을 복사한다(FAKE_KR_MODE 로 다른 출력)
+import os, sys, time, shutil
+with open(os.environ["FAKE_KR_CALLS"], "a") as f:
+    f.write(os.getcwd() + " " + " ".join(sys.argv[1:]) + "\n")
+cfg = {{}}
+if len(sys.argv) > 2 and sys.argv[2].endswith(".yaml"):
+    for line in open(sys.argv[2], encoding="utf-8"):
+        if ":" in line and not line.startswith((" ", "-")):
+            k, v = line.split(":", 1)
+            cfg[k.strip()] = v.strip()
+mode = os.environ.get("FAKE_KR_MODE", "copy")
+if mode == "sleep":
+    time.sleep(float(os.environ.get("FAKE_KR_SLEEP", "15")))
+src, dst = cfg.get("model", "input.k"), cfg.get("output", "Remap_dti.k")
+if mode == "fail":
+    sys.exit(4)
+if mode in os.environ:                  # 다른 출력 덱 — 시험이 환경 변수에 글을 넣는다
+    open(dst, "w", encoding="utf-8").write(os.environ[mode])
+else:
+    shutil.copy(src, dst)
+'''
+
+
+def write_exe(path, text):
+    Path(path).write_text(text.format(py=sys.executable), encoding="utf-8")
+    os.chmod(path, 0o755)
+    return str(path)
+
+
+KR = write_exe(WORK / "fake_kooremapper.py", FAKE_KR)
+os.environ["FAKE_KR_CALLS"] = str(WORK / "kr_calls.txt")
+
+
+def kr_calls():
+    return n_lines(os.environ["FAKE_KR_CALLS"])
+
+
+# ── 캠페인 ────────────────────────────────────────────────────────────────
+def campaign(tag, steps, execution=None, environment=None, index_runs=None, doe_count=1):
+    """steps=[(mode, condition, params)…] → (폴더, runner_config 경로, runner_config dict). index_runs 를 주면 simulation_index 를 미리 쓴다."""
+    d = Path(tempfile.mkdtemp(prefix=f"c2_{tag}_", dir=WORK))
+    (d / "model.k").write_text(MODEL, encoding="utf-8")
+    out = d / "output"
+    out.mkdir()
+    rc = {
+        "project": {"name": "C2T", "output_dir": str(out), "index_file": str(out / "simulation_index.json"),
+                    "model_file": str(d / "model.k")},
+        "scenario": {"id": "S1", "name": "c2", "type": "cumulative", "total_steps": len(steps), "doe_count": doe_count,
+                     "steps": [{"step": i + 1, "mode": m, "condition": c, "params": p or {}}
+                               for i, (m, c, p) in enumerate(steps)]},
+        "execution": {"checkpoint_file": str(out / "checkpoint.json"), "timeout_per_step_seconds": 600,
+                      "timeout_koomeshmodifier_seconds": 600, "timeout_dynain_seconds": 30,
+                      "retry_on_failure": True, "max_retries": 2, **(execution or {})},
+        "environment": {"koomeshmodifier_path": str(WORK / "no_kmm"), "kooremapper_path": KR, "lsdyna_path": str(WORK / "no_dyna"),
+                        "ncpu": 1, "apptainer_tmpdir": str(d / "apptmp"), **(environment or {})},
+    }
+    rcp = d / "runner_config.json"
+    rcp.write_text(json.dumps(rc, indent=2, ensure_ascii=False), encoding="utf-8")
+    if index_runs is not None:
+        Path(rc["project"]["index_file"]).write_text(json.dumps({"project": "C2T", "scenarios": [{
+            "id": "S1", "name": "c2", "type": "cumulative", "total_steps": len(steps), "doe_count": doe_count,
+            "total_runs": len(steps) * doe_count, "status": "in_progress", "mode_sequence": [s[0] for s in steps],
+            "runs": index_runs}]}, indent=2, ensure_ascii=False), encoding="utf-8")
+    return d, rcp, rc
+
+
+def alias(rc, doe, step):
+    st = rc["scenario"]["steps"][step - 1]
+    return f"C2T_CUM{rc['scenario']['total_steps']:03d}_DOE{doe:03d}_S{step:03d}_{st['mode']}_{st['condition']}"
+
+
+def runs(rc):
+    return json.loads(Path(rc["project"]["index_file"]).read_text(encoding="utf-8"))["scenarios"][0]["runs"]
+
+
+def prev_run(rc, folder, dti_text=None):
+    """앞 단계 Run 폴더 — dti_text 를 주면 Output/DropSet_dti.k 로 둔다."""
+    p = Path(rc["project"]["output_dir"]) / folder / "Output"
+    p.mkdir(parents=True)
+    if dti_text is not None:
+        (p / "DropSet_dti.k").write_text(dti_text, encoding="utf-8")
+    return p.parent
+
+
+def runner(rcp):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return CumulativeScenarioRunner(str(rcp))
+
+
+def step_cfg(rc, step):
+    return rc["scenario"]["steps"][step - 1]
+
+
+REMAP_OK = ("REMAP", "REMAP", {"op": "matdb", "config": {"materials": [{"match": "*"}]}})
+DROP_F1 = ("DROP", "F1", {})
+
+
+# ── [A49] REMAP 러너 결함 셋 ──────────────────────────────────────────────────
+def test_a49():
+    print("[A49] REMAP — 'running' 고착 · dti fallback 의 strict · resume 건너뛰기 · 전용 시간 제한")
+    os.environ.pop("FAKE_KR_MODE", None)
+
+    # (1) 입력 준비 실패 — TAB 든 카드는 config 쓰기에서 ValueError(조용히 틀린 덱 방지). 예전엔 별칭이 'running' 에 남았다
+    tab_card = "*MAT_ELASTIC\n$#\tmid\tro\n\tMID001\t7.85E-09"
+    remap_tab = ("REMAP", "REMAP", {"op": "restack", "config": {"operations": [
+        {"type": "restack", "target_pid": 1, "direction": "z", "element_type": "solid",
+         "layers": [{"thickness": 1.0, "material_card": tab_card}]}]}})
+    d, rcp, rc = campaign("a49_tab", [remap_tab])
+    R = runner(rcp)
+    n0 = kr_calls()
+    with captured():
+        ok, det = R._run_step_classified(1, step_cfg(rc, 1))
+    rec = runs(rc).get(alias(rc, 1, 1), {})
+    check("(1) config 쓰기 ValueError → 별칭 failed(예전 'running' 고착), 오류에 ValueError, KooRemapper 는 안 불림",
+          rec.get("status") == "failed" and "ValueError" in (rec.get("error") or "") and kr_calls() == n0,
+          f"{rec} calls+{kr_calls() - n0}")
+    check("(1) 예외 분류는 예전 그대로 — ValueError 는 결정적 아님(재시도 대상)", ok is False and det is False, f"{ok} {det}")
+
+    d, rcp, rc = campaign("a49_copy", [REMAP_OK])
+    R = runner(rcp)
+    real_copy2 = shutil.copy2
+
+    def full_disk(src, dst, *a, **k):
+        if str(dst).endswith("input.k"):
+            raise OSError(28, "No space left on device")
+        return real_copy2(src, dst, *a, **k)
+    shutil.copy2 = full_disk
+    try:
+        with captured():
+            ok, det = R._run_step_classified(1, step_cfg(rc, 1))
+    finally:
+        shutil.copy2 = real_copy2
+    rec = runs(rc).get(alias(rc, 1, 1), {})
+    check("(1) 입력 복사 OSError(디스크 가득) → failed + 'No space', 예외 분류 그대로(재시도 대상)",
+          rec.get("status") == "failed" and "No space" in (rec.get("error") or "") and ok is False and det is False,
+          f"{rec} {ok} {det}")
+
+    # (2) 앞 단계 *_dti.k 없음 — 기본: ⚠️ + degraded_input + 원본 모델 / strict: 실패, KooRemapper 안 부름
+    for strict in (False, True):
+        d, rcp, rc = campaign(f"a49_fb{int(strict)}", [DROP_F1, REMAP_OK],
+                              execution={"strict_accumulation": True} if strict else None,
+                              index_runs={})
+        a1 = alias(rc, 1, 1)
+        idx = json.loads(Path(rc["project"]["index_file"]).read_text())
+        idx["scenarios"][0]["runs"][a1] = {"run_id": "prev", "status": "completed", "folder": "Run_prev", "mode": "DROP"}
+        Path(rc["project"]["index_file"]).write_text(json.dumps(idx))
+        prev_run(rc, "Run_prev")              # _dti.k 없음
+        R = runner(rcp)
+        n0 = kr_calls()
+        with captured() as cap:
+            ok = R.run_single_step(1, step_cfg(rc, 2))
+        rec = runs(rc).get(alias(rc, 1, 2), {})
+        if not strict:
+            inp = Path(rc["project"]["output_dir"], rec.get("folder", "x"), "Output", "input.k")
+            check("(2) 기본: 앞 단계 _dti.k 없음 → ⚠️ 경고(fallback) + completed 기록에 degraded_input, 입력 = 원본 모델",
+                  ok and rec.get("status") == "completed" and "Run_prev" in (rec.get("degraded_input") or "")
+                  and "fallback" in cap.text("WARNING") and inp.is_file() and inp.read_text() == MODEL,
+                  f"{ok} {rec} {cap.text('WARNING')[-300:]}")
+        else:
+            check("(2) strict_accumulation: 앞 단계 _dti.k 없음 → REMAP 실패(원본 fallback 차단), KooRemapper 안 불림",
+                  ok is False and rec.get("status") == "failed" and "strict_accumulation" in (rec.get("error") or "")
+                  and kr_calls() == n0, f"{ok} {rec} calls+{kr_calls() - n0}")
+
+    # (3) resume — 끝난 REMAP 은 Output/Remap_dti.k 가 있으면 건너뛴다(없으면 다시)
+    d, rcp, rc = campaign("a49_resume", [REMAP_OK])
+    R = runner(rcp)
+    n0 = kr_calls()
+    with captured():
+        ok1 = R.run_single_step(1, step_cfg(rc, 1))
+    f1 = runs(rc).get(alias(rc, 1, 1), {}).get("folder")
+    with captured() as cap:
+        ok2 = runner(rcp).run_single_step(1, step_cfg(rc, 1))
+    f2 = runs(rc).get(alias(rc, 1, 1), {}).get("folder")
+    check("(3) 끝난 REMAP(Remap_dti.k 있음)을 다시 부르면 건너뛴다 — KooRemapper 한 번, 폴더 그대로, '이미 완료' 로그",
+          ok1 and ok2 and kr_calls() == n0 + 1 and f1 and f1 == f2 and "이미 완료" in cap.text(),
+          f"{ok1} {ok2} calls+{kr_calls() - n0} {f1} {f2}")
+    os.unlink(Path(rc["project"]["output_dir"], f1, "Output", "Remap_dti.k"))
+    with captured() as cap:
+        ok3 = runner(rcp).run_single_step(1, step_cfg(rc, 1))
+    f3 = runs(rc).get(alias(rc, 1, 1), {}).get("folder")
+    check("(3) completed 인데 Remap_dti.k 가 없으면 다시 돈다(새 폴더) + 경고",
+          ok3 and kr_calls() == n0 + 2 and f3 and f3 != f1 and "Remap_dti.k" in cap.text("WARNING"),
+          f"{ok3} calls+{kr_calls() - n0} {f3}")
+
+    # (3) 시간 제한 — execution·environment 의 timeout_kooremapper_seconds, 없으면 timeout_koomeshmodifier_seconds(예전 그대로)
+    seen = []
+    real_run = subprocess.run
+
+    def spy(cmd, *a, **k):
+        if cmd and cmd[0] == KR:
+            seen.append(k.get("timeout"))
+        return real_run(cmd, *a, **k)
+    for label, ex, env, want in (("없음 → timeout_koomeshmodifier_seconds(600)", None, None, 600),
+                                 ("execution.timeout_kooremapper_seconds 77", {"timeout_kooremapper_seconds": 77}, None, 77),
+                                 ("environment.timeout_kooremapper_seconds 66(scenario.json 경로)", None,
+                                  {"timeout_kooremapper_seconds": 66}, 66)):
+        d, rcp, rc = campaign("a49_to", [REMAP_OK], execution=ex, environment=env)
+        R = runner(rcp)
+        seen.clear()
+        subprocess.run = spy
+        try:
+            with captured():
+                R.run_single_step(1, step_cfg(rc, 1))
+        finally:
+            subprocess.run = real_run
+        check(f"(3) 시간 제한 {label}", seen == [want], f"{seen}")
+    d, rcp, rc = campaign("a49_slow", [REMAP_OK], execution={"timeout_kooremapper_seconds": 2})
+    R = runner(rcp)
+    os.environ["FAKE_KR_MODE"], os.environ["FAKE_KR_SLEEP"] = "sleep", "15"
+    t0 = time.time()
+    try:
+        with captured():
+            ok = R.run_single_step(1, step_cfg(rc, 1))
+    finally:
+        os.environ.pop("FAKE_KR_MODE", None)
+    rec = runs(rc).get(alias(rc, 1, 1), {})
+    check("(3) 2 초 시간 제한 + 15 초 걸리는 KooRemapper → failed(timeout), 15 초를 기다리지 않는다",
+          ok is False and rec.get("status") == "failed" and "timeout" in (rec.get("error") or "") and time.time() - t0 < 12,
+          f"{ok} {rec} {time.time() - t0:.1f}s")
+
+
+TESTS = {"A49": test_a49}
+
+
+def main():
+    picked = [a for a in sys.argv[1:] if a in TESTS] or list(TESTS)
+    for name in picked:
+        try:
+            TESTS[name]()
+        except Exception as e:   # 고치기 전 코드로 돌릴 때 죽어도 판정이 FAIL 로 남게
+            import traceback
+            traceback.print_exc()
+            check(f"{name} 가 예외 없이 끝남", False, f"{type(e).__name__}: {e}")
+    pk = SAFE_BIN / "pkill.calls"
+    check("이 시험 전체에서 pkill 은 한 번도 불리지 않았다(SLURM_JOB_ID 없음 — 가짜도 0)", n_lines(pk) == 0, f"{n_lines(pk)}")
+    print()
+    if FAILS:
+        print("FAIL %d:" % len(FAILS))
+        for f in FAILS:
+            print("  - " + f)
+        sys.exit(1)
+    print("ALL OK")
+
+
+if __name__ == "__main__":
+    main()

@@ -2475,15 +2475,35 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                                        "error": "params.op missing"})
             return False
 
-        # 입력 모델: 이전 스텝의 *_dti.k → 없으면 원본 model_file
+        # 이미 끝난 REMAP 스텝은 건너뛴다 — 다른 모드처럼 resume·rerun 이 다시 돌리지 않는다(A49). 산출물이 없으면 다시 돈다
+        prev_rec = self.index["scenarios"][0]["runs"].get(alias) or {}
+        if prev_rec.get("status") == "completed" and prev_rec.get("folder"):
+            if os.path.isfile(os.path.join(self.output_dir, prev_rec["folder"], "Output", "Remap_dti.k")):
+                logging.info(f"이미 완료된 step 스킵: {alias} (폴더: {prev_rec['folder']})")
+                return True
+            logging.warning(f"완료 표기지만 Output/Remap_dti.k 없음 → 재실행: {alias} (폴더: {prev_rec['folder']})")
+
+        # 입력 모델: 이전 스텝의 *_dti.k → 없으면 원본 model_file. 없을 때는 다른 모드(_create_step_config)처럼 알리고
+        # degraded_input 을 남기며, strict_accumulation 이면 멈춘다 — 예전엔 말없이 원본으로 갔다(A49)
         prev_run_dir = self._get_prev_run_dir(doe_index, step_num)
         input_model = self.config["project"]["model_file"]
+        fallback = None
         if prev_run_dir:
             prev_path = os.path.join(self.output_dir, prev_run_dir)
             dti_hits = (sorted(glob.glob(os.path.join(prev_path, "Output", "*_dti.k"))) or
                         sorted(glob.glob(os.path.join(prev_path, "DynamicRelaxation", "*_dti.k"))))
             if dti_hits:
                 input_model = dti_hits[0]
+            else:
+                fallback = f"이전 step({prev_run_dir}) 의 *_dti.k 없음"
+                if bool(self.config.get("execution", {}).get("strict_accumulation", False)):
+                    logging.error(f"{fallback} → strict_accumulation: REMAP step 실패 처리 (원본 fallback 차단)")
+                    self._update_index(alias, {"run_id": "", "status": "failed", "folder": "",
+                                               "mode": "REMAP", "condition": condition,
+                                               "error": f"strict_accumulation: {fallback}"})
+                    return False
+                logging.warning(f"DYNAIN_TO_INITIAL 결과 파일 없음 ({fallback}) — 원본 모델 파일로 fallback "
+                                f"(누적 소실, 결과 부정확 가능): {alias}")
         if not os.path.isfile(input_model):
             logging.error(f"REMAP 입력 모델 없음: {input_model}")
             self._update_index(alias, {"run_id": "", "status": "failed", "folder": "",
@@ -2506,31 +2526,45 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
         # 입력 모델을 Output/ 로 복사(KooRemapper 를 cwd=Output 에서 상대경로로 실행)
         in_name = "input.k"
         out_name = "Remap_dti.k"   # *_dti.k 로 끝내 다음 스텝 glob 이 이어받음
-        shutil.copy2(input_model, os.path.join(out_dir, in_name))
+        # 'running' 을 적은 뒤의 입력 준비(복사·config 쓰기)가 실패하면 failed 로 적는다 — 예전엔 try 밖이라 별칭이 'running' 에
+        # 남았다(A49). 예외는 다시 던져 _run_step_classified 의 결정적/재시도 분류를 예전 그대로 둔다
+        try:
+            shutil.copy2(input_model, os.path.join(out_dir, in_name))
 
-        # 호출 인자 구성
-        config_dict = params.get("config")
-        argv = params.get("argv")
-        if config_dict is not None:
-            cfg = dict(config_dict)
-            cfg["model"] = in_name
-            cfg["output"] = out_name
-            if op == "matdb":
-                cfg.setdefault("database", "/opt/kooremapper/materials/material_db.json")
-            self._dump_kooremapper_config(cfg, os.path.join(out_dir, "kooremapper_config.yaml"))
-            call_argv = [op, "kooremapper_config.yaml"]
-        elif argv is not None:
-            call_argv = [op, *argv]
-        else:
-            call_argv = [op]
+            # 호출 인자 구성
+            config_dict = params.get("config")
+            argv = params.get("argv")
+            if config_dict is not None:
+                cfg = dict(config_dict)
+                cfg["model"] = in_name
+                cfg["output"] = out_name
+                if op == "matdb":
+                    cfg.setdefault("database", "/opt/kooremapper/materials/material_db.json")
+                self._dump_kooremapper_config(cfg, os.path.join(out_dir, "kooremapper_config.yaml"))
+                call_argv = [op, "kooremapper_config.yaml"]
+            elif argv is not None:
+                call_argv = [op, *argv]
+            else:
+                call_argv = [op]
+        except Exception as e:
+            logging.error(f"REMAP 입력 준비 실패: {type(e).__name__}: {e} ({alias})")
+            self._update_index(alias, {
+                "run_id": run_id, "status": "failed", "folder": f"Run_{run_id}",
+                "mode": "REMAP", "condition": condition,
+                "error": f"input preparation failed: {type(e).__name__}: {e}"})
+            raise
 
         cmd = [self.kooremapper_path, *call_argv]
         cmd = self.apptainer.wrap_command(cmd, use_lsdyna=False)
         logging.info(f"Running KooRemapper: {' '.join(cmd)}")
         logging.info(f"  working_dir: {out_dir}")
 
+        # REMAP 전용 시간 제한(A49) — execution 또는 environment 의 timeout_kooremapper_seconds. 없으면 예전처럼 KMM 시간 제한
+        _ex = self.config["execution"]
+        timeout = _ex.get("timeout_kooremapper_seconds",
+                          self.config.get("environment", {}).get("timeout_kooremapper_seconds",
+                                                                 _ex.get("timeout_koomeshmodifier_seconds", 604800)))
         try:
-            timeout = self.config["execution"].get("timeout_koomeshmodifier_seconds", 604800)
             result = subprocess.run(cmd, cwd=out_dir, capture_output=True, text=True, timeout=timeout, encoding='utf-8', errors='replace')
             time.sleep(1)
             self.apptainer.cleanup_after_exec()
@@ -2549,10 +2583,10 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                     "error": f"KooRemapper returncode={result.returncode}"})
                 return False
         except subprocess.TimeoutExpired:
-            logging.error("KooRemapper timed out")
+            logging.error(f"KooRemapper timed out ({timeout} s)")
             self._update_index(alias, {
                 "run_id": run_id, "status": "failed", "folder": f"Run_{run_id}",
-                "mode": "REMAP", "condition": condition, "error": "timeout"})
+                "mode": "REMAP", "condition": condition, "error": f"timeout ({timeout} s)"})
             return False
         except Exception as e:
             logging.error(f"KooRemapper execution error: {e}")
@@ -2569,12 +2603,15 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                 "mode": "REMAP", "condition": condition, "error": "output not produced"})
             return False
 
-        self._update_index(alias, {
+        _rec = {
             "run_id": run_id, "status": "completed", "folder": f"Run_{run_id}",
             "mode": "REMAP", "condition": condition,
             "completed_at": datetime.now().isoformat(),
             "prev": self._get_prev_alias(doe_index, step_num),
-        })
+        }
+        if fallback:
+            _rec["degraded_input"] = fallback   # 이 스텝 입력이 원본 fallback 이었음(다른 모드와 같은 칸)
+        self._update_index(alias, _rec)
         logging.info(f"REMAP 스텝 완료: {alias} (op={op}) → Output/{out_name}")
         return True
 

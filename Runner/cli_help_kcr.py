@@ -83,6 +83,7 @@ TOPICS = [
         "  ncpu / memory / lsdyna_memory / partition / nodes_per_job",
         "  timeout_per_step_seconds  스텝 wall-clock 제한 (기본 7일). 발산 케이스의 최종 안전망 — 짧게 줄 것",
         "  timeout_koomeshmodifier_seconds / timeout_dynain_seconds",
+        "  timeout_kooremapper_seconds  REMAP 단계 KooRemapper 시간 제한 (없으면 timeout_koomeshmodifier_seconds)",
         "  koochainrun_path          잡 스크립트·deep_report.sh 의 d3plot 삭제 관문이 부를 KooChainRun",
         "  storage_budget            {pilot: 정상 파일럿 Run_*, threshold_pct: 90, concurrency: N, report_backlog: N}",
         "                            — pilot 이 있으면 submit 이 디스크 예산을 보고 통과가 아니면 멈춘다(--ignore-budget)",
@@ -512,7 +513,10 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
                        verify={"kind": "cumulative", "doe_count": 2, "modes": ["DROP", "REMAP", "DROP"],
                                "step_params": {"2": {"op": "matdb"}}})],
      notes=['REMAP 만 있는 시퀀스는 angle_source 가 없으면 DOE 하나(이름 REMAP, 각도 0/0/0)다. angle_source 를 주면 그 수만큼 '
-            '만들고 둘 이상이면 ⚠️ — 변환은 각도를 쓰지 않아 모두 같은 일을 한다.'],
+            '만들고 둘 이상이면 ⚠️ — 변환은 각도를 쓰지 않아 모두 같은 일을 한다.',
+            '러너: 앞 단계 *_dti.k 가 없으면 다른 모드처럼 ⚠️ 와 함께 원본 모델로 가고 기록에 degraded_input 을 남긴다 — '
+            'environment.strict_accumulation 이면 그 REMAP 단계가 실패한다. 끝난 REMAP(Output/Remap_dti.k 있음)은 resume·rerun 이 '
+            '건너뛴다. 시간 제한은 environment.timeout_kooremapper_seconds(없으면 timeout_koomeshmodifier_seconds).'],
      related=["DROP"])
 
 PV = _j({"project_name": "PartValidation", "mode": "part_validation", "model_file": "model.k",
