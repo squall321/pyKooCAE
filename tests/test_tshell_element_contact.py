@@ -160,16 +160,24 @@ def main():
     # 솔리드 2개 외부 면 10 + TSHELL 파트 2 외부 면 10 + 파트 3 외부 면 6 = 26
     check("RobustContact: 전체 외부 면에 TSHELL 면 포함(10 + 10 + 6 = 26)", "26개" in seg, seg)
     check("RobustContact: 솔리드–TSHELL TIED 면을 감지(0 이 아님)", tied != "" and "— 0 Tied" not in tied, tied)
-    # 리뷰 W 🔴2 — *PART_COMPOSITE_TSHELL 파트의 TSHELL 은 원문 그대로(v129 처럼), 같은 블록의 *PART 파트 TSHELL 은 요소로
+    # 리뷰 W 🔴2 — KMM 이 파트로 읽지 않는 PID 의 TSHELL 은 원문 그대로(v129 처럼), 같은 블록의 *PART 파트 TSHELL 은 요소로. 예전엔
+    # *PART_COMPOSITE_TSHELL 파트가 그 사례였지만 미룬 일 A118 부터 파트로 읽는다 — 원문으로 남는 사례는 덱에 *PART 가 없는 PID(9)
     comp_rows = "".join(f"{e:8d}{5:8d}" + "".join(f"{n:8d}" for n in TS[3][1:]) + "\n" for e in (6, 7))
     comp = "*PART_COMPOSITE_TSHELL\nlaminate\n" + f10(5, 1, 0.8333, 0, 0, 0, 0, 0) + f10(1, 0.25, 0.0, "", 1, 0.25, 90.0, "")
     d, rc, log = run("composite", TRANS, deck(extra=comp, tshell_extra=comp_rows))
     t = (d / "model_trans.k").read_text(errors="replace") if (d / "model_trans.k").exists() else ""
     cards, blocks, seen = tshell_cards(t)
-    check("🔴2 *PART_COMPOSITE_TSHELL: rc 0", rc == 0, f"rc={rc} " + log[-600:])
-    check("🔴2 *PART_COMPOSITE_TSHELL: 그 파트 TSHELL 2줄은 원문 그대로, 나머지는 요소로 — 모두 한 번씩",
-          sorted(map(str, seen)) == ["2", "3", "4", "6", "7"] and cards.get(6, (0,))[0] == 5 and cards.get(7, (0,))[0] == 5, str(seen))
-    check("🔴2 *PART_COMPOSITE_TSHELL: 원문으로 둔다고 알림·소실 0", "원문 그대로 둔다" in log and "소실 0" in grab(log, "ELEMENT_TSHELL 개수"),
+    check("A118 *PART_COMPOSITE_TSHELL: rc 0 · 그 파트 TSHELL 2줄도 파트 5 의 요소로 — 모두 한 번씩, 원문으로 둔다는 알림 없음·소실 0",
+          rc == 0 and sorted(map(str, seen)) == ["2", "3", "4", "6", "7"] and cards.get(6, (0,))[0] == 5 and cards.get(7, (0,))[0] == 5
+          and "원문 그대로 둔다" not in log and "소실 0" in grab(log, "ELEMENT_TSHELL 개수"), f"rc={rc} {seen} " + grab(log, "ELEMENT_TSHELL"))
+    orphan = "".join(f"{e:8d}{9:8d}" + "".join(f"{n:8d}" for n in TS[3][1:]) + "\n" for e in (6, 7))
+    d, rc, log = run("orphan", TRANS, deck(tshell_extra=orphan))
+    t = (d / "model_trans.k").read_text(errors="replace") if (d / "model_trans.k").exists() else ""
+    cards, blocks, seen = tshell_cards(t)
+    check("🔴2 덱에 *PART 가 없는 PID 9 의 TSHELL: rc 0 · 그 2줄은 원문 그대로, 나머지는 요소로 — 모두 한 번씩",
+          rc == 0 and sorted(map(str, seen)) == ["2", "3", "4", "6", "7"] and cards.get(6, (0,))[0] == 9 and cards.get(7, (0,))[0] == 9,
+          f"rc={rc} {seen} " + log[-600:])
+    check("🔴2 덱에 *PART 가 없는 PID 9: 원문으로 둔다고 알림·소실 0", "원문 그대로 둔다" in log and "소실 0" in grab(log, "ELEMENT_TSHELL 개수"),
           grab(log, "ELEMENT_TSHELL"))
     # 리뷰 W 🟡3 — PlaneGraded 자동 바닥판 크기는 솔리드 외곽 요소만 본다(TSHELL 두께 0.5 를 넣으면 평균이 1.00 아래로)
     d, rc, log = run("floor", DROP.format(extra="\nDropSurface,PlaneGraded,30,30,5,0,0,2"))
@@ -198,19 +206,26 @@ def main():
     t = (d / "model_trans.k").read_text(errors="replace") if (d / "model_trans.k").exists() else ""
     check("⚪→A05 *ELEMENT_TSHELL_BETA: TSHELL8 로 읽는다(원문으로 둔다는 알림 없음), _BETA 블록에 카드 2a 그대로",
           rc == 0 and "원문 그대로 둔다" not in log and "*ELEMENT_TSHELL_BETA" in t and f"{30.0:16.4f}" in t, f"rc={rc} " + log[-600:])
-    # 리뷰 Y ⚪4 — *PART_COMPOSITE_TSHELL 만 있는 덱(원문 통과의 대표 사례)의 안내가 '이 덱에 *PART 가 없어' 가 아니다
+    # 리뷰 Y ⚪4 — KMM 이 읽지 못한 *PART 꼴만 있는 덱(원문 통과)의 안내가 '이 덱에 *PART 가 없어' 가 아니다. 예전 대표 사례였던
+    # *PART_COMPOSITE_TSHELL 만 있는 덱은 미룬 일 A118 부터 파트로 읽는다 — 원문으로 남는 사례는 층 카드가 빠진 블록
+    lam = "*PART_COMPOSITE_TSHELL\nlaminate\n" + f10(5, 1, 0.8333, 0, 0, 0, 0, 0)
     only = ("*KEYWORD\n*NODE\n" + "".join(f"{n:8d}{x:16.6f}{y:16.6f}{z:16.6f}\n" for n, (x, y, z)
                                       in enumerate([(x, y, z) for z in (0.0, 0.5) for (x, y) in ((0, 0), (1, 0), (1, 1), (0, 1))], 1))
             + "*ELEMENT_TSHELL\n" + f"{1:8d}{5:8d}" + "".join(f"{n:8d}" for n in range(1, 9)) + "\n"
-            + "*PART_COMPOSITE_TSHELL\nlaminate\n" + f10(5, 1, 0.8333, 0, 0, 0, 0, 0) + f10(1, 0.25, 0.0, "", 1, 0.25, 90.0, "")
-            + "*MAT_ELASTIC\n" + f10(1, "7.85E-09", 210000, 0.3) + "*END\n")
-    d, rc, log = run("composite_only", TRANS, only)
+            + "@COMP@" + "*MAT_ELASTIC\n" + f10(1, "7.85E-09", 210000, 0.3) + "*END\n")
+    d, rc, log = run("composite_only", TRANS, only.replace("@COMP@", lam + f10(1, 0.25, 0.0, "", 1, 0.25, 90.0, "")))
     t = (d / "model_trans.k").read_text(errors="replace") if (d / "model_trans.k").exists() else ""
     cards, blocks, seen = tshell_cards(t)
-    check("Y⚪4 *PART_COMPOSITE_TSHELL 만 있는 덱: rc 0 · TSHELL 1줄 원문 그대로",
+    check("A118 *PART_COMPOSITE_TSHELL 만 있는 덱: rc 0 · TSHELL 1줄이 파트 5 의 요소(원문으로 둔다는 알림 없음)",
+          rc == 0 and sorted(map(str, seen)) == ["1"] and cards.get(1, (0,))[0] == 5 and "원문 그대로 둔다" not in log,
+          f"rc={rc} {seen} " + log[-400:])
+    d, rc, log = run("unread_only", TRANS, only.replace("@COMP@", lam))
+    t = (d / "model_trans.k").read_text(errors="replace") if (d / "model_trans.k").exists() else ""
+    cards, blocks, seen = tshell_cards(t)
+    check("Y⚪4 KMM 이 읽지 못한 *PART 꼴(층 카드가 빠진 *PART_COMPOSITE_TSHELL)만 있는 덱: rc 0 · TSHELL 1줄 원문 그대로",
           rc == 0 and sorted(map(str, seen)) == ["1"] and cards.get(1, (0,))[0] == 5, f"rc={rc} {seen} " + log[-400:])
-    check("Y⚪4 안내가 'KMM 이 파트로 읽은 *PART 가 없어(… *PART_COMPOSITE_TSHELL 등만 있는 덱)'",
-          "KMM 이 파트로 읽은 *PART 가 없어" in log and "PART_COMPOSITE_TSHELL 등만" in log, grab(log, "ELEMENT_TSHELL"))
+    check("Y⚪4 안내가 'KMM 이 파트로 읽은 *PART 가 없어(dynain 이거나 KMM 이 읽지 못한 *PART 꼴만 있는 덱)'",
+          "KMM 이 파트로 읽은 *PART 가 없어" in log and "KMM 이 읽지 못한 *PART 꼴만" in log, grab(log, "ELEMENT_TSHELL"))
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")

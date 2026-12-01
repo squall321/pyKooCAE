@@ -930,7 +930,7 @@ def compute_rigid_body(dyna_importer, exclude_pids=(), units=None, log=print):
                         left[p] = left.get(p, 0) + 1
             if left:
                 warn("UNREAD_ELEMENTS", f"*ELEMENT_TSHELL {sum(left.values())}개(PID {sorted(left)})는 KMM 이 파트로 읽지 않았다"
-                                        f"(*PART_COMPOSITE_TSHELL 등) — 질량·형상을 세지 않는다")
+                                        f"(나눌 수 없는 *PART 변형 블록·덱에 *PART 가 없는 PID 등) — 질량·형상을 세지 않는다")
         else:
             n = sum(len(lines) for lines, _ in dk.blocks(kw))
             warn("UNREAD_ELEMENTS", f"*{kw} 줄 {n}개는 KMM 이 해석하지 않는다 — 그 질량은 세지 않는다")

@@ -1712,7 +1712,22 @@ class KooPartComposite(KooPart):
             totalThickness += self.thicki[i]
         return totalThickness
     
+    def _raw_composite_text(self, startPID = 0):
+        """덱에서 읽은 *PART_COMPOSITE_TSHELL(_LONG·_CONTACT) 파트(미룬 일 A118) — 키워드 이름·제목·OPTCARD 는 읽은 그대로, 카드 3b 는
+        칸 값(PID 는 지금 번호 — IMPORT_MERGE_K 오프셋도 따라간다)으로, 접촉·층 카드는 원문 줄 그대로 쓴다(이 클래스의 예전 기록기는
+        층 두께를 10.3e 로 다시 써 자릿수를 잃고 접촉 카드·OPTCARD 를 몰랐다)."""
+        text = f"{self.dynaPartKeyword}\n{self.name}\n"
+        if self.compositeOptCard is not None:
+            text += self.compositeOptCard + "\n"
+        card3 = list(self.compositeCard3)   # 쓰지 않는 칸(4·5·7)은 읽은 글 그대로
+        card3[0], card3[1], card3[2], card3[5], card3[7] = self.id + startPID, self.elform, self.shrf, self.hgid, self.thshel
+        text += "$$     PID    ELFORM      SHRF                          HGID              TSHEAR\n"
+        text += "".join(f"{str(x):>10}" for x in card3) + "\n"
+        return text + "".join(card + "\n" for card in self.compositeRawCards)
+
     def WritetoDynaPart(self, startPID = 0):
+        if getattr(self, "compositeRawCards", None) is not None:   # 덱에서 읽은 *PART_COMPOSITE_TSHELL(미룬 일 A118)
+            return self._raw_composite_text(startPID)
         curString = "*PART_COMPOSITE"
         if self.tshell == True:
             curString += "_TSHELL"
@@ -1745,6 +1760,9 @@ class KooPartComposite(KooPart):
         return curString
     
     def WriteStreamDynaPart(self, stream, startPID = 0):
+        if getattr(self, "compositeRawCards", None) is not None:   # 덱에서 읽은 *PART_COMPOSITE_TSHELL(미룬 일 A118)
+            stream.write(self._raw_composite_text(startPID))
+            return
         stream.write("*PART_COMPOSITE")
         if self.tshell == True:
             stream.write("_TSHELL")
@@ -2741,8 +2759,8 @@ class KooPartManager():
     def AddTShellElementsfromDyna(self, parametersTShell):
         """*ELEMENT_TSHELL(EID PID N1~N8) → 파트에 TSHELL8 요소(2026-11-03). 예전엔 해석하지 않아(원문 통과) TSHELL 파트에
         요소가 없었고, 그래서 DROP_ATTITUDE 의 SINGLE_SURFACE·바닥판·RobustContact 면·Tied 면 감지·D2R 에서 모두 빠졌다.
-        KMM 이 파트로 읽지 않는 PID(*PART_COMPOSITE_TSHELL·*PART_INERTIA 등)의 줄은 소실이 아니다 — 그 위치
-        [(블록, 줄)] 를 돌려주면 importer 가 원문 그대로 남긴다(v129 와 같은 출력, 리뷰 W 🔴2).
+        KMM 이 파트로 읽지 않는 PID(나눌 수 없는 *PART 변형·*PART_COMPOSITE_TSHELL 블록, 덱에 *PART 가 없는 PID)의 줄은 소실이
+        아니다 — 그 위치 [(블록, 줄)] 를 돌려주면 importer 가 원문 그대로 남긴다(v129 와 같은 출력, 리뷰 W 🔴2).
         그 밖에 버린 요소는 이유와 함께 읽기 소실 장부에 올린다(🔴 + 종료 코드 3)."""
         _rec = _add = _node_miss = _bad = _dup = 0
         leftover, other_pids = [], set()
@@ -2774,12 +2792,13 @@ class KooPartManager():
         if leftover:
             _p = sorted(other_pids)
             _ids = f"{', '.join(map(str, _p[:10]))}{' …' if len(_p) > 10 else ''}"
-            if not self.parts:   # KMM 이 파트로 읽은 *PART 가 없다 — dynain 이거나 *PART_COMPOSITE_TSHELL 등만 있는 덱(리뷰 X ⚪6·Y ⚪4)
-                print(f"  ELEMENT_TSHELL: KMM 이 파트로 읽은 *PART 가 없어(dynain 이거나 *PART_COMPOSITE_TSHELL 등만 있는 덱) "
+            if not self.parts:   # KMM 이 파트로 읽은 *PART 가 없다 — dynain 이거나 KMM 이 읽지 못한 *PART 꼴만 있는 덱(리뷰 X ⚪6·Y ⚪4)
+                print(f"  ELEMENT_TSHELL: KMM 이 파트로 읽은 *PART 가 없어(dynain 이거나 KMM 이 읽지 못한 *PART 꼴만 있는 덱) "
                       f"TSHELL {len(leftover)}개(PID {_ids})는 원문 그대로 둔다")
             else:
                 print(f"  ELEMENT_TSHELL: KMM 이 파트로 읽지 않는 PID({_ids})의 TSHELL {len(leftover)}개는 원문 그대로 둔다 — "
-                      f"*PART_COMPOSITE_TSHELL·*PART_INERTIA 등이거나 덱에 *PART 가 없는 PID 다. 이 파트는 낙하 접촉 집합에 들어가지 않는다")
+                      f"카드가 맞지 않거나 long('+')인 *PART 변형·*PART_COMPOSITE_TSHELL 블록이거나 덱에 *PART 가 없는 PID 다. "
+                      f"이 파트는 낙하 접촉 집합에 들어가지 않는다")
         kept = f" + 원문 그대로 {len(leftover)}" if leftover else ""
         if _add + len(leftover) == _rec and not _dup:
             print(f"  ELEMENT_TSHELL 개수 검사: 입력 {_rec} = 등록 {_add}{kept} (소실 0)")

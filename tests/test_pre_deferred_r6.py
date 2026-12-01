@@ -8,8 +8,11 @@
          줄 그대로 파트 기록기가 쓴다(원문 꼬리에 두 번 나가지 않는다). 관성 몸체가 아니라 질량은 요소 밀도로 센다. 카드 수가
          맞지 않는 블록(필수 옵션 카드가 빠짐)·long('+') 블록은 예전처럼 원문 + ⚠️. 이름 SECID 도 번호로(A04),
          IMPORT_MERGE_K 는 ATTACHMENT_NODES 의 ANSID 를 절점 셋 오프셋만큼 민다.
+  [A118] *PART_COMPOSITE_TSHELL(_LONG·_CONTACT)도 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남았다(낙하 접촉 집합·질량특성·진동
+         질량에서 빠짐, IMPORT_MERGE_K 는 가져온 원문 TSHELL 이 기준 덱 PID 를 가리킴) → KooPartComposite(TSHELL)로 읽는다: 카드 3b 는
+         칸 값, OPTCARD·접촉·층 카드는 원문 줄 그대로, 질량은 층 두께 가중 밀도. 나눌 수 없는 블록·PID 겹침은 예전처럼 원문 + ⚠️
 
-실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 …] (KMM 수십 번, 몇 분)
+실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r6base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
@@ -162,9 +165,146 @@ def a118_options():
           rc == 0 and blk and card2(blk[0][1]) == [2, 2, 2] and "rsec" not in t and 2 in R.elements(t), f"rc={rc} {blk} " + log[-400:])
 
 
+# ── A118 *PART_COMPOSITE_TSHELL ───────────────────────────────────────────────────────────────────────
+RHO11 = 2.7e-9
+LAY1 = f10(1, "0.0150", "0.000", 1, 11, "0.0700", "0.000", 1).rstrip("\n")
+LAY2 = f10(1, "0.0150", "0.000", 1).rstrip("\n")
+RHO_C = (RHO * 0.03 + RHO11 * 0.07) / 0.1          # 층 두께 가중 밀도(MID 1 0.015·MID 11 0.07·MID 1 0.015)
+MAT11 = "*MAT_ELASTIC\n" + f10(11, "2.7E-09", 70000.0, 0.33)
+CT_KW = "*PART_COMPOSITE_TSHELL"
+
+
+def ct_deck(comp=None, extra=""):
+    """파트 1 육면체(절점 1~8) + *PART_COMPOSITE_TSHELL 파트 5 의 TSHELL 하나(EID 2, 절점 9~16 — 1×1×1) + extra."""
+    comp = comp if comp is not None else (CT_KW + "\ncell 1\n" + f10(5, 5, 0.833, "", "", 0, "", 0) + LAY1 + "\n" + LAY2 + "\n")
+    return ("*KEYWORD\n" + R.node_block(R.cubes(2)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1)
+            + "*ELEMENT_TSHELL\n" + "".join(f"{x:8d}" for x in (2, 5, 9, 10, 11, 12, 13, 14, 15, 16)) + "\n"
+            + R.part(1) + R.SOLID1 + R.ELASTIC + MAT11 + comp + extra + "*END\n")
+
+
+def ct_cells(line):
+    """카드 3b → [PID, ELFORM, SHRF, 4, 5, HGID, 7, TSHEAR] 글(빈 칸 '')."""
+    return [line[k:k + 10].strip() for k in range(0, 80, 10)]
+
+
+def tshell_rows(text):
+    """*ELEMENT_TSHELL 블록 줄 → {EID: PID}, 그리고 그 블록이 원문 꼬리('$--- Uninterpreted' 뒤)에 있었나."""
+    cut = text.find("$--- Uninterpreted")
+    out, raw = {}, set()
+    pos = 0
+    for b in P5.rows(text, "*ELEMENT_TSHELL"):
+        for r in b:
+            f = R.try_(lambda r=r: R.ints(r[:16], 8), [])
+            if len(f) == 2:
+                out[f[0]] = f[1]
+                at = text.find(r, pos)
+                if cut >= 0 and at > cut:
+                    raw.add(f[0])
+    return out, raw
+
+
+def a118_composite():
+    print("[A118] *PART_COMPOSITE_TSHELL 을 파트로 — 카드 3b 는 칸 값, OPTCARD·접촉·층 카드는 원문 줄 그대로, TSHELL 은 그 파트 요소")
+    d, rc, log = R.run("a118_ct", {"model.k": ct_deck()})
+    t = R.read(d, "model_trans.k")
+    blk = P5.rows(t, CT_KW)
+    ts, raw = tshell_rows(t)
+    check("[A118] TRANSFORM 0 — rc 0, TSHELL 2 가 파트 5 의 요소(원문 꼬리가 아니다), 원문으로 둔다는 알림 없음",
+          rc == 0 and ts.get(2) == 5 and not raw and "원문 그대로 둔다" not in log, f"rc={rc} {ts} raw={raw} " + log[-500:])
+    check("[A118] *PART_COMPOSITE_TSHELL 한 번(파트 구역) — 제목, 카드 3b(PID 5·ELFORM 5·SHRF 0.833·HGID 0·TSHEAR 0), 층 카드 두 줄 글 그대로",
+          len(blk) == 1 and before_raw(t, CT_KW) and blk[0][0].strip() == "cell 1"
+          and ct_cells(blk[0][1]) == ["5", "5", "0.833", "", "", "0", "", "0"] and blk[0][2:] == [LAY1, LAY2], f"{blk}")
+    check("[A118] 리더 덤프에도 같은 블록", P5.rows(R.read(d, "model_dump.k"), CT_KW) == blk, f"{P5.rows(R.read(d, 'model_dump.k'), CT_KW)}")
+    d2, rc2, _ = R.run("a118_ct_rt", {"model.k": t})
+    t2 = R.read(d2, "model_trans.k")
+    check("[A118] 출력 덱을 다시 읽어 써도 같은 블록·TSHELL(왕복)", rc2 == 0 and P5.rows(t2, CT_KW) == blk and tshell_rows(t2) == (ts, set()),
+          f"rc={rc2}")
+
+    # _LONG_CONTACT + OPTCARD — 선택 카드 2·접촉 카드·LONG 층 카드(한 장에 층 하나)도 글 그대로
+    optc, cont = "OPTCARD          103", "       0.2       0.1"
+    l1, l2 = f10(1, 0.03, 0.0, 1, 1, 1.0).rstrip("\n"), f10(11, 0.07, 45.0, 1, 2, 1.0).rstrip("\n")
+    comp = CT_KW + "_LONG_CONTACT\nlong contact\n" + optc + "\n" + f10(5, 2, "", "", "", 3, "", 1) + cont + "\n" + l1 + "\n" + l2 + "\n"
+    d, rc, log = R.run("a118_ct_long", {"model.k": ct_deck(comp)})
+    t = R.read(d, "model_trans.k")
+    blk = P5.rows(t, CT_KW + "_LONG_CONTACT")
+    ts, raw = tshell_rows(t)
+    check("[A118] *PART_COMPOSITE_TSHELL_LONG_CONTACT — OPTCARD·카드 3b(HGID 3·TSHEAR 1)·접촉 카드·LONG 층 카드 글 그대로, TSHELL 은 파트 5",
+          rc == 0 and len(blk) == 1 and blk[0][1] == optc and ct_cells(blk[0][2]) == ["5", "2", "", "", "", "3", "", "1"]
+          and blk[0][3:] == [cont, l1, l2] and ts.get(2) == 5 and not raw, f"rc={rc} {blk} {ts} " + log[-400:])
+
+    # 질량특성 — 복합재 TSHELL 은 층 두께 가중 밀도 × 요소 부피(예전엔 원문 TSHELL 이라 세지 않았다)
+    out, plog = P5.probe("a118_ct_rbp", {"model.k": ct_deck()}, P5.RBP_CODE)
+    if out is not None:
+        want = RHO + RHO_C
+        check(f"[A118] 질량특성 질량 = 육면체 ρV + TSHELL 층 가중 밀도 {RHO_C:.4e} × 1 = {want:.6e}, 원문 TSHELL 경고 없음",
+              abs(out.get("mass", 0) - want) < 1e-9 * want and not any("ELEMENT_TSHELL" in w for w in out.get("warnings", []))
+              and "PART_COMPOSITE" in out.get("parts", {}).get("5", [0, 0, ""])[2], f"{out.get('mass')} {out.get('parts')} "
+              f"{out.get('warnings')}")
+
+    # VIBRATION_LOAD — 파트 5 질량 = 층 가중 밀도 × 부피(예전엔 'PID 5 not found' 질량 0)
+    vopt = P5.VIB_OPT.replace("".join(f"{p}, 1.0\n" for p in range(1, 9)), "1, 1.0\n5, 1.0\n")
+    d, rc, log = R.run("a118_ct_vib", {"model.k": ct_deck()}, vopt)
+    pr = P5.vib_props(log)
+    check(f"[A118] VIBRATION_LOAD 파트 5 — 부피 1·질량 {RHO_C:.4e}(층 가중 밀도), rc 0",
+          rc == 0 and 5 in pr and abs(pr[5][0] - 1.0) < 1e-3 and abs(pr[5][1] - RHO_C) <= 1e-3 * RHO_C, f"rc={rc} {pr} " + log[-300:])
+
+    # DROP 한 각도 — 복합재 TSHELL 파트가 낙하 접촉 파트 집합에(예전엔 원문 TSHELL 이라 빠졌다)
+    d, rc, log = R.run("a118_ct_drop", {"model.k": ct_deck()}, R.drop([0]))
+    ds = R.dropsets(d)
+    outer = []
+    if ds:
+        lines = ds[0].splitlines()
+        for i, ln in enumerate(lines):
+            if ln.strip() == "DropContact_OuterParts" and i + 2 < len(lines):
+                outer = R.try_(lambda: R.ints(lines[i + 2], 10), [])
+    ts, raw = tshell_rows(ds[0]) if ds else ({}, set())
+    check("[A118] DROP 한 각도 — rc 0, DropContact_OuterParts 에 파트 5, TSHELL 2 는 파트 요소, *PART_COMPOSITE_TSHELL 글 그대로",
+          rc == 0 and 5 in outer and ts.get(2) == 5 and not raw and ds and P5.rows(ds[0], CT_KW)[0][2:] == [LAY1, LAY2],
+          f"rc={rc} outer={outer} {ts} " + log[-400:])
+
+    # IMPORT_MERGE_K — 가져온 복합재 TSHELL 파트: PID 를 민다(카드 3b), 층 카드 그대로, TSHELL 도 그 PID 로
+    base = R.cube_deck()
+    imp = ("*KEYWORD\n" + R.node_block(R.cubes(1)) + "*ELEMENT_TSHELL\n" + "".join(f"{x:8d}" for x in (1, 1, 1, 2, 3, 4, 5, 6, 7, 8))
+           + "\n" + R.ELASTIC + MAT11 + CT_KW + "\nimported cell\n" + f10(1, 5, 0.833, "", "", 0, "", 0) + LAY1 + "\n" + LAY2 + "\n*END\n")
+    d, rc, log = R.run("a118_ct_merge", {"base.k": base, "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    blk = P5.rows(t, CT_KW)
+    ts, raw = tshell_rows(t)
+    check("[A118] IMPORT_MERGE_K — 가져온 *PART_COMPOSITE_TSHELL: 카드 3b PID 1→2, 층 카드 그대로, TSHELL 은 PID 2(원문으로 PID 1 을 가리키지 않는다), rc 0",
+          rc == 0 and len(blk) == 1 and ct_cells(blk[0][1])[0] == "2" and blk[0][2:] == [LAY1, LAY2] and set(ts.values()) == {2}
+          and not raw, f"rc={rc} {blk} {ts} raw={raw} " + log[-500:])
+
+    # 층 카드가 없는 블록 — 나눌 수 없다: 예전처럼 원문 + ⚠️ (TSHELL 도 원문 그대로)
+    d, rc, log = R.run("a118_ct_bad", {"model.k": ct_deck(CT_KW + "\nno layers\n" + f10(5, 5, 0.833, "", "", 0, "", 0))})
+    t = R.read(d, "model_trans.k")
+    ts, raw = tshell_rows(t)
+    check("[A118] 층 카드가 없는 *PART_COMPOSITE_TSHELL — ⚠️ 까닭과 함께 예전처럼 원문 그대로, TSHELL 2 도 원문, rc 0",
+          rc == 0 and f"⚠️ {CT_KW}" in log and raw == {2} and not before_raw(t, CT_KW) and CT_KW in t, f"rc={rc} {ts} {raw} " + log[-400:])
+    # *PART 와 같은 PID — 예전처럼 원문 + ⚠️ (덱 오류를 덮지 않는다)
+    dup = ct_deck(CT_KW + "\ncell dup\n" + f10(1, 5, 0.833, "", "", 0, "", 0) + LAY1 + "\n")
+    d, rc, log = R.run("a118_ct_dup", {"model.k": dup})
+    t = R.read(d, "model_trans.k")
+    check("[A118] *PART 와 PID 가 같은 *PART_COMPOSITE_TSHELL — ⚠️ 와 함께 예전처럼 원문 그대로",
+          f"⚠️ {CT_KW}" in log and not before_raw(t, CT_KW) and CT_KW in t, f"rc={rc} " + log[-400:])
+
+    # 실제 덱 조각(배터리 셀 복합재 TSHELL 다섯 블록) — 블록마다 데이터 줄이 덱 글 그대로(주석은 빠짐), 파트 구역에 한 번씩
+    real = Path("/home/koopark/claude/KooDynaAdvanced/Battery/08_em_randles_tshell.k")
+    if not real.exists():
+        print(f"  (건너뜀) 실제 덱 조각이 없다: {real}")
+        return
+    src = real.read_text(errors="replace")
+    want = [[ln.rstrip() for ln in b if not ln.startswith("$")] for b in P5.rows(src, CT_KW)]
+    d, rc, log = R.run("a118_ct_real", {"model.k": src})
+    t = R.read(d, "model_trans.k")
+    got = P5.rows(t, CT_KW)
+    check(f"[A118] 실제 덱 조각 {real.name} — rc 0, 복합재 TSHELL {len(want)} 블록이 파트 구역에 한 번씩, 제목·카드 3b·층 카드 글이 덱 그대로",
+          rc == 0 and len(want) == 5 and before_raw(t, CT_KW) and [[g[0].strip()] + g[1:] for g in got] == [[w[0].strip()] + w[1:] for w in want],
+          f"rc={rc} {len(got)} " + log[-400:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a118", a118_options),):
+    for name, fn in (("a118", a118_options), ("a118c", a118_composite)):
         if not only or name in only:
             fn()
     print()

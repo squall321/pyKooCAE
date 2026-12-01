@@ -900,7 +900,7 @@ class KooDynaImporter():
                     setattr(mgr, attr, top)
 
     def MirrorRawElementRows(self, plane):
-        """MIRROR 가 원문으로 두는 *ELEMENT_TSHELL 줄(KMM 이 파트로 읽지 않는 PID — *PART_COMPOSITE_TSHELL 등)의 절점 순서도
+        """MIRROR 가 원문으로 두는 *ELEMENT_TSHELL 줄(KMM 이 파트로 읽지 않는 PID — 나눌 수 없는 *PART 변형 블록 등)의 절점 순서도
         HEXA8 처럼 뒤집는다 — 절점 좌표만 거울로 옮겨 그 요소가 뒤집혔다(자코비안 음수, v131 M6). 칸 폭(8·I10 10·long 20·콤마)과
         칸 글자는 그대로 두고 N1~N8 칸 자리만 바꾼다. 그 밖의 원문 요소 키워드는 뒤집지 못한다고 알린다."""
         perm = {"xy": (0, 3, 2, 1, 4, 7, 6, 5), "yz": (1, 0, 3, 2, 5, 4, 7, 6), "xz": (0, 3, 2, 1, 4, 7, 6, 5)}[plane]
@@ -1392,6 +1392,28 @@ class KooDynaImporter():
                 
                 part = self.partManager.CreatePartComposite(id,name,elform, shrf,nloc,marea,hgid,adpopt,thshel,self.nodeManager)
                 part.SetLaminates(midi, thicki, bi, tmidi)
+        # *PART_COMPOSITE_TSHELL(_LONG·_CONTACT)도 파트로(미룬 일 A118) — 예전엔 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남아 낙하
+        # 접촉 집합·질량특성·진동 질량에서 빠졌다. 카드 3b 는 칸 값, OPTCARD·접촉·층 카드는 원문 줄 보기로 지니고 파트 기록기가 그 글을 그대로
+        # 쓴다. 층 MID·두께는 복합재 파트 질량(층 두께 가중 밀도)·강체화가 쓴다. 덱의 다른 *PART 와 PID 가 겹치면(덱 오류) 예전처럼 원문
+        for kw, ctKeyword in list(dynaKeywords.items()):
+            if not isinstance(ctKeyword, PartCompositeTShell) or not ctKeyword.ok:
+                continue
+            pids = [_part_int_or_blank(p[1][0], 0) for p in ctKeyword.parameters]
+            dups = sorted({p for p in pids if p in self.partManager.parts or pids.count(p) > 1})
+            if dups:
+                print(f"  ⚠️ *{kw}: PID {dups} 가 덱의 다른 *PART 와 겹친다 — 파트로 읽지 않고 예전처럼 원문 그대로 둔다(그 파트의 TSHELL 은 "
+                      f"원문으로 남는다)")
+                continue
+            self.keywordInterpreted[kw] = True
+            for (name, card3, optcard, cards, layers), id in zip(ctKeyword.parameters, pids):
+                maxID = max(maxID, id)
+                elementManager = ElementManager(self.nodeManager, id)
+                part = self.partManager.CreatePartComposite(id, str(name).lstrip(), card3[1], card3[2], "", "", card3[5], "", card3[7],
+                                                            self.nodeManager, elementManager)
+                part.SetTShellMode(True)
+                part.SetLaminates([l[0] for l in layers], [l[1] for l in layers], [l[2] for l in layers], [l[3] for l in layers])
+                part.dynaPartKeyword, part.compositeOptCard, part.compositeCard3, part.compositeRawCards = "*" + kw, optcard, card3, cards
+                self.elementManager[id] = elementManager
 
         self._pt_register_parts()   # 통과 인클루드의 *PART 를 읽기 전용 파트로 — 본 파일 요소가 그 PID 를 쓴다(미룬 일 A02)
         if elementMassKeyword is not None:

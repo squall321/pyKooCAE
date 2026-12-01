@@ -781,12 +781,14 @@ def test_toy():
         return
     imp, _ = load("toy", src=TOY)
     rb, _ = compute(imp)
-    want = 2 * RHO + 1 * RHO + 1e-3 + 2e-6        # 육면체 2 mm³·TSHELL 1 mm³·절점 질량 0.001·PART_INERTIA 둘
-    check(f"질량 = 육면체 + TSHELL + 절점 질량 + PART_INERTIA 둘 ({want:.7e})", rel(rb["mass"], want) < 1e-12, str(rb["mass"]))
-    check("경고: PART_INERTIA 8·9, ELEMENT_SEATBELT, TSHELL PID 5(PART_COMPOSITE_TSHELL), 무게중심 껍질 밖",
+    # 육면체 2 mm³·TSHELL 1 mm³·*PART_COMPOSITE_TSHELL 파트 5 의 TSHELL 0.5 mm³(층 둘 다 MID 1 — 미룬 일 A118 부터 파트로 읽어 센다,
+    # 예전엔 원문 TSHELL 이라 경고만)·절점 질량 0.001·PART_INERTIA 둘
+    want = 2 * RHO + 1 * RHO + 0.5 * RHO + 1e-3 + 2e-6
+    check(f"질량 = 육면체 + TSHELL + 복합재 TSHELL + 절점 질량 + PART_INERTIA 둘 ({want:.7e})", rel(rb["mass"], want) < 1e-12, str(rb["mass"]))
+    check("경고: PART_INERTIA 8·9, ELEMENT_SEATBELT, 무게중심 껍질 밖 — 복합재 TSHELL(PID 5)은 읽은 파트라 원문 TSHELL 경고 없음",
           has_warn(rb, "PART_INERTIA", "PID 8") and has_warn(rb, "PART_INERTIA", "PID 9")
-          and has_warn(rb, "UNREAD_ELEMENTS", "ELEMENT_SEATBELT") and has_warn(rb, "UNREAD_ELEMENTS", "PID [5]")
-          and has_warn(rb, "COM_OUTSIDE_HULL"), "\n".join(rb["warnings"]))
+          and has_warn(rb, "UNREAD_ELEMENTS", "ELEMENT_SEATBELT") and not has_warn(rb, "UNREAD_ELEMENTS", "ELEMENT_TSHELL")
+          and rel(part_of(rb, 5)["mass"], 0.5 * RHO) < 1e-12 and has_warn(rb, "COM_OUTSIDE_HULL"), "\n".join(rb["warnings"]))
     check("ELEMENT_DISCRETE(질량 없음)는 경고하지 않는다", not any("ELEMENT_DISCRETE" in w for w in rb["warnings"]))
     check("요소 없는 파트 6·7 은 질량 0·무게중심 None", part_of(rb, 6)["mass"] == 0 and part_of(rb, 6)["com"] is None)
     del imp, rb

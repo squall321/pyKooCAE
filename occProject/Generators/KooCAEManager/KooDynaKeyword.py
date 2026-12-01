@@ -10741,6 +10741,78 @@ class PartOptions(DynaKeyword):
                 stream.write(card + "\n")
 
 
+def part_composite_tshell_options(kw):
+    """*PART_COMPOSITE_TSHELL(_LONG·_CONTACT) 키워드 이름 → (LONG 인가, CONTACT 인가)(미룬 일 A118). 그 밖의 이름(TSHELL 없는
+    *PART_COMPOSITE 꼴 — _LONG·_CONTACT·_IGA_SHELL 등)이면 None(예전처럼 원문)."""
+    if not isinstance(kw, str) or not kw.startswith("PART_COMPOSITE_"):
+        return None
+    toks = kw[len("PART_COMPOSITE_"):].split("_")
+    if "TSHELL" not in toks or len(set(toks)) != len(toks) or any(t not in ("TSHELL", "LONG", "CONTACT") for t in toks):
+        return None
+    return "LONG" in toks, "CONTACT" in toks
+
+
+class PartCompositeTShell(DynaKeyword):
+    """*PART_COMPOSITE_TSHELL(_LONG·_CONTACT) — R16 카드: 제목 · (첫 칸이 OPTCARD 면 선택 카드 2 OPTC IRPL) · 카드 3b(PID ELFORM SHRF
+    · · HGID · TSHEAR) · CONTACT 면 카드 4 · 층 카드(LONG 이 아니면 한 장에 층 둘 MID THICK B TMID, LONG 이면 한 장에 층 하나 MID THICK B
+    TMID PLYID SHRFAC)가 다음 키워드까지 — 한 블록이 파트 하나다. 카드 3b 는 칸으로 읽고(쓰지 않는 칸 4·5·7 도 읽은 글 그대로 다시
+    쓴다) OPTCARD·접촉·층 카드는 원문 줄 보기(PartOptionCards)로 지녀 파트 기록기가 그 글을 그대로 쓴다. 층 MID·THICK 은 질량(진동·
+    질량특성)·강체화가 쓰게 읽는다. 예전엔 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남아 낙하 접촉 집합·질량특성에서 빠졌다(미룬
+    일 A118). 나눌 수 없는 블록(PID 가 아닌 카드 3b·빠진 접촉 카드·층 카드 없음)·long('+') 블록이 하나라도 있으면 ok=False — 임포터가
+    예전처럼 원문 그대로 둔다."""
+
+    def __init__(self, keyword="PART_COMPOSITE_TSHELL"):
+        super(PartCompositeTShell, self).__init__(keyword)
+        self.ok = True
+
+    def parse(self, blocks, fmts=None):
+        opt = part_composite_tshell_options(self.name)
+        fmts = fmts or []
+        why = "옵션 이름을 모른다" if opt is None else ""
+        for bi, block in enumerate(blocks if opt is not None else ()):
+            fmt = fmts[bi] if bi < len(fmts) else None
+            if fmt == "long":
+                why = "long('+') 블록은 KMM 이 20칸으로 읽지 못한다"
+                break
+            idx = [i for i, ln in enumerate(block) if not str(ln).lstrip().startswith("$")]
+            while idx and not str(block[idx[-1]]).strip():
+                idx.pop()
+            k = 2 if len(idx) > 1 and str(block[idx[1]]).strip().upper().startswith("OPTCARD") else 1
+            pid = _whole_int(_card_fields(str(block[idx[k]]), fmt, 1)[0]) if k < len(idx) else None
+            if pid is None or pid <= 0:
+                why = (f"블록 {bi + 1} 의 카드 3 첫 칸 {str(block[idx[k]]).strip()[:20] if k < len(idx) else ''!r} 이 PID 가 아니다"
+                       f"(제목·선택 카드 2 OPTCARD·카드 3 차례)")
+                break
+            rest = idx[k + 1:]
+            if len(rest) <= opt[1]:
+                why = f"블록 {bi + 1}(PID {pid}) 에 " + ("접촉 카드 다음 " if opt[1] else "") + "층 카드가 없다"
+                break
+            layers = []
+            for p in rest[opt[1]:]:
+                f = _card_fields(str(block[p]), fmt, 8)
+                for s in ([f[0:4]] if opt[0] else [f[0:4], f[4:8]]):
+                    mid = _whole_int(s[0])
+                    if mid is not None and mid > 0:
+                        layers.append((mid, float(_dyna_float(s[1])), s[2].strip(), s[3].strip()))
+            card3 = [str(x).strip() for x in self.parse_whole(str(block[idx[k]]), [10] * 8)]
+            self.parameters.append([str(block[idx[0]]).replace("\n", "").replace("\r", "")[:80], card3,
+                                    str(block[idx[1]]).rstrip("\r\n") if k == 2 else None, PartOptionCards(block, rest, fmt, idx[k]),
+                                    layers])
+        if why:
+            self.ok, self.parameters = False, []
+            print(f"  ⚠️ *{self.name}: {why} — 파트로 읽지 않고 예전처럼 원문 그대로 둔다(그 파트의 TSHELL 은 원문으로 남는다)")
+
+    def write(self, stream):
+        for name, card3, optcard, cards, _ in self.parameters:
+            stream.write(f"*{self.name}\n{name}\n")
+            if optcard is not None:
+                stream.write(optcard + "\n")
+            stream.write("$$     PID    ELFORM      SHRF                          HGID              TSHEAR\n")
+            stream.write("".join(f"{x:>10}" for x in card3) + "\n")
+            for card in cards:
+                stream.write(card + "\n")
+
+
 class RigidWallGeometricFlatDisplay(DynaKeyword):
     def __init__(self):
         super(RigidWallGeometricFlatDisplay,self).__init__("RIGIDWALL_GEOMETRIC_FLAT_DISPLAY")
@@ -16816,6 +16888,15 @@ class DynaManager():
                 if pinertia.ok:
                     pinertia.write(file)
                     dynaKeywordMan.addKeyword(pinertia)
+                    while kw in lines_with_asterisk:
+                        lines_with_asterisk.remove(kw)
+            # *PART_COMPOSITE_TSHELL(_LONG·_CONTACT)도 파트로(미룬 일 A118) — OPTCARD·접촉·층 카드는 원문 블록 줄 그대로. 나눌 수 없으면 원문
+            for kw in [k for k in dict.fromkeys(lines_with_asterisk) if part_composite_tshell_options(k) is not None and keyword_dict.get(k)]:
+                pctshell = PartCompositeTShell(kw)
+                pctshell.parse(keyword_dict[kw], getattr(self, "_block_formats", {}).get(kw, []))
+                if pctshell.ok:
+                    pctshell.write(file)
+                    dynaKeywordMan.addKeyword(pctshell)
                     while kw in lines_with_asterisk:
                         lines_with_asterisk.remove(kw)
             print("Part Keywords Read Complete")
