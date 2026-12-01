@@ -4639,6 +4639,8 @@ class KooDynaAdvancedModification:
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
         self._dwiSpecimenModified = ""
+        # 이전 열 스텝에서 이월된 열하중 처리 — 예전엔 DampingSpring 만 타서 THERM 이 넘긴 열하중·램프 곡선·*LOAD_THERMAL_D3PLOT 이 남았다(미룬 일 A156)
+        self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
         fall_g = self._ResolveFallGravity(option, "DROP_WEIGHT_IMPACT_TEST")
         if "TFinal" in option:
             tfinal = option["TFinal"]
@@ -6038,6 +6040,8 @@ class KooDynaAdvancedModification:
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
         self._dwiSpecimenModified = ""
+        # 이전 열 스텝에서 이월된 열하중 처리(미룬 일 A156 — 예전엔 이 경로가 정책을 타지 않았다)
+        self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
         fall_g = self._ResolveFallGravity(option, "DROP_WEIGHT_IMPACT_TEST")
         if "TFinal" in option:
             tfinal = option["TFinal"]
@@ -6934,14 +6938,32 @@ class KooDynaAdvancedModification:
                 print(f"  → {context}: 이월 열하중 유지 (LCID {lcid} 커브를 {lastVal} 로 평탄화)")
             return
 
-        # stress_only — 열하중(raw·매니저)과 램프 커브 제거
-        removedLoads = 0
+        # stress_only — KMM 램프 곡선(ThermLoad_temp_curve)을 쓰는 열하중(raw·매니저)과 그 곡선만 지운다. 사용자 원문 열하중(다른 곡선)은
+        # 열 단계 진입(A41)·진동(A112)처럼 두고 알린다 — 예전엔 모두 지워 한 단계 낙하·충격이 사용자 덱에 원래 있던 열하중을 지우고
+        # 「이월 열하중 제거」라 찍었다(미룬 일 A156, A37 리뷰 #10)
+        kmmCurves = {lcid for lcid, _ in curves}
+        removedLoads, kept = 0, 0
+        fmts_all = getattr(self.dynaImporter.dynaManager, "_block_formats", None)
         for k in rawKeys:
-            removedLoads += len(rawDict[k])
-            del rawDict[k]
+            blocks = rawDict[k]
+            keep = [bi for bi, b in enumerate(blocks) if _thermal_variable_lcid(b) not in kmmCurves]
+            removedLoads += len(blocks) - len(keep)
+            kept += len(keep)
+            fmts = fmts_all.get(k) if fmts_all is not None else None
+            if keep:
+                rawDict[k] = [blocks[bi] for bi in keep]
+                if fmts is not None and len(fmts) == len(blocks):
+                    fmts_all[k] = [fmts[bi] for bi in keep]
+            else:
+                del rawDict[k]
+                if fmts is not None:
+                    fmts_all.pop(k, None)
         for l in managerLoads:
-            loadMan.bodyLoads.remove(l)
-            removedLoads += 1
+            if getattr(l, "lcid", None) in kmmCurves:
+                loadMan.bodyLoads.remove(l)
+                removedLoads += 1
+            else:
+                kept += 1
         removedCurves = 0
         for lcid, _ in curves:
             try:
@@ -6949,7 +6971,11 @@ class KooDynaAdvancedModification:
                 removedCurves += 1
             except Exception:
                 pass
-        print(f"  → {context}: 이월 열하중 제거 (하중 {removedLoads}개, 램프 커브 {removedCurves}개) — 잔류응력만 이월")
+        if removedLoads or removedCurves:
+            print(f"  → {context}: 이월 열하중 제거 (하중 {removedLoads}개, 램프 커브 {removedCurves}개) — 잔류응력만 이월")
+        if kept:
+            print(f"  ⚠️ {context}: 입력 덱의 *LOAD_THERMAL_VARIABLE {kept}개는 KMM 램프 곡선({CURVE_NAME})을 쓰지 않아(사용자 원문) 그대로 "
+                  f"둔다 — 이 단계에도 그 온도 하중이 그대로 걸린다. 덱을 확인할 것")
 
     def _RemoveCarriedD3plotTemperature(self):
         """이월된 *LOAD_THERMAL_D3PLOT(ICPower pass2 온도 하중 — 온도는 그 실행 줄 T= 의 pass1 d3plot)을 지우고 개수를 돌려준다.

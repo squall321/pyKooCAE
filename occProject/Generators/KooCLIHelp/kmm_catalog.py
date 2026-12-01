@@ -676,7 +676,10 @@ DynainDynamicRelaxationTerm,0.005
             "앞 열 단계가 쓴 *MAT_ADD_THERMAL_EXPANSION(원문 블록으로 넘어온 KMM 꼴 카드 — 사이에 낙하가 있어도)은 이 단계가 CTE 를 정한 "
             "파트마다 이 단계 값으로 바꾼다(예전엔 CTE 가 다르면 PID 마다 두 장). KMM 이 쓴 꼴이 아닌 사용자 원문 CTE 카드는 그대로 두고 ⚠️.",
             "DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 의 ThermalCarry(stress_only 기본 | hold_temperature)는 ICPower pass2 의 "
-            "*LOAD_THERMAL_D3PLOT 을 늘 지운다 — 온도장은 pass1 d3plot(실행 줄 T=)이라 유지할 수 없다(hold_temperature 면 WARNING)."],
+            "*LOAD_THERMAL_D3PLOT 을 늘 지운다 — 온도장은 pass1 d3plot(실행 줄 T=)이라 유지할 수 없다(hold_temperature 면 WARNING).",
+            "ThermalCarry stress_only 는 KMM 램프 곡선(ThermLoad_temp_curve)을 쓰는 *LOAD_THERMAL_VARIABLE 과 그 곡선만 지운다 — 사용자 덱에 "
+            "원래 있던 열하중(다른 곡선)은 한 단계 낙하·충격에서도 그대로 두고 ⚠️(예전엔 지우고 「이월 열하중 제거」라 찍었다). 충격은 모든 생성 "
+            "방식(DampingSpring·OutsideRigidElement·OutsideRigidPart·Part)이 이 정책을 탄다(예전엔 DampingSpring 만)."],
      related=["VIBRATION_LOAD"])
 
 

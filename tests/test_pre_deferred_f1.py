@@ -18,6 +18,9 @@
   [A148] (리뷰 #2 e22) DROP 이 모델을 원점 가운데로 옮긴 좌표가 다음 단계에 남아, KCR 이 원래 model_file bbox 로 만든 IMPACT
          LocationX·Y 가 판 밖을 쳤다 → DROP 이 옮긴 양(누적)을 dynaintoinitial.txt *OriginShift 로 남기고 DTI 가 다음 덱에
          *COMMENT 표지로 적어, DWI 가 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(DTI 원복과 무관하게 이동량만 — B47 대기)
+  [A156] (리뷰 #10 e12·e13) 한 단계 DROP·DWI DampingSpring 이 사용자 덱에 원래 있던 *LOAD_THERMAL_VARIABLE 을 지우고 「이월
+         열하중 제거」라 찍었고, DWI OutsideRigidElement·OutsideRigidPart·Part 는 열 이월 정책을 타지 않아 THERM 이 넘긴
+         열하중·램프 곡선·*LOAD_THERMAL_D3PLOT 이 남았다 → KMM 램프 곡선 열하중만 지우고(사용자 원문은 두고 알림) 모든 충격이 정책을 탄다
 
 실행: venv312/bin/python tests/test_pre_deferred_f1.py [a147 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -481,9 +484,57 @@ def a148():
           f"rc={rc8}/{rc9} {shift_of(txt8)} want={want} {marker(deck8)} {marker(t9)}")
 
 
+# ── A156 열 이월 정책 ─────────────────────────────────────────────────────────────────────────────────────────
+USER_TH = ("*SET_NODE_LIST\n" + f10(20) + f10(1, 2, 3, 4, 5, 6, 7, 8) + "*LOAD_THERMAL_VARIABLE\n" + f10(20, 0, 0)
+           + f10(1.0, 0.0, 7, 0.0, 0.0, 0) + "*DEFINE_CURVE_TITLE\nuser_temp\n" + f10(7) + f"{0.0:>20}{300.0:>20}\n" + f"{1.0:>20}{350.0:>20}\n")
+CARRIED_TH = ("*SET_NODE_LIST\n" + f10(30) + f10(1, 2, 3, 4, 5, 6, 7, 8) + f10(9, 10, 11, 12, 13, 14, 15, 16)
+              + "*LOAD_THERMAL_VARIABLE\n" + f10(30, 0, 0) + f10(1.0, 293.0, 70, 0.0, 0.0, 0)
+              + "*DEFINE_CURVE_TITLE\nThermLoad_temp_curve\n" + f10(70) + f"{0.0:>20}{0.0:>20}\n" + f"{0.001:>20}{60.0:>20}\n"
+              + "*LOAD_THERMAL_D3PLOT\n")
+
+
+def thermal_state(t):
+    """(*LOAD_THERMAL_VARIABLE 의 LCID 목록, 곡선 7 이 있나, 곡선 70(KMM 램프)이 있나, *LOAD_THERMAL_D3PLOT 이 있나)."""
+    lc = [R.try_(lambda: int(float(rows[1][20:30])), -1) for _, rows in R.kw_blocks(t, "*LOAD_THERMAL_VARIABLE") if len(rows) > 1]
+    up = t.upper()
+    return lc, "user_temp" in t, "THERMLOAD_TEMP_CURVE" in up, "*LOAD_THERMAL_D3PLOT" in up
+
+
+def a156():
+    print("[A156] 열 이월 정책 — 낙하·충격은 KMM 램프 곡선 열하중만 지우고(사용자 원문은 두고 알림), 충격 모든 생성 방식이 정책을 탄다")
+    # (a) 사용자 덱에 원래 있던 열하중(사용자 곡선 7) — 한 단계 DROP·DWI DampingSpring 이 지우고 「이월 열하중 제거」라 찍었다(리뷰 e12)
+    for tag, model, opt, deck_name in (("DROP", R.cube_deck(USER_TH), R.drop([0], "DropSurface,RigidWall\n"), "DropSet.k"),
+                                       ("DWI DampingSpring", C.PLATE.replace("*END\n", USER_TH + "*END\n"),
+                                        C.dwi_opt("DampingSpring", C.IMPS[0][1]), "DropWeightImpactTestSet.k")):
+        d, rc, log = R.run("f1_a156_user", {"model.k": model}, opt)
+        rs = C.runs_of(d, deck_name)
+        st = thermal_state(rs[0][1]) if rs else None
+        check(f"[A156] {tag} 사용자 원문 열하중(곡선 7): 그대로 두고 ⚠️ 알림 — 「이월 열하중 제거」 없음",
+              rc == 0 and st is not None and st[0] == [7] and st[1] and "이월 열하중 제거" not in log and "⚠️" in log and "사용자 원문" in log,
+              f"rc={rc} {st} " + log[-400:])
+    # (b) THERM 이 넘긴 열하중(KMM 램프 곡선 70)·*LOAD_THERMAL_D3PLOT — DWI 의 모든 생성 방식이 지운다(리뷰 e13)
+    carried = C.PLATE.replace("*END\n", CARRIED_TH + "*END\n")
+    part_opt = C.dwi_opt("Part", C.IMPS[0][1]).replace("GenerationMode,Part\n", "GenerationMode,Part\nPartIDs,1\nLocationMode,1X1\n")
+    for mode, opt in (("DampingSpring", C.dwi_opt("DampingSpring", C.IMPS[0][1])),
+                      ("OutsideRigidElement", C.dwi_opt("OutsideRigidElement", C.IMPS[0][1])),
+                      ("OutsideRigidPart", C.dwi_opt("OutsideRigidPart", C.IMPS[0][1])), ("Part", part_opt)):
+        d, rc, log = R.run(f"f1_a156_carried_{mode}", {"model.k": carried}, opt)
+        rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+        st = thermal_state(rs[0][1]) if rs else None
+        check(f"[A156] DWI {mode} THERM 이월 열하중: *LOAD_THERMAL_VARIABLE·램프 곡선·*LOAD_THERMAL_D3PLOT 이 모두 빠진다",
+              rc == 0 and st == ([], False, False, False), f"rc={rc} runs={len(rs)} {st} " + log[-400:])
+    # (c) 섞인 덱 — KMM 램프 열하중만 지우고 사용자 열하중은 둔다(낙하)
+    mixed = R.cube_deck(CARRIED_TH.replace(f10(9, 10, 11, 12, 13, 14, 15, 16), "") + USER_TH)
+    d, rc, log = R.run("f1_a156_mixed", {"model.k": mixed}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    st = thermal_state(rs[0][1]) if rs else None
+    check("[A156] DROP 섞인 덱: KMM 램프 열하중(곡선 70)·램프 곡선·D3PLOT 은 빠지고 사용자 열하중(곡선 7)은 남는다",
+          rc == 0 and st == ([7], True, False, False) and "이월 열하중 제거 (하중 1개, 램프 커브 1개)" in log, f"rc={rc} {st} " + log[-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a147)
-    for f in (a147, a149, a151, a150, a152, a148):
+    for f in (a147, a149, a151, a150, a152, a148, a156):
         if only and f.__name__ not in only:
             continue
         try:
