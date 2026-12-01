@@ -19,6 +19,7 @@ class AirMeshError(Exception):
 
 _ALGO3D = {"hxt": 10, "delaunay": 1, "frontal": 4}
 _TET4 = 4  # gmsh 3D 요소 타입: 4=tet4 (5=hex8, 6=prism6, 7=pyramid5)
+_HEX_CORE_TYPES = (4, 5, 7)  # mesh.mode = hex_core 산출 — tet4·hex8·pyramid5 (KooElement PYRAMID5 로 읽힌다)
 
 
 def run_pipeline(cfg, report):
@@ -100,30 +101,41 @@ def run_pipeline(cfg, report):
         report["surfaces"] = {"n_cavity": len(cavity_tags), "n_outer": len(outer_tags)}
         t_stage["classify"] = time.perf_counter() - t0
 
-        # ---- S7 사면체 메시 -------------------------------------------------
+        # ---- S7 사면체 메시 (mesh.mode = hex_core 면 헥사 코어 먼저 — 못 하면 tetra 폴백) ----------
         t0 = time.perf_counter()
         _pre_mesh_guard(cfg, bool_info["air_cad_volume"], h_used, cfg["mesh_size"])
-        try:
-            algo_used, fallback_hit = _generate_mesh(cfg, h_used)
-        except AirMeshError as e:
-            if healed or bool_info["healed_retry"]:
-                # 실증: 깨끗한 형상에 healShapes를 적용하면 주기면 병리로 메시 실패 가능
-                raise AirMeshError(e.code, e.message + " — healShapes가 정상 형상을 열화시켰을 수 있음 (heal=always면 auto 권장)")
-            raise
+        hexc = None
+        if cfg["mesh"]["mode"] == "hex_core":
+            hexc = _hex_core_or_fallback(cfg, h_used, box_min, box_max, bmin, bmax, cavity_tags, report, warnings)
+        if hexc is None:
+            try:
+                algo_used, fallback_hit = _generate_mesh(cfg, h_used)
+            except AirMeshError as e:
+                if healed or bool_info["healed_retry"]:
+                    # 실증: 깨끗한 형상에 healShapes를 적용하면 주기면 병리로 메시 실패 가능
+                    raise AirMeshError(e.code, e.message + " — healShapes가 정상 형상을 열화시켰을 수 있음 (heal=always면 auto 권장)")
+                raise
+        else:
+            algo_used, fallback_hit = hexc["algo_used"], hexc["fallback_hit"]
         t_stage["mesh"] = time.perf_counter() - t0
 
         # ---- S8 품질 (타입 하드 단언 + SICN/gamma) --------------------------
         t0 = time.perf_counter()
-        quality, n_nodes, n_tets = _quality_stats()
+        quality, n_nodes, n_tets = _quality_stats() if hexc is None else _quality_stats(_HEX_CORE_TYPES)
         report["mesh"] = {
             "algorithm3d_used": algo_used,
             "fallback_triggered": fallback_hit,
             "h_requested": cfg["mesh_size"],
             "h_used": h_used,
             "n_nodes": n_nodes,
-            "n_tets": n_tets,
+            "n_tets": n_tets if hexc is None else hexc["n_tet"],
             "quality": quality,
         }
+        if hexc is not None:
+            report["mesh"].update({"mode": "hex_core", "n_hexahedra": hexc["n_hex"], "n_pyramids": hexc["n_pyr"],
+                                   "n_elements_3d": n_tets})
+        elif cfg["mesh"]["mode"] == "hex_core":
+            report["mesh"]["mode"] = "tetra"   # hex_core 폴백(까닭은 report["hex_core"])
         if quality["minSICN"]["n_inverted"] > 0:
             msg = "역요소 {n}개 (minSICN<=0)".format(n=quality["minSICN"]["n_inverted"])
             if cfg["validation"]["fail_on_inverted"]:
@@ -136,8 +148,12 @@ def run_pipeline(cfg, report):
 
         # ---- S9 출력 (.msh / STL 3종 + orientation 후처리) ------------------
         t0 = time.perf_counter()
-        air_vol_tags = [t for _, t in air_vols]
-        stl_info = _write_outputs(cfg, air_vol_tags, outer_tags, cavity_tags, warnings)
+        if hexc is None:
+            air_vol_tags = [t for _, t in air_vols]
+            stl_info = _write_outputs(cfg, air_vol_tags, outer_tags, cavity_tags, warnings)
+        else:   # 헥사 코어 최종 모델(이산) — 같은 물리그룹·같은 산출물 이름, brep 디버그는 OCC 공기 모델에서
+            stl_info = _write_outputs(cfg, hexc["vol_tags"], hexc["outer_tags"], hexc["cavity_tags"], warnings,
+                                      geom_model=hexc["air_model"])
         report["stl"] = stl_info
         t_stage["outputs"] = time.perf_counter() - t0
 
@@ -451,16 +467,47 @@ def _generate_mesh(cfg, h):
         l=ladder, e=last_err))
 
 
-def _quality_stats():
+def _hex_core_or_fallback(cfg, h, box_min, box_max, bmin, bmax, cavity_tags, report, warnings):
+    """mesh.mode = hex_core — 헥사 코어(AirMeshHexCore, PLAN §8)를 만들어 그 최종 모델을 현재 모델로 둔다. 못 만들면
+    fallback_to_tetra(기본 true)면 ⚠️ 와 함께 OCC 공기 모델로 돌아가 None(부르는 쪽이 tetra 로), 아니면 E_HEX_CORE."""
+    from KooAirMesh import AirMeshHexCore as HC   # 지연 import: tetra 모드는 scipy.ndimage 를 읽지 않는다
+    air_model = gmsh.model.getCurrent()
+    try:
+        res = HC.build(cfg, h, box_min, box_max, bmin, bmax, cavity_tags)
+        report["hex_core"] = res["info"]
+        res["air_model"] = air_model
+        return res
+    except Exception as e:
+        code, msg = (e.code, e.message) if isinstance(e, HC.HexCoreInfeasible) else ("E_HEX_INTERNAL", repr(e))
+        fb = bool(cfg["mesh"]["fallback_to_tetra"])
+        report["hex_core"] = {"status": "fallback" if fb else "failed", "code": code, "reason": msg}
+        if not fb:
+            raise AirMeshError("E_HEX_CORE", "헥사 코어를 만들지 못했다 [{c}] {m}".format(c=code, m=msg))
+        warnings.append("hex_core 를 만들지 못해 tetra 로 폴백 — [{c}] {m}".format(c=code, m=msg))
+        HC.drop_models(air_model)
+        return None
+
+
+def _quality_stats(allowed=None):
     etypes, etags, _ = gmsh.model.mesh.getElements(3)
     type_set = set(int(t) for t in etypes)
-    if type_set != {_TET4}:
-        # 5절점 피라미드는 KooElement 임포터에서 무경고 소실됨 — 구조적 차단 (O13)
+    if allowed is None:
+        if type_set != {_TET4}:
+            # tetra 모드는 tet4 만 낸다 — 다른 꼴이면 내부 오류 (O13). hex_core 의 hex8·pyramid5 는 allowed 로 따로 본다
+            # (5절점 피라미드는 KooElement PYRAMID5 로 읽힌다 — 미룬 일 A71)
+            raise AirMeshError(
+                "E_INTERNAL", "3D 요소 타입이 tet4 외 발견: {s}".format(s=type_set))
+    elif not type_set or not type_set <= set(allowed):
         raise AirMeshError(
-            "E_INTERNAL", "3D 요소 타입이 tet4 외 발견: {s}".format(s=type_set))
+            "E_INTERNAL", "3D 요소 타입이 {a} 밖: {s}".format(a=sorted(allowed), s=type_set))
     all_tags = np.concatenate([np.asarray(t) for t in etags])
     q = np.array(gmsh.model.mesh.getElementQualities(all_tags, "minSICN"))
-    g = np.array(gmsh.model.mesh.getElementQualities(all_tags, "gamma"))
+    if allowed is None:
+        g = np.array(gmsh.model.mesh.getElementQualities(all_tags, "gamma"))
+    else:
+        # gamma 는 사면체에만 뜻이 있다(gmsh 는 육면체·피라미드에 0) — hex_core 는 사면체만 본다
+        tet_tags = [np.asarray(t) for et, t in zip(etypes, etags) if int(et) == _TET4]
+        g = np.array(gmsh.model.mesh.getElementQualities(np.concatenate(tet_tags), "gamma")) if tet_tags else None
     node_tags, _, _ = gmsh.model.mesh.getNodes()
     bins = [-np.inf] + [i / 10.0 for i in range(11)]
     hist, _ = np.histogram(q, bins=bins)
@@ -470,8 +517,14 @@ def _quality_stats():
         "minSICN": {"min": float(q.min()), "mean": float(q.mean()),
                     "n_inverted": int((q <= 0).sum()),
                     "histogram": dict(zip(labels, [int(v) for v in hist]))},
-        "gamma": {"min": float(g.min()), "mean": float(g.mean())},
+        "gamma": {"min": float(g.min()), "mean": float(g.mean())} if g is not None else {"min": None, "mean": None},
     }
+    if allowed is not None:   # hex_core — 요소 꼴마다 minSICN
+        quality["by_type"] = {}
+        for et, t in zip(etypes, etags):
+            qt = np.array(gmsh.model.mesh.getElementQualities(np.asarray(t), "minSICN"))
+            quality["by_type"][gmsh.model.mesh.getElementProperties(int(et))[0]] = {
+                "n": int(len(qt)), "minSICN_min": float(qt.min()), "minSICN_mean": float(qt.mean())}
     return quality, len(node_tags), int(len(all_tags))
 
 
@@ -499,7 +552,8 @@ def _write_group_stl(path, tags, name, binary):
     gmsh.model.removePhysicalGroups()
 
 
-def _write_outputs(cfg, air_vol_tags, outer_tags, cavity_tags, warnings):
+def _write_outputs(cfg, air_vol_tags, outer_tags, cavity_tags, warnings, geom_model=None):
+    """geom_model: brep 디버그를 쓸 OCC 모델 이름(hex_core — 현재 모델은 이산이라 OCC 형상이 없다). None 이면 현재 모델."""
     out = cfg["outputs"]
     stl_info = {}
 
@@ -522,10 +576,16 @@ def _write_outputs(cfg, air_vol_tags, outer_tags, cavity_tags, warnings):
         stl_info["vtk"] = {"path": _out_path(cfg, "_air.vtk")}
 
     if out["geometry_debug"]:
+        cur = gmsh.model.getCurrent()
         try:
+            if geom_model:
+                gmsh.model.setCurrent(geom_model)
             gmsh.write(_out_path(cfg, "_air_geom.brep"))
         except Exception as e:
             warnings.append("brep 디버그 출력 실패: {e}".format(e=e))
+        finally:
+            if geom_model:
+                gmsh.model.setCurrent(cur)
 
     binary = out["stl_binary"]
     if out["air_stl"]:

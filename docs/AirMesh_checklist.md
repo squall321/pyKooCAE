@@ -50,9 +50,10 @@
 - [ ] dev_status.md 갱신
 
 ## Phase 5 — 헥사코어+오면체 (옵트인, 계약 고정)
-- [ ] 선행: KooElement.AddElementsfromMSH 5절점(피라미드) 분기 추가 또는 우회 확정
-- [ ] 셀 분류(CUT 마킹→flood-fill→침식→매니폴드 수리→promote)
-- [ ] 피라미드 삽입(apex=제거셀 중심) + 내부 스킨 폐합 단언
-- [ ] discrete sandwich 버퍼(좌표-정확 재매핑, 스킨 삼각형 수 불변)
-- [ ] 게이트: 체적 폐합 + assert_conformal + watertight
-- [ ] fallback_to_tetra 자동 폴백 + 패딩 하한 (buffer_layers+2)·h
+- [x] 선행: KooElement.AddElementsfromMSH 5절점(피라미드) 분기 추가 또는 우회 확정 — PYRAMID5 요소·R16 *ELEMENT_SOLID 꼴 기록기, KMM 리더의 덱 각뿔은 퇴화 육면체 그대로(2026-12-01, 미룬 일 A71)
+- [x] 셀 분류(CUT 마킹→flood-fill→침식→매니폴드 수리→promote) — `KooAirMesh/AirMeshHexCore.py`. 침식 26-이웃, 수리 = 벽과 끊긴 섬·꼭짓점 맞닿는 피라미드 쌍·격자 꼭짓점 핀치(256 중 10) 제거
+- [x] 피라미드 삽입(apex=제거셀 중심) + 내부 스킨 폐합 단언 — 모서리 둘·꼭짓점 부채꼴 하나
+- [x] discrete sandwich 버퍼(좌표-정확 재매핑, 스킨 삼각형 수 불변) — 영역(스킨 덩어리 안 − 솔리드, 보이드)마다 볼륨
+- [x] 게이트: 체적 폐합 + assert_conformal + watertight — 체적 상대 1e-9(실측 ~1e-16), 면 해시, air.stl 수밀(기존 검증)
+- [x] fallback_to_tetra 자동 폴백 + 패딩 하한 (buffer_layers+2)·h — 하한 미달은 박스를 키우지 않고 폴백(산출 = tetra 바이트 같음), 시험 tests/test_pre_deferred_k2.py [A71b]
+- [ ] 실제(비합성) STEP 헥사 코어 실증 · 코어 국부 세분(지금은 균일 칸)

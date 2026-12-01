@@ -2,8 +2,8 @@
 
 > **한 줄 요약.** 솔리드 STEP 하나와 JSON 하나로, bounding box(+패딩)에서 솔리드를 뺀 **공기영역**을 경계추종 사면체로 채우고 공동/외곽 STL을 뽑는다.
 >
-> 소스 `occProject/Generators/KooAirMesh/` (AirMeshCore.py / AirMeshGenerator.py) · 후크 `KooAutomatedModeller.py`의 `GenerateAirMesh` + `elif mode == "AIRMESH"`
-> 설계 문서 `docs/PLAN_AirMeshGeneration.md` · 회귀 테스트 `tests/test_airmesh_regression.py` (29체크)
+> 소스 `occProject/Generators/KooAirMesh/` (AirMeshCore.py / AirMeshGenerator.py / AirMeshHexCore.py — `mesh.mode: "hex_core"`) · 후크 `KooAutomatedModeller.py`의 `GenerateAirMesh` + `elif mode == "AIRMESH"`
+> 설계 문서 `docs/PLAN_AirMeshGeneration.md` · 회귀 테스트 `tests/test_airmesh_regression.py` (29체크) · 헥사 코어 `tests/test_pre_deferred_k2.py` [A71b]
 > 이 문서의 예제 설정값은 전부 회귀 스위트에서 실제로 도는 값이다.
 
 ---
@@ -197,6 +197,23 @@ cd occProject/Generators
 
 기본 `hxt`가 실패하면 `fallback: true`(기본값)가 `delaunay` → `frontal` 사다리를 자동으로 탄다. 특정 알고리즘을 고정하고 싶을 때만 지정한다.
 
+### E10. 헥사 코어 + 피라미드 전이 (`mesh.mode: "hex_core"`)
+
+```json
+{
+  "airmesh_version": 1,
+  "input_step": "sphere_cyl.stp",
+  "mesh_size": 4.0,
+  "padding": 20.0,
+  "mesh": { "mode": "hex_core" }
+}
+```
+
+공기 대부분을 h 이하 균일 격자 **육면체**로 채우고, 솔리드 둘레만 **사면체 버퍼**로 경계를 따르며, 둘 사이를 **피라미드**(오면체)가 잇는다. 산출물 이름·물리그룹·리포트 틀은 tetra 와 같다([§4 hex_core](#meshmode-hex_core-헥사-코어)).
+
+- 패딩이 `(buffer_layers + 2) × mesh_size`(기본 4h) 보다 작으면 코어가 박스 벽에 닿지 못해 만들 수 없다 → 기본값 `fallback_to_tetra: true` 가 ⚠️ 와 함께 **tetra 로 폴백**한다(산출은 tetra 와 바이트 같음). 위 예는 4×4 = 16 ≤ 20 이라 헥사 코어가 된다(골든 예제의 padding 15 는 폴백).
+- 같은 h 의 tetra 보다 요소가 훨씬 적다(구 r5·h 0.25 실측: tetra 추정 약 400만 → 육면체 45.5만 + 피라미드 1만 + 사면체 11만, 6초).
+
 ---
 
 ## 4. 설정 레퍼런스
@@ -222,13 +239,30 @@ cd occProject/Generators
 
 | 키 | 기본값 | 의미 |
 |---|---|---|
-| `mode` | `"tetra"` | v1은 tetra만 (`hex_core`는 Phase 5 예약) |
-| `algorithm3d` | `"hxt"` | `hxt` \| `delaunay` \| `frontal` |
+| `mode` | `"tetra"` | `tetra` \| `hex_core`(헥사 코어 + 피라미드 전이 + 사면체 버퍼 — [아래](#meshmode-hex_core-헥사-코어)) |
+| `fallback_to_tetra` | `true` | `hex_core` 를 못 만들면 ⚠️ 와 함께 tetra 로. `false` 면 `E_HEX_CORE` 실패 |
+| `buffer_layers` | `2` | `hex_core`: 공동 둘레에서 코어를 깎아 낼 칸 층 수(1 이상). 패딩 하한 `(buffer_layers+2)·h` |
+| `algorithm3d` | `"hxt"` | `hxt` \| `delaunay` \| `frontal` (`hex_core` 는 버퍼 사면체에 쓴다) |
 | `fallback` | `true` | 실패 시 알고리즘 사다리 자동 재시도 |
 | `optimize` | `true` | 메시 품질 최적화 |
 | `threads` | `0` | 0 = 자동 |
 | `size_guard` | `true` | `h ≤ 0.25×최소솔리드대각` 클램프 + 경고 |
-| `max_estimated_elements` | `50000000` | 사전 요소수 가드 — 초과 시 실행 전 중단 |
+| `max_estimated_elements` | `50000000` | 사전 요소수 가드 — 초과 시 실행 전 중단 (`hex_core` 는 격자 칸 수에도) |
+
+### `mesh.mode: "hex_core"` (헥사 코어)
+
+`docs/PLAN_AirMeshGeneration.md` §8 계약 그대로 — 같은 설정·같은 산출물 이름·같은 리포트 틀이다. 소스 `KooAirMesh/AirMeshHexCore.py`.
+
+1. **공동 스킨.** OCC 공기 모델의 면을 h 로 2D 메시한다(tetra 와 같은 옵션). 버퍼는 이 이산 스킨을 따른다.
+2. **셀 분류.** 패딩 박스를 칸 크기 ≤ h 격자로 나눈다(박스에 딱 맞게). 스킨 삼각형 AABB 가 닿는 칸 = CUT(보수적), 박스 벽에서 6-연결로 닿는 CUT 아닌 칸 = AIR, AIR 를 26-이웃으로 `buffer_layers` 번 깎은 것 = 코어. 이어서 **매니폴드 수리**(코어 칸만 뺀다 — 단조 축소라 끝난다): 박스 벽 코어와 6-연결이 끊긴 섬, 꼭짓점에서만 맞닿는 피라미드 쌍(제거 칸의 코어 이웃이 맞은편 두 면뿐, 또는 맞은편 두 면만 빠짐), 격자 꼭짓점 핀치(2×2×2 배치 256 중 10).
+3. **피라미드.** 코어가 드러난 면마다 이웃 제거 칸 중심을 꼭짓점으로 하는 피라미드 하나(밑변 칸 면, 높이 칸 반). 침식 덕에 그 칸은 완전 공기라 피라미드가 공동과 겹치지 않는다. 짝 없는 피라미드 옆면 = 내부 스킨(닫힌 매니폴드를 단언).
+4. **버퍼.** 내부 스킨·공동 스킨을 gmsh 이산 면으로 넣어 영역마다(스킨 덩어리 안 − 그 안 솔리드, 속 빈 솔리드 안 보이드) 사면체로 채운다(`algorithm3d`·`fallback` 사다리). 스킨 절점은 좌표가 비트까지 같은지로 다시 잇고 스킨 삼각형 수가 그대로인지 단언한다.
+5. **게이트.** 체적 폐합 `V_hex + V_pyr + V_tet = V_box − V_solid(이산)`(상대 1e-9), 면 해시 정합(면마다 요소 둘 또는 하나, 경계 면 = 박스 사각형 + 공동 삼각형), 요소 부피 양수. 어긋나면 폴백.
+6. **박스 벽은 모두 육면체 면**이다 — 버퍼가 벽에 닿으면(패딩 부족) 폴백. `outer_box.stl` 은 그 사각형을 삼각형 둘로 나눠 쓴다.
+
+폴백(`fallback_to_tetra: true`, 기본): 위 어느 단계든 못 하면 경고 「hex_core 를 만들지 못해 tetra 로 폴백 — [코드] …」와 함께 2D 메시를 비우고 tetra 를 처음부터 돌린다 — 산출은 같은 설정의 tetra 와 바이트 같다. 리포트 `hex_core.status = "fallback"`, `hex_core.code`(`E_HEX_PADDING` 패딩 하한 · `E_HEX_TOO_LARGE` 칸 수 · `E_HEX_SURFACE` 공동 스킨 · `E_HEX_CLASSIFY` 벽에 닿는 공기 칸 없음 · `E_HEX_WALL` 버퍼가 벽에 닿음 · `E_HEX_REPAIR` · `E_HEX_SKIN` · `E_HEX_REGION` · `E_HEX_BUFFER` · `E_HEX_GATE` · `E_HEX_INTERNAL`), `mesh.mode = "tetra"`.
+
+리포트에 더해지는 것: `mesh.mode = "hex_core"`, `mesh.n_hexahedra`·`n_pyramids`·`n_elements_3d`(`n_tets` 는 사면체 수), `mesh.quality.by_type`(꼴별 minSICN), `mesh.quality.gamma` 는 사면체만(gmsh 는 육면체·피라미드에 0), `hex_core`(격자·칸 분류·수리 수·영역·게이트·타이밍).
 
 ### `outputs`
 
@@ -262,7 +296,7 @@ cd occProject/Generators
 | `airmesh_air.stl` | **주 산출물.** 공기영역 폐곡면(binary), 공기-외향 법선, signed volume = 이산 공기체적 |
 | `airmesh_cavity.stl` | **솔리드 스킨 = 내부 공동 면** |
 | `airmesh_outer_box.stl` | 패딩 박스 6면 |
-| `airmesh_air.msh` | 체적 사면체 메시 + 물리그룹(`air_volume`/`cavity`/`outer_box`) |
+| `airmesh_air.msh` | 체적 사면체 메시 + 물리그룹(`air_volume`/`cavity`/`outer_box`). `hex_core` 면 육면체(hex8)·피라미드(pyramid5)·사면체(tet4) 혼합, `outer_box` 는 사각형 — KooMSHImporter 가 HEXA8·PYRAMID5·TETRA4 로 읽는다 |
 | `airmesh_report.json` | **실패해도 항상 기록.** status/error, bbox, 불리언 재시도 이력, 품질(minSICN 히스토그램), 체적 검증, STL watertight, 타이밍, gmsh 로그 꼬리 |
 
 ---
@@ -293,6 +327,7 @@ python -c "import json;print(json.load(open('$OUT/airmesh_report.json'))['status
 | `E_QUALITY` | 역요소 존재 | `mesh_size` 조정. 산출물은 보존되니 리포트 히스토그램 확인 |
 | `E_STL_INVALID` | 비수밀 STL | 형상/패딩 재검토 |
 | `E_GMSH_INIT` | libgmsh 로드 실패 | **배포 문제.** dist에 `libgmsh.so.4.15` 누락 |
+| `E_HEX_CORE` | `hex_core` 를 못 만들었고 `fallback_to_tetra: false` | 리포트 `hex_core.code`·`reason` 확인 — 보통 패딩을 `(buffer_layers+2)·h` 이상으로 |
 | `E_INTERNAL` | 기타 | 리포트의 gmsh 로그 꼬리 확인 |
 
 ---
@@ -319,6 +354,8 @@ cd /home/koopark/serviceApptainers/appt313/opt/pyKooCAE
 
 커버 범위. 골든 재현(T1), 밀폐 보이드 체적(T2), 다중 솔리드(T3), 솔리드 선택 + 잔류메시 없음(T4), eps-pad 재시도(T5), 미터 스케일(T6), 실패 계약/리포트(T7), 서피스 모델 우아한 실패(T8), 한 면 밀착·공기 0(T9).
 
+`hex_core` 는 `./venv312/bin/python tests/test_pre_deferred_k2.py`(약 30초)의 [A71b] — 시험이 `.msh` 를 다시 읽어 면 해시 정합·요소 체적 합(속 빈 상자는 해석값)·꼴·물리그룹을 직접 세고, 폴백 산출이 tetra 와 바이트 같은지, 매니폴드 수리(합성 코어 + 무작위 200)를 본다.
+
 ---
 
 ## 9. 설계·배포 노트
@@ -333,4 +370,4 @@ cd /home/koopark/serviceApptainers/appt313/opt/pyKooCAE
 
 ## 10. 범위 밖 (v1 미구현)
 
-- `mesh.mode: "hex_core"` (헥사 코어 + 오면체 피라미드 전이) — Phase 5 계약, `docs/PLAN_AirMeshGeneration.md` §8에 예약되어 있다.
+- `mesh.mode: "hex_core"` 는 2026-12-01 구현했다([E10](#e10-헥사-코어--피라미드-전이-meshmode-hex_core)·[§4](#meshmode-hex_core-헥사-코어)). 남은 범위 밖: 코어의 국부 세분(코어는 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 폴백), 실제(비합성) STEP 에서의 헥사 코어 실증.

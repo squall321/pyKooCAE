@@ -301,8 +301,8 @@ mode("PBA", "ODB++ 압축파일(.zip/.tgz)에서 PCB + 부품 실장 보드(PBA)
             "길이 값은 m 단위로 넣고 내부에서 mm 로 바꾼다."],
      related=["PKG", "PCB"])
 
-mode("AIRMESH", "STEP 솔리드 주변 공기 영역을 경계 추종 사면체로 채우고 STL 스킨 추출",
-     category="메시", aliases=["air", "공기", "airmesh", "음향", "cfd", "stl"],
+mode("AIRMESH", "STEP 솔리드 주변 공기 영역을 경계 추종 사면체(또는 헥사 코어 + 피라미드 전이)로 채우고 STL 스킨 추출",
+     category="메시", aliases=["air", "공기", "airmesh", "음향", "cfd", "stl", "hex_core", "헥사", "피라미드"],
      when=["하우징·부품 주변 공기(음향·열·유동)용 체적 메시와 경계 STL 이 필요할 때"],
      syntax=["JSON 파일", '{"airmesh_version": 1, "input_step": "<STEP>", "mesh_size": <h>, ...}'],
      keys=[
@@ -315,6 +315,9 @@ mode("AIRMESH", "STEP 솔리드 주변 공기 영역을 경계 추종 사면체�
          K("solid_selection", "all | [1-based 인덱스]", "all", "빼낼 솔리드. 미선택 솔리드는 공기에 흡수"),
          K("heal", "auto|on|off", "auto", "형상 치유"),
          K("mesh.algorithm3d / mesh.optimize / mesh.max_estimated_elements", "-", "hxt / true / 5e7", "gmsh 세부"),
+         K("mesh.mode", "tetra|hex_core", "tetra", "hex_core = 균일 격자 육면체 코어 + 피라미드 전이 + 솔리드 둘레 사면체 버퍼(같은 산출물 이름)"),
+         K("mesh.buffer_layers", "정수 >= 1", "2", "hex_core: 솔리드 둘레에서 코어를 깎아 낼 칸 층 수. padding 은 (buffer_layers+2)·mesh_size 이상"),
+         K("mesh.fallback_to_tetra", "true|false", "true", "hex_core 를 못 만들면 경고와 함께 tetra 로 (false 면 E_HEX_CORE 실패)"),
          K("outputs.prefix / outputs.dir", "문자", "JSON 파일명 / 작업폴더", "산출물 이름·폴더"),
      ],
      examples=[Example("구·원통 솔리드 주변 15 mm 여유, 4 mm 사면체", """{
@@ -329,9 +332,23 @@ mode("AIRMESH", "STEP 솔리드 주변 공기 영역을 경계 추종 사면체�
                                 "골든 예제: pyKooCAE/Examples/automatedmodeller/airmesh_sphere/"],
                        verify={"parser": "airmesh", "expect": {
                            "errors": [], "cfg.mesh_size": 4.0, "cfg.padding": 15.0, "cfg.solid_selection": "all",
-                           "cfg.outputs.prefix": "airmesh"}})],
+                           "cfg.outputs.prefix": "airmesh"}}),
+               Example("같은 솔리드를 헥사 코어 + 피라미드 전이로 (padding 20 ≥ (2+2)×4)", """{
+  "airmesh_version": 1,
+  "input_step": "sphere_cyl.stp",
+  "mesh_size": 4.0,
+  "padding": 20.0,
+  "mesh": {"mode": "hex_core"}
+}""",
+                       explain=["공기 대부분이 4 mm 육면체, 솔리드 둘레만 사면체 버퍼, 둘 사이는 피라미드(.msh 에 hex8·pyramid5·tet4).",
+                                "padding 이 (buffer_layers+2)·mesh_size 보다 작거나 단계가 실패하면 경고와 함께 tetra 로 폴백",
+                                "(리포트 hex_core.status = fallback, mesh.mode = tetra). 성공이면 mesh.mode = hex_core."],
+                       verify={"parser": "airmesh", "expect": {
+                           "errors": [], "cfg.mesh.mode": "hex_core", "cfg.mesh.buffer_layers": 2,
+                           "cfg.mesh.fallback_to_tetra": True, "cfg.padding": 20.0}})],
      notes=["모든 padding 을 0 으로 주면 공기가 0 이라 E_BOOLEAN 으로 실패한다.",
-            "미세 형상(ECAD 등)은 mesh_size 가 작으면 요소가 폭증한다 — size_guard 가 막는다."],
+            "미세 형상(ECAD 등)은 mesh_size 가 작으면 요소가 폭증한다 — size_guard 가 막는다.",
+            "hex_core 는 같은 h 의 tetra 보다 요소가 훨씬 적다(코어 육면체). 박스 벽은 모두 육면체 면이어야 해서 padding 하한이 있다."],
      related=["PKG"])
 
 

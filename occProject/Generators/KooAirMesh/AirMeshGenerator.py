@@ -17,7 +17,9 @@ _CONFIG_DEFAULTS = {
     "heal": "auto",            # auto | always | never
     "heal_tolerance": 1e-8,
     "mesh": {
-        "mode": "tetra",       # v1: tetra만 (hex_core는 Phase 5 예약)
+        "mode": "tetra",       # tetra | hex_core(헥사 코어 + 피라미드 전이 + 사면체 버퍼 — PLAN §8)
+        "fallback_to_tetra": True,  # hex_core 를 못 만들면 tetra 로 (false 면 E_HEX_CORE 실패)
+        "buffer_layers": 2,    # hex_core: 공동 둘레에서 코어를 깎아 낼 칸 층 수(>=1) — 패딩 하한 (buffer_layers+2)·h
         "algorithm3d": "hxt",  # hxt | delaunay | frontal
         "fallback": True,
         "optimize": True,
@@ -109,8 +111,13 @@ def _validate(cfg, config_path, errors):
         errors.append("outputs.prefix는 null 또는 비어있지 않은 문자열")
     if outp["dir"] is not None and not isinstance(outp["dir"], str):
         errors.append("outputs.dir는 null 또는 문자열")
-    if cfg["mesh"]["mode"] != "tetra":
-        errors.append('mesh.mode는 v1에서 "tetra"만 지원 (hex_core는 Phase 5 예정)')
+    if cfg["mesh"]["mode"] not in ("tetra", "hex_core"):
+        errors.append('mesh.mode는 "tetra" | "hex_core" (현재: {v})'.format(v=cfg["mesh"]["mode"]))
+    if not isinstance(cfg["mesh"]["fallback_to_tetra"], bool):
+        errors.append("mesh.fallback_to_tetra는 true|false")
+    bl = cfg["mesh"]["buffer_layers"]
+    if not (isinstance(bl, int) and not isinstance(bl, bool) and bl >= 1):
+        errors.append("mesh.buffer_layers는 1 이상의 정수 (현재: {v})".format(v=bl))
     if cfg["mesh"]["algorithm3d"] not in ("hxt", "delaunay", "frontal"):
         errors.append("mesh.algorithm3d는 hxt|delaunay|frontal")
     if cfg["outputs"]["volume_mesh"] not in ("msh", "vtk", "both", "none"):
@@ -190,6 +197,9 @@ def run_from_config(config_path):
         report["status"] = "ok"
         for w in report["warnings"]:
             print("[AIRMESH] 경고: {w}".format(w=w))
+        if report["mesh"].get("mode") == "hex_core":
+            print("[AIRMESH] 헥사 코어 — 육면체 {a}개, 피라미드 {b}개".format(
+                a=report["mesh"]["n_hexahedra"], b=report["mesh"]["n_pyramids"]))
         print("[AIRMESH] 사면체 {n}개, minSICN {q:.3f}, 총 {t:.2f}초".format(
             n=report["mesh"]["n_tets"],
             q=report["mesh"]["quality"]["minSICN"]["min"],

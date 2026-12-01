@@ -11,6 +11,10 @@
   [A71a] KooElement 5절점 각뿔(PYRAMID5) — AddElementsfromMSH 에 5절점 갈래가 없어 gmsh 피라미드가 알림 없이 빠졌다(AIRMESH
         Phase 5 선행) → PYRAMID5 요소(면 다섯 바깥)·*ELEMENT_SOLID R16 꼴 N1 N2 N3 N4 N5 N5 N5 N5. KMM 리더는 덱 각뿔을 예전처럼
         퇴화 육면체로 읽는다(R3 결정 — 각뿔 덱 읽기·쓰기 바이트 그대로)
+  [A71b] AIRMESH Phase 5 mesh.mode = "hex_core" — 헥사 코어 + 피라미드 전이 + 사면체 버퍼(PLAN §8). 시험이 .msh 를 다시 읽어 면 해시
+        정합·요소 체적 합(속 빈 상자는 해석값 39656 정확)·꼴·물리그룹을 직접 센다(판정기는 아는 불량 — 사면체·육면체 하나 뺀 것을 잡는다).
+        패딩 미달·단계 실패는 fallback_to_tetra(기본)로 순수 tetra 와 바이트 같은 산출, false 면 E_HEX_CORE. 매니폴드 수리
+        (꼭짓점 핀치·각뿔 모래시계·코어 섬)는 합성 코어로 — 수리 전엔 스킨 판정이 실패하고, 무작위 200 개는 수리 뒤 늘 닫힌 매니폴드
 
 실행: venv312/bin/python tests/test_pre_deferred_k2.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -269,10 +273,391 @@ def a71a():
           got["deck_pyramid"] == ["HEXA8", [21, 22, 23, 24, 25, 25, 25, 25], None], str(got["deck_pyramid"]))
 
 
+# ---------------------------------------------------------------- A71 (b) AIRMESH hex_core
+A71B_COMMON = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import gmsh
+import numpy as np
+WD = sys.argv[2]
+
+
+def make_step(path, builder):
+    gmsh.initialize(readConfigFiles=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add("gen")
+        builder(gmsh.model.occ)
+        gmsh.model.occ.synchronize()
+        gmsh.write(path)
+    finally:
+        gmsh.finalize()
+
+
+def run(name, cfg):
+    from KooAirMesh.AirMeshGenerator import run_from_config
+    d = os.path.join(WD, name)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, "airmesh.json")
+    json.dump(cfg, open(p, "w"))
+    cwd = os.getcwd()
+    os.chdir(d)
+    try:
+        run_from_config(p)
+    finally:
+        os.chdir(cwd)
+    rp = os.path.join(d, "airmesh_report.json")
+    return d, (json.load(open(rp)) if os.path.exists(rp) else None)
+"""
+
+# 시험이 직접 세는 판정 — 모듈의 게이트를 믿지 않고 .msh 를 읽어 면 해시·체적·꼴을 다시 센다
+A71B_RUN = A71B_COMMON + r"""
+HEX6 = ((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6))
+
+
+def tetvol(X, t):
+    a, b, c, d = (X[t[:, k]] for k in range(4))
+    return np.einsum("ij,ij->i", np.cross(b - a, c - a), d - a) / 6.0
+
+
+def read_msh(path):
+    gmsh.initialize(readConfigFiles=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.open(path)
+        tags, xyz, _ = gmsh.model.mesh.getNodes()
+        pos = np.full(int(tags.max()) + 1, -1)
+        pos[tags] = np.arange(len(tags))
+        X = xyz.reshape(-1, 3)
+        el = {}
+        for et, _, en in zip(*gmsh.model.mesh.getElements(3)):
+            nn = gmsh.model.mesh.getElementProperties(et)[3]
+            el[int(et)] = pos[np.asarray(en, np.int64).reshape(-1, nn)]
+        groups = {}
+        for dim, ptag in gmsh.model.getPhysicalGroups():
+            name = gmsh.model.getPhysicalName(dim, ptag)
+            types = {}
+            for ent in gmsh.model.getEntitiesForPhysicalGroup(dim, ptag):
+                for et, _, en in zip(*gmsh.model.mesh.getElements(dim, ent)):
+                    nn = gmsh.model.mesh.getElementProperties(et)[3]
+                    types.setdefault(int(et), []).append(pos[np.asarray(en, np.int64).reshape(-1, nn)])
+            groups[name] = {"dim": dim, "types": {k: np.vstack(v) for k, v in types.items()}}
+        return X, el, groups
+    finally:
+        gmsh.finalize()
+
+
+def faces(el):
+    hexf = ((0, 3, 2, 1), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7))
+    H, P, T = el.get(5, np.zeros((0, 8), int)), el.get(7, np.zeros((0, 5), int)), el.get(4, np.zeros((0, 4), int))
+    q = np.vstack([H[:, list(f)] for f in hexf] + [P[:, [0, 1, 2, 3]]])
+    t = np.vstack([P[:, [a, b, 4]] for a, b in ((0, 1), (1, 2), (2, 3), (3, 0))]
+                  + [T[:, list(f)] for f in ((0, 1, 2), (0, 1, 3), (1, 2, 3), (0, 2, 3))])
+    return np.sort(q, axis=1), np.sort(t, axis=1)
+
+
+def conformal(el, bq, bt):
+    # 면마다 요소 둘(내부) 또는 하나(경계), 경계 면 = 박스 사각형 + 공동 삼각형 정확히
+    out = []
+    for f, b in zip(faces(el), (bq, bt)):
+        u, c = np.unique(f, axis=0, return_counts=True)
+        want = np.unique(np.sort(b, axis=1), axis=0)
+        out.append(bool(c.max() <= 2 and np.array_equal(u[c == 1], want)))
+    return all(out)
+
+
+def volume(X, el):
+    v = 0.0
+    neg = 0
+    for et, conn in el.items():
+        if et == 4:
+            vv = tetvol(X, conn)
+        elif et == 7:
+            vv = tetvol(X, conn[:, [0, 1, 2, 4]]) + tetvol(X, conn[:, [0, 2, 3, 4]])
+        else:
+            vv = sum(tetvol(X, conn[:, list(t)]) for t in HEX6)
+        neg += int((vv <= 0).sum())
+        v += float(vv.sum())
+    return v, neg
+
+
+out = {}
+step_h = os.path.join(WD, "hollow.step")
+make_step(step_h, lambda o: o.cut([(3, o.addBox(0, 0, 0, 20, 20, 20))], [(3, o.addBox(5, 5, 5, 10, 10, 10))]))
+step_s = os.path.join(WD, "sphere.step")
+make_step(step_s, lambda o: o.addSphere(0, 0, 0, 5))
+step_t = os.path.join(WD, "two.step")
+make_step(step_t, lambda o: (o.addSphere(0, 0, 0, 8), o.addBox(30, -5, -5, 10, 10, 10)))
+# 속 빈 상자: 솔리드 20³ − 10³ = 7000(평면이라 이산 = 해석). 박스는 리포트의 padded(OCC bbox 가 ~1e-7 부푼 값)로 센다
+cases = {"hollow": (step_h, 2.0, 8.0, 7000.0), "sphere": (step_s, 1.0, 5.0, None), "two": (step_t, 3.0, 12.0, None)}
+for name, (step, h, pad, solid) in cases.items():
+    d, rep = run(name, {"airmesh_version": 1, "input_step": step, "mesh_size": h, "padding": pad,
+                        "mesh": {"mode": "hex_core", "fallback_to_tetra": False}})
+    r = {"status": rep and rep["status"], "error": rep and rep.get("error")}
+    if rep and rep["status"] == "ok":
+        X, el, groups = read_msh(os.path.join(d, "airmesh_air.msh"))
+        bq = groups.get("outer_box", {}).get("types", {}).get(3, np.zeros((0, 4), int))
+        bt = groups.get("cavity", {}).get("types", {}).get(2, np.zeros((0, 3), int))
+        v, neg = volume(X, el)
+        hc = rep["hex_core"]
+        bmin, bmax = (np.array(p) for p in rep["bbox"]["padded"])
+        exact = float(np.prod(bmax - bmin)) - solid if solid is not None else None
+        bad = dict(el)
+        bad[4] = el[4][:-1]                          # 아는 불량: 사면체 하나를 뺀다
+        bad_hex = dict(el)
+        bad_hex[5] = el[5][1:]                       # 아는 불량: 육면체 하나를 뺀다
+        from KooCAEManager.KooNode import NodeManager
+        from KooCAEManager.KooElement import ElementManager
+        from KooCAEManager.KooMeshImporter import KooMSHImporter
+        nm = NodeManager()
+        em = ElementManager(nm)
+        imp = KooMSHImporter(nm, em)
+        imp.import_msh_file(os.path.join(d, "airmesh_air.msh"))
+        imp.UpdateManager(0, 0, 3)
+        kinds = {}
+        for e in em.elements.values():
+            kinds[e.type] = kinds.get(e.type, 0) + 1
+        r.update({
+            "mode": rep["mesh"].get("mode"), "hc_status": hc.get("status"),
+            "n": [rep["mesh"].get("n_hexahedra"), rep["mesh"].get("n_pyramids"), rep["mesh"]["n_tets"]],
+            "msh_n": [len(el.get(5, [])), len(el.get(7, [])), len(el.get(4, []))],
+            "msh_types": sorted(el), "groups": {k: [g["dim"], sorted(g["types"])] for k, g in groups.items()},
+            "conformal": conformal(el, bq, bt), "conformal_bad_tet": conformal(bad, bq, bt),
+            "volume": v, "volume_bad_hex": volume(X, bad_hex)[0], "neg": neg, "exact": exact,
+            "air_stl": rep["volumes"]["air_discrete"], "watertight": rep["stl"]["air"]["watertight"],
+            "vs_expected": rep["volumes"].get("air_discrete_vs_expected_pct"),
+            "inverted": rep["mesh"]["quality"]["minSICN"]["n_inverted"],
+            "gamma_min": rep["mesh"]["quality"]["gamma"]["min"], "by_type": sorted(rep["mesh"]["quality"].get("by_type", {})),
+            "gate_rel": hc["gates"]["volume"]["rel_error"], "regions": [hc["n_buffer_regions"], hc["n_void_regions"]],
+            "kinds": kinds, "warnings": rep["warnings"]})
+    out[name] = r
+print("RESULT " + json.dumps(out))
+"""
+
+
+def a71b_cases():
+    d = BASE / "a71b_run"
+    d.mkdir()
+    rc, got, log = child(A71B_RUN, d, timeout=900)
+    check("[A71b] hex_core 실행 자식 rc 0 · 결과 있음(예전 코드는 mesh.mode 가 tetra 만이라 E_CONFIG)", rc == 0 and got is not None,
+          log[-1500:])
+    if not got:
+        return
+    for name, r in got.items():
+        ok = r["status"] == "ok"
+        check(f"[A71b] {name}: status ok · mesh.mode hex_core · hex_core.status ok(예전엔 E_CONFIG)",
+              ok and r.get("mode") == "hex_core" and r.get("hc_status") == "ok", str({k: r.get(k) for k in ("status", "error")}))
+        if not ok:
+            continue
+        check(f"  {name}: .msh 3차원 꼴 = 사면체·육면체·피라미드, 수 = 리포트 {r['n']}",
+              r["msh_types"] == [4, 5, 7] and r["msh_n"] == r["n"] and min(r["n"]) > 0, f"{r['msh_types']} {r['msh_n']}")
+        check(f"  {name}: 물리그룹 air_volume(3D)·cavity(삼각형만)·outer_box(사각형만)",
+              r["groups"] == {"air_volume": [3, [4, 5, 7]], "cavity": [2, [2]], "outer_box": [2, [3]]}, str(r["groups"]))
+        check(f"  {name}: 면 해시 정합(시험이 다시 셈) — 내부 면 둘, 경계 면 = 박스 사각형 + 공동 삼각형", r["conformal"])
+        check(f"  {name}: 판정기가 아는 불량(사면체 하나 뺌)을 잡는다", r["conformal_bad_tet"] is False)
+        exp = r["exact"] if r["exact"] is not None else r["air_stl"]
+        tol = 1e-9 if r["exact"] is not None else 1e-6          # 해석값(박스 − 7000) 또는 STL 체적(float32)
+        check(f"  {name}: 요소 체적 합(시험이 다시 셈) = 공기 체적 {exp:.6f}(상대 {tol:g}{', 해석값' if r['exact'] else ''}) "
+              "· 부피 0 이하 요소 없음",
+              abs(r["volume"] - exp) <= tol * exp and r["neg"] == 0, f"{r['volume']!r} vs {exp!r} neg={r['neg']}")
+        check(f"  {name}: 판정기가 아는 불량(육면체 하나 뺌)을 체적으로 잡는다", abs(r["volume_bad_hex"] - exp) > tol * exp)
+        check(f"  {name}: air.stl 수밀 · 이산 체적 오차 0.5% 안 · 역요소 0 · 모듈 게이트 체적 상대 1e-9 안",
+              r["watertight"] and abs(r["vs_expected"]) < 0.5 and r["inverted"] == 0 and r["gate_rel"] <= 1e-9, str(r))
+        check(f"  {name}: 품질 gamma 는 사면체만(0 아님) · 꼴별 minSICN", (r["gamma_min"] or 0) > 0
+              and r["by_type"] == ["Hexahedron 8", "Pyramid 5", "Tetrahedron 4"], f"{r['gamma_min']} {r['by_type']}")
+        check(f"  {name}: KooMSHImporter(A71a)가 HEXA8·PYRAMID5·TETRA4 를 리포트 수대로 읽는다",
+              r["kinds"] == {"HEXA8": r["n"][0], "PYRAMID5": r["n"][1], "TETRA4": r["n"][2]}, str(r["kinds"]))
+        check(f"  {name}: 경고 없음", r["warnings"] == [], str(r["warnings"]))
+    if got.get("hollow", {}).get("status") == "ok":
+        check("[A71b] hollow: 버퍼 영역 1 · 보이드 영역 1(속 빈 상자의 안 공기는 사면체만)", got["hollow"]["regions"] == [1, 1],
+              str(got["hollow"]["regions"]))
+
+
+# 폴백·설정 — 폴백 산출은 순수 tetra(delaunay — 실행마다 같다) 산출과 바이트 같다
+A71B_FALLBACK = A71B_COMMON + r"""
+import filecmp
+from KooAirMesh import AirMeshHexCore as HC
+step = sys.argv[3]
+out = {}
+base = {"airmesh_version": 1, "input_step": step, "mesh_size": 4.0, "padding": 15.0, "mesh": {"algorithm3d": "delaunay"}}
+d0, r0 = run("tetra", base)
+
+
+def same(d):
+    return {f: filecmp.cmp(os.path.join(d0, f), os.path.join(d, f), shallow=False)
+            for f in ("airmesh_air.msh", "airmesh_air.stl", "airmesh_cavity.stl", "airmesh_outer_box.stl")}
+
+
+def hexcfg(**mesh):
+    c = json.loads(json.dumps(base))
+    c["mesh"].update({"mode": "hex_core"}, **mesh)
+    return c
+
+
+d1, r1 = run("fb_padding", hexcfg())
+out["fb_padding"] = {"status": r1["status"], "mode": r1["mesh"].get("mode"), "hex_core": r1.get("hex_core"),
+                     "warnings": r1["warnings"], "same": same(d1)}
+d2, r2 = run("nofb", hexcfg(fallback_to_tetra=False))
+out["nofb"] = {"status": r2["status"], "error": r2.get("error"), "hex_core": r2.get("hex_core"),
+               "stl": os.path.exists(os.path.join(d2, "airmesh_air.stl"))}
+orig = HC._mesh_buffer
+HC._mesh_buffer = lambda *a, **k: (_ for _ in ()).throw(HC.HexCoreInfeasible("E_HEX_BUFFER", "주입한 실패"))
+try:
+    d3, r3 = run("fb_buffer", hexcfg(buffer_layers=1))
+finally:
+    HC._mesh_buffer = orig
+out["fb_buffer"] = {"status": r3["status"], "mode": r3["mesh"].get("mode"), "hex_core": r3.get("hex_core"), "same": same(d3)}
+from KooAirMesh.AirMeshGenerator import load_config
+cfgs = {}
+for key, mesh in (("typo", {"mode": "hexcore"}), ("bl0", {"mode": "hex_core", "buffer_layers": 0}),
+                  ("blbool", {"mode": "hex_core", "buffer_layers": True}), ("fbstr", {"mode": "hex_core", "fallback_to_tetra": "yes"}),
+                  ("ok", {"mode": "hex_core", "buffer_layers": 3, "fallback_to_tetra": False})):
+    p = os.path.join(WD, key + ".json")
+    json.dump({"airmesh_version": 1, "input_step": step, "mesh_size": 4.0, "mesh": mesh}, open(p, "w"))
+    cfg, errors, warnings = load_config(p)
+    cfgs[key] = {"errors": errors, "warnings": warnings, "mesh": cfg and cfg["mesh"]}
+out["cfg"] = cfgs
+print("RESULT " + json.dumps(out, ensure_ascii=False))
+"""
+
+
+def a71b_fallback():
+    d = BASE / "a71b_fb"
+    d.mkdir()
+    golden = ROOT / "Examples" / "automatedmodeller" / "airmesh_sphere" / "sphere_cyl.stp"
+    rc, got, log = child(A71B_FALLBACK, d, golden, timeout=900)
+    check("[A71b] 폴백·설정 자식 rc 0 · 결과 있음", rc == 0 and got is not None, log[-1500:])
+    if not got:
+        return
+    f = got["fb_padding"]
+    check("[A71b] 패딩 미달(15 < (2+2)·4) + fallback_to_tetra 기본: status ok · mode tetra · hex_core fallback E_HEX_PADDING · ⚠️",
+          f["status"] == "ok" and f["mode"] == "tetra" and (f["hex_core"] or {}).get("status") == "fallback"
+          and (f["hex_core"] or {}).get("code") == "E_HEX_PADDING" and any("tetra 로 폴백" in w for w in f["warnings"]), str(f))
+    check("  폴백 산출(msh·STL 셋)이 순수 tetra 와 바이트 같다", all(f["same"].values()), str(f["same"]))
+    n = got["nofb"]
+    check("[A71b] fallback_to_tetra false: status failed · E_HEX_CORE · 산출 없음",
+          n["status"] == "failed" and (n["error"] or {}).get("code") == "E_HEX_CORE" and not n["stl"], str(n))
+    b = got["fb_buffer"]
+    check("[A71b] 2D 메시 뒤 버퍼 단계 실패(주입): 폴백 mode tetra · 산출이 순수 tetra 와 바이트 같다(2D 메시를 비우고 다시 한다)",
+          b["status"] == "ok" and b["mode"] == "tetra" and (b["hex_core"] or {}).get("code") == "E_HEX_BUFFER"
+          and all(b["same"].values()), str(b))
+    c = got["cfg"]
+    check("[A71b] 설정: mode 오타·buffer_layers 0·true·fallback_to_tetra 글자 → 오류, 바른 hex_core 설정은 오류 없음",
+          all(c[k]["errors"] for k in ("typo", "bl0", "blbool", "fbstr")) and c["ok"]["errors"] == []
+          and c["ok"]["mesh"]["buffer_layers"] == 3 and c["ok"]["mesh"]["fallback_to_tetra"] is False,
+          json.dumps(c, ensure_ascii=False)[:1500])
+
+
+# 수리·스킨 판정 단위 시험(합성 코어 — gmsh 없음)
+A71B_UNIT = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+from KooAirMesh import AirMeshHexCore as HC
+out = {}
+
+
+def skin_ok(core):
+    g = [np.arange(k + 1, dtype=float) for k in core.shape]
+    fm = HC._build_core_mesh(core, g)
+    try:
+        HC._assert_closed_manifold(fm["skin"], "스킨")
+        return True
+    except HC.HexCoreInfeasible as e:
+        return e.code
+
+
+# 꼭짓점으로만 맞닿는 코어 둘(C2) — 꼭짓점 (3,3,3) 둘레 여덟 칸 중 (2,2,2)·(3,3,3) 만 코어
+c2 = np.ones((7, 7, 7), bool)
+c2[2:4, 2:4, 2:4] = False
+c2[2, 2, 2] = c2[3, 3, 3] = True
+# 맞은편 두 면만 코어인 제거 칸(각뿔 모래시계) — 1×3×3 판을 빼고 가운데 칸은 ±x 만 코어
+hg = np.ones((7, 7, 7), bool)
+hg[3, 2:5, 2:5] = False
+# 벽과 6-연결이 끊긴 코어 섬 — 속 빈 껍질 안의 코어 한 덩이
+isl = np.ones((9, 9, 9), bool)
+isl[2:7, 2:7, 2:7] = False
+isl[4, 4, 4] = True
+for name, core in (("c2", c2), ("hourglass", hg), ("island", isl)):
+    fixed, rep = HC._repair(core)
+    out[name] = {"before": skin_ok(core) if name != "island" else None, "after": skin_ok(fixed), "rep": rep,
+                 "monotone": bool(not (fixed & ~core).any()), "removed": int((core & ~fixed).sum())}
+# 무작위 코어 200 개 — 수리 뒤 스킨은 늘 닫힌 매니폴드(꼭짓점 부채꼴 하나), 덩어리마다 구멍(부호 음수), 벽 칸은 그대로
+rng = np.random.default_rng(20261201)
+fuzz = {"ok": 0, "bad": [], "repaired": 0}
+for trial in range(200):
+    n = rng.integers(6, 13, size=3)
+    core = np.ones(n, bool)
+    inner = np.zeros(n, bool)
+    inner[1:-1, 1:-1, 1:-1] = True
+    I, J, K = np.indices(n)
+    for _ in range(rng.integers(1, 5)):
+        c = [rng.integers(1, k - 1) for k in n]
+        r = rng.uniform(0.5, 3.0)
+        core &= ~((((I - c[0]) ** 2 + (J - c[1]) ** 2 + (K - c[2]) ** 2) <= r * r) & inner)
+    core &= ~((rng.random(n) < rng.uniform(0.0, 0.25)) & inner)
+    fixed, rep = HC._repair(core)
+    fuzz["repaired"] += int(bool(rep["islands"] or rep["apex"] or rep["vertex"]))
+    g = [np.arange(k + 1, dtype=float) for k in n]
+    fm = HC._build_core_mesh(fixed, g)
+    good = bool(fixed[~inner].all()) and not (fixed & ~core).any() and skin_ok(fixed) is True
+    if good and len(fm["skin"]):
+        lab, bad = HC._components(fm["skin"])
+        good = bad == 0 and all(HC._signed_volume(fm["xyz"], fm["skin"][lab == k]) < 0 for k in range(lab.max() + 1))
+    if good:
+        fuzz["ok"] += 1
+    else:
+        fuzz["bad"].append(trial)
+out["fuzz"] = fuzz
+out["bad_vertex_configs"] = int(HC._BAD_VERTEX.sum())
+print("RESULT " + json.dumps(out, ensure_ascii=False))
+"""
+
+
+def a71b_unit():
+    rc, got, log = child(A71B_UNIT, timeout=600)
+    check("[A71b] 수리 단위 자식 rc 0 · 결과 있음", rc == 0 and got is not None, log[-1500:])
+    if not got:
+        return
+    check("[A71b] 격자 꼭짓점 핀치 표 — 나쁜 배치 10(꼭짓점으로만 맞닿는 둘 4 + 모서리로 엇갈린 쌍 6)", got["bad_vertex_configs"] == 10,
+          str(got["bad_vertex_configs"]))
+    for name, why in (("c2", "꼭짓점으로만 맞닿는 코어 둘"), ("hourglass", "맞은편 두 면만 코어인 제거 칸")):
+        r = got[name]
+        check(f"[A71b] {why}: 수리 전 스킨 판정이 핀치로 실패(E_HEX_SKIN) → 수리 뒤 닫힌 매니폴드 · 코어만 뺌",
+              r["before"] == "E_HEX_SKIN" and r["after"] is True and r["monotone"] and r["removed"] >= 1, str(r))
+    r = got["island"]
+    check("[A71b] 벽과 끊긴 코어 섬: 수리가 섬을 뺀다(섬 1칸) · 뒤 스킨 닫힌 매니폴드",
+          r["rep"]["islands"] == 1 and r["after"] is True and r["monotone"], str(r))
+    f = got["fuzz"]
+    check(f"[A71b] 무작위 코어 200 — 수리 뒤 스킨 모두 닫힌 매니폴드·구멍만·벽 칸 그대로(수리 {f['repaired']}건)",
+          f["ok"] == 200 and f["repaired"] > 0, str(f))
+
+
+def a71b_cli():
+    """실제 진입점 — KooAutomatedModeller.py AIRMESH 로 hex_core 설정 하나."""
+    d = BASE / "a71b_cli"
+    d.mkdir()
+    golden = ROOT / "Examples" / "automatedmodeller" / "airmesh_sphere" / "sphere_cyl.stp"
+    shutil.copy(golden, d)
+    (d / "hex.json").write_text(json.dumps({"airmesh_version": 1, "input_step": "sphere_cyl.stp", "mesh_size": 4.0,
+                                            "padding": 20.0, "mesh": {"mode": "hex_core"}}))
+    r = subprocess.run([PY, "KooAutomatedModeller.py", "AIRMESH", "hex.json", str(d)], cwd=GEN, capture_output=True,
+                       text=True, timeout=600)
+    rep = json.loads((d / "hex_report.json").read_text()) if (d / "hex_report.json").exists() else {}
+    check("[A71b] KAM AIRMESH 진입점: rc 0 · 'Complete AIRMESH' · 헥사 코어 줄 · report mode hex_core",
+          r.returncode == 0 and "Complete AIRMESH" in r.stdout and "[AIRMESH] 헥사 코어" in r.stdout
+          and rep.get("mesh", {}).get("mode") == "hex_core", (r.stdout + r.stderr)[-1500:])
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a98()
     a71a()
+    print("[A71b] AIRMESH hex_core — 헥사 코어 + 피라미드 전이 + 사면체 버퍼, 폴백, 수리")
+    a71b_unit()
+    a71b_cases()
+    a71b_fallback()
+    a71b_cli()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")

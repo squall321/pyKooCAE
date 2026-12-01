@@ -268,7 +268,17 @@ cd occProject/Generators
 <tr>
   <td><code>mode</code></td>
   <td><code>&quot;tetra&quot;</code></td>
-  <td>v1은 tetra만 (<code>hex_core</code>는 Phase 5 예약)</td>
+  <td><code>tetra</code> | <code>hex_core</code>(헥사 코어 + 피라미드 전이 + 사면체 버퍼 — 자세한 것은 airmesh.md §4)</td>
+</tr>
+<tr>
+  <td><code>fallback_to_tetra</code></td>
+  <td><code>true</code></td>
+  <td><code>hex_core</code> 를 못 만들면 경고와 함께 tetra 로. <code>false</code> 면 <code>E_HEX_CORE</code> 실패</td>
+</tr>
+<tr>
+  <td><code>buffer_layers</code></td>
+  <td><code>2</code></td>
+  <td><code>hex_core</code>: 공동 둘레에서 코어를 깎아 낼 칸 층 수(1 이상). 패딩 하한 <code>(buffer_layers+2)·h</code></td>
 </tr>
 <tr>
   <td><code>algorithm3d</code></td>
@@ -511,7 +521,7 @@ python -c &quot;import json;print(json.load(open('$OUT/airmesh_report.json'))['s
 <hr />
 <h2 id="10-범위-밖-v1-미구현">10. 범위 밖 (v1 미구현)</h2>
 <ul>
-<li><code>mesh.mode: &quot;hex_core&quot;</code> (헥사 코어 + 오면체 피라미드 전이) — Phase 5 계약, <code>docs/PLAN_AirMeshGeneration.md</code> §8에 예약되어 있다.</li>
+<li><code>mesh.mode: &quot;hex_core&quot;</code> 는 2026-12-01 구현했다(airmesh.md E10·§4). 남은 범위 밖: 코어의 국부 세분(코어는 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 폴백), 실제(비합성) STEP 에서의 헥사 코어 실증.</li>
 </ul>
 
 </div></body></html>
