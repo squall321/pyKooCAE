@@ -6,11 +6,17 @@
          키로 써, ID 없는 경계(*BOUNDARY_SPC_NODE·_SPC_SET·_PRESCRIBED_MOTION_NODE)가 받은 자동 번호나 종류가 다른 덱 ID 와 겹치면 앞
          경계가 rc 0 으로 사라졌다(*BOUNDARY_SPC_NODE + *BOUNDARY_SPC_SET_ID 1 → SPC_NODE 소실). DTI 가 dynain 의 경계를 합칠 때도 같은
          키를 덮었다 → 겹치면 자동 번호 쪽을 새 번호로 옮기고(덱 번호는 그대로 쓴다), 둘 다 덱 번호면 새 키에 담는다
+  [A163] (F1 발견) DWI OutsideRigidElement·OutsideRigidPart(그리고 같은 판정을 쓰는 DampingSpring 의 바깥 잘라 내기)가 요소의 꼭짓점이
+         모두 충격점 둘레 공(반지름 BoundaryDistance) 밖이면 「밖」으로 봐, BoundaryDistance 가 요소보다 작으면 충격점이 든 요소까지
+         강체가 되거나(S2 덱 판 9요소 모두) 지워졌다(DampingSpring 은 시편이 통째로 사라졌다) → 요소 꼴(꼭짓점의 볼록 껍질)에서 충격점까지
+         가장 가까운 거리가 BoundaryDistance 이하면 밖이 아니다. 바꿀 것이 남지 않으면 F1 A152 규칙(*SpecimenModified 없음·알림)
 
 실행: venv312/bin/python tests/test_pre_deferred_f3.py [항목…]   (항목 없으면 모두 — 예: a167)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 LS-DYNA 없이 판정한다 — dynain 은 앞 단계 덱 절점을 옮기고 초기 응력 카드를 단 것으로 대신한다.
 """
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,9 +34,14 @@ def check(name, cond, detail=""):
         FAILS.append("%s %s" % (name, detail))
 
 
-def rows_of(t, kw):
-    """정확히 kw 인 블록마다 데이터 줄 목록(줄 끝 공백 뺌)."""
-    return [[r.rstrip() for r in rows] for _, rows in R.kw_blocks(t, kw)]
+def child(code, timeout=600):
+    """KMM 모듈을 자식 프로세스로 — 옛 코드(KMM_GEN)로도 같은 시험을 돌린다. (종료 코드, RESULT json, 출력)."""
+    r = subprocess.run([R.PY, "-c", code, str(R.GEN)], capture_output=True, text=True, timeout=timeout, env=R.ENV)
+    got = None
+    for ln in r.stdout.splitlines():
+        if ln.startswith("RESULT "):
+            got = json.loads(ln[7:])
+    return r.returncode, got, r.stdout + r.stderr
 
 
 # ── A167 경계 번호 겹침 ────────────────────────────────────────────────────────────────────────────────────────
@@ -127,9 +138,128 @@ def a167():
           rc1 == 0 and rc2 == 0 and has(st, "*BOUNDARY_SPC_NODE", 1) and has(st, "*BOUNDARY_SPC_NODE", 2), f"rc={rc1}/{rc2} {st} " + log2[-300:])
 
 
+# ── A163 충격점 둘레 공 판정 ────────────────────────────────────────────────────────────────────────────────────
+A163_UNIT = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from KooCAEManager.KooElement import element_touches_ball as T
+class N:
+    def __init__(s, i, x, y, z): s.id, s.x, s.y, s.z = i, x, y, z
+class E:
+    def __init__(s, typ, pts): s.type, s.nodes = typ, [N(k + 1, *p) for k, p in enumerate(pts)]
+sq = E("QUAD4", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])
+cube = E("HEXA8", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
+tet = E("HEXA8", [(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2)] + [(0, 0, 2)] * 4)
+tet.nodes[4:] = [tet.nodes[3]] * 4                     # 퇴화 육면체 꼴 사면체(N4 = N5..N8)
+seg = E("LINE3", [(0, 0, 0), (2, 0, 0), (1, 5, 0)])   # 보 — N3 은 방향 절점(요소 꼴이 아니다)
+line = E("TRI3", [(0, 0, 0), (1, 0, 0), (2, 0, 0)])   # 넓이 0 삼각형
+warp = E("QUAD4", [(0, 0, 0), (1, 0, 0.3), (1, 1, 0), (0, 1, 0.3)])
+tet10 = E("TETRA10", [(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2), (9, 9, 9), (9, 9, 9), (9, 9, 9), (9, 9, 9), (9, 9, 9), (9, 9, 9)])
+got = {
+    "sq_in_face": T(sq, 0.5, 0.5, 0.0, 0.1), "sq_above_far": T(sq, 0.5, 0.5, 0.2, 0.1), "sq_above_near": T(sq, 0.5, 0.5, 0.2, 0.25),
+    "sq_edge_far": T(sq, 1.5, 0.5, 0.0, 0.4), "sq_edge_near": T(sq, 1.5, 0.5, 0.0, 0.6),
+    "sq_corner_far": T(sq, 1.5, 1.5, 0.0, 0.7), "sq_corner_near": T(sq, 1.5, 1.5, 0.0, 0.71),
+    "cube_inside": T(cube, 0.5, 0.5, 0.5, 0.1), "cube_top_far": T(cube, 0.5, 0.5, 1.3, 0.25), "cube_top_near": T(cube, 0.5, 0.5, 1.3, 0.35),
+    "cube_on_face": T(cube, 0.5, 0.5, 1.0, 0.01), "far_box": T(cube, 50.0, 50.0, 50.0, 1.0),
+    "tet_inside": T(tet, 0.3, 0.3, 0.3, 0.01), "tet_outside": T(tet, 1.0, 1.0, 1.0, 0.1),
+    "seg_far": T(seg, 1.0, 0.3, 0.0, 0.2), "seg_near": T(seg, 1.0, 0.3, 0.0, 0.4), "seg_dir_node": T(seg, 1.0, 3.0, 0.0, 0.5),
+    "line_near": T(line, 1.5, 0.1, 0.0, 0.2), "line_far": T(line, 1.5, 0.3, 0.0, 0.2),
+    "warp_mid": T(warp, 0.5, 0.5, 0.15, 0.05), "tet10_mid_nodes": T(tet10, 5.0, 5.0, 5.0, 1.0),
+}
+print("RESULT " + json.dumps(got))
+"""
+A163_WANT = {"sq_in_face": True, "sq_above_far": False, "sq_above_near": True, "sq_edge_far": False, "sq_edge_near": True,
+             "sq_corner_far": False, "sq_corner_near": True, "cube_inside": True, "cube_top_far": False, "cube_top_near": True,
+             "cube_on_face": True, "far_box": False, "tet_inside": True, "tet_outside": False, "seg_far": False, "seg_near": True,
+             "seg_dir_node": False, "line_near": True, "line_far": False, "warp_mid": True, "tet10_mid_nodes": False}
+
+
+def rect_d(px, py, x0, y0, x1, y1):
+    """점에서 축 나란한 사각형까지 거리(판 덱의 정답 — 구현과 따로 셈)."""
+    dx = max(x0 - px, 0.0, px - x1)
+    dy = max(y0 - py, 0.0, py - y1)
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def pids(t, kw):
+    """{EID: PID} — 같은 EID 가 둘이면 마지막."""
+    return {e: v[-1][0] for e, v in R.elements(t, kw).items() if e > 0}
+
+
+def hexblock(nx, ny, h=1.0):
+    """솔리드 판(육면체 nx×ny×1, 크기 h) 덱 — 윗면 z = h."""
+    nid = lambda i, j, k: k * (nx + 1) * (ny + 1) + j * (nx + 1) + i + 1
+    pts = {nid(i, j, k): (i * h, j * h, k * h) for k in range(2) for j in range(ny + 1) for i in range(nx + 1)}
+    rows = "".join(f"{j * nx + i + 1:8d}{1:8d}" + "".join(f"{nid(*c):8d}" for c in ((i, j, 0), (i + 1, j, 0), (i + 1, j + 1, 0), (i, j + 1, 0),
+                                                                                   (i, j, 1), (i + 1, j, 1), (i + 1, j + 1, 1), (i, j + 1, 1))) + "\n"
+                   for j in range(ny) for i in range(nx))
+    return ("*KEYWORD\n*CONTROL_TERMINATION\n" + f10(0.001) + R.node_block(pts) + "*ELEMENT_SOLID\n" + rows + R.part(1) + R.SOLID1
+            + R.ELASTIC + "*END\n")
+
+
+def a163():
+    print("[A163] 충격점 둘레 공 판정 — 꼭짓점이 모두 밖이어도 요소 꼴이 공에 닿으면 밖이 아니다(충격점이 든 요소를 강체로 바꾸거나 지우지 않는다)")
+    rc, got, log = child(A163_UNIT)
+    bad = {k: (got or {}).get(k) for k in A163_WANT if (got or {}).get(k) != A163_WANT[k]}
+    check("[A163] element_touches_ball — 셸 면·변·꼭짓점, 솔리드 속·면, 퇴화 사면체, 보(방향 절점 뺌), 넓이 0 삼각형, 뒤틀린 셸, 중간 절점",
+          rc == 0 and not bad, f"rc={rc} 틀림 {bad} " + log[-300:])
+    # S2 덱(3×3 셸, 메시 1.0, 충격점 (1.5, 1.5)) BoundaryDistance 0.6 — 정답: 충격 요소 5·변 이웃 2·4·6·8 은 공에 닿고 구석 1·3·7·9 는 밖
+    near = {3 * i + j + 1 for i in range(3) for j in range(3) if rect_d(1.5, 1.5, j, i, j + 1, i + 1) <= 0.6}
+    check("[A163] (정답 셈) S2 덱 공에 닿는 요소 = 5·2·4·6·8", near == {2, 4, 5, 6, 8}, f"{near}")
+    for mode in ("OutsideRigidElement", "DampingSpring"):
+        d, rc, log = R.run(f"f3_a163_{mode}", {"model.k": C.PLATE}, C.dwi_opt(mode, C.IMPS[0][1], "BoundaryDistance,0.6\n"))
+        rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+        t, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+        el = {e: p for e, p in pids(t, "*ELEMENT_SHELL").items() if e <= 9}
+        sm = C.directive(txt, "SpecimenModified") or []
+        if mode == "OutsideRigidElement":
+            ok = el and {e for e, p in el.items() if p == 1} == near and all(p != 1 for e, p in el.items() if e not in near) and len(el) == 9
+            what = "충격 요소 5 와 변 이웃이 변형체(PID 1), 구석 넷만 강체"
+        else:
+            ok = set(el) == near and all(p == 1 for p in el.values())
+            what = "충격 요소 5 와 변 이웃이 남고 구석 넷만 지운다(예전엔 시편이 통째로 사라졌다)"
+        check(f"[A163] {mode} S2 덱 BoundaryDistance 0.6: {what} — *SpecimenModified 4개",
+              rc == 0 and ok and "4개" in ",".join(sm), f"rc={rc} {el} {sm} " + log[-300:])
+    # OutsideRigidPart — 충격점이 든 판은 공에 닿아 그대로: 바꾼 것이 없어 A152 규칙(*SpecimenModified 없음·알림), 다음 DTI 가 이어 간다
+    d, rc, log = R.run("f3_a163_orp", {"model.k": C.PLATE}, C.dwi_opt("OutsideRigidPart", C.IMPS[0][1], "BoundaryDistance,0.6\n"))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    t, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+    el = {e: p for e, p in pids(t, "*ELEMENT_SHELL").items() if e <= 9}
+    check("[A163] OutsideRigidPart S2 덱 BoundaryDistance 0.6: 판 9요소 모두 변형체(예전엔 판 전체 강체), *SpecimenModified 없음·알림",
+          rc == 0 and len(el) == 9 and all(p == 1 for p in el.values()) and C.directive(txt, "SpecimenModified") is None
+          and "바꾸지 않" in log, f"rc={rc} {el} {C.directive(txt, 'SpecimenModified')} " + log[-300:])
+    _, rc2, log2, t2 = C.dti("f3_a163_orp_dti", "DropWeightImpactTestSet.k", t, txt, C.dynain_of(C.PLATE, "shell"))
+    check("[A163] OutsideRigidPart 바꾼 것 없음: 다음 단계 DTI 가 rc 0 으로 _dti.k 를 만든다", rc2 == 0 and bool(t2), f"rc={rc2} " + log2[-300:])
+    d, rc, log = R.run("f3_a163_orp_far", {"model.k": C.PLATE_FAR}, C.dwi_opt("OutsideRigidPart", C.IMPS[0][1], "BoundaryDistance,0.6\n"))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    t, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+    el = pids(t, "*ELEMENT_SHELL")
+    sm = C.directive(txt, "SpecimenModified") or []
+    check("[A163] OutsideRigidPart 판 + 멀리 떨어진 파트 2: 판은 그대로, 파트 2 만 강체 — *SpecimenModified(파트 2)",
+          rc == 0 and all(el.get(e) == 1 for e in range(1, 10)) and el.get(100) not in (None, 2) and "파트 2" in ",".join(sm),
+          f"rc={rc} {el} {sm} " + log[-300:])
+    # 솔리드 판(3×3×1 육면체, 크기 1) — 충격점 (1.5, 1.5) 은 가운데 육면체 윗면 위: 그 육면체와 변 이웃은 변형체
+    d, rc, log = R.run("f3_a163_solid", {"model.k": hexblock(3, 3)}, C.dwi_opt("OutsideRigidElement", C.IMPS[0][1], "BoundaryDistance,0.6\n"))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    el = {e: p for e, p in pids(rs[0][1], "*ELEMENT_SOLID").items() if e <= 9} if rs else {}
+    check("[A163] OutsideRigidElement 솔리드 판 BoundaryDistance 0.6: 충격점이 윗면에 든 육면체 5 와 변 이웃 2·4·6·8 이 변형체, 구석 넷만 강체",
+          rc == 0 and len(el) == 9 and {e for e, p in el.items() if p == 1} == {2, 4, 5, 6, 8}, f"rc={rc} {el} " + log[-300:])
+    # 큰 BoundaryDistance 의 가장자리 띠 — 충격점 (0.5, 0.5)·3.52: 요소 21·5 는 변 위 점이 3.5 라 공에 걸치지만 꼭짓점은 3.536 으로 밖
+    import test_pre_deferred_f1 as F1
+    near6 = {5 * i + j + 1 for i in range(5) for j in range(5) if rect_d(0.5, 0.5, j, i, j + 1, i + 1) <= 3.52}
+    nodes6 = {5 * i + j + 1 for i in range(5) for j in range(5)
+              if min(((x - 0.5) ** 2 + (y - 0.5) ** 2) ** 0.5 for x in (j, j + 1) for y in (i, i + 1)) <= 3.52}
+    check("[A163] (정답 셈) 6×6 판 (0.5, 0.5)·3.52: 공에 닿는 요소 = 꼭짓점이 든 요소 + 21·5", near6 - nodes6 == {5, 21}, f"{sorted(near6 - nodes6)}")
+    d, rc, log = R.run("f3_a163_band", {"model.k": F1.PLATE6}, F1.dwi_at("OutsideRigidElement", "BoundaryDistance,3.52\n", [0.5], [0.5]))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    el = {e: p for e, p in pids(rs[0][1], "*ELEMENT_SHELL").items() if e <= 25} if rs else {}
+    check("[A163] OutsideRigidElement 6×6 판 (0.5, 0.5)·3.52: 공에 걸친 요소 21·5 도 변형체 — 변형체 = 공에 닿는 요소, 나머지 강체",
+          rc == 0 and len(el) == 25 and {e for e, p in el.items() if p == 1} == near6, f"rc={rc} {sorted(e for e, p in el.items() if p == 1)} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a167)
-    for f in (a167,):
+    for f in (a167, a163):
         if only and f.__name__ not in only:
             continue
         try:

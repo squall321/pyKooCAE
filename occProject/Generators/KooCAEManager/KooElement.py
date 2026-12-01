@@ -89,6 +89,112 @@ def penta_slots(element, tshell=False):
     return _PENTA_SLOTS["shell" if tshell else (getattr(element, "penta_form", None) or "solid")]
 
 
+# 충격점 둘레 공 판정(미룬 일 A163) — 요소 꼴을 이루는 꼭짓점 수(중간 절점·보 방향 절점 N3 은 뺀다). 표에 없는 꼴은 모든 절점
+_BALL_CORNERS = {"POINT": 1, "LINE2": 2, "LINE3": 2, "TRI3": 3, "TRI6": 3, "QUAD4": 4, "QUAD8": 4, "TETRA4": 4, "TETRA10": 4,
+                 "PYRAMID5": 5, "PENTA6": 6, "HEXA8": 8, "HEXA20": 8, "TSHELL8": 8}
+
+
+def _d2(u):
+    return u[0] * u[0] + u[1] * u[1] + u[2] * u[2]
+
+
+def _seg_d2(p, a, b):
+    """점 p 에서 선분 ab 까지 거리의 제곱(a = b 이면 점까지)."""
+    ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    ap = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
+    L = _d2(ab)
+    t = 0.0 if L <= 0.0 else max(0.0, min(1.0, (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L))
+    return _d2((ap[0] - t * ab[0], ap[1] - t * ab[1], ap[2] - t * ab[2]))
+
+
+def _tri_d2(p, a, b, c):
+    """점 p 에서 삼각형 abc 까지 거리의 제곱 — Ericson, Real-Time Collision Detection 5.1.5(꼭짓점·변·면 영역). 세 점이 한 줄이면
+    (넓이 0) 세 변 가운데 가장 가까운 것."""
+    ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    ac = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+    cr = (ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0])
+    if _d2(cr) <= 1e-24 * max(_d2(ab), _d2(ac), 1e-300) ** 2:
+        return min(_seg_d2(p, a, b), _seg_d2(p, a, c), _seg_d2(p, b, c))
+    dot = lambda u, v: u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+    ap = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
+    d1, d2 = dot(ab, ap), dot(ac, ap)
+    if d1 <= 0.0 and d2 <= 0.0:
+        return _d2(ap)
+    bp = (p[0] - b[0], p[1] - b[1], p[2] - b[2])
+    d3, d4 = dot(ab, bp), dot(ac, bp)
+    if d3 >= 0.0 and d4 <= d3:
+        return _d2(bp)
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+        v = d1 / (d1 - d3)
+        return _d2((ap[0] - v * ab[0], ap[1] - v * ab[1], ap[2] - v * ab[2]))
+    cp = (p[0] - c[0], p[1] - c[1], p[2] - c[2])
+    d5, d6 = dot(ab, cp), dot(ac, cp)
+    if d6 >= 0.0 and d5 <= d6:
+        return _d2(cp)
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+        w = d2 / (d2 - d6)
+        return _d2((ap[0] - w * ac[0], ap[1] - w * ac[1], ap[2] - w * ac[2]))
+    va = d3 * d6 - d5 * d4
+    if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
+        w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        return _d2((bp[0] - w * (c[0] - b[0]), bp[1] - w * (c[1] - b[1]), bp[2] - w * (c[2] - b[2])))
+    s = 1.0 / (va + vb + vc)
+    v, w = vb * s, vc * s
+    return _d2((ap[0] - v * ab[0] - w * ac[0], ap[1] - v * ab[1] - w * ac[1], ap[2] - v * ab[2] - w * ac[2]))
+
+
+def _in_tet(p, a, b, c, d):
+    """점 p 가 사면체 abcd 안(면 위 포함)인가 — 부피가 0 인 사면체는 아니다."""
+    det = lambda u, v, w: (u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0])
+                           + u[2] * (v[0] * w[1] - v[1] * w[0]))
+    ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    ac = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+    ad = (d[0] - a[0], d[1] - a[1], d[2] - a[2])
+    ap = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
+    vol = det(ab, ac, ad)
+    if abs(vol) <= 1e-12 * max(_d2(ab), _d2(ac), _d2(ad), 1e-300) ** 1.5:
+        return False
+    s1, s2, s3 = det(ap, ac, ad) / vol, det(ab, ap, ad) / vol, det(ab, ac, ap) / vol
+    tol = -1e-12
+    return s1 >= tol and s2 >= tol and s3 >= tol and 1.0 - s1 - s2 - s3 >= tol
+
+
+def element_touches_ball(element, cx, cy, cz, r):
+    """요소가 중심 (cx, cy, cz)·반지름 r 공에 닿는가 — 요소 꼴(꼭짓점의 볼록 껍질: 셸은 면, 솔리드는 부피, 보는 선분)에서 중심까지
+    가장 가까운 거리가 r 이하. 절점만 보면 꼭짓점이 모두 공 밖이어도 면·변·속이 공에 걸치는 요소를 밖으로 봐, r 이 요소보다 작으면
+    충격점이 든 요소까지 밖이 됐다(미룬 일 A163). 볼록 껍질 밖의 점이면 가장 가까운 점은 꼭짓점 셋으로 된 껍질 면 위에 있고, 안이면
+    꼭짓점 넷으로 된 사면체 하나에 든다(카라테오도리) — 꼭짓점 셋·넷을 모두 본다(요소 꼭짓점은 8개 이하)."""
+    nodes = [n for n in element.nodes if n is not None]
+    k = _BALL_CORNERS.get(getattr(element, "type", ""), len(nodes))
+    pts, seen = [], set()
+    for n in nodes[:k]:
+        if n.id not in seen:
+            seen.add(n.id)
+            pts.append((n.x, n.y, n.z))
+    if not pts:
+        return False
+    p, r2 = (cx, cy, cz), r * r
+    box = 0.0   # 꼭짓점 상자까지 거리 — 상자도 공 밖이면 닿지 않는다(대부분 여기서 끝난다)
+    for i in range(3):
+        lo, hi = min(q[i] for q in pts), max(q[i] for q in pts)
+        if p[i] < lo:
+            box += (lo - p[i]) ** 2
+        elif p[i] > hi:
+            box += (p[i] - hi) ** 2
+    if box > r2:
+        return False
+    if len(pts) == 1:
+        return box <= r2
+    if len(pts) == 2:
+        return _seg_d2(p, pts[0], pts[1]) <= r2
+    from itertools import combinations
+    if any(_tri_d2(p, a, b, c) <= r2 for a, b, c in combinations(pts, 3)):
+        return True
+    return len(pts) >= 4 and any(_in_tet(p, a, b, c, d) for a, b, c, d in combinations(pts, 4))
+
+
 class Element:
     def __init__(self,id=0):
         self.id = id
@@ -5914,7 +6020,8 @@ class ElementManager:
                 if (x-locX)**2 + (y-locY)**2 + (z-locZ)**2 > Radius**2:
                     numOuterNodes += 1
                     outerNodeList.append(node)
-            if numOuterNodes == numNodes:
+            # 꼭짓점이 모두 밖이어도 요소가 공에 닿으면(Radius 가 요소보다 작을 때 충격점이 든 요소 등) 경계 요소로 남긴다(미룬 일 A163)
+            if numOuterNodes == numNodes and not element_touches_ball(element, locX, locY, locZ, Radius):
                 removedElems[key] = element
             elif numOuterNodes >0:
                 boundayNodes.extend(outerNodeList)
@@ -5950,7 +6057,7 @@ class ElementManager:
                 z = node.z
                 if (x-locX)**2 + (y-locY)**2 + (z-locZ)**2 > Radius**2:
                     numOuterNodes += 1
-            if numOuterNodes < numNodes:
+            if numOuterNodes < numNodes or element_touches_ball(element, locX, locY, locZ, Radius):   # 꼭짓점이 모두 밖이어도 닿으면(A163)
                 return True
         return False
     
@@ -5970,7 +6077,8 @@ class ElementManager:
                 z = node.z
                 if (x-locX)**2 + (y-locY)**2 + (z-locZ)**2 > Radius**2:
                     numOuterNodes += 1
-            if numOuterNodes == numNodes:
+            # 꼭짓점이 모두 밖이어도 요소가 공에 닿으면 경계 요소(강체로 바꾸지 않는다, 미룬 일 A163)
+            if numOuterNodes == numNodes and not element_touches_ball(element, locX, locY, locZ, Radius):
                 outerElems[key] = element
             elif numOuterNodes >0:
                 boundaryElems[key] = element

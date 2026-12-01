@@ -93,6 +93,7 @@ PART_EXCHANGE,2
 
 - **DROP_WEIGHT_IMPACT_TEST** (`**DropWeightImpactTest`)  
   - 주요 옵션: 경계 거리/여유 `BoundaryDistance/DistanceMargin`, 감쇠 모드 `GenerationMode`(`DampingSpring`/`OutsideRigidElement`/`OutsideRigidPart`/`Part`), `OffsetDistance`, 위치 배열 `LocationX/Y`, 속도 `InitialVelocity*`, 높이 `Height`, 재료 물성(벽/임팩터/댐퍼), 시험 체적 `Type`(`Sphere`/`Cylinder`/`Box`) 및 `Dimension`, 그물망 크기 `MeshSize`, 최종시간 `tFinal`, 시간증분 `dt`.  
+  - 경계 판정: 충격점 둘레 공(반지름 `BoundaryDistance`)에 요소 꼴(셸 면·솔리드 부피·보 선분)이 닿으면 안으로 본다 — 꼭짓점이 모두 밖이어도 충격점이 든 요소는 남는다. 공에 닿지 않는 요소만 지우거나(`DampingSpring`) 강체로 바꾸고(`OutsideRigidElement`), `OutsideRigidPart` 는 공에 닿는 요소가 없는 파트만 강체로 바꾼다.  
   - 예제: 기본 `.../DropWeightImpactTest.txt`; 실린더 `DropWeightImpactTestCylinder.txt`; 외부 강체/요소 활용 `DropWeightImpactTest_OutsideRigidElements.txt`; 파트 기반 `DropWeightImpactTestbyPart.txt`.
 
 - **CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM** (`**ConstrainedNodalRigidbodytoBeam`)  

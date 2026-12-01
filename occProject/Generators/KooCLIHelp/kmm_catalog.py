@@ -451,7 +451,7 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
            "않는 재질의 파트는 강체로 바꾸지 않는다), Part = PartIDs 파트 표면 격자에 자동 배치. 넷 다 *RunDirectoryMode 를 따른다"),
          K("PartIDs", "정수 리스트", "[]", "GenerationMode,Part 대상 파트"),
          K("LocationMode", "NXM 문자열", "1X1", "파트 표면 격자 배치 (예: 3X3 → 9 케이스)"),
-         K("BoundaryDistance / DistanceMargin / StressWaveVelocity", "실수", "0", "부분 강체화 경계 거리 계산용 — 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigid*)만 dynaintoinitial.txt 에 *SpecimenModified(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없어 바꾼 것이 없으면 적지 않고 알린다(이어 갈 수 있다)"),
+         K("BoundaryDistance / DistanceMargin / StressWaveVelocity", "실수", "0", "부분 강체화 경계 거리 계산용 — 충격점 둘레 공(반지름 = 이 거리)에 요소 꼴(셸 면·솔리드 부피·보 선분)이 조금이라도 닿으면 안으로 본다(꼭짓점이 모두 밖이어도 — 거리가 요소보다 작아도 충격점이 든 요소는 남는다. 예전엔 꼭짓점만 봐 그 요소까지 지우거나 강체로 바꿨다). 공에 닿지 않는 요소만 지우고(DampingSpring) 강체로 바꾸며(OutsideRigidElement), OutsideRigidPart 는 공에 닿는 요소가 하나도 없는 파트만 강체로 바꾼다. 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigid*)만 dynaintoinitial.txt 에 *SpecimenModified(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없어 바꾼 것이 없으면 적지 않고 알린다(이어 갈 수 있다)"),
          K("DynainDynamicRelaxation[Nrcyck|Tol|Fctr|Term]", "수", "False/0", "누적 스텝 DR"),
      ],
      examples=[

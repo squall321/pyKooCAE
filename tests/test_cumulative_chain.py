@@ -262,17 +262,24 @@ def s1():
         check(f"S1 {mode}: 충격 덱에 *INTERFACE_SPRINGBACK_LSDYNA 가 있다", rc == 0 and "*INTERFACE_SPRINGBACK_LSDYNA" in deck.upper(), f"rc={rc}")
 
 
+# 멀리 떨어진 둘째 파트(셸 하나) — OutsideRigidPart 는 충격점 둘레 공에 닿는 파트를 그대로 둔다. 충격점이 든 한 파트 판은 바뀌지
+# 않는다(미룬 일 A163 — 예전엔 꼭짓점만 봐 BoundaryDistance 0.6 < 요소 크기 1.0 이면 판 전체를 강체로 바꿨다)
+FAR = ("*NODE\n" + "".join(f"{100 + k:8d}{x:16.6f}{y:16.6f}{0.0:16.6f}\n" for k, (x, y) in enumerate([(20, 20), (21, 20), (21, 21), (20, 21)]))
+       + "*ELEMENT_SHELL\n" + f"{100:8d}{2:8d}{100:8d}{101:8d}{102:8d}{103:8d}\n" + R.part(2, 1, 1, "far"))
+PLATE_FAR = PLATE.replace("*END\n", FAR + "*END\n")
+
+
 def s2():
     print("[S2] 시편을 바꾼 충격(바깥을 잘라 냄·강체로 바꿈)은 이어서 하지 않는다 — DTI 가 rc 1 로 멈추고 까닭을 알린다")
-    for mode, extra in (("DampingSpring", "BoundaryDistance,0.6\n"), ("OutsideRigidElement", "BoundaryDistance,0.6\n"),
-                        ("OutsideRigidPart", "BoundaryDistance,0.6\n"),
-                        ("DampingSpring", "StressWaveVelocity,5000\nDistanceMargin,1.2\n")):
+    for mode, extra, model in (("DampingSpring", "BoundaryDistance,0.6\n", PLATE), ("OutsideRigidElement", "BoundaryDistance,0.6\n", PLATE),
+                               ("OutsideRigidPart", "BoundaryDistance,0.6\n", PLATE_FAR),
+                               ("DampingSpring", "StressWaveVelocity,5000\nDistanceMargin,1.2\n", PLATE)):
         tag = mode + ("_auto" if "StressWave" in extra else "")
-        d1, rc1, log1 = R.run(f"s2_{tag}", {"model.k": PLATE}, dwi_opt(mode, IMPS[0][1], extra))
+        d1, rc1, log1 = R.run(f"s2_{tag}", {"model.k": model}, dwi_opt(mode, IMPS[0][1], extra))
         rs = runs_of(d1, "DropWeightImpactTestSet.k")
         deck1, dti1 = (rs[0][1], rs[0][2]) if rs else ("", "")
         check(f"S2 {tag} 1단계: 충격 덱은 그대로 만든다(이어서 하지 않는 충격은 막지 않는다)", rc1 == 0 and bool(deck1), f"rc={rc1} " + log1[-300:])
-        d2, rc2, log2, t2 = dti(f"s2_{tag}_dti", "DropWeightImpactTestSet.k", deck1, dti1, dynain_of(PLATE, "shell"))
+        d2, rc2, log2, t2 = dti(f"s2_{tag}_dti", "DropWeightImpactTestSet.k", deck1, dti1, dynain_of(model, "shell"))
         check(f"S2 {tag} DTI: rc 1, _dti.k 없음, 까닭(시편)을 알린다", rc2 == 1 and not t2 and "시편" in log2, f"rc={rc2} " + log2[-300:])
 
 
