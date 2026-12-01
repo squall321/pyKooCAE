@@ -626,7 +626,9 @@ EndHeatSources
      notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.",
             "ICPower pass1(Phase thermal)은 셸·솔리드 파트마다 Materials 줄이 있어야 한다 — 빠진 파트·hc·tc 가 0 인 파트를 "
             "알리고 종료 코드 1 (예전엔 0 카드를 말없이 썼다). 빔·이산 요소만 있는 파트는 보지 않는다(R16 *PART TMID). "
-            "rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다. 칸이 모자란 Materials 줄은 ⚠️ 로 알린다."],
+            "rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다. 칸이 모자란 Materials 줄은 ⚠️ 로 알린다.",
+            "산출 메타 <Set>.json(ThermalSet.json·model_therm.json): scenario_mode ThermalLoad 와 thermal 블록 — 온도·덱에 쓴 곡선·"
+            "tb/ts·파트별 CTE·ENDTIM(t_final_s)·출력 간격, ICPower 는 phase·초기 온도·발열 q·열물성(덱 단위)·Ambient. 덱은 그대로."],
      related=["VIBRATION_LOAD"])
 
 

@@ -6770,7 +6770,7 @@ class KooDynaAdvancedModification:
 
         # ① 열하중 카드 적용 (메모리 모델 수정)
         from KooCAEManager.KooThermalLoad import apply_thermal_load
-        apply_thermal_load(self.dynaImporter, option)
+        thermalMeta = apply_thermal_load(self.dynaImporter, option)
 
         # ①-b dynain 요청 — 다음 스텝으로 열응력을 이월하려면 LS-DYNA 가 dynain 을 써야 한다.
         # DropAttitude·DropWeightImpactTest 와 같은 방식(전 파트 PartSet + SPRINGBACK).
@@ -6789,6 +6789,14 @@ class KooDynaAdvancedModification:
         dt = float(option.get("DT", 1.0e-6))
         if dt != 0.0 and tFinal != 0.0:
             self.SetControlandDatabaseExplicit(tFinal, dt, dtmin=option.get("DTMIN"))
+
+        # ②-b 산출 메타(<Set>.json) — 예전엔 scenario_mode 가 자리표시 "%DROP%" 그대로이고 온도·CTE 가 없어 산출물만으로 열 조건을
+        # 되짚을 수 없었다(미룬 일 A38). 덱은 그대로다
+        if isinstance(thermalMeta, dict):
+            thermalMeta["t_final_s"] = tFinal     # ENDTIM
+            thermalMeta["output_dt_s"] = dt       # DATABASE 출력 간격
+            self.dynaImporter.metaData["scenario_mode"] = "ThermalLoad"
+            self.dynaImporter.metaData["thermal"] = thermalMeta
 
         # ③ RunDirectoryMode 처리 (VibrationLoad 결 그대로)
         fileName = os.path.basename(filePath)

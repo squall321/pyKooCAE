@@ -28,15 +28,16 @@ def apply_thermal_load(dynaImporter, option):
             - TempCurve: [[t, factor], ...] 직접 곡선 (있으면 Base/Target/Ramp 무시)
             - PartCTE: dict {pid: cte_1_K} 파트별 열팽창계수
             - DefaultCTE: 미지정 파트 기본 CTE
+
+    Returns:
+        dict — 덱에 넣은 열 조건 요약(온도·곡선·파트별 CTE 등). ThermalLoad 가 <Set>.json 의 "thermal" 로 남긴다(미룬 일 A38)
     """
     thermal_type = option.get("ThermalType", "UniformChamber")
     if thermal_type == "ICPower":
         # 2-pass: Phase=thermal(pass1, 온도 solve) / structural(pass2, 열응력)
         if str(option.get("Phase", "thermal")).lower() == "structural":
-            _apply_ic_structural(dynaImporter, option)
-        else:
-            _apply_ic_power(dynaImporter, option)
-        return
+            return _apply_ic_structural(dynaImporter, option)
+        return _apply_ic_power(dynaImporter, option)
     if thermal_type != "UniformChamber":
         raise NotImplementedError(
             f"[THERMAL_LOAD] '{thermal_type}' 미지원 (UniformChamber=T1 / ICPower=T2·T3).")
@@ -94,15 +95,24 @@ def apply_thermal_load(dynaImporter, option):
     all_pids = list(getattr(partMan, 'parts', {}).keys())
     if not all_pids:
         raise ValueError("[THERMAL_LOAD] 파트가 없음 — 모델 로드 확인")
+    applied_cte = {}
     for pid in all_pids:
         cte = float(part_cte.get(pid, part_cte.get(str(pid), default_cte)))
         matMan.CreateAddThermalExpansionMaterial(pid=pid, lcid=0, mult=cte)
+        applied_cte[str(pid)] = cte
         src = "지정" if (pid in part_cte or str(pid) in part_cte) else "default"
         print(f"  → *MAT_ADD_THERMAL_EXPANSION PID={pid}, CTE={cte:.3e} ({src})")
 
     # 4. 환경조건(대류·규정온도) — 지정 시에만. UniformChamber 는 전 절점 규정온도라
     #    보통 필요 없지만, 표면 대류를 함께 보고 싶을 때 쓸 수 있다.
     apply_ambient_boundary(dynaImporter, option)
+    return _meta(option, {
+        "thermal_type": "UniformChamber",
+        "base_temp_C": base_temp, "target_temp_C": target_temp, "ramp_time_s": ramp_time,
+        "temp_curve_mode": "absolute" if (temp_curve and curve_mode == "absolute") else "factor",
+        "temp_curve": [[float(a), float(o)] for a, o in zip(a1, o1)],   # 덱에 쓴 곡선 — T = tb + ts·f(t)
+        "load_thermal_variable": {"tb": tb, "ts": ts},
+        "default_cte_1_K": default_cte, "part_cte_1_K": applied_cte})
 
 
 def apply_ambient_boundary(dynaImporter, option):
@@ -239,6 +249,7 @@ def _apply_ic_power(dynaImporter, option):
     parts = getattr(partMan, "parts", {})
     if not parts:
         raise ValueError("[THERMAL_LOAD] 파트가 없음 — 모델 로드 확인")
+    applied_mat = {}
     for pid in list(parts.keys()):
         m = mats.get(pid, mats.get(str(pid), {})) or {}
         tro = float(m.get("rho", 0.0)) * rho_f
@@ -246,6 +257,7 @@ def _apply_ic_power(dynaImporter, option):
         tc = float(m.get("tc", 0.0)) * tc_f
         matMan.CreateThermalIsotropicMaterial(tmid=pid, tro=tro, hc=hc, tc=tc)
         parts[pid].tmid = pid  # PART TMID → 열물성 참조
+        applied_mat[str(pid)] = {"tro": tro, "hc": hc, "tc": tc}   # 덱 단위(ton-mm-s)
         print(f"  → *MAT_THERMAL_ISOTROPIC TMID={pid} (rho={tro:.3e}, hc={hc:.3e}, tc={tc:.3e})")
 
     # 3. *INITIAL_TEMPERATURE_SET (전 노드 NSID=0)
@@ -254,6 +266,7 @@ def _apply_ic_power(dynaImporter, option):
     print(f"  → *INITIAL_TEMPERATURE_SET NSID=0 T={init_t}°C")
 
     # 4. heat sources — *SET_SOLID(칩 요소) + *LOAD_HEAT_GENERATION_SET_SOLID
+    applied_heat = []
     for hs in option.get("heat_sources", []) or []:
         pid = hs.get("part")
         power_W = float(hs.get("power_W", 0.0))
@@ -280,11 +293,17 @@ def _apply_ic_power(dynaImporter, option):
         # DA1 오염 방지(MECH 기본). 검증 smoke 도 plain SET_SOLID(MECH)로 통과.
         sset = elemMan.CreateSolidSet(name=f"HeatGen_PID{pid}", solver="", elemList=eids)
         loadMan.CreateLoadHeatGenerationSetSolid(sid=sset.sid, lcid=0, mult=q)
+        applied_heat.append({"part": pid, "power_W": power_W, "volume_mm3": vol, "q_mW_per_mm3": q})
         print(f"  → *SET_SOLID(sid={sset.sid}, {len(eids)} elems) + "
               f"*LOAD_HEAT_GENERATION q'''={q:.3e} mW/mm³ (PID={pid}, {power_W}W/{vol}mm³)")
 
     # 5. 환경조건(대류·규정온도) — 국부 발열과 함께 걸 수 있다. 없으면 무동작
     apply_ambient_boundary(dynaImporter, option)
+    return _meta(option, {
+        "thermal_type": "ICPower", "phase": "thermal", "analysis_type": analysis,
+        "unit_system": str(option.get("unit_system", "SI")), "initial_temperature_C": init_t,
+        "materials_deck_units": applied_mat, "heat_sources": applied_heat,
+        "timestep": dict(option.get("timestep", {}) or {})})
 
 
 def _apply_ic_structural(dynaImporter, option):
@@ -307,21 +326,35 @@ def _apply_ic_structural(dynaImporter, option):
         raise ValueError("[THERMAL_LOAD] 파트가 없음 — 모델 로드 확인")
 
     # 1. *MAT_ADD_THERMAL_EXPANSION (파트별 CTE) — 열응력의 근원
+    applied_cte = {}
     for pid in list(parts.keys()):
         m = mats.get(pid, mats.get(str(pid), {})) or {}
         cte = m.get("cte", part_cte.get(pid, part_cte.get(str(pid), default_cte)))
         cte = float(cte)
         matMan.CreateAddThermalExpansionMaterial(pid=pid, lcid=0, mult=cte)
+        applied_cte[str(pid)] = cte
         print(f"  → *MAT_ADD_THERMAL_EXPANSION PID={pid}, CTE={cte:.3e}")
 
     # 2. *LOAD_THERMAL_D3PLOT (선행 thermal d3plot 온도 로드; 파일은 실행라인 T= 로 지정)
     loadMan.CreateLoadThermalD3plot()
     print("[THERMAL_LOAD] ICPower pass2 (structural): CTE + LOAD_THERMAL_D3PLOT (온도←pass1 d3plot)")
+    return _meta(option, {
+        "thermal_type": "ICPower", "phase": "structural",
+        "temperature_source": "*LOAD_THERMAL_D3PLOT — LS-DYNA 실행 줄 T=<pass1 온도 d3plot>",
+        "default_cte_1_K": default_cte, "part_cte_1_K": applied_cte})
 
 
 # ============================================================================
 # helpers
 # ============================================================================
+def _meta(option, summary):
+    """열 조건 요약에 환경조건(Ambient — 있을 때만)을 붙인다 — <Set>.json "thermal" 용(미룬 일 A38)."""
+    amb = option.get("Ambient") or {}
+    if amb:
+        summary["ambient"] = dict(amb)
+    return summary
+
+
 def _check_ic_materials(parts, mats):
     """ICPower pass1 — 셸·솔리드 파트마다 열물성(hc·tc > 0, rho ≥ 0)이 있는지 본다. 없으면 무엇이 빠졌는지 알리고 종료 코드 1.
 

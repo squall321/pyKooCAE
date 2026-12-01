@@ -33,6 +33,7 @@ GOLDEN = {   # 바꾸기 전 나무(8c3e7b4)에서 --print-golden 으로 뽑은 
     "a39_full_deck": "30f7b3c68e3762c9d0bf53b2b34a069307d20971da7122cd80fc58f51b539815",
     "a39_pass2_deck": "77bcfda5c452519fa42cc0507c6bb05a24ce88a105872d82bb25de3163988536",
     "a39_uniform_deck": "234816518b1069d4b53d7d20923c5fe7737a579e25d5f51b778c4c7fa6dcac90",
+    "a38_uni_rundir_deck": "8267391e29943ae57d46573af5bde3349984cf42a859890e3db8908c3651cb74",
 }
 
 if tempfile.gettempdir().startswith("/tmp"):
@@ -181,7 +182,72 @@ def test_a39():
     golden("a39_uniform_deck", t, "UniformChamber 덱 = 바꾸기 전과 바이트 같음")
 
 
-TESTS = {"A39": test_a39}
+# ── [A38] ThermalSet.json 메타 ───────────────────────────────────────────────
+def run_set(d, name):
+    """RunDirectoryMode 산출 Run_*/<name> (하나뿐이어야 한다)."""
+    hits = sorted(Path(d).glob(f"out/Run_*/{name}"))
+    return hits[0] if len(hits) == 1 else None
+
+
+def test_a38():
+    print("[A38] ThermalSet.json — scenario_mode ThermalLoad·온도·곡선·파트별 CTE 를 남긴다(덱은 그대로)")
+    hdr = "*RunDirectoryMode,True,out\n"
+    uni = ("ThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,-40\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+           "PartCTE\n1,1.8e-05\n2,2.6e-06\nEndPartCTE\n")
+    d, rc, log = kmm("a38_uni", therm_opt(uni, hdr))
+    js = run_set(d, "ThermalSet.json")
+    m = json.loads(js.read_text()) if js else {}
+    th = m.get("thermal") or {}
+    check("UniformChamber: scenario_mode = ThermalLoad (예전 '%DROP%')", rc == 0 and m.get("scenario_mode") == "ThermalLoad",
+          f"rc={rc} {m.get('scenario_mode')}")
+    check("  온도 25 → -40, 램프 0.002 s, ENDTIM 0.002, 출력 간격 1e-05",
+          th.get("thermal_type") == "UniformChamber" and th.get("base_temp_C") == 25.0 and th.get("target_temp_C") == -40.0
+          and th.get("ramp_time_s") == 0.002 and th.get("t_final_s") == 0.002 and th.get("output_dt_s") == 1e-05, str(th))
+    check("  파트별 CTE — 지정 1·2, 나머지(3·4)는 DefaultCTE",
+          th.get("part_cte_1_K") == {"1": 1.8e-05, "2": 2.6e-06, "3": 1.8e-05, "4": 1.8e-05}
+          and th.get("default_cte_1_K") == 1.8e-05, str(th.get("part_cte_1_K")))
+    check("  덱에 쓴 곡선(factor 0→1)과 T = tb + ts·f(t) 의 tb 25 · ts -65",
+          th.get("temp_curve_mode") == "factor" and th.get("temp_curve") == [[0.0, 0.0], [0.002, 1.0]]
+          and th.get("load_thermal_variable") == {"tb": 25.0, "ts": -65.0}, str(th))
+    deck = run_set(d, "ThermalSet.k")
+    golden("a38_uni_rundir_deck", deck.read_text(errors="replace") if deck else "",
+           "RunDirectoryMode ThermalSet.k = 바꾸기 전과 바이트 같음")
+
+    prof = uni + ("TFinal,0.01\nTempCurveMode,absolute\nTempCurve\n0.0,25.0\n0.002,-40.0\n0.01,-40.0\nEndTempCurve\n"
+                  "Ambient\nmode,convection\nh,0.025\ntemp_C,-40\nEndAmbient\n")
+    d, rc, log = kmm("a38_prof", therm_opt(prof, hdr))
+    js = run_set(d, "ThermalSet.json")
+    th = (json.loads(js.read_text()) if js else {}).get("thermal") or {}
+    check("절대온도 곡선 + TFinal + Ambient: 곡선 ℃ 3 점·ENDTIM 0.01·ambient 블록",
+          rc == 0 and th.get("temp_curve_mode") == "absolute"
+          and th.get("temp_curve") == [[0.0, 25.0], [0.002, -40.0], [0.01, -40.0]] and th.get("t_final_s") == 0.01
+          and th.get("load_thermal_variable") == {"tb": 0.0, "ts": 1.0}
+          and (th.get("ambient") or {}).get("h") == 0.025, f"rc={rc} {th}")
+
+    d, rc, log = kmm("a38_ic1", therm_opt(ic1(MAT_FULL.values()), hdr))
+    js = run_set(d, "ThermalSet.json")
+    m = json.loads(js.read_text()) if js else {}
+    th = m.get("thermal") or {}
+    hs = (th.get("heat_sources") or [{}])[0]
+    check("ICPower pass1: phase thermal·초기 온도 25·발열 PID 2 2 W/1 mm³ → q 2000 mW/mm³·열물성(덱 단위)",
+          rc == 0 and m.get("scenario_mode") == "ThermalLoad" and th.get("thermal_type") == "ICPower"
+          and th.get("phase") == "thermal" and th.get("initial_temperature_C") == 25.0
+          and hs.get("part") == 2 and hs.get("q_mW_per_mm3") == 2000.0
+          and abs((th.get("materials_deck_units") or {}).get("2", {}).get("tro", 0) - 2.33e-09) < 1e-20, f"rc={rc} {th}")
+
+    p2 = ("ThermalType,ICPower\nPhase,structural\nUnitSystem,SI\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+          "Materials\n2,2330,700,149.0,2.6e-06\nEndMaterials\nPartCTE\n1,1.5e-05\nEndPartCTE\n")
+    d, rc, log = kmm("a38_ic2", therm_opt(p2))
+    js = Path(d) / "model_therm.json"
+    m = json.loads(js.read_text()) if js.exists() else {}
+    th = m.get("thermal") or {}
+    check("ICPower pass2(RunDirectoryMode 아님 — model_therm.json): phase structural·CTE 는 Materials > PartCTE > Default",
+          rc == 0 and m.get("scenario_mode") == "ThermalLoad" and th.get("phase") == "structural"
+          and th.get("part_cte_1_K") == {"1": 1.5e-05, "2": 2.6e-06, "3": 1.8e-05, "4": 1.8e-05}
+          and "LOAD_THERMAL_D3PLOT" in (th.get("temperature_source") or ""), f"rc={rc} {th}")
+
+
+TESTS = {"A39": test_a39, "A38": test_a38}
 
 
 def main():

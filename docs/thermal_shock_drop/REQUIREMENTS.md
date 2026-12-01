@@ -128,6 +128,7 @@ THERM 에 `dynamic_relaxation` 이 배선돼 있지 않고 ENDTIM=ramp 라 램�
 - 이월: 낙하 스텝 입력 덱에 `*INITIAL_STRESS_SOLID`(또는 dynain include)가 있는지. 없으면 B2 에 걸린 것이다.
 - `simulation_index.json` 의 `degraded` 필드 — 값이 있으면 그 스텝의 열응력이 낙하로 넘어가지 않았다는 뜻이다.
 - ⚠️ `ThermalSet.json` 의 `scenario_mode` 가 `%DROP%` 로 박혀 있고 온도·CTE 항목이 없다. 산출물만으로 열조건을 되짚을 수 없다.
+  → 2026-12-01(미룬 일 A38) 고침: `scenario_mode` = `ThermalLoad`, `thermal` 블록에 온도·덱 곡선·파트별 CTE·ENDTIM(ICPower 는 발열·열물성).
 
 ## 4. 런북 — 지금 당장 열충격→낙하를 얻는 2단계 수동 브릿지
 

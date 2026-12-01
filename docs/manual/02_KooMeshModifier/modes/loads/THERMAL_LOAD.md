@@ -87,6 +87,7 @@ EndPartCTE
    - `*MAT_ADD_THERMAL_EXPANSION`: 모델 내 모든 PID 순회, `PartCTE`에 있으면 지정값, 없으면 `DefaultCTE`로 `CreateAddThermalExpansionMaterial(pid, lcid=0, mult=cte)` 호출 (`KooThermalLoad.py:78-87`; `KooMaterial.py:1070-1074`).
 6. **control/database**: `RampTimeS`(tFinal)·`DT`로 `SetControlandDatabaseExplicit(tFinal, dt)` 호출 → `*CONTROL_TERMINATION`/`*CONTROL_TIMESTEP`/`*CONTROL_HOURGLASS` 등 explicit 카드 보존/생성 (`KooDynaAdvancedModification.py:5136-5139`, `1873-1902`).
 7. **출력 (RunDirectoryMode)**: `runDirectoryMode == True`일 때 `Run_<id>/` 폴더 생성, `ThermalSet.k` write + `Output/` 폴더 + `.done` 플래그 파일 작성 (VibrationLoad/DROP 결 답습) (`KooDynaAdvancedModification.py:5146-5177`). 비 RunDirectoryMode면 `<filePath>_therm.k`로 단순 write (`:5178-5179`).
+8. **산출 메타 (2026-12-01 미룬 일 A38)**: 덱 옆 `ThermalSet.json`(비 RunDirectoryMode 는 `<모델>_therm.json`)의 `scenario_mode` 가 `ThermalLoad` 이고 `thermal` 블록에 덱에 넣은 열 조건이 남는다 — UniformChamber: `base_temp_C`·`target_temp_C`·`ramp_time_s`·`temp_curve_mode`·`temp_curve`(덱에 쓴 곡선)·`load_thermal_variable`(tb·ts)·`default_cte_1_K`·`part_cte_1_K`(파트마다 실제 CTE), ICPower pass1: `phase` thermal·`analysis_type`·`unit_system`·`initial_temperature_C`·`materials_deck_units`(ton-mm-s TRO·HC·TC)·`heat_sources`(q)·`timestep`, pass2: `phase` structural·`part_cte_1_K`·`temperature_source`, 공통: `ambient`(있을 때)·`t_final_s`(ENDTIM)·`output_dt_s`. 예전엔 자리표시 `%DROP%` 그대로이고 온도·CTE 가 없어 산출물만으로 열 조건을 되짚을 수 없었다. 덱은 바이트 그대로다 (`KooThermalLoad.apply_thermal_load` 반환값).
 
 ## 5. 주의사항 · 한계
 
