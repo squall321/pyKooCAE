@@ -69,7 +69,7 @@ def _deep(step_dir: str, config: Dict[str, Any], config_path: str, run_key: str)
     try:
         with open(rec["log"], "w", encoding="utf-8") as logf:
             r = subprocess.run(["bash", sh], cwd=step_dir, stdout=logf, stderr=subprocess.STDOUT,
-                               timeout=pp.get("deep_timeout_seconds", 7200))
+                               timeout=pp.get("deep_timeout_seconds", 7200), encoding="utf-8", errors="replace")
         rec["rc"] = r.returncode
     except subprocess.TimeoutExpired:
         rec["error"] = f"시간 초과({pp.get('deep_timeout_seconds', 7200)}초)"
