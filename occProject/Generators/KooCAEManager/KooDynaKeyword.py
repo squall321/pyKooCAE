@@ -9789,7 +9789,7 @@ class MatMooneyRivlinRubber(DynaKeyword):
 #Mat 27   
 class MatMooneyRivlinRubberTitle(DynaKeyword):
     def __init__(self):
-        super(MatMooneyRivlinRubberTitle,self).__init__("MAT_MOONEY_RIVLIN-RUBBER_TITLE")
+        super(MatMooneyRivlinRubberTitle,self).__init__("MAT_MOONEY-RIVLIN_RUBBER_TITLE")   # 예전엔 하이픈·밑줄이 뒤바뀐 오타(미룬 일 A09)
 
     def parse(self, mat_keywords):
         for i in range(len(mat_keywords)):

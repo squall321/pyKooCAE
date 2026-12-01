@@ -2162,7 +2162,7 @@ class KooDynaAdvancedModification:
             return lambda h: g
         rhos = []
         matMan = self.dynaImporter.matManager
-        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {})):
+        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {}), getattr(matMan, "passthroughMaterials", {})):
             for m in coll.values():
                 try:
                     r = float(m.GetRho())
@@ -2366,7 +2366,7 @@ class KooDynaAdvancedModification:
             return
         rhos = []
         matMan = self.dynaImporter.matManager
-        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {})):
+        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {}), getattr(matMan, "passthroughMaterials", {})):
             for m in coll.values():
                 try:
                     r = float(m.GetRho())
@@ -4140,7 +4140,7 @@ class KooDynaAdvancedModification:
         g_unit = "ton-mm-s" if 9000.0 <= g <= 10500.0 else ("SI" if 9.0 <= g <= 10.5 else None)
         rhos = []
         matMan = self.dynaImporter.matManager
-        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {})):
+        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {}), getattr(matMan, "passthroughMaterials", {})):
             for m in coll.values():
                 try:
                     r = float(m.GetRho())

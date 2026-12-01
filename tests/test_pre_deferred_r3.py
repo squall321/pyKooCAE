@@ -13,6 +13,9 @@
   [A08] 개체 표에 없던 재질 꼴(*MAT_VISCOELASTIC·*MAT_NULL·*MAT_PLASTIC_KINEMATIC·*MAT_PIECEWISE_LINEAR_PLASTICITY·
         *MAT_SOIL_AND_FOAM(_FAILURE))의 한 블록 여러 개체가 첫 개체만 읽히고 rc 0 이었다 → R16 카드 수로 나눈다(한 블록 출력 =
         키워드 둘 출력). 그 _TITLE 꼴과 *MAT_LOW_DENSITY_FOAM·*MAT_COMPOSITE_DAMAGE _TITLE 은 나누지 않고 🔴 rc 3(남은 결함 결정)
+  [A09] *MAT_MOONEY-RIVLIN_RUBBER(_TITLE) — 리더 _TITLE 클래스 이름 오타·가져오기의 밑줄 이름으로 해석 길이 죽어 있었다 →
+        이름을 맞추고 읽기 전용으로 해석한다(재질 관리자 passthroughMaterials — 카드는 원문 그대로 나간다). 단위계 판정(재질 밀도
+        중앙값)이 그 밀도를 읽는다 — 무니-리블린만 있는 덱의 낙하 g 가 옛 추정(9.81) 대신 밀도 판정(9810)
 
 실행: venv312/bin/python tests/test_pre_deferred_r3.py [a92 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
@@ -355,9 +358,61 @@ def a08():
         check(f"[A08] {name}: rc 0·🔴 없음", rc == 0 and "🔴" not in log, f"rc={rc} " + log[-300:])
 
 
+# ── A09 무니-리블린 — 이름 맞춤·읽기 전용 해석(출력은 원문 그대로) ───────────────────────────────────────────────
+A09_MAT = ("*MAT_MOONEY-RIVLIN_RUBBER_TITLE\nrubber_a\n" + f10(1, "1.10E-09", 0.4995, 0.75, 0.25, 0)
+           + "*MAT_MOONEY-RIVLIN_RUBBER_TITLE\nrubber_b\n" + f10(2, "1.20E-09", 0.499, 0.0, 0.0, 0) + f10(10.0, 5.0, 1.0, 10)
+           + "*MAT_MOONEY-RIVLIN_RUBBER\n" + f10(3, "1.30E-09", 0.495, 25.4, 6.3, 0))
+
+
+def a09_deck():
+    """육면체 셋 — 파트 1·2·3 이 무니-리블린 재질 1(_TITLE 카드 1)·2(_TITLE 카드 1·2, 곡선 10)·3(제목 없음)만 쓴다."""
+    return ("*KEYWORD\n" + R.node_block(R.cubes(3)) + "*ELEMENT_SOLID\n" + "".join(R.hex_row(k + 1, k + 1, 8 * k + 1) for k in range(3))
+            + R.part(1, 1, 1) + R.part(2, 1, 2) + R.part(3, 1, 3) + R.SOLID1 + A09_MAT
+            + "*DEFINE_CURVE\n" + f10(10) + f"{0.0:20.4f}{0.0:20.4f}\n" + f"{1.0:20.4f}{1.0:20.4f}\n" + "*END\n")
+
+
+A09_CODE = """
+from KooCAEManager.KooDynaKeyword import MatMooneyRivlinRubberTitle
+OUT['title_name'] = MatMooneyRivlinRubberTitle().name
+pm = getattr(imp.matManager, 'passthroughMaterials', {}) or {}
+OUT['pm'] = {str(k): [type(m).__name__, m.GetRho(), m.GetNu(), getattr(m, 'A', None), getattr(m, 'B', None), getattr(m, 'LCID', None),
+                      getattr(m, 'name', '')] for k, m in pm.items()}
+OUT['in_materials'] = sorted(int(k) for k in imp.matManager.materials)
+OUT['part_mat'] = {str(p.id): p.material is None for p in imp.partManager.parts.values()}
+"""
+
+
+def a09():
+    print("[A09] 무니-리블린 — 리더 클래스·가져오기 이름 맞춤, 읽기 전용 해석(밀도 등을 모드가 읽는다), 출력은 원문 그대로")
+    deck = a09_deck()
+    out, log = probe("a09_read", {"model.k": deck}, A09_CODE)
+    if out is not None:
+        pm = out.get("pm", {})
+        check("[A09] 리더 클래스 이름 — *MAT_MOONEY-RIVLIN_RUBBER_TITLE(예전엔 MAT_MOONEY_RIVLIN-RUBBER_TITLE 오타로 가져오기가 못 찾았다)",
+              out.get("title_name") == "MAT_MOONEY-RIVLIN_RUBBER_TITLE", f"{out.get('title_name')}")
+        check("[A09] 읽기 전용 재질 셋 — MID 1·2·3 의 RO·PR·A·B(2 는 LCID 10, 1 은 제목 rubber_a)(예전엔 가져오기가 이름을 못 찾아 해석 0)",
+              set(pm) == {"1", "2", "3"} and R.near(pm["1"][1], 1.1e-9) and R.near(pm["1"][2], 0.4995) and pm["1"][3] == 0.75
+              and pm["1"][4] == 0.25 and pm["2"][5] == 10 and R.near(pm["3"][1], 1.3e-9) and pm["3"][3] == 25.4 and pm["1"][6] == "rubber_a",
+              f"{pm}")
+        check("[A09] 읽기 전용 — 재질 관리자 materials·파트 재질에는 넣지 않는다(기록기·강체화·침식 생성이 건드리지 않는다)",
+              not ({1, 2, 3} & set(out.get("in_materials", []))) and all(out.get("part_mat", {}).values()), f"{out}")
+    d, rc, log = R.run("a09_trans", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    blocks = [(h, b) for kw in ("*MAT_MOONEY-RIVLIN_RUBBER_TITLE", "*MAT_MOONEY-RIVLIN_RUBBER") for h, b in R.kw_blocks(t, kw)]
+    got = sorted("|".join([h] + [ln.rstrip() for ln in b]) for h, b in blocks)
+    want = sorted("|".join(["*" + c.split("\n")[0]] + [ln.rstrip() for ln in c.split("\n")[1:] if ln.strip()])
+                  for c in A09_MAT.split("*")[1:])
+    check("[A09] TRANSFORM 0 — 무니-리블린 블록 셋이 덱 글 그대로 한 번씩(다시 쓰거나 겹쳐 쓰지 않는다), rc 0", rc == 0 and got == want,
+          f"rc={rc} {got} {want} " + log[-300:])
+    # 단위계 판정이 무니-리블린 밀도를 읽는다 — 그 재질만 있는 덱의 낙하 g(예전엔 판정 불가 → 높이 100 이하라 g 9.81)
+    d, rc, log = R.run("a09_drop", {"model.k": deck}, R.drop([0]))
+    check("[A09] DROP — 재질 밀도 중앙값 1.200e-09 → ton-mm-s, g = 9810 (예전엔 밀도 없음 → 옛 추정 g 9.81)",
+          rc == 0 and "재질 밀도 중앙값 1.200e-09 → ton-mm-s, g = 9810" in log and "단위계 판정 불가" not in log, f"rc={rc} " + log[-500:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08)):
+    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08), ("a09", a09)):
         if not only or name in only:
             fn()
     print()

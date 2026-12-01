@@ -224,7 +224,7 @@ class KooDynaImporter():
         by_id = {m.id: m for m in getattr(matMan, "materials", {}).values()}
         curves = getattr(self.defineManager, "defines", {}) if self.defineManager is not None else {}
         rhos = []
-        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {})):
+        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {}), getattr(matMan, "passthroughMaterials", {})):
             for m in coll.values():
                 try:
                     r = float(m.GetRho())
@@ -1665,10 +1665,8 @@ class KooDynaImporter():
             self.keywordInterpreted["MAT_ENHANCED_COMPOSITE_DAMAGE"] = True
         if "MAT_ENHANCED_COMPOSITE_DAMAGE_TITLE" in dynaKeyword:
             self.keywordInterpreted["MAT_ENHANCED_COMPOSITE_DAMAGE_TITLE"] = True
-        if "MAT_MOONEY_RIVLIN_RUBBER" in dynaKeyword:
-            self.keywordInterpreted["MAT_MOONEY_RIVLIN_RUBBER"] = True
-        if "MAT_MOONEY_RIVLIN_RUBBER_TITLE" in dynaKeyword:
-            self.keywordInterpreted["MAT_MOONEY_RIVLIN_RUBBER_TITLE"] = True
+        # *MAT_MOONEY-RIVLIN_RUBBER(_TITLE) 은 읽기 전용(아래 passthroughMaterials) — 해석 표시를 세우지 않아 카드는 원문 그대로
+        # 나간다(미룬 일 A09. 예전 밑줄 이름 줄은 덱 이름과 달라 한 번도 돌지 않았다)
         if "MAT_LOW_DENSITY_FOAM" in dynaKeyword:
             self.keywordInterpreted["MAT_LOW_DENSITY_FOAM"] = True
         if "MAT_LOW_DENSITY_FOAM_TITLE" in dynaKeyword:
@@ -1795,16 +1793,12 @@ class KooDynaImporter():
             materials = matEnhancedCompositeDamageTitleKeyword.getMatList()
             for material in materials:
                 self.matManager.AddMaterialfromDyna(material)
-        if "MAT_MOONEY_RIVLIN_RUBBER" in dynaKeyword:
-            matMooneyRivlinRubberKeyword : MatMooneyRivlinRubber = dynaKeyword["MAT_MOONEY_RIVLIN_RUBBER"]
-            materials = matMooneyRivlinRubberKeyword.getMatList()
-            for material in materials:
-                self.matManager.AddMaterialfromDyna(material)
-        if "MAT_MOONEY_RIVLIN_RUBBER_TITLE" in dynaKeyword:
-            matMooneyRivlinRubberTitleKeyword : MatMooneyRivlinRubberTitle = dynaKeyword["MAT_MOONEY_RIVLIN_RUBBER_TITLE"]
-            materials = matMooneyRivlinRubberTitleKeyword.getMatList()
-            for material in materials:
-                self.matManager.AddMaterialfromDyna(material)
+        for kw in ("MAT_MOONEY-RIVLIN_RUBBER", "MAT_MOONEY-RIVLIN_RUBBER_TITLE"):
+            # 읽기 전용 해석(미룬 일 A09) — 예전엔 리더 클래스·가져오기 이름(하이픈·밑줄, _TITLE 오타)이 어긋나 해석 길이 죽어 있었다.
+            # 무니-리블린은 KMM 기록기로 다시 쓰지 않는다 — 카드는 원문 그대로, 값은 단위계 판정이 읽는다
+            if kw in dynaKeyword:
+                for material in dynaKeyword[kw].getMatList():
+                    self.matManager.AddPassthroughMaterialfromDyna(material)
         if "MAT_LOW_DENSITY_FOAM" in dynaKeyword:
             matLowDensityFoamKeyword : MatLowDensityFoam = dynaKeyword["MAT_LOW_DENSITY_FOAM"]
             materials = matLowDensityFoamKeyword.getMatList()

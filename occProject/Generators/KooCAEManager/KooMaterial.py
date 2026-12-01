@@ -825,6 +825,28 @@ class KooMaterialCohesiveMixedMode(KooMaterial):
         self.SetDynaKeyword(keywordString)
         return keywordString
 
+class KooMaterialMooneyRivlinRubber(KooMaterial):
+    """*MAT_MOONEY-RIVLIN_RUBBER(_TITLE)(*MAT_027) 읽기 전용 해석(미룬 일 A09) — 카드는 원문 그대로 지나가고 KMM 기록기는 쓰지 않는다
+    (관리자 passthroughMaterials 에만 든다). 카드 1 MID RO PR A B REF, 카드 2 SGL SW ST LCID — 카드 2 가 0 이 아니면 LS-DYNA 는
+    A·B 대신 LCID 시험 곡선으로 맞춘다."""
+    def __init__(self, id=0, name="", RO=0.0, PR=0.0, A=0.0, B=0.0, REF=0.0, SGL=0.0, SW=0.0, ST=0.0, LCID=0):
+        super().__init__(id, name)
+        self.RO, self.PR, self.A, self.B, self.REF = RO, PR, A, B, REF
+        self.SGL, self.SW, self.ST, self.LCID = SGL, SW, ST, LCID
+
+    def GetRho(self):
+        return self.RO
+
+    def GetNu(self):
+        return self.PR
+
+    def GetE(self):
+        """작은 변형 영률 E = 2μ(1 + ν), 처음 전단 계수 μ = 2(A + B). 카드 2 로 곡선 맞춤이면(A·B 무시) 모른다 → 0."""
+        if self.SGL or self.SW or self.ST or self.LCID:
+            return 0.0
+        return 4.0 * (self.A + self.B) * (1.0 + self.PR)
+
+
 class KooMaterialElasticPeri(KooMaterial):
     def __init__(self, id = 0, name = "", R0 = 0.0, E = 0.0, GT = 0.0, GS = 0.0):
         super().__init__(id, name)
@@ -966,6 +988,7 @@ class KooMaterialManager():
         self.addPZElectric = {}
         self.addThermalExpansions = {}   # pid -> KooMaterialAddThermalExpansion (열응력 CTE)
         self.thermalMaterials = {}       # tmid -> KooMaterialThermalIsotropic (열물성)
+        self.passthroughMaterials = {}   # mid -> 원문 그대로 나가는 재질의 읽기 전용 객체(무니-리블린 — 미룬 일 A09)
 
     def OffsetID(self, offsetID):
         for key in self.materials:
@@ -1272,6 +1295,28 @@ class KooMaterialManager():
                 kw=keyword, raw=raw, field=stripped))
         err.kmm_mat = (keyword, stripped)   # 이 계층엔 줄 정보가 없다 — 가져오기가 덱 파일:줄을 찾아 붙인다(미룬 일 A16)
         raise err
+
+    def AddPassthroughMaterialfromDyna(self, dynaMaterial):
+        """원문 그대로 나가는 재질의 읽기 전용 객체(미룬 일 A09 — *MAT_MOONEY-RIVLIN_RUBBER(_TITLE)). materials 에 넣지 않는다 — 재질
+        기록기·강체 사본·침식 생성·파트 재질이 건드리지 않고 카드는 원문 그대로 나간다. 단위계 판정(재질 밀도 중앙값)이 읽는다.
+        값을 읽지 못하면 등록하지 않는다(예전처럼 원문만 — 읽기 전용이 KMM 을 멈추지 않게)."""
+        try:
+            title = str(dynaMaterial[0]).endswith("_TITLE")
+            cards = list(dynaMaterial[2:] if title else dynaMaterial[1:])
+            c1 = (list(cards[0]) if cards else []) + [""] * 6
+            c2 = (list(cards[1]) if len(cards) > 1 else []) + [""] * 4
+            mid = KooDynaInt(str(c1[0]), 0)
+            if mid <= 0:
+                return None
+            f = lambda v: KooDynaFloat(str(v))
+            name = str(dynaMaterial[1][0]).strip() if title else "MooneyRivlin{0}".format(mid)
+            mat = KooMaterialMooneyRivlinRubber(mid, name, f(c1[1]), f(c1[2]), f(c1[3]), f(c1[4]), f(c1[5]),
+                                                f(c2[0]), f(c2[1]), f(c2[2]), KooDynaInt(str(c2[3]), 0))
+        except Exception as e:
+            print(f"  ⚠️ {dynaMaterial[0]}: 읽기 전용 값을 읽지 못했다({e}) — 원문 그대로 둔다(단위계 판정에 넣지 않는다)")
+            return None
+        self.passthroughMaterials[mid] = mat
+        return mat
 
     def AddMaterialfromDyna(self, dynaMaterial,forcedid = 0):
         self._GuardMaterialMID(dynaMaterial)
