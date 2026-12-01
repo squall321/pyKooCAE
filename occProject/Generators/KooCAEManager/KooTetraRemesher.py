@@ -143,7 +143,8 @@ def remesh_tetra_parts(dynaImporter, option):
                 part, pid, nodeManager, partManager,
                 E, rho, nu,
                 min_dt, current_target_edge, max_aspect, smooth_iter,
-                preserve_shared, gmsh_path, objective
+                preserve_shared, gmsh_path, objective,
+                initialManager=getattr(dynaImporter, "initialManager", None)
             )
 
             if success and bad_count == 0:
@@ -168,8 +169,10 @@ def remesh_tetra_parts(dynaImporter, option):
 def _remesh_single_part(part, pid, nodeManager, partManager,
                         E, rho, nu,
                         min_dt, target_edge, max_aspect, smooth_iter,
-                        preserve_shared, gmsh_path, objective="quality"):
-    """단일 파트 리메시."""
+                        preserve_shared, gmsh_path, objective="quality", initialManager=None):
+    """단일 파트 리메시. MinDt 를 주면 gmsh 후보를 모델에 넣기 전에 재고(못 미치면 최소 크기를 키워 다시, 최대 3번), 어느 후보도
+    원래 메시보다 낫지 않으면 원래 메시를 둔다. 파트 요소의 *INITIAL_STRESS_SOLID 는 가장 가까운 옛 요소 값으로 새 요소에 옮긴다
+    (미룬 일 A35)."""
     from KooCAEManager.KooElement import (
         compute_element_stable_dt, compute_element_min_edge_length,
         SolidElement
@@ -317,27 +320,59 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
 
     _write_stl(stl_path, ext_segs, part_nodes)
 
-    _write_geo(geo_path, stl_path, msh_path,
-               L_min, target_edge, smooth_iter,
-               shared_node_coords if preserve_shared else {})
+    # MinDt 를 주면 후보 메시의 최소 dt 를 모델에 넣기 전에 잰다 — 못 미치면 최소 크기(L_min)를 1.25배 키워 다시(최대 3번). 예전엔
+    # 후보 하나를 그대로 넣고 미달은 ⚠️ 만 냈다(원래보다 작아진 dt 로 바뀌기도 했다 — 미룬 일 A35). MinDt 가 없으면 예전처럼 한 번
+    cands = []   # (최소 dt, 노드, 요소)
+    cl_min_try, target_try = L_min, target_edge
+    for att in range(3 if min_dt > 0 else 1):
+        _write_geo(geo_path, stl_path, msh_path,
+                   cl_min_try, target_try, smooth_iter,
+                   shared_node_coords if preserve_shared else {})
+        if os.path.exists(msh_path):
+            os.remove(msh_path)
+        cmd = f'{gmsh_path} -setnumber General.Verbosity 2 -setnumber Mesh.MshFileVersion 2.2 "{geo_path}" -3 -o "{msh_path}" -format msh2'
+        print(f"    명령: {cmd}")
+        ret = os.system(cmd)
+        if ret != 0 or not os.path.exists(msh_path):
+            print(f"  PID {pid}: gmsh 실행 실패 (exit={ret})")
+            break
+        nn, ne = _read_msh(msh_path)
+        if not nn or not ne:
+            print(f"  PID {pid}: gmsh 결과 없음")
+            break
+        cdt = _candidate_min_edge(nn, ne) / c
+        cands.append((cdt, nn, ne))
+        if min_dt > 0:
+            print(f"    후보 {att + 1}: L_min {cl_min_try:.4g} → 최소 dt {cdt:.2E} (목표 {min_dt:.2E})")
+        if min_dt <= 0 or cdt >= min_dt:
+            break
+        cl_min_try *= 1.25
+        target_try = max(target_try, 1.5 * cl_min_try)
 
-    cmd = f'{gmsh_path} -setnumber General.Verbosity 2 -setnumber Mesh.MshFileVersion 2.2 "{geo_path}" -3 -o "{msh_path}" -format msh2'
-    print(f"    명령: {cmd}")
-    ret = os.system(cmd)
-
-    if ret != 0 or not os.path.exists(msh_path):
-        print(f"  PID {pid}: gmsh 실행 실패 (exit={ret})")
+    if not cands:
+        _cleanup(tmpdir)
+        return False, 0
+    best_dt, new_nodes, new_elements = cands[-1] if (min_dt <= 0 or cands[-1][0] >= min_dt) else max(cands, key=lambda x: x[0])
+    if min_dt > 0 and best_dt < min_dt and best_dt <= old_min_dt:
+        # 어느 후보도 목표에 못 미치고 원래 메시보다도 낫지 않다 — 원래 메시를 둔다(바꾸면 dt 가 더 작아진다)
+        mark = "🔴" if old_min_dt < min_dt else "⚠️"
+        print(f"  {mark} PID {pid}: 리메시 후보 {len(cands)}개의 최소 dt(가장 큰 것 {best_dt:.2E})가 목표 {min_dt:.2E} 에 못 미치고 원래 "
+              f"메시({old_min_dt:.2E})보다 낫지 않아 원래 메시를 그대로 둔다"
+              + (" — 원래 메시도 목표에 못 미친다(TargetEdgeLength·MinDt 를 확인할 것)" if old_min_dt < min_dt else ""))
         _cleanup(tmpdir)
         return False, 0
 
     # === Phase 4: 결과 교체 ===
     print(f"  [4/5] 결과 교체...")
-    new_nodes, new_elements = _read_msh(msh_path)
-
-    if not new_nodes or not new_elements:
-        print(f"  PID {pid}: gmsh 결과 없음")
-        _cleanup(tmpdir)
-        return False, 0
+    # 옛 요소 무게중심(초기 응력 옮기기)·외곽면 넓이·부피(형상 보존 확인)를 바꾸기 전에 잰다
+    old_cent = {}
+    old_vol = 0.0
+    for eid, elem in elemMan.elements.items():
+        u = _unique_coords(elem)
+        if len(u) >= 4:
+            old_cent[eid] = u[:4].mean(axis=0)
+            old_vol += _tet_volume(u[:4])
+    old_area = _surface_area(ext_segs, part_nodes)
 
     # 공유 노드 매핑
     nid_map = {}  # gmsh NID → 원본/새 NID
@@ -404,6 +439,18 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
 
     print(f"    노드: {len(part_nids)} → {len(gmsh_to_real_nid)} (공유 {len(nid_map)}개 보존)")
     print(f"    요소: {old_num_elems} → {new_elem_count}")
+    if initialManager is not None:
+        _remap_initial_stress(initialManager, old_cent, elemMan.elements, pid)
+
+    # 외곽 형상 보존 — 외곽면 넓이·부피를 리메시 전과 견준다(5% 넘게 다르면 ⚠️ — 외곽면 STL 을 다시 그리며 형상이 바뀔 수 있다)
+    new_coords = {n.id: (n.x, n.y, n.z) for e in elemMan.elements.values() for n in e.nodes if n is not None}
+    new_area = _surface_area(elemMan.GetExternalBoundary(False), new_coords)
+    new_vol = sum(_tet_volume(_unique_coords(e)[:4]) for e in elemMan.elements.values() if len(_unique_coords(e)) >= 4)
+    d_area = abs(new_area - old_area) / old_area if old_area > 0 else 0.0
+    d_vol = abs(new_vol - old_vol) / old_vol if old_vol > 0 else 0.0
+    print(f"    외곽면 넓이 {old_area:.6g} → {new_area:.6g} ({100 * d_area:.2f}%), 부피 {old_vol:.6g} → {new_vol:.6g} ({100 * d_vol:.2f}%)")
+    if d_area > 0.05 or d_vol > 0.05:
+        print(f"    ⚠️ PID {pid}: 리메시 뒤 외곽면 넓이·부피가 5% 넘게 다르다 — 외곽 형상이 바뀌었다(덱 확인)")
 
     # === Phase 5: 검증 ===
     print(f"  [5/5] 검증...")
@@ -465,6 +512,84 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
     _cleanup(tmpdir)
     print(f"  PID {pid}: 리메시 완료 ✓")
     return True, bad_aspect_count
+
+
+_TET_EDGES = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+
+
+def _candidate_min_edge(nodes, elements):
+    """gmsh 후보(절점 {번호: 좌표}, 사면체 {번호: 절점 넷})의 가장 짧은 모서리 — 이 모듈의 dt(= 최소 모서리 / 음속)와 같은 잣대."""
+    X = np.array([[nodes[n] for n in ns[:4]] for ns in elements.values()], float)
+    L = np.stack([np.linalg.norm(X[:, a] - X[:, b], axis=1) for a, b in _TET_EDGES], axis=1)
+    L = np.where(L > 1e-30, L, np.inf)
+    return float(L.min()) if L.size else float("inf")
+
+
+def _unique_coords(elem):
+    """요소 절점 좌표(같은 절점은 한 번 — 퇴화 HEXA8 사면체는 넷)."""
+    seen, out = set(), []
+    for n in elem.nodes:
+        if n is not None and n.id not in seen:
+            seen.add(n.id)
+            out.append((n.x, n.y, n.z))
+    return np.array(out, float)
+
+
+def _tet_volume(c):
+    return abs(float(np.dot(c[1] - c[0], np.cross(c[2] - c[0], c[3] - c[0])))) / 6.0
+
+
+def _surface_area(segments, coord_of):
+    """외곽면 세그먼트(절점 번호 셋·넷, 되풀이 가능) 넓이 합 — 사각형은 삼각형 둘."""
+    area = 0.0
+    for seg in segments:
+        ids = list(dict.fromkeys(seg))
+        if len(ids) < 3 or any(i not in coord_of for i in ids):
+            continue
+        P = [np.array(coord_of[i], float) for i in ids]
+        for k in range(1, len(P) - 1):
+            area += 0.5 * float(np.linalg.norm(np.cross(P[k] - P[0], P[k + 1] - P[0])))
+    return area
+
+
+def _remap_initial_stress(initialManager, old_cent, new_elements, pid):
+    """리메시로 지운 옛 요소의 *INITIAL_STRESS_SOLID 를 새 요소로 옮긴다 — 새 요소마다 무게중심이 가장 가까운 옛 요소의 기록(적분점
+    응력·변형률·이력 변수·열 카드 그대로)을 새 번호로 베낀다(옛 요소에 기록이 없으면 새 요소에도 없다). 예전엔 옛 번호 기록이 그대로
+    남아 덱에 없는 요소를 가리키거나, 새 요소가 옛 번호를 다시 받으면 엉뚱한 요소에 붙었다(미룬 일 A35). 근사(구간 상수)다."""
+    if not old_cent or not new_elements:
+        return
+    old_ids = list(old_cent)
+    new_ids = [e for e in new_elements if len(_unique_coords(new_elements[e])) >= 4]
+    if not new_ids:
+        return
+    _, idx = KDTree(np.array([old_cent[e] for e in old_ids])).query(np.array([_unique_coords(new_elements[e])[:4].mean(axis=0) for e in new_ids]))
+    nearest = [(ne, old_ids[int(i)]) for ne, i in zip(new_ids, np.atleast_1d(idx))]
+    moved = dropped = 0
+    sets = 0
+    for init in initialManager.inits.values():
+        kind = type(init).__name__
+        if kind == "KooInitialStressSolidSet":
+            sets += 1
+            continue
+        if kind != "KooInitialStressSolid":
+            continue
+        n = len(init.eid)
+        rec = {e: i for i, e in enumerate(init.eid) if e in old_cent}
+        if not rec:
+            continue
+        keep = [i for i, e in enumerate(init.eid) if e not in old_cent]
+        add = [(ne, rec[oe]) for ne, oe in nearest if oe in rec]
+        for name, val in list(vars(init).items()):   # 요소마다 하나씩인 목록(EID·NINT·…·응력·이력·덧 카드·열 카드)을 함께 다시 엮는다
+            if name == "eid" or not isinstance(val, list) or len(val) != n:
+                continue
+            setattr(init, name, [val[i] for i in keep] + [list(val[i]) if isinstance(val[i], list) else val[i] for _, i in add])
+        init.eid = [init.eid[i] for i in keep] + [ne for ne, _ in add]
+        moved += len(add)
+        dropped += len(rec)
+    if dropped:
+        print(f"    초기 응력: PID {pid} 옛 요소 {dropped}개의 *INITIAL_STRESS_SOLID 를 새 요소 {moved}개로 옮겼다(가장 가까운 옛 요소 값 — 근사)")
+    if sets:
+        print(f"    ⚠️ 초기 응력: *INITIAL_STRESS_SOLID_SET {sets}개는 옮기지 않는다 — 요소 셋이 리메시로 바뀌었으면 덱 확인")
 
 
 def _write_stl(stl_path, segments, node_coords):

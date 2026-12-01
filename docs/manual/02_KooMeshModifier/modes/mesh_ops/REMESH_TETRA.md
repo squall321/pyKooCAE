@@ -128,7 +128,8 @@ KooMeshModifier step_config.txt
 - **대상 한정**: TETRA4/TETRA10 및 퇴화 HEXA8(고유 노드 ≤5)만 처리. 정상 HEXA8/PENTA6 등은 skip (`KooTetraRemesher.py:110-116`).
 - **재료 필요**: 파트에 재료가 없거나 `E<=0` 또는 `rho<=0`이면 skip (음속/dt 계산 불가) (`KooTetraRemesher.py:120-128`). `nu>0.45`는 음속 계산용으로 0.45로 클램프 (`KooTetraRemesher.py:131-133`).
 - **gmsh 의존**: 외부 gmsh 바이너리가 있어야 하며, 없거나 실행 실패(exit≠0 또는 .msh 미생성) 시 해당 파트는 실패 처리 (`KooTetraRemesher.py:328-331`).
-- **초기 상태 소실**: 노드/요소가 완전히 교체되므로 기존 초기 응력/변형률 등 요소 상태는 보존되지 않음 (재메시 본질, README.txt 명시).
+- **초기 상태**: 노드/요소가 완전히 교체된다. (2026-12-01, 미룬 일 A35) 파트 요소의 `*INITIAL_STRESS_SOLID` 는 새 요소마다 무게중심이 가장 가까운 옛 요소의 기록(적분점 응력·변형률·이력 변수·열 카드)을 새 번호로 베껴 옮긴다(근사 — 구간 상수). 예전엔 옛 번호 기록이 남아 덱에 없는 요소를 가리키거나, 새 요소가 옛 번호를 다시 받으면 엉뚱한 요소에 붙었다. `*INITIAL_STRESS_SOLID_SET`·원문 초기 변형률 등은 옮기지 않는다(셋은 ⚠️).
+- **MinDt (2026-12-01)**: 후보 메시의 최소 dt(최소 모서리/음속)를 모델에 넣기 전에 잰다. 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 그대로 둔다(⚠️, 원래 메시도 못 미치면 🔴). 예전엔 첫 후보를 그대로 넣어 dt 가 원래보다 작아지기도 했다. 리메시 뒤 외곽면 넓이·부피를 원래와 견줘 5% 넘게 다르면 ⚠️.
 - **보존 include 충돌**: 대상 PID가 `preserve_includes`에 포함되면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`).
 - **공유 노드 매칭 실패 가능**: KDTree 매칭 tolerance(`1e-4`) 초과 시 경고만 출력하고 해당 공유 노드는 보존되지 않음 → Tied/접촉 재확인 필요 (`KooTetraRemesher.py:355-356`).
 - **실행 순서 권장**: README.txt 기준 `REMESH_TETRA → DROP_ATTITUDE → robust_contact`. `PreserveSharedNodes=False`일 때 Tied 접촉 재매핑 필요. (확인 필요: 순서 강제 로직은 코드에서 확인되지 않음, 운영 가이드 성격.)

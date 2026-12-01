@@ -526,9 +526,105 @@ def a93():
     check("[A93] 제목 없는 *SECTION_SOLID 'SID': 예전처럼 제목 NewSolidSection", rc == 0 and "NewSolidSection" in t, f"rc={rc} " + log[-300:])
 
 
+# ── A35 REMESH_TETRA ───────────────────────────────────────────────────────────────────────────────────────────
+C_P = (210000.0 * 0.7 / (1.3 * 0.4) / 7.85e-9) ** 0.5   # R.ELASTIC 의 P 파 속도 — 모듈의 dt = 최소 모서리 / 음속
+
+
+def tet_cube(n=3, L=3.0, move=None, stress=True):
+    """정육면체를 육면체 n³ 개로 나누고 육면체마다 사면체 여섯(퇴화 8절점 줄). move = {절점: 좌표} 로 절점을 옮긴다.
+    stress 면 요소마다 *INITIAL_STRESS_SOLID(SIGXX = −EID)."""
+    nid = lambda i, j, k: 1 + i + (n + 1) * (j + (n + 1) * k)
+    pts = {nid(i, j, k): (L * i / n, L * j / n, L * k / n) for k in range(n + 1) for j in range(n + 1) for i in range(n + 1)}
+    pts.update(move or {})
+    tets, eid = {}, 0
+    for k in range(n):
+        for j in range(n):
+            for i in range(n):
+                c = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                     nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                for t in ((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)):
+                    eid += 1
+                    tets[eid] = [c[x] for x in t]
+    rows = "".join(f"{e:8d}{1:8d}" + "".join(f"{v:8d}" for v in a + [a[3]] * 4) + "\n" for e, a in tets.items())
+    st = ("*INITIAL_STRESS_SOLID\n" + "".join(f10(e, 1, 0, 0) + f10(-1.0 * e, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for e in tets)) if stress else ""
+    deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + rows + R.part(1) + "*SECTION_SOLID\n" + f10(1, 10) + R.ELASTIC + st
+            + "*END\n")
+    return deck, tets, pts
+
+
+def remesh_opt(extra=""):
+    return "*Inputfile\nmodel.k\n*Mode\nREMESH_TETRA,1\n**RemeshTetra,1\n*PID,1\n" + extra + "**EndRemeshTetra\n*End\n"
+
+
+def stress_records(t):
+    """*INITIAL_STRESS_SOLID(LARGE 0, NINT 1) → {EID: SIGXX}."""
+    out = {}
+    for h, rows in blocks(t):
+        if h.split()[0].upper() != "*INITIAL_STRESS_SOLID":
+            continue
+        for k in range(0, len(rows) - 1, 2):
+            e = R.try_(lambda: int(rows[k][:10]), None)
+            s = R.try_(lambda: float(rows[k + 1][:10]), None)
+            if e is not None:
+                out[e] = s
+    return out
+
+
+def tet_min_edge(t):
+    nd, el = R.nodes(t), R.elements(t)
+    best = float("inf")
+    for lst in el.values():
+        for _, ns in lst:
+            u = list(dict.fromkeys(n for n in ns if n))[:4]
+            for a in range(len(u)):
+                for b in range(a + 1, len(u)):
+                    pa, pb = nd[u[a]], nd[u[b]]
+                    best = min(best, sum((x - y) ** 2 for x, y in zip(pa, pb)) ** 0.5)
+    return best
+
+
+def a35():
+    print("[A35] REMESH_TETRA — 초기 응력을 새 요소로 옮기고, MinDt 에 못 미치는 후보로 바꾸지 않으며, 외곽 형상 보존을 잰다")
+    deck, tets, pts = tet_cube()
+    d, rc, log = R.run("m3_a35_stress", {"model.k": deck}, remesh_opt())
+    t = R.read(d, "model_remesh.k")
+    el = R.try_(lambda: R.elements(t), {})
+    sr = stress_records(t)
+    cent = {e: [sum(pts[n][a] for n in ns) / 4.0 for a in range(3)] for e, ns in tets.items()}
+    nd = R.try_(lambda: R.nodes(t), {})
+    ok_near, probe = True, 0
+    for e, lst in list(el.items())[:40]:   # 새 요소 40개 — SIGXX = −(무게중심이 가장 가까운 옛 요소 번호)
+        u = list(dict.fromkeys(n for n in lst[0][1] if n))[:4]
+        if len(u) < 4 or e not in sr:
+            ok_near = False
+            break
+        cc = [sum(nd[n][a] for n in u) / 4.0 for a in range(3)]
+        near = min(cent, key=lambda o: sum((x - y) ** 2 for x, y in zip(cent[o], cc)))
+        ok_near &= sr[e] == -float(near)
+        probe += 1
+    check("[A35] 리메시 뒤 *INITIAL_STRESS_SOLID 가 새 요소마다 하나(옛 번호 기록이 남지 않는다), 값은 가장 가까운 옛 요소 것",
+          rc == 0 and R.no_tb(log) and len(el) > len(tets) and set(sr) == set(el) and ok_near and probe == 40,
+          f"rc={rc} 요소 {len(el)} 기록 {len(sr)} 가까운 값 {ok_near}/{probe} " + log[-300:])
+    check("[A35] 외곽면 넓이·부피 전후를 알린다(정육면체라 차이 5% 안 — ⚠️ 없음)", "외곽면 넓이" in log and "5% 넘게" not in log, log[-400:])
+    # MinDt 1e-7 — 원래 메시 최소 dt 1.67e-7. 예전엔 첫 후보(5.8e-8)로 바꿔 dt 가 더 작아졌다 → 이제 목표에 맞는 후보가 없고 원래보다
+    # 낫지 않으면 원래 메시를 둔다. 결과 메시의 최소 dt 는 목표 이상이다
+    d, rc, log = R.run("m3_a35_mindt", {"model.k": tet_cube(stress=False)[0]}, remesh_opt("*MinDt,1e-7\n"))
+    t = R.read(d, "model_remesh.k")
+    mdt = R.try_(lambda: tet_min_edge(t), 0.0) / C_P
+    check(f"[A35] MinDt 1e-7: 결과 메시 최소 dt {mdt:.2E} ≥ 1e-7(원래 메시를 두거나 목표에 맞는 후보), 후보를 견준 줄이 있다",
+          rc == 0 and R.no_tb(log) and mdt >= 1e-7 * (1 - 1e-6) and "후보 1" in log, f"rc={rc} " + log[-500:])
+    # 원래 메시에 짧은 모서리(가운데 절점을 이웃 절점 곁으로)가 있으면 — 외곽면은 그대로라 리메시가 낫다 → 바꾼다
+    sl, _, _ = tet_cube(move={22: (1.99, 1.0, 1.0)}, stress=False)   # 가운데 절점 22 를 이웃 23(2,1,1) 곁으로 — 모서리 0.01
+    d, rc, log = R.run("m3_a35_sliver", {"model.k": sl}, remesh_opt("*MinDt,5e-8\n"))
+    t = R.read(d, "model_remesh.k")
+    mdt = R.try_(lambda: tet_min_edge(t), 0.0) / C_P
+    check(f"[A35] 짧은 모서리 메시 + MinDt 5e-8: 리메시로 바꾸고 최소 dt {mdt:.2E} ≥ 5e-8",
+          rc == 0 and R.no_tb(log) and mdt >= 5e-8 * (1 - 1e-6) and len(R.try_(lambda: R.elements(t), {})) != 162, f"rc={rc} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86, a23, a27, a11, a93):
+    for f in (a85, a86, a23, a27, a11, a93, a35):
         if only and f.__name__ not in only:
             continue
         try:

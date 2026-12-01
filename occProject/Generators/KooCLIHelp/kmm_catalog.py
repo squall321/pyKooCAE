@@ -829,7 +829,7 @@ mode("REMESH_TETRA", "지정 파트를 품질 좋은 사면체로 재메시 (공
      when=["불량 요소가 몰린 파트를 새 사면체 메시로 바꿀 때"],
      syntax=["**RemeshTetra,<ID>", "*PID,<pid...>", "*Key,Value", "**EndRemeshTetra"],
      keys=[K("*PID", "정수 리스트", "[]", "대상 파트"),
-           K("*MinDt", "실수", "0", "목표 최소 stable dt"),
+           K("*MinDt", "실수", "0", "목표 최소 stable dt(최소 모서리/음속). 주면 gmsh 후보를 넣기 전에 재고 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 둔다(⚠️, 원래도 못 미치면 🔴). 파트 요소의 *INITIAL_STRESS_SOLID 는 가장 가까운 옛 요소 값으로 새 요소에 옮기고, 외곽면 넓이·부피가 5% 넘게 바뀌면 ⚠️"),
            K("*TargetEdgeLength", "실수", "0 (자동)", "목표 모서리 길이"),
            K("*MaxAspectRatio", "실수", "10", "허용 종횡비"),
            K("*SmoothingIterations", "정수", "-", "스무딩 반복"),
