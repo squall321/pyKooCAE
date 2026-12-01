@@ -2751,6 +2751,11 @@ class KooDynaAdvancedModification:
 
         _shift = (-boundingBox[0]-xLength/2.0, -boundingBox[1]-yLength/2.0, -boundingBox[2]-zLength/2.0)
         self.dynaImporter.nodeManager.MoveNodes(*_shift)
+        # 점으로 정의한 국부 좌표계(*DEFINE_COORDINATE_SYSTEM(_TITLE) — R16 원점 XO~ZO·x 축 점 XL~ZL·xy 면 점 XP~ZP)도 같은 평행 이동으로 —
+        # TRANSFORM Translation 과 같다(cs_trsf). 예전엔 제자리에 남아 국부 좌표계 원점이 모델과 어긋났다(미룬 일 A171). CIDL 이 있는 좌표계는
+        # 그 좌표계를 따라간다. *DEFINE_COORDINATE_NODES 는 절점을, *DEFINE_COORDINATE_VECTOR 는 두 벡터(원점 (0,0,0) — R16)라 그대로 둔다
+        self.dynaImporter.defineManager.TransformCoordinateSystemPoints(
+            lambda x, y, z: (x + _shift[0], y + _shift[1], z + _shift[2]))
         # 원점 이동량을 남긴다 — 이 덱 좌표 = 원래 모델 좌표 + (앞 단계에서 이어 온 이동 + 이번 이동). dynaintoinitial.txt 의 *OriginShift 로
         # DTI 가 다음 단계 덱에 표지를 적고 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(미룬 일 A148, A37 리뷰 #2). 이어 온 표지는
         # 이 덱 좌표와 맞지 않아 이 단계 덱에서 뺀다(값은 dynaintoinitial.txt 로 간다)

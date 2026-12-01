@@ -31,7 +31,8 @@ _I3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 # 옮길 좌표·벡터를 지닌 키워드(이름 앞부분) — 예전 알림(A14)과 같은 목록. 여기서 옮기지 않는 꼴은 알린다
 COORD_KW = ("DEFINE_BOX", "DEFINE_VECTOR", "DEFINE_COORDINATE_VECTOR", "DEFINE_SD_ORIENTATION", "RIGIDWALL_",
             "INITIAL_VELOCITY_GENERATION", "DATABASE_CROSS_SECTION_PLANE", "PART_INERTIA",
-            "CONSTRAINED_NODAL_RIGID_BODY_INERTIA", "CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA")
+            "CONSTRAINED_NODAL_RIGID_BODY_INERTIA", "CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA",
+            "DEFINE_COORDINATE_SYSTEM")   # 해석한 *DEFINE_COORDINATE_SYSTEM(_TITLE) 은 모드가 점을 옮긴다 — 여기는 원문 꼴(_IGES 등, 미룬 일 A171)
 # 좌표가 없는 같은 머리 키워드 — 알리지 않는다(*RIGIDWALL_FORCE_TRANSDUCER 는 벽 번호·절점 셋뿐이다)
 _NO_COORD = ("DEFINE_VECTOR_NODES", "INITIAL_VELOCITY_GENERATION_START_TIME", "RIGIDWALL_FORCE_TRANSDUCER")
 # 방향만 든 칸을 옮기는 원문 처리 — 평행 이동에는 바뀌지 않아 건너뛴다(DROP 원점 이동이 이 모듈을 탄다 — 미룬 일 A155)
@@ -1632,6 +1633,9 @@ def move_coord_cards(imp, aff, label="TRANSFORM"):
             mv.cross_section(kw)
         elif kw.startswith(("RIGIDWALL_PLANAR", "RIGIDWALL_GEOMETRIC_")):
             mv.raw_wall(kw)   # 원문 강체벽 — 평행 이동만(미룬 일 A155)
+        elif "IGES" in _tokens(kw, "DEFINE_COORDINATE_SYSTEM"):
+            # R16 *DEFINE_COORDINATE_SYSTEM_IGES — 축을 IGES 파일의 세 곡선에서 읽는다(덱에 점이 없다). 예전엔 알림 없이 제자리였다(미룬 일 A171)
+            mv.skip(kw, "축을 IGES 파일의 곡선에서 읽어(덱에 점이 없다) 옮기지 않는다 — 파일을 같은 변환으로 고칠 것")
         else:
             mv.skip(kw, "원문으로만 지나가는 꼴이라 옮기지 않는다")
     mv.inertia()

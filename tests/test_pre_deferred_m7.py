@@ -6,6 +6,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
          종료 코드 0 이었다 — 고른 파트를 하나도 리메시하지 않아도 옛 메시 그대로 rc 0(조용한 실패) → 건너뛴 PID 마다 🔴(까닭).
          고른 PID 가운데 리메시를 시도한 파트가 하나도 없으면(모두 건너뜀·*PID 없음) 🔴 '(종료 코드 1)' — 출력 .k 를 쓰지 않는다(A161 의
          「메시를 얻지 못하면 rc 1」 과 같은 결정적 실패). 일부만 건너뛰면 🔴 요약 줄 + 리메시한 파트로 출력, 종료 코드 0(예전 그대로)
+  [A171] DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM(_TITLE) 점(원점·x 축 점·xy 면 점)을 옮기지 않아 국부 좌표계 원점이 제자리였다
+         (TRANSFORM 은 cs_trsf 로 옮긴다) → 같은 평행 이동으로 옮긴다(CIDL 이 있으면 그 좌표계를 따라간다). _NODES(절점)·_VECTOR(두
+         벡터, 원점 (0,0,0) — R16)는 그대로, _IGES(축이 파일 곡선)는 덱 그대로 + ⚠️(TRANSFORM 회전도 — 예전엔 알림 없음)
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -130,7 +133,61 @@ def a170():
           and (d / "model_remesh.k").exists(), f"rc={rc} red={reds(log)}")
 
 
-ITEMS = {"a170": a170}
+# ---------------------------------------------------------------- A171
+CS7 = "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0.5, 0.5, 0.5, 1.5, 0.5, 0.5, 0) + f10(0.5, 1.5, 0.5)
+CS8 = "*DEFINE_COORDINATE_SYSTEM_TITLE\nlocal8\n" + f10(8, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 0) + f10(1.0, 2.0, 1.0)
+CS9 = "*DEFINE_COORDINATE_SYSTEM\n" + f10(9, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 7) + f10(0.0, 1.0, 0.0)     # CIDL 7 — 좌표계 7 기준
+CSV10 = "*DEFINE_COORDINATE_VECTOR\n" + f10(10, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0)                        # 두 벡터 — 원점 (0,0,0)(R16)
+CSN11 = "*DEFINE_COORDINATE_NODES\n" + f10(11, 1, 2, 4)                                                   # 절점으로 — 절점을 따라간다
+CSIGES = "*DEFINE_COORDINATE_SYSTEM_IGES\naxes.iges\n"                                                    # IGES 파일의 세 곡선(R16)
+
+
+def csys(t):
+    """출력 *DEFINE_COORDINATE_SYSTEM(_TITLE) → {CID: (O·L 여섯 값, CIDL, P 세 값)}."""
+    out = {}
+    for h, rows in R.kw_blocks(t, "*DEFINE_COORDINATE_SYSTEM") + R.kw_blocks(t, "*DEFINE_COORDINATE_SYSTEM_TITLE"):
+        rows = rows[1:] if h.split()[0].upper().endswith("_TITLE") else rows
+        for k in range(0, len(rows) - 1, 2):
+            a, b = R.floats(rows[k], 10), R.floats(rows[k + 1], 10)
+            out[int(a[0])] = (a[1:7], int(a[7]) if len(a) > 7 else 0, b[:3])
+    return out
+
+
+def near_all(a, b, tol=1e-9):
+    return len(a) == len(b) and all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def a171():
+    print("[A171] DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM 점(원점·x 축 점·xy 면 점)을 옮기지 않았다 — TRANSFORM 은 옮긴다(cs_trsf)")
+    deck = R.cube_deck(CS7 + CS8 + CS9 + CSV10 + CSN11)
+    sh = (-0.5, -0.5, -0.5)   # 정육면체 0..1 → bbox 가운데가 원점
+    mv = lambda v: [x + sh[k % 3] for k, x in enumerate(v)]
+    for tag, rolls, runid in (("한 각도", [0], "101"), ("여러 각도", [0, 30], "101,102")):
+        d, rc, log = R.run("m7_a171_" + str(len(rolls)), {"model.k": deck}, R.drop(rolls, f"RunID,{runid}\n"))
+        ds = R.dropsets(d)
+        got = [R.try_(lambda t=t: csys(t), {}) for t in ds]
+        ok = len(ds) == len(rolls) and all(
+            7 in g and near_all(g[7][0] + g[7][2], mv([0.5, 0.5, 0.5, 1.5, 0.5, 0.5]) + mv([0.5, 1.5, 0.5]))
+            and 8 in g and near_all(g[8][0] + g[8][2], mv([1.0, 1.0, 1.0, 2.0, 1.0, 1.0]) + mv([1.0, 2.0, 1.0])) for g in got)
+        check(f"[A171] DROP {tag} — 좌표계 7·8(_TITLE) 의 O·L·P 가 원점 이동 (−0.5,−0.5,−0.5) 만큼(예전엔 제자리), 종료 코드 0",
+              rc == 0 and R.no_tb(log) and ok, f"rc={rc} {got} " + log[-300:])
+        ok9 = all(9 in g and g[9][1] == 7 and near_all(g[9][0] + g[9][2], [0, 0, 0, 1, 0, 0, 0, 1, 0]) for g in got)
+        check(f"[A171]   그대로 — CIDL 7 인 좌표계 9 는 좌표계 7 기준이라 값 그대로(7 을 따라간다)", bool(got) and ok9, f"{got}")
+        vec = [R.kw_blocks(t, "*DEFINE_COORDINATE_VECTOR") for t in ds]
+        nod = [R.kw_blocks(t, "*DEFINE_COORDINATE_NODES") for t in ds]
+        check(f"[A171]   그대로 — *DEFINE_COORDINATE_VECTOR(두 벡터, 원점 (0,0,0) — R16)·*DEFINE_COORDINATE_NODES(절점) 는 덱 글 그대로",
+              bool(ds) and all(v and v[0][1] == [f10(10, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0).rstrip("\n")] for v in vec)
+              and all(n and n[0][1] == [f10(11, 1, 2, 4).rstrip("\n")] for n in nod), f"{vec} {nod}")
+    # IGES 꼴은 덱에 점이 없다(파일의 세 곡선) — 옮길 수 없으니 덱 그대로 + ⚠️(예전엔 알림 없음). TRANSFORM 회전도 같다
+    for tag, opt in (("DROP", R.drop([0], "RunID,101\n")), ("TRANSFORM 회전", R.TRANS.replace("Translation,0,0,0", "Rotation,0,0,90"))):
+        d, rc, log = R.run("m7_a171_iges", {"model.k": R.cube_deck(CSIGES)}, opt)
+        t = (R.dropsets(d) or [""])[0] if tag == "DROP" else R.read(d, "model_trans.k")
+        warn = [ln for ln in log.splitlines() if "⚠️" in ln and "DEFINE_COORDINATE_SYSTEM_IGES" in ln]
+        check(f"[A171] {tag} — *DEFINE_COORDINATE_SYSTEM_IGES 는 덱 그대로 + ⚠️(IGES 파일 축은 옮기지 못한다), 종료 코드 0",
+              rc == 0 and bool(warn) and "axes.iges" in t, f"rc={rc} warn={warn} " + log[-300:])
+
+
+ITEMS = {"a170": a170, "a171": a171}
 
 
 def main():

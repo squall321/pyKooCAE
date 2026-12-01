@@ -343,7 +343,9 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
             "오일러 회전 순서 R = Rz·Ry·Rx (롤 → 피치 → 요).",
             "모델을 bbox 가운데가 원점이 되게 옮긴다 — 좌표 카드도 같은 평행 이동으로(TRANSFORM 과 같은 규칙): 원문 *DEFINE_BOX(_LOCAL)·"
             "원문 강체벽(*RIGIDWALL_PLANAR_FINITE·_MOVING·*RIGIDWALL_GEOMETRIC_* 등)·*_INERTIA 무게중심·처방 운동 카드 3·자름면·재질 AOPT 1·4 점·"
-            "대칭면, 해석한 강체벽(모서리 머리 XHEV 포함)·*INITIAL_VELOCITY_GENERATION 중심. 옮긴 양은 dynaintoinitial.txt *OriginShift.",
+            "대칭면, 해석한 강체벽(모서리 머리 XHEV 포함)·*INITIAL_VELOCITY_GENERATION 중심·*DEFINE_COORDINATE_SYSTEM(_TITLE) 의 원점·x 축 점·"
+            "xy 면 점(CIDL 이 있으면 그 좌표계를 따라간다 — _NODES 는 절점, _VECTOR 는 두 벡터라 그대로, _IGES 는 덱 그대로 + ⚠️). "
+            "옮긴 양은 dynaintoinitial.txt *OriginShift.",
             "누적 낙하·전각도 DOE 는 KooChainRun 시나리오로 돌리는 편이 낫다 (KooChainRun --help drop)."],
      related=["DROP_WEIGHT_IMPACT_TEST", "RIGIDIFY_SMALL_DT", "DYNAIN_TO_INITIAL", "PART_TRANSLATE"])
 
@@ -1131,7 +1133,8 @@ Scale,0.001,0.001,0.001
             "전역 *DEFINE_BOX 는 *DEFINE_BOX_LOCAL 로 바뀐다. 배율은 기하만 — 질량·속도 크기는 그대로.",
             "축마다 다른 배율에서 뜻이 갈리는 카드(법선·속도·텐서)와 *DEFINE_BOX_ADAPTIVE 같은 변형·원문 강체벽 변형은 덱 그대로 "
             "두고 ⚠️ 로 알린다(종료 코드 0). 원문 강체벽 변형(*RIGIDWALL_PLANAR_FINITE·_MOVING·*RIGIDWALL_GEOMETRIC_* 등)은 평행 이동이면 "
-            "점 칸(꼬리·법선 머리·모서리 머리·CYLINDER DEFORM 점)을 옮긴다 — DROP_ATTITUDE 원점 이동도 같은 규칙.",
+            "점 칸(꼬리·법선 머리·모서리 머리·CYLINDER DEFORM 점)을 옮긴다 — DROP_ATTITUDE 원점 이동도 같은 규칙. "
+            "*DEFINE_COORDINATE_SYSTEM_IGES(축을 IGES 파일에서 읽는다)는 덱 그대로 + ⚠️.",
             "DOF 9·10·11 처방 운동(카드 3 회전축)은 이동·배율·90° 배수 회전·좌표 평면 거울을 따라간다(축·DOF·SF 부호). "
             "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3.",
             "방향 칸도 옮긴다 — 속도(*INITIAL_VELOCITY·_NODE·_RIGID_BODY)·힘(*LOAD_NODE_POINT DOF 1·2·3)·*LOAD_BODY_VECTOR·"
