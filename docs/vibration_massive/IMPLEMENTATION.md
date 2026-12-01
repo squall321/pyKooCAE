@@ -24,7 +24,7 @@
 | **P3** | cap_combination + max_doe_count 가드 | ✅ 2026-11-28 A61·A83 — `cap_combination`(C(n,k) 를 먼저 세어 미리보기·가드, 넘으면 만들지 않음), `environment.max_doe_count`(기본 500 + ⚠️, 넘으면 prepare 종료 2), `prepare --yes`·터미널 확인. **`SlurmSubmit.submit_with_throttle`(sbatch 7곳 통합)은 크기 L·위험 높음이라 빼 둠** (옛 메모: base_curve 평탄화 선행 fix 는 P2.11 에서 끝남) |
 | **P4** | VolumeProportional 노출 | ✅ 2026-11-28 A62 — `relative_mode` Explicit·VolumeProportional(별칭 volume_proportional) 세 소스 모두, VolumeProportional 은 PartList(+ ReferencePart, 회로별 가능)·계수 1.0 만. MassProportional 은 KMM 미지원이라 prepare 에서 멈춤 |
 | **P5** | (옵션) node/segment — KooMeshModifier 확장 | 대기 |
-| **P6** | 회로 자동 제안 helper | 대기 |
+| **P6** | 회로 자동 제안 helper | ✅ 2026-11-28 A64 — `Runner/CircuitSuggester.py` + `KooChainRun suggest-circuits` (검토용 JSON, 자동 적용 없음, `--token` 은 첫 토막 묶기) |
 | **R5 곡선** | CSV 곡선·곡선 사전 | ✅ 2026-11-28 A65 — base_curve kind `csv`(별칭 `csv_file`)·`library_lookup`, source_type `curve_library`(곡선마다 DOE, DOE 마다 곡선). prepare 에서 읽어 runner_config 에 점으로 |
 
 ---

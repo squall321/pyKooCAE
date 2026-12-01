@@ -861,6 +861,97 @@ def test_a66():
     check("vibration_example.json(_comment 키들) → 모르는 키 알림 없음", "모르는 키" not in out, out[-300:])
 
 
+# ── [A64] CircuitSuggester (P6) ──────────────────────────────────
+def titled_model(path, titles):
+    """*PART 카드만 있는 덱 — titles = [(pid, 제목), ...]."""
+    lines = ["*KEYWORD"]
+    for pid, title in titles:
+        lines += ["*PART", title, f"{pid:>10d}{1:>10d}{1:>10d}"]
+    lines.append("*END")
+    write(path, "\n".join(lines) + "\n")
+
+
+BATTERY_LIKE = [(10, "Pouch_Top_Shell"), (11, "Pouch_Bottom_Shell"), (20, "Tab_Positive_Al"), (21, "Tab_Negative_Cu"),
+                (1001, "Al_CC_UC00_Shell"), (1002, "NMC_Cathode_UC00_Solid"), (1003, "PE_Separator_UC00_Shell"),
+                (1011, "Al_CC_UC01_Shell"), (1012, "NMC_Cathode_UC01_Solid"), (1013, "PE_Separator_UC01_Shell"),
+                (99, "Lonely")]
+
+
+def test_a64():
+    print("[A64] CircuitSuggester — 파트 이름으로 회로 후보(검토용, 자동 적용 없음)·suggest-circuits 명령")
+    try:
+        from Runner.CircuitSuggester import suggest_circuits_from_partnames
+    except ImportError as e:
+        check("Runner.CircuitSuggester 가져오기", False, repr(e))
+        return
+    tmp = new_tmp("v1_a64_unit_")
+    m = os.path.join(tmp, "m.k")
+    titled_model(m, [(7, "Group A"), (3, "Group B"), (5, "CAP_PWR"), (2, "Group A"), (9, "PKG\\PKG 1"),
+                     (8, "PKG\\Motor"), (12, "CIRCUIT_PWR_1"), (11, "CIRCUIT_PWR_2"), (6, "Misc"), (2, "Group A")])
+    s = suggest_circuits_from_partnames(m)
+    g = {k: v["parts"] for k, v in s["groups"].items()}
+    check("Group A·Group B·CAP_PWR·PKG\\·CIRCUIT_PWR_n → Group_A[2,7]·Group_B[3]·CAP_PWR[5]·PKG[8,9]·CIRCUIT_PWR[11,12]",
+          g == {"Group_A": [2, 7], "Group_B": [3], "CAP_PWR": [5], "PKG": [8, 9], "CIRCUIT_PWR": [11, 12]}, str(g))
+    check("규칙 기록 · 제목 · ungrouped [6] · _review_required",
+          s["groups"]["PKG"]["rule"] == "backslash" and s["groups"]["Group_A"]["rule"] == "group"
+          and s["groups"]["PKG"]["titles"]["9"] == "PKG\\PKG 1" and s["ungrouped"]["parts"] == [6]
+          and "검토" in s.get("_review_required", ""), json.dumps(s, ensure_ascii=False)[:400])
+    draft = s["circuit_group_draft"]["circuits"]
+    check("circuit_group_draft = {회로: {parts, amplitude 1.0}}",
+          draft.get("PKG") == {"parts": [8, 9], "amplitude": 1.0} and len(draft) == 5, str(draft)[:300])
+    e = os.path.join(tmp, "empty.k")
+    write(e, "*KEYWORD\n*END\n")
+    s = suggest_circuits_from_partnames(e)
+    check("파트 없는 덱 → groups {} · ungrouped []", s["groups"] == {} and s["ungrouped"]["parts"] == [], str(s)[:200])
+    # 실제 덱 — MinimumModel.k (PKG\·PCB\·Front\ …)
+    mm = ROOT / "Examples" / "HWWarrantyDropTest" / "Tests" / "MinimumModel.k"
+    if mm.exists():
+        s = suggest_circuits_from_partnames(str(mm))
+        g = {k: v["parts"] for k, v in s["groups"].items()}
+        check("MinimumModel.k → PKG(파트 4~14·16~19) 등 그룹 7 · ungrouped 0",
+              g.get("PKG") == [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18, 19] and len(g) == 7
+              and not s["ungrouped"]["parts"], str(g)[:300])
+    # 배터리 같은 이름 — 규칙으로는 ungrouped, token 이면 첫 토막으로(2 개 이상만)
+    b = os.path.join(tmp, "bat.k")
+    titled_model(b, BATTERY_LIKE)
+    s0 = suggest_circuits_from_partnames(b)
+    s1 = suggest_circuits_from_partnames(b, token_groups=True)
+    g1 = {k: v["parts"] for k, v in s1["groups"].items()}
+    check("배터리 이름: 기본은 모두 ungrouped · token 이면 Pouch·Tab·Al·NMC·PE(각 2) + Lonely 는 ungrouped",
+          s0["groups"] == {} and len(s0["ungrouped"]["parts"]) == len(BATTERY_LIKE)
+          and g1 == {"Pouch": [10, 11], "Tab": [20, 21], "Al": [1001, 1011], "NMC": [1002, 1012], "PE": [1003, 1013]}
+          and s1["ungrouped"]["parts"] == [99] and all(v["rule"] == "token" for v in s1["groups"].values()), str(g1))
+    # 명령 — 파일 쓰기·요약·없는 덱 종료 1
+    out_json = os.path.join(tmp, "out", "sc.json")
+    os.makedirs(os.path.dirname(out_json), exist_ok=True)
+    code, out = cli(["suggest-circuits", m, "--output", out_json], tmp)
+    try:
+        js = json.loads(Path(out_json).read_text(encoding="utf-8"))
+        good = code == 0 and js["groups"]["CAP_PWR"]["parts"] == [5] and "검토" in out and "CAP_PWR" in out
+    except Exception:  # noqa: BLE001
+        good = False
+    check("suggest-circuits m.k --output → 종료 0 · JSON · 요약에 그룹·검토 안내", good, f"{code} {out[-400:]}")
+    code, out = cli(["suggest-circuits", m], tmp)
+    check("--output 없음 → 작업 폴더 suggested_circuits.json", code == 0 and os.path.exists(os.path.join(tmp, "suggested_circuits.json")),
+          f"{code} {out[-200:]}")
+    code, out = cli(["suggest-circuits", os.path.join(tmp, "nope.k")], tmp)
+    check("없는 덱 → 종료 1 · ❌", code == 1 and "❌" in out, f"{code} {out[-200:]}")
+    code, out = cli(["suggest-circuits", b, "--token", "--output", os.path.join(tmp, "b.json")], tmp)
+    check("suggest-circuits --token → 종료 0 · token 그룹", code == 0 and "token" in out and "NMC" in out, f"{code} {out[-300:]}")
+    # 사람이 고른 회로 하나를 circuit_group 에 옮겨 적으면 prepare 가 돈다 (자동 적용 경로는 없다)
+    s = suggest_circuits_from_partnames(m)
+    pick = {"PKG": s["circuit_group_draft"]["circuits"]["PKG"]}
+    tmp2 = new_tmp("v1_a64_pick_")
+    rc, out, _ = designer_prepare(tmp2, vib_user(tmp2, {"source_type": "circuit_group", "direction": "Z", "base_curve": CURVE,
+                                                       "circuit_group": {"circuits": pick}}, env={"max_doe_count": 10}))
+    check("고른 회로 PKG 를 circuit_group 에 → prepare DOE 1 · factors 파트 8,9",
+          rc["scenario"]["doe_count"] == 1 and rc["scenario"]["doe_vibrations"]["1"]["1"]["factors"] == {"8": 1.0, "9": 1.0},
+          str(rc["scenario"].get("doe_vibrations"))[:300])
+    import re as _re
+    src = (ROOT / "Runner" / "CumulativeDesigner.py").read_text(encoding="utf-8")
+    check("Designer 가 suggested_circuits 를 읽는 길이 없다(검토 강제)", not _re.search(r"suggest", src))
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -871,7 +962,8 @@ def print_golden():
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65, "A66": test_a66}
+TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65, "A66": test_a66,
+         "A64": test_a64}
 
 
 def main():

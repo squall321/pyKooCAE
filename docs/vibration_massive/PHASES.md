@@ -114,6 +114,8 @@
 
 **Goal-Driven 통과 기준:** battery_study 실제 .k 파일 → 사람이 회로 5개 이상 식별 가능한 출력 + 자동 적용 경로가 코드에 존재하지 않음 (검토 강제).
 
+> **구현 상태 (2026-11-28 A64)** — `Runner/CircuitSuggester.py`(`suggest_circuits_from_partnames(k, token_groups=False)`, 파트 이름은 `Runner.DeckScan` 이 include 까지 읽는다) + `KooChainRun suggest-circuits <model.k> [-o suggested_circuits.json] [--token]`. 규칙 차례: `{그룹}\{이름}`(Q1 A — MinimumModel.k 꼴) → `Group x` → `CIRCUIT_x` → `CAP_x`(한 토막, `CIRCUIT_PWR_1`·`_2` 는 CIRCUIT_PWR 하나로), 안 맞으면 `ungrouped`. 결과는 JSON 이라 `#` 머리 줄 대신 `_review_required` 키에 검토 강제 문구를 둔다. `circuit_group_draft` 는 circuit_group.circuits 꼴(amplitude 1.0)이지만 **KooChainRun 은 이 파일을 읽지 않는다**(시험이 Designer 에 읽는 길이 없음을 확인). battery_study 셀 이름(`Al_CC_UC00_Shell` 등)은 위 규칙에 안 맞아 기본은 모두 ungrouped 다 — 통과 기준(회로 5개 이상)을 위해 **`--token`(이름 첫 토막으로, 두 파트 이상만)** 을 더했다: stacked_tier-1.k → 7 그룹(Pouch·Tab·Al·NMC·PE·Graphite·Cu). 시험 tests/test_pre_deferred_v1.py [A64].
+
 ---
 
 ## 전체 LOC 합산표

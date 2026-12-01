@@ -495,6 +495,13 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     vs_parser.add_argument('scenario', help='scenario.json 경로')
     vs_parser.add_argument('--yes', action='store_true',
                            help='진동 DOE 가 environment.max_doe_count 를 넘어도 통과로 본다 (prepare --yes 와 같다)')
+    sc_parser = subparsers.add_parser(
+        'suggest-circuits', help='파트 이름으로 진동 회로(circuit_group) 후보를 JSON 으로 — 검토용, 시나리오에 자동으로 넣지 않는다 (P6)')
+    sc_parser.add_argument('model', help='모델 .k (include 를 따라간다)')
+    sc_parser.add_argument('-o', '--output', default='suggested_circuits.json',
+                           help='결과 JSON (기본 작업 폴더의 suggested_circuits.json)')
+    sc_parser.add_argument('--token', action='store_true',
+                           help='규칙(그룹\\이름·Group·CIRCUIT_·CAP_)에 안 맞는 파트를 이름 첫 토막으로도 묶는다 — 두 파트 이상인 토막만')
 
     args = parser.parse_args()
 
@@ -543,6 +550,8 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
         cmd_list_vibration_sources(args)
     elif args.command == 'validate-scenario':
         cmd_validate_scenario(args)
+    elif args.command == 'suggest-circuits':
+        cmd_suggest_circuits(args)
     else:
         parser.print_help()
         sys.exit(1)
@@ -4436,6 +4445,29 @@ def cmd_validate_scenario(args):
         doe_txt = f"DOE {n_doe}" if sc.steps else "DOE 는 prepare 가 정한다(impact_conditions 대표 고르기)"
         print(f"  · {sc.scenario_name}: 스텝 {sc.total_steps} · 모드 {modes} · {doe_txt}")
     print(f"✅ 시나리오 검사 통과 — 시나리오 {len(runner_config.scenarios)}개 (runner_config 는 쓰지 않았다)")
+
+
+def cmd_suggest_circuits(args):
+    """파트 이름으로 진동 회로 후보 JSON 을 쓴다(P6, A64) — 검토용. 시나리오·runner_config 는 건드리지 않는다."""
+    import json
+    from Runner.CircuitSuggester import suggest_circuits_from_partnames
+    try:
+        res = suggest_circuits_from_partnames(args.model, token_groups=bool(args.token))
+    except FileNotFoundError as e:
+        print(f"❌ {e}")
+        sys.exit(1)
+    out = Path(args.output).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(res, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    groups = res["groups"]
+    print(f"[suggest-circuits] {res['model']} — 회로 후보 {len(groups)}개, 묶이지 않은 파트 {len(res['ungrouped']['parts'])}개")
+    for name, g in groups.items():
+        sample = ", ".join(list(g["titles"].values())[:3]) + (" …" if len(g["parts"]) > 3 else "")
+        print(f"  · {name} ({g['rule']}): 파트 {len(g['parts'])}개 — {sample}")
+    if res["ungrouped"]["parts"] and not args.token and not groups:
+        print("  · 규칙에 맞는 이름이 없다 — 이름 첫 토막으로 묶어 보려면 --token")
+    print(f"결과: {out}")
+    print(f"⚠️  {res['_review_required']}")
 
 
 if __name__ == '__main__':

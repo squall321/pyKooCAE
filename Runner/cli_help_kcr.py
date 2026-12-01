@@ -46,6 +46,7 @@ TOPICS = [
         "  KooChainRun prepare scenario.json --yes                     진동 DOE 가 environment.max_doe_count 를 넘어도 계속",
         "  KooChainRun validate-scenario scenario.json [--yes]         prepare 처럼 읽어 검사만 (runner_config 안 씀, 끝 코드 0/1/2/3)",
         "  KooChainRun list-vibration-sources [--json]                 진동 source_type·base_curve kind·relative_mode 목록",
+        "  KooChainRun suggest-circuits model.k [--token]              파트 이름으로 진동 회로 후보 JSON (검토용, 자동 적용 없음)",
         "  KooChainRun submit runner_config.json [--nodes 2 --jobs-per-node 4 --ncpu-per-job N --partition P --sequential]",
         "                                                              Slurm 제출. jobs.json 에 잡 기록",
         "  KooChainRun status runner_config.json [--watch]             진행 상황",
@@ -646,6 +647,9 @@ CMDS = [
      "KooChainRun list-vibration-sources [--json]"),
     ("validate-scenario", "scenario.json 검사만 — runner_config 를 쓰지 않는다. 끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 넘음 · "
      "3 보지 않는 형식(part_validation·drop_weight_impact)", "KooChainRun validate-scenario scenario.json [--yes]"),
+    ("suggest-circuits", "파트 이름(그룹\\이름·Group x·CIRCUIT_·CAP_, --token 이면 첫 토막)으로 진동 회로 후보 JSON — 검토용, "
+     "고른 회로만 vibration_source.circuit_group.circuits 에 옮겨 적는다(KooChainRun 은 이 파일을 읽지 않는다)",
+     "KooChainRun suggest-circuits model.k [-o suggested_circuits.json] [--token]"),
 ]
 for name, summary, usage in CMDS:
     mode(name, summary, category="명령", syntax=[usage, f"전체 옵션: KooChainRun {name} --help"])
