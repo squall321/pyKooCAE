@@ -8,6 +8,11 @@
         고착됐다 → failed 로 적고 예외 분류(결정적/재시도)는 그대로 (2) 앞 단계 *_dti.k 가 없으면 말없이 원본 모델로 갔다
         (strict_accumulation 무시) → 다른 모드처럼 ⚠️ + degraded_input, strict 면 멈춤 (3) 끝난 REMAP 을 resume·rerun 이
         다시 돌렸다 → Output/Remap_dti.k 가 있으면 건너뜀, REMAP 전용 시간 제한 timeout_kooremapper_seconds(없으면 예전처럼 KMM 값)
+  [A50] REMAP 출력에 *PART 없는 요소(메시 전용 덱) — 다음 단계가 KMM 이고 덱을 확실히 읽었으면 그 REMAP 을 결정적 실패로
+        (다음 KMM 이 요소 소실로 종료 코드 3), 마지막 단계·다음도 REMAP·찾지 못한 include·*PART_COMPOSITE 면 ⚠️ 만, *ELEMENT_MASS 는 안 본다
+  [A51] 누적 러너가 조용히 삼키던 셋(가짜 KMM·LS-DYNA 로 stage-in·out 끝까지) — (1) include 를 로컬 실행 폴더로 못 옮김(운영 바이너리엔
+        KooCAEManager 가 없어 늘 실패) → ⚠️ 이름·까닭 (2) rsync --size-only 가 크기가 같은 묵은 산출물을 덮지 않음 → ⚠️, rsync 실패 뒤
+        대체 복사가 하위 폴더 안 폴더에서 IsADirectoryError → 하위까지 복사 (3) 충격 위치 (0,0)·모르는 자세 → 0 → ⚠️ + defaulted_input
 """
 import contextlib
 import io
@@ -368,7 +373,148 @@ def test_a50():
                   and "*PART" not in warn, f"{ok} {rec} {warn[-300:]}")
 
 
-TESTS = {"A49": test_a49, "A50": test_a50}
+FAKE_KMM = r'''#!{py}
+# 가짜 KooMeshModifier — RunDirectoryMode 단계 설정이면 Run_<id>/<덱>·Output/·DynamicRelaxation/ 을 만들고 run_id 줄을 찍는다
+import json, os, sys, time, uuid
+cfg = open(sys.argv[1], encoding="utf-8").read()
+out = next(l.split(",", 2)[2].strip() for l in cfg.splitlines() if l.startswith("*RunDirectoryMode"))
+rid = "c2k" + uuid.uuid4().hex[:8]
+run = os.path.join(out, "Run_" + rid)
+os.makedirs(os.path.join(run, "Output"))
+os.makedirs(os.path.join(run, "DynamicRelaxation"))
+deck = "DropWeightImpactTestSet.k" if "DROP_WEIGHT_IMPACT_TEST" in cfg else "DropSet.k"
+open(os.path.join(run, deck), "w").write(os.environ.get("FAKE_KMM_DECK", "*KEYWORD\n*END\n"))
+for rel, text in json.loads(os.environ.get("FAKE_KMM_FILES", "{{}}")).items():   # Run 폴더 기준 덤(include·묵은 산출물·폴더)
+    p = os.path.join(run, rel)
+    if text is None:
+        os.makedirs(p, exist_ok=True)
+        continue
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write(text)
+    if rel.startswith("Output/"):
+        os.utime(p, (time.time() - 3e7, time.time() - 3e7))   # 묵은 산출물 — 한 해 전
+print(rid + " is generated as run_id")
+'''
+FAKE_DYNA = r'''#!{py}
+# 가짜 LS-DYNA — 작업 폴더에 d3hsp·dynain(FAKE_DYNA_NESTED 면 sub/top.txt·sub/nested/deep.txt 도)을 쓰고 0 으로 끝난다
+import os
+open("d3hsp", "w").write("NEW d3hsp 0123456789\n")
+open("dynain", "w").write("*KEYWORD\n*END\n")
+if os.environ.get("FAKE_DYNA_NESTED"):
+    os.makedirs("sub/nested", exist_ok=True)
+    open("sub/top.txt", "w").write("top\n")
+    open("sub/nested/deep.txt", "w").write("deep\n")
+'''
+KMM = write_exe(WORK / "fake_kmm.py", FAKE_KMM)
+DYNA = write_exe(WORK / "fake_lsdyna.py", FAKE_DYNA)
+BAD_RSYNC = WORK / "bad_rsync"
+BAD_RSYNC.mkdir()
+(BAD_RSYNC / "rsync").write_text("#!/bin/bash\necho 'rsync: 가짜 실패' >&2\nexit 23\n")
+os.chmod(BAD_RSYNC / "rsync", 0o755)
+OLD_D3HSP = "OLD d3hsp 0123456789\n"      # 가짜 솔버의 d3hsp 와 길이가 같다(--size-only 는 덮지 않는다)
+
+
+@contextlib.contextmanager
+def env_vars(**kv):
+    old = {k: os.environ.get(k) for k in kv}
+    for k, v in kv.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+@contextlib.contextmanager
+def no_include_manager():
+    """운영 바이너리처럼 KooCAEManager 를 못 부르게(Nuitka 묶음에 없다 — 컴파일본 문자열로 확인)."""
+    old = sys.modules.get("KooCAEManager", "absent")
+    sys.modules["KooCAEManager"] = None
+    try:
+        yield
+    finally:
+        if old == "absent":
+            sys.modules.pop("KooCAEManager", None)
+        else:
+            sys.modules["KooCAEManager"] = old
+
+
+def full_step(tag, steps, deck="*KEYWORD\n*END\n", files=None, environment=None, rc_extra=None, nested=False):
+    """가짜 KMM·LS-DYNA 로 단계 1 을 끝까지(stage-in·out 포함) → (ok, 결정적, 기록, 로그, rc)."""
+    d, rcp, rc = campaign(tag, steps, environment={"koomeshmodifier_path": KMM, "lsdyna_path": DYNA, **(environment or {})})
+    if rc_extra:
+        for k, v in rc_extra.items():
+            rc["scenario"][k] = v
+        rcp.write_text(json.dumps(rc, indent=2, ensure_ascii=False), encoding="utf-8")
+    R = runner(rcp)
+    with env_vars(FAKE_KMM_DECK=deck, FAKE_KMM_FILES=json.dumps(files or {}), FAKE_DYNA_NESTED="1" if nested else None):
+        with captured() as cap:
+            ok, det = R._run_step_classified(1, step_cfg(rc, 1))
+    return ok, det, runs(rc).get(alias(rc, 1, 1), {}), cap, rc
+
+
+INC_DECK = "*KEYWORD\n*INCLUDE\nparts_inc.k\n*END\n"
+
+
+# ── [A51] 누적 러너가 조용히 삼키던 셋 ──────────────────────────────────────────
+def test_a51():
+    print("[A51] 누적 러너 — include 를 못 옮김 · rsync --size-only · 충격 위치·자세 기본값 → ⚠️ (멈추지 않는다)")
+    # (1) include — 운영 바이너리엔 KooCAEManager 가 없어 include 복사가 늘 debug 한 줄로 삼켜졌다
+    with no_include_manager():
+        ok, det, rec, cap, rc = full_step("a51_inc", [DROP_F1], deck=INC_DECK, files={"parts_inc.k": "*KEYWORD\n*END\n"})
+    w = cap.text("WARNING")
+    check("(1) 생성 덱 *INCLUDE 가 로컬 실행 폴더에 없음(include 복사 실패) → ⚠️ 이름·복사 실패 까닭, 단계는 그대로 completed",
+          ok and rec.get("status") == "completed" and "parts_inc.k" in w and "⚠️" in w and "KooCAEManager" in w, f"{ok} {rec} {w[-500:]}")
+    with no_include_manager():
+        d0 = Path(tempfile.mkdtemp(prefix="c2_a51_af_", dir=WORK))
+        (d0 / "parts_inc.k").write_text("*KEYWORD\n*END\n")
+        ok, det, rec, cap, rc = full_step("a51_inc_af", [DROP_F1], deck=INC_DECK,
+                                          environment={"additional_files": [str(d0 / "parts_inc.k")]})
+    check("(1) additional_files 가 그 include 를 옮기면 경고 없음", ok and "parts_inc.k" not in cap.text("WARNING"),
+          f"{ok} {cap.text('WARNING')[-300:]}")
+    with no_include_manager():
+        ok, det, rec, cap, rc = full_step("a51_noinc", [DROP_F1])
+    w = cap.text("WARNING")
+    check("(1) include 없는 덱 → include 경고 없음(소음 없음)·stage-out 경고도 없음", ok and "INCLUDE" not in w and "size-only" not in w,
+          f"{ok} {w[-300:]}")
+    # (2) rsync --size-only — 크기가 같은 묵은 산출물을 덮지 않는다(rsync 는 시각만 새로 맞춰 묵은 내용이 새것처럼 보인다)
+    ok, det, rec, cap, rc = full_step("a51_size", [DROP_F1], files={"Output/d3hsp": OLD_D3HSP})
+    w = cap.text("WARNING")
+    got = Path(rc["project"]["output_dir"], rec.get("folder", "x"), "Output", "d3hsp")
+    check("(2) Output/ 에 크기가 같은 묵은 d3hsp → ⚠️ size-only 경고(이름), 복사 동작은 예전 그대로(덮지 않음)",
+          ok and "d3hsp" in w and "size-only" in w and got.is_file() and got.read_text() == OLD_D3HSP,
+          f"{ok} {rec} {got.read_text() if got.is_file() else None} {w[-400:]}")
+    # (2) rsync 실패 → 대체 복사 — 있던 하위 폴더 안의 하위 폴더에서 IsADirectoryError(결정적 실패·'running' 고착)였다
+    with env_vars(PATH=f"{BAD_RSYNC}:{os.environ['PATH']}"):
+        ok, det, rec, cap, rc = full_step("a51_fallback", [DROP_F1], files={"Output/sub": None}, nested=True)
+    out = Path(rc["project"]["output_dir"], rec.get("folder", "x"), "Output")
+    check("(2) rsync 실패 → 대체 복사가 하위 폴더까지(있던 sub/ 안의 nested/deep.txt) → completed",
+          ok and rec.get("status") == "completed" and (out / "sub" / "nested" / "deep.txt").is_file()
+          and (out / "sub" / "top.txt").is_file() and (out / "dynain").is_file(), f"{ok} {det} {rec}")
+    # (3) 기본값 — 충격 위치 (0,0)·모르는 자세 조건 → 0 은 ⚠️ 와 완료 기록 defaulted_input 으로 남긴다
+    ok, det, rec, cap, rc = full_step("a51_att", [("DROP", "XYZ", {})])
+    w = cap.text("WARNING")
+    check("(3) 자세 조건 'XYZ'(doe_angles 없음·모르는 코드) → ⚠️ + completed 기록 defaulted_input",
+          ok and "⚠️" in w and "XYZ" in w and "XYZ" in json.dumps(rec.get("defaulted_input"), ensure_ascii=False), f"{ok} {rec} {w[-300:]}")
+    ok, det, rec, cap, rc = full_step("a51_pos", [("IMPACT", "P1", {})])
+    w = cap.text("WARNING")
+    check("(3) IMPACT doe_positions 없음 → ⚠️ (0,0) + completed 기록 defaulted_input",
+          ok and "⚠️" in w and "(0,0)" in w and "(0,0)" in json.dumps(rec.get("defaulted_input"), ensure_ascii=False),
+          f"{ok} {rec} {w[-300:]}")
+    ok, det, rec, cap, rc = full_step("a51_ok", [("DROP", "F1", {})],
+                                      rc_extra={"doe_angles": {"1": {"1": {"roll": 10, "pitch": 20, "yaw": 0, "angle_name": "F1"}}}})
+    check("(3) doe_angles 가 있으면 기본값 기록 없음", ok and "defaulted_input" not in rec and "⚠️" not in cap.text("WARNING"),
+          f"{ok} {rec} {cap.text('WARNING')[-300:]}")
+
+
+TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51}
 
 
 def main():

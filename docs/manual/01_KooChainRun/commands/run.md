@@ -133,6 +133,22 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 - 종료 시 Apptainer tmpdir를 명시적으로 정리(orphan squashfuse/sandbox 방지)
   (`CumulativeScenarioRunner.py:843-850`).
 
+### 4.3 알림·기록 (2026-11-28 미룬 일 C2)
+
+예전엔 조용히 넘어가던 것을 ⚠️ 로그와 `simulation_index.json` 기록으로 드러낸다. 단계를 멈추지는 않는다(REMAP *PART 검사만 확실할 때 멈춘다).
+
+- **REMAP** — 앞 단계 `*_dti.k` 가 없으면 ⚠️ + 완료 기록 `degraded_input`(`strict_accumulation` 이면 실패), 끝난 REMAP 은 resume·rerun 이 건너뛴다,
+  시간 제한 `timeout_kooremapper_seconds`, 출력에 `*PART` 없는 요소가 있으면 다음 KMM 단계 전에 멈추거나 ⚠️ (자세히는 scenario_reference 의 REMAP 절, A49·A50).
+- **stage-in include** — 로컬 실행 폴더(`use_local_scratch`)로 옮긴 뒤 생성 덱의 `*INCLUDE` 가 거기서 풀리지 않으면 ⚠️ 와 이름을 적는다
+  (`environment.additional_files` 로 옮길 것). include 복사(KooIncludeManager)는 운영 KooChainRun 바이너리에 그 모듈이 묶여 있지 않아 늘 실패하고,
+  예전엔 debug 한 줄이라 LS-DYNA 가 include 를 못 찾고서야 드러났다(A51).
+- **stage-out rsync `--size-only`** — 결과 폴더에 크기가 같고 시각이 다른 기존 파일이 있으면 ⚠️. `--size-only` 는 그 파일의 내용을 덮지 않고 시각만
+  새로 맞춘다(앞 실행 내용이 새 산출물처럼 남는다). 복사 방식은 예전 그대로다(A51).
+- **rsync 실패 대체 복사** — 하위 폴더까지 복사한다. 예전엔 이미 있던 하위 폴더 안의 폴더에서 `IsADirectoryError` 로 단계가 결정적 실패하고
+  별칭이 `running` 에 남았다(A51).
+- **물리 기본값** — 충격 위치가 `doe_positions` 에 없어 (0,0) 으로 치거나, `doe_angles` 가 없고 자세 코드도 몰라 roll·pitch·yaw 0 으로 치면 ⚠️ 와 함께
+  완료 기록 `defaulted_input` 에 적는다(A51).
+
 ---
 
 ## 5. 주의사항 · 한계

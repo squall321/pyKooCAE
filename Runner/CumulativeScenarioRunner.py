@@ -1172,6 +1172,45 @@ class CumulativeScenarioRunner:
                     glob.glob(os.path.join(run_path, "DynamicRelaxation", "*_dti.k")))
 
     @staticmethod
+    def _warn_unstaged_includes(deck: str, work_dir: str, copy_error: Optional[str] = None):
+        """stage-in 뒤 생성 덱의 *INCLUDE 가 로컬 실행 폴더에서 풀리는지 — 못 풀면 ⚠️ (A51).
+
+        include 복사(KooIncludeManager)는 실패해도 debug 한 줄이었다. 운영 KooChainRun 바이너리엔 KooCAEManager 가 묶여 있지 않아
+        늘 실패한다 — additional_files 로 옮기지 않은 상대 경로 include 는 LS-DYNA 가 못 찾고서야 드러났다. 멈추지는 않는다."""
+        try:
+            from Runner.DeckScan import scan_deck
+            incs = scan_deck(deck)["includes"]
+        except Exception as e:
+            logging.warning(f"⚠️ 생성 덱 *INCLUDE 확인 실패({type(e).__name__}: {e}) — stage-in 이 include 를 옮겼는지 모른다: {deck}")
+            return
+        miss = []
+        for inc in incs:
+            w = inc["written"]
+            found = inc["exists"] if os.path.isabs(w) else os.path.exists(os.path.join(work_dir, w))
+            if not found:
+                miss.append(w)
+        if miss:
+            logging.warning(f"⚠️ 생성 덱의 *INCLUDE {len(miss)}개를 로컬 실행 폴더({work_dir})에서 찾지 못한다: {', '.join(miss[:5])}"
+                            f"{' …' if len(miss) > 5 else ''} — LS-DYNA 가 못 찾을 수 있다. environment.additional_files 에 넣을 것"
+                            + (f" (include 복사 실패: {copy_error})" if copy_error else ""))
+
+    @staticmethod
+    def _size_only_skips(src_root: str, dst_root: str) -> List[str]:
+        """rsync --size-only 가 덮지 않을 파일 — 대상에 크기가 같고 시각이 1 초 넘게 다른 파일(src 기준 상대 경로). A51."""
+        out = []
+        for dp, _dns, fns in os.walk(src_root):
+            for fn in fns:
+                s = os.path.join(dp, fn)
+                rel = os.path.relpath(s, src_root)
+                try:
+                    ss, ds = os.stat(s), os.stat(os.path.join(dst_root, rel))
+                except OSError:
+                    continue
+                if ss.st_size == ds.st_size and abs(ss.st_mtime - ds.st_mtime) > 1.0:
+                    out.append(rel)
+        return sorted(out)
+
+    @staticmethod
     def _d3plot_geometry_bytes(root_path: str) -> int:
         """배정밀 d3plot root 파일의 control+geometry 블록 바이트 크기.
 
@@ -1389,11 +1428,13 @@ class CumulativeScenarioRunner:
             local_input = os.path.join(local_work_dir, os.path.basename(input_file))
             shutil.copy2(input_file, local_input)
             # include 파일 복사
+            inc_err = None
             try:
                 from KooCAEManager.KooIncludeManager import KooIncludeManager
                 inc_mgr = KooIncludeManager(input_file)
                 inc_mgr.CopyTo(local_work_dir)
             except Exception as e:
+                inc_err = f"{type(e).__name__}: {e}"
                 logging.debug(f"Include scan skipped: {e}")
             # additional_files 복사
             additional_files = self.config.get("environment", {}).get("additional_files", [])
@@ -1413,6 +1454,7 @@ class CumulativeScenarioRunner:
                     if not os.path.exists(dst_dir):
                         shutil.copytree(ad_path, dst_dir)
             logging.info(f"Stage-in: {input_file} -> {local_work_dir}")
+            self._warn_unstaged_includes(input_file, local_work_dir, inc_err)   # A51 — 예전엔 include 복사 실패가 debug 한 줄
 
             # LS-DYNA 실행 (로컬 디스크)
             solver_success = self.solver.run(os.path.basename(local_input), local_work_dir, timeout)
@@ -1430,6 +1472,13 @@ class CumulativeScenarioRunner:
                 _sem_fd, _sem_token = _semaphore_acquire(self.output_dir, sem_n, timeout=sem_timeout)
                 try:
                     logging.info(f"Stage-out: {local_work_dir} -> {output_run_dir} (token={os.path.basename(_sem_token)})")
+                    # --size-only 는 크기가 같은 기존 파일을 덮지 않고 시각만 새로 맞춘다 — 묵은 내용이 새 산출물처럼 남는다. 복사는
+                    # 예전 그대로 두고 그런 파일을 미리 알린다(A51)
+                    _stale = self._size_only_skips(local_work_dir, output_run_dir)
+                    if _stale:
+                        logging.warning(f"⚠️ stage-out: {output_run_dir} 에 크기가 같고 시각이 다른 기존 파일 {len(_stale)}개 — "
+                                        f"rsync --size-only 는 덮지 않는다(내용이 앞 실행 것일 수 있다): "
+                                        f"{', '.join(_stale[:5])}{' …' if len(_stale) > 5 else ''}")
                     rsync_ret = subprocess.run(
                         ["rsync", "-a", "--size-only", local_work_dir + "/", output_run_dir + "/"],
                         capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -1441,12 +1490,8 @@ class CumulativeScenarioRunner:
                             if os.path.isfile(src):
                                 shutil.copy2(src, dst)
                             elif os.path.isdir(src):
-                                dst_dir = os.path.join(output_run_dir, fname)
-                                if not os.path.exists(dst_dir):
-                                    shutil.copytree(src, dst_dir)
-                                else:
-                                    for sub in os.listdir(src):
-                                        shutil.copy2(os.path.join(src, sub), os.path.join(dst_dir, sub))
+                                # 하위 폴더까지 — 예전엔 있던 폴더면 한 단계만 copy2 해 그 안의 폴더에서 IsADirectoryError(A51)
+                                shutil.copytree(src, os.path.join(output_run_dir, fname), dirs_exist_ok=True)
                     logging.info(f"Stage-out 완료: DOE {doe_index}")
                 finally:
                     _semaphore_release(_sem_fd, _sem_token)
@@ -1555,6 +1600,9 @@ class CumulativeScenarioRunner:
         if getattr(self, "_fallback_degraded", None):
             _rec["degraded_input"] = self._fallback_degraded  # 이 step 입력이 원본 fallback 이었음
             self._fallback_degraded = None
+        if getattr(self, "_defaulted_input", None):
+            _rec["defaulted_input"] = list(self._defaulted_input)  # 충격 위치 (0,0)·자세 0 기본값이 들어갔음(A51)
+            self._defaulted_input = []
         self._update_index(alias, _rec)
 
         self._finish_provenance(run_dir, prov, "completed", health, postprocess=pp_rec)
@@ -1740,6 +1788,7 @@ class CumulativeScenarioRunner:
         """Step별 KooMeshModifier 설정 파일 생성 (output_dir에 저장)"""
         step_num = step_config["step"]
         mode = step_config["mode"]
+        self._defaulted_input = []   # 이 스텝 설정에 들어간 물리 기본값(_note_default) — 완료 기록 defaulted_input
         condition = self._resolve_doe_condition(doe_index, step_num,
                                                 step_config["condition"])
         params = step_config.get("params", {})
@@ -2217,8 +2266,17 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                     "y": pos_info["y"]
                 }
 
-        logging.warning(f"DOE {doe_index} Step {step_num}의 충격 위치를 찾을 수 없습니다. 기본값(0,0) 사용")
+        logging.warning(f"⚠️ DOE {doe_index} Step {step_num}의 충격 위치를 찾을 수 없습니다. 기본값(0,0) 사용 — runner_config "
+                        f"scenario.doe_positions 에 이 DOE·스텝이 없다(충격 위치가 의도와 다를 수 있다)")
+        self._note_default(f"DOE {doe_index} 스텝 {step_num} 충격 위치 없음 → (0,0)")
         return {"x": 0.0, "y": 0.0}
+
+    def _note_default(self, what: str):
+        """스텝 설정에 들어간 물리 기본값(충격 위치 (0,0)·모르는 자세 조건 → 0) — 완료 기록 defaulted_input 으로 남긴다(A51).
+        예전엔 runner.log 의 경고 한 줄뿐이라 결과만 보면 알 수 없었다. 멈추지는 않는다."""
+        if not isinstance(getattr(self, "_defaulted_input", None), list):
+            self._defaulted_input = []
+        self._defaulted_input.append(what)
 
     def _get_doe_part_moves(self, doe_index: int, step_num: int) -> Optional[Dict[str, Any]]:
         """DOE별 파트 이동 조회 (해당 step 에 이동이 없으면 None)
@@ -2294,7 +2352,9 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
         elif condition in corner_map:
             return corner_map[condition]
         else:
-            logging.warning(f"Unknown condition: {condition}, using default angles")
+            logging.warning(f"⚠️ Unknown condition: {condition}, using default angles — doe_angles 에 이 DOE·스텝이 없고 "
+                            f"자세 코드도 모른다: roll·pitch·yaw 0 으로 친다(자세가 의도와 다를 수 있다)")
+            self._note_default(f"자세 조건 '{condition}' 모름 → roll·pitch·yaw 0")
             return {"roll": 0, "pitch": 0, "yaw": 0}
 
     @staticmethod
