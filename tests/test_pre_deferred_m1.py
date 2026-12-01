@@ -423,7 +423,7 @@ PEX_CARDS = ("*SECTION_SOLID_TITLE\nNewSection\n" + f"{'SID':>10}{2:>10}\n"
 
 
 def new_ids(t):
-    """출력의 새 단면·재질 번호 — 덱의 1 말고 가장 큰 번호(KMM 은 PART_EXCHANGE 단면 제목을 NewSolidSection 으로 쓴다)."""
+    """출력의 새 단면·재질 번호 — 덱의 1 말고 가장 큰 번호(PART_EXCHANGE 단면 제목은 카드 제목 — M3 A93 전엔 NewSolidSection)."""
     def top(kw):
         ids = [R.try_(lambda: int(b[1][:10]), None) for b in rows(t, kw) if len(b) >= 2]
         ids = [i for i in ids if i not in (None, 1)]

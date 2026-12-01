@@ -501,9 +501,34 @@ def a11():
               r.returncode == 3 and "요소 소실" in log and R.no_tb(log) and 1 not in el and 2 in el, f"rc={r.returncode} {el} " + log[-400:])
 
 
+# ── A93 PART_EXCHANGE 단면 제목 ─────────────────────────────────────────────────────────────────────────────────
+def a93():
+    print("[A93] PART_EXCHANGE — 새 번호(SID) 단면 카드의 제목을 덱 제목 그대로 (예전엔 NewSolidSection·NewSection)")
+    for kw, card1, card2 in (("*SECTION_SOLID_TITLE", f"{'SID':>10}{2:>10}\n", ""),
+                             ("*SECTION_SHELL_TITLE", f"{'SID':>10}{2:>10}\n", f10(0.5, 0.5, 0.5, 0.5)),
+                             ("*SECTION_TSHELL_TITLE", f"{'SID':>10}{1:>10}\n", ""),
+                             ("*SECTION_BEAM_TITLE", f"{'SID':>10}{1:>10}\n", f10(1.0, 1.0))):
+        title = "ImpactBall" + kw.split("_")[1].title()
+        opt = ("*Inputfile\nmodel.k\n*Mode\nPART_EXCHANGE,1\n**PartExchange,1\n*PID,1\n" + kw + "\n" + title + "\n" + card1 + card2
+               + "**EndPartExchange\n*End\n")
+        d, rc, log = R.run("m3_a93_" + kw.split("_")[1].lower(), {"model.k": R.cube_deck()}, opt)
+        t = R.read(d, "model_pex.k")
+        sid = R.part_cards(t).get(1, (None, None))[0]
+        titles = [rows[0].strip() for h, rows in blocks(t) if h.split()[0].upper() == kw and len(rows) > 1
+                  and R.try_(lambda: int(rows[1][:10]), None) == sid]
+        check(f"[A93] {kw} 'SID' + 제목 {title}: rc 0, 파트 1 의 새 단면 {sid} 제목이 {title}",
+              rc == 0 and R.no_tb(log) and sid not in (None, 1) and titles == [title], f"rc={rc} sid={sid} {titles} " + log[-300:])
+    # 제목 없는 꼴은 덱 제목이 없다 — 예전처럼 NewSolidSection
+    opt = ("*Inputfile\nmodel.k\n*Mode\nPART_EXCHANGE,1\n**PartExchange,1\n*PID,1\n*SECTION_SOLID\n" + f"{'SID':>10}{2:>10}\n"
+           + "**EndPartExchange\n*End\n")
+    d, rc, log = R.run("m3_a93_plain", {"model.k": R.cube_deck()}, opt)
+    t = R.read(d, "model_pex.k")
+    check("[A93] 제목 없는 *SECTION_SOLID 'SID': 예전처럼 제목 NewSolidSection", rc == 0 and "NewSolidSection" in t, f"rc={rc} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86, a23, a27, a11):
+    for f in (a85, a86, a23, a27, a11, a93):
         if only and f.__name__ not in only:
             continue
         try:

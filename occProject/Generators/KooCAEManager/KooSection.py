@@ -551,6 +551,7 @@ class KooSectionManager():
                 for opt in secondLine:
                     options.append(KooDynaFloat(opt,0.0))
             sec.options = options
+            return sec   # PART_EXCHANGE 가 파트에 붙인다(예전엔 None — 'Invalid section ID', 미룬 일 A93 에서 찾음)
         if dynaSection[0] == "*SECTION_BEAM_TITLE":
             zeroLine = dynaSection[1]
             firstLine = dynaSection[2]
@@ -560,7 +561,7 @@ class KooSectionManager():
                 sec = KooSectionBeam(curid, curname)
                 self.AddSection(sec)
             else:
-                curname = "NewSection"
+                curname = zeroLine[0] if str(zeroLine[0]).strip() else "NewSection"   # 새 번호(SID) 카드도 덱 제목 — 예전엔 NewSection 계열로 바뀌었다(미룬 일 A93)
                 sec = self.CreateBeamSection(curname, 1)
 
             sec.elform = KooDynaInt(firstLine[1],1)
@@ -583,6 +584,7 @@ class KooSectionManager():
                 for opt in secondLine:
                     options.append(KooDynaFloat(opt,0.0))
             sec.options = options
+            return sec   # PART_EXCHANGE 가 파트에 붙인다(예전엔 None — 'Invalid section ID', 미룬 일 A93 에서 찾음)
            
         if dynaSection[0] == "*SECTION_SHELL":
             firstLine = dynaSection[1]
@@ -625,7 +627,7 @@ class KooSectionManager():
                 sec = KooSectionShell(curid, curname)
                 self.AddSection(sec)
             else:
-                curname = "NewSection"
+                curname = zeroLine[0] if str(zeroLine[0]).strip() else "NewSection"   # 새 번호(SID) 카드도 덱 제목 — 예전엔 NewSection 계열로 바뀌었다(미룬 일 A93)
                 sec = self.CreateShellSection(curname, 0.0)
                                    
             sec.elform = KooDynaInt(firstLine[1],-16)
@@ -673,7 +675,7 @@ class KooSectionManager():
                 sec = KooSectionSolid(curid, curname)
                 self.AddSection(sec)
             else:
-                sec = self.CreateSolidSection("NewSolidSection")                
+                sec = self.CreateSolidSection(zeroLine[0] if str(zeroLine[0]).strip() else "NewSolidSection")   # 새 번호(SID) 카드도 덱 제목 — 예전엔 NewSection 계열로 바뀌었다(미룬 일 A93)
                                     
             sec.elform = KooDynaInt(firstLine[1],1)
             sec.aet = KooDynaInt(firstLine[2],0)
@@ -707,7 +709,7 @@ class KooSectionManager():
                 sec = KooSectionSolidPeri(curid, curname)            
                 self.AddSection(sec)
             else:
-                sec = self.CreateSolidSectionPeri("NewSolidPeriSection")                        
+                sec = self.CreateSolidSectionPeri(dynaSection[1][0] if str(dynaSection[1][0]).strip() else "NewSolidPeriSection")   # 새 번호(SID) 카드도 덱 제목 — 예전엔 NewSection 계열로 바뀌었다(미룬 일 A93)
             sec.elform = KooDynaInt(firstLine[1],48)
             sec.dr = KooDynaFloat(secondLine[0],1.01)
             sec.ptype = KooDynaInt(secondLine[1],1)
@@ -735,7 +737,7 @@ class KooSectionManager():
                 sec = KooSectionTShell(curid, curname)
                 self.AddSection(sec)
             else:
-                curname = "NewSection"
+                curname = zeroLine[0] if str(zeroLine[0]).strip() else "NewSection"   # 새 번호(SID) 카드도 덱 제목 — 예전엔 NewSection 계열로 바뀌었다(미룬 일 A93)
                 sec = self.CreateTShellSection(curname, 1)
             self._set_tshell_cards(sec, firstLine, dynaSection[3:])
             return sec
