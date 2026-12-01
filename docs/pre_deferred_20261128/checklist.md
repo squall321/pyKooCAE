@@ -90,10 +90,10 @@
 - [ ] A83 (B12 결정) max_doe_count 기본 500 을 쓸 때 경고, 문서(IMPLEMENTATION·DECISIONS_OPEN)를 「기본 500, 시나리오로 바꿈」으로 · S
 
 ### K1 KAM
-- [ ] A69 AIRMESH 예제 사다리 4종 · S · AirMesh_checklist.md:49
-- [ ] A70 AIRMESH 배포본 스모크(SIF 안) · S · AirMesh_checklist.md:44
-- [ ] A72 PackageGenerator 가 SIDR 자리에 이름 글을 넣음 · S · SPH/cn:74 · PackageGenerator.py:2251,2337
-- [ ] A73 곡선 식에 쉼표(여러 인자 함수) · S~M · v126/cn:12
+- [x] A69 AIRMESH 예제 사다리 4종 · S · AirMesh_checklist.md:49 → **c042f4a — Examples/automatedmodeller/airmesh_ladder(단일·다중·조대·고장 주입, run.sh + check_ladder.py)**
+- [x] A70 AIRMESH 배포본 스모크(SIF 안) · S · AirMesh_checklist.md:44 → **e40704d — 헤드 Pre v142 SIF 컴파일 KAM 으로 여섯 설정 LADDER OK(KAM.bin 580f028e·libgmsh 는 NFS 와 같음)**
+- [x] A72 PackageGenerator 가 SIDR 자리에 이름 글을 넣음 · S · SPH/cn:74 · PackageGenerator.py:2251,2337 → **9a26ee3 — LCID 0 자동 곡선 SIDR 칸에 정수 0(89칸 → 80칸 머리)**
+- [x] A73 곡선 식에 쉼표(여러 인자 함수) · S~M · v126/cn:12 → **58c71e5 — 괄호 밖 쉼표로만 나눔, 여러 인자 함수 화이트리스트(min·max·pow·atan2 등), 멈추지 않는 꼴(round 큰 음수 자릿수) rc 1 — 예전엔 커브와 뒤 재질 9개가 조용히 빠짐**
 
 ### R4 실수 칸 감사
 - [ ] A82 (B17 결정) KooDynaFloat 가 숫자 아닌 글을 기본값으로 읽을 때 키워드별로 모아 한 줄 ⚠️ — 읽기·출력은 그대로 · S~M
@@ -142,11 +142,14 @@
 - [ ] A95 (C2 발견) 잡 스크립트 시작의 `find … -name "*.lock" -mmin +10 -delete` 가 10분 넘게 쥔 simulation_index.json.lock 을 지울 수 있음(flock 은 mtime 을 안 바꿈) · S
 - [ ] A97 (C2 발견) DeckScan 이 *ELEMENT_MASS 의 PID 를 엉뚱한 칸에서 읽음 · S
 
+- [ ] A98 (K1 발견) PackageGenerator 의 *Define 읽기 — 점 곡선(Curve) 블록이 뒤 블록 머리 줄을 삼킴(뒤 블록이 빠지고 rc 0), 빠지는 CurveFunction 블록이 `*` 줄에서 continue 로 breakMode 검사를 건너뛰어 다음 절(*Material)을 삼킴(지금은 ⚠️ 만) · S~M
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
 - [x] M1 → main(f9de64e)
 - [x] C2 → main(a4714f9)
+- [x] K1 → main(e40704d)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
