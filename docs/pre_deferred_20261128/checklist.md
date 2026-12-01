@@ -113,7 +113,7 @@
 - [x] A43 RDE 작은 것 — drterm 전역 tFinal, PresimStrongContact 하한, strong_vn_max, 마지막 접촉 시각 칸, reach 가 RigidWall 을 안 봄, 0.2 기준 csv · S씩 · RDE/PLAN.md:275 → **R5 — drterm 기본값 = 그 각도 ENDTIM, RigidWall reach 까닭 한 줄, PresimStrongContact 0.1 밑 경고, strong_vn_max_e·last_contact_ms 칸, 0.2 기준 csv**
 
 ### R6·K2·리뷰
-- [ ] A18 long('+') 블록 해석 확대(지금 rc 1) · L · v130/cn:22
+- [x] A18 long('+') 블록 해석 확대(지금 rc 1) · L · v130/cn:22 → **R6 1e47798 — *PART 계열 long('+') 블록을 표준 꼴로(실제 덱에 '+' 줄 0). 그 밖 해석 키워드는 rc 1 그대로(일부)**
 - [x] A71 AIRMESH Phase 5(헥사코어+오면체, KooElement 5절점 선행) · L · AirMesh_checklist.md:53 → **K2 c5ac130·3a2820b·79f1d8b — KooElement PYRAMID5(KMM 리더는 각뿔을 퇴화 육면체 그대로), AIRMESH mesh.mode hex_core(헥사 코어 + 피라미드 + 사면체 버퍼, 못 하면 tetra 폴백 — 바이트 같음). 🔴 컴파일 KAM 의 scipy.sparse.csgraph·ndimage 묶음을 빌드 dist 스모크(hex_core 설정)로 확인**
 - [ ] A37 v135 적대 리뷰 다시(체인·DTI, 강체벽) · M · v135/ck:18
 
@@ -171,10 +171,10 @@
 
 - [ ] A116 (R5 발견) KooVibrationLoad._face_area 가 TRI6 셸의 앞 4절점(가운데 절점 포함)으로 넓이를 잼 · S · Z1
 - [ ] A117 (R5 발견) RDE e2e 하네스의 v132 sha 지킴 판정 둘(b 키 없는 덱, e impacts.csv 46줄)이 main 기준으로 낡음(474b83a 에서도 FAIL) · S · Z1
-- [ ] A118 (R5 남김) INERTIA 없는 *PART 변형(_PRINT·_REPOSITION·_ATTACHMENT_NODES·_AVERAGED·_FIELD)·*PART_COMPOSITE_TSHELL 은 여전히 요소가 빠짐 — A01 꼴로 넓히기. 파트를 새로 만드는 모드는 관성 카드를 잃음 · M
+- [x] A118 (R5 남김) INERTIA 없는 *PART 변형(_PRINT·_REPOSITION·_ATTACHMENT_NODES·_AVERAGED·_FIELD)·*PART_COMPOSITE_TSHELL 은 여전히 요소가 빠짐 — A01 꼴로 넓히기. 파트를 새로 만드는 모드는 관성 카드를 잃음 · M → **R6 c9567e0·a4b4ca9 — INERTIA 없는 *PART 변형(PRINT·REPOSITION·ATTACHMENT_NODES·AVERAGED·FIELD)·*PART_COMPOSITE_TSHELL 을 파트로(옵션 카드 원문 줄 그대로). 실제 덱 3450 개 중 변형 0·복합재 TSHELL 1 파일**
 - [ ] A119 (R5 남김) 진동 질량이 *ELEMENT_MASS_PART(_SET)·MAREA·빔을 안 셈 · S · Z1
 
-- [ ] A120 (K3 발견) KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 리포 밖 작업 폴더에서 PATH 로 떨어짐 — A109 차례와 같게 · S · R6
+- [x] A120 (K3 발견) KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 리포 밖 작업 폴더에서 PATH 로 떨어짐 — A109 차례와 같게 · S · R6 → **R6 e7ad2bb — KooPart gmsh 고르기를 KooMeshManagerGMSH 와 같은 함수로. GenerateTetraMeshfromShape 실패 🔴 진단(rc 는 B42)**
 - [ ] A121 (K3 발견) PKG crackbox 블록이 endcrackbox 없이 파일이 끝나면 무한 루프 · S
 - [ ] A122 (K3 발견) AIRMESH P2 이산 기대값이 방향 보정 안 한 cavity.stl 을 써 ECAD CU.stp 에서 −1.9% 거짓 경고 · S
 - [ ] A123 (K3 발견) hex_core + delaunay 가 꼭짓점 맞닿은 상자 둘에서 _mesh_buffer gmsh segfault(리포트·폴백 없이 죽음) · S~M
@@ -182,6 +182,11 @@
 
 - [x] (M4 발견·고침) *LOAD_BODY_RX/RY/RZ 두 번 출력, *LOAD_NODE_POINT DOF 4~8 소실 → 02e27c5. long('+') *LOAD_BODY_RX 덱은 이제 X·Y·Z 처럼 rc 1
 - [ ] A125 (M4 남김) TRANSFORM 회전·거울이 *MAT AOPT 전역 벡터, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID·*BOUNDARY_SPC_SYMMETRY_PLANE(알림도 없음)을 안 옮김, long 블록 방향 칸은 경고만 · M
+
+- [x] (R6 발견·고침) 얇은 셸 *PART_COMPOSITE 카드 3a — 실수 SHRF traceback, 짧은 정수 HGID·ADPOPT·THSHEL 이 비던 것 → dabfa3b
+- [ ] A126 (R6 발견) *PART 계열 밖 long('+') 블록(*SET_NODE_LIST + 등)이 🔴 알림 전에 ValueError traceback · S · R4
+- [ ] A127 (R6 남김) *PART_COMPOSITE_LONG·_CONTACT·_IGA_SHELL, *PART_TITLE(R16 아님) 은 원문 그대로 · S~M
+- [ ] A128 (R6 발견) 얇은 *PART_COMPOSITE 기록기가 층 두께를 10.3e 로 다시 쓰고 OPTCARD 를 버림 · S · R4
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -199,6 +204,7 @@
 - [x] R5 → main(KooDynaAdvancedModification·KooMeshModifier·카탈로그는 T1 과 다른 자리)
 - [x] K3 → main
 - [x] M4 → main
+- [x] R6 → main(KooImportMerger·KooMeshImporter·KooRawCoordTransform 등 M4 와 다른 자리)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -245,6 +251,7 @@
 | B39 | (K3) 모서리 맞닿은 상자 둘이 AIRMESH tetra 에서 E_STL_INVALID(비다양체 모서리) — 의도인지 | 그대로(의도) / 지원 | 사용자 확인 |
 | B40 | (M4) TRANSFORM 회전이 *LOAD_BODY(중력)도 모델과 함께 돌림 — 좌표 변환으로 봄. 모델만 돌리고 중력은 전역에 둘지 | 함께 돌림(현행) / 중력은 전역 | 사용자 판단 |
 | B41 | (M4) KMM ELASTIC_TO_RIGID 가 R16 에 없는 *CONSTRAINED_RIGID_BODY(단수)를 씀(R16 은 _BODIES) — LS-DYNA 가 받는지 확인 뒤 이름을 바꿀지 | _BODIES 로 / 그대로 | C-1 확인 뒤 |
+| B42 | (R6) DWI 충격체·REMESH 사면체 메시가 gmsh 실패로 0개여도 rc 0(지금은 🔴 진단만) | rc 1 / rc 3 / 그대로 | rc 1 권함(덱이 망가진 채 나감) |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
