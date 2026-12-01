@@ -5,6 +5,9 @@
 
   [A147] (리뷰 #1 e14) DTI *DynamicRelaxation,True 가 사용자 *CONTROL_*·*DATABASE_* 를 모두 지웠다(질량 스케일링·HOURGLASS 가
          기본값으로) → DR 카드만 넣고 나머지는 DR 없는 DTI 와 같다
+  [A149] (리뷰 #4 e06·e15) DTI 가 지운 바닥판의 절점을 쓰는 세그먼트가 RobustContact 셋·NonReflectingBoundary 셋에 남아 다음 단계
+         덱이 없는 절점(또는 새 바닥판의 같은 번호)을 가리켰다 → 그 세그먼트를 빼고, 빈 셋과 그 셋을 가리키는
+         *BOUNDARY_NON_REFLECTING·접촉을 지운다(R1 A12 꼴 알림)
 
 실행: venv312/bin/python tests/test_pre_deferred_f1.py [a147 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -112,9 +115,87 @@ def a147():
           f"rc={rc4} TIMESTEP={ts} HOURGLASS={hg} DR={dr_card(deck4)} " + log4[-200:])
 
 
+# ── A149 DTI 가 지운 바닥판 절점을 쓰는 세그먼트 ─────────────────────────────────────────────────────────────────
+GEN9 = ("*SET_PART_LIST\n" + f10(9) + f10(1) + "*CONTACT_AUTOMATIC_GENERAL_ID\n" + f"{5:10d}usergen\n" + f10(9, 0, 2, 0)
+        + f10(0.2, 0.1) + f10(1.0, 1.0))
+
+
+def segsets(t):
+    """*SET_SEGMENT(_TITLE) → {SID: [[N1..N4]…]}."""
+    out = {}
+    for kw, rows in C.blocks_like(t, "*SET_SEGMENT"):
+        k = 1 if kw.endswith("_TITLE") else 0
+        if len(rows) <= k:
+            continue
+        sid = R.try_(lambda: int(rows[k][:10]), -1)
+        out[sid] = [R.try_(lambda: [int(r[j:j + 10]) for j in range(0, 40, 10) if r[j:j + 10].strip()], []) for r in rows[k + 1:]]
+    return out
+
+
+def dangling(t):
+    """{SID: 덱에 없는 절점을 쓰는 세그먼트 수} — 0 인 셋은 뺀다."""
+    nd = set(R.nodes(t))
+    out = {s: sum(1 for seg in v if any(n not in nd for n in seg)) for s, v in segsets(t).items()}
+    return {s: n for s, n in out.items() if n}
+
+
+def nr_ssids(t):
+    """*BOUNDARY_NON_REFLECTING 카드마다 SSID."""
+    return [R.try_(lambda: int(r[:10]), -1) for _, rows in R.kw_blocks(t, "*BOUNDARY_NON_REFLECTING") for r in rows]
+
+
+def contact_ss(t):
+    """접촉 [(키워드, CID, SSID, SSTYP)] — _ID 꼴은 ID 카드 다음 카드."""
+    out = []
+    for kw, rows in C.blocks_like(t, "*CONTACT_"):
+        k = 1 if kw.endswith("_ID") and len(rows) > 1 else 0
+        cid = R.try_(lambda: int(rows[0][:10]), -1) if k else 0
+        f = R.try_(lambda: R.ints(rows[k][:40], 10), [])
+        out.append((kw.replace("*CONTACT_", ""), cid, f[0] if f else None, f[2] if len(f) > 2 else None))
+    return out
+
+
+def a149():
+    print("[A149] DTI 가 지운 바닥판 절점을 쓰는 세그먼트 — RobustContact·비반사 경계 셋에서 빼고, 빈 셋과 그 경계를 지운다(알림)")
+    # (1) NonReflectingBoundary — 바닥판 아랫면 세그먼트 셋 + *BOUNDARY_NON_REFLECTING (리뷰 e15·e15b)
+    model = R.cube_deck()
+    d1, rc1, log1 = R.run("f1_a149_nr_s1", {"model.k": model}, R.drop([0], "NonReflectingBoundary,True\n"))
+    rs = C.runs_of(d1, "DropSet.k")
+    deck1, txt1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    check("[A149] 1단계 DROP NonReflectingBoundary: 비반사 경계 하나·바닥 세그먼트 셋", rc1 == 0 and len(nr_ssids(deck1)) == 1
+          and nr_ssids(deck1)[0] in segsets(deck1), f"rc={rc1} {nr_ssids(deck1)} {list(segsets(deck1))}")
+    _, rc2, log2, t2 = C.dti("f1_a149_nr_dti", "DropSet.k", deck1, txt1, C.dynain_of(model))
+    check("[A149] DTI: 바닥판을 지운 덱에 *BOUNDARY_NON_REFLECTING 이 남지 않고, 없는 절점을 가리키는 세그먼트 셋이 없다",
+          rc2 == 0 and bool(t2) and nr_ssids(t2) == [] and dangling(t2) == {}, f"rc={rc2} NR={nr_ssids(t2)} 없는 절점={dangling(t2)}")
+    check("[A149] DTI: 빠진 세그먼트·셋·비반사 경계를 알린다(⚠️)", "⚠️ DTI" in log2 and "BOUNDARY_NON_REFLECTING 1개" in log2, log2[-600:])
+    d3, rc3, log3 = R.run("f1_a149_nr_s2", {"model.k": t2}, R.drop([30], "NonReflectingBoundary,True\nDropSurface,Plane,6,6,1,4,4,1\n"))
+    rs3 = C.runs_of(d3, "DropSet.k")
+    deck3 = rs3[0][1] if rs3 else ""
+    check("[A149] 2단계 DROP(비반사, 다른 바닥판 4×4): 비반사 경계는 새 바닥판 하나, 모든 세그먼트 셋이 덱의 절점만 가리킨다",
+          rc3 == 0 and len(nr_ssids(deck3)) == 1 and dangling(deck3) == {}, f"rc={rc3} NR={nr_ssids(deck3)} 없는 절점={dangling(deck3)}")
+    # (2) IncludeWallInGeneral + RobustContact + 모델 GENERAL — RobustContact 셋에 바닥판 면을 넣는다(A29) (리뷰 e06)
+    model = R.cube_deck(GEN9)
+    for tag, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d1, rc1, log1 = R.run("f1_a149_rc_s1", {"model.k": model}, R.drop(rolls, "IncludeWallInGeneral,True\nRobustContact,True\n"))
+        rs = C.runs_of(d1, "DropSet.k")
+        check(f"[A149] {tag} DROP(IWG+RobustContact): rc 0, 각도마다 덱", rc1 == 0 and len(rs) == len(rolls), f"rc={rc1} " + log1[-300:])
+        for i, (_, deck1, txt1) in enumerate(rs):
+            _, rc2, log2, t2 = C.dti("f1_a149_rc_dti", "DropSet.k", deck1, txt1, C.dynain_of(model))
+            ss = segsets(t2)
+            cs = [c for c in contact_ss(t2) if c[0].startswith("AUTOMATIC_SINGLE_SURFACE")]
+            check(f"[A149] {tag} 각도 {i + 1} DTI: RobustContact 셋에 정육면체 면 6개만 남고(바닥판 면 600 은 빠짐) SINGLE_SURFACE 가 그 셋을 가리킨다",
+                  rc2 == 0 and dangling(t2) == {} and len(cs) == 1 and cs[0][3] == 0 and len(ss.get(cs[0][2], [])) == 6,
+                  f"rc={rc2} 셋={ {s: len(v) for s, v in ss.items()} } 접촉={cs} 없는 절점={dangling(t2)}")
+    # (3) 바닥판 셋이 없는 DTI — 알림 없음
+    d1, rc1, _ = R.run("f1_a149_plain_s1", {"model.k": R.cube_deck()}, R.drop([0]))
+    rs = C.runs_of(d1, "DropSet.k")
+    _, rc2, log2, t2 = C.dti("f1_a149_plain_dti", "DropSet.k", rs[0][1], rs[0][2], C.dynain_of(R.cube_deck())) if rs else (0, 1, "", "")
+    check("[A149] 세그먼트 셋 없는 낙하의 DTI: rc 0, 세그먼트 알림 없음", rc2 == 0 and "세그먼트" not in log2, log2[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a147)
-    for f in (a147,):
+    for f in (a147, a149):
         if only and f.__name__ not in only:
             continue
         try:

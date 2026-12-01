@@ -8204,12 +8204,15 @@ class KooDynaAdvancedModification:
             self.dynaImporter.controlManager.SetControlDynamicRelaxation(drNrcyck, drTol, drFctr, drTerm, 0.0, 0, 0.0, 1)
 
         cids_before = set(self.dynaImporter.contactManager.contacts)
+        nids_before = set(self.dynaImporter.nodeManager.nodes)
         if len(removePartNameList) > 0:
             for name in removePartNameList:
                 self.dynaImporter.RemovePartbyName(name,True)
         if len(removePartIDList) > 0:
             for pid in removePartIDList:
                 self.dynaImporter.RemovePart(pid,True)
+        # 지운 파트(바닥판 등)의 절점을 쓰는 세그먼트 — RobustContact 묶음·비반사 경계 묶음에 남아 없는 절점을 가리켰다(미룬 일 A149)
+        self._PruneRemovedNodeSegments(nids_before - set(self.dynaImporter.nodeManager.nodes))
 
         if len(removeContactIDList) > 0:
             for cid in removeContactIDList:
@@ -8226,6 +8229,82 @@ class KooDynaAdvancedModification:
                 print(f"  DTI: 앞 단계 바닥 강체벽 {gone} 을 지운다")
             if left:
                 print(f"  ⚠ DTI: *RemoveRigidWallbyID {left} — 덱에 그 번호의 강체벽이 없다")
+
+    def _PruneRemovedNodeSegments(self, removed):
+        """DTI 가 지운 파트(앞 단계 바닥판 등)의 절점을 쓰는 세그먼트를 세그먼트 셋(KMM 이 읽은 *SET_SEGMENT)에서 뺀다. 예전엔 남아
+        RobustContact 세그먼트 셋(IncludeWallInGeneral 이 바닥판 면을 넣은 것)·NonReflectingBoundary 의 바닥 셋이 덱에 없는 절점을
+        가리켰고, 다음 낙하가 새 바닥판에 같은 번호를 쓰면 그 절점을 가리켰다(미룬 일 A149, A37 리뷰 #4). 세그먼트가 남지 않은 셋은
+        지우고 그 셋을 가리키는 *BOUNDARY_NON_REFLECTING(원문·KMM)과 접촉(SSTYP·MSTYP 0)도 지운다 — R1 A12 꼴로 알린다."""
+        if not removed:
+            return
+        sm = self.dynaImporter.segmentSetManager
+        reduced, emptied = {}, []
+        for sid, ss in list(sm.segmentSetList.items()):
+            keep = [i for i, seg in enumerate(ss.segments) if not any(n in removed for n in seg)]
+            if len(keep) == len(ss.segments):
+                continue
+            reduced[sid] = len(ss.segments) - len(keep)
+            if len(ss.attributes) == len(ss.segments):   # 세그먼트마다 DA1~DA4(같은 차례)
+                ss.attributes = [ss.attributes[i] for i in keep]
+            ss.segments = [ss.segments[i] for i in keep]
+            if not ss.segments:
+                del sm.segmentSetList[sid]
+                emptied.append(sid)
+        if not reduced:
+            return
+        n_seg = sum(reduced.values())
+        print(f"  ⚠️ DTI: 지운 파트의 절점을 쓰는 세그먼트 {n_seg}개를 세그먼트 셋 {sorted(reduced)[:10]}"
+              f"{' …' if len(reduced) > 10 else ''} 에서 뺐다(앞 단계 바닥판 면 — 다음 단계가 새로 만든다)")
+        if not emptied:
+            return
+        gone = set(emptied)
+        am = self.dynaImporter.additionalManager
+        n_nr = 0
+        nrs = getattr(am, "non_reflecting_boundaries", None)
+        if nrs:
+            left = [nr for nr in nrs if getattr(nr, "ssid", None) not in gone]
+            n_nr += len(nrs) - len(left)
+            nrs[:] = left
+        dm = self.dynaImporter.dynaManager
+        raw = getattr(dm, "_raw_keyword_dict", None) or {}
+        fmts_all = getattr(dm, "_block_formats", None)
+        kw = "BOUNDARY_NON_REFLECTING"
+        if raw.get(kw):
+            from KooCAEManager.KooDynaKeyword import _whole_int
+            fmts = fmts_all.get(kw) if fmts_all is not None else None
+            blocks, kept_fmts = [], []
+            for bi, b in enumerate(raw[kw]):
+                lines, data_left = [], 0
+                for l in b:
+                    s = str(l)
+                    if s.strip() and not s.lstrip().startswith("$"):
+                        f0 = s.split(",")[0] if "," in s else s.replace("\n", "")[:10]
+                        if _whole_int(f0.strip()) in gone:
+                            n_nr += 1
+                            continue
+                        data_left += 1
+                    lines.append(l)
+                if data_left:
+                    blocks.append(lines)
+                    if fmts is not None and bi < len(fmts):
+                        kept_fmts.append(fmts[bi])
+            if blocks:
+                raw[kw] = blocks
+                if fmts is not None:
+                    fmts_all[kw] = kept_fmts
+            else:
+                raw.pop(kw, None)
+                if fmts_all is not None:
+                    fmts_all.pop(kw, None)
+        cm = self.dynaImporter.contactManager
+        users = sorted(cid for cid, c in cm.contacts.items()
+                       if (str(getattr(c, "SSTYP", "")).strip() == "0" and getattr(c, "SSID", None) in gone)
+                       or (str(getattr(c, "MSTYP", "")).strip() == "0" and getattr(c, "MSID", None) in gone))
+        for cid in users:
+            cm.RemoveContactbyID(cid)
+        print(f"  ⚠️ DTI: 세그먼트가 모두 지운 파트의 것이던 세그먼트 셋 {sorted(emptied)[:10]}{' …' if len(emptied) > 10 else ''} 을 "
+              f"출력에서 뺐다 — 그 셋을 가리키는 *BOUNDARY_NON_REFLECTING {n_nr}개"
+              + (f"·접촉 {users}" if users else "") + "도 지웠다(다른 원문 카드가 이 셋을 가리키면 덱 확인)")
 
     def _DropRawD2RofContacts(self, removed, requested=()):
         """없어진 접촉을 ENTNO 로 가리키는 덱 원문 *DEFORMABLE_TO_RIGID_AUTOMATIC 을 짝 스위치(RELSW)까지 함께 지운다. R16 CODE 2·4

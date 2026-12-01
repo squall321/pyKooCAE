@@ -1294,7 +1294,9 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
            K("*MovetoOriginAutomatic", "True/False", "False", "모델을 원점으로"),
            K("*MovetoOriginbyNode", "정수", "[]", "지정 절점 기준 원점 이동"),
            K("*RemovePartbyID / *RemovePartbyName", "리스트", "[]", "파트 제거 (바닥판 등) — 그 파트를 종·주 면 파트(SSTYP·MSTYP 3)로 쓰는 접촉, "
-             "그 파트의 강체 처방 운동·초기 속도 GENERATION(STYP 2)·*SET_PART 번호도 지운다(비게 된 파트 묶음은 지우고, 그 묶음을 쓰는 접촉이 남으면 ⚠)"),
+             "그 파트의 강체 처방 운동·초기 속도 GENERATION(STYP 2)·*SET_PART 번호도 지운다(비게 된 파트 묶음은 지우고, 그 묶음을 쓰는 접촉이 남으면 ⚠). "
+             "지운 파트의 절점을 쓰는 세그먼트(RobustContact·NonReflectingBoundary 의 바닥판 면)는 *SET_SEGMENT 에서 빼고, 비게 된 셋과 그 셋을 "
+             "가리키는 *BOUNDARY_NON_REFLECTING·접촉(SSTYP·MSTYP 0)도 지운다(⚠)"),
            K("*RemoveContactbyID", "정수 리스트", "[]", "접촉 제거 — 없어진 접촉을 ENTNO 로 가리키는 덱 *DEFORMABLE_TO_RIGID_AUTOMATIC"
              "(CODE 2·4)도 짝 스위치와 함께 지운다. KMM 이 해석하지 않는 원문 접촉은 지우지 못하고 ⚠ 로 알린다(그 D2R 도 남는다)"),
            K("*RemoveRigidWallbyID", "정수 리스트", "[]", "강체벽 제거 — 앞 단계 DROP 이 만든 바닥 벽(DROP 이 dynaintoinitial.txt 에 번호를 적는다). "
