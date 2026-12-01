@@ -127,6 +127,10 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
     (`CumulativeScenarioRunner.py:792-794`).
   - 각 step을 `run_single_step()`으로 실행, 실패 시 `retry_on_failure` / `max_retries`
     설정에 따라 재시도 (`CumulativeScenarioRunner.py:806-831`).
+    다시 돌려도 같은 결과인 결정적 실패는 재시도하지 않는다 — health invalid, REMAP 출력의 `*PART` 없는 요소, 그리고 KMM 이
+    입력·모델 오류로 일부러 멈춘 것(2026-12-01 A115: 출력 끝 줄이 종료 코드와 같은 `(종료 코드 1)`·요소 소실 `(종료 코드 3)` —
+    예: ICPower 열물성 없음. 단계 KMM·ICPower pass1·pass2, `strict_accumulation` 의 DYNAIN_TO_INITIAL 모두). 실패 기록 `error` 에
+    KMM 알림 첫 줄과 표식 줄을 붙인다. 표식 없는 종료 코드 1(예외 traceback·메모리)·OS 오류(`[Errno …]`)는 예전처럼 재시도한다.
   - 이미 `completed`이고 `Output/dynain`이 존재하는 step은 스킵 (rerun 효율화)
     (`CumulativeScenarioRunner.py:910-919`).
 - 사전 생성 모드 분기: `self.skip_koomeshmodifier and self.pregenerated_dir`이면 Runner가

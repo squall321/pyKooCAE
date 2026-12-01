@@ -1,0 +1,218 @@
+# 전처리 미룬 일 묶음 Z1(열·진동·KCR 후속 작은 것들)을 러너·Designer·KMM 덱으로 판정하는 시험
+"""
+실행: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp venv312/bin/python tests/test_pre_deferred_z1.py [A115 …]
+      (인자를 주면 그 항목만. 실제 sbatch·LS-DYNA 는 부르지 않는다 — LS-DYNA 는 합성 dynain·d3plot 을 쓰는 가짜, 러너 정리 경로는
+      가짜 pkill 만)
+      Z1_ROOT=<다른 나무> : 그 나무의 occProject/Generators·Runner 로 돈다(고치기 전 판에서 FAIL 이 나는지 보는 용도 — 기준 나무
+      /data/koopark/Test_pre_deferred_20261128/z1_base_cb52a60). 러너·Designer 도우미는 tests/test_pre_deferred_t1.py 것을 같은
+      나무로 쓴다.
+
+  [A115] KMM 이 결정적 오류로 멈춰도(🔴 알림 끝 줄 '(종료 코드 1)' — 예: ICPower 열물성 없음, 요소 소실 '(종료 코드 3)') 러너가
+         재시도 대상으로 봐 같은 KMM 을 두 번 더 돌렸다(DTI strict 면 LS-DYNA 까지) → 종료 코드와 표식이 같으면 결정적 실패로 멈춘다.
+         보수적으로 — 표식 없는 종료 코드 1·traceback·OS 오류([Errno …])는 예전처럼 재시도
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if os.environ.get("Z1_ROOT"):
+    os.environ["T1_ROOT"] = os.environ["Z1_ROOT"]   # T1 도우미(러너·Designer·KMM 감싸개)도 같은 나무로
+else:
+    os.environ.pop("T1_ROOT", None)
+CODE = Path(os.environ.get("Z1_ROOT") or ROOT)       # 시험할 나무 (기본 = 이 파일이 든 나무)
+GEN = CODE / "occProject" / "Generators"
+PY = str(ROOT / "venv312" / "bin" / "python")
+sys.path.insert(0, str(CODE))
+sys.path.insert(0, str(ROOT / "tests"))
+import test_pre_deferred_t1 as t1   # noqa: E402 — TMPDIR 검사·SLURM_JOB_ID 빼기·러너 도우미
+
+FAILS = []
+
+
+def check(name, cond, detail=""):
+    print("  %-100s %s" % (name[:100], "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, str(detail)[:900]))
+
+
+def new_tmp(prefix):
+    return t1.new_tmp(prefix)
+
+
+# ── [A115] KMM 결정적 실패 → 재시도 없음 ─────────────────────────────────────
+FAKE_KMM = r'''#!{py}
+# 가짜 KMM 감싸개 — 부를 때마다 인자를 적고, 정한 꼴(fail_on: step·dti)이면 정한 출력·종료 코드로 끝난다. 아니면 실제 KMM 소스
+import json, os, sys
+spec = json.load(open({spec!r}))
+with open(spec["calls"], "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+kind = "dti" if os.path.basename(sys.argv[1]) == "dynaintoinitial.txt" else "step"
+if spec.get("fail_on") == kind:
+    sys.stdout.write(spec.get("stdout", ""))
+    sys.stderr.write(spec.get("stderr", ""))
+    sys.exit(spec["rc"])
+os.execv({py!r}, [{py!r}, {kmm!r}] + sys.argv[1:])
+'''
+
+
+def fake_kmm(tag, fail_on=None, rc=1, stdout="", stderr=""):
+    """가짜 KMM 감싸개 경로와 부른 기록 파일."""
+    d = Path(new_tmp(f"z1kmm_{tag}_"))
+    calls = d / "calls.txt"
+    (d / "spec.json").write_text(json.dumps({"calls": str(calls), "fail_on": fail_on, "rc": rc,
+                                             "stdout": stdout, "stderr": stderr}, ensure_ascii=False))
+    p = d / "kmm.py"
+    p.write_text(FAKE_KMM.format(py=PY, spec=str(d / "spec.json"), kmm=str(GEN / "KooMeshModifier.py")))
+    os.chmod(p, 0o755)
+    return str(p), calls
+
+
+def n_calls(path, kind=None):
+    if not Path(path).exists():
+        return 0
+    lines = Path(path).read_text().splitlines()
+    if kind == "dti":
+        return sum(1 for l in lines if l.split()[0].endswith("dynaintoinitial.txt"))
+    if kind == "step":
+        return sum(1 for l in lines if not l.split()[0].endswith("dynaintoinitial.txt"))
+    return len(lines)
+
+
+def chain(tag, seq, thermal=None, kmm=None, env_extra=None, model=None):
+    """시나리오 → prepare → runner_config(가짜 LS-DYNA·KMM 감싸개) → (runner_config dict, 러너)."""
+    t1.runner_env()
+    tmp = new_tmp(f"{tag}_")
+    # 낙하 스텝이 있으면 각도 하나(DOE 하나) — 없으면 기본 직육면체 26 방향이 DOE 26 개가 된다
+    user = t1.therm_user(tmp, ["C"], seq=seq, thermal=thermal, angles=1 if "DROP" in seq else None)
+    user["simulation_params"].update(dict(t1.DROP_SIM))
+    extra = dict(env_extra or {})
+    if kmm:
+        extra["koomeshmodifier_path"] = kmm
+    user["environment_extra"] = extra
+    tmp, rcp, rc = t1.kcr_campaign(tag, user)
+    if model is not None:   # prepare 뒤 모델을 바꾼다(러너가 단계마다 읽는다)
+        Path(rc["project"]["model_file"]).write_text(model)
+    return rc, t1.new_runner(rcp)
+
+
+def lossy_model():
+    """보드·칩 2층 솔리드 + *PART 가 없는 PID 9 를 가리키는 솔리드 하나 — KMM 이 요소 소실로 종료 코드 3."""
+    m = t1.model_stack()
+    nodes = m.split("*NODE\n", 1)[1].split("*ELEMENT_SOLID", 1)[0].strip().splitlines()
+    n0 = len(nodes)
+    extra = [f"{n0 + i + 1:8d}{x:16.6f}{y:16.6f}{z:16.6f}" for i, (x, y, z) in
+             enumerate([(40, 0, 0), (41, 0, 0), (41, 1, 0), (40, 1, 0), (40, 0, 1), (41, 0, 1), (41, 1, 1), (40, 1, 1)])]
+    el = f"{9001:8d}{9:8d}" + "".join(f"{n0 + i + 1:8d}" for i in range(8))
+    return m.replace("*ELEMENT_SOLID\n", "\n".join(extra) + "\n*ELEMENT_SOLID\n" + el + "\n", 1)
+
+
+def test_a115():
+    print("[A115] KMM 결정적 실패(표식 '(종료 코드 1)'·'(종료 코드 3)')는 러너가 재시도하지 않는다 — 모르는 종료 코드 1 은 예전처럼 재시도")
+    # (0) 표식 판정 — 종료 코드와 표식 숫자가 같고 출력 끝에 있을 때만
+    try:
+        from Runner.CumulativeScenarioRunner import kmm_deterministic_failure as kdf
+    except ImportError:
+        kdf = None
+    msg = "Start\n🔴 [THERMAL_LOAD] 열물성이 빠진 파트가 있다\n   PID 2: 열물성 없음\n   Materials 줄을 넣을 것 (종료 코드 1)\n"
+    got = [kdf(1, msg), kdf(3, msg), kdf(1, msg + "a\nb\nc\n"), kdf(1, msg, "Traceback (most recent call last):\n"),
+           kdf(-9, msg), kdf(1, "Invalid mode\n")] if kdf else []
+    check("(0) 표식 판정: 종료 코드 1 + 끝 줄 '(종료 코드 1)' → 까닭(🔴 첫 줄 … 표식 줄), 숫자 다름·표식이 끝에 없음·traceback·신호·표식 없음 → None",
+          bool(got) and "🔴" in str(got[0]) and "(종료 코드 1)" in str(got[0]) and got[1:] == [None] * 5, str(got))
+    # (1) 실제 KMM — ICPower 열해석(pass1)에서 칩(PID 2) 열물성이 없다(미룬 일 A39) → KMM 종료 코드 1 + 🔴 … (종료 코드 1)
+    kmm, calls = fake_kmm("a39")
+    th = dict(t1.IC_TH, materials={"1": t1.IC_TH["materials"]["1"]})
+    rc, R = chain("z1_a115_ic", ("THERM",), thermal=th, kmm=kmm)
+    with t1.captured() as cap:
+        ok = R.run_all()
+    rec = next(iter(t1.runs_of(rc).values()), {})
+    check("(1) ICPower 열물성 없음(KMM 종료 코드 1·표식) → KMM 1 번만(예전 3 번 — 재시도 둘)·실패·로그 '결정적 실패'",
+          ok is False and n_calls(calls) == 1 and rec.get("status") == "failed" and "결정적 실패" in cap.text(),
+          f"ok={ok} calls={n_calls(calls)} rec={rec} " + cap.text("ERROR")[-500:])
+    check("  실패 기록 error 에 KMM 이 남긴 까닭(종료 코드 1 표식 줄)", "종료 코드 1" in str(rec.get("error", "")), str(rec))
+
+    # (2) 실제 KMM — DROP 단계 입력 덱에 *PART 없는 PID 9 요소 → KMM 요소 소실 종료 코드 3 + '(종료 코드 3)'
+    kmm, calls = fake_kmm("loss")
+    rc, R = chain("z1_a115_loss", ("DROP",), kmm=kmm, model=lossy_model())
+    with t1.captured() as cap:
+        ok = R.run_all()
+    rec = next(iter(t1.runs_of(rc).values()), {})
+    check("(2) 요소 소실(KMM 종료 코드 3·표식) → KMM 1 번만(예전 3 번)·실패", ok is False and n_calls(calls) == 1
+          and rec.get("status") == "failed" and "종료 코드 3" in str(rec.get("error", "")),
+          f"ok={ok} calls={n_calls(calls)} rec={rec} " + cap.text("ERROR")[-400:])
+
+    # (3) 가짜 KMM — 표식 없는 종료 코드 1(예외 traceback) → 예전처럼 재시도(1 + 2 번)
+    kmm, calls = fake_kmm("tb", fail_on="step", rc=1, stdout="Start\nImport Option\n",
+                          stderr="Traceback (most recent call last):\n  File \"x\", line 1\nMemoryError\n")
+    rc, R = chain("z1_a115_tb", ("DROP",), kmm=kmm)
+    with t1.captured() as cap:
+        ok = R.run_all()
+    check("(3) 표식 없는 종료 코드 1(traceback·MemoryError) → 예전처럼 재시도 — KMM 3 번", ok is False and n_calls(calls) == 3,
+          f"ok={ok} calls={n_calls(calls)} " + cap.text("ERROR")[-300:])
+    kmm, calls = fake_kmm("tb2", fail_on="step", rc=1,
+                          stdout="🔴 [THERMAL_LOAD] 시험 (종료 코드 1)\n",
+                          stderr="Traceback (most recent call last):\n  File \"x\", line 1\nOSError: boom\n")
+    rc, R = chain("z1_a115_tb2", ("DROP",), kmm=kmm)
+    with t1.captured():
+        ok = R.run_all()
+    check("  표식이 있어도 traceback 이 붙으면 모르는 실패 — 재시도(KMM 3 번)", ok is False and n_calls(calls) == 3,
+          f"ok={ok} calls={n_calls(calls)}")
+
+    # (4) 가짜 KMM — 표식이 있지만 OS 오류([Errno 5] — NFS 순간 오류일 수 있다) → 재시도
+    kmm, calls = fake_kmm("errno", fail_on="step", rc=1,
+                          stdout="🔴 [EndTimeTable] 표를 읽지 못했다 — [Errno 5] Input/output error: 't.csv' (종료 코드 1)\n")
+    rc, R = chain("z1_a115_errno", ("DROP",), kmm=kmm)
+    with t1.captured():
+        ok = R.run_all()
+    check("(4) 표식 + OS 오류([Errno 5]) → 순간 오류일 수 있어 예전처럼 재시도(KMM 3 번)", ok is False and n_calls(calls) == 3,
+          f"ok={ok} calls={n_calls(calls)}")
+
+    # (5) 가짜 KMM — 종료 코드와 표식 숫자가 다르다(종료 코드 1 인데 '(종료 코드 3)') → 모르는 실패, 재시도
+    kmm, calls = fake_kmm("mismatch", fail_on="step", rc=1, stdout="   출력 .k 를 해석에 쓰지 말 것 (종료 코드 3)\n")
+    rc, R = chain("z1_a115_mis", ("DROP",), kmm=kmm)
+    with t1.captured():
+        ok = R.run_all()
+    check("(5) 종료 코드 1 인데 표식은 '(종료 코드 3)' → 재시도(KMM 3 번)", ok is False and n_calls(calls) == 3,
+          f"ok={ok} calls={n_calls(calls)}")
+
+    # (6) DROP→DROP, strict_accumulation — 단계 1 의 DYNAIN_TO_INITIAL(KMM)이 표식과 함께 종료 코드 1 → 예전엔 단계 1 을 통째로
+    #     두 번 더(KMM·LS-DYNA·DTI) 돌렸다 → 한 번
+    dti_msg = "🔴 DYNAIN_TO_INITIAL: 앞 단계 충격이 시편을 바꿨다(시험) — 바뀐 시편은 다음 단계로 이어 갈 수 없다 (종료 코드 1)\n"
+    kmm, calls = fake_kmm("dti", fail_on="dti", rc=1, stdout=dti_msg)
+    rc, R = chain("z1_a115_dti", ("DROP", "DROP"), kmm=kmm, env_extra={"strict_accumulation": True})
+    n0 = t1.dyna_calls()
+    with t1.captured() as cap:
+        ok = R.run_all()
+    rec = t1.runs_of(rc).get(t1.alias_of(rc, 1, 1), {})
+    check("(6) strict_accumulation + DTI(KMM) 결정적 실패 → 단계 1 한 번만(LS-DYNA 1·DTI 1, 예전 3·3)·실패",
+          ok is False and t1.dyna_calls() - n0 == 1 and n_calls(calls, "dti") == 1 and rec.get("status") == "failed",
+          f"ok={ok} dyna+{t1.dyna_calls() - n0} dti={n_calls(calls, 'dti')} rec={rec} " + cap.text("ERROR")[-300:])
+    kmm, calls = fake_kmm("dti_ns", fail_on="dti", rc=1, stdout=dti_msg)
+    rc, R = chain("z1_a115_dtins", ("DROP", "DROP"), kmm=kmm)
+    with t1.captured():
+        ok = R.run_all()
+    recs = [t1.runs_of(rc).get(t1.alias_of(rc, 1, s), {}) for s in (1, 2)]
+    check("  strict 아니면 예전 그대로 — 단계 1 completed + degraded, 단계 2 는 원본 모델로(degraded_input)",
+          ok is True and recs[0].get("status") == "completed" and "DYNAIN_TO_INITIAL" in str(recs[0].get("degraded", ""))
+          and recs[1].get("status") == "completed" and "degraded_input" in recs[1], f"ok={ok} {recs}")
+
+
+TESTS = {"A115": test_a115}
+
+
+def main():
+    want = [a.upper() for a in sys.argv[1:] if not a.startswith("--")] or list(TESTS)
+    for k in want:
+        TESTS[k]()
+    print()
+    if FAILS:
+        print(f"FAIL {len(FAILS)} 건")
+        for f in FAILS:
+            print("  -", f)
+        sys.exit(1)
+    print("ALL PASS")
+
+
+if __name__ == "__main__":
+    main()

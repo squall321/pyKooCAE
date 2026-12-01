@@ -630,6 +630,38 @@ class RemapOutputError(RuntimeError):
     """REMAP 출력에 *PART 없는 요소가 있어 다음 KMM 단계가 종료 코드 3 으로 멈출 것이 확실하다 — 다시 돌려도 같다(A50)."""
 
 
+class KmmDeterministicError(RuntimeError):
+    """KMM 이 입력·모델 오류로 일부러 멈췄다(출력 끝 '(종료 코드 1)'·요소 소실 '(종료 코드 3)') — 다시 돌려도 같다(A115)."""
+
+
+# KMM 이 일부러 멈출 때 🔴 알림을 맺는 표식 — 입력·모델 오류는 '(종료 코드 1)', 요소·카드 소실은 '(종료 코드 3)' 이고 그 코드로 끝난다
+_KMM_EXIT_MARK = re.compile(r"\(종료 코드 ([13])\)\s*$")
+
+
+def kmm_deterministic_failure(returncode, stdout, stderr=""):
+    """KMM 이 일부러 멈췄다는 확실한 표식이면 그 줄(까닭), 아니면 None (미룬 일 A115).
+
+    KMM 은 입력·모델 오류로 멈출 때 🔴 알림의 끝 줄을 '(종료 코드 1)', 요소·카드 소실은 '(종료 코드 3)' 으로 맺고 그 코드로 끝난다 —
+    같은 입력이면 다시 돌려도 같다. 보수적으로 종료 코드와 표식 숫자가 같고, 표식이 출력 끝(마지막 세 줄)에 있고, traceback·OS 오류
+    ([Errno …] — NFS 순간 오류일 수 있다)가 없을 때만 표식으로 본다. 그 밖의 실패(표식 없는 종료 코드 1 — 예외·메모리·파일 시스템,
+    신호로 죽음)는 None — 예전처럼 재시도한다."""
+    if returncode not in (1, 3):
+        return None
+    out, err = stdout or "", stderr or ""
+    if "Traceback (most recent call last)" in out + err:
+        return None
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    tail = lines[-3:]
+    for ln in reversed(tail):
+        m = _KMM_EXIT_MARK.search(ln)
+        if m and int(m.group(1)) == returncode:
+            if any("[Errno" in t for t in tail):
+                return None
+            head = next((t for t in reversed(lines) if t.startswith("🔴")), ln)   # 알림 첫 줄(무엇이 틀렸나) + 표식 줄
+            return ln if head == ln else f"{head[:300]} … {ln[:300]}"
+    return None
+
+
 class CumulativeScenarioRunner:
     """누적 시나리오 실행자"""
 
@@ -1421,11 +1453,23 @@ class CumulativeScenarioRunner:
     #: 재시도하면 시간만 태우고 로그에는 "N회 재시도 후 실패" 로 남아
     #: 일시적 자원 문제인 것처럼 보이게 만든다 (오진의 원인).
     DETERMINISTIC_ERRORS = (
-        HealthInvalidError, RemapOutputError,
+        HealthInvalidError, RemapOutputError, KmmDeterministicError,
         UnicodeDecodeError, UnicodeEncodeError, LookupError,
         FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError,
         json.JSONDecodeError,
     )
+
+    def _kmm_why(self) -> str:
+        """마지막 KMM 실패가 결정적이면(A115) 실패 기록에 붙일 ' — 까닭', 아니면 ""."""
+        why = getattr(self, "_kmm_fail_reason", None)
+        return f" — {why}" if why else ""
+
+    def _stop_if_kmm_deterministic(self, alias: str) -> bool:
+        """마지막 KMM 실패가 결정적이면 KmmDeterministicError(재시도 없음), 아니면 False(예전처럼 재시도 대상)."""
+        why = getattr(self, "_kmm_fail_reason", None)
+        if why:
+            raise KmmDeterministicError(f"{alias}: {why}")
+        return False
 
     def _run_step_classified(self, doe_index: int, step_config: Dict[str, Any]):
         """run_single_step 실행 후 (성공여부, 결정적실패여부) 반환.
@@ -1433,6 +1477,7 @@ class CumulativeScenarioRunner:
         예전에는 예외가 run() 밖으로 튀어 프로세스가 통째로 죽었고
         체크포인트도 남지 않았다. 여기서 잡아 실패로 환원한다.
         """
+        self._kmm_fail_reason = None   # 앞 단계에서 남은 KMM 실패 까닭을 이 단계 판정에 쓰지 않게(A115)
         try:
             return bool(self.run_single_step(doe_index, step_config)), False
         except self.DETERMINISTIC_ERRORS as e:
@@ -1538,9 +1583,9 @@ class CumulativeScenarioRunner:
                 self._update_index(alias, {
                     "run_id": "", "status": "failed",
                     "folder": "", "mode": mode, "condition": condition,
-                    "error": "KooMeshModifier failed"
+                    "error": "KooMeshModifier failed" + self._kmm_why()
                 })
-                return False
+                return self._stop_if_kmm_deterministic(alias)
 
             run_id = koomesh_result
             run_dir = os.path.join(self.output_dir, f"Run_{run_id}")
@@ -1725,11 +1770,12 @@ class CumulativeScenarioRunner:
                     self._update_index(alias, {
                         "run_id": run_id, "status": "failed",
                         "folder": f"Run_{run_id}", "mode": mode, "condition": condition,
-                        "error": f"strict_accumulation: {dti_degraded}"
+                        "error": f"strict_accumulation: {dti_degraded}" + self._kmm_why()
                     })
                     self._finish_provenance(run_dir, prov, "failed", health, postprocess=pp_rec,
                                             error=f"strict_accumulation: {dti_degraded}")
-                    return False
+                    # DTI(KMM)가 결정적으로 멈췄으면 단계를 통째로(KMM·LS-DYNA·DTI) 다시 돌려도 같다(A115)
+                    return self._stop_if_kmm_deterministic(alias)
                 logging.warning(msg)
 
         # 8. Index 업데이트 (completed) — 이월 실패 시 degraded 사유 태깅(사후 식별용)
@@ -1832,7 +1878,8 @@ class CumulativeScenarioRunner:
                                        "prev": self._get_prev_alias(doe_index, step_num)})
             rid1, rd1 = _gen("thermal")
             if rd1 is None:
-                return _fail("pass1 KooMeshModifier 실패")
+                _fail("pass1 KooMeshModifier 실패" + self._kmm_why())
+                return self._stop_if_kmm_deterministic(alias)   # 예: 열물성 없음(A39) — 다시 돌려도 같다(A115)
             out1 = os.path.join(rd1, "Output")
             os.makedirs(out1, exist_ok=True)
             in1 = self._find_input_file(rd1, "THERM")
@@ -1854,7 +1901,8 @@ class CumulativeScenarioRunner:
         logging.info(f"[THERM 2-pass] pass2 (structural), T={temp_d3plot}: {alias}")
         rid2, rd2 = _gen("structural")
         if rd2 is None:
-            return _fail("pass2 KooMeshModifier 실패", rid1, f"Run_{rid1}")
+            _fail("pass2 KooMeshModifier 실패" + self._kmm_why(), rid1, f"Run_{rid1}")
+            return self._stop_if_kmm_deterministic(alias)
         out2 = os.path.join(rd2, "Output")
         os.makedirs(out2, exist_ok=True)
         in2 = self._find_input_file(rd2, "THERM")
@@ -1878,8 +1926,8 @@ class CumulativeScenarioRunner:
                     self._update_index(alias, {"run_id": rid2, "status": "failed",
                                                "folder": f"Run_{rid2}", "mode": "THERM",
                                                "condition": condition,
-                                               "error": f"strict_accumulation: {therm_degraded}"})
-                    return False
+                                               "error": f"strict_accumulation: {therm_degraded}" + self._kmm_why()})
+                    return self._stop_if_kmm_deterministic(alias)
                 logging.warning(f"[THERM 2-pass] 누적 이월 실패({therm_degraded}) — "
                                 f"다음 step 은 원본 모델 사용 (누적 소실 위험)")
 
@@ -2565,6 +2613,7 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
             성공 시 run_id (str), 실패 시 None
             RunDirectoryMode=False거나 run_id 파싱 불가 시 빈 문자열 "" 반환 (성공은 성공)
         """
+        self._kmm_fail_reason = None   # 이 KMM 이 결정적으로 멈추면 그 까닭(A115 — 단계가 재시도하지 않는다)
         # KooMeshModifier는 Nuitka 바이너리이므로 python3 prefix 없이 직접 실행
         cmd = [self.koomesh_path, config_file]
         # Apptainer 래핑 (설정 시)
@@ -2598,6 +2647,10 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
 
             if result.returncode != 0:
                 logging.error(f"KooMeshModifier failed (returncode={result.returncode})")
+                why = kmm_deterministic_failure(result.returncode, result.stdout, result.stderr)
+                if why:
+                    self._kmm_fail_reason = f"KMM 종료 코드 {result.returncode}: {why}"
+                    logging.error(f"KMM 이 입력·모델 오류로 멈췄다(결정적 — 같은 입력이면 다시 돌려도 같다): {why}")
                 return None
 
             # 종료 시간 표·강체 각속도 줄을 이 KMM 이 실제로 읽었나 — 옛 KMM(v131 이하)은 그 줄을 다른 키로 잘못 읽고도 0 으로
