@@ -363,6 +363,7 @@ class _Mover:
         self.left = {}      # 키워드 → 까닭(옮기지 않음)
         self.fresh = set()  # *DEFINE_BOX 에서 *DEFINE_BOX_LOCAL 로 바꿔 만든 블록(이미 옮겼다)
         self.matrec = {}    # (역할 mat|thermal, MID) → (재질 이름, AOPT, 재질 BETA) — 방향 칸을 이 변환으로 옮긴 재질(거울의 층 각 — 미룬 일 A140)
+        self.ortho_betas = []   # 거울에서 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴 카드 4 — 재질을 다 읽은 뒤 mirror_angles 가 본다(A140)
 
     def done(self, kw):
         self.moved[kw] = self.moved.get(kw, 0) + 1
@@ -917,7 +918,8 @@ class _Mover:
                     self.done(kw)
 
     # 원문 *ELEMENT_SOLID_ORTHO(_DOF) — 요소마다 카드 1(1줄 EID PID N1~N8 또는 2줄 EID PID / N1~N10), 재질 방향 a(A1 A2 A3)·d(D1 D2 D3 —
-    # 16칸, R16 카드 4·5), _DOF 면 카드 6. d 가 0 이면 A1 은 BETA 각(재질 카드 AOPT 축 기준)이라 그대로 둔다
+    # 16칸, R16 카드 4·5), _DOF 면 카드 6. d 가 0 이면 A1 은 BETA 각(재질 카드 AOPT 축 기준)이라 돌림·이동엔 그대로 두고, 거울이면
+    # mirror_angles 가 그 파트 재질의 AOPT 로 정한다(미룬 일 A140)
     def solid_ortho(self, kw):
         dk, mgr = self.dk, self.imp.dynaManager
         tok = _tokens(kw, "ELEMENT_SOLID")
@@ -941,7 +943,9 @@ class _Mover:
                     break
                 a = [dk.num(x, 0.0) for x in dk.fields(lines[ja], fmt, 3, widths=[16, 16, 16])]
                 d = [dk.num(x, 0.0) for x in dk.fields(lines[jd], fmt, 3, widths=[16, 16, 16])]
-                if not any(d):
+                if not any(d):   # A1 은 BETA 각(AOPT 기준축의 c 축 둘레) — 거울이면 재질을 다 읽은 뒤 mirror_angles 가 본다(미룬 일 A140)
+                    if self.M.dsign < 0 and a[0]:
+                        self.ortho_betas.append((kw, block, pos, lines, ja, f[1]))
                     continue
                 if not self.M.sim:
                     self.skip(kw, "축마다 다른 배율 — 속도·힘·재질 방향 벡터의 방향을 정할 수 없다")
@@ -1142,33 +1146,38 @@ class _Mover:
           두꺼운 셸 — AOPT 3(재질 BETA 0) 만(R16 이 c = 요소 법선이라 적은 꼴 — AOPT 2·음수의 두꺼운 셸 c 축은 정하지 않는다)
         층의 TMID(열 재질)도 같은 규칙. 그 밖(AOPT 0 — 기준축이 요소 절점 N1·N2 라 거울이 바꾼 절점 차례·*CONTROL_ACCURACY INN 에 따라
         다르다, AOPT 3 의 재질 BETA ≠ 0, 카드 차례를 읽지 않는 AOPT 재질, 재질 방향을 옮기지 못한 재질, 덱에 없는 MID, 축마다 다른 배율)은
-        덱 그대로 + ⚠️. 등방 재질(AOPT 칸이 없는 재질)은 각이 뜻이 없어 그대로 둔다. 예전엔 모두 덱 값 그대로였다(*ELEMENT_TSHELL_BETA 만 ⚠️)."""
-        sites = _angle_sites(self.imp)
+        덱 그대로 + ⚠️. 등방 재질(AOPT 칸이 없는 재질)은 각이 뜻이 없어 그대로 둔다. 예전엔 모두 덱 값 그대로였다(*ELEMENT_TSHELL_BETA 만 ⚠️).
+        원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴(d 가 0 이면 A1 이 BETA — 재질 카드 BETA 를 덮고 AOPT 기준축의 c 축 둘레, R16 *ELEMENT_SOLID Remark 5)
+        도 본다 — AOPT 3 은 c = 요소 법선이라 부호를 바꾸고, AOPT 2·음수는 c = a × d(좌표계 z)도 −M·c 라 그대로 맞고(알리지 않는다), 그 밖은 ⚠️."""
+        sites = _angle_sites(self.imp) + self._ortho_beta_sites()
         if not sites:
             return
         status = self._angle_status()
         flipped, kept, free = {}, [], {}
         for kw, label, kind, gov, flip, n in sites:
-            reasons, any_flip = [], False
+            reasons, sts = [], set()
             for role, ident in gov:
-                if role == "keep":   # 자리 자체를 옮길 수 없다(통과 인클루드 단면·층 칸 수 어긋남)
+                if role == "keep":   # 자리 자체를 옮길 수 없다(통과 인클루드 단면·층 칸 수 어긋남·파트 없음)
                     reasons.append(ident)
                     continue
                 st, why = status(role, ident, kind)
-                if st == "flip" and not self.M.sim:   # 등방 재질은 배율과 무관하게 그대로
+                if st in ("flip", "same") and not self.M.sim:   # 등방 재질은 배율과 무관하게 그대로
                     st, why = "keep", "축마다 다른 배율 — 기준축을 정할 수 없다"
                 if st == "keep":
                     reasons.append(why)
-                any_flip = any_flip or st == "flip"
+                sts.add(st)
+            if {"flip", "same"} <= sts:   # 솔리드 — 구조·열 재질의 기준축이 서로 다르게 뒤집힌다
+                reasons.append("재질마다 각이 뒤집히는 쪽이 다르다")
             if reasons:
                 kept.append(f"*{kw} {label}({'; '.join(dict.fromkeys(reasons))})")
-            elif any_flip:
+            elif "flip" in sts:
                 if flip():
                     flipped[kw] = flipped.get(kw, 0) + n
-            else:
+            elif "same" not in sts:
                 free[kw] = free.get(kw, 0) + n
         if flipped:
-            print("  TRANSFORM 거울: 재질 각(층 B·요소 BETA)의 부호를 바꿨다(R16 *ELEMENT_SHELL Remark 5 — 법선 둘레 돌림이 뒤집힌다) — "
+            print("  TRANSFORM 거울: 재질 각(층 B·요소 BETA)의 부호를 바꿨다(R16 *ELEMENT_SHELL·*ELEMENT_SOLID Remark 5 — 기준축 둘레 돌림이 "
+                  "뒤집힌다) — "
                   + ", ".join(f"*{k} {n}개" for k, n in flipped.items()))
         if free:
             print("  TRANSFORM 거울: 재질이 등방(AOPT 칸 없음)이라 재질 각이 뜻이 없는 자리의 B·BETA 각은 덱 값 그대로 둔다 — "
@@ -1177,6 +1186,24 @@ class _Mover:
         if kept:
             print(f"  ⚠️ TRANSFORM 거울: 재질 각(층 B·요소 BETA)을 옮기지 않고 덱 값 그대로 썼다 — 거울 뒤 재질 방향을 확인할 것: "
                   + " · ".join(kept[:12]) + (f" 외 {len(kept) - 12}곳" if len(kept) > 12 else ""))
+
+    def _ortho_beta_sites(self):
+        """solid_ortho 가 모은 BETA 꼴 카드 4 → _angle_sites 꼴 자리(파트마다 하나). 바꾸면 A1 칸 글의 부호만(덱 자릿수 그대로, 16칸)."""
+        by_pid = {}
+        for kw, block, pos, lines, ja, pidt in self.ortho_betas:
+            by_pid.setdefault((kw, self.dk.int(pidt, 0)), []).append((block, pos, lines, ja))
+        out = []
+        for (kw, pid), ents in by_pid.items():
+            part = self.imp.partManager.parts.get(pid)
+            gov = _part_gov(part) if part is not None else [("keep", f"PID {pid} 파트를 덱에서 찾지 못했다")]
+
+            def flip(ents=ents):
+                for block, pos, lines, ja in ents:
+                    block[pos[ja]] = _flip_cell(block[pos[ja]], 0, 16)
+                    lines[ja] = str(block[pos[ja]])
+                return True
+            out.append((kw, f"PID {pid} 요소 {len(ents)}개", "solid", gov, flip, len(ents)))
+        return out
 
     def _angle_status(self):
         """(역할, ID, 셸|두꺼운 셸) → ("flip"|"free"|"keep", 까닭) — mirror_angles 의 재질 판정(덱의 해석·원문·읽기 전용 재질을 한 번 훑는다)."""
@@ -1230,9 +1257,16 @@ class _Mover:
                 return "keep", v[1]
             _, name, aopt, beta = v
             a = int(round(aopt))
-            if abs(aopt - a) <= 1e-9 and ((a == 3 and beta == 0.0) or (kind == "shell" and (a == 2 or a < 0))):
+            if kind == "solid" and abs(aopt - a) <= 1e-9:
+                # *ELEMENT_SOLID_ORTHO 의 BETA 는 재질 카드 BETA 를 덮고(R16 *ELEMENT_SOLID Remark 5) AOPT 기준축의 c 축 둘레로 돈다 — AOPT 3 은
+                # c = 요소 법선(거울상 M·n)이라 뒤집히고, AOPT 2·음수는 c = a × d(좌표계 z)도 거울에서 −M·c 라 각이 그대로 맞는다
+                if a == 3:
+                    return "flip", None
+                if a == 2 or a < 0:
+                    return "same", None
+            elif abs(aopt - a) <= 1e-9 and ((a == 3 and beta == 0.0) or (kind == "shell" and (a == 2 or a < 0))):
                 return "flip", None
-            why = ("기준축이 요소 절점 N1·N2 라 거울이 바꾼 절점 차례로 바뀐다" if a == 0 else
+            why = ("기준축이 요소 절점 N1·N2(솔리드는 N1·N2·N4) 라 거울이 바꾼 절점 차례로 바뀐다" if a == 0 else
                    f"재질 카드 BETA = {beta:g} — 재질 카드 각은 옮기지 않는다" if a == 3 else
                    "두꺼운 셸의 기준축(c 축)을 정하지 않는다" if kind == "tshell" and (a == 2 or a < 0) else "셸에 쓰지 않는 AOPT")
             return "keep", f"{tag} {ident} AOPT {aopt:g} — {why}"
@@ -1373,15 +1407,7 @@ def _angle_sites(imp):
                 return "tshell"
         return None
     kinds = {id(p): kind_of(p) for p in parts}
-    tid = lambda v: (_whole_int(v) or 0) if not isinstance(v, int) else v
-
-    def gov_of(p):
-        """파트의 재질 — 복합재는 층마다 MID·TMID, 아니면 *PART 의 MID·TMID."""
-        if getattr(p, "partType", "") == "PartComposite":
-            g = [("mat", tid(m)) for m in p.midi] + [("thermal", tid(t)) for t in (p.tmidi or []) if tid(t)]
-        else:
-            g = [("mat", tid(p.mid))] + ([("thermal", tid(p.tmid))] if tid(getattr(p, "tmid", 0)) else [])
-        return [x for x in g if x[1]]
+    tid, gov_of = _angle_id, _part_gov
     out = []
     # 단면 ICOMP=1 각 — 그 단면을 쓰는 파트(요소가 있는) 모두의 재질
     for sid, sec in list((getattr(sm, "sections", None) or {}).items()):
@@ -1461,6 +1487,21 @@ def _angle_sites(imp):
                 return True
             out.append(("ELEMENT_SHELL_THICKNESS", f"PID {p.id} 요소 {len(th)}개", "shell", gov_of(p), flip, len(th)))
     return out
+
+
+def _angle_id(v):
+    """재질 번호 칸(정수·글) → 정수, 빈 칸·읽지 못하면 0."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    return v if isinstance(v, int) else (_whole_int(v) or 0)
+
+
+def _part_gov(p):
+    """파트의 재질 — 복합재는 층마다 MID·TMID, 아니면 *PART 의 MID·TMID(0·빈 칸은 뺀다)."""
+    if getattr(p, "partType", "") == "PartComposite":
+        g = [("mat", _angle_id(m)) for m in p.midi] + [("thermal", _angle_id(t)) for t in (p.tmidi or []) if _angle_id(t)]
+    else:
+        g = [("mat", _angle_id(p.mid))] + ([("thermal", _angle_id(p.tmid))] if _angle_id(getattr(p, "tmid", 0)) else [])
+    return [x for x in g if x[1]]
 
 
 def _card2a_beta(tb):

@@ -22,6 +22,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 Z2.
          (*ELEMENT_SHELL_THICKNESS·*ELEMENT_TSHELL_BETA)를 덱 값 그대로 두었다 → R16 *ELEMENT_SHELL Remark 5(θ_i = BETA + B_i, 법선 둘레)
          대로 기준축이 거울상으로 가는 재질(셸 AOPT 2·음수·3, 두꺼운 셸 AOPT 3 — AOPT 3 은 재질 카드 BETA 0)이면 부호를 바꾸고, 그 밖
          (AOPT 0·재질 카드 BETA ≠ 0·두꺼운 셸 AOPT 2)은 덱 그대로 + ⚠️(까닭), 등방 재질은 그대로. 회전·거울 둘은 그대로
+         (a140s — 이어서) 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴(d 0 이면 A1 = BETA, R16 *ELEMENT_SOLID Remark 5)도 거울에서 말없이 그대로였다
+         → AOPT 3 은 부호를 바꾸고(c = 요소 법선), AOPT 2 는 c = a × d 도 뒤집혀 그대로 맞아 그대로, AOPT 0 은 ⚠️. a·d 꼴은 예전처럼 벡터로
 
 실행: venv312/bin/python tests/test_pre_deferred_z2.py [항목…]   (항목 없으면 모두 — 예: a136)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> KMM_GEN=<옛 occProject/Generators> …
@@ -472,7 +474,55 @@ def a140():
               and not any("⚠️" in ln and "재질 각(층" in ln for ln in log.splitlines()), f"rc={rc} {got}")
 
 
-ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141, "a140": a140}
+def a140s_deck():
+    """원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴(카드 5 의 d 가 0 이면 카드 4 의 A1 이 BETA — R16 *ELEMENT_SOLID Remark 5) 육면체 넷 — 파트 41(MID 13
+    AOPT 3)·42(MID 11 AOPT 2)·43(MID 12 AOPT 0)·44(MID 1 등방), BETA 30. 파트 45 는 a·d 꼴(옛 판도 옮겼다 — 그대로 옮겨야)."""
+    import test_pre_deferred_m5 as T5
+    pts, rows = {}, ""
+    e16 = lambda *v: "".join(f"{x:16.6f}" for x in v) + "\n"
+    for k, pid in enumerate((41, 42, 43, 44, 45)):
+        for j, (x, y, z) in enumerate(R.CUBE):
+            pts[300 + 10 * k + j + 1] = (2.0 * k + x, 10.0 + y, float(z))
+        rows += "".join(f"{v:8d}" for v in [400 + k, pid] + [300 + 10 * k + j + 1 for j in range(8)]) + "\n"
+        rows += e16(30.0, 0.0, 0.0) + e16(0.0, 0.0, 0.0) if pid != 45 else e16(1.0, 0.0, 0.0) + e16(0.0, 1.0, 0.0)
+    parts = "".join(R.part(p, p, m) + "*SECTION_SOLID\n" + f10(p, 1) for p, m in ((41, 13), (42, 11), (43, 12), (44, 1), (45, 1)))
+    mats = (R.ELASTIC + T5.mat002(11, 2, a=(1, 0, 0), d=(0, 1, 0)) + T5.mat002(12, 0) + T5.mat002(13, 3, v=(0, 1, 0)))
+    return "*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID_ORTHO\n" + rows + parts + mats + "*END\n"
+
+
+def a140s_cards(t):
+    """출력 *ELEMENT_SOLID_ORTHO → {EID: (카드 4 세 칸, 카드 5 세 칸)}."""
+    out = {}
+    for h, rows in R.kw_blocks(t, "*ELEMENT_SOLID_ORTHO"):
+        for k in range(0, len(rows) - 2, 3):
+            num = lambda r: [R.try_(lambda j=j: float(r[j:j + 16]), None) for j in (0, 16, 32)]
+            out[int(rows[k][:8])] = (num(rows[k + 1]), num(rows[k + 2]))
+    return out
+
+
+def a140s():
+    print("[A140 이어서] 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴 — 거울이 그 각을 말없이 그대로 두었다(옛 판은 d 가 0 이면 건너뜀)")
+    trans = lambda *ls: "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n" + "".join(l + "\n" for l in ls) + "**EndTransform\n*End\n"
+    deck = a140s_deck()
+    d, rc, log = R.run("z2_a140s_t0", {"model.k": deck}, trans("Translation,0,0,0"))
+    base = a140s_cards(R.read(d, "model_trans.k"))
+    check("[A140s] 덱 확인 — TRANSFORM 0 에서 BETA 30(EID 400~403)·a·d(EID 404) 그대로, 종료 코드 0",
+          rc == 0 and R.no_tb(log) and [base.get(e, ([None],))[0][0] for e in range(400, 404)] == [30.0] * 4, f"rc={rc} {base} " + log[-300:])
+    for plane, ad in (("XY", ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])), ("YZ", ([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))):
+        d, rc, log = R.run(f"z2_a140s_m{plane.lower()}", {"model.k": deck}, trans(f"Mirror,{plane}"))
+        got = a140s_cards(R.read(d, "model_trans.k"))
+        b = {e: got.get(e, ([None],))[0][0] for e in range(400, 404)}
+        check(f"[A140s] {plane} 거울: AOPT 3(EID 400)의 BETA 30 → −30(c = 요소 법선이 거울상, a0 = v × n 이 −M·a0)",
+              rc == 0 and R.no_tb(log) and b[400] == -30.0, f"rc={rc} {b} " + log[-300:])
+        check(f"[A140s] {plane} 거울: AOPT 2(EID 401)·등방(EID 403)은 30 그대로 — AOPT 2 는 c = a × d 도 뒤집혀 각이 그대로 맞는다",
+              b[401] == 30.0 and b[403] == 30.0, str(b))
+        warn = " ".join(ln for ln in log.splitlines() if "⚠️" in ln and "재질 각" in ln)
+        check(f"[A140s] {plane} 거울: AOPT 0(EID 402)은 30 그대로 + ⚠️(MID 12 AOPT 0), AOPT 2·등방은 알리지 않는다",
+              b[402] == 30.0 and "MID 12" in warn and "PID 42" not in warn and "PID 44" not in warn, warn[:600])
+        check(f"[A140s] {plane} 거울: a·d 꼴(EID 404)은 예전처럼 벡터로 옮긴다", got.get(404) == tuple(ad), str(got.get(404)))
+
+
+ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141, "a140": a140, "a140s": a140s}
 
 
 def main():
