@@ -6,6 +6,8 @@
          자리 위에 떠 BoundaryDistance 가 그 틈보다 작으면 충격 자리 요소까지 강체로 바뀌거나(OutsideRigidElement·Part) 지워졌다
          (DampingSpring — 시편이 통째로 사라졌다) → 충격 위치 LocationX·Y(A148 로 옮긴 덱 좌표 — 충격체를 놓는 자리와 같은 목록) 아래
          시편 윗면(시편 요소 꼴이 그 연직선과 만나는 가장 높은 점)을 충격점으로 쓴다. 시편 윗면이 zMax 이면 예전 그대로
+  [A180] (F3 발견) DWI 받침 벽 처방 운동 곡선(*DEFINE_CURVE)이 누적 단계마다 하나씩 쌓였다(DTI 는 벽 파트·처방 운동만 지웠다) → DWI 가
+         dynaintoinitial.txt 에 *RemoveCurvebyID 로 번호를 적고 DTI 가 남은 카드가 쓰지 않을 때만 지운다(F3 A165 와 같은 지시 줄 꼴)
 
 실행: venv312/bin/python tests/test_pre_deferred_f4.py [항목…]   (항목 없으면 모두 — 예: a179)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -196,9 +198,73 @@ def a179():
           f"rc={rc1} 충격체 중심={cx} {el} " + log1[-300:])
 
 
+# ── A180 DWI 벽 처방 운동 곡선 쌓임 ────────────────────────────────────────────────────────────────────────────────
+def dwi_chain(tag, model, opt, n=3, dti_edit=None):
+    """DWI → DTI 를 n 번 — [(rc, rc_dti, 충격 덱, dynaintoinitial.txt, _dti.k, DTI 로그)]."""
+    out = []
+    for s in range(1, n + 1):
+        d, rc, _ = R.run(f"f4_{tag}_s{s}", {"model.k": model}, opt)
+        rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+        deck, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+        _, rc2, log2, t2 = C.dti(f"f4_{tag}_dti{s}", "DropWeightImpactTestSet.k", deck, dti_edit(txt) if dti_edit else txt,
+                                 C.dynain_of(model, "shell"))
+        out.append((rc, rc2, deck, txt, t2, log2))
+        model = t2
+    return out
+
+
+def curve_ids(t):
+    """*DEFINE_CURVE(_TITLE) 번호 목록 — 덱 차례대로."""
+    out = []
+    for kw, rows in C.blocks_like(t, "*DEFINE_CURVE"):
+        k = 1 if kw.endswith("_TITLE") else 0
+        if len(rows) > k:
+            out.append(R.try_(lambda: int(rows[k][:10]), -1))
+    return out
+
+
+USER_PM = ("*BOUNDARY_PRESCRIBED_MOTION_NODE\n" + f10(1, 3, 0, 7, 1.0) + "*DEFINE_CURVE_TITLE\nuser_motion\n" + f10(7)
+           + f"{0.0:>20}{0.0:>20}\n{1.0:>20}{0.001:>20}\n")
+
+
+def a180():
+    print("[A180] DTI 가 앞 단계 충격(DWI)이 만든 벽 처방 운동 곡선을 지운다(남은 카드가 쓰지 않을 때만) — 단계마다 쌓이지 않는다")
+    for mode, imp in (("DampingSpring", C.IMPS[0][1]), ("OutsideRigidElement", C.IMPS[1][1]), ("OutsideRigidPart", C.IMPS[0][1])):
+        st = dwi_chain("a180_" + mode, C.PLATE, C.dwi_opt(mode, imp))
+        ok = all(rc == 0 and rc2 == 0 for rc, rc2, *_ in st)
+        decks = [len(curve_ids(deck)) for _, _, deck, _, _, _ in st]
+        dtis = [len(curve_ids(t)) for _, _, _, _, t, _ in st]
+        check(f"[A180] {mode} → DTI 세 번: 충격 덱의 곡선은 단계마다 하나(벽 처방 운동), _dti.k 에는 남지 않는다(예전엔 1·2·3 으로 쌓였다)",
+              ok and decks == [1, 1, 1] and dtis == [0, 0, 0], f"rc={[(a, b) for a, b, *_ in st]} 충격 덱={decks} _dti.k={dtis}")
+        txt1, deck1 = (st[0][3], st[0][2]) if st else ("", "")
+        check(f"[A180] {mode} dynaintoinitial.txt 에 그 곡선 번호(*RemoveCurvebyID) — DTI 가 지웠다고 알린다",
+              bool(st) and C.directive(txt1, "RemoveCurvebyID") == [str(c) for c in curve_ids(deck1)] and "앞 단계 KMM 이 만든 곡선" in st[0][5],
+              f"{C.directive(txt1, 'RemoveCurvebyID')} {curve_ids(deck1)} " + (st[0][5][-300:] if st else ""))
+    # 덱에 있던 곡선(사용자 처방 운동이 쓰는 7)은 적지 않고 남는다 — 둘째 충격도 그대로 쓴다
+    model = C.PLATE.replace("*END\n", USER_PM + "*END\n")
+    st = dwi_chain("a180_user", model, C.dwi_opt("DampingSpring", C.IMPS[0][1]), n=2)
+    rm = [C.directive(txt, "RemoveCurvebyID") or [] for _, _, _, txt, _, _ in st]
+    check("[A180] 덱 곡선 7(사용자 처방 운동): 지울 번호에 없고 _dti.k 에 그대로 남는다 — 단계마다 곡선은 7 하나",
+          len(st) == 2 and all(rc == 0 and rc2 == 0 for rc, rc2, *_ in st) and all("7" not in r for r in rm)
+          and all(curve_ids(t) == [7] for _, _, _, _, t, _ in st), f"rc={[(a, b) for a, b, *_ in st]} 지울 번호={rm} {[curve_ids(t) for *_, t, _ in st]}")
+    # 남은 카드가 쓰는 곡선을 적어도 지우지 않고 ⚠ — 사용자 처방 운동 곡선 7 을 지울 번호 앞에 더한 dynaintoinitial.txt
+    keep = dwi_chain("a180_keep", model, C.dwi_opt("DampingSpring", C.IMPS[0][1]), n=1,
+                     dti_edit=lambda t: t.replace("*RemoveCurvebyID,", "*RemoveCurvebyID,7,"))
+    check("[A180] 남은 처방 운동이 쓰는 곡선 7 을 적으면 지우지 않고 ⚠(경계) — _dti.k 에 7 만 남는다(벽 곡선은 지운다)",
+          bool(keep) and keep[0][1] == 0 and curve_ids(keep[0][4]) == [7] and "곡선 7(경계)" in keep[0][5]
+          and C.directive(keep[0][3], "RemoveCurvebyID") not in (None, ["7"]), (keep[0][5][-400:] + str(curve_ids(keep[0][4]))) if keep else "")
+    # 파트 위 격자 충격(GenerationMode Part)도 같은 지시 줄
+    d, rc, log = R.run("f4_a180_part", {"model.k": C.PLATE}, C.dwi_opt("DampingSpring", C.IMPS[0][1]).replace(
+        "GenerationMode,DampingSpring\n", "GenerationMode,Part\nPartIDs,1\nLocationMode,1X1\n"))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    check("[A180] GenerationMode Part: dynaintoinitial.txt 에 벽 처방 운동 곡선 번호(*RemoveCurvebyID)",
+          rc == 0 and bool(rs) and C.directive(rs[0][2], "RemoveCurvebyID") == [str(c) for c in curve_ids(rs[0][1])] and len(curve_ids(rs[0][1])) == 1,
+          f"rc={rc} {[C.directive(r[2], 'RemoveCurvebyID') for r in rs]} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a179)
-    for f in (a179,):
+    for f in (a179, a180):
         if only and f.__name__ not in only:
             continue
         try:

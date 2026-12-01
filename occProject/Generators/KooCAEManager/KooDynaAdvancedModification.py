@@ -4610,7 +4610,8 @@ class KooDynaAdvancedModification:
     def DropWeightImpactTestwithPartialRigid(self, option, filePath):
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
-        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections))   # A165 이어서
+        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections),
+                               set(self.dynaImporter.defineManager.defines))   # A165 이어서·곡선은 A180
         self._dwiSpecimenModified = ""
         # 이전 열 스텝에서 이월된 열하중 처리 — 예전엔 DampingSpring 만 타서 THERM 이 넘긴 열하중·램프 곡선·*LOAD_THERMAL_D3PLOT 이 남았다(미룬 일 A156)
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
@@ -5231,6 +5232,11 @@ class KooDynaAdvancedModification:
                     f.write("*RemoveMaterialbyID," + ",".join(str(m) for m in new_m) + "\n")
                 if new_s:
                     f.write("*RemoveSectionbyID," + ",".join(str(s) for s in new_s) + "\n")
+                # 이 충격이 만든 곡선(벽 처방 운동 곡선) — 그것을 쓰는 벽 처방 운동은 DTI 가 벽 파트와 함께 지운다. 예전엔 곡선만 남아 단계마다
+                # 하나씩 쌓였다(미룬 일 A180). 덱에 있던 곡선은 적지 않는다
+                new_c = sorted(c for c in self.dynaImporter.defineManager.defines if c not in base[2]) if len(base) > 2 else []
+                if new_c:
+                    f.write("*RemoveCurvebyID," + ",".join(str(c) for c in new_c) + "\n")
             if getattr(self, "_dwiSpecimenModified", ""):
                 f.write("*SpecimenModified," + self._dwiSpecimenModified + "\n")
             if dwi_cids:
@@ -5247,7 +5253,8 @@ class KooDynaAdvancedModification:
     def DropWeightImpactTest(self, option, filePath):
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
-        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections))   # A165 이어서
+        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections),
+                               set(self.dynaImporter.defineManager.defines))   # A165 이어서·곡선은 A180
         self._dwiSpecimenModified = ""
         # 이전 열 스텝에서 이월된 열하중 처리 (THERM→DROP 방향). 열하중이 없으면 무동작
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
@@ -6074,7 +6081,8 @@ class KooDynaAdvancedModification:
     def DropWeightImpactTestbyPart(self, option, filePath):
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
-        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections))   # A165 이어서
+        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections),
+                               set(self.dynaImporter.defineManager.defines))   # A165 이어서·곡선은 A180
         self._dwiSpecimenModified = ""
         # 이전 열 스텝에서 이월된 열하중 처리(미룬 일 A156 — 예전엔 이 경로가 정책을 타지 않았다)
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
@@ -8471,6 +8479,21 @@ class KooDynaAdvancedModification:
             print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 를 지운다(그것을 쓰던 바닥판·충격 장치 파트는 지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 는 남은 파트가 아직 써 지우지 않는다")
+        # 곡선(*RemoveCurvebyID — 충격 장치 벽 처방 운동 곡선). 그 곡선을 쓰던 벽 처방 운동은 벽 파트와 함께 위에서 지웠다. 예전엔 곡선만
+        # _dti.k 로 넘어가 단계마다 하나씩 쌓였다(미룬 일 A180, F3 발견). 남은 카드가 아직 쓰면 두고 알린다
+        cv_ids = option.get("RemoveCurveIDList", [])
+        if cv_ids:
+            use = self._CurveUses()
+            gone, kept = [], []
+            for c in cv_ids:
+                if c in use:
+                    kept.append(f"곡선 {c}({use[c]})")
+                elif imp.defineManager.defines.pop(c, None) is not None:
+                    gone.append(f"곡선 {c}")
+            if gone:
+                print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 곡선을 쓰던 충격 장치 벽 처방 운동은 지웠다)")
+            if kept:
+                print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 쓰는 카드가 있어 지우지 않는다")
         # 절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트 셋). 그 셋을 쓰던 초기 속도
         # (IncludeStress)·바닥 벽·바닥 접촉은 위에서 지웠다. 예전엔 _dti.k 로 넘어가 단계마다 쌓였다(미룬 일 A166, F1 발견). 아직 가리키는
         # 초기 속도·강체벽·경계·접촉·springback 묶음이 있으면(IncludeStress False 등) 두고 알린다
@@ -8518,6 +8541,43 @@ class KooDynaAdvancedModification:
             print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 셋을 쓰던 초기 속도·바닥 벽·바닥 접촉은 지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 가리키는 카드가 있어 지우지 않는다")
+
+    def _CurveUses(self):
+        """남은 카드가 쓰는 곡선 번호 {LCID: 무엇} — 해석한 카드(경계·하중·감쇠·재질·단면·제어·출력·접촉·초기 조건·구속·강체벽·인터페이스)에서
+        이름에 lc 가 든 칸(LCID·LCSS·LCSR·HLCID·TLCID·LCTM·LCUR·DT2MSLC 등, 목록 LCIDS 포함 — LCINT 처럼 곡선이 아닌 칸은 뺀다)과
+        접촉 선택 카드 A 의 LCIDAB 를 모은다. 원문으로 넘기는 키워드 블록은 보지 않는다(A165·A166 의 재질·셋과 같다 — 지울 곡선은 앞 단계
+        KMM 이 덱에 없던 새 번호로 만든 것이다)."""
+        imp = self.dynaImporter
+        skip = {"lcint", "lctype", "islchk", "controlcontact", "tolcurv"}
+        uses = {}
+
+        def _ids(v):
+            if isinstance(v, (list, tuple)):
+                return [i for x in v for i in _ids(x)]
+            try:
+                f = float(str(v).strip())
+            except (TypeError, ValueError):
+                return []
+            return [int(f)] if f > 0 and f == int(f) else []
+
+        def _scan(o, what):
+            for k, v in vars(o).items():
+                if "lc" in k.lower() and k.lower() not in skip:
+                    for i in _ids(v):
+                        uses.setdefault(i, what)
+            ca = getattr(o, "OptCardA", None)
+            if isinstance(ca, list) and len(ca) > 2:
+                for i in _ids(ca[2]):
+                    uses.setdefault(i, what)
+        for what, mgr in (("경계", imp.boundaryNodeManager), ("하중", imp.loadManager), ("감쇠", imp.dampingManager),
+                          ("재질", imp.matManager), ("단면", imp.sectionManager), ("제어", imp.controlManager),
+                          ("출력", imp.databaseManager), ("접촉", imp.contactManager), ("초기 조건", imp.initialManager),
+                          ("구속", imp.constrainedManager), ("강체벽·인터페이스", imp.additionalManager)):
+            for v in vars(mgr).values():
+                for o in (v.values() if isinstance(v, dict) else v if isinstance(v, (list, tuple)) else (v,)):
+                    if hasattr(o, "__dict__") and not isinstance(o, type):
+                        _scan(o, what)
+        return uses
 
     def _DropElementsMissingInDynain(self, dynainImporter):
         """dynain 에 없는 요소를 앞 단계에서 침식(삭제)된 것으로 보고 뺀다. LS-DYNA 는 끝날 때의 상태를 dynain 에 쓰고(R16

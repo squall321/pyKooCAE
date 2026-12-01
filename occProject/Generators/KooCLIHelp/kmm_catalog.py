@@ -1322,6 +1322,9 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
              "속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋 DropContact_OuterParts(DROP 이 번호를 적는다). 그 셋을 쓰던 카드를 지운 뒤 아직 가리키는 "
              "초기 속도·강체벽·경계·접촉·springback 묶음이 없을 때만 지우고(IncludeStress False 면 초기 속도가 남아 AllNodes 도 남긴다), 남기면 ⚠. "
              "예전엔 _dti.k 로 넘어가 단계마다 쌓였다"),
+           K("*RemoveCurvebyID", "정수 리스트", "[]", "곡선 제거 — 앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 만든 받침 벽 처방 운동 "
+             "곡선(DWI 가 번호를 적는다 — 덱에 있던 곡선은 적지 않는다). 그 곡선을 쓰던 벽 처방 운동을 벽 파트와 함께 지운 뒤, 남은 카드(경계·하중·"
+             "감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 카드)가 쓰지 않을 때만 지우고 아직 쓰면 ⚠. 예전엔 _dti.k 로 넘어가 단계마다 하나씩 쌓였다"),
            K("*OriginShift", "dx,dy,dz", "없음", "앞 단계 DROP 이 모델을 옮긴 양(누적 — 그 덱 좌표 = 원래 모델 좌표 + 이 값, DROP 이 dynaintoinitial.txt 에 적는다). 있으면 출력 덱에 *COMMENT KMM_ORIGIN_SHIFT 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다 — 옮긴 양만, MovetoOriginAutomatic 원복 회전은 보정하지 않는다. 없으면 기준 덱의 표지를 그대로 넘긴다"),
            K("*SpecimenModified", "까닭(문자열)", "없음", "앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 시편을 잘라 냈거나 강체로 바꿨다는 표시 — "
              "그 충격이 충격점마다 실제로 바꿨을 때만(지운·강체로 바꾼 개수와 함께) dynaintoinitial.txt 에 적는다. 있으면 DTI 가 까닭을 "
@@ -1353,7 +1356,22 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
                        verify={"mode": "DYNAIN_TO_INITIAL", "id": 1, "expect": {
                            "RemovePartIDList": [900], "RemoveContactIDList": [900], "RemoveRigidWallIDList": [1],
                            "RemoveMaterialIDList": [900], "RemoveSectionIDList": [900], "RemoveNodeSetIDList": [1],
-                           "RemovePartSetIDList": [2], "SpecimenModified": ""}})],
+                           "RemovePartSetIDList": [2], "SpecimenModified": ""}}),
+               Example("누적 충격 다음 단계 — 앞 단계 DROP_WEIGHT_IMPACT_TEST 가 적는 꼴(충격 장치 파트·재질·단면·접촉·벽 처방 운동 곡선 제거)",
+                       _opt("DropWeightImpactTestSet.k", "DYNAIN_TO_INITIAL,1", """**DynainToInitial,1
+*DynainPath,dynain
+*IncludeStress,True
+*RemoveDynamicRelaxation,True
+*MovetoOriginAutomatic,True
+*RemovePartbyID,2,3,4
+*RemoveMaterialbyID,2,3,4
+*RemoveSectionbyID,2,3,4
+*RemoveCurvebyID,1
+*RemoveContactbyID,1,2
+**EndDynainToInitial"""),
+                       verify={"mode": "DYNAIN_TO_INITIAL", "id": 1, "expect": {
+                           "RemovePartIDList": [2, 3, 4], "RemoveMaterialIDList": [2, 3, 4], "RemoveSectionIDList": [2, 3, 4],
+                           "RemoveCurveIDList": [1], "RemoveContactIDList": [1, 2]}})],
      notes=["dynain 에 요소가 하나라도 있는 파트의 빠진 요소는 앞 단계에서 침식(삭제)된 것으로 보고 뺀다(⚠️ — 그 요소만 쓰던 절점은 요소 없이 "
             "앞 단계 자리로 남는다). dynain 에 요소가 하나도 없는 파트(springback 묶음 밖)는 그대로 두고 ⚠️. 요소 카드가 없는 dynain 은 가리지 않는다"],
      related=["DROP_ATTITUDE"])
