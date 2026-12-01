@@ -133,7 +133,7 @@
 - [x] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M · R2 56d4044 — 통과 인클루드가 모드 덱에서 빠질 때 ⚠️(일부), 리더 둘은 R3 · R3 — 카드 2 없는 MAT_ADD_EROSION 덤프·INITIAL_STRESS_SOLID_SET LARGE=1(완료)
 - [x] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M → **5ef2524·5ed9f9f·aac4362 — finish-step(provenance·health·inline deep, 0/1/3), large-scale .report_root(DropSet.json·sphere_report.sh). health 블록 없으면 판정 기록만**
 
-- [ ] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M
+- [x] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M → **M4 ca83e92·b49c76e — 벡터 칸(초기 속도·하중 방향·ORTHO·빔 방향/오프셋) 돌림, DOF 꼴 칸은 축이 전역 축으로 갈 때만, PM _SET_BOX/LINE/SEGMENT·원문 SET 카드 3 이 TRANSFORM·파트 이동·DROP 원점 이동을 따라감. 🔴 회전이 *LOAD_BODY(중력)도 돌림(B40)**
 - [ ] A91 (M1 발견) *RIGIDWALL_GEOMETRIC_FLAT XHEV — TRANSFORM 은 R16 문구대로 점, DROP 원점 이동(20b769d)은 방향으로 봐 어긋남. LS-DYNA 확인 필요(C-1) · S
 - [x] A92 (M1 발견) KMM 기록기의 오면체 꼴(N1 N2 N3 N3 N4 N5 N6 N6)이 R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 다르고 리더가 육면체로 다시 읽는 듯 — 확인 · S~M → **R3 — 두 꼴을 PENTA6 으로 읽고 읽은 꼴로 씀, 각뿔은 퇴화 육면체 그대로(실제 덱 각뿔 1216개가 망가지던 것 해결), PENTA6 아래 면 법선 바깥. 🔴 오면체 덱의 RobustContact 세그먼트에서 맞댄 안쪽 면이 빠짐(의도)**
 - [x] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S → **754665b — SID 단면 카드가 덱 제목, 빔 단면이 파트에 안 붙던 결함도**
@@ -150,12 +150,12 @@
 - [x] (V1 발견·고침) mode_sequence "VIB" 스텝이 'VIB,1' 기본 템플릿으로 가 KMM 이 모드를 몰랐음 → 8ca6414
 
 - [x] (R3 발견·고침) *MAT_COHESIVE_MIXED_MODE(_TITLE) 가져오기 traceback·빈 GAMMA(R16 기본 1.0), 제목 없는 *MAT_COMPOSITE_DAMAGE 재질 소실 — 실제 CZM 덱 3개 rc 1 → 0·0·3
-- [ ] A102 (R3 발견) M1 의 _mirror_raw_solid_shell 이 원문 블록의 셸·응집 꼴 오면체를 육면체 차례로 뒤집음(응집 꼴이 깨짐) · S
+- [x] A102 (R3 발견) M1 의 _mirror_raw_solid_shell 이 원문 블록의 셸·응집 꼴 오면체를 육면체 차례로 뒤집음(응집 꼴이 깨짐) · S → **M4 2aa310a — penta_shape 로 셸·응집 꼴 그대로 뒤집음(XY·XZ 거울에서 깨지던 것)**
 - [ ] A103 (R3 발견) 제목 없는 *MAT_LOW_DENSITY_FOAM 가져오기 traceback · S
 - [x] A104 (R3 발견) R2 의 external_include 재질이 materials 에 있어 ELASTIC_TO_RIGID 가 같은 MID 의 강체 재질을 하나 더 만들 수 있음(잠재) · S · M3 에 넘김 → **3c5f851 — 통과 인클루드 재질의 강체 사본을 만들지 않음**
 - [ ] (R3 남김) 무니-리블린 읽기 전용 값을 RIGIDIFY_SMALL_DT·VIBRATION_LOAD 질량이 아직 안 읽음 — R5(A24) 와 같이
 
-- [ ] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4
+- [x] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4 → **M4 46fa8cc·d140549 — 읽은 이름 그대로 읽고 씀(PIDL·PIDC·IFLAG, _SET 은 파트 셋), MERGE_K 오프셋, 지운 파트·비강체 파트 줄은 빼고 경고. 번호 없는 *CONSTRAINED_NODE_SET 자동 번호 겹침으로 빠지던 구속도. 🔴 KMM ELASTIC_TO_RIGID 가 쓰는 *CONSTRAINED_RIGID_BODY(단수)는 R16 에 없는 이름(C-1 확인 필요)**
 - [ ] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩
 
 - [x] A107 (K2 발견) AIRMESH air.stl 방향 보정 — trimesh.contains 가 rtree 없어 늘 bbox 근사, ECAD CU.stp 공동 셸 75 중 20 이 안 뒤집힘(signed volume +0.29%). 감김수(AirMeshHexCore._winding)로 · S~M → **K3 ec7e8e9 — 감김수(_winding 을 AirMeshCore 로 옮김), ECAD CU.stp 공동 75 모두 뒤집힘(air.stl ↔ .msh 상대 2e-7)**
@@ -180,6 +180,9 @@
 - [ ] A123 (K3 발견) hex_core + delaunay 가 꼭짓점 맞닿은 상자 둘에서 _mesh_buffer gmsh segfault(리포트·폴백 없이 죽음) · S~M
 - [ ] A124 (K3 발견) PKG Defined 층 Tetra Cylinder 메시 실패 — 관리자에 SetPath·SetName 이 없어 Windows 기본 경로 `.\` (PackageLayer.py:455) · S
 
+- [x] (M4 발견·고침) *LOAD_BODY_RX/RY/RZ 두 번 출력, *LOAD_NODE_POINT DOF 4~8 소실 → 02e27c5. long('+') *LOAD_BODY_RX 덱은 이제 X·Y·Z 처럼 rc 1
+- [ ] A125 (M4 남김) TRANSFORM 회전·거울이 *MAT AOPT 전역 벡터, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID·*BOUNDARY_SPC_SYMMETRY_PLANE(알림도 없음)을 안 옮김, long 블록 방향 칸은 경고만 · M
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -195,6 +198,7 @@
 - [x] T1 → main
 - [x] R5 → main(KooDynaAdvancedModification·KooMeshModifier·카탈로그는 T1 과 다른 자리)
 - [x] K3 → main
+- [x] M4 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -239,6 +243,8 @@
 | B37 | (M3) A27 SolidStructuredZSlack 의 뜻 — 사양이 없어 남은 코드·이름으로 「양 끝 단면 고정, 코사인 휨, 곡선 길이 = L × 길이 비」로 정함 | 이 뜻 확인 / 다른 뜻 | 사용자 확인 |
 | B38 | (K3) PKG 옵션 파일의 공백만 있는 줄 — 지금은 *Define 점 목록이 그 줄에서 끝나 뒤 점이 빠짐(rc 0). 빈 줄처럼 건너뛸지 | 건너뜀 / 그대로 | 사용자 판단 |
 | B39 | (K3) 모서리 맞닿은 상자 둘이 AIRMESH tetra 에서 E_STL_INVALID(비다양체 모서리) — 의도인지 | 그대로(의도) / 지원 | 사용자 확인 |
+| B40 | (M4) TRANSFORM 회전이 *LOAD_BODY(중력)도 모델과 함께 돌림 — 좌표 변환으로 봄. 모델만 돌리고 중력은 전역에 둘지 | 함께 돌림(현행) / 중력은 전역 | 사용자 판단 |
+| B41 | (M4) KMM ELASTIC_TO_RIGID 가 R16 에 없는 *CONSTRAINED_RIGID_BODY(단수)를 씀(R16 은 _BODIES) — LS-DYNA 가 받는지 확인 뒤 이름을 바꿀지 | _BODIES 로 / 그대로 | C-1 확인 뒤 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
