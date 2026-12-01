@@ -1466,7 +1466,9 @@ class CumulativeScenarioRunner:
         # THERM + ICPower → 격리된 2-pass 경로(thermal solve → 열응력). 다른 모드/T1 은 미해당.
         if mode == "THERM":
             _tp = self.config.get("simulation_params", {}).get("thermal", {})
-            _ttype = params.get("thermal_type", _tp.get("thermal_type", "UniformChamber"))
+            # 값 차례는 스텝 설정과 같다 — 조건(doe_thermals, A57) > step_params > simulation_params.thermal
+            _ttype = self._get_doe_thermal(doe_index, step_num).get(
+                "thermal_type", params.get("thermal_type", _tp.get("thermal_type", "UniformChamber")))
             if str(_ttype) == "ICPower":
                 return self._run_thermal_2pass(doe_index, step_config, alias, condition, step_num)
 
@@ -2148,8 +2150,13 @@ OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{dr
             # 단위계 ton-mm-s. double precision SIF 필수 (단정밀 thermal 거부).
             sim_params = self.config.get("simulation_params", {})
             thermal_params = sim_params.get("thermal", {})
-            # params(스텝별) > simulation_params.thermal > default 3-tier
+            # 조건(thermal_conditions 객체 → scenario.doe_thermals, A57) > params(스텝별) > simulation_params.thermal > default.
+            # 이름만 준 조건이면 조건 값이 없어 예전 3-tier 그대로
+            cond_params = self._get_doe_thermal(doe_index, step_num)
+
             def _therm_get(key, default):
+                if key in cond_params:
+                    return cond_params[key]
                 if key in params:
                     return params[key]
                 if key in thermal_params:
@@ -2431,6 +2438,15 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
         if not isinstance(getattr(self, "_defaulted_input", None), list):
             self._defaulted_input = []
         self._defaulted_input.append(what)
+
+    def _get_doe_thermal(self, doe_index: int, step_num: int) -> Dict[str, Any]:
+        """thermal_conditions 조건마다 물리값(미룬 일 A57) — scenario.doe_thermals[doe][step]. 없으면 {} (이름만 준 조건·THERM 아님).
+
+        Designer 가 조건 공통 값과 조건 steps 값을 THERM 스텝마다 합쳐 둔다. phase 는 들어오지 않는다(2-pass 가 params 로 정한다)."""
+        table = (self.config.get("scenario") or {}).get("doe_thermals") or {}
+        vals = dict((table.get(str(doe_index)) or {}).get(str(step_num)) or {})
+        vals.pop("phase", None)   # 손으로 고친 runner_config 라도 2-pass 의 pass 를 덮지 않게
+        return vals
 
     def _get_doe_part_moves(self, doe_index: int, step_num: int) -> Optional[Dict[str, Any]]:
         """DOE별 파트 이동 조회 (해당 step 에 이동이 없으면 None)

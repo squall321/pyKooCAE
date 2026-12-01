@@ -8,6 +8,12 @@
   [A39] ICPower pass1 열물성이 빠진 파트 — 예전엔 rho·hc·tc 0 인 *MAT_THERMAL_ISOTROPIC 이 말없이 써졌다 → 어느 파트에 무엇이
         빠졌는지 알리고 종료 코드 1. 셸·솔리드 파트만 본다(R16 *PART TMID — 빔·이산 요소는 열해석에 들지 않는다), rho 0 은 TRO 0
         (구조 밀도)이라 알리기만, 못 읽은 Materials 줄 ⚠️, 모델에 없는 PID 는 힌트. pass2·UniformChamber 는 그대로
+  [A38] ThermalSet.json — scenario_mode 가 자리표시 '%DROP%' 그대로이고 온도·CTE 가 없었다 → ThermalLoad + thermal 블록
+        (UniformChamber 온도·곡선·tb/ts·파트별 CTE·ENDTIM, ICPower pass1 발열·열물성, pass2 CTE). 덱은 바이트 그대로
+  [A57] thermal_conditions 조건마다 물리값 — {"name", 열 키…, "steps": {스텝: {…}}} → runner_config scenario.doe_thermals,
+        러너 값 차례 = 조건(조건 steps > 조건 공통) > cumulative.step_params > simulation_params.thermal > 기본값. 조건별 ICPower
+        이면 2-pass 로. 이름만 준 옛 시나리오(Examples/thermal_shock_drop 넷·조건×각도)는 runner_config·스텝 설정 바이트 그대로(GOLDEN),
+        잘못된 조건은 prepare·validate-scenario 가 멈춘다, 모르는 키·phase ⚠️, 조건 공통 키와 step_params 가 겹치면 ⚠️
 """
 import contextlib
 import copy
@@ -34,6 +40,16 @@ GOLDEN = {   # 바꾸기 전 나무(8c3e7b4)에서 --print-golden 으로 뽑은 
     "a39_pass2_deck": "77bcfda5c452519fa42cc0507c6bb05a24ce88a105872d82bb25de3163988536",
     "a39_uniform_deck": "234816518b1069d4b53d7d20923c5fe7737a579e25d5f51b778c4c7fa6dcac90",
     "a38_uni_rundir_deck": "8267391e29943ae57d46573af5bde3349984cf42a859890e3db8908c3651cb74",
+    "therm_ex1.rc": "75b253dd94e3652d14314b6531d08a73d0aca19be59b7b7851cbe9df381acfc4",
+    "therm_ex1.steps": "800d4962069c4a2a6436bb1ae9c7b836590483d9d76b64900118d035355bf514",
+    "therm_ex2.rc": "a8490c2bd88bdcf1744edb5bbdf9aa83035788e682bebc5b8ce285f0bbee015c",
+    "therm_ex2.steps": "3ff9a479967386f2a12d157b06b8696c98f2b61ab4cc1e2c11506f201a295809",
+    "therm_ex3.rc": "6d5e0ea0333c0b05157b9c681e36a3c1c5650b0a3cbf444d9f48799c61a4e7e3",
+    "therm_ex3.steps": "f01f0e7fa414450bc35a7a21192591e902d40697e052e6633725e0eaf1e0e568",
+    "therm_ex4.rc": "ec45b59f520429bf9a86d8de3c0b92d973eda0b56d80fef143904a54c39924b3",
+    "therm_ex4.steps": "7bca4b0b6d8a283c3110dd9a003206958fc27aaf04b69a61a7a9f29e78bd500d",
+    "therm_cross.rc": "4011ae4abe3b077877398d416ffb2832beff7c769ca131362a9f8b237c06d984",
+    "therm_cross.steps": "0ac460b5c21b3a2afacbf2b41cf391b5eb2a5c9f4e7cb9a6bcd0f1b537e60c24",
 }
 
 if tempfile.gettempdir().startswith("/tmp"):
@@ -247,7 +263,268 @@ def test_a38():
           and "LOAD_THERMAL_D3PLOT" in (th.get("temperature_source") or ""), f"rc={rc} {th}")
 
 
-TESTS = {"A39": test_a39, "A38": test_a38}
+# ── Designer·러너 도우미 ─────────────────────────────────────────────────────
+ENV = {"koomeshmodifier_path": "/opt/x/bin/KooMeshModifier", "lsdyna_path": "/opt/x/ls-dyna"}
+
+
+@contextlib.contextmanager
+def quiet():
+    import logging
+    logging.disable(logging.CRITICAL)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            yield
+    finally:
+        logging.disable(logging.NOTSET)
+
+
+def designer_prepare(tmp, user):
+    """prepare 의 Designer 부분 → (runner_config dict, 화면 출력, runner_config 글)."""
+    from Runner.CumulativeDesigner import CumulativeDesigner
+    rc_path = os.path.join(tmp, "runner_config.json")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        des = CumulativeDesigner(copy.deepcopy(user), scenario_dir=tmp)
+        des.save_runner_config(des.parse_user_config(), rc_path)
+    text = Path(rc_path).read_text(encoding="utf-8")
+    return json.loads(text), buf.getvalue(), text
+
+
+def designer_error(tmp, user):
+    """Designer 가 멈추는 경우 → (예외, 화면 출력). 멈추지 않으면 (None, 출력)."""
+    from Runner.CumulativeDesigner import CumulativeDesigner
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            des = CumulativeDesigner(copy.deepcopy(user), scenario_dir=tmp)
+            des.save_runner_config(des.parse_user_config(), os.path.join(tmp, "runner_config.json"))
+    except Exception as e:  # noqa: BLE001
+        return e, buf.getvalue()
+    return None, buf.getvalue()
+
+
+def bare_runner(rc):
+    """누적 러너 — __new__ 로 만들고 config·output_dir·run_id 만 준다(실행 파일·잡 없이 스텝 설정만 본다)."""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    out = rc["project"]["output_dir"]
+    os.makedirs(out, exist_ok=True)
+    r = CumulativeScenarioRunner.__new__(CumulativeScenarioRunner)
+    r.config, r.output_dir, r.run_id, r.input_dir = rc, out, "t", os.path.dirname(out)
+    r.skip_koomeshmodifier, r.pregenerated_dir = False, None
+    r._get_prev_run_dir = lambda doe, step: None
+    return r
+
+
+def runner_step_configs(rc, structural=True):
+    """DOE × 스텝 마다 러너 스텝 설정 글. ICPower THERM 스텝은 2-pass 처럼 phase structural 판도(이름 끝 .p2)."""
+    r = bare_runner(rc)
+    files = {}
+    with quiet():
+        for doe in range(1, int(rc["scenario"]["doe_count"]) + 1):
+            for st in rc["scenario"]["steps"]:
+                variants = [("", st)]
+                if structural and st["mode"] == "THERM":
+                    st2 = copy.deepcopy(st)
+                    st2.setdefault("params", {})["phase"] = "structural"
+                    variants.append((".p2", st2))
+                for tag, sc in variants:
+                    p = r._create_step_config(doe, sc)
+                    files[f"DOE{doe:03d}_S{st['step']:03d}{tag}"] = Path(p).read_text(encoding="utf-8")
+                    os.unlink(p)
+    return files
+
+
+def digest(tmp, texts):
+    """{이름: 글} → 임시 경로를 <TMP> 로 바꾼 뒤 이름 순으로 이어 sha256."""
+    h = hashlib.sha256()
+    for k in sorted(texts):
+        h.update(k.encode("utf-8") + b"\0" + texts[k].replace(tmp, "<TMP>").encode("utf-8") + b"\0")
+    return h.hexdigest()
+
+
+def cli(args, cwd, timeout=300):
+    """KooChainRun(시험 나무) 을 실제 명령으로 → (종료 코드, 출력)."""
+    r = subprocess.run([PY, str(CODE / "KooChainRun")] + list(args), cwd=cwd, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=timeout, input="")
+    return r.returncode, r.stdout + r.stderr
+
+
+def example(tmp, name):
+    """Examples/thermal_shock_drop/<name> 을 임시 폴더로 (base_dir·template 만 바꾼다)."""
+    user = json.loads((ROOT / "Examples" / "thermal_shock_drop" / name).read_text(encoding="utf-8"))
+    user["base_dir"] = tmp
+    user["scenarios"][0]["template"] = "model.k"
+    return user
+
+
+def therm_user(tmp, conditions, seq=("THERM",), step_params=None, thermal=None, angles=None):
+    sc = {"scenario_name": "T", "template": "model.k", "thermal_conditions": conditions,
+          "cumulative": {"num_steps": len(seq), "mode_sequence": list(seq)}}
+    if step_params is not None:
+        sc["cumulative"]["step_params"] = step_params
+    if angles:
+        sc["angle_source"] = {"source_type": "fibonacci_lattice", "fibonacci_lattice": {"num_points": angles}}
+    return {"project_name": "ThermT1", "base_dir": tmp, "environment": dict(ENV),
+            "simulation_params": {"height": 100, "tFinal": 0.001, "dt": 1e-6,
+                                  "thermal": thermal or {"thermal_type": "UniformChamber", "base_temp_C": 25,
+                                                         "target_temp_C": 85, "ramp_time_s": 0.002}},
+            "scenarios": [sc]}
+
+
+def kv(text, key):
+    """스텝 설정 글에서 'Key,값' 의 값 (없으면 None)."""
+    m = re.search(rf"^{re.escape(key)},(.*)$", text, re.M)
+    return m.group(1).strip() if m else None
+
+
+# ── [A57] thermal_conditions 조건마다 물리값 ─────────────────────────────────────
+def test_a57():
+    print("[A57] thermal_conditions — 조건마다 물리값(온도 등), 이름만 준 옛 시나리오는 바이트 그대로")
+    # GOLDEN — 이름만 준 옛 시나리오: runner_config·러너 스텝 설정(THERM 은 pass2 판까지)이 바꾸기 전과 같다
+    for key, name in (("ex1", "scenario_1_chamber_only.json"), ("ex2", "scenario_2_icpower_only.json"),
+                      ("ex3", "scenario_3_shock_then_drop.json"), ("ex4", "scenario_4_chipheat_ambient_drop.json")):
+        tmp = new_tmp(f"a57g_{key}_")
+        Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+        rc, out, text = designer_prepare(tmp, example(tmp, name))
+        golden(f"therm_{key}.rc", text.replace(tmp, "<TMP>"), f"Examples {name} runner_config = 바꾸기 전과 같음")
+        golden(f"therm_{key}.steps", digest(tmp, runner_step_configs(rc)), f"Examples {name} 러너 스텝 설정 = 바꾸기 전과 같음")
+    tmp = new_tmp("a57g_cross_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, ["COLD", "HOT"], seq=("THERM", "DROP"), angles=3))
+    golden("therm_cross.rc", text.replace(tmp, "<TMP>"), "조건 2 × 각도 3 (THERM→DROP) runner_config = 바꾸기 전과 같음")
+    golden("therm_cross.steps", digest(tmp, runner_step_configs(rc)), "조건 2 × 각도 3 러너 스텝 설정 = 바꾸기 전과 같음")
+    if PRINT_GOLDEN:
+        return
+
+    # 조건마다 값 — 문자열(옛 꼴)·조건 공통 값
+    tmp = new_tmp("a57_vals_")
+    Path(tmp, "model.k").write_text(model_mixed())
+    conds = ["HOT85", {"name": "COLD", "target_temp_C": -40, "part_cte": {"1": 2e-05}},
+             {"name": "CYC", "base_temp_C": -55, "target_temp_C": 150, "ramp_time_s": 0.004}]
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, conds))
+    sc = rc["scenario"]
+    names = [sc["doe_angles"][d]["1"]["angle_name"] for d in ("1", "2", "3")]
+    check("문자열 1 + 값 있는 조건 2 → DOE 3, 이름 HOT85·COLD·CYC", sc["doe_count"] == 3 and names == ["HOT85", "COLD", "CYC"],
+          f"{sc['doe_count']} {names}")
+    check("  runner_config scenario.doe_thermals — 값 있는 DOE 2·3 의 THERM 스텝만 (DOE 1 없음)",
+          sc.get("doe_thermals") == {"2": {"1": {"target_temp_C": -40, "part_cte": {"1": 2e-05}}},
+                                     "3": {"1": {"base_temp_C": -55, "target_temp_C": 150, "ramp_time_s": 0.004}}},
+          str(sc.get("doe_thermals")))
+    st = runner_step_configs(rc, structural=False)
+    s1, s2, s3 = st["DOE001_S001"], st["DOE002_S001"], st["DOE003_S001"]
+    check("  러너 스텝 설정: DOE 1 = 전역(25 → 85), DOE 2 = -40 + PartCTE 1, DOE 3 = -55 → 150 · 램프 0.004",
+          (kv(s1, "BaseTempC"), kv(s1, "TargetTempC")) == ("25", "85")
+          and kv(s2, "TargetTempC") == "-40" and "PartCTE\n1,2e-05\nEndPartCTE" in s2
+          and (kv(s3, "BaseTempC"), kv(s3, "TargetTempC"), kv(s3, "RampTimeS")) == ("-55", "150", "0.004")
+          and "T=150C" in s3, f"{s1}\n{s2}\n{s3}")
+    # KMM 까지 — DOE 2 스텝 설정을 실제 KMM 으로 돌리면 열하중이 -40 ℃ (tb 25 · ts -65)
+    cfg = Path(tmp, "doe2_step.txt")
+    cfg.write_text(s2)
+    r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), str(cfg)], cwd=tmp, capture_output=True, text=True, timeout=900)
+    js = sorted(Path(rc["project"]["output_dir"]).glob("Run_*/ThermalSet.json"))
+    th = (json.loads(js[0].read_text()) if js else {}).get("thermal") or {}
+    check("  KMM 까지: DOE 2 덱의 열하중 T = 25 + (-65)·f(t), PID 1 CTE 2e-05",
+          r.returncode == 0 and th.get("load_thermal_variable") == {"tb": 25.0, "ts": -65.0}
+          and (th.get("part_cte_1_K") or {}).get("1") == 2e-05, f"rc={r.returncode} {th} " + (r.stdout + r.stderr)[-300:])
+
+    # 여러 THERM 스텝 — 조건의 steps 로 반쪽 사이클 진폭을 조건마다 (-40/125 와 -55/150 을 한 시나리오로)
+    tmp = new_tmp("a57_steps_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    sp = {"1": {"tFinal": 0.01}, "2": {"tFinal": 0.01, "target_temp_C": 99}}
+    conds = [{"name": "A", "steps": {"1": {"target_temp_C": -40}, "2": {"base_temp_C": -40, "target_temp_C": 125}}},
+             {"name": "B", "steps": {"1": {"target_temp_C": -55}, "2": {"base_temp_C": -55, "target_temp_C": 150}}}]
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, conds, seq=("THERM", "THERM", "DROP"), step_params=sp, angles=2))
+    st = runner_step_configs(rc, structural=False)
+    got = {k: (kv(v, "BaseTempC"), kv(v, "TargetTempC"), kv(v, "TFinal")) for k, v in st.items() if "_S003" not in k}
+    want = {"DOE001_S001": ("25", "-40", "0.01"), "DOE001_S002": ("-40", "125", "0.01"),
+            "DOE002_S001": ("25", "-40", "0.01"), "DOE002_S002": ("-40", "125", "0.01"),
+            "DOE003_S001": ("25", "-55", "0.01"), "DOE003_S002": ("-55", "150", "0.01"),
+            "DOE004_S001": ("25", "-55", "0.01"), "DOE004_S002": ("-55", "150", "0.01")}
+    check("조건 2 × 각도 2, THERM·THERM·DROP: 조건 steps 가 스텝마다(조건 steps > step_params 99), tFinal 은 step_params",
+          rc["scenario"]["doe_count"] == 4 and got == want, f"{rc['scenario']['doe_count']} {got}")
+    drops = [v for k, v in st.items() if k.endswith("_S003")]
+    dts = rc["scenario"].get("doe_thermals") or {}
+    check("  낙하 스텝(3)은 조건 값과 무관 — doe_thermals 는 DOE 4 개의 스텝 1·2 만, 낙하 스텝 설정은 DROP_ATTITUDE",
+          len(drops) == 4 and all("DROP_ATTITUDE" in v for v in drops)
+          and sorted(dts) == ["1", "2", "3", "4"] and all(sorted(d) == ["1", "2"] for d in dts.values()), str(dts))
+
+    # 조건 공통 키가 step_params 와 겹치면 ⚠️ — 조건 값이 이긴다
+    tmp = new_tmp("a57_clash_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, [{"name": "HOT", "target_temp_C": 125}],
+                                                     step_params={"1": {"target_temp_C": -40}}))
+    st = runner_step_configs(rc, structural=False)
+    check("조건 공통 target_temp_C 와 step_params 1 이 겹침 → ⚠️(키·스텝·조건 이름) 한 번, 조건 값 125 를 쓴다",
+          "⚠️" in out and "target_temp_C" in out and "HOT" in out and kv(st["DOE001_S001"], "TargetTempC") == "125",
+          out[-400:] + str(st))
+
+    # 모르는 키·phase → ⚠️ 하고 runner_config 에 쓰지 않는다
+    tmp = new_tmp("a57_unknown_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, [{"name": "X", "target_tmp_C": 9, "phase": "structural",
+                                                            "_memo": "주석", "target_temp_C": 60}]))
+    check("모르는 키 target_tmp_C·phase → ⚠️ 둘, '_' 키는 주석(조용), runner_config 에는 target_temp_C 만",
+          "target_tmp_C" in out and "phase" in out and "_memo" not in out
+          and rc["scenario"].get("doe_thermals") == {"1": {"1": {"target_temp_C": 60}}}, out[-500:])
+
+    # 잘못된 조건 — Designer 가 멈춘다
+    for label, conds, seq, word in (
+            ("이름 없는 조건", [{"target_temp_C": 1}], ("THERM",), "name"),
+            ("steps 가 THERM 이 아닌 스텝(2 = DROP)", [{"name": "A", "steps": {"2": {"target_temp_C": 1}}}], ("THERM", "DROP"), "2"),
+            ("steps 가 없는 스텝(5)", [{"name": "A", "steps": {"5": {"target_temp_C": 1}}}], ("THERM",), "5"),
+            ("thermal_conditions 가 배열이 아님", {"name": "A"}, ("THERM",), "thermal_conditions")):
+        tmp = new_tmp("a57_bad_")
+        Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+        err, out = designer_error(tmp, therm_user(tmp, conds, seq=seq))
+        check(f"{label} → Designer 오류(까닭에 '{word}')", err is not None and word in str(err), f"{err!r} {out[-200:]}")
+    tmp = new_tmp("a57_num_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, [85, "COLD"]))
+    check("숫자 조건 이름 85 → 예전처럼 DOE 이름 '85'(str), doe_thermals 없음",
+          [rc["scenario"]["doe_angles"][d]["1"]["angle_name"] for d in ("1", "2")] == ["85", "COLD"]
+          and "doe_thermals" not in rc["scenario"], str(rc["scenario"].get("doe_angles")))
+    tmp = new_tmp("a57_cli_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    Path(tmp, "scenario.json").write_text(json.dumps(therm_user(tmp, [{"target_temp_C": 1}]), ensure_ascii=False))
+    code, out = cli(["validate-scenario", "scenario.json"], tmp)
+    check("validate-scenario: 이름 없는 조건 → 종료 1 · ❌ · traceback 없음", code == 1 and "❌" in out and "Traceback" not in out,
+          f"{code} {out[-300:]}")
+
+    # 조건별 ICPower — 그 DOE 만 2-pass 로 간다(나머지는 UniformChamber 한 번)
+    tmp = new_tmp("a57_ic_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+    ic = {"name": "CHIP", "thermal_type": "ICPower", "materials": {"1": {"rho": 1900, "hc": 1200, "tc": 0.3}},
+          "heat_sources": [{"part": 1, "power_W": 2.0, "volume_mm3": 8.0}]}
+    rc, out, text = designer_prepare(tmp, therm_user(tmp, ["CHAMBER", ic]))
+    st = runner_step_configs(rc)
+    check("조건별 thermal_type: DOE 1 UniformChamber, DOE 2 ICPower(Phase thermal·Materials·HeatSources, pass2 판 structural)",
+          kv(st["DOE001_S001"], "ThermalType") == "UniformChamber" and kv(st["DOE002_S001"], "ThermalType") == "ICPower"
+          and kv(st["DOE002_S001"], "Phase") == "thermal" and "Materials\n1,1900,1200,0.3," in st["DOE002_S001"]
+          and kv(st["DOE002_S001.p2"], "Phase") == "structural", str({k: kv(v, "ThermalType") for k, v in st.items()}))
+
+    class _Single(Exception):
+        pass
+    r = bare_runner(rc)
+    r.index = {"scenarios": [{"runs": {}}]}
+    seen = []
+    r._run_thermal_2pass = lambda doe, sc, alias, cond, step: seen.append(doe) or True
+
+    def _single(*a, **k):
+        raise _Single()
+    r._create_step_config = _single
+    paths = {}
+    for doe in (1, 2):
+        try:
+            with quiet():
+                r.run_single_step(doe, rc["scenario"]["steps"][0])
+            paths[doe] = "2pass"
+        except _Single:
+            paths[doe] = "single"
+    check("  run_single_step: DOE 1 은 한 번(단일 pass), DOE 2 는 2-pass 로", paths == {1: "single", 2: "2pass"} and seen == [2],
+          f"{paths} {seen}")
+
+
+TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57}
 
 
 def main():

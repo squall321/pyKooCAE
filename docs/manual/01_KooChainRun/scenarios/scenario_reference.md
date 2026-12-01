@@ -108,7 +108,7 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 | `tolerance` | object | (DROP 선택) | 각도 공차 DOE | CumulativeDesigner.py:270-273 |
 | `position_source` | object | (IMPACT 전용) | 충격 위치 소스 | CumulativeDesigner.py:366 |
 | `vibration_source` | object | (VIBRATION 전용) | 진동 가진 소스 | CumulativeDesigner.py:446 |
-| `thermal_conditions` | array | (THERM 선택) | 열 조건 리스트(= DOE 수). 없으면 단일 DOE `"THERM"` | CumulativeDesigner.py:225-227 |
+| `thermal_conditions` | array | (THERM 선택) | 열 조건 리스트(= DOE 수). 원소는 이름 또는 조건마다 물리값 객체 `{"name", 열 키…, "steps"}`(2-7, A57). 없으면 단일 DOE `"THERM"` | CumulativeDesigner._parse_thermal_conditions |
 | `batch_koomeshmodifier` | bool | `false` | 1-step 시나리오에서 헤드노드 일괄 전처리 | CumulativeDesigner.py:655, 815 |
 
 ### 2-3. `cumulative` 서브블록
@@ -343,9 +343,14 @@ DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 50
 
 ### 2-7. THERM 모드 필드
 
-`thermal_conditions` (scenarios[] 레벨, CumulativeDesigner.py:225-227): 문자열 리스트. 각 원소가 1 DOE 가 되며 `condition`(=angle_name) 으로 보존. 비어 있으면 단일 DOE `"THERM"`.
+`thermal_conditions` (scenarios[] 레벨, CumulativeDesigner._parse_thermal_conditions): 리스트. 각 원소가 1 DOE 가 되며 `condition`(=angle_name) 으로 보존. 비어 있으면 단일 DOE `"THERM"`.
+- 문자열(예전 꼴): 조건 이름만 — 물리값은 전 DOE 같다(`simulation_params.thermal`·`step_params`). 문자열이 아닌 스칼라는 예전처럼 `str()` 이 이름이다.
+- 객체(2026-12-01 미룬 일 A57): `{"name": 이름, <열 키>: 값…, "steps": {"<THERM 스텝>": {<열 키>: 값…}}}` — 조건마다 물리값. 열 키는 아래 `simulation_params.thermal` 키와 같다(`phase` 제외 — 2-pass 러너가 정한다). 공통 값은 그 조건의 모든 THERM 스텝에, `steps` 값은 그 스텝에만 들어간다. 예: `[{"name": "A", "steps": {"1": {"target_temp_C": -40}, "2": {"base_temp_C": -40, "target_temp_C": 125}}}, {"name": "B", "steps": {"1": {"target_temp_C": -55}, "2": {"base_temp_C": -55, "target_temp_C": 150}}}]` 로 −40/125 와 −55/150 반쪽 사이클을 한 시나리오의 DOE 로 돌린다.
+- prepare 는 값 있는 조건만 runner_config `scenario.doe_thermals` (`{"<DOE>": {"<THERM 스텝>": {…}}}` — 조건 공통 + 조건 steps 를 합친 값)로 쓴다. 이름만 준 조건만이면 키가 없어 runner_config·스텝 설정이 예전과 바이트 같다.
+- 조건별 `thermal_type` 이 `ICPower` 면 그 DOE 만 2-pass 로 돈다.
+- 검사: 이름 없는 객체·THERM 이 아닌 `steps` 스텝·배열이 아닌 `thermal_conditions` 는 prepare·validate-scenario 가 멈춘다(종료 1). 모르는 키·`phase` 는 ⚠️ 하고 쓰지 않는다(`_` 로 시작하는 키는 주석). 조건 공통 키가 같은 THERM 스텝의 `step_params` 에도 있으면 ⚠️ — 조건 값을 쓴다.
 
-`simulation_params.thermal` (CumulativeScenarioRunner.py:1286-1325), 우선순위 `params > thermal > default`:
+`simulation_params.thermal` (CumulativeScenarioRunner.py THERM 스텝 설정), 우선순위 `조건(thermal_conditions 객체 — 조건 steps > 조건 공통) > params(cumulative.step_params) > thermal > default` (조건 값이 없으면 예전 `params > thermal > default`):
 
 | 필드 | 기본값 | 의미 |
 |---|---|---|

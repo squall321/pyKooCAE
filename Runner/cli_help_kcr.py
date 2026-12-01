@@ -523,13 +523,25 @@ THERM = _scenario("Therm_85C", {
     "thermal_conditions": ["85C"],
     "cumulative": {"num_steps": 1, "mode_sequence": ["THERM"]}})
 
+THERM_COND = _scenario("Therm_conditions", {
+    "thermal": {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": 85,
+                "ramp_time_s": 0.001, "dt": 1e-06, "default_cte_1_K": 1.7e-05}}, {
+    "scenario_name": "ChamberDOE",
+    "template": "model.k",
+    "thermal_conditions": [{"name": "COLD-40", "target_temp_C": -40}, "HOT85"],
+    "cumulative": {"num_steps": 1, "mode_sequence": ["THERM"]}})
+
 mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발열 2-pass",
      category="시나리오 모드", aliases=["therm", "thermal", "열", "온도", "열응력", "icpower"],
-     when=["고온 챔버 온도 변화에 의한 열응력", "IC 발열 → 온도장 → 구조 해석 (ICPower)"],
-     syntax=['cumulative.mode_sequence: ["THERM"]', "scenarios[].thermal_conditions: 조건 이름 목록 (= DOE)",
+     when=["고온 챔버 온도 변화에 의한 열응력", "IC 발열 → 온도장 → 구조 해석 (ICPower)",
+           "온도 조건(-40/125 와 -55/150 등)을 한 시나리오의 DOE 로 (thermal_conditions 객체)"],
+     syntax=['cumulative.mode_sequence: ["THERM"]',
+             "scenarios[].thermal_conditions: 조건 목록 (= DOE) — 이름 또는 {\"name\": 이름, <열 키>: 값…, \"steps\": {\"<THERM 스텝>\": {…}}}",
              "simulation_params.thermal"],
      keys=[
-         K("thermal_conditions", "문자 배열", '["THERM"]', "조건마다 DOE 1개"),
+         K("thermal_conditions", "문자·객체 배열", '["THERM"]',
+           "조건마다 DOE 1개. 이름만이면 물리값은 전 DOE 같다. 객체면 그 조건의 열 키 값(simulation_params.thermal 과 같은 키, "
+           "phase 제외) — 러너 차례 조건(조건 steps > 조건 공통) > cumulative.step_params > simulation_params.thermal"),
          K("simulation_params.thermal.thermal_type", "UniformChamber | ICPower", "UniformChamber", "열 하중 종류"),
          K("simulation_params.thermal.base_temp_C / target_temp_C", "실수", "25 / 85", "℃"),
          K("simulation_params.thermal.ramp_time_s / dt / dtmin", "실수", "1e-3 / 1e-6 / -", "승온 시간 / 출력 간격"),
@@ -540,7 +552,16 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
      examples=[Example("25→85 ℃ 챔버, 파트 1 CTE 지정", THERM,
                        explain=["열해석은 배정밀 LS-DYNA SIF(_mpp_d) 가 필요하다."],
                        verify={"kind": "cumulative", "doe_count": 1, "modes": ["THERM"], "step": 1,
-                               "step_expect": {"ThermalType": "UniformChamber", "TargetTempC": "85"}})],
+                               "step_expect": {"ThermalType": "UniformChamber", "TargetTempC": "85"}}),
+               Example("조건마다 온도 — COLD-40 은 -40 ℃, HOT85 는 전역 85 ℃", THERM_COND,
+                       explain=["runner_config scenario.doe_thermals 에 값 있는 조건만 들어간다(이름만 준 조건은 전역 값).",
+                                "THERM 스텝이 여럿이면 조건 안 steps 로 스텝마다 — 예 {\"name\": \"A\", \"steps\": {\"1\": {\"target_temp_C\": -40}, "
+                                "\"2\": {\"base_temp_C\": -40, \"target_temp_C\": 125}}}."],
+                       verify={"kind": "cumulative", "doe_count": 2, "modes": ["THERM"], "step": 1,
+                               "step_expect": {"ThermalType": "UniformChamber", "TargetTempC": "-40"}})],
+     notes=["thermal_conditions 객체의 모르는 키·phase 는 prepare 가 ⚠️ 하고 쓰지 않는다('_' 로 시작하는 키는 주석). 이름 없는 객체·"
+            "THERM 이 아닌 steps 스텝·배열이 아닌 thermal_conditions 는 prepare·validate-scenario 가 멈춘다.",
+            "조건 공통 키가 cumulative.step_params 와 겹치면 prepare 가 ⚠️ — 조건 값을 쓴다. 조건별 thermal_type ICPower 면 그 DOE 만 2-pass."],
      related=["VIBRATION"])
 
 REMAP = _scenario("Drop_Remap_Drop", DROP_SIM, {

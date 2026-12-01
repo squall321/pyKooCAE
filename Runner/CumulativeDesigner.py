@@ -76,6 +76,14 @@ except ImportError:
 # doe_index.jsonl 로 쓴다. 표는 DOE·스텝마다 곡선까지 되풀이해 100 DOE ≈ 56 KB 로 늘고, 러너는 잡마다 runner_config 를 통째로 읽는다.
 VIB_STREAM_THRESHOLD = 1000
 
+# 미룬 일 A57 — thermal_conditions 조건마다 줄 수 있는 열 키(러너 THERM 스텝 설정이 읽는 simulation_params.thermal 키와 같다).
+# phase 는 ICPower 2-pass 러너가 정하므로 뺀다
+THERMAL_CONDITION_KEYS = frozenset({
+    "thermal_type", "base_temp_C", "initial_temp_C", "target_temp_C", "ramp_time_s", "dt", "dtmin",
+    "default_cte_1_K", "part_cte", "analysis_type", "unit_system", "initial_temperature_C", "materials",
+    "heat_sources", "timestep", "remove_carried_velocity", "temp_curve", "temp_curve_mode", "tFinal", "tfinal",
+    "ambient"})
+
 
 @dataclass
 class StepConfig:
@@ -332,12 +340,15 @@ class CumulativeDesigner:
 
         angle_source/position_source 없음 — `thermal_conditions` 리스트 개수가 DOE 수.
         조건 미지정 시 단일 DOE(condition="THERM"). VIBRATION 결 답습하되 더 단순.
+        조건은 이름(예전 꼴 — 물리값은 전 DOE 같음) 또는 {"name", 열 키…, "steps"} 객체(A57 — 조건마다 물리값, save_runner_config 가
+        scenario.doe_thermals 로 쓴다).
         """
         templates = select_template_for_scenario(mode_sequence)
-        # thermal_conditions: ["HOT85", "COLD-40"] 등. 없으면 단일 DOE.
-        conditions = scenario_cfg.get("thermal_conditions", [])
+        # thermal_conditions: ["HOT85", {"name": "COLD-40", "target_temp_C": -40}] 등. 없으면 단일 DOE.
+        conditions, cond_values = self._parse_thermal_conditions(
+            scenario_cfg.get("thermal_conditions", []), mode_sequence, cumulative_cfg.get("step_params", {}) or {})
         if not conditions:
-            conditions = ["THERM"]
+            conditions, cond_values = ["THERM"], [None]
 
         # 낙하·충격 스텝이 섞여 있고 angle_source 가 있으면 열 조건축 × 낙하 각도축으로 DOE 를 만든다.
         # (angle_source 가 없으면 기존 동작 — 전 스텝 각도 0/0/0)
@@ -354,20 +365,29 @@ class CumulativeDesigner:
         # 파트 이동 축과 곱하기 (이동 축 없으면 무변경)
         pairs = self._part_move_pairs(len(conditions))
         if self._part_moves:
-            expanded = []
+            expanded, expanded_vals = [], []
             for cond_idx, move, doe_idx in pairs:
                 expanded.append(f"{conditions[cond_idx]}__{move.name}")
+                expanded_vals.append(cond_values[cond_idx])
                 self._doe_part_moves[doe_idx] = move
-            conditions = expanded
+            conditions, cond_values = expanded, expanded_vals
 
-        # DOE 목록 — (조건, 각도) 쌍. 각도가 없으면 조건만 (기존 동작)
+        # DOE 목록 — (조건, 각도, 조건 값) 셋. 각도가 없으면 조건만 (기존 동작)
         if cross_angles:
-            doe_list = [(cond, ang) for cond in conditions for ang in cross_angles]
+            doe_list = [(cond, ang, vals) for cond, vals in zip(conditions, cond_values) for ang in cross_angles]
         else:
-            doe_list = [(cond, None) for cond in conditions]
+            doe_list = [(cond, None, vals) for cond, vals in zip(conditions, cond_values)]
+
+        # A57 — 조건 값이 있는 DOE(0-based) → {"common", "steps"}. runner_config 는 첫 시나리오만 쓴다(doe_angles 처럼)
+        doe_thermals = {i: vals for i, (_c, _a, vals) in enumerate(doe_list) if vals}
+        if getattr(self, "_n_scenarios", 1) == 1:
+            self._doe_thermals = doe_thermals
+        if doe_thermals:
+            print(f"  [THERM] 조건별 물리값 — DOE {len(doe_thermals)}/{len(doe_list)} 개 (runner_config scenario.doe_thermals, "
+                  f"러너 차례: 조건 > cumulative.step_params > simulation_params.thermal)")
 
         steps = []
-        for doe_idx, (cond, ang) in enumerate(doe_list):
+        for doe_idx, (cond, ang, _vals) in enumerate(doe_list):
             # ang = (name, roll, pitch, yaw)
             for i in range(num_steps):
                 step_number = i + 1
@@ -402,6 +422,72 @@ class CumulativeDesigner:
             total_steps=num_steps,
             steps=steps
         )
+
+    def _parse_thermal_conditions(self, raw, mode_sequence: List[SimulationMode],
+                                  step_params: Dict[str, Any]) -> tuple:
+        """thermal_conditions → (이름 목록, 조건마다 {"common", "steps"} 또는 None) (미룬 일 A57).
+
+        원소는 이름(예전 꼴 — 문자열이 아니면 예전처럼 str() 이 이름이고 물리값은 전 DOE 같음) 또는 객체
+        {"name": 이름, <열 키>: 값…, "steps": {"<THERM 스텝>": {<열 키>: 값…}}}. 공통 값은 그 조건의 모든 THERM 스텝에, steps 값은
+        그 스텝에만 들어간다. 러너 차례는 조건 > cumulative.step_params > simulation_params.thermal 이라, 조건 공통 키가 step_params 와
+        겹치면 알린다. 이름 없는 객체·THERM 이 아닌 steps 스텝·배열이 아닌 thermal_conditions 는 ValueError(prepare 가 멈춘다).
+        """
+        if raw is None:
+            return [], []
+        if not isinstance(raw, list):
+            raise ValueError(f"thermal_conditions 는 배열이어야 한다 — 조건 이름(문자열) 또는 {{\"name\": 이름, 열 키…}} 객체의 목록 "
+                             f"(받은 값 {type(raw).__name__})")
+        therm_steps = sorted(i + 1 for i, m in enumerate(mode_sequence) if m == SimulationMode.THERM)
+        names, values = [], []
+        for i, c in enumerate(raw):
+            if not isinstance(c, dict):
+                names.append(str(c))
+                values.append(None)
+                continue
+            name = c.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(f"thermal_conditions[{i}] 객체에 조건 이름 \"name\"(문자열)이 없다 — DOE 이름이 된다")
+            where = f"thermal_conditions '{name}'"
+            common = self._thermal_condition_values(c, where, skip=("name", "steps"))
+            steps_raw = c.get("steps") or {}
+            if not isinstance(steps_raw, dict):
+                raise ValueError(f"{where} 의 steps 는 {{\"<스텝 번호>\": {{열 키: 값}}}} 객체여야 한다")
+            steps = {}
+            for sk, sv in steps_raw.items():
+                try:
+                    sn = int(str(sk).strip())
+                except ValueError:
+                    raise ValueError(f"{where} 의 steps 키 '{sk}' 는 스텝 번호여야 한다") from None
+                if sn not in therm_steps:
+                    raise ValueError(f"{where} 의 steps 스텝 {sn} 은 THERM 스텝이 아니다 (THERM 스텝 {therm_steps}, "
+                                     f"mode_sequence {[m.value for m in mode_sequence]})")
+                if not isinstance(sv, dict):
+                    raise ValueError(f"{where} 의 steps 스텝 {sn} 값은 {{열 키: 값}} 객체여야 한다")
+                steps[sn] = self._thermal_condition_values(sv, f"{where} steps {sn}")
+            for sn in therm_steps:
+                clash = sorted(k for k in common if k in (step_params.get(str(sn)) or {}) and k not in steps.get(sn, {}))
+                if clash:
+                    print(f"  ⚠️  [THERM] 조건 '{name}' 의 {', '.join(clash)} 이(가) cumulative.step_params 스텝 {sn} 에도 있다 — "
+                          f"조건 값을 쓴다 (스텝마다 다르게 하려면 조건의 steps 에 둘 것)")
+            names.append(name)
+            values.append({"common": common, "steps": steps} if (common or any(steps.values())) else None)
+        return names, values
+
+    @staticmethod
+    def _thermal_condition_values(d: Dict[str, Any], where: str, skip=()) -> Dict[str, Any]:
+        """조건(또는 조건 steps 한 칸)의 열 키 값 — '_' 로 시작하는 키는 주석, 모르는 키·phase 는 ⚠️ 하고 뺀다(A57)."""
+        out = {}
+        for k, v in d.items():
+            if k in skip or str(k).startswith("_"):
+                continue
+            if k == "phase":
+                print(f"  ⚠️  [THERM] {where}: phase 는 러너가 정한다(ICPower 2-pass) — 조건 값으로 쓰지 않는다")
+            elif k not in THERMAL_CONDITION_KEYS:
+                print(f"  ⚠️  [THERM] {where}: 모르는 키 '{k}' — 러너가 읽지 않아 쓰지 않는다 "
+                      f"(쓸 수 있는 키는 simulation_params.thermal 과 같다: {', '.join(sorted(THERMAL_CONDITION_KEYS))})")
+            else:
+                out[k] = v
+        return out
 
     def _process_drop_scenario(self, scenario_cfg: Dict[str, Any],
                                 scenario_name: str,
@@ -1094,6 +1180,20 @@ class CumulativeDesigner:
                     }
                 }
 
+        # A57 — thermal_conditions 조건마다 물리값: {doe(1-based): {THERM 스텝: 조건 공통 + 조건 steps}}. 이름만 준 조건(옛 꼴)은
+        # 키가 없다 — 그런 조건만이면 키 자체가 없어 runner_config 바이트 그대로
+        doe_thermals = {}
+        for doe_idx, vals in sorted((getattr(self, "_doe_thermals", None) or {}).items()):
+            per_step = {}
+            for s in runner_steps:
+                if s["mode"] != SimulationMode.THERM.value:
+                    continue
+                merged = {**vals["common"], **vals["steps"].get(s["step"], {})}
+                if merged:
+                    per_step[str(s["step"])] = merged
+            if per_step:
+                doe_thermals[str(doe_idx + 1)] = per_step
+
         # VIBRATION 모드: doe_vibrations 생성 (P1: explicit_factors only)
         # 패턴: doe_positions와 동일 — 1-based DOE key, step_key → factor 딕셔너리
         # VibrationLoadSpec.doe_factors_list: [(case_name, ((pid, factor), ...)), ...]
@@ -1192,6 +1292,8 @@ class CumulativeDesigner:
                 **({"vibration_common": vib_stream[0], "doe_index_file": vib_stream[1]} if vib_stream else {}),
                 # 파트 이동 DOE (조건 축과 직교). 미사용 시 키 자체가 없어 회귀 0.
                 **({"doe_part_moves": doe_part_moves} if doe_part_moves else {}),
+                # 열 조건마다 물리값 (thermal_conditions 객체 — A57). 미사용 시 키 자체가 없어 회귀 0.
+                **({"doe_thermals": doe_thermals} if doe_thermals else {}),
                 # 각도별 종료 시간 표 (endtime_presim). 미사용 시 키 자체가 없어 회귀 0.
                 #   endtime_tables: 스텝 설정 EndTimeTable 줄의 출처, doe_endtim: {doe: {step: endtim}} 보기용
                 **({"endtime_tables": endtime_tables} if endtime_tables else {}),
