@@ -11,6 +11,8 @@
         쉼표로 닿게 된 위험 꼴(round 의 큰 자릿수·np.power·키워드 인자 등)은 멈추지 않고 rc 1. 커브가 빠지는 블록은 ⚠️
   [A69] AIRMESH 예제 사다리 4단(Examples/automatedmodeller/airmesh_ladder — 단일·다중·조대·고장 주입) — run.sh 가 KAM 으로
         여섯 설정을 돌려 check_ladder.py 가 LADDER OK. 판정기는 아는 불량 산출(상태·STL·msh·오류 코드를 망가뜨린 것)에 실패한다
+  [A70] AIRMESH 배포본 스모크 — 같은 사다리를 KAM=<배포본 명령> 으로. 돌지 않는 배포본은 LADDER FAIL(늘 본다). 헤드 SIF
+        실행은 켤 때만(K1_SIF=1 K1_SIF_WORK=/data/…) — 12-01 Pre v142 결과는 사다리 README
 
 실행: venv312/bin/python tests/test_pre_deferred_k1.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -262,17 +264,42 @@ def a69():
         check(f"  불량 '{what}' 줄이 FAIL", any(what in ln for ln in fails), "\n".join(fails))
 
 
+# ---------------------------------------------------------------- A70
+SIF_DEFAULT = "/opt/apptainers/SmartTwinPreprocessor.sif"
+
+
+def a70():
+    print("[A70] AIRMESH 배포본 스모크 — KAM=<배포본 명령> run.sh")
+    rc, log = ladder_run(BASE / "ladder_false", kam="false", timeout=600)
+    check("돌지 않는 배포본(KAM=false): run.sh rc 1 · 'LADDER FAIL'(거짓 OK 없음)", rc == 1 and "LADDER FAIL" in log,
+          log[-800:])
+    sif = os.environ.get("K1_SIF")
+    if not sif:
+        print("  (배포본 실행은 K1_SIF=1(헤드 SIF) 또는 K1_SIF=<SIF 경로>, K1_SIF_WORK=/data/<작업 폴더> 로 켠다)")
+        return
+    sif = SIF_DEFAULT if sif == "1" else sif
+    work = os.environ.get("K1_SIF_WORK", "")
+    check("K1_SIF_WORK 가 /data 아래(SIF 안에서 보이는 경로)", work.startswith("/data/"), work)
+    if not work.startswith("/data/"):
+        return
+    kam = f"apptainer exec --no-home -B /data {sif} /opt/SmartTwinPreprocessor/bin/KooAutomatedModeller"
+    rc, log = ladder_run(Path(work), kam=kam)
+    check(f"배포본 {sif}: run.sh rc 0 · 'LADDER OK'", rc == 0 and "LADDER OK" in log, log[-2500:])
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a72()
     a73()
     a69()
+    a70()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")
         for f in FAILS:
             print("  -", f[:1500])
         sys.exit(1)
+    shutil.rmtree(BASE, ignore_errors=True)      # 실패하면 남겨 둔다(살펴보기)
     print("ALL OK")
 
 

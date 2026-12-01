@@ -45,20 +45,32 @@ cd occProject/Generators
   air.stl 수밀·감김 일치, 이산 체적 오차 < 0.5 %, 역요소 0, STL 셋의 삼각형 수 = 리포트, `.msh` 사면체 수 = 리포트 `n_tets`,
   기대한 경고(1·2단은 경고 없음).
 - 고장 단: KAM rc 0 · `AIRMESH FAILED : [코드]` 줄, status `failed` · 오류 코드, `_air.stl`·`_air.msh` 등이 없음.
-- 사면체 수는 대조하지 않는다 — HXT 병렬 메시라 실행마다 조금 다를 수 있다.
+- 사면체 수는 대조하지 않는다 — HXT 병렬 메시라 실행마다 조금 다를 수 있다(아래 2단 16901 / 16920).
 
 ## 실측(2026-12-01)
 
-| 단 | 소스(venv312, gmsh 4.15) |
-|---|---|
-| 1 단일 | ok · 사면체 10995 · 절점 2771 · minSICN 0.358 |
-| 2 다중 | ok · 16901 · 4002 · 0.351 |
-| 3 조대(클램프) | ok · 608(h 5.728) |
-| 3 조대(끔) | ok · 136(h 20, minSICN 0.161) |
-| 4 서피스 모델 | failed `E_STEP_NO_SOLID` |
-| 4 요소 수 한도 | failed `E_TOO_LARGE` |
+| 단 | 소스(venv312, gmsh 4.15) | 배포본 Pre v142 SIF |
+|---|---|---|
+| 1 단일 | ok · 사면체 10995 · 절점 2771 · minSICN 0.358 | ok · 10995 · 2771 · 0.358 |
+| 2 다중 | ok · 16901 · 4002 · 0.351 | ok · 16920 · 4005 · 0.342 |
+| 3 조대(클램프) | ok · 608(h 5.728) | ok · 608 |
+| 3 조대(끔) | ok · 136(h 20, minSICN 0.161) | ok · 136 |
+| 4 서피스 모델 | failed `E_STEP_NO_SOLID` | failed `E_STEP_NO_SOLID` |
+| 4 요소 수 한도 | failed `E_TOO_LARGE` | failed `E_TOO_LARGE` |
 
 - 모든 단 합쳐 소스 약 15 초(KAM 기동이 대부분).
+
+### 배포본 스모크(AirMesh 체크리스트 Phase 3 「배포본 스모크」)
+
+- 실행 파일: `/opt/apptainers/SmartTwinPreprocessor.sif`(VERSION v142, sha256 5aec9c22…) 안
+  `/opt/SmartTwinPreprocessor/bin/KooAutomatedModeller` → `lib/KooAutomatedModeller/KooAutomatedModeller.bin`
+  (sha256 580f028e…, 10-27 빌드) + 같은 폴더 `libgmsh.so.4.15`(sha256 9db3090d…). NFS 배포본
+  `/data/SmartTwinPreprocessor/lib/KooAutomatedModeller/` 의 두 파일과 sha 가 같다(같은 실행 파일).
+- 결과: 여섯 설정 모두 KAM rc 0, `Complete AIRMESH` 넷 · `AIRMESH FAILED` 둘(기대한 코드), `LADDER OK`
+  (작업 폴더 `/data/koopark/Test_pre_deferred_20261128/k1_sif_ladder`). 컴파일 KAM 의 AIRMESH 가 libgmsh 를 싣고
+  메시·STL·msh·리포트를 바르게 쓴다.
+- 이 실행 파일은 10-27 빌드라 같은 묶음의 PKG 수정(A72 SIDR 칸·A73 곡선 식 쉼표)은 아직 들어 있지 않다(다음 빌드 뒤).
+- 다시 보기: `K1_SIF=1 K1_SIF_WORK=/data/<작업 폴더> venv312/bin/python tests/test_pre_deferred_k1.py`
 
 ## STEP 다시 만들기
 
