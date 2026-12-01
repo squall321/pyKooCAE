@@ -146,7 +146,7 @@
 
 - [x] A99 (V1 발견) prepare 캠페인 훑기(D3plotGate.delete_consistency)가 TMPDIR 형제 폴더 수천 개를 읽음 · S · C4 → **4635aec — 부모가 TMPDIR·/tmp·/var/tmp 인 캠페인은 그 폴더 안만(시험 80 s → 8 s), /data/<사용자> 형제 비교는 그대로**
 - [x] A100 (V1 발견) Runner/_test_vibration_load_curve_roundtrip.py 가 작업 폴더에 빈 MinimumModel.k 를 남김 · S · C4 → **9bbac78**
-- [ ] A101 (V1 — A61 에서 뺌) submit_with_throttle(sbatch 7곳 통합) · L · 위험 높음
+- [x] A101 (V1 — A61 에서 뺌) submit_with_throttle(sbatch 7곳 통합) · L · 위험 높음 → **C5 5169d0b·a101ff9 — sbatch 11곳을 Runner/SlurmSubmit.submit_sbatch 하나로(키 없으면 15 경로 호출 차례까지 바이트 같음), environment.submit_throttle{max_queued, interval_seconds, poll_seconds, enabled}. 실제 Slurm 실측은 빌드 뒤**
 - [x] (V1 발견·고침) mode_sequence "VIB" 스텝이 'VIB,1' 기본 템플릿으로 가 KMM 이 모드를 몰랐음 → 8ca6414
 
 - [x] (R3 발견·고침) *MAT_COHESIVE_MIXED_MODE(_TITLE) 가져오기 traceback·빈 GAMMA(R16 기본 1.0), 제목 없는 *MAT_COMPOSITE_DAMAGE 재질 소실 — 실제 CZM 덱 3개 rc 1 → 0·0·3
@@ -194,9 +194,9 @@
 - [x] A131 (K4 발견) PackageLayer.py:975 RectangleTube 오타(materialManage·nodesetManagerr) — 솔리드 RectangleTube 메시 모드 AttributeError · S → **K5 f92b494**
 - [x] A132 (K4 발견) PKG 다각형(OE) 블록이 파일 끝에 닿으면 IndexError traceback · S → **K5 27310c0 — 루프 일곱을 _read_pkg_outline 하나로(파일 끝·빈 줄·삼킨 줄 🔴 rc 1)**
 
-- [ ] A133 (Z1 발견) part_doe 의 apply_step(기본 1)이 THERM 스텝을 가리키면 이동이 어느 스텝 설정에도 안 들어가고 prepare 알림도 없음 · S · C5
+- [x] A133 (Z1 발견) part_doe 의 apply_step(기본 1)이 THERM 스텝을 가리키면 이동이 어느 스텝 설정에도 안 들어가고 prepare 알림도 없음 · S · C5 → **C5 53a5ec8 — part_doe.apply_step 이 낙하·충격 아닌 스텝·스텝 수 밖이면 prepare·validate-scenario ⚠️(멈추지 않음)**
 - [x] A134 (Z1 발견) THERMAL_LOAD Ambient TempCurve 숫자 아닌 줄 → ValueError traceback · S · M5 → **M5 5c8a7b5 — 숫자 아닌 Ambient 값은 줄 번호와 함께 🔴 rc 1, 칸 모자란 곡선 줄은 ⚠️(rc 0 그대로)**
-- [ ] A135 (Z1 발견) KMM 판 어긋남 검사(_unread_table_keys) 실패는 결정적인데 여전히 재시도 · S · C5
+- [x] A135 (Z1 발견) KMM 판 어긋남 검사(_unread_table_keys) 실패는 결정적인데 여전히 재시도 · S · C5 → **C5 39eadfc — 판 어긋남 실패도 KmmDeterministicError 길(KMM 3번 → 1번)**
 
 - [x] (K5 발견·고침, 범위 밖) RectangleFilletCut Hexa 판에 자름이 빠진 채 rc 0(자름 면이 판 면보다 0.5 아래) → 프리즘으로 세워 자름 1178fe1(부피 0.4 → 0.3536, 맞는 값 0.3534)
 - [ ] A136 (K5 발견) PKG Composite 층 줄이 파일 끝에 없으면 int('') ValueError traceback(Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Polynomial(Cut) Composite 꼴) · S
@@ -206,6 +206,9 @@
 - [ ] A139 (M5 발견) 옵션 파일의 남은 float()·int() traceback(THERMAL_LOAD 최상위 키 등) · S~M · Z2
 - [ ] A140 (M5 발견) TRANSFORM 거울에서 요소·단면·복합재 층 각(BETA·B)을 안 옮김 · M · Z2
 - [ ] A141 (M5 발견) REMESH_TETRA 뒤 지운 절점을 가리키는 절점 셋을 정리 안 함 · S · Z2
+
+- [ ] A142 (C5 발견) part_doe.file 안의 enabled·apply_step 이 쓰이지 않음(get_apply_step 은 scenario.json 블록만, parse_part_doe 는 파일을 합치기 전에 enabled) · S
+- [ ] A143 (C5 발견, 🔴 조용한 실패) large-scale submit 에서 단계 배열 sbatch 가 실패하면 다음 단계에 --dependency=afterok:FAILED 를 쓴 채 내고 「✅ 모든 Array Job 제출 완료」·종료 0(LargeScaleDOEManager.run_large_scale_workflow, 조절 중 Ctrl-C 도) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -228,6 +231,7 @@
 - [x] Z1 → main
 - [x] K5 → main
 - [x] M5 → main
+- [x] C5 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
