@@ -96,6 +96,8 @@ scenario.json 으로는 도달할 수 없다(`CumulativeScenarioRunner.py:1755-1
 ### B8. 준정적 열응력을 만들 수 없다
 THERM 에 `dynamic_relaxation` 이 배선돼 있지 않고 ENDTIM=ramp 라 램프 종료 즉시 끝난다 → 관성 링잉이 섞인 응력이 이월된다.
 우회는 `ramp_time_s` 를 구조 최저 고유주기보다 충분히 길게 잡고 모델의 `*DAMPING_*` 로 죽이는 것뿐이다.
+→ 2026-12-01(미룬 일 A40): `simulation_params.thermal.dynamic_relaxation` 으로 다음 단계 덱에 `*CONTROL_DYNAMIC_RELAXATION` 을 실어
+넘겨받은 열응력을 본 해석 전에 평형으로 맞춘다(DROP 의 누적 DR 과 같은 배관). THERM 단계 안의 준정적 승온(LCIDR)은 아니다 — LS-DYNA 확인 전(C-1).
 
 ## 3. 준비물
 

@@ -6851,7 +6851,25 @@ class KooDynaAdvancedModification:
                     f.write("**DynainPath," + dynainPath + "\n")
                     f.write("*IncludeStress,True\n")
                     f.write("*RemoveDynamicRelaxation,True\n")
-                print("  → DynamicRelaxation/dynaintoinitial.txt (누적 이월 입구)")
+                    if option.get("DynainDynamicRelaxation", False):
+                        # 다음 단계 덱(_dti.k)에 *CONTROL_DYNAMIC_RELAXATION — 넘겨받은 열응력을 본 해석 전에 DR 로 평형(준정적)에
+                        # 맞춘다. 램프 끝에서 끊긴 관성 링잉이 섞인 응력이 그대로 넘어가지 않게(TSD B8, 미룬 일 A40). 키·형식은
+                        # DropAttitude 와 같다. 키가 없으면 예전 파일 그대로
+                        f.write("*DynamicRelaxation,True\n")
+                        drNrcyck = option.get("DynainDynamicRelaxationNrcyck", 0)
+                        if drNrcyck:
+                            f.write("*DynamicRelaxationNrcyck," + str(drNrcyck) + "\n")
+                        drTol = option.get("DynainDynamicRelaxationTol", 0.0)
+                        if drTol and drTol > 0.0:
+                            f.write("*DynamicRelaxationTol," + str(drTol) + "\n")
+                        drFctr = option.get("DynainDynamicRelaxationFctr", 0.0)
+                        if drFctr and drFctr > 0.0:
+                            f.write("*DynamicRelaxationFctr," + str(drFctr) + "\n")
+                        drTerm = option.get("DynainDynamicRelaxationTerm", 0.0) or tFinal   # bounded DR — 없으면 이 단계 ENDTIM
+                        if drTerm and drTerm > 0.0:
+                            f.write("*DynamicRelaxationTerm," + str(drTerm) + "\n")
+                print("  → DynamicRelaxation/dynaintoinitial.txt (누적 이월 입구"
+                      + (", 다음 단계 DR 안정화)" if option.get("DynainDynamicRelaxation", False) else ")"))
 
             done_file = os.path.join(folderPath, ".done")
             with open(done_file, "w") as df:

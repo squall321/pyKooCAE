@@ -14,6 +14,10 @@
         러너 값 차례 = 조건(조건 steps > 조건 공통) > cumulative.step_params > simulation_params.thermal > 기본값. 조건별 ICPower
         이면 2-pass 로. 이름만 준 옛 시나리오(Examples/thermal_shock_drop 넷·조건×각도)는 runner_config·스텝 설정 바이트 그대로(GOLDEN),
         잘못된 조건은 prepare·validate-scenario 가 멈춘다, 모르는 키·phase ⚠️, 조건 공통 키와 step_params 가 겹치면 ⚠️
+  [A40] THERM 이월 DR(준정적) — KMM THERMAL_LOAD 의 DynainDynamicRelaxation* → dynaintoinitial.txt *DynamicRelaxation → 실제
+        DYNAIN_TO_INITIAL 로 이월 덱에 *CONTROL_DYNAMIC_RELAXATION 한 장(IDRFLG 1), THERM 덱·키 없는 파일은 바이트 그대로, ICPower
+        pass1 은 이월 입구 없음. 러너 simulation_params.thermal.dynamic_relaxation(true·객체, 스텝·조건마다) → 스텝 설정 줄(DROP 과
+        같은 헬퍼), pass1 은 뺌, 전역 dynamic_relaxation 은 THERM 에 예전처럼 안 걸리고 prepare ⚠️
 """
 import contextlib
 import copy
@@ -50,6 +54,7 @@ GOLDEN = {   # 바꾸기 전 나무(8c3e7b4)에서 --print-golden 으로 뽑은 
     "therm_ex4.steps": "7bca4b0b6d8a283c3110dd9a003206958fc27aaf04b69a61a7a9f29e78bd500d",
     "therm_cross.rc": "4011ae4abe3b077877398d416ffb2832beff7c769ca131362a9f8b237c06d984",
     "therm_cross.steps": "0ac460b5c21b3a2afacbf2b41cf391b5eb2a5c9f4e7cb9a6bcd0f1b537e60c24",
+    "a40_nodr_dti_txt": "31b169f6a2ec6f27d33ca1cef60949e0b2a03f7c2270fdb2db6e1db52090d52a",
 }
 
 if tempfile.gettempdir().startswith("/tmp"):
@@ -524,7 +529,114 @@ def test_a57():
           f"{paths} {seen}")
 
 
-TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57}
+# ── [A40] THERM 이월 DR(준정적 안정화) ─────────────────────────────────────────
+def dr_card(text):
+    """*CONTROL_DYNAMIC_RELAXATION 카드 → [NRCYCK, DRTOL, DRFCRT, DRTERM, …, IDRFLG] (없으면 None, 여럿이면 개수 표시)."""
+    lines = text.splitlines()
+    hits = [i for i, l in enumerate(lines) if l.upper().startswith("*CONTROL_DYNAMIC_RELAXATION")]
+    if len(hits) != 1:
+        return None if not hits else f"{len(hits)}장"
+    data = [l for l in lines[hits[0] + 1:hits[0] + 4] if l.strip() and not l.startswith("$")][0]
+    return [data[i:i + 10].strip() for i in range(0, 80, 10)]
+
+
+def dti_run(run):
+    """Run 폴더에 합성 dynain 을 두고 그 dynaintoinitial.txt 로 KMM DYNAIN_TO_INITIAL → (_dti.k 글, 로그)."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    from thermal_chain_sim import synth_dynain
+    run = Path(run)
+    deck = next(p for p in run.glob("*Set.k"))
+    synth_dynain(deck, run / "Output" / "dynain")
+    r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "dynaintoinitial.txt"], cwd=run / "DynamicRelaxation",
+                       capture_output=True, text=True, timeout=900)
+    hits = sorted(run.glob("Output/*_dti.k"))
+    return (hits[0].read_text(errors="replace") if hits else ""), r.stdout + r.stderr
+
+
+def test_a40():
+    print("[A40] THERM 이월 DR — DynainDynamicRelaxation 이 다음 단계 덱에 *CONTROL_DYNAMIC_RELAXATION 을 싣는다(키 없으면 그대로)")
+    hdr = "*RunDirectoryMode,True,out\n"
+    uni = ("ThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,-40\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+           "PartCTE\n1,1.8e-05\n2,2.6e-06\nEndPartCTE\n")
+    d0, rc0, log0 = kmm("a40_nodr", therm_opt(uni, hdr))
+    dti0 = run_set(d0, "DynamicRelaxation/dynaintoinitial.txt")
+    golden("a40_nodr_dti_txt", dti0.read_text().replace(str(dti0.parent.parent), "<RUN>") if dti0 else "",
+           "키 없음: THERM dynaintoinitial.txt = 바꾸기 전과 바이트 같음(Run 폴더 경로는 <RUN>)")
+    if PRINT_GOLDEN:
+        return
+    text0, _ = dti_run(dti0.parent.parent) if dti0 else ("", "")
+    check("키 없음: 이월 덱(_dti.k)에 *CONTROL_DYNAMIC_RELAXATION 없음 (예전 그대로)", rc0 == 0 and text0 and dr_card(text0) is None,
+          str(dr_card(text0)))
+
+    drk = ("DynainDynamicRelaxation,True\nDynainDynamicRelaxationNrcyck,300\nDynainDynamicRelaxationTol,0.02\n"
+           "DynainDynamicRelaxationFctr,0.99\nDynainDynamicRelaxationTerm,0.005\n")
+    d, rc, log = kmm("a40_dr", therm_opt(uni + drk, hdr))
+    dti = run_set(d, "DynamicRelaxation/dynaintoinitial.txt")
+    body = dti.read_text() if dti else ""
+    check("DynainDynamicRelaxation 키 → dynaintoinitial.txt 에 *DynamicRelaxation,True·Nrcyck 300·Tol 0.02·Fctr 0.99·Term 0.005",
+          rc == 0 and "unknown ThermalLoad option" not in log
+          and all(s in body for s in ("*DynamicRelaxation,True", "*DynamicRelaxationNrcyck,300", "*DynamicRelaxationTol,0.02",
+                                      "*DynamicRelaxationFctr,0.99", "*DynamicRelaxationTerm,0.005")), f"rc={rc} {body} " + log[-300:])
+    deck = run_set(d, "ThermalSet.k")
+    golden("a38_uni_rundir_deck", deck.read_text(errors="replace") if deck else "",
+           "  THERM 덱(ThermalSet.k)은 DR 키가 있어도 키 없는 덱과 바이트 같음(DR 은 다음 단계 덱에)")
+    text, dlog = dti_run(dti.parent.parent) if dti else ("", "")
+    card = dr_card(text)
+    check("  KMM DYNAIN_TO_INITIAL 까지: 이월 덱에 *CONTROL_DYNAMIC_RELAXATION 한 장 — NRCYCK 300·DRTERM 0.005·IDRFLG 1",
+          isinstance(card, list) and card[0] == "300" and abs(float(card[3]) - 0.005) < 1e-12 and card[7] == "1"
+          and "INITIAL_STRESS_SOLID" in text, f"{card} " + dlog[-300:])
+
+    ic1dr = ic1(MAT_FULL.values(), extra=drk)
+    d, rc, log = kmm("a40_ic1", therm_opt(ic1dr, hdr))
+    check("ICPower pass1(열해석)은 DR 키가 있어도 dynaintoinitial.txt 를 쓰지 않는다(예전처럼 이월 입구 없음)",
+          rc == 0 and run_set(d, "ThermalSet.k") is not None and run_set(d, "DynamicRelaxation/dynaintoinitial.txt") is None,
+          f"rc={rc} " + log[-300:])
+    p2 = "ThermalType,ICPower\nPhase,structural\nUnitSystem,SI\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n" + drk
+    d, rc, log = kmm("a40_ic2", therm_opt(p2, hdr))
+    dti = run_set(d, "DynamicRelaxation/dynaintoinitial.txt")
+    check("ICPower pass2(구조)는 dynaintoinitial.txt 에 *DynamicRelaxation,True", rc == 0 and dti is not None
+          and "*DynamicRelaxation,True" in dti.read_text(), f"rc={rc} " + log[-300:])
+
+    # 러너 — simulation_params.thermal.dynamic_relaxation → THERM 스텝 설정 DynainDynamicRelaxation 줄(DROP 과 같은 헬퍼)
+    def therm_cfgs(thermal, conds=("HOT",), seq=("THERM", "DROP"), sim_extra=None):
+        tmp = new_tmp("a40_rc_")
+        Path(tmp, "model.k").write_text("*KEYWORD\n*END\n")
+        user = therm_user(tmp, list(conds), seq=seq, thermal=thermal)
+        user["simulation_params"].update(sim_extra or {})
+        rc_, out_, _ = designer_prepare(tmp, user)
+        return runner_step_configs(rc_), out_
+    base_th = {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": 85, "ramp_time_s": 0.002}
+    st, _ = therm_cfgs(dict(base_th, dynamic_relaxation=True))
+    s1 = st["DOE001_S001"]
+    check("thermal.dynamic_relaxation true → DynainDynamicRelaxation True·Nrcyck 250·Tol 0.01·Fctr 0.995·Term = ENDTIM(램프 0.002)",
+          (kv(s1, "DynainDynamicRelaxation"), kv(s1, "DynainDynamicRelaxationNrcyck"), kv(s1, "DynainDynamicRelaxationTol"),
+           kv(s1, "DynainDynamicRelaxationFctr"), kv(s1, "DynainDynamicRelaxationTerm")) == ("True", "250", "0.01", "0.995", "0.002"),
+          s1)
+    st, _ = therm_cfgs(dict(base_th, tFinal=0.01, dynamic_relaxation={"nrcyck": 500, "drtol": 0.005, "drterm": 0.004}))
+    s1 = st["DOE001_S001"]
+    check("  객체형 {nrcyck 500, drtol 0.005, drterm 0.004} → 그 값(Fctr 은 기본 0.995)",
+          (kv(s1, "DynainDynamicRelaxationNrcyck"), kv(s1, "DynainDynamicRelaxationTol"), kv(s1, "DynainDynamicRelaxationFctr"),
+           kv(s1, "DynainDynamicRelaxationTerm")) == ("500", "0.005", "0.995", "0.004"), s1)
+    st, _ = therm_cfgs(dict(base_th, tFinal=0.01, dynamic_relaxation=True))
+    check("  drterm 없으면 Term = tFinal(0.01 — dwell 포함 ENDTIM)", kv(st["DOE001_S001"], "DynainDynamicRelaxationTerm") == "0.01",
+          st["DOE001_S001"])
+    ic_th = {"thermal_type": "ICPower", "materials": {"1": {"rho": 1900, "hc": 1200, "tc": 0.3}}, "dynamic_relaxation": True}
+    st, _ = therm_cfgs(ic_th)
+    check("  ICPower: pass1 스텝 설정엔 DR 줄 없음, pass2 판엔 있음",
+          "DynainDynamicRelaxation" not in st["DOE001_S001"] and kv(st["DOE001_S001.p2"], "DynainDynamicRelaxation") == "True",
+          str({k: kv(v, "DynainDynamicRelaxation") for k, v in st.items()}))
+    st, out = therm_cfgs(dict(base_th), sim_extra={"dynamic_relaxation": True})
+    check("전역 dynamic_relaxation 만 → THERM 스텝 설정은 예전처럼 DR 줄 없음 + prepare ⚠️(thermal.dynamic_relaxation 안내), DROP 은 예전처럼 DR",
+          "DynainDynamicRelaxation" not in st["DOE001_S001"] and kv(st["DOE001_S002"], "DynainDynamicRelaxation") == "True"
+          and "thermal.dynamic_relaxation" in out and "⚠️" in out, out[-400:])
+    st, out = therm_cfgs(dict(base_th), sim_extra={"dynamic_relaxation": True}, seq=("DROP", "THERM"))
+    check("  THERM 이 마지막 단계면(넘길 다음 단계 없음) 안내 없음", "thermal.dynamic_relaxation" not in out, out[-300:])
+    st, _ = therm_cfgs(dict(base_th), conds=("PLAIN", {"name": "QS", "dynamic_relaxation": True}))
+    check("조건별 dynamic_relaxation(A57) — QS 조건 DOE 만 DR 줄", "DynainDynamicRelaxation" not in st["DOE001_S001"]
+          and kv(st["DOE002_S001"], "DynainDynamicRelaxation") == "True", str({k: kv(v, "DynainDynamicRelaxation") for k, v in st.items()}))
+
+
+TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57, "A40": test_a40}
 
 
 def main():

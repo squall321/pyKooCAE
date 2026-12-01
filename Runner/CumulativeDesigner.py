@@ -82,7 +82,7 @@ THERMAL_CONDITION_KEYS = frozenset({
     "thermal_type", "base_temp_C", "initial_temp_C", "target_temp_C", "ramp_time_s", "dt", "dtmin",
     "default_cte_1_K", "part_cte", "analysis_type", "unit_system", "initial_temperature_C", "materials",
     "heat_sources", "timestep", "remove_carried_velocity", "temp_curve", "temp_curve_mode", "tFinal", "tfinal",
-    "ambient"})
+    "ambient", "dynamic_relaxation"})
 
 
 @dataclass
@@ -349,6 +349,7 @@ class CumulativeDesigner:
             scenario_cfg.get("thermal_conditions", []), mode_sequence, cumulative_cfg.get("step_params", {}) or {})
         if not conditions:
             conditions, cond_values = ["THERM"], [None]
+        self._warn_global_dr_not_on_therm(mode_sequence, cumulative_cfg.get("step_params", {}) or {}, cond_values)
 
         # 낙하·충격 스텝이 섞여 있고 angle_source 가 있으면 열 조건축 × 낙하 각도축으로 DOE 를 만든다.
         # (angle_source 가 없으면 기존 동작 — 전 스텝 각도 0/0/0)
@@ -472,6 +473,23 @@ class CumulativeDesigner:
             names.append(name)
             values.append({"common": common, "steps": steps} if (common or any(steps.values())) else None)
         return names, values
+
+    def _warn_global_dr_not_on_therm(self, mode_sequence: List[SimulationMode], step_params: Dict[str, Any], cond_values):
+        """전역 simulation_params.dynamic_relaxation 은 예전처럼 THERM 단계에 걸리지 않는다 — 다음 단계로 넘기는 THERM 이 있는데
+        THERM 쪽 키(thermal·THERM step_params·조건의 dynamic_relaxation)가 없으면 알린다(미룬 일 A40, 동작은 그대로)."""
+        sim = self.user_config.get("simulation_params") or {}
+        if not sim.get("dynamic_relaxation"):
+            return
+        therm_steps = [i + 1 for i, m in enumerate(mode_sequence) if m == SimulationMode.THERM]
+        if not any(s < len(mode_sequence) for s in therm_steps):
+            return
+        keyed = ("dynamic_relaxation" in (sim.get("thermal") or {})
+                 or any("dynamic_relaxation" in (step_params.get(str(s)) or {}) for s in therm_steps)
+                 or any(v and ("dynamic_relaxation" in v["common"] or any("dynamic_relaxation" in sv for sv in v["steps"].values()))
+                        for v in cond_values))
+        if not keyed:
+            print("  ⚠️  [THERM] simulation_params.dynamic_relaxation 은 THERM 단계에 걸리지 않는다(예전 그대로) — THERM 뒤 단계로 "
+                  "넘기는 열응력을 DR 로 안정화하려면 simulation_params.thermal.dynamic_relaxation (true 또는 {nrcyck, drtol, drfctr, drterm})")
 
     @staticmethod
     def _thermal_condition_values(d: Dict[str, Any], where: str, skip=()) -> Dict[str, Any]:

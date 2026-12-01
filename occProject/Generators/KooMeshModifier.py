@@ -2645,6 +2645,12 @@ class KooMeshModifier(KooSimulationGenerator):
                         "RemoveCarriedVelocity": True,
                         # 환경조건 — 국부 발열과 함께 쓸 수 있다 (대류 h·T∞ 또는 규정온도)
                         "Ambient": {},
+                        # 다음 단계로 넘기는 열응력을 DR 로 안정화 — dynaintoinitial.txt 에 *DynamicRelaxation(DROP·DWI 와 같은 키, 미룬 일 A40)
+                        "DynainDynamicRelaxation": False,
+                        "DynainDynamicRelaxationNrcyck": 0,
+                        "DynainDynamicRelaxationTol": 0.0,
+                        "DynainDynamicRelaxationFctr": 0.0,
+                        "DynainDynamicRelaxationTerm": 0.0,
                     }
                     in_curve = False
                     in_cte = False
@@ -2785,6 +2791,17 @@ class KooMeshModifier(KooSimulationGenerator):
                         elif low.startswith("removecarriedvelocity,"):
                             # 이월된 초기속도 제거 여부 (열 스텝은 정적)
                             curOptions["RemoveCarriedVelocity"] = line.split(",", 1)[1].strip().lower() != "false"
+                        elif low.startswith("dynaindynamicrelaxationnrcyck,"):
+                            curOptions["DynainDynamicRelaxationNrcyck"] = int(float(line.split(",", 1)[1].strip()))
+                        elif low.startswith("dynaindynamicrelaxationtol,"):
+                            curOptions["DynainDynamicRelaxationTol"] = KooDynaFloat(line.split(",", 1)[1])
+                        elif low.startswith("dynaindynamicrelaxationfctr,"):
+                            curOptions["DynainDynamicRelaxationFctr"] = KooDynaFloat(line.split(",", 1)[1])
+                        elif low.startswith("dynaindynamicrelaxationterm,"):
+                            curOptions["DynainDynamicRelaxationTerm"] = KooDynaFloat(line.split(",", 1)[1])
+                        elif low.startswith("dynaindynamicrelaxation,"):
+                            # 다음 단계로 넘기는 열응력을 DR 로 안정화(준정적) — DROP·DWI 와 같은 키(미룬 일 A40)
+                            curOptions["DynainDynamicRelaxation"] = line.split(",", 1)[1].strip().lower() == "true"
                         elif low.startswith("phase,"):
                             curOptions["Phase"] = line.split(",", 1)[1].strip()
                         elif low.startswith("analysistype,"):

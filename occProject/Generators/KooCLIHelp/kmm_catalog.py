@@ -583,6 +583,11 @@ mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC �
          K("Materials … EndMaterials", "PID, rho, hc, tc[, cte]", "{}",
            "ICPower 파트별 열물성 — 셸·솔리드 파트마다 필요(빠지거나 hc·tc 가 0 이면 pass1 종료 코드 1, rho 0 = 구조 밀도)"),
          K("HeatSources … EndHeatSources", "PID, 발열W, 부피mm3", "[]", "ICPower 발열원"),
+         K("DynainDynamicRelaxation", "True|False", "False",
+           "다음 단계로 넘기는 열응력을 DR 로 안정화 — RunDirectoryMode 의 dynaintoinitial.txt 에 *DynamicRelaxation 을 적어 이월 덱"
+           "(_dti.k)에 *CONTROL_DYNAMIC_RELAXATION 이 실린다(DROP_ATTITUDE 와 같은 키). THERM 덱 자체는 그대로, ICPower pass1 은 이월 입구가 없다"),
+         K("DynainDynamicRelaxationNrcyck / …Tol / …Fctr / …Term", "정수 / 실수", "DTI 기본(250·0.001·0.995) / Term = 이 단계 ENDTIM",
+           "다음 단계 DR 의 NRCYCK·DRTOL·DRFCTR·DRTERM"),
      ],
      examples=[
          Example("25→85 ℃ 균일 챔버, 파트별 CTE", _opt("model.k", "THERMAL_LOAD,1", """**ThermalLoad,1
@@ -622,6 +627,23 @@ EndHeatSources
                      "materials": {1: {"rho": 7.85e-09, "hc": 4.6e+08, "tc": 50.0},
                                    2: {"rho": 2.33e-09, "hc": 7.0e+08, "tc": 150.0}},
                      "heat_sources": [{"part": 2, "power_W": 1.5, "volume_mm3": 8.0}]}}),
+         Example("25→-40 ℃ 뒤 다음 단계 DR 안정화(준정적 이월)", _opt("model.k", "THERMAL_LOAD,1", """**ThermalLoad,1
+ThermalType,UniformChamber
+BaseTempC,25
+TargetTempC,-40
+RampTimeS,0.002
+DT,1e-05
+DynainDynamicRelaxation,True
+DynainDynamicRelaxationNrcyck,300
+DynainDynamicRelaxationTol,0.01
+DynainDynamicRelaxationTerm,0.005
+**EndThermalLoad""", header="*RunDirectoryMode,True,out\n"),
+                 explain=["결과의 DynamicRelaxation/dynaintoinitial.txt 에 *DynamicRelaxation,True 와 값 — KooChainRun 이 다음 단계 전에 "
+                          "DYNAIN_TO_INITIAL 을 돌리면 _dti.k 에 *CONTROL_DYNAMIC_RELAXATION(IDRFLG 1). 열 스텝 램프 끝의 관성 링잉이 "
+                          "섞인 응력을 다음 단계 본 해석 전에 평형으로 맞춘다."],
+                 verify={"mode": "THERMAL_LOAD", "id": 1, "expect": {
+                     "ThermalType": "UniformChamber", "DynainDynamicRelaxation": True, "DynainDynamicRelaxationNrcyck": 300,
+                     "DynainDynamicRelaxationTol": 0.01, "DynainDynamicRelaxationTerm": 0.005}}),
      ],
      notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.",
             "ICPower pass1(Phase thermal)은 셸·솔리드 파트마다 Materials 줄이 있어야 한다 — 빠진 파트·hc·tc 가 0 인 파트를 "
