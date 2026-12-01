@@ -361,7 +361,7 @@ class _Mover:
         self.dk = _Deck(imp)
         self.ed = _Edit(self.dk)
         self.moved = {}     # 키워드 → 옮긴 개체 수
-        self.left = {}      # 키워드 → 까닭(옮기지 않음)
+        self.left = {}      # 키워드 → 까닭 목록(옮기지 않음 — 다른 까닭은 모두, 같은 까닭은 한 번)
         self.fresh = set()  # *DEFINE_BOX 에서 *DEFINE_BOX_LOCAL 로 바꿔 만든 블록(이미 옮겼다)
         self.matrec = {}    # (역할 mat|thermal, MID) → (재질 이름, AOPT, 재질 BETA) — 방향 칸을 이 변환으로 옮긴 재질(거울의 층 각 — 미룬 일 A140)
         self.ortho_betas = []   # 거울에서 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴 카드 4 — 재질을 다 읽은 뒤 mirror_angles 가 본다(A140)
@@ -370,7 +370,10 @@ class _Mover:
         self.moved[kw] = self.moved.get(kw, 0) + 1
 
     def skip(self, kw, why):
-        self.left.setdefault(kw, why)
+        # 까닭별로 모은다 — 예전엔 키워드마다 첫 까닭만 남겨 한 키워드 안의 다른 까닭이 요약 줄에서 빠졌다(미룬 일 A162)
+        reasons = self.left.setdefault(kw, [])
+        if why not in reasons:
+            reasons.append(why)
 
     # ── *DEFINE_BOX(_TITLE) — 전역 축에 나란한 상자(두 모서리 점) ─────────────────────────────────────────────────────────
     def box(self, kw, title):
@@ -1598,4 +1601,4 @@ def move_coord_cards(imp, aff):
         print("  TRANSFORM: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
     if mv.left:
         print("  ⚠️ TRANSFORM: 다음 좌표·방향 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
-              + "; ".join(f"*{k}({len(raw.get(k) or []) or '-'}) — {why}" for k, why in mv.left.items()))
+              + "; ".join(f"*{k}({len(raw.get(k) or []) or '-'}) — {' / '.join(whys)}" for k, whys in mv.left.items()))

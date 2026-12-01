@@ -24,6 +24,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
   [A145] 모드가 옵션 값으로 쓰는 제어·DB 칸(DROP tFinal·dt·DTMIN·ControlHourglass.QH 등)이 기록기 꼴(>10.3e·>10.3f)에 깎였다(0.0012345 →
          1.234e-03) → 덱 글 되살리기(KooDeckEcho)가 모드가 바꾼 칸과 모드가 새로 만든 카드의 칸을 R4 의 _keep10 규칙으로 쓴다 — 예전 꼴이
          값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기. 안 바뀐 칸은 예전처럼 덱 글
+  [A162] TRANSFORM 의 '옮기지 않고 덱 그대로 썼다' 요약 줄이 키워드마다 첫 까닭만 남겨, 한 키워드 안에 다른 까닭이 섞이면 빠졌다(M5 skip)
+         → 키워드마다 다른 까닭을 모두(같은 까닭은 한 번) 적는다
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -431,7 +433,24 @@ def a145():
           f"rc={rc} {ct} {first_cells(t, '*DATABASE_NODOUT')}")
 
 
-ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144, "a146": a146, "a145": a145}
+# ---------------------------------------------------------------- A162
+def a162():
+    print("[A162] TRANSFORM 옮기지 않은 카드 알림 — 키워드마다 첫 까닭만 남겨 한 키워드 안의 다른 까닭이 요약 줄에서 빠졌다")
+    import test_pre_deferred_m5 as T5
+    # 원문 *MAT_ORTHOTROPIC_ELASTIC_TITLE 두 블록 — AOPT 0(거울은 AOPT 0 축을 옮기지 못한다)·AOPT 7(R16 뜻이 아니다): 까닭 둘
+    deck = R.cube_deck(T5.mat002(11, 0) + T5.mat002(12, 7))
+    d, rc, log = R.run("m6_a162", {"model.k": deck}, trans("Mirror,XY"))
+    line = next((ln for ln in log.splitlines() if "⚠️ TRANSFORM: 다음 좌표·방향 카드는 옮기지 않고" in ln), "")
+    check("[A162] 거울 — 한 키워드(*MAT_ORTHOTROPIC_ELASTIC_TITLE)의 두 까닭(AOPT 0 축·AOPT 7)이 요약 줄에 모두, 키워드는 한 번(종료 코드 0)",
+          rc == 0 and "AOPT 0 재질 축" in line and "AOPT 7 은 R16 의 뜻" in line and line.count("*MAT_ORTHOTROPIC_ELASTIC_TITLE(") == 1,
+          f"rc={rc} {line!r}")
+    # 같은 까닭이 여러 번이면 한 번만 — AOPT 7 두 블록
+    d, rc, log = R.run("m6_a162_same", {"model.k": R.cube_deck(T5.mat002(11, 7) + T5.mat002(12, 7))}, trans("Mirror,XY"))
+    line = next((ln for ln in log.splitlines() if "⚠️ TRANSFORM: 다음 좌표·방향 카드는 옮기지 않고" in ln), "")
+    check("[A162] 같은 까닭 둘(AOPT 7 두 블록) — 까닭은 한 번(예전과 같은 줄)", rc == 0 and line.count("AOPT 7 은 R16 의 뜻") == 1, f"rc={rc} {line!r}")
+
+
+ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144, "a146": a146, "a145": a145, "a162": a162}
 
 
 def main():
