@@ -37,6 +37,20 @@ def _fortran_float(text):
         raise
 
 
+# 숫자 칸의 숫자 아닌 글 — KooDynaFloat 가 기본값으로 읽은 글 → 기본값(처음 본 차례, 같은 글은 한 번). 읽기·출력은 그대로 두고 모으기만
+# 한다 — 덱을 다 읽은 뒤 KooMeshImporter.report_nonnumeric 이 덱 줄에서 찾아 키워드별로 ⚠️ 한 줄씩 알린다(미룬 일 A82, 사용자 결정 B17 「알림」)
+NONNUMERIC_SEEN = {}
+_NONNUMERIC_CAP = 200
+
+
+def _note_nonnumeric(text, default):
+    """틀 글(자리표 {{…}})은 알리지 않는다 — 모으는 글 수는 _NONNUMERIC_CAP 까지."""
+    if "{{" in text or "}}" in text:
+        return
+    if text not in NONNUMERIC_SEEN and len(NONNUMERIC_SEEN) < _NONNUMERIC_CAP:
+        NONNUMERIC_SEEN[text] = default
+
+
 def KooDynaFloat(value, default = 0.0):
     # 숫자 모양이 아닌 글('abc'·'1D' 등)은 예전처럼 기본값이다. 예전엔 D 지수(1.0D-3)도 조용히 기본값이 됐고,
     # '4.5+01' 같은 Fortran 꼴과 잘린 수('1.0000E+')는 원인 없는 ValueError 로 죽었다(2026-11-03)
@@ -48,6 +62,7 @@ def KooDynaFloat(value, default = 0.0):
         reValue = float(v.replace("D", "E").replace("d", "E"))
     elif not value.replace("-","").replace(".","").replace("E","").replace("e","").replace("+","").strip().isdigit():
         reValue = default
+        _note_nonnumeric(v, default)   # 조용한 기본값을 알림 목록에(미룬 일 A82)
     else:
         try:
             reValue = _fortran_float(value)

@@ -10,11 +10,15 @@
          알림 전에 traceback 으로 멈췄고, 끝 검사도 🔴 뒤에 ValueError traceback 이 붙었다 → 해석 표시를 세우는 순간(읽기 바로 앞)
          알아보고, 리더 파싱에서 죽으면 long 블록 탓으로 알린 뒤 🔴 종료 코드 1(traceback 없이). *KEYWORD LONG=Y 도 같은 꼴.
          해석하지 않는 키워드의 long 블록은 예전처럼 원문 그대로
+  [A82]  (사용자 결정 B17 「알림」) KooDynaFloat 가 숫자 칸의 숫자 아닌 글('abc'·'1.0x')을 말없이 기본값으로 읽었다 → 읽기·출력은
+         그대로 두고 덱을 다 읽은 뒤 키워드별로 ⚠️ 한 줄(칸 번호·글·쓴 기본값·덱 줄). 같은 키워드·글은 한 번, 한 줄에 글 셋까지, 키워드
+         줄 20 까지. 틀 글({{…}})·빈 칸은 알리지 않는다. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다
 
 실행: venv312/bin/python tests/test_pre_deferred_r4.py [a103 …] (KMM 여러 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r4base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
+import os
 import sys
 from pathlib import Path
 
@@ -155,9 +159,63 @@ def a126():
     check("[A126] *KEYWORD LONG=Y — rc 1·🔴 알림·traceback 없음", rc == 1 and "🔴 *KEYWORD LONG=Y" in log and R.no_tb(log), f"rc={rc} " + log[-300:])
 
 
+# ── A82 KooDynaFloat 의 숫자 아닌 글 알림 ───────────────────────────────────────────────────────────────────
+def nn_lines(log, kw=None):
+    """'숫자 칸의 글을 기본값으로' ⚠️ 줄(kw 가 있으면 그 키워드 줄만)."""
+    return [l for l in log.splitlines() if "⚠️" in l and "기본값으로 읽었다" in l and (kw is None or f"*{kw}:" in l)]
+
+
+def a82():
+    print("[A82] KooDynaFloat 가 숫자 칸의 숫자 아닌 글을 기본값으로 읽을 때 — 읽기·출력은 그대로, 키워드별 ⚠️ 한 줄(칸·글·덱 줄)")
+    mats = ("*MAT_ELASTIC\n" + f10(1, "7.85E-09", 210000.0, "abc") + "*MAT_ELASTIC\n" + f10(2, "7.85E-09", 210000.0, "abc")
+            + "*MAT_ELASTIC\n" + f10(3, "{{RO}}", 210000.0, 0.3) + "*MAT_ELASTIC\n" + f10(4, "7.85E-09", "", 0.3))
+    deck = ("*KEYWORD\n*CONTROL_TERMINATION\n" + f10("1.0x") + R.node_block(R.cubes(4)) + "*ELEMENT_SOLID\n"
+            + "".join(R.hex_row(p, p, 8 * (p - 1) + 1) for p in range(1, 5)) + "".join(R.part(p, 1, p) for p in range(1, 5))
+            + R.SOLID1 + mats + "*END\n")
+    d, rc, log = R.run("a82_deck", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    me, ct = nn_lines(log, "MAT_ELASTIC"), nn_lines(log, "CONTROL_TERMINATION")
+    check("[A82] rc 0 — *MAT_ELASTIC ⚠️ 한 줄(같은 글 'abc' 두 재질 → 한 번): 칸 4·글·기본값 0.0·덱 줄",
+          rc == 0 and len(me) == 1 and "칸 4 'abc'" in me[0] and "0.0" in me[0] and "210000.0       abc" in me[0], f"rc={rc} {me} " + log[-500:])
+    check("[A82] *CONTROL_TERMINATION ⚠️ 한 줄(칸 1 '1.0x')", len(ct) == 1 and "칸 1 '1.0x'" in ct[0], f"{ct}")
+    check("[A82] 틀 글 '{{RO}}'·빈 칸은 알리지 않는다", "{{RO}}" not in "".join(nn_lines(log)) and len(nn_lines(log)) == 2, f"{nn_lines(log)}")
+    pr = {b[0][:10].strip(): P5.fl(b[0]) for b in P5.rows(t, "*MAT_ELASTIC_TITLE") + P5.rows(t, "*MAT_ELASTIC") if b}
+    titled = {b[1][:10].strip(): P5.fl(b[1]) for b in P5.rows(t, "*MAT_ELASTIC_TITLE") if len(b) > 1}
+    got = titled or pr
+    check("[A82] 읽기·출력 그대로 — 'abc' 칸은 예전처럼 기본값 0 으로 나간다(MID 1·2 PR 0)",
+          got.get("1", [0, 0, 0, 1])[3] == 0.0 and got.get("2", [0, 0, 0, 1])[3] == 0.0, f"{got}")
+    # 한 키워드에 글이 많으면 셋까지 적고 나머지는 개수
+    many = "".join("*MAT_ELASTIC\n" + f10(p, "7.85E-09", 210000.0, f"x{p}") for p in range(1, 6))
+    deck5 = ("*KEYWORD\n" + R.node_block(R.cubes(5)) + "*ELEMENT_SOLID\n" + "".join(R.hex_row(p, p, 8 * (p - 1) + 1) for p in range(1, 6))
+             + "".join(R.part(p, 1, p) for p in range(1, 6)) + R.SOLID1 + many + "*END\n")
+    d, rc, log = R.run("a82_many", {"model.k": deck5})
+    me = nn_lines(log, "MAT_ELASTIC")
+    check("[A82] 한 키워드 글 다섯 — ⚠️ 한 줄에 셋 + '외 2개'", rc == 0 and len(me) == 1 and me[0].count("칸 4 'x") == 3 and "외 2개" in me[0],
+          f"rc={rc} {me}")
+    # 숫자 덱은 알림이 없다
+    d, rc, log = R.run("a82_clean", {"model.k": R.cube_deck()})
+    check("[A82] 숫자만 든 덱 — 알림 없음", rc == 0 and not nn_lines(log), f"{nn_lines(log)}")
+    # 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 — 함수 단위(덱을 읽은 뒤 KooDynaFloat 로 옵션 글 둘)
+    code = ("from KooCAEManager.KooOperator import KooDynaFloat\n"
+            "from KooCAEManager.KooMeshImporter import report_nonnumeric\n"
+            "OUT['v'] = [KooDynaFloat('1.5q'), KooDynaFloat('{{H}}', 2.0), KooDynaFloat('x', 3.0)]\n"
+            "import io as _io, contextlib as _cl\n"
+            "_b = _io.StringIO()\n"
+            "with _cl.redirect_stdout(_b):\n"
+            "    report_nonnumeric(imp.dynaManager, '모드 처리')\n"
+            "OUT['log'] = _b.getvalue()\n")
+    out, plog = P5.probe("a82_rest", {"model.k": R.cube_deck()}, code)
+    if not os.environ.get("KMM_BIN"):   # 컴파일본은 함수 단위 판정을 건너뛴다 — 고치기 전 소스는 함수가 없어 FAIL
+        o = out or {}
+        check("[A82] 덱 밖 글 — 값은 예전처럼 기본값(0.0·2.0·3.0), ⚠️ 한 줄에 '1.5q'·'x'(틀 글 '{{H}}' 는 뺀다)",
+              o.get("v") == [0.0, 2.0, 3.0] and o.get("log", "").count("⚠️") == 1 and "덱 칸에서 자리를 찾지 못한 글" in o.get("log", "")
+              and "'1.5q' → 0.0" in o.get("log", "") and "'x' → 3.0" in o.get("log", "") and "{{H}}" not in o.get("log", ""),
+              f"{out} " + plog[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a103", a103), ("a126", a126)):
+    for name, fn in (("a103", a103), ("a126", a126), ("a82", a82)):
         if not only or name in only:
             fn()
     print()

@@ -98,6 +98,53 @@ def _long_stop(bad, why=""):
     raise SystemExit(1)
 
 
+_NONNUM_KW_LINES = 20    # 키워드 줄 상한(넘으면 나머지는 키워드 수만)
+_NONNUM_PER_KW = 3       # 한 키워드 줄에 적는 글 수(넘으면 나머지는 개수만)
+
+
+def report_nonnumeric(dm, stage="덱 읽기"):
+    """KooDynaFloat 가 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(KooOperator.NONNUMERIC_SEEN)을 dm(DynaManager)이 읽은 덱 줄에서 찾아
+    키워드별로 ⚠️ 한 줄 — 칸 번호·글·쓴 기본값·덱 줄(미룬 일 A82, 사용자 결정 B17 「알림」). 읽기·출력은 그대로다. 같은 키워드·글은
+    한 번, 키워드 줄은 _NONNUM_KW_LINES 까지. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다. 알린 글은 목록에서 뺀다."""
+    from KooCAEManager import KooOperator as _op
+    seen = dict(_op.NONNUMERIC_SEEN)
+    _op.NONNUMERIC_SEEN.clear()
+    if not seen:
+        return
+    raw = getattr(dm, "_raw_keyword_dict", None) or {}
+    fmts_all = getattr(dm, "_block_formats", None) or {}
+    srcs = getattr(dm, "_include_sources", None) or {}
+    hits, found = {}, set()
+    for kw, blocks in raw.items():
+        if not isinstance(kw, str) or kw == "NODE" or not isinstance(blocks, list):   # 절점 좌표는 KooDynaFloat 로 읽지 않는다
+            continue
+        fl, sl = fmts_all.get(kw, []), srcs.get(kw, [])
+        for bi, block in enumerate(blocks):
+            w = 20 if bi < len(fl) and fl[bi] == "long" else 10
+            for ln in block:
+                s = str(ln).rstrip("\r\n")
+                if not s.strip() or s.lstrip().startswith("$") or not any(t in s for t in seen):
+                    continue
+                cells = s.split(",") if "," in s else [s[k:k + w] for k in range(0, len(s), w)]
+                for j, c in enumerate(cells):
+                    t = c.strip()
+                    if t in seen and t not in hits.setdefault(kw, {}):
+                        hits[kw][t] = (j + 1, s.strip(), os.path.basename(str(sl[bi])) if bi < len(sl) and sl[bi] else "")
+                        found.add(t)
+    rows = [(kw, ent) for kw, ent in hits.items() if ent]
+    for kw, ent in rows[:_NONNUM_KW_LINES]:
+        items = list(ent.items())
+        parts = [f"칸 {j} '{t}' → {seen[t]} ({src + ' ' if src else ''}줄 '{line[:80]}')" for t, (j, line, src) in items[:_NONNUM_PER_KW]]
+        more = f" 외 {len(items) - _NONNUM_PER_KW}개" if len(items) > _NONNUM_PER_KW else ""
+        print(f"  ⚠️ *{kw}: 숫자 칸의 글을 기본값으로 읽었다({stage} — KMM 은 그 기본값으로 계산·출력한다) — " + " · ".join(parts) + more)
+    if len(rows) > _NONNUM_KW_LINES:
+        print(f"  ⚠️ … 숫자 칸의 글을 기본값으로 읽은 키워드 {len(rows) - _NONNUM_KW_LINES}개 더(위 줄과 같은 꼴)")
+    rest = [t for t in seen if t not in found]
+    if rest:
+        print(f"  ⚠️ 숫자 값 자리의 글을 기본값으로 읽었다({stage}) — 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등): "
+              + ", ".join(f"'{t}' → {seen[t]}" for t in rest[:5]) + (f" 외 {len(rest) - 5}개" if len(rest) > 5 else ""))
+
+
 class _LongGuardMarks(dict):
     """키워드 해석 표시(keywordInterpreted) — 가져오기는 키워드를 읽기 바로 앞에 해석 표시를 세운다. 그 키워드에 KMM 이 20칸으로 읽지
     못하는 long('+') 블록이 있으면 읽기 전에 그 자리에서 🔴 종료 코드 1(미룬 일 A126). 예전엔 가져오기 끝(_check_long_blocks)에서만 봐,
@@ -702,6 +749,7 @@ class KooDynaImporter():
         self._reserve_raw_sec_mat_ids()
         self._reserve_raw_contact_ids()
         self._check_long_blocks()
+        report_nonnumeric(self.dynaManager)   # 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(미룬 일 A82)
         print("Import Completed")
         
         

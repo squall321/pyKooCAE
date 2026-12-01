@@ -3897,6 +3897,9 @@ if __name__ == "__main__":
             simGenerator.GenerateMetaData()
             print("Generate Modified File")
             simGenerator.GenerateModifiedFile()
+            # 모드 처리 중 숫자 칸·옵션 값의 숫자 아닌 글을 기본값으로 읽은 것(덱 읽기 뒤 — 미룬 일 A82)
+            from KooCAEManager.KooMeshImporter import report_nonnumeric as _report_nn
+            _report_nn(getattr(getattr(simGenerator, "dynaImporter", None), "dynaManager", None), "모드 처리")
             # 요소가 빠졌으면(읽기에서 버렸거나 내보내기에서 못 썼으면) 결과 .k 는 쓸 수 없다 — 🔴 요약 + 종료 코드 3
             # (1 은 예외·입력 오류). 출력 .k 는 진단용으로 남긴다. 러너·MCP 는 rc≠0 이면 멈춘다(사용자 결정 10-26).
             from KooCAEManager.KooElement import EXPORT_LOSS as _loss, IMPORT_LOSS as _iloss, CONTENT_LOSS as _closs
