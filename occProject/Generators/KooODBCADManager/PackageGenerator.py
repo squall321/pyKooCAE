@@ -71,7 +71,10 @@ from KooODBCADManager.PackageWarpageLayer import *
 # 계산한다: 수·참거짓·사칙·**·%·//·괄호·부호·~·not, 비교(연쇄)·조건식(a if c else b)·and/or, math 한 인자 함수(접두 없음·
 # math.)·np./numpy. 함수, pi·e·tau·inf·nan, abs·round·int·float·bool. 예전 eval 이름공간(from math import *·np)의 같은
 # 함수·연산자를 그대로 써 허용하는 식의 값은 eval 과 같다(정수 거듭제곱도 정수 그대로 — 리뷰 R7). 결과가 100만 비트를 넘는 정수
-# 거듭제곱(9**9**9)은 멈추지 않고 OverflowError 가 된다. 식에는 쉼표가 없다(옵션 줄을 쉼표로 나눈다).
+# 거듭제곱(9**9**9)은 멈추지 않고 OverflowError 가 된다. 블록 줄은 괄호 밖 쉼표로만 나눠(_split_curve_line) 식에 여러 인자 함수를
+# 쓴다 — min·max(내장), pow(= math.pow: 예전 이름공간에서 별표 import 가 내장 pow 를 가렸다)·atan2·hypot·fmod·copysign,
+# np.maximum·minimum·fmax·fmin·clip·arctan2·hypot·fmod·copysign, log(x, 밑)·round(x, 자릿수)(미룬 일 A73). np.power 는 큰 정수의
+# 객체 배열 거듭제곱이 멈추지 않아 넣지 않는다(** 를 쓸 것).
 import ast as _ast
 import math as _math
 import operator as _op
@@ -79,12 +82,24 @@ import numpy as _np
 _CURVE_MATH = {n: getattr(_math, n) for n in (
     "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "exp", "expm1",
     "log", "log10", "log2", "log1p", "sqrt", "fabs", "floor", "ceil", "trunc", "radians", "degrees",
-    "erf", "erfc", "gamma", "lgamma", "cbrt", "exp2", "isqrt", "ulp", "isfinite", "isinf", "isnan") if hasattr(_math, n)}
-_CURVE_BUILTIN = {"abs": abs, "round": round, "int": int, "float": float, "bool": bool}
+    "erf", "erfc", "gamma", "lgamma", "cbrt", "exp2", "isqrt", "ulp", "isfinite", "isinf", "isnan",
+    "atan2", "hypot", "pow", "fmod", "copysign") if hasattr(_math, n)}
+
+
+def _curve_round(x, *nd):
+    # round(x, 자릿수) — 정수 x 에 큰 음수 자릿수면 10**자릿수 를 세느라 멈춘다(-10**9 → 33억 비트). 쉼표로 닿게 된 꼴이라 |자릿수|
+    # 30만(100만 비트)을 넘으면 세지 않는다. 한 인자 꼴과 그 안의 자릿수는 내장 round 그대로
+    if nd and isinstance(nd[0], (int, _np.integer)) and abs(int(nd[0])) > 300_000:
+        raise OverflowError("round 자릿수가 너무 크다")
+    return round(x, *nd)
+
+
+_CURVE_BUILTIN = {"abs": abs, "round": _curve_round, "int": int, "float": float, "bool": bool, "min": min, "max": max}
 _CURVE_NP = {"sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh",
              "exp", "expm1", "exp2", "log", "log10", "log2", "log1p", "sqrt", "cbrt", "square", "abs", "absolute",
              "fabs", "floor", "ceil", "trunc", "rint", "sign", "radians", "degrees", "deg2rad", "rad2deg",
-             "round", "around", "fix", "sinc", "reciprocal", "negative", "positive"}
+             "round", "around", "fix", "sinc", "reciprocal", "negative", "positive",
+             "arctan2", "hypot", "maximum", "minimum", "fmax", "fmin", "fmod", "copysign", "clip"}
 _CURVE_CONST = {"pi": _math.pi, "e": _math.e, "tau": _math.tau, "inf": _math.inf, "nan": _math.nan}
 _CURVE_CMPS = {_ast.Lt: _op.lt, _ast.LtE: _op.le, _ast.Gt: _op.gt, _ast.GtE: _op.ge, _ast.Eq: _op.eq, _ast.NotEq: _op.ne}
 _CURVE_BINOPS = {_ast.Add: _op.add, _ast.Sub: _op.sub, _ast.Mult: _op.mul, _ast.Div: _op.truediv,
@@ -169,6 +184,25 @@ def _eval_curve_expr(text):
     if isinstance(v, complex):
         raise ValueError(f"값이 실수가 아니다: {v}")
     return v
+
+
+def _split_curve_line(line):
+    """CurveFunction 블록 줄 → 칸 목록. 괄호 안 쉼표(여러 인자 함수 min(a,b)·변수 값 max(1,2))는 나누지 않는다 — 예전엔
+    line.split(',') 라 그런 식 줄이 변수 줄(2칸)·기준 줄(4칸)로 읽혀 커브가 알림 없이 빠지거나 traceback 이었다(미룬 일 A73).
+    괄호 밖 쉼표는 예전 그대로 나눈다(닫는 괄호가 더 많아도 0 에서 멈춘다)."""
+    cells, cur, depth = [], [], 0
+    for ch in line:
+        if ch == "," and depth == 0:
+            cells.append("".join(cur))
+            cur = []
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+        cur.append(ch)
+    cells.append("".join(cur))
+    return cells
 
 
 
@@ -1629,7 +1663,7 @@ class PackageUserdefined:
                                 line = f.readline()
                                 if not line:break
                                 line = line.replace('\n','')
-                                svector = line.split(',')
+                                svector = _split_curve_line(line)   # 괄호 안 쉼표는 식 안(미룬 일 A73)
                                 if svector[0][0] == "*":
                                     breakMode = True        
                                     break
@@ -1647,6 +1681,7 @@ class PackageUserdefined:
                                     baseVarEnd = float(svector[3])
                                     
                             if baseVarEnd == 0.0 or len(OutputFunction) == 0:
+                                 print("Warning : DEFINE_CURVE_FUNCTION LCID {0} 블록에서 식 줄(괄호 밖 쉼표가 없는 한 칸)이나 기준 변수 줄(이름,시작,간격,끝 — 끝은 0 아님)을 찾지 못해 커브를 만들지 않았다".format(LCID))
                                  continue
                             curveOptionList = {}
                             curveOptionList["DefineType"] = "DEFINE_CURVE_FUNCTION"
