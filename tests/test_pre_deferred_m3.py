@@ -20,7 +20,7 @@
         남은 코드와 이름으로 뜻을 정했다
   [A11] PART_VALIDATION_SPLIT 파트 덱 단순 기록기가 요소별 두께·2차 요소 중간 절점을 버리고 8칸 고정이라 1억 이상 번호가 넘쳤으며
         찢어진 요소를 rc 0 으로 썼다. 바닥판 절점은 *NODE 머리 없이 요소 블록 뒤에 썼다 → 공용 요소 기록기·내보내기 장부, 절점은 한
-        *NODE 블록에
+        *NODE 블록에. 공용 기록기라 R3 리더가 기억한 오면체 꼴(A92)·*ELEMENT_TSHELL_BETA 카드 2a(A05)도 파트 덱에 그대로 남는다
   [A93] PART_EXCHANGE 새 번호(SID) *SECTION_*_TITLE 카드가 덱 제목 대신 NewSolidSection·NewSection 을 이름으로 썼다 → 덱 제목
         그대로. 빔 단면은 파트에 붙지 않았다('Invalid section ID') → 붙인다
   [A35] REMESH_TETRA 가 초기 응력을 옛 요소 번호로 남기고(새 요소가 옛 번호를 받으면 엉뚱한 요소에 붙는다) MinDt 에 못 미치는 첫
@@ -515,6 +515,26 @@ def a11():
         # 파트 덱에 그 요소(1 — 절점 1~8)를 절점을 빼 당긴 꼴로 쓰지 않는다(예전엔 [1, 3, 4, …, 8, 8] 로 rc 0 처럼 썼다)
         check("[A11] 절점이 없어진 요소: 파트 덱에 찢어진 요소 1 이 없고 장부에 적혀 🔴 요소 소실, 종료 코드 3",
               r.returncode == 3 and "요소 소실" in log and R.no_tb(log) and 1 not in el and 2 in el, f"rc={r.returncode} {el} " + log[-400:])
+    # 오면체 두 꼴·*ELEMENT_TSHELL_BETA — 공용 요소 기록기라 리더가 기억한 꼴(미룬 일 A92·A05)을 파트 덱도 그대로 쓴다. 옛 단순 기록기는
+    # 오면체를 첫 여섯 절점 + 끝 되풀이(1 5 2 4 8 3 3 3 — LS-DYNA 오면체 꼴이 아니다)로, TSHELL_BETA 는 카드 2a(BETA) 없는
+    # *ELEMENT_TSHELL 로 썼다
+    f8 = lambda *v: "".join(f"{x:8d}" for x in v) + "\n"
+    wedge = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0), 5: (0, 0, 1), 8: (0, 1, 1),
+             11: (3, 0, 0), 12: (4, 0, 0), 13: (3, 1, 0), 14: (3, 0, 1), 15: (4, 0, 1), 16: (3, 1, 1)}
+    wedge = {k: tuple(float(x) for x in v) for k, v in wedge.items()}
+    d, rc, log = R.run("m3_a11_penta", {"model.k": vsplit_deck(wedge, "*ELEMENT_SOLID", f8(1, 1, 1, 2, 3, 4, 5, 5, 8, 8)
+                                                               + f8(2, 1, 11, 12, 13, 13, 14, 15, 16, 16), sec=R.SOLID1)}, VSPLIT)
+    el = R.try_(lambda: R.elements(R.read(d, "vs/Part_000001.k")), {})
+    check("[A11] 오면체 R16 꼴(1 2 3 4 5 5 8 8)·셸 꼴(11 12 13 13 14 15 16 16): 파트 덱에 읽은 꼴 그대로",
+          rc == 0 and R.no_tb(log) and el.get(1) == [(1, [1, 2, 3, 4, 5, 5, 8, 8])] and el.get(2) == [(1, [11, 12, 13, 13, 14, 15, 16, 16])],
+          f"rc={rc} {el.get(1)} {el.get(2)} " + log[-300:])
+    ts = ("*KEYWORD\n" + R.node_block(R.cubes(1)) + "*ELEMENT_TSHELL_BETA\n" + f8(1, 1, *range(1, 9)) + " " * 64 + f"{30.0:>8}\n"
+          + R.part(1) + "*SECTION_TSHELL\n" + f10(1, 1) + R.ELASTIC + "*END\n")
+    d, rc, log = R.run("m3_a11_beta", {"model.k": ts}, VSPLIT)
+    t = R.read(d, "vs/Part_000001.k")
+    bb = [rows for h, rows in part_elements(t, "*ELEMENT_TSHELL_BETA")]
+    check("[A11] *ELEMENT_TSHELL_BETA: 파트 덱에도 *ELEMENT_TSHELL_BETA 와 카드 2a(BETA 30.0)",
+          rc == 0 and R.no_tb(log) and len(bb) == 1 and len(bb[0]) == 2 and bb[0][1][64:72].strip() == "30.0", f"rc={rc} {bb} " + log[-300:])
 
 
 # ── A93 PART_EXCHANGE 단면 제목 ─────────────────────────────────────────────────────────────────────────────────
