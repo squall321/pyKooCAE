@@ -75,8 +75,9 @@ def remesh_tetra_parts(dynaImporter, option):
     # objective: quality, coarsen, refine, match_dt
 
     if not pids:
-        print("RemeshTetra: PID가 지정되지 않았습니다.")
-        return
+        # 고른 파트가 없으면 모드가 할 일이 없다 — 예전엔 한 줄 알림에 옛 메시 그대로 종료 코드 0 이었다(미룬 일 A170)
+        print("🔴 RemeshTetra: *PID 가 없다 — 리메시할 파트를 고르지 않았다. 출력 .k 를 쓰지 않고 멈춘다 (종료 코드 1)")
+        sys.exit(1)
 
     # 보존된 include 안의 PID를 건드리려 하는지 검사 → 모순 시 즉시 에러
     _check_pids_not_in_preserved_includes(dynaImporter, pids, "RemeshTetra")
@@ -92,20 +93,27 @@ def remesh_tetra_parts(dynaImporter, option):
 
     total_remeshed = 0
     failures = []   # (PID, 까닭) — 리메시를 시도했는데 gmsh 메시를 얻지 못한 파트(미룬 일 A161)
+    skipped = []    # (PID, 까닭) — 고른 파트가 리메시 대상이 아니어서 건너뛴 것(미룬 일 A170)
+    attempted = 0   # 리메시를 시도한 파트 수(MinDt 로 원래 메시를 일부러 둔 파트도 센다)
+
+    def _skip(pid, why):
+        # 예전엔 'skip' 한 줄(표시 없음)이라, 고른 파트를 하나도 리메시하지 않아도 옛 메시 그대로 종료 코드 0 이었다(미룬 일 A170)
+        print(f"🔴 RemeshTetra: PID {pid} — {why}. 리메시 대상이 아니다")
+        skipped.append((pid, why))
 
     for pid in pids:
         part = partManager.parts.get(pid)
         if part is None:
-            print(f"RemeshTetra: PID {pid} 없음, skip")
+            _skip(pid, "덱에 없는 파트다(*PART 없음)")
             continue
         if not part.elementManager.elements:
-            print(f"RemeshTetra: PID {pid} 요소 없음, skip")
+            _skip(pid, "요소 없음")
             continue
 
         # 사면체 확인 (TETRA4 또는 퇴화 HEXA8 = 고유 노드 4개)
         first_elem = next(iter(part.elementManager.elements.values()))
         if not isinstance(first_elem, SolidElement):
-            print(f"RemeshTetra: PID {pid} 솔리드가 아님, skip")
+            _skip(pid, f"솔리드가 아님({type(first_elem).__name__})")
             continue
         unique_nodes = len(set(n.id for n in first_elem.nodes if n is not None))
         if first_elem.type in ("TETRA4", "TETRA10"):
@@ -113,20 +121,21 @@ def remesh_tetra_parts(dynaImporter, option):
         elif first_elem.type == "HEXA8" and unique_nodes <= 5:
             print(f"RemeshTetra: PID {pid} 퇴화 HEXA8 → 사면체로 처리 (고유 노드 {unique_nodes}개)")
         else:
-            print(f"RemeshTetra: PID {pid} 사면체가 아님 ({first_elem.type}, 고유 노드 {unique_nodes}개), skip")
+            _skip(pid, f"사면체가 아님({first_elem.type}, 고유 노드 {unique_nodes}개)")
             continue
 
         # 재료 물성
         mat = part.material
         if mat is None:
-            print(f"RemeshTetra: PID {pid} 재료 없음, skip")
+            _skip(pid, f"재질 없음(MID {getattr(part, 'mid', 0)} — KMM 이 읽지 않는 재질이거나 덱에 없다, 음속·dt 를 셀 수 없다)")
             continue
         E = mat.GetE()
         rho = mat.GetRho()
         nu = mat.GetNu()
         if E <= 0 or rho <= 0:
-            print(f"RemeshTetra: PID {pid} 물성 이상 (E={E}, rho={rho}), skip")
+            _skip(pid, f"물성 이상(E={E}, rho={rho} — 음속·dt 를 셀 수 없다)")
             continue
+        attempted += 1
 
         # nu 클램프
         if nu > 0.45:
@@ -186,11 +195,22 @@ def remesh_tetra_parts(dynaImporter, option):
     if total_remeshed and raw_nsets:
         print(f"  ⚠️ RemeshTetra: 원문 절점 셋({', '.join('*' + k for k in raw_nsets)})은 KMM 이 읽지 않아 리메시로 지운 옛 절점 번호를 "
               f"그대로 쓴다 — 덱 확인")
+    # 고른 파트 가운데 대상이 아니어서 건너뛴 것(미룬 일 A170) — 한 줄로 모은다
+    if skipped:
+        print(f"🔴 RemeshTetra: 고른 파트 가운데 {[p for p, _ in skipped]} 는 리메시 대상이 아니라 건너뛰었다 — "
+              + "; ".join(f"PID {p}: {w}" for p, w in skipped)
+              + (". 나머지 파트만 리메시했다 — 덱·*PID 를 확인할 것" if attempted and not failures else ""))
     # 리메시를 시도했는데 메시를 얻지 못한 파트가 있으면 결정적 실패다 — 예전엔 'gmsh 실행 실패' 한 줄을 남기고 옛 메시 그대로 종료 코드 0
     # 이었다(미룬 일 A161). 출력 .k 를 쓰지 않고 멈춘다(같은 입력은 같은 실패라 러너가 다시 돌리지 않는다)
     if failures:
         print(f"🔴 RemeshTetra: 파트 {[p for p, _ in failures]} 을 리메시하지 못했다 — "
               + "; ".join(f"PID {p}: {w}" for p, w in failures) + f". 출력 .k 를 쓰지 않고 멈춘다 (종료 코드 1)")
+        sys.exit(1)
+    # 고른 파트를 하나도 리메시하지 못했다(모두 대상이 아님) — 모드가 한 일이 없다. A161 과 같은 결정적 실패로 멈춘다(미룬 일 A170).
+    # 일부만 건너뛰면 위 🔴 줄을 남기고 예전처럼 종료 코드 0(문서의 「대상 한정」 거르기에 기대는 덱이 있을 수 있다)
+    if skipped and not attempted:
+        print(f"🔴 RemeshTetra: 고른 파트 {list(pids)} 를 하나도 리메시하지 않았다(모두 대상이 아님). 출력 .k 를 쓰지 않고 멈춘다 "
+              f"(종료 코드 1)")
         sys.exit(1)
 
 

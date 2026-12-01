@@ -87,7 +87,7 @@ KooMeshModifier step_config.txt
 진입점은 `GenerateRemeshTetra` → `advancedModification.RemeshTetra(curOption)` (`KooMeshModifier.py:2552-2554`) → `KooDynaAdvancedModification.RemeshTetra`가 `KooTetraRemesher.remesh_tetra_parts` 호출 (`KooDynaAdvancedModification.py:5052-5055`).
 
 `remesh_tetra_parts` (`KooTetraRemesher.py:49-165`):
-- 옵션 파싱 후 PID가 없으면 즉시 종료 (`KooTetraRemesher.py:77-79`).
+- 옵션 파싱 후 PID가 없으면 즉시 종료 (`KooTetraRemesher.py:77-79`) — (2026-12-01, 미룬 일 A170) 🔴 종료 코드 1, 출력 `.k` 없음(예전엔 한 줄 알림에 종료 코드 0).
 - **보존 include 충돌 검사**: 대상 PID가 `preserve_includes`로 지정된 include 안에 있으면 `ValueError`로 중단 (`KooTetraRemesher.py:18-46`, `82`).
 - gmsh 바이너리 경로 탐색: `KooPart._find_linux_gmsh(basePath=...)` (`KooTetraRemesher.py:88-91`). 예상 경로 예: `Library/gmsh-4.14.1-Linux64/bin/gmsh` (README 기준, 확인 필요).
 - PID마다 사면체/재료 유효성 검사 후 `_remesh_single_part`를 최대 3회 재시도(`max_retries=3`). 성공 + bad AR=0이면 종료, bad AR이 남으면 `target_edge *= 0.7`로 줄여 재시도 (`coarsen`은 재시도 안 함) (`KooTetraRemesher.py:139-160`).
@@ -130,7 +130,8 @@ KooMeshModifier step_config.txt
 
 - **대상 한정**: TETRA4/TETRA10 및 퇴화 HEXA8(고유 노드 ≤5)만 처리. 정상 HEXA8/PENTA6 등은 skip (`KooTetraRemesher.py:110-116`).
 - **재료 필요**: 파트에 재료가 없거나 `E<=0` 또는 `rho<=0`이면 skip (음속/dt 계산 불가) (`KooTetraRemesher.py:120-128`). `nu>0.45`는 음속 계산용으로 0.45로 클램프 (`KooTetraRemesher.py:131-133`).
-- **gmsh 의존**: 외부 gmsh 바이너리가 있어야 하며, 없거나 실행 실패(exit≠0 또는 .msh 미생성) 시 해당 파트는 실패 처리 (`KooTetraRemesher.py:328-331`). (2026-12-01, 미룬 일 A161) 리메시를 시도했는데 메시를 얻지 못하면(gmsh 실행 실패·결과에 사면체 없음·외곽면이나 모서리 길이를 잴 수 없음) 파트마다 🔴 를 남기고, 모든 PID 를 본 뒤 `🔴 RemeshTetra: 파트 [...] 을 리메시하지 못했다 — … (종료 코드 1)` 로 출력 `.k` 를 쓰지 않고 멈춘다(같은 입력은 같은 실패 — 러너가 다시 돌리지 않는다). 예전엔 `gmsh 실행 실패` 한 줄에 옛 메시 그대로 종료 코드 0 이었다. MinDt 로 원래 메시를 일부러 두는 길(아래)과 대상이 아닌 PID 의 skip 은 예전처럼 종료 코드 0.
+- **대상이 아닌 PID (2026-12-01, 미룬 일 A170)**: 위 두 조건에 걸리거나 덱에 없는 PID·요소가 없는 파트·솔리드가 아닌 파트는 건너뛰고 파트마다 `🔴 RemeshTetra: PID <p> — <까닭>. 리메시 대상이 아니다`, 모든 PID 를 본 뒤 건너뛴 PID 와 까닭을 🔴 한 줄로 모은다. 고른 파트를 **하나도** 리메시하지 못하면(모두 대상이 아님, `*PID` 를 주지 않은 것 포함) 모드가 한 일이 없으니 `🔴 RemeshTetra: 고른 파트 [...] 를 하나도 리메시하지 않았다(모두 대상이 아님). … (종료 코드 1)` 로 출력 `.k` 를 쓰지 않고 멈춘다(A161 의 메시 실패와 같은 결정적 실패 — 러너가 다시 돌리지 않는다). **일부만** 건너뛰면 나머지 파트를 리메시해 출력을 쓰고 종료 코드 0 (예전 그대로 — 넓은 PID 목록에서 사면체 파트만 고르는 쓰임을 지킨다). 예전엔 `PID <p> 없음, skip` 같은 한 줄(표시 없음)뿐이라, 고른 파트를 하나도 리메시하지 않아도 옛 메시 그대로 종료 코드 0 이었다.
+- **gmsh 의존**: 외부 gmsh 바이너리가 있어야 하며, 없거나 실행 실패(exit≠0 또는 .msh 미생성) 시 해당 파트는 실패 처리 (`KooTetraRemesher.py:328-331`). (2026-12-01, 미룬 일 A161) 리메시를 시도했는데 메시를 얻지 못하면(gmsh 실행 실패·결과에 사면체 없음·외곽면이나 모서리 길이를 잴 수 없음) 파트마다 🔴 를 남기고, 모든 PID 를 본 뒤 `🔴 RemeshTetra: 파트 [...] 을 리메시하지 못했다 — … (종료 코드 1)` 로 출력 `.k` 를 쓰지 않고 멈춘다(같은 입력은 같은 실패 — 러너가 다시 돌리지 않는다). 예전엔 `gmsh 실행 실패` 한 줄에 옛 메시 그대로 종료 코드 0 이었다. MinDt 로 원래 메시를 일부러 두는 길(아래)은 예전처럼 종료 코드 0, 대상이 아닌 PID 는 위 「대상이 아닌 PID」 를 따른다.
 - **초기 상태**: 노드/요소가 완전히 교체된다. (2026-12-01, 미룬 일 A35) 파트 요소의 `*INITIAL_STRESS_SOLID` 는 새 요소마다 무게중심이 가장 가까운 옛 요소의 기록(적분점 응력·변형률·이력 변수·열 카드)을 새 번호로 베껴 옮긴다(근사 — 구간 상수). 예전엔 옛 번호 기록이 남아 덱에 없는 요소를 가리키거나, 새 요소가 옛 번호를 다시 받으면 엉뚱한 요소에 붙었다. `*INITIAL_STRESS_SOLID_SET`·원문 초기 변형률 등은 옮기지 않는다(셋은 ⚠️).
 - **MinDt (2026-12-01)**: 후보 메시의 최소 dt(최소 모서리/음속)를 모델에 넣기 전에 잰다. 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 그대로 둔다(⚠️, 원래 메시도 못 미치면 🔴). 예전엔 첫 후보를 그대로 넣어 dt 가 원래보다 작아지기도 했다. 리메시 뒤 외곽면 넓이·부피를 원래와 견줘 5% 넘게 다르면 ⚠️.
 - **보존 include 충돌**: 대상 PID가 `preserve_includes`에 포함되면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`).
