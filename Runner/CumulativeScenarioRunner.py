@@ -2255,7 +2255,7 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
 *End
 """
 
-        elif mode == "VIBRATION":
+        elif mode in ("VIBRATION", "VIB"):   # "VIB" = SimulationMode.VIB 별칭 (예전엔 기본 템플릿 'VIB,1' 로 가 KMM 이 몰랐다)
             # ─────────────────────────────────────────────────────────────
             # VIBRATION_LOAD 모드 — Registry-based zero-hardcode builder 호출
             # ─────────────────────────────────────────────────────────────
@@ -2896,7 +2896,7 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
             fname = "DropWeightImpactTestSet.k"
         elif mode == "THERM":
             fname = "ThermalSet.k"
-        elif mode == "VIBRATION":
+        elif mode in ("VIBRATION", "VIB"):
             fname = "VibrationSet.k"
         else:
             fname = "SimulationSet.k"

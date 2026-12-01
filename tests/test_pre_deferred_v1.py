@@ -952,6 +952,26 @@ def test_a64():
     check("Designer 가 suggested_circuits 를 읽는 길이 없다(검토 강제)", not _re.search(r"suggest", src))
 
 
+# ── [VIBALIAS] mode_sequence "VIB" (묶음 중 발견) ─────────────────
+def test_vib_alias():
+    print("[VIBALIAS] mode_sequence 'VIB' — 도움말이 받는다고 적은 별칭을 러너가 VIBRATION 처럼(예전엔 KMM 이 모르는 'VIB,1')")
+    tmp = new_tmp("v1_alias_")
+    rc, out, text = designer_prepare(tmp, vib_user(tmp, SOURCES["per_cap"], steps=("VIB",)))
+    check("runner_config(스텝 모드 VIB) == 바꾸기 전", digest(tmp, {"rc": text}) == GOLDEN["vib_alias_VIB.rc"]
+          and rc["scenario"]["steps"][0]["mode"] == "VIB")
+    steps = runner_step_configs(rc)
+    t = steps.get("step_config_doe001_s001.txt", "")
+    check("러너 step config: VIBRATION_LOAD,1 + **VibrationLoad,1 (예전엔 *Mode 다음 'VIB,1')",
+          "*Mode\nVIBRATION_LOAD,1\n**VibrationLoad,1\n" in t and "\nVIB,1" not in t, t[-300:])
+    ref = runner_step_configs(designer_prepare(new_tmp("v1_alias_ref_"), vib_user(tmp, SOURCES["per_cap"]))[0])
+    check("VIB step config 의 진동 블록 == VIBRATION 시나리오 것",
+          t.split("*Mode", 1)[-1] == ref["step_config_doe001_s001.txt"].split("*Mode", 1)[-1])
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    r = CumulativeScenarioRunner.__new__(CumulativeScenarioRunner)
+    check("_find_input_file(run, 'VIB') → VibrationSet.k", r._find_input_file("/x", "VIB") == "/x/VibrationSet.k"
+          and r._find_input_file("/x", "VIBRATION") == "/x/VibrationSet.k")
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -963,7 +983,7 @@ def print_golden():
 
 
 TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65, "A66": test_a66,
-         "A64": test_a64}
+         "A64": test_a64, "VIBALIAS": test_vib_alias}
 
 
 def main():
