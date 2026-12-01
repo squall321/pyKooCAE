@@ -52,7 +52,7 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `IncludeWallInGeneral` | bool | `False` | 바닥판을 기존 `AUTOMATIC_GENERAL` 접촉에 포함(별도 접촉 미생성) | 1513-1515 / 2773-2800 |
 | `RigidifySmallDtThreshold` | float | `0.0` | 임계 dt 이하 요소를 MAT_RIGID로 강체화 | 1516-1518 / 2256-2268 |
 | `RigidifyMaxAspectRatio` | float | `0.0` | 종횡비 초과 요소 강체화 | 1519-1521 / 2257 |
-| `RigidifyElementIDs` | int 리스트 | `None` | 수동 지정 요소 강체화 | 1522-1525 / 2258 |
+| `RigidifyElementIDs` | int 리스트 | `None` | 수동 지정 요소 강체화. 세 강체화 키 모두 만든 강체 파트를 dynain 요청 묶음(*INTERFACE_SPRINGBACK_LSDYNA PSID)에 넣는다 — 이어 온 springback 묶음이면 원래 파트가 든 묶음에(미룬 일 A151 — 예전엔 묶음을 강체화보다 먼저 만들어 빠졌고, 다음 단계 DTI 에서 그 요소 절점이 앞 단계 자리였다) | 1522-1525 / 2258 |
 | `RobustContact` | bool | `False` | 외부 segment에서 Tied 면 제외한 Segment Set 기반 SS로 교체(SOFT=2, DEPTH=3 강제) | 1529-1531 / 2334,2412-2415 |
 | `RobustContactTolerance` | float | `0.1` | RobustContact Tied 면 판정 허용오차(mm). 파트 대 파트 Tied 는 면 중심끼리 이 거리 안이거나, 맞물리지 않은 메시(큰 면 하나 ↔ 작은 면 여럿)면 한쪽 면 중심이 다른 쪽 면 위 이 거리 안에 놓이고 법선이 마주 보면 Tied 면(2026-12-01, 미룬 일 A36 — 예전엔 맞물린 메시만 감지). 세그먼트 묶음 섞인 Tied 는 예전처럼 면 중심 | 1526-1528 / 2443 |
 | `EnsureSingleSurface` | bool | `False` | GENERAL/SS 모두 없을 때 전체 파트로 SINGLE_SURFACE 자동 생성 | 1532-1534 / 2388-2407 |

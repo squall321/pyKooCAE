@@ -2094,6 +2094,7 @@ class KooPartManager():
         self.maxID = 0
         self.parts = {}
         self.partsRigid = {}
+        self.noPartElements = {}   # *PART 가 없는 PID 로 버린 요소 {PID: {EID…}} — dynain 이 실은 요소(DTI 가 침식 요소를 가린다, 미룬 일 A151)
 
         self.maxSID = 0
         self.partSets = {}
@@ -2401,6 +2402,7 @@ class KooPartManager():
                 local = parameter[9]
                 if pid not in self.parts:
                     _pid_miss += 1
+                    self.noPartElements.setdefault(pid, set()).add(eid)
                 if pid in self.parts:
                     part : KooPart = self.parts[pid]
                     if _undefined_node(part.nodeManager, nids):
@@ -2459,6 +2461,7 @@ class KooPartManager():
                     nids = [KooDynaInt(str(i)) for i in nids[:8]]   # N1~N8 만(80열 뒤는 LS-DYNA 도 안 읽음 — 리뷰 I), 빈 칸은 0(리뷰 H)
                     if pid not in self.parts:
                         _pid_miss += 1
+                        self.noPartElements.setdefault(pid, set()).add(eid)
                     if pid in self.parts:
                         part : KooPart = self.parts[pid]
                         if _undefined_node(part.nodeManager, nids):
@@ -2509,6 +2512,7 @@ class KooPartManager():
 
                     if pid not in self.parts:
                         _pid_miss += 1
+                        self.noPartElements.setdefault(pid, set()).add(eid)
                     if pid in self.parts:
                         part : KooPart = self.parts[pid]
                         if _undefined_node(part.nodeManager, nids):
@@ -2545,6 +2549,7 @@ class KooPartManager():
 
                     if pid not in self.parts:
                         _pid_miss += 1
+                        self.noPartElements.setdefault(pid, set()).add(eid)
                     if pid in self.parts:
                         part : KooPart = self.parts[pid]
                         if _undefined_node(part.nodeManager, nids):
@@ -2617,6 +2622,7 @@ class KooPartManager():
                         _rec_total += 1
                         if pid not in self.parts:
                             _pid_miss += 1
+                            self.noPartElements.setdefault(pid, set()).add(eid)
                         if pid in self.parts:
                             part = self.parts[pid]
                             if _undefined_node(part.nodeManager, nids):
@@ -2673,6 +2679,7 @@ class KooPartManager():
                         _rec_total += 1
                         if pid not in self.parts:
                             _pid_miss += 1
+                            self.noPartElements.setdefault(pid, set()).add(eid)
                         if pid in self.parts:
                             part = self.parts[pid]
                             if _undefined_node(part.nodeManager, nids):
@@ -2716,6 +2723,7 @@ class KooPartManager():
                         _rec_total += 1
                         if pid not in self.parts:
                             _pid_miss += 1
+                            self.noPartElements.setdefault(pid, set()).add(eid)
                         if pid in self.parts:
                             part = self.parts[pid]
                             if _undefined_node(part.nodeManager, nids):
@@ -2787,6 +2795,7 @@ class KooPartManager():
                     continue
                 if pid not in self.parts:
                     leftover.append((bi, ri))
+                    self.noPartElements.setdefault(pid, set()).add(eid)
                     other_pids.add(pid)
                     continue
                 part = self.parts[pid]
@@ -3282,6 +3291,7 @@ class KooPartManager():
             rigid_part = KooPart(part.nodeManager, None, rigid_mat, rigid_section, part.nodeSetManager)
             rigid_part.SetID(new_pid)
             rigid_part.name = f"RIGID_SmallDT_from_P{pid}"
+            rigid_part.source_pid = pid   # 원래 파트 — 이어 온 springback 묶음에 그 파트가 있으면 강체 파트도 넣는다(미룬 일 A151)
             if getattr(part.elementManager, "TShellMode", False):
                 # 원 파트가 TShellMode 면 강체 조각도 *ELEMENT_TSHELL 로 써야 단면(TSHELL)과 맞는다 — 예전엔 솔리드로 나갔다(v131 M7)
                 rigid_part.elementManager.SetTShellMode(True)

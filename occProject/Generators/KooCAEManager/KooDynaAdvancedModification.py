@@ -2826,6 +2826,8 @@ class KooDynaAdvancedModification:
                 max_aspect_ratio=rigidify_ar,
                 element_ids=rigidify_eids
             )
+            if rigidified_pids:   # 강체 파트를 dynain 요청 묶음(PSID)에 — 묶음을 강체화보다 먼저 만들어 빠졌다(미룬 일 A151)
+                self._AddRigidifiedToSpringbackSet(partSet, rigidified_pids, "DROP_ATTITUDE")
 
 
         # 접촉 처리 — 각도와 무관해(모델은 돌리지 않고 바닥판·속도를 돌린다) 각도 루프 앞에서 한 번 한다. 예전엔 루프 안에서 돌아
@@ -6737,6 +6739,33 @@ class KooDynaAdvancedModification:
               f"({len(self.dynaImporter.partManager.parts)} 파트, {context}) — dynain 산출")
         return partSet
 
+    def _AddRigidifiedToSpringbackSet(self, partSet, rigidPIDs, context):
+        """강체화(RigidifySmallDt·RigidifyElementIDs)로 새로 만든 파트를 dynain 요청 묶음(*INTERFACE_SPRINGBACK_LSDYNA PSID)에 넣는다.
+        묶음을 강체화보다 먼저 만들어 강체 파트가 빠졌고, LS-DYNA dynain 은 PSID 파트의 요소·절점만 싣기에(R16 부록 X — "only the nodes
+        and elements belonging to parts in PSID are output") 다음 단계 DTI 에서 그 요소의 절점이 앞 단계 자리에 남았다(미룬 일 A151, A37
+        리뷰 #7). partSet 이 이번에 만든 묶음(모든 파트)이면 모두 넣고, 이어 온 springback 카드(앞 단계 덱·사용자 카드)면 원래 파트가 그
+        묶음에 있는 강체 파트만 그 묶음에 넣는다. KMM 이 읽지 않는 묶음이면 넣지 못하고 알린다."""
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        pm = self.dynaImporter.partManager
+        if partSet is not None:
+            targets = [partSet]
+        else:
+            psids = sorted({_whole_int(str(getattr(v, "PSID", "")).strip()) for v in getattr(self.dynaImporter.additionalManager, "interfaces", {}).values()
+                            if type(v).__name__ == "KooInterfaceSpringbackLSDyna"} - {None})
+            targets = [pm.partSets[s] for s in psids if s in pm.partSets]
+            missing = [s for s in psids if s not in pm.partSets]
+            if missing or not psids:
+                print(f"  ⚠️ {context}: 강체화로 만든 파트 {sorted(rigidPIDs)} 를 넣을 springback 묶음을 찾지 못했다(PSID {missing or '없음'} — KMM 이 "
+                      f"읽지 않는 묶음이거나 원문 카드) — dynain 이 그 파트를 싣지 않으면 다음 단계에서 그 절점이 앞 단계 자리에 남는다(덱 확인)")
+        for ps in targets:
+            have = {_whole_int(str(p).strip()) for p in ps.pids}
+            add = [pid for pid in sorted(rigidPIDs) if pid not in have
+                   and (partSet is not None or getattr(pm.parts.get(pid), "source_pid", None) in have)]
+            for pid in add:
+                ps.AddPart(pid)
+            if add:
+                print(f"  → {context}: 강체화로 만든 파트 {add} 를 springback 묶음 PSID={ps.psid} 에 넣는다 — dynain 이 그 요소·절점을 싣는다")
+
     def _ApplyThermalCarryPolicy(self, option, context):
         """이전 열 스텝에서 이월된 열하중을 어떻게 다룰지 정한다 (낙하·충격 스텝 진입 시).
 
@@ -8229,6 +8258,47 @@ class KooDynaAdvancedModification:
                 print(f"  DTI: 앞 단계 바닥 강체벽 {gone} 을 지운다")
             if left:
                 print(f"  ⚠ DTI: *RemoveRigidWallbyID {left} — 덱에 그 번호의 강체벽이 없다")
+        # dynain 에 없는 요소 — 앞 단계에서 침식된 요소가 되살아났다(미룬 일 A151). 지울 파트(바닥판·충격 장치)를 지운 뒤에 본다
+        self._DropElementsMissingInDynain(dynainImporter)
+
+    def _DropElementsMissingInDynain(self, dynainImporter):
+        """dynain 에 없는 요소를 앞 단계에서 침식(삭제)된 것으로 보고 뺀다. LS-DYNA 는 끝날 때의 상태를 dynain 에 쓰고(R16
+        *INTERFACE_SPRINGBACK — "write the final state of the system") PSID 파트의 요소만 싣는다(부록 X — "elements with stresses/forces
+        for at least those particular parts at the end of the simulation … but not more elements"). 예전엔 기준 덱 요소를 모두 남겨
+        침식된 요소가 응력 없이 되살아나고 그 요소만의 절점은 앞 단계 자리였다(미룬 일 A151, A37 리뷰 #7). dynain 에 요소가 하나라도
+        있는 파트만 가린다 — 요소가 하나도 없는 파트(PSID 밖이었거나 모두 침식)는 그대로 두고 알린다. 요소 카드가 없는 dynain(절점·
+        응력만)은 가리지 않는다. 질량 요소는 dynain 이 싣지 않아 보지 않는다. 그 요소만 쓰던 절점은 지우지 않고(절점 셋·경계 등이
+        가리킬 수 있다) 알린다."""
+        dpm = dynainImporter.partManager
+        dyn = {pid: set(e) for pid, e in (getattr(dpm, "noPartElements", None) or {}).items()}
+        for pid, p in dpm.parts.items():   # dynain 이 *PART 를 실은 덱(앞 단계 _dti.k·손으로 만든 전체 덱)이면 그 파트 요소
+            dyn.setdefault(pid, set()).update(p.elementManager.elements)
+        if not any(dyn.values()):
+            return
+        pm = self.dynaImporter.partManager
+        gone, not_dumped = {}, []
+        for pid, part in pm.parts.items():
+            els = {e: el for e, el in part.elementManager.elements.items() if getattr(el, "type", "") not in ("POINT", "POINT_NSET")}
+            if not els:
+                continue
+            if not dyn.get(pid):
+                not_dumped.append(pid)
+                continue
+            miss = {e: el for e, el in els.items() if e not in dyn[pid]}
+            if miss:
+                part.elementManager.RemoveElements(miss)
+                gone[pid] = miss
+        if gone:
+            used = {n.id for p in pm.parts.values() for el in p.elementManager.elements.values() for n in el.nodes if n is not None}
+            used |= {n.id for el in pm.elementManager.elements.values() for n in (getattr(el, "nodes", None) or []) if isinstance(n, Node)}
+            lone = {n.id for m in gone.values() for el in m.values() for n in el.nodes if n is not None and n.id not in used}
+            eids = sorted(e for m in gone.values() for e in m)
+            print(f"  ⚠️ DTI: dynain 에 없는 요소 {len(eids)}개(파트 {sorted(gone)} — EID {eids[:10]}{' …' if len(eids) > 10 else ''})는 앞 단계에서 "
+                  f"침식(삭제)된 것으로 보고 뺐다" + (f" — 그 요소만 쓰던 절점 {len(lone)}개는 요소 없이 앞 단계 자리로 남는다(절점 셋 등이 가리킬 수 "
+                                                     f"있어 지우지 않는다)" if lone else ""))
+        if not_dumped:
+            print(f"  ⚠️ DTI: 파트 {sorted(not_dumped)[:10]}{' …' if len(not_dumped) > 10 else ''} 는 dynain 에 요소가 하나도 없다 — 앞 단계 "
+                  f"springback 묶음(PSID) 밖이었거나 모두 침식됐다. 지우지 않고 두지만 그 절점은 dynain 이 옮기지 않은 앞 단계 자리다(덱 확인)")
 
     def _PruneRemovedNodeSegments(self, removed):
         """DTI 가 지운 파트(앞 단계 바닥판 등)의 절점을 쓰는 세그먼트를 세그먼트 셋(KMM 이 읽은 *SET_SEGMENT)에서 뺀다. 예전엔 남아

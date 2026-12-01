@@ -8,6 +8,9 @@
   [A149] (리뷰 #4 e06·e15) DTI 가 지운 바닥판의 절점을 쓰는 세그먼트가 RobustContact 셋·NonReflectingBoundary 셋에 남아 다음 단계
          덱이 없는 절점(또는 새 바닥판의 같은 번호)을 가리켰다 → 그 세그먼트를 빼고, 빈 셋과 그 셋을 가리키는
          *BOUNDARY_NON_REFLECTING·접촉을 지운다(R1 A12 꼴 알림)
+  [A151] (리뷰 #7 e11·e24) dynain 에 없는 요소(앞 단계에서 침식)를 DTI 가 되살렸다 → dynain 에 요소가 있는 파트의 빠진 요소는
+         빼고 알린다(요소가 하나도 없는 파트는 두고 알림). DROP 강체화 파트가 springback 묶음(PSID)보다 늦게 만들어져 빠졌다 →
+         묶음에 넣는다(이어 온 묶음이면 원래 파트가 든 묶음에)
 
 실행: venv312/bin/python tests/test_pre_deferred_f1.py [a147 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -193,9 +196,88 @@ def a149():
     check("[A149] 세그먼트 셋 없는 낙하의 DTI: rc 0, 세그먼트 알림 없음", rc2 == 0 and "세그먼트" not in log2, log2[-300:])
 
 
+# ── A151 dynain 에 없는 요소·강체화 파트와 springback 묶음 ─────────────────────────────────────────────────────────────
+# 면을 나눠 붙은 육면체 둘(절점 1~12), 둘 다 파트 1 — 요소 1(절점 1~8)·요소 2(절점 2·9·10·3·6·11·12·7)
+HEX_PTS = {j + 1: p for j, p in enumerate([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])}
+HEX_PTS.update({9 + j: p for j, p in enumerate([(2, 0, 0), (2, 1, 0), (2, 0, 1), (2, 1, 1)])})
+HEX_EL = {1: (1, 2, 3, 4, 5, 6, 7, 8), 2: (2, 9, 10, 3, 6, 11, 12, 7)}
+
+
+def hex_rows(els, pid_of=lambda e: 1):
+    return "".join(f"{e:8d}{pid_of(e):8d}" + "".join(f"{n:8d}" for n in ns) + "\n" for e, ns in els.items())
+
+
+def hex2(extra=""):
+    return "*KEYWORD\n" + R.node_block(HEX_PTS) + "*ELEMENT_SOLID\n" + hex_rows(HEX_EL) + R.part(1) + R.SOLID1 + R.ELASTIC + extra + "*END\n"
+
+
+def springback_pids(t):
+    """*INTERFACE_SPRINGBACK_LSDYNA 카드마다 (PSID, 그 *SET_PART_LIST 의 PID 목록 또는 None)."""
+    sets = C.set_parts(t)
+    out = []
+    for _, rows in R.kw_blocks(t, "*INTERFACE_SPRINGBACK_LSDYNA"):
+        psid = R.try_(lambda: int(rows[0][:10]), -1) if rows else -1
+        out.append((psid, sorted(sets[psid]) if psid in sets else None))
+    return out
+
+
+def dynain_hex(deck, eids, dz=-0.3, pid_of=lambda e: 1):
+    """LS-DYNA dynain 대역 — 요소 eids(EID PID N1~N8)와 그 절점(deck 자리에서 z 로 dz), 요소마다 초기 응력."""
+    nd = R.nodes(deck)
+    keep = sorted({n for e in eids for n in HEX_EL[e]})
+    st = "".join(f10(e, 1, 0, 0, 0, 0, 0, 0) + f10(11.0, 12.0, 13.0, 1.0, 2.0, 3.0, 0.01) for e in eids)
+    return ("*KEYWORD\n" + R.node_block({k: (nd[k][0], nd[k][1], nd[k][2] + dz) for k in keep}) + "*ELEMENT_SOLID\n"
+            + hex_rows({e: HEX_EL[e] for e in eids}, pid_of) + "*INITIAL_STRESS_SOLID\n" + st + "*END\n")
+
+
+def a151():
+    print("[A151] dynain 에 없는 요소(침식)는 빼고 알린다 · DROP 강체화 파트를 springback 묶음(PSID)에 넣는다")
+    # (1) DROP RigidifyElementIDs — 강체화가 springback 묶음보다 뒤라 강체 파트가 PSID 에 없었다(리뷰 e11)
+    for tag, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d, rc, log = R.run("f1_a151_rig", {"model.k": hex2()}, R.drop(rolls, "DropSurface,RigidWall\nRigidifyElementIDs,2\n"))
+        rs = C.runs_of(d, "DropSet.k")
+        got = [(sorted(R.part_cards(t)), springback_pids(t)) for _, t, _ in rs]
+        check(f"[A151] {tag} DROP RigidifyElementIDs 2: 강체 파트(PID 2)가 springback 묶음에 든다(덱마다 카드 한 장, 묶음 = 파트 1·2)",
+              rc == 0 and len(rs) == len(rolls) and all(p == [1, 2] and len(sb) == 1 and sb[0][1] == [1, 2] for p, sb in got),
+              f"rc={rc} {got} " + log[-300:])
+    # (2) 이어 온 덱(springback 카드·묶음 {1} 이 이미 있음)에서 강체화 — 새 강체 파트를 그 묶음에 더한다
+    carried = hex2("*SET_PART_LIST_TITLE\nDynamic Relaxation Set\n" + f10(10) + f10(1) + "*INTERFACE_SPRINGBACK_LSDYNA\n" + f10(10, 0, 0))
+    d, rc, log = R.run("f1_a151_rig_carried", {"model.k": carried}, R.drop([0], "DropSurface,RigidWall\nRigidifyElementIDs,2\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    sb = springback_pids(rs[0][1]) if rs else []
+    check("[A151] 이어 온 springback 묶음 10 = {1} + 강체화: 카드 한 장 그대로, 묶음 10 에 강체 파트 2 가 더해진다",
+          rc == 0 and sb == [(10, [1, 2])], f"rc={rc} {sb} " + log[-300:])
+    # (3) 침식 — 요소 2 가 앞 단계에서 지워져 dynain 에 없다(리뷰 e24)
+    d1, rc1, _ = R.run("f1_a151_ero_s1", {"model.k": hex2()}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d1, "DropSet.k")
+    deck1, txt1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    _, rc2, log2, t2 = C.dti("f1_a151_ero_dti", "DropSet.k", deck1, txt1, dynain_hex(deck1, [1]))
+    els = sorted(R.elements(t2))
+    check("[A151] DTI: dynain 에 없는 요소 2(같은 파트 1 의 요소 1 은 있음)는 침식된 것으로 보고 뺀다 — 요소 1 만 남는다",
+          rc1 == 0 and rc2 == 0 and els == [1], f"rc={rc1}/{rc2} 요소={els} " + log2[-300:])
+    check("[A151] DTI: 뺀 요소와 그 요소만 쓰던 절점(9~12, 앞 단계 자리 그대로 남는다)을 알린다(⚠️·EID 2)",
+          "⚠️ DTI" in log2 and "침식" in log2 and "2" in log2 and "4개" in log2, log2[-600:])
+    # (4) 모든 요소가 dynain 에 있으면 그대로(알림 없음) · 요소 카드 없는 dynain(대역 시험)도 그대로
+    _, rc3, log3, t3 = C.dti("f1_a151_all_dti", "DropSet.k", deck1, txt1, dynain_hex(deck1, [1, 2]))
+    check("[A151] DTI: dynain 에 요소 1·2 가 다 있으면 둘 다 남고 침식 알림 없음", rc3 == 0 and sorted(R.elements(t3)) == [1, 2]
+          and "침식" not in log3, f"rc={rc3} {sorted(R.elements(t3))} " + log3[-300:])
+    _, rc4, log4, t4 = C.dti("f1_a151_noel_dti", "DropSet.k", deck1, txt1, C.dynain_of(hex2()))
+    check("[A151] DTI: 요소 카드가 없는 dynain(절점·응력만)은 요소를 가리지 않는다 — 둘 다 남고 알림 없음",
+          rc4 == 0 and sorted(R.elements(t4)) == [1, 2] and "침식" not in log4 and "dynain 에 요소가" not in log4,
+          f"rc={rc4} {sorted(R.elements(t4))} " + log4[-300:])
+    # (5) 옛 판 1단계 덱(강체 파트가 springback 묶음 밖) — dynain 에 그 파트 요소가 없다: 침식으로 보지 않고 알린다
+    old_deck = (deck1.replace("*ELEMENT_SOLID\n" + hex_rows(HEX_EL), "*ELEMENT_SOLID\n" + hex_rows(HEX_EL, lambda e: e))
+                if "*ELEMENT_SOLID\n" + hex_rows(HEX_EL) in deck1 else "")
+    old_deck = old_deck.replace("*END\n", R.part(2, 1, 1, "RIGID_SmallDT_from_P1") + "*END\n") if old_deck else ""
+    _, rc5, log5, t5 = C.dti("f1_a151_old_dti", "DropSet.k", old_deck, txt1, dynain_hex(deck1, [1]))
+    check("[A151] DTI: dynain 에 요소가 하나도 없는 파트(옛 판 강체 파트 2)는 지우지 않고 그 절점이 앞 단계 자리라고 알린다",
+          bool(old_deck) and rc5 == 0 and sorted(R.elements(t5)) == [1, 2] and "파트 [2]" in log5 and "dynain 에 요소가" in log5,
+          f"rc={rc5} {sorted(R.elements(t5))} " + log5[-500:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a147)
-    for f in (a147, a149):
+    for f in (a147, a149, a151):
         if only and f.__name__ not in only:
             continue
         try:

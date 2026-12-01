@@ -282,7 +282,7 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
          K("RobustContactTolerance", "실수", "0.1", "Tied 면 판정 거리 — 파트 대 파트 Tied 는 면 중심끼리 가깝거나, 맞물리지 않은 메시면 한쪽 면 중심이 다른 쪽 면 위(이 거리 안)에 놓이고 법선이 마주 보면 Tied 면"),
          K("RigidifySmallDtThreshold", "실수", "0 (끔)", "이 값보다 stable dt 가 작은 요소를 강체 파트로 분리"),
          K("RigidifyMaxAspectRatio", "실수", "0 (끔)", "종횡비가 이 값보다 큰 요소도 강체화"),
-         K("RigidifyElementIDs", "정수 리스트", "없음", "지정 요소를 강체화"),
+         K("RigidifyElementIDs", "정수 리스트", "없음", "지정 요소를 강체화 — 세 강체화 키 모두 만든 강체 파트를 dynain 요청 묶음(*INTERFACE_SPRINGBACK_LSDYNA PSID)에 넣는다(이어 온 묶음이면 원래 파트가 든 묶음에) — 예전엔 빠져 다음 단계에서 그 절점이 앞 단계 자리였다"),
          K("DropContact.<필드>", "실수/문자", "SOFT=2 SOFSCL=0.1 SBOPT=3 DEPTH=35 ...", "바닥판 접촉 카드 필드 (FS, FD, SOFT, DTSTIF, DTPCHK, IGNORE 등). RigidWall 이면 FS·RWKSF·RW_SOFT·RW_MASS"),
          K("DropContact.InheritGeneral", "True/False", "False", "바닥판 접촉 FS~VSF·OptCardA 를 원본 AUTOMATIC_GENERAL 에서 상속 (명시값 > 원본 > 기본값). RobustContact 시 SOFT·DEPTH 는 강제값"),
          K("DropContact.Type", "General/SurfaceToSurface", "General (D2R 시 S2S 자동)", "ConvertGeneralToSingleSurface=False 경로의 바닥판 접촉 유형. 키는 type/Type 대소문자 무관"),
@@ -1326,6 +1326,8 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
                        verify={"mode": "DYNAIN_TO_INITIAL", "id": 1, "expect": {
                            "RemovePartIDList": [900], "RemoveContactIDList": [900], "RemoveRigidWallIDList": [1],
                            "SpecimenModified": ""}})],
+     notes=["dynain 에 요소가 하나라도 있는 파트의 빠진 요소는 앞 단계에서 침식(삭제)된 것으로 보고 뺀다(⚠️ — 그 요소만 쓰던 절점은 요소 없이 "
+            "앞 단계 자리로 남는다). dynain 에 요소가 하나도 없는 파트(springback 묶음 밖)는 그대로 두고 ⚠️. 요소 카드가 없는 dynain 은 가리지 않는다"],
      related=["DROP_ATTITUDE"])
 
 
