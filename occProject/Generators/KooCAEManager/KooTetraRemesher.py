@@ -145,7 +145,8 @@ def remesh_tetra_parts(dynaImporter, option):
                 min_dt, current_target_edge, max_aspect, smooth_iter,
                 preserve_shared, gmsh_path, objective,
                 initialManager=getattr(dynaImporter, "initialManager", None),
-                eid_floor=max(getattr(dynaImporter, "maxEID", 0) or 0, getattr(dynaImporter, "_raw_max_eid", 0) or 0)
+                eid_floor=max(getattr(dynaImporter, "maxEID", 0) or 0, getattr(dynaImporter, "_raw_max_eid", 0) or 0),
+                nodeSetManager=getattr(dynaImporter, "nodeSetManager", None)
             )
 
             if success and bad_count == 0:
@@ -172,16 +173,22 @@ def remesh_tetra_parts(dynaImporter, option):
     if total_remeshed and raw_sets:
         print(f"  ⚠️ RemeshTetra: 원문 솔리드 셋({', '.join('*' + k for k in raw_sets)})은 KMM 이 읽지 않아 리메시한 파트의 옛 요소 번호를 "
               f"그대로 쓴다 — 덱 확인")
+    # 원문 절점 셋(*SET_NODE_ADD·_GENERAL 등)도 같다 — 지운 옛 절점 번호를 그대로 쓴다(미룬 일 A141)
+    raw_nsets = sorted(k for k in (getattr(dynaImporter.dynaManager, "_raw_keyword_dict", None) or {})
+                       if k.startswith("SET_NODE") and not interp.get(k, False))
+    if total_remeshed and raw_nsets:
+        print(f"  ⚠️ RemeshTetra: 원문 절점 셋({', '.join('*' + k for k in raw_nsets)})은 KMM 이 읽지 않아 리메시로 지운 옛 절점 번호를 "
+              f"그대로 쓴다 — 덱 확인")
 
 
 def _remesh_single_part(part, pid, nodeManager, partManager,
                         E, rho, nu,
                         min_dt, target_edge, max_aspect, smooth_iter,
-                        preserve_shared, gmsh_path, objective="quality", initialManager=None, eid_floor=0):
+                        preserve_shared, gmsh_path, objective="quality", initialManager=None, eid_floor=0, nodeSetManager=None):
     """단일 파트 리메시. MinDt 를 주면 gmsh 후보를 모델에 넣기 전에 재고(못 미치면 최소 크기를 키워 다시, 최대 3번), 어느 후보도
     원래 메시보다 낫지 않으면 원래 메시를 둔다. 파트 요소의 *INITIAL_STRESS_SOLID 는 가장 가까운 옛 요소 값으로 새 요소에 옮긴다
     (미룬 일 A35). 새 요소·절점 번호는 덱 최댓값(eid_floor = 원문 요소 EID 등) 뒤로, 파트 옛 요소를 담은 요소 셋은 새 요소로 바꾸거나
-    (모두 담았을 때) 옛 번호를 빼고 알린다(미룬 일 A106)."""
+    (모두 담았을 때) 옛 번호를 빼고 알린다(미룬 일 A106). 지운 옛 절점은 절점 셋에서 빼고 알린다(미룬 일 A141)."""
     from KooCAEManager.KooElement import (
         compute_element_stable_dt, compute_element_min_edge_length,
         SolidElement
@@ -410,12 +417,14 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
 
     # 기존 노드/요소 제거
     old_eids = list(elemMan.elements.keys())
+    removed_nids = set()   # 지운 옛 절점 — 절점 셋에서 뺀다(미룬 일 A141)
     for eid in old_eids:
         elem = elemMan.elements[eid]
         for n in elem.nodes:
             if n is not None and n.id not in shared_nids:
                 if n.id in nodeManager.nodes:
                     del nodeManager.nodes[n.id]
+                    removed_nids.add(n.id)
         del elemMan.elements[eid]
     elemMan.maxID = 0
 
@@ -451,6 +460,7 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
     print(f"    노드: {len(part_nids)} → {len(gmsh_to_real_nid)} (공유 {len(nid_map)}개 보존)")
     print(f"    요소: {old_num_elems} → {new_elem_count}")
     _remap_solid_sets(partManager, set(old_eids), sorted(elemMan.elements), pid)
+    _prune_node_sets(nodeSetManager, removed_nids, pid)
     if initialManager is not None:
         _remap_initial_stress(initialManager, old_cent, elemMan.elements, pid)
 
@@ -597,6 +607,34 @@ def _remap_solid_sets(partManager, old_eids, new_eids, pid):
         print(f"    ⚠️ 요소 셋 *SET_SOLID {sorted(set(partial))[:10]} 은 파트 {pid} 옛 요소 일부만 담아 어느 새 요소에 맞는지 정할 수 없다 — "
               f"옛 번호를 뺐다" + (f", 요소가 남지 않은 셋 {sorted(set(emptied))[:10]} 은 출력에서 뺐다" if emptied else "")
               + "(셋을 가리키는 카드는 덱 확인)")
+
+
+def _prune_node_sets(nodeSetManager, removed, pid):
+    """리메시로 지운 파트 옛 절점을 절점 셋(*SET_NODE — KMM 이 읽은 것)에서 뺀다. 새 메시는 절점이 달라 어느 새 절점에 맞는지 정할 수
+    없어 빼기만 하고 알린다. 절점이 남지 않은 셋은 출력에서 뺀다(R1 A12 꼴 알림 — 빈 셋 카드를 LS-DYNA 가 받는지 확인하지 못했다).
+    다른 파트와 함께 쓰는 절점은 지우지 않으니 셋에 남는다. 예전엔 지운 절점 번호가 셋에 그대로 남아 덱에 없는 절점을 가리켰다(미룬 일
+    A141)."""
+    if nodeSetManager is None or not removed:
+        return
+    reduced, emptied = {}, []
+    for nsid, ns in list(nodeSetManager.nodeSets.items()):
+        nodes = getattr(ns, "nodes", None)
+        hit = [k for k in nodes if k in removed] if isinstance(nodes, dict) else []
+        if not hit:
+            continue
+        for k in hit:
+            del nodes[k]
+        if nodes:
+            reduced[nsid] = len(hit)
+        else:
+            del nodeSetManager.nodeSets[nsid]
+            emptied.append(nsid)
+    if reduced:
+        print(f"    ⚠️ 절점 셋 {sorted(reduced)[:10]}{' …' if len(reduced) > 10 else ''} 에서 리메시로 지운 파트 {pid} 옛 절점 "
+              f"{sum(reduced.values())}개를 뺐다 — 새 메시의 어느 절점에 맞는지 정할 수 없다(셋을 가리키는 카드는 덱 확인)")
+    if emptied:
+        print(f"  ⚠️ 절점이 모두 지워진 절점 셋 {sorted(emptied)[:10]}{' …' if len(emptied) > 10 else ''} 을 출력에서 "
+              f"뺐다 — 이 셋을 가리키는 카드가 있으면 덱 확인")
 
 
 def _remap_initial_stress(initialManager, old_cent, new_elements, pid):

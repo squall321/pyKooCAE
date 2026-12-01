@@ -15,6 +15,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 Z2.
          PART_TRANSLATE 꼴 검사(ValueError) 가 traceback 이었다 → ImportOption 이 옵션 읽기 하나를 감싸 옵션 파일 이름·줄 번호(Z1 A113 의
          _CountedLines)·블록 머리·그 줄·원인을 짚고 🔴 종료 코드 1. 지금 종료 코드 0 인 입력(KooDynaFloat 기본값 칸·모르는 줄·하위 블록
          ⚠️)은 그대로
+  [A141] REMESH_TETRA — 파트 옛 절점을 지우고도 절점 셋(*SET_NODE_LIST)은 그 번호를 그대로 지녀 덱에 없는 절점을 가리켰다 → 지운
+         절점을 셋에서 빼고 ⚠️(어느 새 절점에 맞는지 정할 수 없다), 비면 셋을 빼고 R1 A12 꼴 ⚠️. 다른 파트와 함께 쓰는 절점은 남는다(함수로
+         본다 — 공유 절점을 gmsh 고정점으로 박는 실제 리메시는 기존 결함으로 실패한다, 커밋 기록)
 
 실행: venv312/bin/python tests/test_pre_deferred_z2.py [항목…]   (항목 없으면 모두 — 예: a136)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> KMM_GEN=<옛 occProject/Generators> …
@@ -299,7 +302,75 @@ def a139():
               rc == 0 and "🔴 옵션 파일" not in log and bool(R.read(d, "model_therm.k")), f"rc={rc} " + log[-400:])
 
 
-ITEMS = {"a136": a136, "a138": a138, "a139": a139}
+# ---------------------------------------------------------------- A141
+A141_PRUNE = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, os.environ.get("KMM_GEN") or sys.argv[1])
+from KooCAEManager.KooNode import Node, NodeSet, NodeSetManager
+from KooCAEManager import KooTetraRemesher as T
+m = NodeSetManager()
+for sid, ids in ((14, [1, 4, 201]), (15, [1, 2])):
+    s = NodeSet("s", sid)
+    s.AddNodes([Node(i) for i in ids])
+    m.AddNodeSet(s)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    T._prune_node_sets(m, {1, 2}, 1)
+print("RESULT " + json.dumps({"sets": {str(k): sorted(v.nodes) for k, v in m.nodeSets.items()}, "log": buf.getvalue()}, ensure_ascii=False))
+"""
+
+
+def node_sets(t):
+    """출력 덱의 *SET_NODE_LIST(_TITLE) → {SID: [절점…]}."""
+    out = {}
+    for kw in ("*SET_NODE_LIST", "*SET_NODE_LIST_TITLE"):
+        for h, rows in R.kw_blocks(t, kw):
+            rows = rows[1:] if kw.endswith("_TITLE") else rows
+            sid = R.try_(lambda: int(rows[0][:10]), None)
+            out[sid] = [x for r in rows[1:] for x in R.try_(lambda r=r: R.ints(r, 10), []) if x]
+    return out
+
+
+def a141_deck(sets):
+    """파트 1 = 사면체 정육면체(3×3×3 육면체 × 사면체 여섯, 절점 1~64 — test_pre_deferred_m3.tet_cube), 파트 2 = 떨어진 육면체(절점
+    101~108). sets = {SID: [절점…]}."""
+    import test_pre_deferred_m3 as M3
+    _, tets, pts = M3.tet_cube(stress=False)
+    pts = dict(pts)
+    pts.update({101 + j: (10.0 + x, float(y), float(z)) for j, (x, y, z) in enumerate(R.CUBE)})
+    rows = "".join(f"{e:8d}{1:8d}" + "".join(f"{v:8d}" for v in a + [a[3]] * 4) + "\n" for e, a in tets.items()) + R.hex_row(500, 2, 101)
+    sets_txt = "".join("*SET_NODE_LIST\n" + f10(sid) + "".join(f10(*ns[k:k + 8]) for k in range(0, len(ns), 8)) for sid, ns in sets.items())
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + rows + R.part(1) + R.part(2, 2, 1)
+            + "*SECTION_SOLID\n" + f10(1, 10) + "*SECTION_SOLID\n" + f10(2, 1) + R.ELASTIC + sets_txt + "*END\n")
+
+
+def a141():
+    print("[A141] REMESH_TETRA — 지운 옛 절점을 가리키는 절점 셋을 정리하지 않아 덱에 없는 절점을 가리켰다")
+    import test_pre_deferred_m3 as M3
+    deck = a141_deck({11: [1, 2, 3, 101, 102], 12: [5, 6, 7], 13: [103, 104]})
+    d, rc, log = R.run("z2_a141", {"model.k": deck}, M3.remesh_opt())
+    t = R.read(d, "model_remesh.k")
+    nd, ns = R.try_(lambda: R.nodes(t), {}), node_sets(t)
+    gone = [k for k in range(1, 65) if k in nd]
+    check("[A141] 리메시가 돌았다 — 파트 1 옛 절점 1~64 가 덱에서 모두 빠졌다(종료 코드 0)", rc == 0 and R.no_tb(log) and nd and not gone,
+          f"rc={rc} 남은 옛 절점 {gone[:5]} " + log[-400:])
+    check("[A141] 셋 11(옛 1·2·3 + 파트 2 의 101·102) → 101·102 만 남는다(예전엔 지운 1·2·3 을 그대로 가리켰다)",
+          sorted(ns.get(11, [])) == [101, 102], str(ns.get(11)))
+    warn = [ln for ln in log.splitlines() if "⚠️" in ln and "절점 셋" in ln]
+    check("[A141]   ⚠️ 셋 11 에서 지운 옛 절점 3개를 뺐다", any("[11]" in ln and "3개" in ln for ln in warn), str(warn))
+    check("[A141] 셋 12(옛 5·6·7 만) → 비어 출력에서 빠지고 ⚠️ '절점이 모두 지워진 절점 셋 [12]'(R1 A12 꼴)",
+          12 not in ns and any("절점이 모두 지워진 절점 셋 [12]" in ln for ln in warn), f"{ns.get(12)} {warn}")
+    check("[A141] 셋 13(파트 2 의 103·104) 은 그대로 · 출력 셋의 절점은 모두 덱에 있다",
+          sorted(ns.get(13, [])) == [103, 104] and all(k in nd for v in ns.values() for k in v), str(ns))
+    # 다른 파트와 함께 쓰는 절점은 지우지 않으니(지운 절점 목록에 없다) 셋에 남는다 — 실제 덱은 공유 절점을 gmsh 고정점으로 박으면 리메시가
+    # 실패해(기존 결함 — 커밋 기록) 함수로 본다: 지운 절점 {1, 2} 를 빼면 셋 14 [1, 4, 201] → [4, 201], 셋 15 [1, 2] → 빠짐
+    rc, got, log = child(A141_PRUNE)
+    check("[A141] 지운 절점만 뺀다 — 셋 14 [1·4(공유)·201] → [4·201], 셋 15 [1·2] → 빠짐, ⚠️ 둘(줄인 셋·빈 셋)",
+          rc == 0 and got is not None and got["sets"] == {"14": [4, 201]} and "[14]" in got["log"] and "[15]" in got["log"],
+          f"rc={rc} " + ((json.dumps(got, ensure_ascii=False)[:500]) if got else (log or "")[-500:]))
+
+
+ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141}
 
 
 def main():
