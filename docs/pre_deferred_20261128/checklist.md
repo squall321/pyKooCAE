@@ -163,16 +163,16 @@
 - [x] A109 (K2 발견) 작업 폴더가 리포 밖이면 KooMeshManagerGMSH 가 `which gmsh` → ~/.local/bin/gmsh(모듈 없는 래퍼)로 PKG 메시 실패, 「gmsh 가 PATH 에 없다」 오해 메시지 · S → **K3 3960321·9f7bb53 — 번들 gmsh 를 PATH 보다 먼저, PATH 로 떨어지면 ⚠️, 실패 알림 네 줄(쓴 gmsh·종료 상태·메시 파일·-version 진단)**
 - [x] A110 (K2 발견) test_airmesh_regression T1 이 골든 예제 폴더에 산출을 남김 · S → **K3 15ba269 — T1 이 시험 임시 폴더에서**
 
-- [ ] A111 (T1 발견) THERM + part_doe + angle_source 이면 _doe_part_moves 가 조건 단위 번호를 써 실제 DOE(조건×각도) 번호와 어긋남(Designer 기존 결함) · S~M
-- [ ] A112 (T1 발견) VIBRATION 이 THERM 뒤에 와도 넘겨받은 열하중을 정리하지 않음, VibrationSet.json scenario_mode 가 "%DROP%" 그대로 · S
-- [ ] A113 (T1 발견) KMM 파서가 HeatSources·PartCTE 의 잘못된 줄을 말없이 버림 · S
-- [ ] A114 (T1 발견) thermal_carry 가 전역 키만, THERM 끼리 CTE 가 다르면 원문 CTE 카드 겹침, thermal.dynamic_relaxation 이 DTMIN 자동값(0.01)을 안 켬 · S씩
-- [ ] A115 (T1 발견) KMM 이 결정적 오류로 rc 1(예: A39 열물성 없음)을 내도 러너가 재시도 대상으로 봐 두 번 더 돎 · S
+- [x] A111 (T1 발견) THERM + part_doe + angle_source 이면 _doe_part_moves 가 조건 단위 번호를 써 실제 DOE(조건×각도) 번호와 어긋남(Designer 기존 결함) · S~M → **Z1 43b62aa — 파트 이동 표를 실제 DOE(조건×각도) 번호로, 각도축 없으면 바이트 그대로**
+- [x] A112 (T1 발견) VIBRATION 이 THERM 뒤에 와도 넘겨받은 열하중을 정리하지 않음, VibrationSet.json scenario_mode 가 "%DROP%" 그대로 · S → **Z1 239a0d4 — THERM 뒤 VIB 의 넘겨받은 열하중 정리(A41 규칙), scenario_mode VibrationLoad**
+- [x] A113 (T1 발견) KMM 파서가 HeatSources·PartCTE 의 잘못된 줄을 말없이 버림 · S → **Z1 21b31dd — HeatSources·PartCTE·TempCurve 못 읽은 줄 ⚠️ 줄 번호(_CountedLines)**
+- [x] A114 (T1 발견) thermal_carry 가 전역 키만, THERM 끼리 CTE 가 다르면 원문 CTE 카드 겹침, thermal.dynamic_relaxation 이 DTMIN 자동값(0.01)을 안 켬 · S씩 → **Z1 f687e95·f225adb·f04a7fb — thermal_carry 스텝마다(IMPACT 도), THERM→THERM CTE 한 장, thermal DR 이 DTMIN 0.01**
+- [x] A115 (T1 발견) KMM 이 결정적 오류로 rc 1(예: A39 열물성 없음)을 내도 러너가 재시도 대상으로 봐 두 번 더 돎 · S → **Z1 373abb5 — KMM 끝 세 줄의 `(종료 코드 1|3)` 표식이면 결정적 실패(KmmDeterministicError), traceback·신호는 예전처럼 재시도**
 
-- [ ] A116 (R5 발견) KooVibrationLoad._face_area 가 TRI6 셸의 앞 4절점(가운데 절점 포함)으로 넓이를 잼 · S · Z1
-- [ ] A117 (R5 발견) RDE e2e 하네스의 v132 sha 지킴 판정 둘(b 키 없는 덱, e impacts.csv 46줄)이 main 기준으로 낡음(474b83a 에서도 FAIL) · S · Z1
+- [x] A116 (R5 발견) KooVibrationLoad._face_area 가 TRI6 셸의 앞 4절점(가운데 절점 포함)으로 넓이를 잼 · S · Z1 → **Z1 c1dc7e7**
+- [x] A117 (R5 발견) RDE e2e 하네스의 v132 sha 지킴 판정 둘(b 키 없는 덱, e impacts.csv 46줄)이 main 기준으로 낡음(474b83a 에서도 FAIL) · S · Z1 → **Z1 — 리포 밖 하네스 사본(/data/koopark/Test_pre_deferred_20261128/z1_e2e)에서 기준 둘을 다시 박음: b 는 v141 95a94b6(덱 글 되살리기)·8f837c7(CID), e 는 R3 5f4641b(PENTA6 — 끝자리 1e-15). 원본 하네스 /data/koopark/Test_E2E_v133 는 그대로**
 - [x] A118 (R5 남김) INERTIA 없는 *PART 변형(_PRINT·_REPOSITION·_ATTACHMENT_NODES·_AVERAGED·_FIELD)·*PART_COMPOSITE_TSHELL 은 여전히 요소가 빠짐 — A01 꼴로 넓히기. 파트를 새로 만드는 모드는 관성 카드를 잃음 · M → **R6 c9567e0·a4b4ca9 — INERTIA 없는 *PART 변형(PRINT·REPOSITION·ATTACHMENT_NODES·AVERAGED·FIELD)·*PART_COMPOSITE_TSHELL 을 파트로(옵션 카드 원문 줄 그대로). 실제 덱 3450 개 중 변형 0·복합재 TSHELL 1 파일**
-- [ ] A119 (R5 남김) 진동 질량이 *ELEMENT_MASS_PART(_SET)·MAREA·빔을 안 셈 · S · Z1
+- [x] A119 (R5 남김) 진동 질량이 *ELEMENT_MASS_PART(_SET)·MAREA·빔을 안 셈 · S · Z1 → **Z1 b946342 — *ELEMENT_MASS_PART(_SET)·MAREA·빔(부피 비에는 빔 안 넣음)**
 
 - [x] A120 (K3 발견) KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 리포 밖 작업 폴더에서 PATH 로 떨어짐 — A109 차례와 같게 · S · R6 → **R6 e7ad2bb — KooPart gmsh 고르기를 KooMeshManagerGMSH 와 같은 함수로. GenerateTetraMeshfromShape 실패 🔴 진단(rc 는 B42)**
 - [x] A121 (K3 발견) PKG crackbox 블록이 endcrackbox 없이 파일이 끝나면 무한 루프 · S → **K4 9bee582 — 파일 끝이면 블록을 끝냄(VCrack 뿐이면 ⚠️, 삼킨 줄이 있으면 🔴 rc 1)**
@@ -194,6 +194,10 @@
 - [ ] A131 (K4 발견) PackageLayer.py:975 RectangleTube 오타(materialManage·nodesetManagerr) — 솔리드 RectangleTube 메시 모드 AttributeError · S
 - [ ] A132 (K4 발견) PKG 다각형(OE) 블록이 파일 끝에 닿으면 IndexError traceback · S
 
+- [ ] A133 (Z1 발견) part_doe 의 apply_step(기본 1)이 THERM 스텝을 가리키면 이동이 어느 스텝 설정에도 안 들어가고 prepare 알림도 없음 · S · C5
+- [ ] A134 (Z1 발견) THERMAL_LOAD Ambient TempCurve 숫자 아닌 줄 → ValueError traceback · S · M5
+- [ ] A135 (Z1 발견) KMM 판 어긋남 검사(_unread_table_keys) 실패는 결정적인데 여전히 재시도 · S · C5
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -212,6 +216,7 @@
 - [x] M4 → main
 - [x] R6 → main(KooImportMerger·KooMeshImporter·KooRawCoordTransform 등 M4 와 다른 자리) — m4 [A102] XY·XZ 통합 실패 → 281d221 로 고침
 - [x] K4 → main(1a0daa2)
+- [x] Z1 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
