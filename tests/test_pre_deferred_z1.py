@@ -480,7 +480,7 @@ def test_a114c():
 
 
 TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113,
-         "A114A": test_a114a, "A114B": test_a114b}   # A114C 는 고친 커밋에서 잇는다
+         "A114A": test_a114a, "A114B": test_a114b, "A114C": test_a114c}
 
 
 def main():

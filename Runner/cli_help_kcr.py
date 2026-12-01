@@ -551,8 +551,8 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
            "ICPower 전용 (셸·솔리드 파트마다 rho·hc·tc — 빠지면 KMM 이 파트를 짚고 종료 코드 1)"),
          K("simulation_params.thermal.dynamic_relaxation", "true | {nrcyck, drtol, drfctr, drterm}", "없음",
            "THERM 뒤 단계로 넘기는 열응력을 DR 로 안정화(준정적) — 다음 단계 덱에 *CONTROL_DYNAMIC_RELAXATION. 기본 250·0.01·0.995, "
-           "drterm 없으면 그 THERM 의 ENDTIM. 스텝(step_params)·조건마다 덮을 수 있다. 전역 simulation_params.dynamic_relaxation 은 "
-           "THERM 에 걸리지 않는다(prepare 가 알린다)"),
+           "drterm 없으면 그 THERM 의 ENDTIM. 스텝(step_params)·조건마다 덮을 수 있다. 켜면 그 THERM 의 DTMIN 도 dtmin 미지정 시 "
+           "0.01(DROP 의 DR 게이팅과 같다). 전역 simulation_params.dynamic_relaxation 은 THERM 에 걸리지 않는다(prepare 가 알린다)"),
          K("simulation_params.thermal_carry", "stress_only | hold_temperature", "stress_only",
            "THERM 뒤 낙하·충격 단계가 넘겨받은 열하중을 — 지우고 잔류응력만(stress_only) / UniformChamber 램프를 마지막 값으로 평탄화해 "
            "온도 유지(hold_temperature). ICPower 온도장(*LOAD_THERMAL_D3PLOT)은 어느 쪽이든 지운다(유지할 수 없다). 스텝마다는 "

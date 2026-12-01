@@ -2325,15 +2325,19 @@ OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{th
             from Runner.StepConfigBuilder import build_dtmin_line
             _is_thermal_solve = (str(thermal_type) == "ICPower"
                                  and str(_therm_get("phase", "thermal")) == "thermal")
+            # DR 게이팅 — 전역 dynamic_relaxation(예전) 또는 이 THERM 의 thermal.dynamic_relaxation(A40, 스텝·조건마다)이면 dtmin 미지정 시
+            # 0.01. 예전엔 thermal 쪽 DR 이 DTMIN 을 켜지 않았다 — DROP 은 그 스텝 DR 이 켜지면 켠다(미룬 일 A114)
+            _therm_dr = _therm_get("dynamic_relaxation", False)
             dtmin_block = "" if _is_thermal_solve else build_dtmin_line(
-                _therm_get("dtmin", sim_params.get("dtmin")), sim_params)
+                _therm_get("dtmin", sim_params.get("dtmin")),
+                {"dynamic_relaxation": sim_params.get("dynamic_relaxation") or _therm_dr})
             # 다음 단계로 넘기는 열응력을 DR 로 안정화(미룬 일 A40) — thermal.dynamic_relaxation(true | {nrcyck, drtol, drfctr, drterm},
             # 스텝·조건마다 덮을 수 있다). DROP·IMPACT 와 같은 헬퍼 — drterm 이 없으면 이 단계 ENDTIM(tFinal, 없으면 램프). 전역
             # simulation_params.dynamic_relaxation 은 예전처럼 THERM 에 걸지 않는다. ICPower 열해석 pass1 은 이월 입구가 없어 뺀다(pass2 가
             # 넘긴다). 키가 없으면 "" (회귀 0)
             from Runner.StepConfigBuilder import build_dynamic_relaxation_lines
             dr_block = "" if _is_thermal_solve else build_dynamic_relaxation_lines(
-                {"dynamic_relaxation": _therm_get("dynamic_relaxation", False)}, _tfinal or ramp_time)
+                {"dynamic_relaxation": _therm_dr}, _tfinal or ramp_time)
 
             config_content = f"""*Inputfile
 {model_file}
