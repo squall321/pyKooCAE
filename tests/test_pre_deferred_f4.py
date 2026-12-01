@@ -8,6 +8,8 @@
          시편 윗면(시편 요소 꼴이 그 연직선과 만나는 가장 높은 점)을 충격점으로 쓴다. 시편 윗면이 zMax 이면 예전 그대로
   [A180] (F3 발견) DWI 받침 벽 처방 운동 곡선(*DEFINE_CURVE)이 누적 단계마다 하나씩 쌓였다(DTI 는 벽 파트·처방 운동만 지웠다) → DWI 가
          dynaintoinitial.txt 에 *RemoveCurvebyID 로 번호를 적고 DTI 가 남은 카드가 쓰지 않을 때만 지운다(F3 A165 와 같은 지시 줄 꼴)
+  [A181] (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 번호를 자동 번호로 다시 매겼다(사라지지는 않았다) → 덱 번호를 그대로 쓴다(겹치면 A167
+         규칙 — 자동 번호 쪽을 옮기고, 종류가 다른 덱 번호끼리는 둘 다 그 번호). 번호 칸이 비면 예전처럼 자동 번호
 
 실행: venv312/bin/python tests/test_pre_deferred_f4.py [항목…]   (항목 없으면 모두 — 예: a179)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -262,9 +264,65 @@ def a180():
           f"rc={rc} {[C.directive(r[2], 'RemoveCurvebyID') for r in rs]} " + log[-300:])
 
 
+# ── A181 *BOUNDARY_SPC_NODE_ID 덱 번호 ─────────────────────────────────────────────────────────────────────────────
+def spcn_id(i, nid, title="fix", dofs=(1, 1, 1, 0, 0, 0)):
+    return "*BOUNDARY_SPC_NODE_ID\n" + (f"{i:10d}{title}\n" if i is not None else f"{'':10}{title}\n") + f10(nid, 0, *dofs)
+
+
+def spcn_ids(t):
+    """*BOUNDARY_SPC_NODE_ID 블록마다 (ID, 제목, 절점) — 덱 차례대로."""
+    out = []
+    for kw, rows in C.blocks_like(t, "*BOUNDARY_SPC_NODE_ID"):
+        if len(rows) >= 2:
+            out.append((R.try_(lambda: int(rows[0][:10]), -1), rows[0][10:].strip(), R.try_(lambda: int(rows[1][:10]), -1)))
+    return out
+
+
+def a181():
+    print("[A181] *BOUNDARY_SPC_NODE_ID 의 덱 번호를 지킨다(예전엔 자동 번호로 다시 매겼다 — 사라지지는 않았다), 겹치면 A167 처럼")
+    d, rc, log = R.run("f4_a181_one", {"model.k": R.cube_deck(spcn_id(100, 1, "fix100"))})
+    st = spcn_ids(R.read(d, "model_trans.k"))
+    check("[A181] TRANSFORM 0 *BOUNDARY_SPC_NODE_ID 100(fix100): 번호 100·제목·절점 1 그대로(예전엔 번호 1)",
+          rc == 0 and st == [(100, "fix100", 1)], f"rc={rc} {st} " + log[-300:])
+    d, rc, log = R.run("f4_a181_two", {"model.k": R.cube_deck(spcn_id(7, 1, "a") + spcn_id(3, 2, "b"))})
+    st = spcn_ids(R.read(d, "model_trans.k"))
+    check("[A181] *BOUNDARY_SPC_NODE_ID 7·3: 덱 차례·번호 그대로(예전엔 1·2)", rc == 0 and st == [(7, "a", 1), (3, "b", 2)], f"rc={rc} {st}")
+    # 자동 번호 경계(*BOUNDARY_SPC_NODE — 번호 1)와 덱 번호 1 이 겹친다 — 둘 다 남고 덱 번호는 그대로(A167 규칙)
+    d, rc, log = R.run("f4_a181_auto", {"model.k": R.cube_deck(F3.A167_SPCN + spcn_id(1, 2, "deck1"))})
+    t = R.read(d, "model_trans.k")
+    st = F3.bnd_state(t)
+    check("[A181] *BOUNDARY_SPC_NODE(자동 1) + *BOUNDARY_SPC_NODE_ID 1: 둘 다 남고 덱 번호 1 그대로",
+          rc == 0 and spcn_ids(t) == [(1, "deck1", 2)] and F3.has(st, "*BOUNDARY_SPC_NODE", 1), f"rc={rc} {st}")
+    # 종류가 다른 덱 번호끼리(LS-DYNA 는 키워드 종류마다 따로 센다) — SPC_NODE_ID 1 과 SPC_SET_ID 1
+    d, rc, log = R.run("f4_a181_kinds", {"model.k": R.cube_deck(F3.A167_SET + spcn_id(1, 2, "node1") + F3.a167_ssid(1))})
+    t = R.read(d, "model_trans.k")
+    st = F3.bnd_state(t)
+    check("[A181] *BOUNDARY_SPC_NODE_ID 1 + *BOUNDARY_SPC_SET_ID 1: 둘 다 남고 번호도 둘 다 1",
+          rc == 0 and spcn_ids(t) == [(1, "node1", 2)] and F3.has(st, "*BOUNDARY_SPC_SET_ID", 5, 1), f"rc={rc} {st}")
+    # 번호 칸이 빈 *BOUNDARY_SPC_NODE_ID — 예전처럼 자동 번호
+    d, rc, log = R.run("f4_a181_blank", {"model.k": R.cube_deck(spcn_id(None, 1, "noid"))})
+    st = spcn_ids(R.read(d, "model_trans.k"))
+    check("[A181] 번호 칸이 빈 *BOUNDARY_SPC_NODE_ID: 예전처럼 자동 번호(1)·제목·절점 그대로", rc == 0 and st == [(1, "noid", 1)], f"rc={rc} {st}")
+    # 모드 길 — DROP·DTI 에서도 덱 번호가 이어진다, DROP 바닥 고정(SPC_BottomFix)은 그 뒤 번호
+    model = R.cube_deck(spcn_id(100, 1, "fix100"))
+    d, rc, log = R.run("f4_a181_drop", {"model.k": model}, R.drop([0], "RunID,101\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    deck1, txt1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    bf = [b for k, b, f in F3.bnd_state(deck1) if k == "*BOUNDARY_SPC_SET_ID"]
+    check("[A181] DROP: DropSet.k 의 *BOUNDARY_SPC_NODE_ID 100 그대로, 바닥 고정 SPC_SET_ID 는 100 과 겹치지 않는다",
+          rc == 0 and spcn_ids(deck1) == [(100, "fix100", 1)] and bf and 100 not in bf, f"rc={rc} {spcn_ids(deck1)} {bf} " + log[-300:])
+    _, rc2, log2, t2 = C.dti("f4_a181_dti", "DropSet.k", deck1, txt1, C.dynain_of(model))
+    check("[A181] DTI: _dti.k 에 *BOUNDARY_SPC_NODE_ID 100 그대로", rc2 == 0 and spcn_ids(t2) == [(100, "fix100", 1)], f"rc={rc2} {spcn_ids(t2)}")
+    # IMPORT_MERGE_K — 가져온 덱의 경계는 예전처럼 기준 덱 번호 뒤 새 번호로 더한다(사라지지 않는다)
+    d, rc, log = R.run("f4_a181_imo", {"base.k": R.cube_deck(), "imp.k": R.cube_deck(spcn_id(100, 1, "imp100"))}, R.IMO)
+    st = spcn_ids(R.read(d, "base_imported.k"))
+    check("[A181] IMPORT_MERGE_K 가져온 *BOUNDARY_SPC_NODE_ID 100: 하나 옮긴다(가져온 경계는 예전처럼 새 번호)",
+          rc == 0 and len(st) == 1 and st[0][1] == "imp100", f"rc={rc} {st} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a179)
-    for f in (a179, a180):
+    for f in (a179, a180, a181):
         if only and f.__name__ not in only:
             continue
         try:

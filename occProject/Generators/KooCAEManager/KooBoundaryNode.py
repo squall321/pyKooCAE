@@ -864,6 +864,12 @@ class KooBoundaryNodeManager:
         self.AddBoundary(boundary)
         return boundary
 
+    def CreateBoundarySPCNodewithID(self, bid, name, node, cid=0, dofx=0, dofy=0, dofz=0, dofrx=0, dofry=0, dofrz=0):
+        boundary = KooBoundarySPCNode(bid,node,name,cid,dofx,dofy,dofz,dofrx,dofry,dofrz)
+        boundary._deck_id = True   # 덱 번호 — 출력에 그대로 쓴다(미룬 일 A181 — 예전엔 자동 번호로 다시 매겼다. 겹치면 A167 처럼)
+        self.AddBoundary(boundary)
+        return boundary
+
     def CreateBoundarySPCNodes(self, nodes=[], cids=[], dofxs=[], dofys=[], dofzs=[], dofrxs=[], dofrys=[], dofrzs=[], name=""):
         self.maxid += 1
         boundary = KooBoundarySPCNodes(self.maxid,name,nodes,cids,dofxs,dofys,dofzs,dofrxs,dofrys,dofrzs)
@@ -1054,7 +1060,10 @@ class KooBoundaryNodeManager:
             node = _get_node_or_none(nid)
             if node is None:
                 return
-            self.CreateBoundarySPCNode(node,cid,dofx,dofy,dofz,dofrx,dofry,dofrz,name)
+            if id_ > 0:   # R16 *BOUNDARY_SPC_NODE_ID 의 ID 카드 번호 — 덱 번호를 그대로 쓴다(미룬 일 A181). 빈 칸이면 예전처럼 자동 번호
+                self.CreateBoundarySPCNodewithID(id_,name,node,cid,dofx,dofy,dofz,dofrx,dofry,dofrz)
+            else:
+                self.CreateBoundarySPCNode(node,cid,dofx,dofy,dofz,dofrx,dofry,dofrz,name)
 
         elif header == "*BOUNDARY_SPC_SET":
             if len(dynaBoundaryNode) < 2:
