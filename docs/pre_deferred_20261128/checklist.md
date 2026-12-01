@@ -121,7 +121,7 @@
 - [x] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S → **serviceApptainers/BuildAll.sh(백업 .bak-20261201-f6) — Post 날짜 KST, Post 판 해시·release.json, Pre·Post 따로 --release-json/--sums, SKIP_NOTIFY 는 ALL_SKIP_NOTIFY 로 따로. 문법·논리만 확인(굽기로 끝까지는 다음 통합 굽기 때)**
 - [x] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S → **11-30: SIF 안 VERSION 첫 줄 v142(KooSlurm 정규식으로 읽힘), 판 해시·release.json 만듦, 헤드 교체**
 - [x] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21 → **502515a — --jobs=${NUITKA_JOBS:-8}(기본 그대로)**
-- [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S
+- [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S · C4 c44121a — test_result_return SIF 모드(호스트 전용 12개 건너뜀). pytest·pyDOE·gmsh 는 남음(일부)
 - [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
 - [ ] A79 낡은 메모리 표기 · S
 - [x] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh → **502515a(build_without·build_all_312·build_KooChainRun_312 가 시작 때 커밋을 잡아 lib/<모듈>/BUILD_COMMIT) + BuildSmartTwinPreprocessor.sh(백업 .bak-20261201-bc)가 그것을 판 글자·release.json 에 — 셋 같으면 그 커밋, 다르면 KMM=…,KCR=…,KAM=…, 없으면 unknown(세 경우 set -euo pipefail 로 시험)**
@@ -131,21 +131,21 @@
 - [ ] A85 (M2 발견) Fast 차분 기록기(WriteStreamDeltaKeyword)가 새 *SET_SEGMENT 를 쓰지 않음 — 여러 각도 + RobustContact 덱이 없는 세그먼트 묶음을 가리킨 채 rc 0 · M
 - [ ] A86 (M2 발견) 여러 각도 + 모델 AUTOMATIC_GENERAL — 캐시 판에 원본 GENERAL 이 남고 각도 2 부터 변환이 안 됨, 비 Fast 여러 각도는 각도마다 만든 묶음을 되돌리지 않음 · M
 - [x] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M · R2 56d4044 — 통과 인클루드가 모드 덱에서 빠질 때 ⚠️(일부), 리더 둘은 R3 · R3 — 카드 2 없는 MAT_ADD_EROSION 덤프·INITIAL_STRESS_SOLID_SET LARGE=1(완료)
-- [ ] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M
+- [x] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M → **5ef2524·5ed9f9f·aac4362 — finish-step(provenance·health·inline deep, 0/1/3), large-scale .report_root(DropSet.json·sphere_report.sh). health 블록 없으면 판정 기록만**
 
 - [ ] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M
 - [ ] A91 (M1 발견) *RIGIDWALL_GEOMETRIC_FLAT XHEV — TRANSFORM 은 R16 문구대로 점, DROP 원점 이동(20b769d)은 방향으로 봐 어긋남. LS-DYNA 확인 필요(C-1) · S
 - [x] A92 (M1 발견) KMM 기록기의 오면체 꼴(N1 N2 N3 N3 N4 N5 N6 N6)이 R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 다르고 리더가 육면체로 다시 읽는 듯 — 확인 · S~M → **R3 — 두 꼴을 PENTA6 으로 읽고 읽은 꼴로 씀, 각뿔은 퇴화 육면체 그대로(실제 덱 각뿔 1216개가 망가지던 것 해결), PENTA6 아래 면 법선 바깥. 🔴 오면체 덱의 RobustContact 세그먼트에서 맞댄 안쪽 면이 빠짐(의도)**
 - [ ] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S
 
-- [ ] A94 (C2 발견) 운영 KCR 바이너리에 KooCAEManager(KooIncludeManager)가 묶여 있지 않아 stage-in include 복사가 늘 실패(debug 한 줄로 묻힘, 지금은 ⚠️) — DeckScan include 목록으로 옮기게 · M
-- [ ] A95 (C2 발견) 잡 스크립트 시작의 `find … -name "*.lock" -mmin +10 -delete` 가 10분 넘게 쥔 simulation_index.json.lock 을 지울 수 있음(flock 은 mtime 을 안 바꿈) · S
-- [ ] A97 (C2 발견) DeckScan 이 *ELEMENT_MASS 의 PID 를 엉뚱한 칸에서 읽음 · S
+- [x] A94 (C2 발견) 운영 KCR 바이너리에 KooCAEManager(KooIncludeManager)가 묶여 있지 않아 stage-in include 복사가 늘 실패(debug 한 줄로 묻힘, 지금은 ⚠️) — DeckScan include 목록으로 옮기게 · M → **ceeeb14 — DeckScan.stage_targets 로 상대 경로 include 를 같은 상대 자리로(절대 경로 그대로, ../ 밖은 ⚠️), *INCLUDE 여러 이름·' +' 이어 쓰기**
+- [x] A95 (C2 발견) 잡 스크립트 시작의 `find … -name "*.lock" -mmin +10 -delete` 가 10분 넘게 쥔 simulation_index.json.lock 을 지울 수 있음(flock 은 mtime 을 안 바꿈) · S → **cb0f345 — 잡 스크립트 넷에서 stale lock find 줄을 뺌(러너 쪽은 a878852 에서 이미 걷음, NFSv4.1 임대로 풀림)**
+- [x] A97 (C2 발견) DeckScan 이 *ELEMENT_MASS 의 PID 를 엉뚱한 칸에서 읽음 · S → **566775b — EID·ID·MASS(16칸)·PID R16 꼴, _NODE_SET 같음, _MATRIX 4줄 한 요소**
 
 - [ ] A98 (K1 발견) PackageGenerator 의 *Define 읽기 — 점 곡선(Curve) 블록이 뒤 블록 머리 줄을 삼킴(뒤 블록이 빠지고 rc 0), 빠지는 CurveFunction 블록이 `*` 줄에서 continue 로 breakMode 검사를 건너뛰어 다음 절(*Material)을 삼킴(지금은 ⚠️ 만) · S~M
 
-- [ ] A99 (V1 발견) prepare 캠페인 훑기(D3plotGate.delete_consistency)가 TMPDIR 형제 폴더 수천 개를 읽음 · S · C4
-- [ ] A100 (V1 발견) Runner/_test_vibration_load_curve_roundtrip.py 가 작업 폴더에 빈 MinimumModel.k 를 남김 · S · C4
+- [x] A99 (V1 발견) prepare 캠페인 훑기(D3plotGate.delete_consistency)가 TMPDIR 형제 폴더 수천 개를 읽음 · S · C4 → **4635aec — 부모가 TMPDIR·/tmp·/var/tmp 인 캠페인은 그 폴더 안만(시험 80 s → 8 s), /data/<사용자> 형제 비교는 그대로**
+- [x] A100 (V1 발견) Runner/_test_vibration_load_curve_roundtrip.py 가 작업 폴더에 빈 MinimumModel.k 를 남김 · S · C4 → **9bbac78**
 - [ ] A101 (V1 — A61 에서 뺌) submit_with_throttle(sbatch 7곳 통합) · L · 위험 높음
 - [x] (V1 발견·고침) mode_sequence "VIB" 스텝이 'VIB,1' 기본 템플릿으로 가 KMM 이 모드를 몰랐음 → 8ca6414
 
@@ -164,6 +164,7 @@
 - [x] R2 → main(1b038d0)
 - [x] V1 → main(rebase 뒤, KooMeshModifier.py 는 R2 와 다른 자리라 충돌 없음)
 - [x] R3 → main(8c3e7b4)
+- [x] C4 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
