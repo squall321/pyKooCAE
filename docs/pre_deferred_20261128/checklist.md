@@ -79,15 +79,15 @@
 - [x] A48 계산 노드 squashfuse 정리를 잡 자기 APPTAINER_TMPDIR 로 좁히기(+ sleep(5)) · M · **위험 높음** — 노드 실검증 막힘(C-2) · v139/cn:109,151 → **ef4997d — environment.squashfuse_cleanup: job(이 잡 cgroup·TMPDIR 만, settle()), 기본 user 는 예전 그대로. 노드 실검증 못 함(B34)**
 
 ### V1 진동
-- [ ] A62 P4 relative_mode 노출(지금 "Explicit" 고정) · S · VIB/PHASES.md:62
-- [ ] A64 P6 CircuitSuggester · S~M · PHASES.md:98
-- [ ] A65 CSV 곡선·curve_library · S~M · VibrationSource.py:254,602
-- [ ] A66 list-vibration-sources·validate-scenario · S · PHASES.md:145
-- [ ] A67 진동 시험·예제·회귀 R1~R10(tests/·Examples/vibration_source 없음) · S~M · PHASES.md:153
-- [ ] A68 DOE ≥1000 streaming · M · VIB/PLAN.md:53
-- [ ] A63 P5 절점·세그먼트 하중(LoadTarget, Part 기본이면 바이트 동일, SF 단위계는 B13) · L
-- [ ] A61 P3 cap_combination·가드·미리보기(throttle 은 따로) · M
-- [ ] A83 (B12 결정) max_doe_count 기본 500 을 쓸 때 경고, 문서(IMPLEMENTATION·DECISIONS_OPEN)를 「기본 500, 시나리오로 바꿈」으로 · S
+- [x] A62 P4 relative_mode 노출(지금 "Explicit" 고정) · S · VIB/PHASES.md:62 → **968a01d — Explicit·VolumeProportional(PartList+ReferencePart), MassProportional 은 KMM 에 없어 prepare 에서 멈춤**
+- [x] A64 P6 CircuitSuggester · S~M · PHASES.md:98 → **69d1514 — Runner/CircuitSuggester.py + suggest-circuits(검토용 JSON), --token 휴리스틱**
+- [x] A65 CSV 곡선·curve_library · S~M · VibrationSource.py:254,602 → **66683bf — kind csv·library_lookup, source_type curve_library**
+- [x] A66 list-vibration-sources·validate-scenario · S · PHASES.md:145 → **59446aa — list-vibration-sources [--json]·validate-scenario(0/1/2/3)**
+- [x] A67 진동 시험·예제·회귀 R1~R10(tests/·Examples/vibration_source 없음) · S~M · PHASES.md:153 → **7707ef0 — tests/test_vibration_regression.py R1~R10(R5·R6·R10 건너뜀), Examples/vibration_source**
+- [x] A68 DOE ≥1000 streaming · M · VIB/PLAN.md:53 → **19bb10f — 진동 DOE > 1000 이면 vibration_common + doe_index.jsonl(일부 — doe_angles·scenarios[] 는 남음)**
+- [x] A63 P5 절점·세그먼트 하중(LoadTarget, Part 기본이면 바이트 동일, SF 단위계는 B13) · L → **66d69ff — NodeSet → *LOAD_NODE_SET(SF=계수÷절점 수), SegmentSet → *LOAD_SEGMENT_SET_ID(압력), Force·Explicit 만(일부 — Acceleration·부호는 B13)**
+- [x] A61 P3 cap_combination·가드·미리보기(throttle 은 따로) · M → **75bd17b — C(n,k) 를 먼저 세어 넘으면 조합을 안 만듦, prepare --yes. submit_with_throttle 은 뺌(A101)**
+- [x] A83 (B12 결정) max_doe_count 기본 500 을 쓸 때 경고, 문서(IMPLEMENTATION·DECISIONS_OPEN)를 「기본 500, 시나리오로 바꿈」으로 · S → **4a7ee0a — 키 없으면 기본 500 + ⚠️, 넘으면 prepare 종료 2, DECISIONS Q8 결정 바뀜 기록**
 
 ### K1 KAM
 - [x] A69 AIRMESH 예제 사다리 4종 · S · AirMesh_checklist.md:49 → **c042f4a — Examples/automatedmodeller/airmesh_ladder(단일·다중·조대·고장 주입, run.sh + check_ladder.py)**
@@ -144,6 +144,11 @@
 
 - [ ] A98 (K1 발견) PackageGenerator 의 *Define 읽기 — 점 곡선(Curve) 블록이 뒤 블록 머리 줄을 삼킴(뒤 블록이 빠지고 rc 0), 빠지는 CurveFunction 블록이 `*` 줄에서 continue 로 breakMode 검사를 건너뛰어 다음 절(*Material)을 삼킴(지금은 ⚠️ 만) · S~M
 
+- [ ] A99 (V1 발견) prepare 캠페인 훑기(D3plotGate.delete_consistency)가 TMPDIR 형제 폴더 수천 개를 읽음 · S · C4
+- [ ] A100 (V1 발견) Runner/_test_vibration_load_curve_roundtrip.py 가 작업 폴더에 빈 MinimumModel.k 를 남김 · S · C4
+- [ ] A101 (V1 — A61 에서 뺌) submit_with_throttle(sbatch 7곳 통합) · L · 위험 높음
+- [x] (V1 발견·고침) mode_sequence "VIB" 스텝이 'VIB,1' 기본 템플릿으로 가 KMM 이 모드를 몰랐음 → 8ca6414
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -151,6 +156,7 @@
 - [x] C2 → main(a4714f9)
 - [x] K1 → main(e40704d)
 - [x] R2 → main(1b038d0)
+- [x] V1 → main(rebase 뒤, KooMeshModifier.py 는 R2 와 다른 자리라 충돌 없음)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -168,7 +174,7 @@
 | B10 | 물성 파일 경로 | 사용자가 줌 | 입력 필요 |
 | B11 | 진동 P2.12 하드코드 검사 HOLD | 검토 뒤 커밋 / 버림 | 보류 |
 | B12 | 진동 DOE 정책 — Q8 「명시 강제」와 코드 기본값 500 이 어긋남 | Q8 대로 / 기본값 500 을 문서화 | **결정(11-28): 기본 500 + 경고, 문서 고침 → A83** |
-| B13 | 진동 SF 단위계(UNITS.md) | 사용자 검토 | 입력 필요 |
+| B13 | 진동 SF 단위계(UNITS.md) — (V1) 셋 하중 Acceleration 의 뜻, 부호(파트 대상 *LOAD_BODY_GENERALIZED 는 양의 값이 음의 방향 · *LOAD_NODE_SET 은 + 방향 — 지금 파트 대상 출력도 LS-DYNA 확인 안 됨) | 사용자 검토 | 입력 필요 |
 | B14 | components_ref | 다시 연다 / YAGNI | YAGNI(현행) |
 | B15 | 15파이 충격체 500 g 대 600 g | — | 입력 필요 |
 | B16 | H8·H9 전달이 닿았는지 | — | 확인만 |
@@ -190,6 +196,7 @@
 | B32 | (C3) impact_conditions 의 exclude_parts — 그 파트를 FEM 덱에서 지울지 남길지, KMM 에 파트 빼기 기능을 넣을지. 여러 스텝의 뜻(지금은 「같은 조건 되풀이」, 1·2차 충돌 잇기는 새 설계) | 지움 / 남김 / 그대로 막음 | 그대로 막음(현행) |
 | B33 | (C3) IMPACT 재질 기본값(밀도 7.85e-9·E 2.01e5 — mm-t-s)을 SI·ms 덱에서 | 덱 단위계로 바꿈 / 알림만(현행) | 사용자 판단 |
 | B34 | (C2) squashfuse 정리 기본을 user → job 으로 — 🔴 헤드가 Slurm 노드(gpu 파티션, 지금 inval)라 거기서 KCR 잡이 돌면 기본 정리가 서비스 컨테이너를 죽일 수 있음. 기본 정리의 findmnt 조건 '/tmp' 는 /opt/tmp/apptainer_job_<이웃> 도 건다 | 노드 실검증(C-2) 뒤 job 으로 / 그대로 | 노드 실검증 뒤 결정 |
+| B35 | (V1) VIB 와 다른 모드를 섞은 mode_sequence 의 정책 | 허용 / 막음 | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
