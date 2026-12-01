@@ -21,6 +21,11 @@
   [A99] prepare·submit 의 캠페인 훑기(D3plotGate.delete_consistency)가 캠페인 폴더의 부모를 묶음 폴더로 보고 형제 */runner_config*.json
         을 모두 읽었다 — 캠페인이 TMPDIR 바로 아래면 남의 캠페인 수천 개를 읽고 남의 값으로 ⚠. 임시 폴더 뿌리(TMPDIR·/tmp·/var/tmp)
         바로 아래면 그 캠페인 폴더 안만, 묶음 폴더(stcx R1·R2·R3 꼴)의 형제 비교는 그대로
+  [A88] ① large-scale 단계 마무리 — KooChainRun finish-step(Runner/LargeScaleStep.py)이 단계 폴더에 provenance.json·health.json
+        (덱 = LS-DYNA 에 넘긴 것)·deep(postprocess)을 쓰고 끝 코드 0·1(invalid 적용)·3(deep 만 실패). 판정 모드: KCR_HEALTH >
+        health.enabled·enforce > 블록 없으면 기록만. 배열 스크립트는 health 블록·postprocess.enabled 가 있을 때만 LS-DYNA 뒤 그 줄(rc 1 이면
+        .lock 없이 exit 1, 3 이면 단계를 마침), 없으면 예전 바이트(C1 [A45] GOLDEN). health <runner_config> 는 large-scale 단계 폴더를 본다
+        (실제 정상 런 픽스처 /data/koopark/Test_005_Fibonacci_100 이 없으면 건너뜀)
 
       고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
@@ -381,7 +386,188 @@ def test_a99():
     other.joinpath("runner_config.json").unlink()
 
 
-TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99}
+# ── [A88] large-scale 단계 마무리(출처·건강·deep)·종합 리포트 자리 ───────────────────────────────────────
+REAL_RUN = Path("/data/koopark/Test_005_Fibonacci_100/output/Run_20260602_200105_01cc5f")   # 실제 정상 런(KC-02 시험과 같은 것)
+FAKE_APPTAINER_DEEP = r"""#!/bin/bash
+# 가짜 apptainer — 'exec … python3 -m koo_deep_report RUN -o REPORT …' 이면 REPORT 에 FAKE_DEEP_WRITES 의 파일을 쓴다
+args=("$@")
+for ((i=0; i<${#args[@]}; i++)); do
+    [ "${args[$i]}" = "--help" ] && { echo "usage: koo_deep_report"; exit 0; }
+    [ "${args[$i]}" = "-o" ] && out="${args[$((i+1))]}"
+done
+echo "$*" >> "${FAKE_DEEP_LOG:-/dev/null}"
+mkdir -p "$out"
+for f in ${FAKE_DEEP_WRITES-result.json analysis_result.json}; do echo '{"ok": 1}' > "$out/$f"; done
+exit 0
+"""
+
+
+def ls_step(parent, tag, normal=True):
+    """large-scale 단계 폴더 하나(runid_00002/Step001) — 실제 정상 런의 d3hsp·mes0000·glstat·step_config 를 단계 폴더에 바로, 덱은
+    고정 이름이 아닌 model_DA.k(링크). normal=False 면 정상 종료 문구를 지운다."""
+    step = Path(parent) / tag / "runid_00002" / "Step001"
+    step.mkdir(parents=True)
+    for n in ("d3hsp", "mes0000", "glstat"):
+        t = (REAL_RUN / "Output" / n).read_text(encoding="utf-8", errors="replace")
+        if not normal:
+            t = t.replace("N o r m a l    t e r m i n a t i o n", " " * 36)
+        (step / n).write_text(t, encoding="utf-8")
+    (step / "step_config.txt").write_text((REAL_RUN / "step_config.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    os.symlink(REAL_RUN / "DropSet.k", step / "model_DA.k")
+    (step / "metadata.json").write_text(json.dumps({"angle": {"roll": 10.0, "pitch": 20.0, "yaw": 0.0}, "doe_index": 2}))
+    return step
+
+
+def ls_config(parent, **blocks):
+    d = Path(parent)
+    (d / "output").mkdir(exist_ok=True)
+    rc = {"project": {"name": "LsC4", "output_dir": str(d / "output"), "model_file": str(REAL_RUN / "DropSet.k")},
+          "environment": {"ncpu": 1}, **blocks}
+    p = d / "runner_config.json"
+    p.write_text(json.dumps(rc, indent=1), encoding="utf-8")
+    return p
+
+
+def test_a88_finish():
+    print("[A88] ① large-scale 단계 마무리(finish-step) — 출처·건강 판정·deep, 배열 스크립트 배선(health·postprocess 가 있을 때만)")
+    if not (REAL_RUN / "Output" / "d3hsp").is_file():
+        SKIPS.append(f"[A88] 단계 마무리 판정 — 실제 정상 런 픽스처가 없다({REAL_RUN})")
+        print("  건너뜀 — 픽스처 없음")
+        return
+    from Runner.LargeScaleStep import finish_step
+    base = Path(tempfile.mkdtemp(prefix="c4_a88_", dir=WORK))
+    sif = base / "fake_post.sif"
+    sif.write_text("")
+    fake = base / "fake_bin"
+    fake.mkdir()
+    (fake / "apptainer").write_text(FAKE_APPTAINER_DEEP)
+    os.chmod(fake / "apptainer", 0o755)
+
+    def run(tag, normal=True, env=None, **blocks):
+        root = base / tag
+        root.mkdir()
+        rcp = ls_config(root, **blocks)
+        step = ls_step(root, "data", normal)
+        old = {k: os.environ.get(k) for k in ("KCR_HEALTH", "PATH", "FAKE_DEEP_WRITES")}
+        os.environ["PATH"] = f"{fake}:{old['PATH']}"
+        for k, v in (env or {}).items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                rc = finish_step(str(step), str(rcp), deck=str(step / "model_DA.k"), doe=3, step=1, solver_rc=0)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        H = json.loads((step / "health.json").read_text()) if (step / "health.json").exists() else None
+        P = json.loads((step / "provenance.json").read_text()) if (step / "provenance.json").exists() else None
+        return rc, H, P, step, buf.getvalue()
+
+    env0 = {"KCR_HEALTH": None}
+    rc, H, P, step, out = run("good", env=env0, health={"binout": False})
+    check("(1) health 블록 + 정상 단계 → 0 · health.json valid/warn · provenance(runid_00002_Step001·DOE 3·덱 model_DA.k·completed)",
+          rc == 0 and H and H["verdict"] in ("valid", "warn") and P and P.get("run_key") == "runid_00002_Step001"
+          and P.get("doe") == 3 and (P.get("deck") or {}).get("path", "").endswith("model_DA.k") and P.get("status") == "completed"
+          and H.get("target_end_time_source") == "덱 ENDTIM", f"{rc} {H and H.get('verdict')} {P and P.get('status')} {out[-300:]}")
+    rc, H, P, step, out = run("bad", normal=False, env=env0, health={"binout": False})
+    check("(2) health 블록 + 정상 종료 문구 없는 단계 → 1(배열 스크립트는 .lock 을 쓰지 않는다) · invalid · provenance failed",
+          rc == 1 and H and H["verdict"] == "invalid" and P and P.get("status") == "failed", f"{rc} {H and H.get('verdict')} {out[-300:]}")
+    rc, H, P, step, out = run("bad_rec", normal=False, env=env0, health={"binout": False, "enforce": False})
+    check("(3) health.enforce false → 판정은 invalid 로 남기고 0", rc == 0 and H and H["verdict"] == "invalid", f"{rc} {out[-300:]}")
+    rc, H, P, step, out = run("bad_nohealth", normal=False, env=env0, postprocess={"enabled": True, "auto_deep": False})
+    check("(4) health 블록 없음(postprocess 만) → record — invalid 를 남기고 0(사용자가 켜지 않은 판정으로 배열을 막지 않는다)",
+          rc == 0 and H and H["verdict"] == "invalid" and "기록만" in out, f"{rc} {out[-300:]}")
+    rc, H, P, step, out = run("bad_off", normal=False, env={"KCR_HEALTH": "off"}, health={"binout": False})
+    check("(5) KCR_HEALTH=off → health.json 없음 · 0 · provenance 는 남김", rc == 0 and H is None and P is not None, f"{rc} {out[-300:]}")
+    pp = {"enabled": True, "sif_path": str(sif)}
+    rc, H, P, step, out = run("deep", env=env0, health={"binout": False}, postprocess=pp)
+    rep = step / "report"
+    check("(6) postprocess.enabled → 단계 폴더 deep_report.sh(RUN_DIR = 단계 폴더) inline · report/ 완결 · 0 · provenance 후처리 rc 0",
+          rc == 0 and (step / "deep_report.sh").is_file() and f'RUN_DIR="{step}"' in (step / "deep_report.sh").read_text()
+          and (rep / "result.json").is_file() and (P or {}).get("postprocess", {}).get("rc") == 0
+          and (P or {}).get("postprocess", {}).get("report_complete") is True, f"{rc} {(P or {}).get('postprocess')} {out[-300:]}")
+    rc, H, P, step, out = run("deep_fail", env={**env0, "FAKE_DEEP_WRITES": ""}, health={"binout": False}, postprocess=pp)
+    check("(7) deep 이 빈 리포트(3) → 끝 코드 3(배열 스크립트는 단계를 마친다) · provenance 후처리 rc 3 · status completed",
+          rc == 3 and (P or {}).get("postprocess", {}).get("rc") == 3 and (P or {}).get("status") == "completed", f"{rc} {out[-300:]}")
+    rc, H, P, step, out = run("deep_bad", normal=False, env=env0, health={"binout": False}, postprocess=pp)
+    check("(8) health invalid(on) → deep 을 돌리지 않고 1", rc == 1 and not (step / "deep_report.sh").exists(), f"{rc} {out[-300:]}")
+
+    # 배열 스크립트 — health·postprocess 가 없으면 finish-step 줄이 없고(예전 바이트 — test_pre_deferred_c1 [A45] GOLDEN), 있으면 마무리 줄
+    import test_pre_deferred_c1 as C1
+    import argparse
+    T = sched_mod()
+    kcr = load_kcr()
+    fkcr = base / "fake_kcr.sh"
+    fkcr.write_text('#!/bin/bash\necho "fake-kcr $*" >> "${FAKE_KCR_LOG:-/dev/null}"\nexit "${FAKE_FINISH_RC:-0}"\n')
+    os.chmod(fkcr, 0o755)
+
+    def ls_submit(tag, extra):
+        tmp = os.path.realpath(T.EPT.new_tmp(f"c4_a88_{tag}_"))
+        data = os.path.realpath(T.EPT.new_tmp(f"c4_a88_{tag}_data_"))
+        scen = T.EPT.scen_faces2(tmp)
+        scen.update(extra)
+        T.EPT.designer_prepare(tmp, scen)
+        rcp = os.path.join(tmp, "runner_config.json")
+        a = argparse.Namespace(config=rcp, mode="large-scale", nodes=2, jobs_per_node=3, ncpu_per_job=None, partition=None,
+                               memory=None, time_limit=None, data_root=data, sequential=False, pilot=None, ignore_budget=False)
+        out, code = C1.ls_call(kcr.cmd_submit, a, C1.FakeSlurmLS(1001))
+        return tmp, rcp, data, {p.name: p.read_text(encoding="utf-8") for p in sorted(Path(tmp).glob("slurm_*.sh"))}, code
+    _t, _r, _d, sh0, code0 = ls_submit("plain", {})
+    check("(9) health·postprocess 없음 → 배열 스크립트에 finish-step 없음(바이트는 C1 [A45] GOLDEN)",
+          code0 == 0 and sh0 and not any("finish-step" in v for v in sh0.values()), f"{code0} {list(sh0)}")
+    tmp, rcp, data, sh1, code1 = ls_submit("health", {"health": {"binout": False},   # 빈 {} 는 Designer 가 runner_config 에 옮기지 않는다
+                                                      "environment": {**T.EPT.scen_faces2("x")["environment"],
+                                                                      "koochainrun_path": str(fkcr)}})
+    lines = [ln for v in sh1.values() for ln in v.splitlines() if 'finish-step "$STEP_DIR"' in ln]
+    want = (f'{fkcr} finish-step "$STEP_DIR" --config {rcp} --deck "$OUTPUT_K" --doe $((DOE_INDEX + 1)) --step 1 '
+            f'--solver-rc $LSDYNA_EXIT')
+    check("(10) health 블록 → 단계 배열마다 finish-step 줄 하나(--config·--deck $OUTPUT_K·--doe 배열+1·--step) · bash -n 통과",
+          code1 == 0 and len(lines) == 2 and want in lines and all(
+              subprocess.run(["bash", "-n"], input=v, capture_output=True, text=True).returncode == 0 for v in sh1.values()),
+          f"{code1} {lines}")
+    v = next(iter(sh1.values()))
+    blk = v[v.index("# 단계 마무리(A88)"):]
+    blk = blk[:blk.index("\nfi\n") + 4]
+    for frc, want_exit, word in (("1", 1, "health invalid"), ("3", 0, "deep 후처리 실패"), ("0", 0, ""), ("2", 0, "rc 2")):
+        r = subprocess.run(["bash", "-c", blk + "\necho REACHED_LOCK\n"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{SAFE_BIN}:/usr/bin:/bin", "STEP_DIR": str(base), "OUTPUT_K": "./x.k", "DOE_INDEX": "4",
+                                "LSDYNA_EXIT": "0", "FAKE_FINISH_RC": frc, "FAKE_KCR_LOG": str(base / "kcr.log")})
+        reached = "REACHED_LOCK" in r.stdout
+        check(f"(11) 마무리 블록 — finish-step rc {frc} → " + ("exit 1·.lock 줄에 닿지 않음" if want_exit else "다음(.lock)으로"),
+              r.returncode == want_exit and reached == (want_exit == 0) and word in r.stdout, f"rc={r.returncode} {r.stdout[-200:]}")
+    check("(11) 가짜 KCR 이 받은 인자 — --doe 5(배열 4 + 1)·--deck ./x.k", "--doe 5" in (base / "kcr.log").read_text()
+          and "--deck ./x.k" in (base / "kcr.log").read_text(), (base / "kcr.log").read_text()[-200:])
+
+    # 캠페인 health(health <runner_config>) — large-scale 이면 단계 폴더를 본다(덱은 provenance.json 의 것)
+    root = base / "camp"
+    root.mkdir()
+    rcp2 = ls_config(root, health={"binout": False})
+    step = ls_step(root / "data", "LsC4")
+    with contextlib.redirect_stdout(io.StringIO()):
+        finish_step(str(step), str(rcp2), deck=str(step / "model_DA.k"), doe=3, step=1, solver_rc=0)   # KCR_HEALTH=off — 출처만
+    if (step / "health.json").exists():
+        (step / "health.json").unlink()
+    (root / "jobs.json").write_text(json.dumps({"mode": "large-scale", "project_dir": str(root / "data" / "LsC4"), "jobs": {}}))
+    args = argparse.Namespace(target=str(rcp2), thresholds=None, no_binout=True, no_write=False, json=False, config=None, deck=None)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            kcr.cmd_health(args)
+    except SystemExit:
+        pass
+    table = (root / "output" / "health_table.csv")
+    tt = table.read_text(encoding="utf-8") if table.exists() else ""
+    check("(12) health <runner_config>(large-scale) — 단계 폴더를 판정해 health_table.csv 에 · health.json 다시 씀 · 덱 ENDTIM 기준",
+          str(step) in tt and (step / "health.json").is_file()
+          and json.loads((step / "health.json").read_text()).get("target_end_time_source") == "덱 ENDTIM", f"{buf.getvalue()[-300:]}")
+
+
+TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99, "A88": test_a88_finish}
 
 
 def main():

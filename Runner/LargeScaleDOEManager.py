@@ -45,6 +45,7 @@ class LargeScaleDOEManager:
         """
         with open(runner_config_path, 'r', encoding='utf-8') as f:
             self.runner_config = json.load(f)
+        self.runner_config_path = os.path.abspath(runner_config_path)   # 배열 작업의 단계 마무리(finish-step)가 읽는다(A88)
 
         self.project_name = self.runner_config.get("project_name", "Project")
         self.base_dir = self.runner_config.get("base_dir", os.getcwd())
@@ -868,6 +869,24 @@ class LargeScaleDOEManager:
             f.write('fi\n')
             f.write("\n")
 
+            finish_cmd = self._finish_step_command(step_number)
+            if finish_cmd:   # A88 — health 블록·postprocess.enabled 가 있을 때만(없으면 배열 스크립트는 예전 바이트 그대로)
+                f.write("# ====================================================================\n")
+                f.write("# 단계 마무리(A88) — 출처(provenance.json)·건강 판정(health.json)·deep 후처리(postprocess 가 켜졌을 때)\n")
+                f.write("# ====================================================================\n")
+                f.write("\n")
+                f.write(f"{finish_cmd}\n")
+                f.write("FINISH_RC=$?\n")
+                f.write('if [ $FINISH_RC -eq 1 ]; then\n')
+                f.write('    echo "❌ health invalid — 이 단계를 실패로 둔다(.lock 을 쓰지 않는다). 까닭은 $STEP_DIR/health.json"\n')
+                f.write('    exit 1\n')
+                f.write('elif [ $FINISH_RC -eq 3 ]; then\n')
+                f.write('    echo "⚠️  deep 후처리 실패 — 해석은 정상이라 단계는 마친다(로그 $STEP_DIR/deep_report.log)"\n')
+                f.write('elif [ $FINISH_RC -ne 0 ]; then\n')
+                f.write('    echo "⚠️  단계 마무리(finish-step) rc $FINISH_RC — 출처·건강 판정을 끝내지 못했다(단계는 그대로)"\n')
+                f.write('fi\n')
+                f.write("\n")
+
             if self.scratch_enabled:
                 f.write("EXIT_CODE=0\n")
             else:
@@ -1025,6 +1044,24 @@ class LargeScaleDOEManager:
         sc = (self.runner_config or {}).get("scenario") or {}
         return ((["EndTimeTable"] if sc.get("endtime_tables") else [])
                 + (["RigidAngularVelocity"] if sc.get("doe_impact_state") else []))
+
+    def _finish_step_command(self, step_number: int) -> Optional[str]:
+        """배열 작업이 LS-DYNA 뒤에 부를 단계 마무리(KooChainRun finish-step) 줄 — runner_config 에 health 블록(enabled 가 false
+        아님)이나 postprocess.enabled 가 있을 때만(A88). 없으면 None(배열 스크립트 예전 그대로). DOE 번호 = 배열 번호 + 1."""
+        import shlex
+        h = self.runner_config.get("health")
+        pp = self.runner_config.get("postprocess") or {}
+        health_on = h is not None and h is not False and not (isinstance(h, dict) and h.get("enabled") is False)
+        if not (health_on or pp.get("enabled")):
+            return None
+        from Runner.D3plotGate import kcr_command
+        kcr = kcr_command(self.runner_config)
+        if not kcr:
+            print("⚠️  large-scale 단계 마무리(출처·건강 판정·deep)를 넣지 못했다 — KooChainRun 경로를 모른다"
+                  "(environment.koochainrun_path)")
+            return None
+        return (f'{kcr} finish-step "$STEP_DIR" --config {shlex.quote(self.runner_config_path)} --deck "$OUTPUT_K" '
+                f'--doe $((DOE_INDEX + 1)) --step {step_number} --solver-rc $LSDYNA_EXIT')
 
     def _array_time_limit(self, step_number: int, doe_start: int, doe_end: int) -> str:
         """배열 작업 --time — 종료 시간 표가 tFinal 보다 길면 이 배열 DOE 들 가운데 최대 배율 ceil(endtim ÷ tFinal) 만큼

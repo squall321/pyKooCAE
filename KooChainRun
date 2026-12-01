@@ -434,6 +434,19 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     health_parser.add_argument('--no-binout', action='store_true', help='binout(파트 IE·접촉 에너지) 읽기를 건너뛴다')
     health_parser.add_argument('--no-write', action='store_true', help='health.json 을 쓰지 않고 보기만')
     health_parser.add_argument('--json', action='store_true', help='판정 JSON 을 그대로 찍는다')
+    health_parser.add_argument('--config', default=None,
+                               help='런 하나일 때 runner_config.json (런 폴더에서 찾지 못할 때 — large-scale 단계 폴더, A88)')
+    health_parser.add_argument('--deck', default=None,
+                               help='런 하나일 때 생성 덱 (고정 이름 DropSet.k 등이 아닐 때 — large-scale 단계 폴더, A88)')
+
+    fin_parser = subparsers.add_parser(
+        'finish-step', help='large-scale 단계 하나를 LS-DYNA 뒤에 마무리 — 출처·건강 판정·deep 후처리 (배열 스크립트가 부른다, A88)')
+    fin_parser.add_argument('step_dir', help='runid_XXXXX/StepYYY 단계 폴더')
+    fin_parser.add_argument('--config', required=True, help='runner_config.json')
+    fin_parser.add_argument('--deck', default=None, help='LS-DYNA 에 넘긴 생성 덱')
+    fin_parser.add_argument('--doe', type=int, default=None, help='DOE 번호(배열 번호 + 1)')
+    fin_parser.add_argument('--step', type=int, default=None, help='단계 번호')
+    fin_parser.add_argument('--solver-rc', type=int, default=None, help='LS-DYNA 종료 코드')
 
     extract_parser = subparsers.add_parser(
         'extract', help='필수 추출(postprocess.required_extractions)을 돌리고 확인만 — 지우지 않는다 (KC-03)')
@@ -534,6 +547,10 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
         cmd_manifest(args)
     elif args.command == 'health':
         cmd_health(args)
+    elif args.command == 'finish-step':
+        from Runner.LargeScaleStep import finish_step
+        sys.exit(finish_step(args.step_dir, args.config, deck=args.deck, doe=args.doe, step=args.step,
+                             solver_rc=args.solver_rc))
     elif args.command == 'extract':
         cmd_extract(args)
     elif args.command == 'd3plot-delete':
@@ -4177,11 +4194,12 @@ def cmd_health(args):
     from Runner.RunHealth import evaluate_run, write_health, load_thresholds, campaign_outliers
     target = os.path.abspath(args.target)
     if os.path.isdir(target):
-        rc, _ = _rc_near_run(target)
+        rc, _ = _rc_near_run(target, getattr(args, "config", None))
         th = load_thresholds(rc, args.thresholds)
         pp, hc = rc.get("postprocess") or {}, rc.get("health") or {}
         H = evaluate_run(target, thresholds=th, use_binout=not args.no_binout,
-                         post_sif=hc.get("post_sif") or pp.get("sif_path") or "/opt/apptainers/SmartTwinPostprocessor.sif")
+                         post_sif=hc.get("post_sif") or pp.get("sif_path") or "/opt/apptainers/SmartTwinPostprocessor.sif",
+                         deck=getattr(args, "deck", None))
         if not args.no_write:
             write_health(target, H)
         if args.json:
@@ -4204,6 +4222,17 @@ def cmd_health(args):
             continue
         Hs.append(evaluate_run(rd, thresholds=th, use_binout=not args.no_binout, post_sif=post_sif,
                                mode=modes.get(os.path.basename(rd))))
+    # A88 — large-scale 캠페인(jobs.json mode large-scale)은 <project_dir>/runid_XXXXX/StepYYY 단계 폴더(산출물이 그 폴더에 바로 있다).
+    # 덱은 단계 마무리(finish-step)가 남긴 provenance.json 의 덱(고정 이름이 아니다)
+    from Runner.LargeScaleJobs import load_jobs as _ls_jobs
+    _ls = _ls_jobs(os.path.dirname(os.path.abspath(target)))
+    if _ls is not None:
+        from Runner.RunProvenance import read_json as _rj
+        for rd in sorted(glob.glob(os.path.join(_ls.get("project_dir") or "", "runid_*", "Step*"))):
+            if not os.path.isfile(os.path.join(rd, "d3hsp")):
+                continue
+            deck = ((_rj(os.path.join(rd, "provenance.json")) or {}).get("deck") or {}).get("path")
+            Hs.append(evaluate_run(rd, thresholds=th, use_binout=not args.no_binout, post_sif=post_sif, deck=deck))
     flags = campaign_outliers(Hs, th)
     for H in Hs:
         extra = flags.get(H["run_dir"])

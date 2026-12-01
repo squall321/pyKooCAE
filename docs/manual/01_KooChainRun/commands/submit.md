@@ -183,7 +183,8 @@
 
 - (2026-11-28 A45) 단계 배열 작업을 낸 뒤 `jobs.json`(`"mode": "large-scale"`)을 쓴다 — 단계마다 배열 작업(번호·`--array` 범위·`%N`·스크립트·의존), DOE 마다(= 배열 번호 + 1) 단계별 배열 작업 번호(`<배열>_<번호>`)·runid. 있던 `jobs.json` 은 `jobs.json.bak`. 배열 스크립트(`slurm_*_Array.sh`)는 예전 그대로다. 이 기록으로 `stop`(배열째 취소)·`rerun`(끝나지 않은 단계부터 배열로 다시)·`harvest`(runid 결과)가 캠페인을 찾는다(`commands/rerun.md`·`stop.md`). 예전엔 `jobs.json` 이 없어 셋 다 이 캠페인을 다루지 못했다.
 - 단계 배열은 앞 단계 배열이 **모두** 성공해야(`afterok`) 돈다(예전부터) — 앞 단계에 실패가 하나라도 있으면 다음 단계 배열은 영영 기다린다. `stop` 뒤 `rerun` 으로 푼다.
-- large-scale 은 후처리(deep·sphere)·health·provenance 배선이 없다(누적 모드만). 시나리오가 둘 이상이면 runid 폴더를 같이 써 결과가 겹친다(예전부터) — `jobs.json` 의 DOE 기록·rerun 은 첫 시나리오만.
+- (2026-12-01 A88) runner_config 에 `health` 블록이나 `postprocess.enabled` 가 있으면 배열 작업이 LS-DYNA 성공 뒤 `.lock` 을 쓰기 전에 `KooChainRun finish-step <단계 폴더> --config … --deck "$OUTPUT_K" --doe <배열 번호+1> --step N` 을 부른다 — 단계 폴더에 `provenance.json`(런 이름 `runid_XXXXX_StepYYY`)·`health.json`(덱은 LS-DYNA 에 넘긴 것이라 ENDTIM 기준 판정)을 쓰고, `postprocess.enabled`·`auto_deep` 이면 `deep_report.sh`(리포트는 `<단계 폴더>/report`)를 inline 으로 돈다(`separate_job` 은 건너뛰고 알림). health invalid 이고 판정이 적용(`health` 블록이 있고 `enforce` 가 false 아님, 또는 `KCR_HEALTH=on`)이면 그 작업을 실패로 두고 `.lock` 을 쓰지 않는다. `health` 블록 없이 `postprocess` 만이면 판정은 기록만 한다(배열은 작업 하나가 실패하면 다음 단계 배열이 통째로 막힌다). deep 만 실패하면 단계는 마친다. 둘 다 없으면 배열 스크립트는 예전 바이트 그대로다. `KooChainRun health runner_config.json` 은 large-scale 캠페인이면 단계 폴더를 판정한다.
+- 시나리오가 둘 이상이면 runid 폴더를 같이 써 결과가 겹친다(예전부터) — `jobs.json` 의 DOE 기록·rerun 은 첫 시나리오만.
 
 ### 4-4. 종합 리포트 자동 제출 — `_maybe_submit_sphere_after` (`KooChainRun:825`)
 - `postprocess.enabled`가 아니면 즉시 반환 (`KooChainRun:837-839`).

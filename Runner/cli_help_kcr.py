@@ -646,7 +646,12 @@ CMDS = [
      "KooChainRun harvest [테스트폴더] [--top 20] [--hot-only] [--yield 350] [--impact-map]"),
     ("provenance", "런 출처 기록 보기(provenance.json — 없으면 지금 파일로 다시 만든다)", "KooChainRun provenance Run_* [--config runner_config.json]"),
     ("manifest", "끝난 런 귀환 매니페스트(return_manifest.jsonl)", "KooChainRun manifest runner_config.json [--since 2026-11-17T00:00] [-o 경로]"),
-    ("health", "정상 종료·건강 판정(health.json · health_table.csv)", "KooChainRun health Run_* | runner_config.json [--thresholds 문턱.json] [--no-binout] [--json]"),
+    ("health", "정상 종료·건강 판정(health.json · health_table.csv — large-scale 캠페인이면 runid_*/Step* 단계 폴더)",
+     "KooChainRun health Run_* | runner_config.json [--thresholds 문턱.json] [--no-binout] [--json] [--config rc.json] [--deck 덱.k]"),
+    ("finish-step", "large-scale 단계 하나를 LS-DYNA 뒤에 마무리 — 출처·건강 판정·deep 후처리(배열 스크립트가 부른다, health 블록·"
+     "postprocess.enabled 가 있을 때). 끝 코드 0 · 1 health invalid(적용 — .lock 안 씀) · 3 deep 만 실패 · 2 인자 오류. health 블록이 "
+     "없으면 판정은 기록만(KCR_HEALTH 가 앞선다)",
+     "KooChainRun finish-step runid_XXXXX/StepYYY --config runner_config.json [--deck 덱.k] [--doe N] [--step S] [--solver-rc R]"),
     ("extract", "필수 추출만 돌리고 확인(지우지 않음)", "KooChainRun extract Run_* [--config runner_config.json] [--spec 목록.json]"),
     ("d3plot-delete", "관문을 지난 런만 d3plot 삭제 — 끝 코드 0 지움 · 2 보존 · 1 오류", "KooChainRun d3plot-delete Run_* [--config …] [--require-clearance] [--dry-run]"),
     ("budget", "제출 전 디스크 예산 — 끝 코드 0 통과 · 2 축소/삭제 켜기 · 1 거절", "KooChainRun budget runner_config.json --pilot Run_* [--concurrency N] [--threshold 90]"),

@@ -459,8 +459,9 @@ def _ke0_rotation_lower_bound(deck_info, d3: Dict[str, Any], pids, v_exp: float)
 
 def evaluate_run(run_dir: str, thresholds: Optional[Dict[str, Any]] = None, solver_exit_code: Optional[int] = None,
                  post_sif: Optional[str] = None, use_binout: bool = True, mode: Optional[str] = None,
-                 binout_timeout: int = 300) -> Dict[str, Any]:
-    """런 폴더(Run_*) 하나를 판정한다. 결과 dict 는 health.json 그대로."""
+                 binout_timeout: int = 300, deck: Optional[str] = None) -> Dict[str, Any]:
+    """런 폴더(Run_*) 하나를 판정한다. 결과 dict 는 health.json 그대로.
+    deck: 생성 덱 경로 — 주지 않으면(또는 없으면) 런 폴더의 DropSet.k 등 고정 이름(large-scale 단계 폴더는 이름이 달라 넘긴다 — A88)."""
     th = dict(DEFAULT_THRESHOLDS)
     th.update({k: v for k, v in (thresholds or {}).items() if k in DEFAULT_THRESHOLDS and v is not None})
     out_dir = output_dir_of(run_dir)
@@ -469,7 +470,7 @@ def evaluate_run(run_dir: str, thresholds: Optional[Dict[str, Any]] = None, solv
                          "thresholds": th, "missing": [], "reasons": [], "verdict": None}
     invalid, warn = [], []
     step = parse_step_config(os.path.join(run_dir, "step_config.txt"))
-    deck = _deck_of(run_dir)
+    deck = deck if deck and os.path.isfile(deck) else _deck_of(run_dir)
     deck_info = None
     if deck:
         try:
