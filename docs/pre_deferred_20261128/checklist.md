@@ -43,10 +43,10 @@
 - [ ] A02 *PARAMETER_LOCAL 통과 인클루드 안 *PART 를 쓰는 본 파일 요소 소실(rc 3) — 읽기 전용 등록, 출력은 *INCLUDE 그대로, 그 뒤 IGA 자동 보존 대문자 비교 · L · v126/cn:98 · R21/cn:55
 
 ### M1 좌표 카드 따라가기
-- [ ] A21 TRANSFORM 이 원문 좌표 카드(DEFINE_BOX(_LOCAL)·VECTOR·SD_ORIENTATION·RIGIDWALL·IVG·CROSS_SECTION·*_INERTIA)도 옮기기(지금 알림만) · M~L · R21/cn:46
-- [ ] A22 처방 운동 카드 3 을 회전(90° 배수)·거울·파트 이동에 맞춰(지금 rc 3) · M · R21/cn:60
-- [ ] A28 MIRROR 가 원문 요소 키워드(TSHELL 외)도 처리 · M · v131/cn:55
-- [ ] A33 PART_EXCHANGE 를 *PIDS 여러 파트로 · M · v130/cn:20
+- [x] A21 TRANSFORM 이 원문 좌표 카드(DEFINE_BOX(_LOCAL)·VECTOR·SD_ORIENTATION·RIGIDWALL·IVG·CROSS_SECTION·*_INERTIA)도 옮기기(지금 알림만) · M~L · R21/cn:46 → **b561080 — 새 KooRawCoordTransform.py(모은 아핀 변환, 칸별 R16 뜻), 회전 뒤 전역 상자는 *DEFINE_BOX_LOCAL. 축마다 다른 배율의 법선·속도·텐서, BOX_ADAPTIVE, 원문 GEOMETRIC 강체벽은 알림으로 남김(일부)**
+- [x] A22 처방 운동 카드 3 을 회전(90° 배수)·거울·파트 이동에 맞춰(지금 rc 3) · M · R21/cn:60 → **285d881 — 90° 배수 회전·거울은 DOF 9~11·OFFSET·돌림 방향(SF 부호), 파트 이동 모드는 점. 90° 배수 아닌 회전은 rc 3**
+- [x] A28 MIRROR 가 원문 요소 키워드(TSHELL 외)도 처리 · M · v131/cn:55 → **b9fbb5f — 표준 꼴 8절점 솔리드·3·4절점 셸 변형(두께·DOF 따라감). BETA·COMPOSITE·ORTHO·고차·long 은 알림(일부). 실제 TET4TOTET10 덱 4000개 부피 음수 → 양수**
+- [x] A33 PART_EXCHANGE 를 *PIDS 여러 파트로 · M · v130/cn:20 → **f9de64e — 단면·재료 교체만 *PIDS(ALL 포함)로. ConvertHexato·COMPOSITE·Layup 은 *PID 하나 그대로**
 
 ### C3 판정·후처리 배선
 - [x] A80 (B01 결정) KCR 후처리 키 — 세트 후처리·impact V6 플래그·헤드 동시 수 상한·단면 영상, CLI 와 1:1 이름, 키 없으면 sh 바이트 동일 · M · 메모리 project_kcr_postprocess_key_gaps → **533a33f — custom_*(세트)·impact V6 8키(+--help 확인)·impact_head_parallel_runs·section_view_* 키, 키 없으면 셸 바이트 그대로**
@@ -133,9 +133,15 @@
 - [ ] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M
 - [ ] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M
 
+- [ ] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M
+- [ ] A91 (M1 발견) *RIGIDWALL_GEOMETRIC_FLAT XHEV — TRANSFORM 은 R16 문구대로 점, DROP 원점 이동(20b769d)은 방향으로 봐 어긋남. LS-DYNA 확인 필요(C-1) · S
+- [ ] A92 (M1 발견) KMM 기록기의 오면체 꼴(N1 N2 N3 N3 N4 N5 N6 N6)이 R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 다르고 리더가 육면체로 다시 읽는 듯 — 확인 · S~M
+- [ ] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
+- [x] M1 → main(f9de64e)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
