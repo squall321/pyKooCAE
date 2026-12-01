@@ -592,6 +592,9 @@ mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC �
          K("Materials … EndMaterials", "PID, rho, hc, tc[, cte]", "{}",
            "ICPower 파트별 열물성 — 셸·솔리드 파트마다 필요(빠지거나 hc·tc 가 0 이면 pass1 종료 코드 1, rho 0 = 구조 밀도)"),
          K("HeatSources … EndHeatSources", "PID, 발열W, 부피mm3", "[]", "ICPower 발열원"),
+         K("Ambient … EndAmbient", "mode,convection|temperature · h,<실수> · temp_C,<실수> · pids,<PID…> · TempCurve 시간,온도 줄들 EndTempCurve",
+           "{}", "환경 조건(대류 h·T∞ 또는 규정 온도, pids 없으면 전 파트 외피). 숫자가 아닌 값은 옵션 파일 줄 번호와 함께 🔴 종료 코드 1"
+           "(예전엔 traceback), 칸이 모자란 TempCurve 줄은 그 점만 빼고 ⚠️"),
          K("DynainDynamicRelaxation", "True|False", "False",
            "다음 단계로 넘기는 열응력을 DR 로 안정화 — RunDirectoryMode 의 dynaintoinitial.txt 에 *DynamicRelaxation 을 적어 이월 덱"
            "(_dti.k)에 *CONTROL_DYNAMIC_RELAXATION 이 실린다(DROP_ATTITUDE 와 같은 키). THERM 덱 자체는 그대로, ICPower pass1 은 이월 입구가 없다"),

@@ -2801,21 +2801,38 @@ class KooMeshModifier(KooSimulationGenerator):
                                     in_amb_curve = True
                                     amb["temp_curve"] = []
                                     continue
+                                # 읽지 못한 줄은 줄 번호와 함께 알린다(미룬 일 A134 — A113 꼴). 숫자가 아닌 값은 예전엔 ValueError traceback
+                                # 으로 죽었다 — 환경온도·대류 조건이 틀린 채 가지 않게 🔴 종료 코드 1 로 멈춘다. 칸이 모자란 곡선 줄은 예전처럼
+                                # 그 점만 빼되(예전엔 말없이) ⚠️
+                                where = f"{os.path.basename(filePath)} {f.lineno}번째 줄"
                                 if in_amb_curve:
                                     parts = ln.replace(",", " ").split()
-                                    if len(parts) >= 2:
+                                    if len(parts) < 2:
+                                        print(f"  ⚠️ ThermalLoad Ambient TempCurve 줄을 읽지 못했다({where}) — '시간,온도' 꼴이어야 한다: {ln} — "
+                                              f"이 점은 빠진다")
+                                        continue
+                                    try:
                                         amb["temp_curve"].append([float(parts[0]), float(parts[1])])
+                                    except ValueError:
+                                        print(f"🔴 ThermalLoad Ambient TempCurve 줄에 숫자가 아닌 값이 있다({where}) — '시간,온도' 꼴이어야 "
+                                              f"한다: {ln} (종료 코드 1)")
+                                        sys.exit(1)
                                     continue
-                                if low2.startswith("mode,"):
-                                    amb["mode"] = ln.split(",", 1)[1].strip()
-                                elif low2.startswith("h,"):
-                                    amb["h"] = float(ln.split(",", 1)[1].strip())
-                                elif low2.startswith("temp_c,") or low2.startswith("tempc,"):
-                                    amb["temp_C"] = float(ln.split(",", 1)[1].strip())
-                                elif low2.startswith("pids,"):
-                                    amb["pids"] = [int(x) for x in ln.split(",")[1:] if x.strip()]
-                                else:
-                                    print(f"  Warning: unknown Ambient option line: {ln}")
+                                try:
+                                    if low2.startswith("mode,"):
+                                        amb["mode"] = ln.split(",", 1)[1].strip()
+                                    elif low2.startswith("h,"):
+                                        amb["h"] = float(ln.split(",", 1)[1].strip())
+                                    elif low2.startswith("temp_c,") or low2.startswith("tempc,"):
+                                        amb["temp_C"] = float(ln.split(",", 1)[1].strip())
+                                    elif low2.startswith("pids,"):
+                                        amb["pids"] = [int(x) for x in ln.split(",")[1:] if x.strip()]
+                                    else:
+                                        print(f"  Warning: unknown Ambient option line: {ln}")
+                                except ValueError:
+                                    print(f"🔴 ThermalLoad Ambient {ln.split(',', 1)[0].strip()} 에 숫자가 아닌 값이 있다({where}): {ln} "
+                                          f"(종료 코드 1)")
+                                    sys.exit(1)
                             continue
                         elif low.startswith("removecarriedvelocity,"):
                             # 이월된 초기속도 제거 여부 (열 스텝은 정적)

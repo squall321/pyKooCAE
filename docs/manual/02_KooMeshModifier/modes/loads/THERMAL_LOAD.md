@@ -25,6 +25,7 @@
 | `DefaultCTE` | float | `1.7e-5` | 미지정 파트의 기본 열팽창계수 [1/K] (일반 금속 ~17e-6/K) | `KooMeshModifier.py:2327,2376`; `KooThermalLoad.py:57` |
 | `TempCurve` ... `EndTempCurve` | block `[t, factor]` | `[]` (빈 값) | 온도 곡선 직접 입력. 2점 이상이면 Base/Target/Ramp 기반 자동 램프를 무시 | `KooMeshModifier.py:2325,2345-2356`; `KooThermalLoad.py:42-48` |
 | `PartCTE` ... `EndPartCTE` | block `pid,cte` | `{}` (빈 값) | 파트별 CTE 지정 [1/K]. 미지정 파트는 `DefaultCTE` 적용 | `KooMeshModifier.py:2326,2347-2364`; `KooThermalLoad.py:83-87` |
+| `Ambient` ... `EndAmbient` | block `mode`·`h`·`temp_C`·`pids`·`TempCurve`(시간,온도)…`EndTempCurve` | `{}` (빈 값) | 환경 조건 — 대류(h·T∞) 또는 규정 온도, `pids` 가 없으면 전 파트 외피. 숫자가 아닌 값은 옵션 파일 이름·줄 번호(`opt.txt 17번째 줄`)와 함께 🔴 종료 코드 1 로 멈추고(예전엔 ValueError traceback), 칸이 모자란 `TempCurve` 줄은 그 점만 빼고 ⚠️ 한다(예전엔 말없이 뺐다, 2026-12-01 A134) | `KooMeshModifier.py` 의 `low == "ambient"` 블록 |
 
 블록 종료는 `**EndThermalLoad`(또는 `**end`)이며, `$`로 시작하는 줄은 주석으로 무시된다 (근거: `KooMeshModifier.py:2336-2339`). 알 수 없는 옵션 줄은 경고만 출력하고 무시한다 (근거: `KooMeshModifier.py:2377-2378`).
 
