@@ -812,6 +812,13 @@ class KooBoundaryNodeManager:
     def OverwritefromBoundaryNodeManager(self, boundaryNodeManager : KooBoundaryNodeManager):
         self.maxid = max(self.maxid, boundaryNodeManager.maxid)
         for key, value in boundaryNodeManager.boundaries.items():
+            if key in self.boundaries and self.boundaries[key] is not value:
+                # 같은 키가 이미 있다(DTI 가 dynain 의 경계를 합칠 때 등) — 예전엔 덮어 이 덱의 경계가 rc 0 으로 사라졌다(미룬 일 A167).
+                # 새 키에 더한다 — 자동 번호면 쓰는 번호도 새 번호로, 덱 번호(…_ID 키워드)면 쓰는 번호는 덱 그대로
+                self.maxid += 1
+                key = self.maxid
+                if not getattr(value, "_deck_id", False):
+                    value.bid = key
             self.boundaries[key] = value
 
     def parse_whole(self, curString, chunkList):
@@ -871,6 +878,7 @@ class KooBoundaryNodeManager:
     
     def CreateBoundarySPCNodeSetwithID(self, bid, name, nset, cid=0, dofx=0, dofy=0, dofz=0, dofrx=0, dofry=0, dofrz=0):
         boundary = KooBoundarySPCNodeSet(bid,nset,name,cid,dofx,dofy,dofz,dofrx,dofry,dofrz)
+        boundary._deck_id = True   # 덱 번호 — 출력에 그대로 쓴다(AddBoundary 가 겹치는 자동 번호 쪽을 옮긴다, 미룬 일 A167)
         self.AddBoundary(boundary)
         return boundary
 
@@ -888,6 +896,7 @@ class KooBoundaryNodeManager:
     
     def CreateBoundaryPrescribedMotionNodewithID(self, bid, name, node, dof, vad=0, lcid=None, sf=1.0, vid=0, death=1.0E28, birth=0.0):
         boundary = KooBoundaryPrescribedMotionNode(bid,name,node,dof,vad,lcid,sf,vid,death,birth)
+        boundary._deck_id = True   # 덱 번호 — 출력에 그대로 쓴다(미룬 일 A167)
         self.AddBoundary(boundary)
         return boundary
     
@@ -899,11 +908,27 @@ class KooBoundaryNodeManager:
     
     def CreateBoundaryPrescribedMotionRigidwithID(self, bid, name, node, dof, vad=0, lcid=None, sf=1.0, vid=0, death=1.0E28, birth=0.0):
         boundary = KooBoundaryPrescribedMotionRigid(bid,name,node,dof,vad,lcid,sf,vid,death,birth)
+        boundary._deck_id = True   # 덱 번호 — 출력에 그대로 쓴다(미룬 일 A167)
         self.AddBoundary(boundary)
         return boundary
     
 
     def AddBoundary(self, boundary):                
+        old = self.boundaries.get(boundary.bid)
+        if old is not None and old is not boundary:
+            # 같은 번호가 이미 있다 — 덱 …_ID 키워드(*BOUNDARY_SPC_SET_ID·PRESCRIBED_MOTION_NODE_ID·_RIGID_ID)의 번호는 ID 없는
+            # 키워드·KMM 이 매긴 자동 번호와 겹칠 수 있고, LS-DYNA 는 키워드 종류마다 번호를 따로 세 종류가 다른 덱 번호끼리도 겹친다.
+            # 예전엔 사전 키를 덮어 앞 경계가 rc 0 으로 사라졌다(미룬 일 A167 — *BOUNDARY_SPC_NODE + *BOUNDARY_SPC_SET_ID 1). 덱 번호는
+            # 출력에 그대로 쓰므로 앞 것이 자동 번호면 그것을 새 번호로 옮기고(덱 차례는 그대로), 둘 다 덱 번호면 새 것을 새 키에 담는다
+            self.maxid = max(self.maxid, boundary.bid) + 1
+            if getattr(old, "_deck_id", False):
+                self.boundaries[self.maxid] = boundary
+                return boundary
+            old.bid = self.maxid
+            items = list(self.boundaries.items())
+            self.boundaries.clear()
+            for k, v in items:
+                self.boundaries[old.bid if v is old else k] = v
         self.boundaries[boundary.bid] = boundary
         if boundary.bid > self.maxid:
             self.maxid = boundary.bid          
@@ -979,6 +1004,7 @@ class KooBoundaryNodeManager:
                 lcid = _ki(parameters, 2)
                 sf = _kf(parameters, 3)
                 boundary = KooBoundaryPZEPOT(bid,nsid,lcid,sf)
+                boundary._deck_id = True   # 덱 번호(미룬 일 A167 — KMM 가져오기는 A144 부터 이 길을 타지 않는다)
                 self.AddBoundary(boundary)
 
         elif header == "*BOUNDARY_SPC_NODE":
