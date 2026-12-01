@@ -25,14 +25,14 @@ from typing import Dict, List, Optional, Tuple
 
 
 def euler_to_vec(roll: float, pitch: float, yaw: float = 0.0) -> Tuple[float, float, float]:
-    """AngleSourceParser 의 vector→euler 규약(roll=deg(lat)-90, pitch=-deg(lon)) 역변환.
+    """(roll, pitch, yaw) → 실제 낙하 방향 단위 벡터(덱 좌표계) — 방향 간 각거리(근접도) 계산용.
 
-    낙하 방향을 구면 단위벡터로 — 방향 간 각거리(근접도) 계산용.
+    KMM DropAttitude 의 RotMat·(0,0,-1) 규약이다(KooEndTimeTable.drop_direction · EndTimePresim.drop_direction 과 같은 식). 바닥이
+    등방이면 낙하 결과는 이 방향에만 달려 있어 근접도도 이 공간에서 잰다. 예전엔 lat/lon 파라미터 공간(roll=lat−90, pitch=−lon)이라
+    roll 0 자세(F1·F3·F4 …)가 극 하나로 겹쳐 서로 '같은 방향' 이 됐다 — 이미 돈 방향 근처로 잘못 빠지거나 우선순위가 어긋났다(A53).
     """
-    lat = math.radians(roll + 90.0)
-    lon = math.radians(-pitch)
-    cl = math.cos(lat)
-    return (cl * math.cos(lon), math.sin(lat), cl * math.sin(lon))
+    from Runner.EndTimePresim import drop_direction
+    return drop_direction(roll, pitch, yaw)
 
 
 def angular_distance(v1: Tuple[float, float, float], v2: Tuple[float, float, float]) -> float:

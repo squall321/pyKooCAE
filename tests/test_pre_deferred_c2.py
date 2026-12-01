@@ -16,6 +16,8 @@
   [A52] Slurm 재큐 — SLURM_RESTART_COUNT ≥ 1 이면 ⚠️, environment.max_requeue 보다 크면 run_all 이 돌지 않는다(없으면 상한 없음 —
         잡 스크립트는 그대로). DR 순서 엣지(감사 P4) — dynain 이 DR 카드를 실어도 DTI 병합이 앞선 제거를 되살리지 않는다(KMM 27a36d7
         가드 — 이미 고쳐져 있어 지키는 판정. 가드를 뺀 트리 KMM_GEN=… 로 돌리면 'DR 끔' 이 FAIL)
+  [A53] AdaptiveOrientation.euler_to_vec 가 lat/lon 파라미터 공간이라 roll 0 자세(F1·F3·F4)가 한 점으로 겹쳤다 → 실제 낙하 방향
+        (KooEndTimeTable.drop_direction 과 같은 식) — cuboid26 은 26 방향, 기본 physical 격자의 이웃 각거리가 고르고, 핫 F1 근처가 1 순위
 """
 import contextlib
 import io
@@ -577,7 +579,63 @@ def test_a52():
         check(label, ok, f"rc={rc_k} cards={cards} {log[-400:]}")
 
 
-TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51, "A52": test_a52}
+# ── [A53] 적응 샘플링 방향 벡터 = 실제 낙하 방향 ─────────────────────────────────
+def test_a53():
+    print("[A53] AdaptiveOrientation.euler_to_vec — lat/lon 대신 KooEndTimeTable.drop_direction 과 같은 실제 낙하 방향")
+    import math
+    import Runner.AdaptiveOrientation as AO
+    from Runner.EndTimePresim import drop_direction
+    from Runner.AngleSourceParser import (CuboidGeometryConfig, FibonacciLatticeConfig, parse_cuboid_geometry,
+                                          parse_fibonacci_lattice)
+    sys.path.insert(0, str(ROOT / "occProject" / "Generators" / "KooCAEManager"))
+    import KooEndTimeTable as KET
+
+    def ang(a, b):
+        return math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b))))))
+    angles = [(0, 0, 0), (0, -90, 0), (90, 0, 0), (35.26, 45, 0), (-30, 120, 15), (12.5, -170, -40), (180, 0, 0)]
+    worst = max(max(abs(a - b) for a, b in zip(AO.euler_to_vec(*e), drop_direction(*e))) for e in angles)
+    worst_np = max(max(abs(a - b) for a, b in zip(AO.euler_to_vec(*e), KET.drop_direction(*e))) for e in angles)
+    check("euler_to_vec == EndTimePresim.drop_direction == KooEndTimeTable.drop_direction (yaw 포함, 1e-12)",
+          worst < 1e-12 and worst_np < 1e-12, f"{worst} {worst_np}")
+    f1, f3, f4 = (AO.euler_to_vec(*e) for e in ((0, 0, 0), (0, -90, 0), (0, 90, 0)))
+    check("면 F1·F3·F4(roll 0) 는 서로 다른 방향 — 90°·90°·180° (lat/lon 은 셋이 극 하나로 겹쳤다)",
+          abs(ang(f1, f3) - 90) < 1e-6 and abs(ang(f1, f4) - 90) < 1e-6 and abs(ang(f3, f4) - 180) < 1e-6,
+          f"{ang(f1, f3):.2f} {ang(f1, f4):.2f} {ang(f3, f4):.2f}")
+    cub = parse_cuboid_geometry(CuboidGeometryConfig())
+    vs = [AO.euler_to_vec(r, p, y) for _, r, p, y in cub]
+    uniq = []
+    for v in vs:
+        if all(ang(v, u) > 0.5 for u in uniq):
+            uniq.append(v)
+    check("cuboid26 → 서로 다른 낙하 방향 26 (lat/lon 은 18)", len(uniq) == 26, f"{len(uniq)}")
+    fib = parse_fibonacci_lattice(FibonacciLatticeConfig(num_points=100))   # 기본 physical 격자
+    fv = [AO.euler_to_vec(r, p, y) for _, r, p, y in fib]
+    nn = [min(ang(fv[i], fv[j]) for j in range(len(fv)) if j != i) for i in range(len(fv))]
+    check("기본 피보나치 100(physical) — 이웃 각거리 최대/최소 ≤ 1.5 (격자를 만든 공간과 같은 공간에서 잰다)",
+          min(nn) > 0 and max(nn) / min(nn) <= 1.5, f"{min(nn):.2f}..{max(nn):.2f}")
+    # 우선순위 — F1 이 핫이면 F1 에서 10° 떨어진 자세가 가장 먼저, 반대쪽 F2 는 0
+    lat = [("NEAR", 0.0, 10.0, 0.0)] + [(n, r, p, y) for n, r, p, y in cub if n.startswith("F") and not n.startswith("F1")]
+    hot = [{"vec": AO.euler_to_vec(0, 0, 0), "is_hot": True, "risk": 1.0}]
+    rk = AO.prioritize_unrun(hot, lat, radius_deg=25.0)
+    pri = {r["name"]: r["priority"] for r in rk}
+    f2 = next(n for n in pri if n.startswith("F2"))
+    check("prioritize_unrun: 핫 F1 → F1 에서 10° 인 자세가 유일한 1 순위, 옆면(F3·F4)·반대면 F2 는 사실상 0",
+          rk[0]["name"] == "NEAR" and pri["NEAR"] > 0.8 and all(v < 1e-3 for n, v in pri.items() if n != "NEAR")
+          and pri[f2] < 1e-9, f"{pri}")
+    # harvest 가 붙이는 vec 도 같은 정의(_attach_orientation)
+    d = Path(tempfile.mkdtemp(prefix="c2_a53_", dir=WORK))
+    rd = d / "output" / "Run_x" / "Output" / "report"
+    rd.mkdir(parents=True)
+    (rd / "result.json").write_text(json.dumps({"parts": {"1": {"name": "p", "peak_stress": 10.0}}}))
+    (d / "output" / "simulation_index.json").write_text(json.dumps({"scenarios": [{"runs": {
+        "C2T_CUM001_DOE001_S001_DROP_F": {"folder": "Run_x", "status": "completed"}}}]}))
+    rc = {"scenario": {"doe_angles": {"1": {"1": {"roll": 0, "pitch": -90, "yaw": 0}}}}}
+    s = AO.harvest(str(d / "output"), rc)
+    check("harvest 표본 vec = drop_direction(0, −90, 0)", len(s) == 1 and s[0]["vec"] is not None
+          and max(abs(a - b) for a, b in zip(s[0]["vec"], drop_direction(0, -90, 0))) < 1e-12, f"{s}")
+
+
+TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51, "A52": test_a52, "A53": test_a53}
 
 
 def main():

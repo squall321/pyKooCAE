@@ -358,7 +358,7 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     reprio_parser.add_argument('--apply', action='store_true',
                                help='실제 scontrol 실행 (기본: dry-run)')
     reprio_parser.add_argument('--radius-deg', type=float, default=25.0,
-                               help='핫 방향 근접 커널 반경(deg, 기본 25)')
+                               help='핫 방향 근접 커널 반경(deg, 실제 낙하 방향 사이 각, 기본 25)')
     reprio_parser.add_argument('--z-thr', type=float, default=1.5,
                                help='핫 판정 z-score 임계(기본 1.5)')
     reprio_parser.add_argument('--yield-factor', type=float, default=1.0,
