@@ -61,4 +61,5 @@
 - [x] (발견) air.stl 방향 보정이 rtree 없이 bbox 근사 — bbox 겹치는 공동 셸 방향 틀림(ECAD CU.stp 20/75, tetra 도 같음) → 셸 포함을 감김수로(미룬 일 A107, 시험 tests/test_pre_deferred_k3.py — bbox 가 맞던 입력은 바이트 같음)
 - [x] (발견) 이산 기대값(P2)이 방향 보정 안 한 cavity.stl 부호 체적 — ECAD CU.stp 에서 −1.9% 거짓 경고 → 셸마다 바깥 법선 부피를 air.stl 보정과 같은 깊이 홀짝으로(미룬 일 A122, 시험 tests/test_pre_deferred_k4.py — 고르게 쓴 cavity 는 값까지 같음)
 - [x] (발견) hex_core + delaunay + 꼭짓점으로만 맞닿은 솔리드 → 버퍼 사면체화 gmsh segfault(리포트·폴백 없음) → gmsh 를 부르기 전에 공동 셸이 함께 쓰는 절점을 알아보고 E_HEX_SURFACE 폴백(미룬 일 A123, 시험 tests/test_pre_deferred_k4.py — 폴백 산출 = tetra 바이트 같음)
-- [ ] (발견) gmsh 메시 잠금 — 같은 세션에서 HXT 가 예외로 실패하면 뒤 `generate` 가 모두 「I'm busy! Ask me that later...」로 아무것도 안 하고 끝난다(예외 없음). 버퍼(그리고 같은 잠금이라 tetra)의 알고리즘 사다리와 버퍼 HXT 실패 뒤 tetra 폴백이 무력 — 3D 요소 0 → E_INTERNAL 「tet4 외 발견: set()」(AirMesh_context-notes 2026-12-01 A123)
+- [x] (발견) gmsh 메시 잠금 — 같은 세션에서 HXT 가 예외로 실패하면 뒤 `generate` 가 모두 「I'm busy! Ask me that later...」로 아무것도 안 하고 끝난다(예외 없음). 버퍼(그리고 같은 잠금이라 tetra)의 알고리즘 사다리와 버퍼 HXT 실패 뒤 tetra 폴백이 무력 — 3D 요소 0 → E_INTERNAL 「tet4 외 발견: set()」(AirMesh_context-notes 2026-12-01 A123) → generate 가 예외로 끝나면 세션을 닫고 다시 띄워 처음부터 남은 길로(산출 = 남은 알고리즘으로 처음부터 돈 것과 바이트 같음), 예외 없이 빈 볼륨도 실패로(미룬 일 A129, 시험 tests/test_pre_deferred_k5.py)
+- [ ] 컴파일 KAM 에서 메시 잠금 다시 띄우기 스모크(다음 빌드 — 얇은 틈 구 STEP 으로 E_MESH·gmsh_restarts 둘, AirMesh_context-notes 2026-12-01 A129)

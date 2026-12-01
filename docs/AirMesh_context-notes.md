@@ -187,4 +187,26 @@ T1 골든예제 run.sh e2e / T2 밀폐 보이드 orientation / T3 다중 솔리�
 - 바이트 대조(옛 4f0af38 / 새): 합성 다섯·골든 hex_core, ECAD CU.stp hex_core(공동 셸 75 — 함께 쓰는 절점 없음, delaunay) 모두 msh·STL 같음.
 
 ### 찾은 기존 결함(고치지 않음 — 보고만)
-- **gmsh 메시 잠금.** 같은 gmsh 세션에서 HXT 가 예외로 실패하면 gmsh 의 메시 잠금이 풀리지 않아 그 뒤 `generate` 가 모두 「Info: I'm busy! Ask me that later...」만 남기고 아무것도 하지 않는다(예외 없음 — Verbosity 2 로는 안 보인다). 그래서 (a) 버퍼의 알고리즘 사다리(hxt → delaunay → frontal)가 hxt 예외 뒤에는 돌지 않고(tetra 사다리 `_generate_mesh` 도 같은 잠금이라 같다고 본다 — 직접 재현은 버퍼 쪽), (b) 버퍼 HXT 실패 뒤 tetra 폴백이 2D·3D 요소 0 으로 끝나 `E_INTERNAL 「3D 요소 타입이 tet4 외 발견: set()」` 이 된다(옛 코드의 꼭짓점 맞닿은 상자 + hxt 가 이 길이었다 — 사다리의 delaunay 도 실제로는 돌지 않아 「스킨 절점 2646/2645」 로 끝났다). 버퍼 뒤 게이트 실패(예외 없는 실패)의 폴백은 정상이다. API 로 잠금을 풀 길이 없어(gmsh.finalize/initialize 는 OCC 공기 모델을 잃는다) 고치려면 메시를 자식 프로세스로 돌리거나 실패 뒤 모델을 다시 세워야 한다.
+- **gmsh 메시 잠금.** 같은 gmsh 세션에서 HXT 가 예외로 실패하면 gmsh 의 메시 잠금이 풀리지 않아 그 뒤 `generate` 가 모두 「Info: I'm busy! Ask me that later...」만 남기고 아무것도 하지 않는다(예외 없음 — Verbosity 2 로는 안 보인다). 그래서 (a) 버퍼의 알고리즘 사다리(hxt → delaunay → frontal)가 hxt 예외 뒤에는 돌지 않고(tetra 사다리 `_generate_mesh` 도 같은 잠금이라 같다고 본다 — 직접 재현은 버퍼 쪽), (b) 버퍼 HXT 실패 뒤 tetra 폴백이 2D·3D 요소 0 으로 끝나 `E_INTERNAL 「3D 요소 타입이 tet4 외 발견: set()」` 이 된다(옛 코드의 꼭짓점 맞닿은 상자 + hxt 가 이 길이었다 — 사다리의 delaunay 도 실제로는 돌지 않아 「스킨 절점 2646/2645」 로 끝났다). 버퍼 뒤 게이트 실패(예외 없는 실패)의 폴백은 정상이다. API 로 잠금을 풀 길이 없어(gmsh.finalize/initialize 는 OCC 공기 모델을 잃는다) 고치려면 메시를 자식 프로세스로 돌리거나 실패 뒤 모델을 다시 세워야 한다. → 미룬 일 A129 에서 고침(아래 절).
+
+## 2026-12-01 — gmsh 메시 잠금: 예외 뒤 세션을 다시 띄워 처음부터 (전처리 미룬 일 A129)
+
+시험 `tests/test_pre_deferred_k5.py` [A129].
+
+### 결정과 이유
+1. **잠금은 세션을 다시 띄우면 풀린다(실측).** 버퍼 HXT 예외(PLC 오류) 뒤 같은 세션에서 새 모델(상자 하나)을 delaunay 로 `generate(3)` 해도 요소 0, `gmsh.finalize()`·`initialize()` 뒤에는 1140. API 로는 풀 수 없다(generate 가 예외로 빠져나가면 gmsh 가 메시 잠금을 되돌리지 않는다). Verbosity 2 로는 「I'm busy」가 로그에 안 남는다.
+2. **자식 프로세스 대신 같은 프로세스에서 다시 띄운다 — 컴파일 KAM 에서 안전한 쪽.** spawn(자기 재실행)은 컴파일 KAM 의 sys.executable 이 실존 파이썬이 아니라 os.execv 가 죽던 전력(140a46d)이 있어 Nuitka multiprocessing 검증 없이 못 쓴다. fork 는 libgmsh 가 GNU libgomp(OpenMP)를 쓰고 KAM 이 PyQt5·OCC 를 이미 읽어 스레드가 있다 — libgomp 는 병렬 구역 뒤 fork 하면 자식이 멈출 수 있다. 번들 gmsh 실행 파일(4.14.1)은 libgmsh(4.15.2)와 판이 달라 산출이 바뀐다. 다시 띄우기는 모든 AIRMESH 실행이 이미 하는 `gmsh.finalize`·`initialize`(시작의 stale 정리·끝) 그대로라 새 실행 기제가 없다.
+3. **처음부터 다시(run_pipeline 이 `_run_once` 를 되풀이).** 예외 자리에서 모델만 다시 세우는 길(태그 대조·헥사 코어 중간 상태·OCC 공기 모델을 다시 이어야 함)보다 단순하고 판정이 쉽다 — 같은 입력·같은 차례라 다시 세운 모델이 같고, 산출은 남은 길로 처음부터 돈 것과 바이트 같다. 다시 돌 때 바뀌는 것은 plan 뿐: `tetra_skip`·`buffer_skip`(예외로 끝난 알고리즘), `tetra_only`(헥사 코어 폴백 까닭 — 다시 하지 않는다). 다시 돌 때마다 알고리즘이 하나 빠지거나 tetra 로 정해지므로 끝이 있다(사다리 셋 + 버퍼 셋 + 폴백 하나가 상한).
+4. **잠금을 적는다.** 모든 generate 를 `_mesh_generate` 로 감싸 예외면 `_SESSION["locked"]`(세션마다 처음엔 거짓). 사다리는 예외 뒤 남은 알고리즘이 있으면 `GmshSessionLocked`. 헥사 코어를 못 만들었을 때 잠금이면(버퍼 마지막 알고리즘·공동 표면 2D 메시의 예외) 같은 세션 tetra 폴백 대신 다시 띄운다. 잠금 아닌 폴백(패딩·게이트·꼭짓점 맞닿음 등)은 예전처럼 같은 세션이라 산출이 그대로다.
+5. **빈 볼륨도 실패.** 알고리즘이 예외 없이 공기 볼륨을 비우면(frontal 이 얇은 틈 볼륨을 건너뜀 — 실측) 예전엔 status ok 였다. `getElementTypes(3, 볼륨)` 이 비면 그 알고리즘은 실패로 보고 다음으로(예외가 없어 잠금이 아니므로 같은 세션). 버퍼 영역도 같다. 요소 배열을 꺼내지 않아 큰 메시에서도 싸다.
+6. **리포트.** 다시 띄우면 경고 「gmsh 메시 잠금 — …」(까닭·막힌 길·이은 길)와 `gmsh_restarts`([{stage, algorithm, error, gmsh_log_tail}]). 나머지 키는 마지막 세션 것이고 경고는 설정 경고 + 다시 띄운 까닭 + 마지막 세션 경고. `fallback_triggered` 는 algorithm3d 와 다른 알고리즘이면 참(예전 i > 0 과 같은 뜻). 사다리를 다 써도 못 하면 E_MESH(앞 세션에서 예외로 끝난 알고리즘을 메시지에 짚음) — 예전엔 fallback true 에서 E_MESH 가 사실상 나오지 않았다.
+
+### 실측
+- 주입(첫 3D generate 를 진짜 gmsh 예외로 — 상자 − 거의 겹친 구면 둘의 HXT PLC 오류, 세션이 잠김을 확인): 골든 sphere_cyl tetra 기본 → 예전 E_INTERNAL, 이제 ok·delaunay·msh·STL 셋이 algorithm3d delaunay 로 처음부터 돈 것과 바이트 같음. hex_core(padding 20) → 예전 버퍼 delaunay 요소 0 → E_HEX_GATE 폴백 → E_INTERNAL, 이제 hex_core ok·delaunay(hex_core + delaunay 와 바이트 같음). hex_core + delaunay + fallback false → 예전 E_HEX_BUFFER 뒤 폴백 E_INTERNAL, 이제 tetra 폴백 ok(tetra delaunay·fallback false 와 바이트 같음).
+- 주입 없는 실제 입력: 속 빈 구(6 / 5.05) 안 구 5(틈 0.05 < h 2 의 면 처짐 ≈ 0.1) 기본 → 예전 E_INTERNAL, 이제 hxt·delaunay 진짜 PLC 예외로 두 번 다시 띄우고 frontal 이 틈 볼륨을 비워 E_MESH. frontal 하나 → 예전 status ok(.msh 틈 볼륨 사면체 0 — 공기 0.9 모자람), 이제 E_MESH. 꼭짓점 맞닿은 상자 + A123 검사를 끈 옛 길 + hex_core·hxt·fallback false → 예전 E_INTERNAL, 이제 tetra 폴백 ok.
+- 바이트 대조(옛 b18d83d / 새, delaunay·frontal — HXT 는 실행마다 다를 수 있어 뺌, msh·STL 셋 + 리포트 요지): 골든 tetra(기본·fallback false·frontal)·hex_core(패딩 폴백·성공), 사다리 판 구멍·솔리드 셋 tetra·hex_core, 조대 size_guard 끔, 꼭짓점 맞닿은 상자 tetra·hex_core(E_HEX_SURFACE 폴백), 속 빈 상자 tetra·hex_core, 속 빈 상자 안 구 tetra, ECAD CU.stp(h 0.15·padding 0.7) tetra·hex_core — 17 모두 같음.
+
+### 남은 것
+- 컴파일 KAM 스모크(빌드 뒤): 같은 libgmsh 를 같은 API 로 다시 띄우는 것뿐이지만 배포본에서 한 번 — 얇은 틈 구 STEP(시험 [A129] 이 만드는 것)을 KAM AIRMESH 기본 설정으로 돌려 status failed·E_MESH·`gmsh_restarts` 둘(tetra hxt·delaunay)이면 다시 띄우기가 컴파일본에서도 돈다(옛 판은 E_INTERNAL).
+- 다시 띄울 때마다 STEP 읽기·불리언까지 다시 한다 — 실패 경로에서만 드는 시간(대형 모델이면 실패한 알고리즘 수만큼).
+- 알 수 없는 gmsh 충돌(segfault)은 여전히 프로세스를 죽인다. 이제 사다리가 실제로 delaunay·frontal 까지 돌아 예전엔 닿지 않던 알고리즘이 그런 입력을 만날 수 있다(A123 의 꼭짓점 맞닿음 꼴은 버퍼 앞에서 거른다).

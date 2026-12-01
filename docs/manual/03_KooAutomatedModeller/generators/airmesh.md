@@ -196,6 +196,7 @@ cd occProject/Generators
 ```
 
 기본 `hxt`가 실패하면 `fallback: true`(기본값)가 `delaunay` → `frontal` 사다리를 자동으로 탄다. 특정 알고리즘을 고정하고 싶을 때만 지정한다.
+알고리즘이 예외로 끝나면 gmsh 를 다시 띄워 모델을 처음부터 다시 세운 뒤 다음 알고리즘으로 잇는다([§7 gmsh 메시 잠금](#7-주의사항-실증-기반)) — 산출은 그 알고리즘으로 처음부터 돈 것과 같다. 2026-12-01 전에는 첫 예외 뒤 사다리가 실제로는 돌지 않아 `E_INTERNAL` 「3D 요소 타입이 tet4 외 발견: set()」 으로 끝났다.
 
 ### E10. 헥사 코어 + 피라미드 전이 (`mesh.mode: "hex_core"`)
 
@@ -243,7 +244,7 @@ cd occProject/Generators
 | `fallback_to_tetra` | `true` | `hex_core` 를 못 만들면 ⚠️ 와 함께 tetra 로. `false` 면 `E_HEX_CORE` 실패 |
 | `buffer_layers` | `2` | `hex_core`: 공동 둘레에서 코어를 깎아 낼 칸 층 수(1 이상). 패딩 하한 `(buffer_layers+2)·h` |
 | `algorithm3d` | `"hxt"` | `hxt` \| `delaunay` \| `frontal` (`hex_core` 는 버퍼 사면체에 쓴다) |
-| `fallback` | `true` | 실패 시 알고리즘 사다리 자동 재시도 |
+| `fallback` | `true` | 실패 시 알고리즘 사다리 자동 재시도(예외로 끝난 알고리즘 뒤는 gmsh 를 다시 띄워서 — §7 gmsh 메시 잠금) |
 | `optimize` | `true` | 메시 품질 최적화 |
 | `threads` | `0` | 0 = 자동 |
 | `size_guard` | `true` | `h ≤ 0.25×최소솔리드대각` 클램프 + 경고 |
@@ -297,7 +298,7 @@ cd occProject/Generators
 | `airmesh_cavity.stl` | **솔리드 스킨 = 내부 공동 면** |
 | `airmesh_outer_box.stl` | 패딩 박스 6면 |
 | `airmesh_air.msh` | 체적 사면체 메시 + 물리그룹(`air_volume`/`cavity`/`outer_box`). `hex_core` 면 육면체(hex8)·피라미드(pyramid5)·사면체(tet4) 혼합, `outer_box` 는 사각형 — KooMSHImporter 가 HEXA8·PYRAMID5·TETRA4 로 읽는다 |
-| `airmesh_report.json` | **실패해도 항상 기록.** status/error, bbox, 불리언 재시도 이력, 품질(minSICN 히스토그램), 체적 검증, STL watertight, 타이밍, gmsh 로그 꼬리 |
+| `airmesh_report.json` | **실패해도 항상 기록.** status/error, bbox, 불리언 재시도 이력, 품질(minSICN 히스토그램), 체적 검증, STL watertight, 타이밍, gmsh 로그 꼬리. gmsh 를 다시 띄웠으면 `gmsh_restarts`(단계 `tetra`·`buffer`·`hex_core`, 예외로 끝난 알고리즘, 그 오류 첫 줄, 그 세션의 gmsh 로그 꼬리) |
 
 ---
 
@@ -323,7 +324,7 @@ python -c "import json;print(json.load(open('$OUT/airmesh_report.json'))['status
 | `E_STEP_NO_SOLID` | **서피스 모델** (닫힌 솔리드 없음) | 리포트의 엔티티 요약(dim:개수) 확인 → CAD에서 솔리드화 |
 | `E_BOOLEAN` | 공기 볼륨 0 (eps-pad·힐링 재시도 후) | `padding`을 키운다. 솔리드가 박스를 꽉 채운 상태 |
 | `E_TOO_LARGE` | 사전 요소수 가드 초과 | `mesh_size`를 키우거나 `max_estimated_elements` 조정 |
-| `E_MESH` | 알고리즘 사다리 소진 | 형상 품질 점검, `heal:"auto"` 유지, `mesh_size` 조정 |
+| `E_MESH` | 알고리즘 사다리 소진(예외, 또는 공기 볼륨이 3D 요소 0 개로 빔) | 형상 품질 점검(곡면 사이 틈이 `mesh_size` 의 면 처짐보다 좁으면 면 메시가 엇갈린다), `heal:"auto"` 유지, `mesh_size` 조정 |
 | `E_QUALITY` | 역요소 존재 | `mesh_size` 조정. 산출물은 보존되니 리포트 히스토그램 확인 |
 | `E_STL_INVALID` | 비수밀 STL | 형상/패딩 재검토 |
 | `E_GMSH_INIT` | libgmsh 로드 실패 | **배포 문제.** dist에 `libgmsh.so.4.15` 누락 |
@@ -337,6 +338,7 @@ python -c "import json;print(json.load(open('$OUT/airmesh_report.json'))['status
 - **P1 orientation.** gmsh가 쓰는 air STL의 cavity 법선은 솔리드-외향이라 signed volume이 틀어진다. `fix_orientation`(기본 on)이 중첩 깊이 홀짝 규칙으로 보정한다 — 밀폐 하우징의 내부 보이드, 분리 공기영역까지 처리한다. 셸 포함은 감김수(입체각)로 본다(rtree 불필요 — 2026-12-01 전에는 rtree 가 없으면 bbox 로 근사해 bbox 만 겹치는 공동 셸의 법선이 틀렸다). **끄지 말 것.**
 - **`heal: "always"` 금지 권장.** 깨끗한 형상에 healShapes를 강제하면 구면이 주기면으로 재구성되어 메시가 불가능해진다(`Impossible to mesh periodic surface`). 기본 `auto`를 유지한다.
 - **불리언 재시도 사다리.** eps-pad(1e-3·diag, 형상 무손상) → 힐링(최후 수단) 순이다. 재시도 시 유효 bbox가 분류·리포트에 반영된다.
+- **gmsh 메시 잠금.** gmsh 는 메시 생성(`generate`)이 예외로 끝나면 메시 잠금을 풀지 않아, 같은 세션의 뒤 `generate` 는 모두 「I'm busy! Ask me that later...」만 남기고 아무것도 하지 않는다(예외 없음 — API 로 풀 수 없다). 그래서 알고리즘이 예외로 끝나면(tetra 사다리·`hex_core` 버퍼 사다리, `hex_core` 실패 뒤 tetra 폴백) 세션을 닫고 다시 띄워 STEP 을 처음부터 다시 읽고 남은 길로 잇는다 — 같은 입력이라 같은 모델이고, 산출은 남은 알고리즘으로 처음부터 돈 것과 바이트 같다(경고 「gmsh 메시 잠금 — …」, 리포트 `gmsh_restarts`). 다시 띄울 때마다 불리언까지 다시 하므로 실패한 알고리즘 수만큼 시간이 더 든다. 예외 없이 공기 볼륨이 비면(요소 0 — 예: `frontal` 이 얇은 틈 볼륨을 건너뜀) 그 알고리즘은 실패로 보고 다음으로 간다. 2026-12-01 전에는 사다리의 다음 알고리즘과 폴백이 요소 0 으로 `E_INTERNAL` 「tet4 외 발견: set()」 이었고, 빈 볼륨은 status ok 로 지나갔다(.msh 공기가 모자람).
 - **체적 검증.** 이산 기대값(box − 이산 cavity) 대비로 판정하고 CAD 차이는 faceting 오차로 별도 보고한다. 조대 메시는 에러가 아니라 경고+클램프다. 이산 cavity 는 셸마다 바깥 법선으로 맞춘 부피를 중첩 깊이 홀짝으로(보이드는 빼고 그 안 솔리드는 더함) 센다 — air.stl 보정과 같은 셸 판정이다. 2026-12-01 전에는 gmsh 가 쓴 cavity.stl 의 부호 체적 그대로라 셸 부호·감김이 엇갈린 실제 ECAD 에서 「이산 공기체적 불일치 −1.9%」 거짓 경고가 났다(air.stl·.msh 는 맞았다).
 - **요소 수 폭발.** 미세 피처 + `size_guard` on 조합에서 발생한다. [E7](#e7-미세-형상pcbecad-등--요소-폭발-방지) 참고.
 - **실제 ECAD/PCB 실증됨.** 멀티스케일 Cu/PPG 회로(273 트레이스, 15µm 층)까지 watertight 공기 STL 생성을 확인했다. 겹치는 Cu/PPG 솔리드는 air.stl이 정확하나(union 절단) 체적 교차검증이 겹침을 경고한다.

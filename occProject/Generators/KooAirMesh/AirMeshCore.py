@@ -18,15 +18,100 @@ class AirMeshError(Exception):
 
 
 _ALGO3D = {"hxt": 10, "delaunay": 1, "frontal": 4}
+_ALGO_NAME = {v: k for k, v in _ALGO3D.items()}
 _TET4 = 4  # gmsh 3D 요소 타입: 4=tet4 (5=hex8, 6=prism6, 7=pyramid5)
 _HEX_CORE_TYPES = (4, 5, 7)  # mesh.mode = hex_core 산출 — tet4·hex8·pyramid5 (KooElement PYRAMID5 로 읽힌다)
+
+# gmsh 메시 잠금(미룬 일 A129). gmsh 는 generate 가 예외로 끝나면 메시 잠금을 풀지 않아, 같은 세션의 뒤 generate 는 모두
+# 「Info: I'm busy! Ask me that later...」만 남기고 아무것도 하지 않는다(예외 없음 — Verbosity 2 로는 안 보인다). API 로는 풀 수
+# 없고 gmsh.finalize·initialize 로 세션을 다시 띄우면 풀린다 — 이 세션에서 generate 가 예외로 끝났는지 적어 둔다
+_SESSION = {"locked": False}
+_PIPELINE_KEYS = ("input", "bbox", "boolean", "surfaces", "hex_core", "mesh", "stl", "volumes", "timings_s", "gmsh_log_tail")
+
+
+class GmshSessionLocked(Exception):
+    """이 gmsh 세션은 메시 잠금이라 다음 길(사다리의 다음 알고리즘·헥사 코어 실패 뒤 tetra 폴백)을 같은 세션에서 돌 수 없다 —
+    run_pipeline 이 세션을 닫고 다시 띄워 처음부터(같은 입력이라 같은 모델) 남은 길로 다시 돈다(미룬 일 A129)."""
+
+    def __init__(self, stage, algo, error, hex_core=None):
+        self.stage = stage          # "tetra"(사다리) · "buffer"(헥사 코어 버퍼 사다리) · "hex_core"(헥사 코어 실패 뒤 tetra 폴백)
+        self.algo = algo            # 예외로 끝난 알고리즘 번호(hex_core 단계는 None)
+        self.error = error
+        self.hex_core = hex_core    # hex_core 단계 — 폴백 까닭(report["hex_core"])
+        super().__init__("gmsh 메시 잠금 [{s}] 알고리즘 {a}: {e}".format(s=stage, a=algo, e=error))
+
+
+def _mesh_generate(dim):
+    """gmsh.model.mesh.generate — 예외로 끝나면 이 세션이 메시 잠금이라 적는다(미룬 일 A129)."""
+    try:
+        gmsh.model.mesh.generate(dim)
+    except Exception:
+        _SESSION["locked"] = True
+        raise
+
+
+def _empty_volumes(tags):
+    """3D 요소가 하나도 없는 볼륨 — gmsh 는 메시 잠금이나 알고리즘의 볼륨 실패에서 예외 없이 볼륨을 비워 둔다(미룬 일 A129).
+    요소 꼴 목록만 묻는다(요소 배열을 꺼내지 않아 큰 메시에서도 싸다)."""
+    return [t for t in tags if not len(gmsh.model.mesh.getElementTypes(3, t))]
+
+
+def _ladder(cfg):
+    """3D 알고리즘 사다리 — algorithm3d, fallback 이면 delaunay·frontal 을 뒤에(tetra 와 헥사 코어 버퍼가 같이 쓴다)."""
+    primary = _ALGO3D[cfg["mesh"]["algorithm3d"]]
+    return [primary] + ([a for a in (1, 4) if a != primary] if cfg["mesh"]["fallback"] else [])
+
+
+def _hex_fallback_warning(code, msg):
+    return "hex_core 를 만들지 못해 tetra 로 폴백 — [{c}] {m}".format(c=code, m=msg)
 
 
 def run_pipeline(cfg, report):
     """공기영역 메시 파이프라인 전체 실행. report dict를 채우고, 실패 시 AirMeshError.
 
-    gmsh 세션은 이 함수가 소유한다 (finally에서 finalize).
+    gmsh 세션은 이 함수가 소유한다 (finally에서 finalize). 메시 단계의 generate 가 예외로 끝나면 gmsh 메시 잠금으로 그 세션에서는
+    다음 길(사다리의 다음 알고리즘·헥사 코어 실패 뒤 tetra 폴백)이 아무것도 하지 않는다 — 세션을 닫고 다시 띄워 처음부터(같은 입력이라
+    같은 모델) 남은 길로 다시 돈다(미룬 일 A129). 산출은 남은 길로 처음부터 돈 것과 같다. 다시 돌 때마다 알고리즘이 하나 빠지거나
+    tetra 로 정해져 끝이 있다.
     """
+    base_warnings = list(report.setdefault("warnings", []))
+    plan = {"tetra_skip": [], "buffer_skip": [], "tetra_only": None, "restarts": [], "notes": []}
+    while True:
+        try:
+            return _run_once(cfg, report, plan)
+        except GmshSessionLocked as lk:
+            _plan_restart(cfg, report, plan, lk, base_warnings)
+
+
+def _plan_restart(cfg, report, plan, lk, base_warnings):
+    """메시 잠금 뒤 다시 돌 길(남은 알고리즘·tetra 만)을 정하고 리포트를 파이프라인 앞 상태로 — 경고는 설정 경고 + 다시 띄운 까닭."""
+    err = (str(lk.error).strip().splitlines() or [""])[0][:200] if lk.error is not None else ""
+    name = _ALGO_NAME.get(lk.algo, lk.algo)
+    if lk.stage == "hex_core":
+        plan["tetra_only"] = lk.hex_core
+        cause, blocked, nxt = "hex_core 를 만들다 gmsh 가 예외로 끝나({e})".format(e=err), "tetra 폴백", "tetra 로"
+    else:
+        key = "tetra_skip" if lk.stage == "tetra" else "buffer_skip"
+        plan[key].append(lk.algo)
+        hc = report.get("hex_core") or {}
+        if lk.stage == "tetra" and hc.get("status") == "fallback" and plan["tetra_only"] is None:
+            plan["tetra_only"] = dict(hc)          # 헥사 코어는 이미 못 만들었다 — 다시 하지 않는다
+        rest = [_ALGO_NAME[a] for a in _ladder(cfg) if a not in plan[key]]
+        cause = "{s} 사면체화가 {a} 에서 예외로 끝나({e})".format(s="tetra" if lk.stage == "tetra" else "hex_core 버퍼", a=name, e=err)
+        blocked, nxt = "다음 알고리즘", "남은 알고리즘({r})으로".format(r=", ".join(rest))
+    plan["restarts"].append({"stage": lk.stage, "algorithm": name, "error": err,
+                             "gmsh_log_tail": list(report.get("gmsh_log_tail") or [])[-10:]})
+    plan["notes"].append("gmsh 메시 잠금 — {c} 같은 세션에서는 {b}이 아무것도 하지 않는다 — gmsh 를 다시 띄워 모델을 처음부터 다시 세우고 "
+                         "{n} 이었다".format(c=cause, b=blocked, n=nxt))
+    report["warnings"][:] = base_warnings + plan["notes"]
+    for k in _PIPELINE_KEYS:
+        report.pop(k, None)
+    report["gmsh_restarts"] = plan["restarts"]
+
+
+def _run_once(cfg, report, plan):
+    """gmsh 세션 하나로 파이프라인 한 번 — plan: 앞 세션에서 예외로 끝난 알고리즘(tetra_skip·buffer_skip)과 헥사 코어 폴백 까닭
+    (tetra_only — 있으면 헥사 코어를 다시 하지 않고 tetra 로). 메시 잠금이면 GmshSessionLocked(run_pipeline 이 다시 띄운다)."""
     t_stage = {}
     warnings = report.setdefault("warnings", [])
     deferred_failures = []
@@ -42,6 +127,7 @@ def run_pipeline(cfg, report):
         gmsh.finalize()
     # sys.argv 전달 금지(KAM argv 오파싱) + ~/.gmshrc 전역 옵션 유입 차단
     gmsh.initialize(readConfigFiles=False)
+    _SESSION["locked"] = False
     try:
         gmsh.option.setNumber("General.Terminal", 1)
         gmsh.option.setNumber("General.Verbosity", 2)
@@ -106,10 +192,16 @@ def run_pipeline(cfg, report):
         _pre_mesh_guard(cfg, bool_info["air_cad_volume"], h_used, cfg["mesh_size"])
         hexc = None
         if cfg["mesh"]["mode"] == "hex_core":
-            hexc = _hex_core_or_fallback(cfg, h_used, box_min, box_max, bmin, bmax, cavity_tags, report, warnings)
+            if plan["tetra_only"] is not None:
+                # 앞 세션에서 헥사 코어를 못 만들었다 — 같은 까닭으로 폴백(산출은 같은 설정의 tetra, 미룬 일 A129)
+                report["hex_core"] = dict(plan["tetra_only"])
+                warnings.append(_hex_fallback_warning(report["hex_core"]["code"], report["hex_core"]["reason"]))
+            else:
+                hexc = _hex_core_or_fallback(cfg, h_used, box_min, box_max, bmin, bmax, cavity_tags, report, warnings,
+                                             plan["buffer_skip"])
         if hexc is None:
             try:
-                algo_used, fallback_hit = _generate_mesh(cfg, h_used)
+                algo_used, fallback_hit = _generate_mesh(cfg, h_used, air_vols, plan["tetra_skip"])
             except AirMeshError as e:
                 if healed or bool_info["healed_retry"]:
                     # 실증: 깨끗한 형상에 healShapes를 적용하면 주기면 병리로 메시 실패 가능
@@ -441,7 +533,11 @@ def _pre_mesh_guard(cfg, air_volume, h, h_requested):
         raise AirMeshError("E_TOO_LARGE", msg)
 
 
-def _generate_mesh(cfg, h):
+def _generate_mesh(cfg, h, air_vols, skip=()):
+    """사다리 차례로 3D 메시 — skip 은 앞 세션에서 예외로 끝난 알고리즘. 알고리즘이 예외로 끝나면 이 세션은 메시 잠금이라(뒤 generate 가
+    아무것도 안 한다) 남은 알고리즘이 있으면 GmshSessionLocked 로 세션을 다시 띄운다 — 예전엔 같은 세션에서 다음 알고리즘이 요소 0 개로
+    「성공」해 E_INTERNAL 「tet4 외 발견: set()」 이었다. 예외 없이 볼륨이 비면(요소 0) 그 알고리즘은 실패로 보고 다음으로 — 예전엔
+    볼륨 하나가 빈 채 status ok 였다(미룬 일 A129)."""
     gmsh.option.setNumber("Mesh.MeshSizeMin", h)
     gmsh.option.setNumber("Mesh.MeshSizeMax", h)
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
@@ -449,41 +545,54 @@ def _generate_mesh(cfg, h):
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     gmsh.option.setNumber("Mesh.Optimize", 1 if cfg["mesh"]["optimize"] else 0)
 
-    primary = _ALGO3D[cfg["mesh"]["algorithm3d"]]
-    ladder = [primary]
-    if cfg["mesh"]["fallback"]:
-        ladder += [a for a in (1, 4) if a != primary]
-
+    ladder = _ladder(cfg)
+    primary = ladder[0]
+    todo = [a for a in ladder if a not in skip]
     last_err = None
-    for i, algo in enumerate(ladder):
+    for i, algo in enumerate(todo):
         gmsh.option.setNumber("Mesh.Algorithm3D", algo)
         try:
-            gmsh.model.mesh.generate(3)
-            return algo, i > 0
+            _mesh_generate(3)
         except Exception as e:
+            if i + 1 < len(todo):
+                raise GmshSessionLocked("tetra", algo, e)
             last_err = e
-            gmsh.model.mesh.clear()
+            break
+        empty = _empty_volumes([t for _, t in air_vols])
+        if not empty:
+            return algo, algo != primary
+        last_err = "알고리즘 {a} — 공기 볼륨 {v} 에 3D 요소가 없다(gmsh 가 오류 없이 비워 둠)".format(a=_ALGO_NAME[algo], v=empty)
+        gmsh.model.mesh.clear()
+    if skip:
+        last_err = "{e} — 앞서 예외로 끝난 {s} 는 gmsh 를 다시 띄워 다음 알고리즘으로 이었다(리포트 gmsh_restarts)".format(
+            e=last_err, s=", ".join(_ALGO_NAME[a] for a in skip))
     raise AirMeshError("E_MESH", "3D 메시 생성 실패 (알고리즘 {l}): {e}".format(
         l=ladder, e=last_err))
 
 
-def _hex_core_or_fallback(cfg, h, box_min, box_max, bmin, bmax, cavity_tags, report, warnings):
+def _hex_core_or_fallback(cfg, h, box_min, box_max, bmin, bmax, cavity_tags, report, warnings, buffer_skip=()):
     """mesh.mode = hex_core — 헥사 코어(AirMeshHexCore, PLAN §8)를 만들어 그 최종 모델을 현재 모델로 둔다. 못 만들면
-    fallback_to_tetra(기본 true)면 ⚠️ 와 함께 OCC 공기 모델로 돌아가 None(부르는 쪽이 tetra 로), 아니면 E_HEX_CORE."""
+    fallback_to_tetra(기본 true)면 ⚠️ 와 함께 OCC 공기 모델로 돌아가 None(부르는 쪽이 tetra 로), 아니면 E_HEX_CORE.
+    헥사 코어 안의 generate 가 예외로 끝나 이 세션이 메시 잠금이면 tetra 폴백은 세션을 다시 띄워서 한다(미룬 일 A129)."""
     from KooAirMesh import AirMeshHexCore as HC   # 지연 import: tetra 모드는 scipy.ndimage 를 읽지 않는다
     air_model = gmsh.model.getCurrent()
     try:
-        res = HC.build(cfg, h, box_min, box_max, bmin, bmax, cavity_tags)
+        res = HC.build(cfg, h, box_min, box_max, bmin, bmax, cavity_tags, buffer_skip)
         report["hex_core"] = res["info"]
         res["air_model"] = air_model
         return res
+    except GmshSessionLocked:
+        raise                                       # 버퍼 사다리의 남은 알고리즘 — 세션을 다시 띄워서
     except Exception as e:
         code, msg = (e.code, e.message) if isinstance(e, HC.HexCoreInfeasible) else ("E_HEX_INTERNAL", repr(e))
         fb = bool(cfg["mesh"]["fallback_to_tetra"])
         report["hex_core"] = {"status": "fallback" if fb else "failed", "code": code, "reason": msg}
         if not fb:
             raise AirMeshError("E_HEX_CORE", "헥사 코어를 만들지 못했다 [{c}] {m}".format(c=code, m=msg))
-        warnings.append("hex_core 를 만들지 못해 tetra 로 폴백 — [{c}] {m}".format(c=code, m=msg))
+        if _SESSION["locked"]:
+            # 이 세션에서 tetra 를 돌리면 generate 가 아무것도 하지 않아 요소 0 → 예전엔 E_INTERNAL 「tet4 외 발견: set()」
+            raise GmshSessionLocked("hex_core", None, e, hex_core=dict(report["hex_core"]))
+        warnings.append(_hex_fallback_warning(code, msg))
         HC.drop_models(air_model)
         return None
 

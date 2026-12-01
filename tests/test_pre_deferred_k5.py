@@ -15,6 +15,12 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K5 — KooAutomatedM
         점이 아닌 줄에서 IndexError·ValueError traceback 이었다 → 윤곽 읽기 하나로(K4 A121 꼴): OE 없이 파일 끝이면 블록을 끝내고 ⚠️
         (점이 셋보다 적으면 🔴), 빈 줄·주석은 건너뜀, 점이 아닌 줄(OE 를 빠뜨려 삼킨 뒤 절·다음 Part 머리 줄)은 그 수와 첫 줄을 짚고
         🔴 종료 코드 1. OE 로 끝나는 옛 꼴은 같은 점(리포 말뭉치 2364 개 대조는 커밋 기록)
+  [A129] AIRMESH gmsh 메시 잠금 — gmsh 는 generate 가 예외로 끝나면 메시 잠금을 풀지 않아 같은 세션의 뒤 generate 가 모두 「I'm busy」로
+        아무것도 하지 않았다: tetra·버퍼 사다리의 다음 알고리즘과 헥사 코어 실패 뒤 tetra 폴백이 요소 0 → E_INTERNAL 「tet4 외 발견:
+        set()」(hex_core 는 버퍼 게이트 실패 뒤 같은 끝). → 예외가 나면 세션을 닫고 다시 띄워 처음부터(같은 입력이라 같은 모델) 남은
+        길로 — 산출은 남은 알고리즘으로 처음부터 돈 것과 바이트 같다. 예외 없이 볼륨이 비면 그 알고리즘은 실패(예전엔 빈 볼륨으로
+        status ok). 시험은 첫 3D generate 를 진짜 gmsh 예외(얇은 틈 공기의 HXT PLC 오류)로 바꾸는 주입과, 주입 없는 실제 입력(얇은 틈
+        구 — hxt·delaunay 진짜 예외, frontal 은 틈 볼륨을 비움)·꼭짓점 맞닿은 상자(A123 검사를 끈 옛 길)로
 
 실행: venv312/bin/python tests/test_pre_deferred_k5.py [항목…]   (항목 없으면 모두 — 예: a130 a131)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -340,7 +346,199 @@ def a132():
                   and abs(vols[0] - 0.5) <= 1e-9 * 0.5, f"{vols} " + (vlog or "")[-300:])
 
 
-ITEMS = {"a130": a130, "a131": a131, "a132": a132}
+# ---------------------------------------------------------------- A129
+# AIRMESH 한 번(설정 하나 — 자식마다). poison = 첫 3D generate 를 진짜 gmsh 예외로 바꾼다: 상자 − 거의 겹친 구면 둘(얇은 틈 공기)을
+# HXT 로 메시해 「PLC Error … HXT 3D mesh failed」 — 이 세션에 gmsh 메시 잠금이 남는다(옛 코드는 같은 세션에서 다음 알고리즘·폴백을 돈다).
+# nosharecheck = 꼭짓점 맞닿은 상자의 버퍼 앞 검사(A123)를 꺼 버퍼 HXT 가 진짜로 실패하게(K4 가 찾은 옛 길)
+A129_RUN = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import gmsh
+WD, step, mesh, h, pad = sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6])
+mode = sys.argv[7] if len(sys.argv) > 7 else ""
+if mode == "poison":
+    real, state = gmsh.model.mesh.generate, {"n": 0}
+
+    def poisoned(dim=3):
+        if dim != 3 or state["n"]:
+            return real(dim)
+        state["n"] = 1
+        cur = gmsh.model.getCurrent()
+        keep = {k: gmsh.option.getNumber(k) for k in ("Mesh.Algorithm3D", "Mesh.MeshSizeMin", "Mesh.MeshSizeMax")}
+        gmsh.model.add("poison")
+        o = gmsh.model.occ
+        box = o.addBox(-9, -9, -9, 18, 18, 18)
+        a, b = o.addSphere(0, 0, 0, 6), o.addSphere(0, 0, 0, 5.05)
+        hollow, _ = o.cut([(3, a)], [(3, b)])
+        o.cut([(3, box)], hollow + [(3, o.addSphere(0, 0, 0, 5))])
+        o.synchronize()
+        for k, v in (("Mesh.Algorithm3D", 10), ("Mesh.MeshSizeMin", 2.0), ("Mesh.MeshSizeMax", 2.0)):
+            gmsh.option.setNumber(k, v)
+        err = None
+        try:
+            real(3)
+        except Exception as e:
+            err = str(e)
+        for k, v in keep.items():
+            gmsh.option.setNumber(k, v)
+        gmsh.model.remove()
+        gmsh.model.setCurrent(cur)
+        if err is None:
+            raise SystemExit("독 모델이 실패하지 않았다 — 시험 장치 고장")
+        raise Exception("주입한 gmsh 예외: " + err)
+
+    gmsh.model.mesh.generate = poisoned
+elif mode == "nosharecheck":
+    import numpy as np
+    from KooAirMesh import AirMeshHexCore as HC
+    HC._shared_shell_nodes = lambda shells: np.zeros(0, np.int64)
+from KooAirMesh.AirMeshGenerator import run_from_config
+os.makedirs(WD, exist_ok=True)
+json.dump({"airmesh_version": 1, "input_step": step, "mesh_size": h, "padding": pad, "mesh": mesh},
+          open(os.path.join(WD, "airmesh.json"), "w"))
+os.chdir(WD)
+run_from_config(os.path.join(WD, "airmesh.json"))
+rep = json.load(open("airmesh_report.json"))
+vols = None
+if rep["status"] == "ok" and rep.get("mesh", {}).get("mode") != "hex_core":
+    import numpy as np
+    gmsh.initialize(readConfigFiles=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.open("airmesh_air.msh")
+        tags, xyz, _ = gmsh.model.mesh.getNodes()
+        pos = np.full(int(tags.max()) + 1, -1)
+        pos[tags] = np.arange(len(tags))
+        X = xyz.reshape(-1, 3)
+        vols = {}
+        for _, t in gmsh.model.getEntities(3):
+            n, v = 0, 0.0
+            for et, _, en in zip(*gmsh.model.mesh.getElements(3, t)):
+                tt = pos[np.asarray(en, np.int64).reshape(-1, 4)]
+                a, b, c, d = (X[tt[:, k]] for k in range(4))
+                v += float((np.einsum("ij,ij->i", np.cross(b - a, c - a), d - a) / 6.0).sum())
+                n += len(tt)
+            vols[t] = [n, v]
+    finally:
+        gmsh.finalize()
+m = rep.get("mesh", {})
+print("RESULT " + json.dumps({"status": rep["status"], "error": rep.get("error"), "mode": m.get("mode"),
+                              "algo": m.get("algorithm3d_used"), "fb": m.get("fallback_triggered"), "n_tets": m.get("n_tets"),
+                              "hex_core": rep.get("hex_core"), "restarts": rep.get("gmsh_restarts", []), "warnings": rep["warnings"],
+                              "air_discrete": rep.get("volumes", {}).get("air_discrete"), "msh_vols": vols}, ensure_ascii=False))
+"""
+A129_STEPS = r"""
+import sys
+import gmsh
+gmsh.initialize(readConfigFiles=False)
+gmsh.option.setNumber("General.Terminal", 0)
+o = gmsh.model.occ
+gmsh.model.add("gap")            # 속 빈 구(6 / 5.05) 안에 구 5 — 틈 0.05 가 h 2 의 면 처짐(약 0.1)보다 좁아 두 면 메시가 엇갈린다
+a, b = o.addSphere(0, 0, 0, 6), o.addSphere(0, 0, 0, 5.05)
+o.cut([(3, a)], [(3, b)])
+o.addSphere(0, 0, 0, 5)
+o.synchronize()
+gmsh.write(sys.argv[2])
+gmsh.model.remove()
+gmsh.model.add("corner")         # 꼭짓점으로만 맞닿은 상자 둘(K4 A123)
+o.addBox(0, 0, 0, 10, 10, 10)
+o.addBox(10, 10, 10, 10, 10, 10)
+o.synchronize()
+gmsh.write(sys.argv[3])
+gmsh.finalize()
+"""
+A129_FILES = ("airmesh_air.msh", "airmesh_air.stl", "airmesh_cavity.stl", "airmesh_outer_box.stl")
+
+
+def a129():
+    import filecmp
+    print("[A129] gmsh 메시 잠금 — HXT 가 예외로 끝나면 같은 세션의 뒤 generate 가 「I'm busy」로 아무것도 하지 않아 사다리·폴백이 요소 0"
+          " → E_INTERNAL 이었다")
+    d = BASE / "a129"
+    d.mkdir()
+    gap, corner = d / "sph_gap.step", d / "corner.step"
+    rc, _, log = child(A129_STEPS, gap, corner, timeout=300)
+    check("입력 STEP 둘(얇은 틈 구·꼭짓점 맞닿은 상자)", rc == 0 and gap.exists() and corner.exists(), (log or "")[-500:])
+    golden = ROOT / "Examples" / "automatedmodeller" / "airmesh_sphere" / "sphere_cyl.stp"
+    runs = {}
+    for name, step, mesh, h, pad, mode in (
+            ("tet_poison", golden, {}, 4.0, 15.0, "poison"),
+            ("tet_delaunay", golden, {"algorithm3d": "delaunay"}, 4.0, 15.0, ""),
+            ("hex_poison", golden, {"mode": "hex_core"}, 4.0, 20.0, "poison"),
+            ("hex_delaunay", golden, {"mode": "hex_core", "algorithm3d": "delaunay"}, 4.0, 20.0, ""),
+            ("hexnofb_poison", golden, {"mode": "hex_core", "algorithm3d": "delaunay", "fallback": False}, 4.0, 20.0, "poison"),
+            ("tet_delaunay_nofb", golden, {"algorithm3d": "delaunay", "fallback": False}, 4.0, 20.0, ""),
+            ("gap_default", gap, {}, 2.0, 3.0, ""),
+            ("gap_frontal", gap, {"algorithm3d": "frontal", "fallback": False}, 2.0, 3.0, ""),
+            ("corner_buffer_hxt", corner, {"mode": "hex_core", "fallback": False}, 2.0, 10.0, "nosharecheck")):
+        rc, got, log = child(A129_RUN, d / name, step, json.dumps(mesh), h, pad, *([mode] if mode else []), timeout=1200)
+        runs[name] = got
+        if got is None:
+            check(f"{name}: 자식이 리포트를 남긴다", False, f"rc={rc} " + (log or "")[-800:])
+
+    def same(a, b):
+        return {f: (d / a / f).exists() and (d / b / f).exists() and filecmp.cmp(d / a / f, d / b / f, shallow=False) for f in A129_FILES}
+
+    def closed(r):      # 모든 공기 볼륨에 사면체가 있고 사면체 부피 합 = air.stl 부피(상대 1e-6) — 요소 0 볼륨이 ok 로 끝나지 않는다
+        v = r.get("msh_vols") or {}
+        tot = sum(x[1] for x in v.values())
+        return bool(v) and all(x[0] > 0 for x in v.values()) and abs(tot - r["air_discrete"]) <= 1e-6 * abs(r["air_discrete"])
+
+    g, ref = runs.get("tet_poison"), runs.get("tet_delaunay")
+    if g and ref:
+        rs = g["restarts"]
+        check("tetra · hxt 가 진짜 gmsh 예외로 실패: status ok · delaunay(1) · fallback_triggered(예전엔 같은 세션의 delaunay 가 요소 0 → "
+              "E_INTERNAL 「tet4 외 발견: set()」)", g["status"] == "ok" and g["algo"] == 1 and g["fb"] is True,
+              json.dumps(g, ensure_ascii=False)[:900])
+        check("  gmsh_restarts 하나(tetra · hxt · 그 예외) · ⚠️ 「gmsh 메시 잠금」 한 줄",
+              [(r["stage"], r["algorithm"]) for r in rs] == [("tetra", "hxt")] and "HXT 3D mesh failed" in rs[0]["error"]
+              and sum("gmsh 메시 잠금" in w for w in g["warnings"]) == 1, json.dumps(rs, ensure_ascii=False)[:600])
+        check("  산출(msh·STL 셋) = 같은 STEP 을 처음부터 algorithm3d delaunay 로 돈 것과 바이트 같다(다시 세운 모델이 같다)",
+              ref["status"] == "ok" and all(same("tet_poison", "tet_delaunay").values()), str(same("tet_poison", "tet_delaunay")))
+        check("  .msh 공기 볼륨마다 사면체 · 사면체 부피 합 = air.stl", g["status"] == "ok" and closed(g), str(g.get("msh_vols")))
+    g, ref = runs.get("hex_poison"), runs.get("hex_delaunay")
+    if g and ref:
+        check("hex_core · 버퍼 hxt 가 진짜 gmsh 예외로 실패: status ok · mode hex_core · delaunay(1)(예전엔 버퍼 delaunay 가 요소 0 → 게이트"
+              " 실패 → 폴백 tetra 도 요소 0 → E_INTERNAL)", g["status"] == "ok" and g["mode"] == "hex_core" and g["algo"] == 1,
+              json.dumps(g, ensure_ascii=False)[:900])
+        check("  gmsh_restarts 하나(buffer · hxt) · 산출 = 처음부터 hex_core + delaunay 로 돈 것과 바이트 같다",
+              [(r["stage"], r["algorithm"]) for r in g["restarts"]] == [("buffer", "hxt")] and ref["status"] == "ok"
+              and all(same("hex_poison", "hex_delaunay").values()), str(same("hex_poison", "hex_delaunay")))
+    g, ref = runs.get("hexnofb_poison"), runs.get("tet_delaunay_nofb")
+    if g and ref:
+        hc = g["hex_core"] or {}
+        check("hex_core · 버퍼 사다리 하나(delaunay, fallback false)가 진짜 gmsh 예외: tetra 폴백 status ok · hex_core E_HEX_BUFFER"
+              "(예전엔 같은 세션의 폴백 tetra 가 요소 0 → E_INTERNAL)", g["status"] == "ok" and g["mode"] == "tetra"
+              and hc.get("status") == "fallback" and hc.get("code") == "E_HEX_BUFFER", json.dumps(g, ensure_ascii=False)[:900])
+        check("  gmsh_restarts 하나(hex_core) · ⚠️ 「tetra 로 폴백」 · 산출 = 처음부터 tetra(delaunay, fallback false)와 바이트 같다",
+              [r["stage"] for r in g["restarts"]] == ["hex_core"] and any("tetra 로 폴백" in w for w in g["warnings"])
+              and ref["status"] == "ok" and all(same("hexnofb_poison", "tet_delaunay_nofb").values()),
+              str(same("hexnofb_poison", "tet_delaunay_nofb")))
+        check("  .msh 공기 볼륨마다 사면체 · 사면체 부피 합 = air.stl", g["status"] == "ok" and closed(g), str(g.get("msh_vols")))
+    g = runs.get("gap_default")
+    if g:
+        e = g["error"] or {}
+        check("얇은 틈 구(주입 없음) · 기본 사다리: hxt·delaunay 가 진짜 PLC 예외 → 둘 다 gmsh 를 다시 띄워 다음으로, frontal 은 틈 볼륨을"
+              " 비움 → E_MESH(예전엔 E_INTERNAL 「tet4 외 발견: set()」)", g["status"] == "failed" and e.get("code") == "E_MESH"
+              and "3D 요소가 없다" in e.get("message", ""), json.dumps(g, ensure_ascii=False)[:900])
+        check("  gmsh_restarts 둘(tetra · hxt, tetra · delaunay — 둘 다 그 예외 글) — 사다리가 실제로 돌았다",
+              [(r["stage"], r["algorithm"]) for r in g["restarts"]] == [("tetra", "hxt"), ("tetra", "delaunay")]
+              and all(r["error"] for r in g["restarts"]), json.dumps(g["restarts"], ensure_ascii=False)[:600])
+    g = runs.get("gap_frontal")
+    if g:
+        e = g["error"] or {}
+        check("얇은 틈 구 · frontal 하나: 틈 공기 볼륨이 요소 0 이면 E_MESH(예전엔 그 볼륨이 빈 채 status ok — .msh 공기가 모자랐다)",
+              g["status"] == "failed" and e.get("code") == "E_MESH" and "공기 볼륨 [2]" in e.get("message", ""),
+              json.dumps(g, ensure_ascii=False)[:900])
+    g = runs.get("corner_buffer_hxt")
+    if g:
+        hc = g["hex_core"] or {}
+        check("꼭짓점 맞닿은 상자 · 버퍼 검사(A123) 끈 옛 길 · hex_core + hxt(fallback false): 버퍼 HXT 진짜 실패 → tetra 폴백 status ok"
+              "(예전엔 E_INTERNAL — K4 가 찾은 그 길)", g["status"] == "ok" and g["mode"] == "tetra" and hc.get("code") == "E_HEX_BUFFER"
+              and [r["stage"] for r in g["restarts"]] == ["hex_core"] and closed(g), json.dumps(g, ensure_ascii=False)[:900])
+
+
+ITEMS = {"a130": a130, "a131": a131, "a132": a132, "a129": a129}
 
 
 def main():

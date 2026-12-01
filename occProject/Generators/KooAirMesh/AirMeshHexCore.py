@@ -26,11 +26,12 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 from KooAirMesh.AirMeshCore import _winding   # 감김수 — air.stl 방향 보정과 같은 것(미룬 일 A107)
+# 메시 잠금(미룬 일 A129) — generate 는 잠금을 적는 감싼 함수로, 사다리는 tetra 와 같은 것으로
+from KooAirMesh.AirMeshCore import GmshSessionLocked, _ALGO_NAME, _empty_volumes, _ladder, _mesh_generate
 
 GMSH_TRI3, GMSH_QUAD4, GMSH_TET4, GMSH_HEX8, GMSH_PYR5 = 2, 3, 4, 5, 7
 BUFFER_MODEL = "airmesh_hexcore_buffer"
 FINAL_MODEL = "airmesh_hexcore"
-_ALGO3D = {"hxt": 10, "delaunay": 1, "frontal": 4}
 _VOLUME_TOL = 1e-9          # 체적 폐합 허용 오차(박스 체적 대비 상대)
 _MAX_REPAIR_ITER = 200
 
@@ -100,10 +101,11 @@ _BAD_APEX = {0b000011: (0, 1), 0b001100: (1, 1), 0b110000: (2, 1),     # 맞은�
 # 진입점
 # ---------------------------------------------------------------------------
 
-def build(cfg, h, box_min, box_max, solid_bmin, solid_bmax, cavity_tags):
+def build(cfg, h, box_min, box_max, solid_bmin, solid_bmax, cavity_tags, buffer_skip=()):
     """헥사 코어 메시를 만들어 FINAL_MODEL 을 현재 gmsh 모델로 둔다. 결과 dict(info·태그·요소 수). 못 하면 HexCoreInfeasible.
 
     부르는 시점의 현재 모델 = OCC 공기 모델(불리언·분류 끝). 이 함수는 그 모델에 2D 메시만 만들고 볼륨 메시는 다른 모델에 만든다.
+    buffer_skip — 앞 세션에서 버퍼 사다리가 예외로 끝난 알고리즘(메시 잠금 뒤 다시 띄운 세션, 미룬 일 A129).
     """
     t = {}
     t0 = time.perf_counter()
@@ -191,7 +193,7 @@ def build(cfg, h, box_min, box_max, solid_bmin, solid_bmax, cavity_tags):
 
     # ---- H10·H11 버퍼 사면체(이산 샌드위치) + 좌표 재매핑 ------------------------------
     t0 = time.perf_counter()
-    tets, new_xyz, region_tets, algo_used, fallback_hit = _mesh_buffer(cfg, h, xyz_all, shells, regions)
+    tets, new_xyz, region_tets, algo_used, fallback_hit = _mesh_buffer(cfg, h, xyz_all, shells, regions, buffer_skip)
     xyz_all = np.vstack([xyz_all, new_xyz])
     t["buffer"] = time.perf_counter() - t0
 
@@ -259,7 +261,7 @@ def _cavity_surface(h, cavity_tags):
     gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     try:
-        gmsh.model.mesh.generate(2)
+        _mesh_generate(2)          # 예외면 이 세션은 메시 잠금 — 폴백 tetra 는 세션을 다시 띄워서(미룬 일 A129)
     except Exception as e:
         raise HexCoreInfeasible("E_HEX_SURFACE", "공동 표면 2D 메시 실패: {e}".format(e=e))
     if not cavity_tags:
@@ -666,8 +668,11 @@ def _shared_shell_nodes(shells):
     return u[c > 1]
 
 
-def _mesh_buffer(cfg, h, xyz, shells, regions):
-    """셸을 이산 면으로 넣고 영역마다 볼륨을 사면체로 채운다. (사면체[우리 절점 번호], 새 절점 좌표, [(종류, 사면체 수)], 알고리즘, 폴백 여부)."""
+def _mesh_buffer(cfg, h, xyz, shells, regions, skip=()):
+    """셸을 이산 면으로 넣고 영역마다 볼륨을 사면체로 채운다. (사면체[우리 절점 번호], 새 절점 좌표, [(종류, 사면체 수)], 알고리즘, 폴백 여부).
+    사다리는 tetra 와 같다 — skip 은 앞 세션에서 예외로 끝난 알고리즘. 예외로 끝난 알고리즘 뒤에 남은 것이 있으면 GmshSessionLocked
+    (같은 세션의 generate 는 메시 잠금으로 아무것도 안 한다 — 예전엔 다음 알고리즘이 「스킨 절점 a/b」로 끝났다), 예외 없이 영역이
+    비면 다음 알고리즘으로(미룬 일 A129)."""
     if not regions:
         return np.zeros((0, 4), np.int64), np.zeros((0, 3)), [], None, False
     shared = _shared_shell_nodes(shells)
@@ -696,18 +701,25 @@ def _mesh_buffer(cfg, h, xyz, shells, regions):
     gmsh.option.setNumber("Mesh.MeshSizeMin", h)
     gmsh.option.setNumber("Mesh.MeshSizeMax", h)
     gmsh.option.setNumber("Mesh.Optimize", 1 if cfg["mesh"]["optimize"] else 0)
-    primary = _ALGO3D[cfg["mesh"]["algorithm3d"]]
-    ladder = [primary] + ([a for a in (1, 4) if a != primary] if cfg["mesh"]["fallback"] else [])
+    ladder = _ladder(cfg)
+    primary = ladder[0]
+    todo = [a for a in ladder if a not in skip]
     last, algo_used = None, None
-    for i, algo in enumerate(ladder):
+    for i, algo in enumerate(todo):
         gmsh.option.setNumber("Mesh.Algorithm3D", algo)
         try:
-            gmsh.model.mesh.generate(3)
-            algo_used = (algo, i > 0)
-            break
+            _mesh_generate(3)
         except Exception as e:
+            if i + 1 < len(todo):
+                raise GmshSessionLocked("buffer", algo, e)
             last = e
-            gmsh.model.mesh.clear([(3, v) for v in vols])
+            break                       # 이 세션은 메시 잠금 — 폴백 tetra 는 부르는 쪽이 세션을 다시 띄워서
+        empty = _empty_volumes(vols)
+        if not empty:
+            algo_used = (algo, algo != primary)
+            break
+        last = "알고리즘 {a} — 영역 볼륨 {v} 에 사면체가 없다(gmsh 가 오류 없이 비워 둠)".format(a=_ALGO_NAME[algo], v=empty)
+        gmsh.model.mesh.clear([(3, v) for v in vols])
     if algo_used is None:
         raise HexCoreInfeasible("E_HEX_BUFFER", "버퍼 사면체 생성 실패(알고리즘 {l}): {e}".format(l=ladder, e=last))
     for key, s in surf.items():
