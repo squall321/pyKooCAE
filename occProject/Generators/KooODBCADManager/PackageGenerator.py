@@ -212,6 +212,40 @@ def _is_define_block_head(cells):
     return len(cells) >= 9 and cells[0][:1] not in ("$", "*") and "curve" in cells[0].lower()
 
 
+def _read_pkg_outline(f, what):
+    """Part 다각형 윤곽 하나(Polynomial·PolynomialCut·PolynomialSweep·ShieldCan)를 OE 줄까지 읽어 (x 목록, y 목록). 점 줄은 공백으로 나눈
+    둘째·셋째 칸이 수인 줄(ODB++ OB·OS·OC — 예전과 같은 칸)이고, 빈 줄·주석(#·$)은 건너뛰며, 그 밖의 줄은 OE 를 빠뜨려 삼킨 뒤 도형·
+    절로 모은다. 예전엔 파일 끝("")·빈 줄·점이 아닌 줄에서 IndexError·ValueError traceback 이었다(미룬 일 A132). OE 로 끝나는 옛 꼴은
+    같은 점을 읽는다.
+    - 삼킨 줄이 있으면(OE 를 만나든 파일이 끝나든) 그 수와 첫 줄을 짚고 🔴 종료 코드 1 — 그대로 만들면 뒤 도형·절이 빠진다
+    - OE 없이 파일이 끝나면 블록을 끝낸다(K4 A121 꼴) — 점이 셋 이상이면 ⚠️ 와 함께 읽은 점으로, 모자라면 🔴 종료 코드 1"""
+    xs, ys, lost = [], [], []
+    while True:
+        line = f.readline()
+        if not line:
+            if lost:
+                print("🔴 {w} 다각형이 OE 없이 파일 끝까지 가 그 사이 줄 {n}개를 읽지 못했다(첫 줄: {l!r}) — 다각형 끝에 OE 를 넣을 것 (종료 코드 1)".format(w=what, n=len(lost), l=lost[0]))
+                sys.exit(1)
+            if len(xs) < 3:
+                print("🔴 {w} 다각형이 OE 없이 파일 끝에서 끝났는데 점이 {n}개뿐이다 — 다각형을 만들 수 없다 (종료 코드 1)".format(w=what, n=len(xs)))
+                sys.exit(1)
+            print("⚠️ {w} 다각형이 OE 없이 파일 끝에서 끝났다 — 읽은 점 {n}개로 만든다".format(w=what, n=len(xs)))
+            return xs, ys
+        svector = line.split(' ')
+        if "OE" in svector[0]:
+            if lost:
+                print("🔴 {w} 다각형(OE 까지)에 점이 아닌 줄 {n}개가 끼었다(첫 줄: {l!r}) — 앞 다각형의 OE 를 빠뜨려 뒤 도형·절을 삼켰는지 볼 것 (종료 코드 1)".format(w=what, n=len(lost), l=lost[0]))
+                sys.exit(1)
+            return xs, ys
+        try:
+            x, y = float(svector[1]), float(svector[2])
+        except (IndexError, ValueError):
+            if line.strip() and line.lstrip()[0] not in "#$":
+                lost.append(line.strip())
+            continue
+        xs.append(x)
+        ys.append(y)
+
 
 class PackageUserdefined:
 
@@ -1373,33 +1407,15 @@ class PackageUserdefined:
                                 if len(svector) >= 2:
                                     partType = svector[1]
                                     print("Part: ",partType)
+                                    partWhat = "Part,{t}(PSID {p})".format(t=partType, p=curpsid)   # 다각형 알림에 짚을 블록(미룬 일 A132)
                                     if "shieldcan" in partType.lower():
-                                        xList = []
-                                        yList = []
-                                        line = f.readline()
-                                        while True:
-                                            svector2 = line.split(' ')
-                                            if "OE" in svector2[0]:
-                                                break
-                                            else:
-                                                xList.append(float(svector2[1]))
-                                                yList.append(float(svector2[2]))
-                                            line = f.readline()
+                                        xList, yList = _read_pkg_outline(f, partWhat)
                                         if "detail" in partType.lower():
                                             xListCut = []
                                             yListCut = []
                                            
                                             if "cut" in partType.lower():
-                                                line = f.readline()
-                                                while True:
-                                                    svector2 = line.split(' ')
-                                                
-                                                    if "OE" in svector2[0]:
-                                                        break
-                                                    else:
-                                                        xListCut.append(float(svector2[1]))
-                                                        yListCut.append(float(svector2[2]))
-                                                    line = f.readline()
+                                                xListCut, yListCut = _read_pkg_outline(f, partWhat + " 자름 윤곽")
                                             if len(svector) >= 3:
                                                 if "Shell" in svector[2]:
                                                     layer.SetGeomGenerationType("Shell")
@@ -1451,31 +1467,11 @@ class PackageUserdefined:
                                             if "True" in svector[4]:
                                                 generateInternalOption = True                                                                      
 
-                                        xList = [] 
-                                        yList = [] 
                                         xCutMatrix = [] 
                                         yCutMatrix = []
-                                        line = f.readline()
-                                        while True:
-                                            svector2 = line.split(' ')
-                                            if "OE" in svector2[0]:
-                                                break
-                                            else:
-                                                xList.append(float(svector2[1]))
-                                                yList.append(float(svector2[2]))
-                                            line = f.readline()
+                                        xList, yList = _read_pkg_outline(f, partWhat + " 바깥 윤곽")
                                         for i in range(numberofCut):
-                                            line = f.readline()
-                                            xCutList = [] 
-                                            yCutList = []
-                                            while True:
-                                                svector2 = line.split(' ')
-                                                if "OE" in svector2[0]:
-                                                    break
-                                                else:
-                                                    xCutList.append(float(svector2[1]))
-                                                    yCutList.append(float(svector2[2]))
-                                                line = f.readline()
+                                            xCutList, yCutList = _read_pkg_outline(f, partWhat + " 자름 윤곽 {i}/{n}".format(i=i + 1, n=numberofCut))
                                             xCutMatrix.append(xCutList)
                                             yCutMatrix.append(yCutList)
                                         
@@ -1511,42 +1507,12 @@ class PackageUserdefined:
                                             materialID = int(svector[2])
                                         else:
                                             materialID = layerMatID
-                                        xListBottom = [] 
-                                        yListBottom = []
-                                        xListTop = []
-                                        yListTop = []
-                                        line = f.readline()
-                                        while True:
-                                            svector = line.split(' ')
-                                            if "OE" in svector[0]:
-                                                break
-                                            else:
-                                                xListBottom.append(float(svector[1]))
-                                                yListBottom.append(float(svector[2]))
-                                            line = f.readline()
-                                        line = f.readline()
-                                        while True:
-                                            svector = line.split(' ')
-                                            if "OE" in svector[0]:
-                                                break
-                                            else:
-                                                xListTop.append(float(svector[1]))
-                                                yListTop.append(float(svector[2]))
-                                            line = f.readline()
+                                        xListBottom, yListBottom = _read_pkg_outline(f, partWhat + " 아래 윤곽")
+                                        xListTop, yListTop = _read_pkg_outline(f, partWhat + " 위 윤곽")
                                         layer.AddPolynomialSweep(curpsid,xListBottom,yListBottom,xListTop,yListTop,materialID)
                                         
-                                    elif "polynomial" in partType.lower():                                    
-                                        xList = [] 
-                                        yList = []
-                                        line = f.readline()
-                                        while True:
-                                            svector2 = line.split(' ')
-                                            if "OE" in svector2[0]:
-                                                break
-                                            else:
-                                                xList.append(float(svector2[1]))
-                                                yList.append(float(svector2[2]))
-                                            line = f.readline()
+                                    elif "polynomial" in partType.lower():
+                                        xList, yList = _read_pkg_outline(f, partWhat)
                                         if len(svector) >= 3:
                                             if "Shell" in svector[2]:
                                                 layer.SetGeomGenerationType("Shell")

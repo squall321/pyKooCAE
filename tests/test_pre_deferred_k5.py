@@ -11,6 +11,10 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K5 — KooAutomatedM
   [A131] PackageLayer.GenerateRectangleTubeShape 솔리드 갈래의 메시 관리자 인자가 self.materialManage·self.nodesetManagerr(오타)라
         솔리드 RectangleTube 메시 모드(Hexa·Tetra)가 AttributeError 로 죽었다 → materialManager·nodesetManager. 판정은 시험이 덱을 직접
         읽어 — 관 파트 하나·요소 꼴·MID, 관 부피 = 바깥 − 안 × 층 두께(평면 형상이라 상대 1e-9)
+  [A132] PKG Part 다각형(OE) 블록(Polynomial·PolynomialCut·PolynomialSweep·ShieldCan) — 점 줄을 OE 까지 읽는 루프가 파일 끝("")·빈 줄·
+        점이 아닌 줄에서 IndexError·ValueError traceback 이었다 → 윤곽 읽기 하나로(K4 A121 꼴): OE 없이 파일 끝이면 블록을 끝내고 ⚠️
+        (점이 셋보다 적으면 🔴), 빈 줄·주석은 건너뜀, 점이 아닌 줄(OE 를 빠뜨려 삼킨 뒤 절·다음 Part 머리 줄)은 그 수와 첫 줄을 짚고
+        🔴 종료 코드 1. OE 로 끝나는 옛 꼴은 같은 점(리포 말뭉치 2364 개 대조는 커밋 기록)
 
 실행: venv312/bin/python tests/test_pre_deferred_k5.py [항목…]   (항목 없으면 모두 — 예: a130 a131)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -251,7 +255,92 @@ def a131():
         check(f"  {mt}: 메시 파일이 PackageMesh/ 에 그 파트 이름으로", all(k + ".msh" in names for k in tube), str(names[:6]))
 
 
-ITEMS = {"a130": a130, "a131": a131}
+# ---------------------------------------------------------------- A132
+A132_HEAD = "*Layer,Pkg,Defined\nLocation,0,0\nThickness,0.5\n"
+A132_SQ = "OB 0 0 I\nOS 1 0\nOS 1 1\nOS 0 1\nOS 0 0\n"          # 1×1 정사각형(ODB++ 꼴 — 첫 점을 끝에서 되풀이)
+A132_SQ_PTS = [[0.0, 1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0, 0.0]]
+A132_HOLE = "OB 0.25 0.25 H\nOS 0.75 0.25\nOS 0.75 0.75\nOS 0.25 0.75\nOS 0.25 0.25\n"
+A132_HOLE_PTS = [[0.25, 0.75, 0.75, 0.25, 0.25], [0.25, 0.25, 0.75, 0.75, 0.25]]
+A132_TAIL = "*Material\nmat.txt\n*End\n"
+
+
+def a132_poly(lay):
+    return [[p[0], p[1]] for p in lay["polynomialPartList"]]
+
+
+def a132():
+    print("[A132] PKG 다각형(OE) 블록 — OE 없이 파일 끝에 닿으면 IndexError traceback 이었다")
+    d = BASE / "a132"
+    d.mkdir()
+    (d / "mat.txt").write_text(MAT)
+    poly = "Part,Polynomial,Solid,1\n"
+    # 옛 꼴 — 고치기 전에도 같아야 한다
+    for name, text, why in (("ok.txt", A132_HEAD + poly + A132_SQ + "OE\n" + A132_TAIL, "OE 로 끝나는 다각형 뒤에 절"),
+                            ("ok_last.txt", A132_HEAD + poly + A132_SQ + "OE", "마지막 줄 OE(줄바꿈 없음)")):
+        rc, got, log = import_run(d, name, text)
+        ok = rc == 0 and got is not None and got["exit"] is None and len(got["layers"]) == 1
+        check(f"옛 꼴 — {why}: 읽힌다(rc 0)", ok, (log or "")[-800:])
+        if ok:
+            check(f"  {why}: 다각형 하나(점 다섯) · 알림 없음", a132_poly(got["layers"][0]) == [A132_SQ_PTS]
+                  and "OE" not in got["log"], json.dumps(a132_poly(got["layers"][0])) + got["log"][-300:])
+    # 파일 끝 — 예전엔 IndexError traceback
+    for name, text, why in (("eof.txt", A132_HEAD + poly + A132_SQ, "점 줄 뒤 파일 끝"),
+                            ("eof_nonl.txt", A132_HEAD + poly + A132_SQ.rstrip("\n"), "마지막 점 줄에 줄바꿈 없음"),
+                            ("eof_blank.txt", A132_HEAD + poly + A132_SQ + "\n# 주석\n$ 주석\n\n", "점 줄 뒤 빈 줄·주석만")):
+        rc, got, log = import_run(d, name, text)
+        ok = rc == 0 and got is not None and got["exit"] is None and len(got["layers"]) == 1 and "Traceback" not in (log or "")
+        check(f"OE 없음 — {why}: traceback 없이 끝난다(rc 0, 예전엔 IndexError)", ok, (log or "")[-800:])
+        if ok:
+            check(f"  {why}: 읽은 점 다섯으로 다각형 하나 · ⚠️ 「OE 없이 파일 끝」 한 번",
+                  a132_poly(got["layers"][0]) == [A132_SQ_PTS] and got["log"].count("OE 없이 파일 끝") == 1 and "⚠️" in got["log"],
+                  json.dumps(a132_poly(got["layers"][0])) + " " + got["log"][-600:])
+    # 삼킨 줄·점 모자람 — 🔴 종료 코드 1 (예전엔 IndexError·ValueError traceback)
+    for name, text, marks, why in (
+            ("eof_lost.txt", A132_HEAD + poly + A132_SQ + A132_TAIL, ["줄 3개", "'*Material'"], "OE 를 빠뜨려 뒤 절을 삼킨 채 파일 끝"),
+            ("next_part.txt", A132_HEAD + poly + A132_SQ + poly + A132_HOLE + "OE\n" + A132_TAIL, ["줄 1개", "'Part,Polynomial,Solid,1'"],
+             "OE 를 빠뜨려 다음 Part 머리 줄을 삼킴(뒤 다각형의 OE 에서 끝남)"),
+            ("eof_few.txt", A132_HEAD + poly + "OB 0 0 I\nOS 1 0\n", ["점이 2개뿐"], "점 둘 뒤 파일 끝(다각형을 만들 수 없다)")):
+        rc, got, log = import_run(d, name, text)
+        ok = rc == 0 and got is not None and got["exit"] == 1
+        check(f"{why}: 🔴 종료 코드 1 · traceback 없음", ok and "Traceback" not in (log or ""), (log or "")[-800:])
+        if ok:
+            check(f"  {why}: 알림에 {' · '.join(marks)} · 다각형을 만들지 않는다",
+                  "🔴" in got["log"] and all(m in got["log"] for m in marks) and all(not lay["polynomialPartList"] for lay in got["layers"]),
+                  got["log"][-800:])
+    # 여러 윤곽 블록 — PolynomialCut(바깥 + 자름), PolynomialSweep(아래 + 위), ShieldCan
+    cut = "Part,PolynomialCut,Solid,1,False,1\n"
+    for name, text, key, want, why in (
+            ("cut_eof.txt", A132_HEAD + cut + A132_SQ + "OE\n" + A132_HOLE, "polynomialCutPartList",
+             lambda v: v and v[0][:4] == [A132_SQ_PTS[0], A132_SQ_PTS[1], [A132_HOLE_PTS[0]], [A132_HOLE_PTS[1]]],
+             "PolynomialCut 자름 윤곽이 OE 없이 파일 끝(⚠️)"),
+            ("sweep_eof.txt", A132_HEAD + "Part,PolynomialSweep,1\n" + A132_SQ + "OE\n" + A132_HOLE, "polynomialSweepList",
+             lambda v: v and v[0][:4] == [A132_SQ_PTS[0], A132_SQ_PTS[1], A132_HOLE_PTS[0], A132_HOLE_PTS[1]],
+             "PolynomialSweep 위 윤곽이 OE 없이 파일 끝(⚠️)"),
+            ("shield_eof.txt", A132_HEAD + "Part,ShieldCan,Solid,0.05,0.1,1\n" + A132_SQ, "shieldCanList",
+             lambda v: v and v[0][:2] == A132_SQ_PTS, "ShieldCan 윤곽이 OE 없이 파일 끝(⚠️)")):
+        rc, got, log = import_run(d, name, text)
+        ok = rc == 0 and got is not None and got["exit"] is None and "Traceback" not in (log or "")
+        check(f"{why}: traceback 없이 끝난다 · 읽은 윤곽 그대로 · ⚠️ 한 번",
+              ok and want(got["layers"][0][key]) and got["log"].count("OE 없이 파일 끝") == 1,
+              (json.dumps(got["layers"][0][key])[:500] + got["log"][-400:]) if ok else (log or "")[-800:])
+    rc, got, log = import_run(d, "cut_outer_eof.txt", A132_HEAD + cut + A132_SQ)
+    ok = rc == 0 and got is not None and got["exit"] == 1
+    check("PolynomialCut 바깥 윤곽이 OE 없이 파일 끝 — 자름 윤곽이 없다: 🔴 종료 코드 1(자름을 말없이 빼고 만들지 않는다)",
+          ok and "Traceback" not in (log or "") and "점이 0개뿐" in got["log"], (got or {}).get("log", log or "")[-800:])
+    # 실제 진입점 — KooAutomatedModeller.py PKG (메시 없는 층이라 STEP 을 쓴다), STEP 부피 = 정사각형 1×1 × 두께 0.5
+    for name, want_rc, marks, why in (("eof.txt", 0, ["⚠️", "Complete Exporting Step File"], "점 줄 뒤 파일 끝"),
+                                      ("eof_lost.txt", 1, ["🔴", "종료 코드 1"], "뒤 절을 삼킨 채 파일 끝")):
+        step = d / name.replace(".txt", ".step")
+        prc, out = kam(["PKG", name, d, "false"], d, timeout=180)
+        ok = prc == want_rc and all(m in out for m in marks) and "Traceback" not in out and (step.exists() if want_rc == 0 else True)
+        check(f"KAM PKG 진입점 — {why}: 종료 코드 {want_rc} · {' · '.join(marks)} · traceback 없음", ok, f"rc={prc} " + out[-800:])
+        if ok and want_rc == 0:
+            _, vols, vlog = child(STEP_VOLUMES, step)
+            check("  STEP 솔리드 부피 = 정사각형 1×1 × 두께 0.5(상대 1e-9)", vols is not None and len(vols) == 1
+                  and abs(vols[0] - 0.5) <= 1e-9 * 0.5, f"{vols} " + (vlog or "")[-300:])
+
+
+ITEMS = {"a130": a130, "a131": a131, "a132": a132}
 
 
 def main():
