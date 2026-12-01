@@ -71,12 +71,12 @@
 - [ ] A36 RobustContact Tied 감지 한계(맞물린 메시만) · L · v130/cn:23
 
 ### C2 러너
-- [ ] A49 REMAP 러너 셋 — try 밖 IO·'running' 고착, dti-fallback strict 무시, timeout·resume · M · 메모리 project_remap_runner_only
-- [ ] A50 REMAP op 출력의 *PART 없는 요소 사전 검사 · S · v126/cn:106
-- [ ] A51 누적 러너가 조용히 삼키는 셋 — include 복사 실패, rsync size-only, 충격 위치 (0,0)·자세 0 기본값(먼저 경고로) · M · 메모리 project_cumulative_drop_dr_chain
-- [ ] A52 --requeue 무한 재큐, DR 순서 엣지 · S · 같은 메모리
-- [ ] A53 euler_to_vec 가 lat/lon 을 씀 → KooEndTimeTable.drop_direction · S~M · 메모리 project_drop_sampling_physical_frame
-- [ ] A48 계산 노드 squashfuse 정리를 잡 자기 APPTAINER_TMPDIR 로 좁히기(+ sleep(5)) · M · **위험 높음** — 노드 실검증 막힘(C-2) · v139/cn:109,151
+- [x] A49 REMAP 러너 셋 — try 밖 IO·'running' 고착, dti-fallback strict 무시, timeout·resume · M · 메모리 project_remap_runner_only → **1d709ef — 'running' 고착 → failed, dti 없음 경고·strict 면 실패, 끝난 REMAP 건너뜀, timeout_kooremapper_seconds**
+- [x] A50 REMAP op 출력의 *PART 없는 요소 사전 검사 · S · v126/cn:106 → **0ff5ca1 — DeckScan elements_without_part, 다음이 KMM 이면 결정적 실패·아니면 ⚠️**
+- [x] A51 누적 러너가 조용히 삼키는 셋 — include 복사 실패, rsync size-only, 충격 위치 (0,0)·자세 0 기본값(먼저 경고로) · M · 메모리 project_cumulative_drop_dr_chain → **e567681 — include 미이월·rsync --size-only·물리 기본값 ⚠️+defaulted_input, rsync 실패 뒤 대체 복사 하위 폴더까지**
+- [x] A52 --requeue 무한 재큐, DR 순서 엣지 · S · 같은 메모리 → **64c3f18 — SLURM_RESTART_COUNT 경고·environment.max_requeue 상한, DR 순서 엣지는 27a36d7 가드로 이미 고쳐져 지키는 시험만**
+- [x] A53 euler_to_vec 가 lat/lon 을 씀 → KooEndTimeTable.drop_direction · S~M · 메모리 project_drop_sampling_physical_frame → **ccbf9bb — EndTimePresim.drop_direction(yaw 포함). 저장되는 값은 없고 우선순위 결과만 바뀜(cuboid26 18 방향 뭉침 해소)**
+- [x] A48 계산 노드 squashfuse 정리를 잡 자기 APPTAINER_TMPDIR 로 좁히기(+ sleep(5)) · M · **위험 높음** — 노드 실검증 막힘(C-2) · v139/cn:109,151 → **ef4997d — environment.squashfuse_cleanup: job(이 잡 cgroup·TMPDIR 만, settle()), 기본 user 는 예전 그대로. 노드 실검증 못 함(B34)**
 
 ### V1 진동
 - [ ] A62 P4 relative_mode 노출(지금 "Explicit" 고정) · S · VIB/PHASES.md:62
@@ -138,10 +138,15 @@
 - [ ] A92 (M1 발견) KMM 기록기의 오면체 꼴(N1 N2 N3 N3 N4 N5 N6 N6)이 R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 다르고 리더가 육면체로 다시 읽는 듯 — 확인 · S~M
 - [ ] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S
 
+- [ ] A94 (C2 발견) 운영 KCR 바이너리에 KooCAEManager(KooIncludeManager)가 묶여 있지 않아 stage-in include 복사가 늘 실패(debug 한 줄로 묻힘, 지금은 ⚠️) — DeckScan include 목록으로 옮기게 · M
+- [ ] A95 (C2 발견) 잡 스크립트 시작의 `find … -name "*.lock" -mmin +10 -delete` 가 10분 넘게 쥔 simulation_index.json.lock 을 지울 수 있음(flock 은 mtime 을 안 바꿈) · S
+- [ ] A97 (C2 발견) DeckScan 이 *ELEMENT_MASS 의 PID 를 엉뚱한 칸에서 읽음 · S
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
 - [x] M1 → main(f9de64e)
+- [x] C2 → main(a4714f9)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -180,6 +185,7 @@
 | B31 | 다음 빌드·굽기·헤드 교체 | — | 개발을 합친 뒤 묻는다 |
 | B32 | (C3) impact_conditions 의 exclude_parts — 그 파트를 FEM 덱에서 지울지 남길지, KMM 에 파트 빼기 기능을 넣을지. 여러 스텝의 뜻(지금은 「같은 조건 되풀이」, 1·2차 충돌 잇기는 새 설계) | 지움 / 남김 / 그대로 막음 | 그대로 막음(현행) |
 | B33 | (C3) IMPACT 재질 기본값(밀도 7.85e-9·E 2.01e5 — mm-t-s)을 SI·ms 덱에서 | 덱 단위계로 바꿈 / 알림만(현행) | 사용자 판단 |
+| B34 | (C2) squashfuse 정리 기본을 user → job 으로 — 🔴 헤드가 Slurm 노드(gpu 파티션, 지금 inval)라 거기서 KCR 잡이 돌면 기본 정리가 서비스 컨테이너를 죽일 수 있음. 기본 정리의 findmnt 조건 '/tmp' 는 /opt/tmp/apptainer_job_<이웃> 도 건다 | 노드 실검증(C-2) 뒤 job 으로 / 그대로 | 노드 실검증 뒤 결정 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
