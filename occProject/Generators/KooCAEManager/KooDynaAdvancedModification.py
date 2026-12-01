@@ -2020,12 +2020,20 @@ class KooDynaAdvancedModification:
     # FastDOE: CacheBase + WriteDelta (DropAttitude 고속 모드)
     # ================================================================
 
-    def _CacheBaseKeyword(self, exclude_nodeset_sids=None, reusable_part_ids=None):
+    def _CacheBaseKeyword(self, exclude_nodeset_sids=None, reusable_part_ids=None, exclude_partset_sids=None, exclude_segset_sids=None):
         """베이스 모델 캐시 + 상태 경계값 기록 (FastDOE용)
         reusable_part_ids: 베이스에 포함되지만 DOE마다 요소가 재생성되는 파트 ID 집합
+        exclude_partset_sids·exclude_segset_sids: 베이스에 있지만 각도마다 내용이 바뀌는 묶음(여러 각도 DROP 의 IncludeWallInGeneral
+        대상) — 캐시 글에서 빼고 차분에 쓴다(미룬 일 A86)
         """
         cached_base = self.dynaImporter.WriteStreamBaseKeyword(
-            exclude_nodeset_sids=exclude_nodeset_sids, exclude_d2r=True)
+            exclude_nodeset_sids=exclude_nodeset_sids, exclude_d2r=True,
+            exclude_partset_sids=exclude_partset_sids, exclude_segset_sids=exclude_segset_sids)
+        return cached_base, self._SnapshotBaseState(exclude_nodeset_sids, reusable_part_ids, exclude_partset_sids, exclude_segset_sids)
+
+    def _SnapshotBaseState(self, exclude_nodeset_sids=None, reusable_part_ids=None, exclude_partset_sids=None, exclude_segset_sids=None):
+        """각도(위치)마다 되돌아갈 기준 상태의 경계값 — Fast 캐시와 비 Fast 여러 각도 DROP 이 같이 쓴다(미룬 일 A86)."""
+        pm, ssm = self.dynaImporter.partManager, self.dynaImporter.segmentSetManager
         base_state = {
             "max_nid": max(self.dynaImporter.nodeManager.nodes.keys()) if self.dynaImporter.nodeManager.nodes else 0,
             "max_eid": self.dynaImporter.maxEID,
@@ -2054,8 +2062,12 @@ class KooDynaAdvancedModification:
             "boundary_keys": set(self.dynaImporter.boundaryNodeManager.boundaries.keys()),
             "max_bid": self.dynaImporter.boundaryNodeManager.maxid,
             "nr_count": len(self.dynaImporter.additionalManager.non_reflecting_boundaries),
+            # 캐시 글에서 뺀 모델 묶음의 원래 내용 — 되돌릴 때 이것으로(각도마다 바닥판 PID·면이 더해진다, 미룬 일 A86)
+            "excluded_partsets": {psid: list(pm.partSets[psid].pids) for psid in (exclude_partset_sids or ()) if psid in pm.partSets},
+            "excluded_segsets": {sid: (len(ssm.segmentSetList[sid].segments), len(ssm.segmentSetList[sid].attributes))
+                                 for sid in (exclude_segset_sids or ()) if sid in ssm.segmentSetList},
         }
-        return cached_base, base_state
+        return base_state
 
     def _RestoreBaseState(self, base_state):
         """DOE 추가분만 빠르게 제거하고 베이스 상태로 복원 (FastDOE용)"""
@@ -2116,6 +2128,15 @@ class KooDynaAdvancedModification:
             bnm.maxid = base_state["max_bid"]
         if "nr_count" in base_state:
             del self.dynaImporter.additionalManager.non_reflecting_boundaries[base_state["nr_count"]:]
+        # 6d. 캐시 글에서 뺀 모델 묶음을 원래 내용으로 — IncludeWallInGeneral 이 각도마다 바닥판을 넣는다(미룬 일 A86)
+        for psid, pids in base_state.get("excluded_partsets", {}).items():
+            if psid in self.dynaImporter.partManager.partSets:
+                self.dynaImporter.partManager.partSets[psid].pids[:] = pids
+        for sid, (nseg, natt) in base_state.get("excluded_segsets", {}).items():
+            if sid in self.dynaImporter.segmentSetManager.segmentSetList:
+                ss = self.dynaImporter.segmentSetManager.segmentSetList[sid]
+                del ss.segments[nseg:]
+                del ss.attributes[natt:]
         # 7. Max ID 복원 (SyncronizeMaxID 불필요) — 파트 번호도: 예전엔 되돌리지 않아 각도마다 바닥판 PID 가 달랐다(v131 리뷰 R2)
         if "max_pid" in base_state:
             self.dynaImporter.partManager.maxID = base_state["max_pid"]
@@ -2654,8 +2675,6 @@ class KooDynaAdvancedModification:
             ShapeFactor = dropSurface[9]
             ShapeFactor2 = dropSurface[10]
         part = None
-        initV = None
-        surfacetosurfaceContact = None
 
 
 
@@ -2699,41 +2718,541 @@ class KooDynaAdvancedModification:
             )
 
 
+        # 접촉 처리 — 각도와 무관해(모델은 돌리지 않고 바닥판·속도를 돌린다) 각도 루프 앞에서 한 번 한다. 예전엔 루프 안에서 돌아
+        # Fast(여러 각도) 캐시 판(접촉 처리 전)에 모델 GENERAL 이 남아 각도 1 은 접촉이 둘, 각도 2 부터는 변환·RobustContact 가
+        # 빠졌다(미룬 일 A86). 이제 캐시는 이 처리 뒤 판이다
+        convertToSS = option.get("ConvertGeneralToSingleSurface", True)
+        decomposeGeneral = option.get("DecomposeGeneralContact", False)
+        ensureSingleSurface = option.get("EnsureSingleSurface", False)
+        drop_contact = option.get("DropContact", {})
+        # 키 철자 정규화 — 사용자가 고른 철자(type / inherit_general_contact)와 구현 키(Type /
+        # InheritGeneral)가 대소문자·밑줄로 어긋나면 경고 없이 기본값으로 떨어졌다(10-07 감사).
+        # 세 키만 정규화한다. LS-DYNA 필드명(FS, SOFT …)은 원래 대문자라 그대로 둔다.
+        _DC_ALIASES = {"inheritgeneral": "InheritGeneral", "inheritgeneralcontact": "InheritGeneral",
+                       "type": "Type", "contacttype": "Type", "scope": "Scope"}
+        for _k in list(drop_contact.keys()):
+            _canon = _DC_ALIASES.get(str(_k).lower().replace("_", ""))
+            if _canon and _k != _canon:
+                drop_contact[_canon] = drop_contact.pop(_k)
+                print("DROP_ATTITUDE: DropContact.{0} → {1} 로 해석".format(_k, _canon))
+        SOFT_opt = drop_contact.get("SOFT", 2)
+        SOFSCL_opt = drop_contact.get("SOFSCL", 0.1)
+        SBOPT_opt = drop_contact.get("SBOPT", 3)
+        DEPTH_opt = drop_contact.get("DEPTH", 35)
+        BSORT_opt = drop_contact.get("BSORT", 100)
+        FRCFRQ_opt = drop_contact.get("FRCFRQ", 1)
+        LCIDAB_opt = int(drop_contact.get("LCIDAB", 0))      # 예전엔 리터럴 0
+        MAXPAR_opt = drop_contact.get("MAXPAR", 1.025)       # 예전엔 리터럴 1.025
+        # OptCardA/B (바닥판 + robust_contact 공용)
+        opt_SOFT = int(drop_contact.get("SOFT", 1))
+        opt_SOFSCL = drop_contact.get("SOFSCL", 0.1)
+        opt_LCIDAB = int(drop_contact.get("LCIDAB", 0))
+        opt_MAXPAR = drop_contact.get("MAXPAR", 1.025)
+        opt_SBOPT = int(drop_contact.get("SBOPT", 0))
+        opt_DEPTH = int(drop_contact.get("DEPTH", 0))
+        opt_BSORT = int(drop_contact.get("BSORT", 100))
+        opt_FRCFRQ = int(drop_contact.get("FRCFRQ", 1))
+        opt_PENMAX = drop_contact.get("PENMAX", 0.0)
+        opt_THKOPT = int(drop_contact.get("THKOPT", 1))
+        opt_SHLTHK = int(drop_contact.get("SHLTHK", 1))
+        opt_SNLOG = int(drop_contact.get("SNLOG", 0))
+        opt_ISYM = int(drop_contact.get("ISYM", 0))
+        opt_I2D3D = int(drop_contact.get("I2D3D", 0))
+        opt_SLDTHK = drop_contact.get("SLDTHK", 0.0)
+        opt_SLDSTF = drop_contact.get("SLDSTF", 0.0)
+        # OptCardC
+        opt_IGAP = int(drop_contact.get("IGAP", 1))
+        opt_IGNORE = int(drop_contact.get("IGNORE", 0))
+        opt_DPRFAC = drop_contact.get("DPRFAC", 0.0)
+        opt_DTSTIF = drop_contact.get("DTSTIF", 0.0)
+        opt_EDGEK = drop_contact.get("EDGEK", 0.0)
+        opt_FLANGL = drop_contact.get("FLANGL", 0.0)
+        opt_CID_RCF = int(drop_contact.get("CID_RCF", 0))
+        has_optC = any(drop_contact.get(k) for k in ["IGAP", "IGNORE", "DPRFAC", "DTSTIF", "EDGEK", "FLANGL", "CID_RCF"])
+        # OptCardD
+        opt_Q2TRI = int(drop_contact.get("Q2TRI", 0))
+        opt_DTPCHK = drop_contact.get("DTPCHK", 0.0)
+        opt_SFNBR = drop_contact.get("SFNBR", 0.0)
+        opt_FNLSCL = drop_contact.get("FNLSCL", 0.0)
+        opt_DNLSCL = drop_contact.get("DNLSCL", 0.0)
+        opt_TCSO = int(drop_contact.get("TCSO", 0))
+        opt_TIEDID = int(drop_contact.get("TIEDID", 0))
+        opt_SHLEDG = int(drop_contact.get("SHLEDG", 0))
+        has_optD = any(drop_contact.get(k) for k in ["Q2TRI", "DTPCHK", "SFNBR", "FNLSCL", "DNLSCL", "TCSO", "TIEDID", "SHLEDG"])
+
+        general_cids = []
+        for cid_g, contact_g in self.dynaImporter.contactManager.contacts.items():
+            if type(contact_g).__name__ == "KooContactAutomaticGeneral":
+                general_cids.append(cid_g)
+
+        # 기존 SINGLE_SURFACE 존재 여부 확인
+        has_single_surface = False
+        for _, contact_c in self.dynaImporter.contactManager.contacts.items():
+            if type(contact_c).__name__ == "KooContactAutomaticSingleSurface":
+                has_single_surface = True
+                break
+
+        # 기존 모델 part ID 수집 (바닥판 제외용)
+        existingPartIDs = [pid for pid, p in self.dynaImporter.partManager.parts.items()
+                           if p.elementManager.elements]
+
+        robust_contact = option.get("RobustContact", False)
+
+        # 바닥판 접촉 상속(DropContact.InheritGeneral)용 원본 GENERAL 스냅샷.
+        # 아래에서 GENERAL 이 SINGLE_SURFACE 로 변환·제거되므로 그 전에 참조를 잡아둔다.
+        _general_snapshot = (self.dynaImporter.contactManager.contacts[general_cids[0]]
+                             if general_cids else None)
+
+        # OptCardA 상속 — DropContact.InheritGeneral 이 켜져 있고 drop_contact 에 명시하지 않은
+        # 필드만 원본 GENERAL 의 OptCardA(SOFT SOFSCL LCIDAB MAXPAR SBOPT DEPTH BSORT FRCFRQ)를
+        # 따른다. OptCardA 는 어느 경로에서도 상속되지 않아, 입력 덱의 MAXPAR=0.0/BSORT=0 이
+        # 공통 기본값 1.025/100 으로 덮이던 것을 고친다(2026-10-06 실측).
+        # 🔴 robust_contact 가 켜져 있으면 SOFT·DEPTH 는 상속하지 않는다 — 뒤에서 SOFT=2·DEPTH=3 을
+        # 강제하는 것이 segfault·관통 방지를 위한 의도된 동작이라 그쪽이 이긴다.
+        _inh_a = {}
+        if (str(drop_contact.get("InheritGeneral", False)).strip().lower() in ("true", "1", "yes")
+                and _general_snapshot is not None and getattr(_general_snapshot, "OptCardA", None)):
+            _ga = _general_snapshot.OptCardA
+            for _i, _n in enumerate(("SOFT", "SOFSCL", "LCIDAB", "MAXPAR", "SBOPT", "DEPTH", "BSORT", "FRCFRQ")):
+                if _n in drop_contact or _i >= len(_ga):
+                    continue
+                if robust_contact and _n in ("SOFT", "DEPTH"):
+                    continue
+                # 덱에서 읽힌 값은 10칸 패딩 문자열('     0.000')일 수 있다.
+                # - 정수 필드(SOFT·LCIDAB·SBOPT·DEPTH·BSORT·FRCFRQ)는 진짜 int 로 — 뒤에서
+                #   `opt_SOFT != 2` 같은 비교를 하므로 문자열이면 틀어진다. '2.0' 표기도 받는다.
+                # - 실수 필드(SOFSCL·MAXPAR)는 공백만 벗긴 원문 문자열로 둔다 — 하류에 산술이 없고
+                #   format(x, ">10") 으로만 쓰므로 원본 덱 표기('0.000')가 그대로 보존된다.
+                #   float 로 바꾸면 '0.0' 으로 찍혀 원본과 달라진다(실측).
+                _raw = str(_ga[_i]).strip()
+                if _raw == "":
+                    continue
+                if _n in ("SOFSCL", "MAXPAR"):
+                    _inh_a[_n] = _raw
+                else:
+                    try:
+                        _inh_a[_n] = int(float(_raw))
+                    except ValueError:
+                        continue
+            if _inh_a:
+                # 양 계열(SS 경로 *_opt / GENERAL·바닥판 경로 opt_*) 모두 갱신
+                if "SOFT"   in _inh_a: opt_SOFT   = int(_inh_a["SOFT"]);   SOFT_opt   = int(_inh_a["SOFT"])
+                if "SOFSCL" in _inh_a: opt_SOFSCL = _inh_a["SOFSCL"];      SOFSCL_opt = _inh_a["SOFSCL"]
+                if "LCIDAB" in _inh_a: opt_LCIDAB = int(_inh_a["LCIDAB"]); LCIDAB_opt = int(_inh_a["LCIDAB"])
+                if "MAXPAR" in _inh_a: opt_MAXPAR = _inh_a["MAXPAR"];      MAXPAR_opt = _inh_a["MAXPAR"]
+                if "SBOPT"  in _inh_a: opt_SBOPT  = int(_inh_a["SBOPT"]);  SBOPT_opt  = int(_inh_a["SBOPT"])
+                if "DEPTH"  in _inh_a: opt_DEPTH  = int(_inh_a["DEPTH"]);  DEPTH_opt  = int(_inh_a["DEPTH"])
+                if "BSORT"  in _inh_a: opt_BSORT  = int(_inh_a["BSORT"]);  BSORT_opt  = int(_inh_a["BSORT"])
+                if "FRCFRQ" in _inh_a: opt_FRCFRQ = int(_inh_a["FRCFRQ"]); FRCFRQ_opt = int(_inh_a["FRCFRQ"])
+                print("DROP_ATTITUDE: OptCardA 상속 from GENERAL(CID={0}): {1}{2}".format(
+                    general_cids[0], _inh_a,
+                    "  (robust_contact → SOFT·DEPTH 는 강제값 유지)" if robust_contact else ""))
+
+        if convertToSS and not decomposeGeneral and general_cids:
+            # GENERAL → SINGLE_SURFACE(SOFT=2) 변환 (바닥판 제외 part set)
+            modelPartSet = self.dynaImporter.partManager.CreatePartSet(pids=existingPartIDs, name="ModelParts_SS")
+            for cid_g in general_cids:
+                contact_g = self.dynaImporter.contactManager.contacts[cid_g]
+                ss = self.dynaImporter.contactManager.CreateContactAutomaticSingleSurface(
+                    modelPartSet.psid, 0, 2, 0,
+                    contact_g.SBOXID, 0, contact_g.SPR, contact_g.MPR,
+                    contact_g.FS, contact_g.FD, contact_g.DC, contact_g.VC, contact_g.VDC,
+                    int(contact_g.PENCHK), contact_g.BT, contact_g.DT,
+                    contact_g.SFS if contact_g.SFS != "" else 1.0,
+                    contact_g.SFM if contact_g.SFM != "" else 1.0,
+                    contact_g.SST if contact_g.SST != "" else 0.0,
+                    contact_g.MST if contact_g.MST != "" else 0.0,
+                    contact_g.SFST if contact_g.SFST != "" else 1.0,
+                    contact_g.SFMT if contact_g.SFMT != "" else 1.0,
+                    contact_g.FSF if contact_g.FSF != "" else 1.0,
+                    contact_g.VSF if contact_g.VSF != "" else 1.0)
+                ss.SetOptCardA(SOFT_opt, SOFSCL_opt, LCIDAB_opt, MAXPAR_opt, SBOPT_opt, DEPTH_opt, BSORT_opt, FRCFRQ_opt)
+                if contact_g.OptCardB:
+                    ss.OptCardB = contact_g.OptCardB
+                else:
+                    ss.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
+                ss.name = "SS_from_GENERAL_CID{0}".format(cid_g)
+                if has_optC:
+                    ss.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
+                elif contact_g.OptCardC:
+                    ss.OptCardC = contact_g.OptCardC
+                if has_optD:
+                    ss.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
+                elif contact_g.OptCardD:
+                    ss.OptCardD = contact_g.OptCardD
+                if contact_g.OptCardE: ss.OptCardE = contact_g.OptCardE
+                if contact_g.OptCardF: ss.OptCardF = contact_g.OptCardF
+                self.dynaImporter.contactManager.RemoveContactbyID(cid_g)
+                has_single_surface = True
+                print("DROP_ATTITUDE: GENERAL(CID={0}) -> SINGLE_SURFACE(CID={1}, SSID={2}(PartSet), SOFT={3}, {4} parts)".format(
+                    cid_g, ss.cid, modelPartSet.psid, SOFT_opt, len(existingPartIDs)))
+        elif decomposeGeneral and general_cids:
+            # GENERAL → 개별 S2S pair로 분해
+            decomposeMargin = option.get("DecomposeContactMargin", 1.5)
+            absMarginX = option.get("DecomposeContactAbsoluteMarginX", 5.0)
+            absMarginY = option.get("DecomposeContactAbsoluteMarginY", 5.0)
+            absMarginZ = option.get("DecomposeContactAbsoluteMarginZ", 0.5)
+            for cid_g in general_cids:
+                print("DROP_ATTITUDE: Decomposing AUTOMATIC_GENERAL (CID={0}) into S2S pairs".format(cid_g))
+                self.dynaImporter.contactManager.ConvertAss5ToAstsPartPairs(
+                    self.dynaImporter.partManager, cid_g,
+                    marginX=decomposeMargin, marginY=decomposeMargin, marginZ=decomposeMargin,
+                    absoluteMarginX=absMarginX, absoluteMarginY=absMarginY, absoluteMarginZ=absMarginZ)
+
+        # GENERAL도 SINGLE_SURFACE도 없는 경우 → 전체 part set으로 SINGLE_SURFACE 자동 생성
+        if ensureSingleSurface and not has_single_surface and not decomposeGeneral:
+            allPartIDs = [pid for pid, p in self.dynaImporter.partManager.parts.items()
+                          if p.elementManager.elements]
+            if allPartIDs:
+                allPartSet = self.dynaImporter.partManager.CreatePartSet(pids=allPartIDs, name="AllParts_SS")
+                ss = self.dynaImporter.contactManager.CreateContactAutomaticSingleSurface(
+                    allPartSet.psid, 0, 2, 0, 0, 0, 0, 0,
+                    drop_contact.get("FS", 0.3), drop_contact.get("FD", 0.2),
+                    0.0, 0.0, drop_contact.get("VDC", 10.0),
+                    0, 0.0, 1.0E20,
+                    1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)
+                ss.SetOptCardA(SOFT_opt, SOFSCL_opt, LCIDAB_opt, MAXPAR_opt, SBOPT_opt, DEPTH_opt, BSORT_opt, FRCFRQ_opt)
+                ss.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
+                if has_optC:
+                    ss.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
+                if has_optD:
+                    ss.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
+                ss.name = "SS_AllParts_Auto"
+                print("DROP_ATTITUDE: No GENERAL/SS found -> Created SINGLE_SURFACE(CID={0}, SOFT={1}) with {2} parts".format(
+                    ss.cid, SOFT_opt, len(allPartIDs)))
+
+        dropContactCID = None
+
+        # RobustContact: 전체 외부 segment에서 Tied 인터페이스 면 제외한 Segment Set으로 SS 교체
+        if robust_contact:
+            # SOFT=2, DEPTH=3 강제
+            opt_SOFT = 2
+            opt_DEPTH = 3
+
+            # 0. tied_options 처리 (Part→Segment 변환 + 파라미터 수정)
+            tied_opts = option.get("TiedOptions", {})
+            if tied_opts.get("ConvertToSegment", False):
+                tied_tol = tied_opts.get("Tolerance", rc_tolerance if 'rc_tolerance' in dir() else 0.1)
+                tied_angle = tied_opts.get("NormalAngleLimit", 30.0)
+                self.dynaImporter.contactManager.ConvertTiedToSegment(
+                    self.dynaImporter.partManager,
+                    self.dynaImporter.segmentSetManager,
+                    self.dynaImporter.nodeManager,
+                    tolerance=tied_tol,
+                    normal_angle_limit=tied_angle)
+
+            # Tied 파라미터 일괄 수정 — 제어 옵션 제외 후 나머지 전부 Contact 파라미터로 전달. 준 키만 바꾼다.
+            # 예전엔 SAST·SBST 를 안 주면 0.005 로 덮었다(3d3f50c). R16 TIED 묶기 거리(접촉 일반 주의 4)에 들어가는 셸
+            # 두께를 단위 없이 덮어 mm 덱에선 사실상 0, m 덱에선 5 mm 였다 — 이제 덱 값 그대로다(사용자 결정 2026-11-03)
+            _tied_control_keys = {"ConvertToSegment", "Tolerance", "NormalAngleLimit"}
+            tied_params = {k: v for k, v in tied_opts.items() if k not in _tied_control_keys}
+            # 실제로 바꾼 칸과 맞는 칸이 없어 무시한 키는 ModifyTiedParameters 가 적는다(칸 이름은 대문자만 맞는다)
+            if tied_params:
+                print(f"  RobustContact: TiedOptions 로 받은 키 {', '.join(f'{k}={v}' for k, v in tied_params.items())} "
+                      f"— 바꾼 칸·무시한 키는 [ModifyTiedParameters] 줄(SAST→SST·SBST→MST, 안 준 칸은 덱 값)")
+                self.dynaImporter.contactManager.ModifyTiedParameters(dict(tied_params))
+
+            # 1. 중복 Tied 먼저 제거
+            n_dup = self.dynaImporter.contactManager.RemoveDuplicateTiedContacts()
+
+            # 2. Tied 인터페이스 segment 수집 (KD-tree proximity + normal vector 기반)
+            from KooCAEManager.KooElement import compute_segment_normal, compute_segment_center, are_segments_facing, FaceElement
+            tied_interface_segments = set()  # frozenset(sorted node IDs)
+            rc_tolerance = option.get("RobustContactTolerance", 0.1)  # mm 단위
+            rc_normal_angle = tied_opts.get("NormalAngleLimit", 30.0) if tied_opts else 30.0
+            nodeMan = self.dynaImporter.nodeManager
+
+            def _seg_center(seg):
+                """segment 노드 ID 리스트 → 중심점 (x,y,z) 또는 None"""
+                cx, cy, cz, nn = 0, 0, 0, 0
+                for nid in seg:
+                    n = nodeMan.GetNode(nid)
+                    if n is None:
+                        return None
+                    cx += n.x; cy += n.y; cz += n.z; nn += 1
+                return (cx/nn, cy/nn, cz/nn) if nn > 0 else None
+
+            # 파트별 외부 면 + KD-tree + 법선 캐시
+            _bound_cache = {}   # pid → (segments, centers, normals, tree)
+            def _get_part_surface(pid):
+                if pid in _bound_cache:
+                    return _bound_cache[pid]
+                p = self.dynaImporter.partManager.parts.get(pid)
+                if p is None or not p.elementManager.elements:
+                    _bound_cache[pid] = ([], [], [], None)
+                    return _bound_cache[pid]
+                # Shell: 요소 connectivity가 면, Solid: 외부 면 추출
+                first_elem = next(iter(p.elementManager.elements.values()))
+                if isinstance(first_elem, FaceElement):
+                    segs = []
+                    for eid, elem in p.elementManager.elements.items():
+                        nids = [n.id for n in elem.nodes if n is not None]
+                        if len(nids) >= 3:
+                            segs.append(nids)
+                else:
+                    segs = [s for s in p.elementManager.GetExternalBoundary(False) if len(set(s)) >= 3]
+                centers = []
+                normals = []
+                valid_segs = []
+                for seg in segs:
+                    c = _seg_center(seg)
+                    if c:
+                        n = compute_segment_normal(seg, nodeMan)
+                        if n is None:
+                            continue  # zero-area face 제외
+                        centers.append(c)
+                        normals.append(n)
+                        valid_segs.append(seg)
+                tree = KDTree(centers) if centers else None
+                _bound_cache[pid] = (valid_segs, centers, normals, tree)
+                return _bound_cache[pid]
+
+            segSetMan = self.dynaImporter.segmentSetManager
+
+            for _, contact in list(self.dynaImporter.contactManager.contacts.items()):
+                if 'Tied' not in type(contact).__name__:
+                    continue
+
+                if contact.SSTYP == 0 and contact.MSTYP == 0:
+                    # Segment Set 기반 Tied — segment를 직접 가져옴
+                    ssidA = contact.SSID
+                    ssidB = contact.MSID
+                    if ssidA in segSetMan.segmentSetList:
+                        for seg in segSetMan.segmentSetList[ssidA].segments:
+                            tied_interface_segments.add(frozenset(seg))
+                    if ssidB in segSetMan.segmentSetList:
+                        for seg in segSetMan.segmentSetList[ssidB].segments:
+                            tied_interface_segments.add(frozenset(seg))
+
+                elif contact.SSTYP == 3 and contact.MSTYP == 3:
+                    # Part-to-Part Tied — proximity + normal vector 기반 segment 탐색
+                    pidA, pidB = contact.SSID, contact.MSID
+
+                    segsA, centersA, normalsA, treeA = _get_part_surface(pidA)
+                    segsB, centersB, normalsB, treeB = _get_part_surface(pidB)
+
+                    # 세그먼트 번호는 si — 예전엔 i 라 바깥 각도 루프의 i 를 덮어 runids[i] 가 틀렸다(여러 각도가 Run 폴더
+                    # 하나에 겹쳐 쓰여 나머지가 rc 0 으로 사라짐 — v131 리뷰 R8, v130 부터)
+                    if treeB and centersA:
+                        for si, seg in enumerate(segsA):
+                            dists, idxs = treeB.query(centersA[si], k=1)
+                            if dists < rc_tolerance:
+                                j = int(idxs)
+                                if are_segments_facing(normalsA[si], normalsB[j], rc_normal_angle):
+                                    tied_interface_segments.add(frozenset(seg))
+                                    tied_interface_segments.add(frozenset(segsB[j]))
+
+                    if treeA and centersB:
+                        for si, seg in enumerate(segsB):
+                            dists, idxs = treeA.query(centersB[si], k=1)
+                            if dists < rc_tolerance:
+                                j = int(idxs)
+                                if are_segments_facing(normalsB[si], normalsA[j], rc_normal_angle):
+                                    tied_interface_segments.add(frozenset(seg))
+                                    tied_interface_segments.add(frozenset(segsA[j]))
+
+                elif contact.SSTYP == 0 and contact.MSTYP == 3:
+                    # 혼합: SS=Segment Set, MS=Part
+                    if contact.SSID in segSetMan.segmentSetList:
+                        for seg in segSetMan.segmentSetList[contact.SSID].segments:
+                            tied_interface_segments.add(frozenset(seg))
+                    # Part 쪽은 proximity + normal로 추가 탐색
+                    segsM, centersM, normalsM, treeM = _get_part_surface(contact.MSID)
+                    if treeM and contact.SSID in segSetMan.segmentSetList:
+                        ssSegs = segSetMan.segmentSetList[contact.SSID].segments
+                        for seg in ssSegs:
+                            c = _seg_center(list(seg))
+                            if c and treeM:
+                                nA = compute_segment_normal(list(seg), nodeMan)
+                                dists, idxs = treeM.query(c, k=1)
+                                if dists < rc_tolerance:
+                                    j = int(idxs)
+                                    if are_segments_facing(nA, normalsM[j], rc_normal_angle):
+                                        tied_interface_segments.add(frozenset(segsM[j]))
+
+                elif contact.SSTYP == 3 and contact.MSTYP == 0:
+                    # 혼합: SS=Part, MS=Segment Set
+                    if contact.MSID in segSetMan.segmentSetList:
+                        for seg in segSetMan.segmentSetList[contact.MSID].segments:
+                            tied_interface_segments.add(frozenset(seg))
+                    segsS, centersS, normalsS, treeS = _get_part_surface(contact.SSID)
+                    if treeS and contact.MSID in segSetMan.segmentSetList:
+                        msSegs = segSetMan.segmentSetList[contact.MSID].segments
+                        for seg in msSegs:
+                            c = _seg_center(list(seg))
+                            if c and treeS:
+                                nM = compute_segment_normal(list(seg), nodeMan)
+                                dists, idxs = treeS.query(c, k=1)
+                                if dists < rc_tolerance:
+                                    j = int(idxs)
+                                    if are_segments_facing(nM, normalsS[j], rc_normal_angle):
+                                        tied_interface_segments.add(frozenset(segsS[j]))
+
+            print(f"DROP_ATTITUDE: RobustContact — {len(tied_interface_segments)} Tied 인터페이스 segment 감지")
+
+            # 3. 전체 모델 외부 segment 수집 (바닥판 + 강체화 파트 제외)
+            rigidified_set = set(rigidified_pids) if rigidified_pids else set()
+            all_segments = []
+            for pid, p in self.dynaImporter.partManager.parts.items():
+                if not p.elementManager.elements:
+                    continue
+                if pid in rigidified_set:
+                    continue  # 강체화된 파트 제외
+                first_elem = next(iter(p.elementManager.elements.values()))
+                if isinstance(first_elem, FaceElement):
+                    # Shell: 요소 connectivity가 면
+                    for eid, elem in p.elementManager.elements.items():
+                        nids = [n.id for n in elem.nodes if n is not None]
+                        if len(nids) >= 3:
+                            all_segments.append(nids)
+                else:
+                    # Solid: 외부 면 추출 (퇴화 요소의 zero-area face 제외)
+                    ext_segs = p.elementManager.GetExternalBoundary(False)
+                    for seg in ext_segs:
+                        if len(set(seg)) >= 3:  # 고유 노드 3개 이상만
+                            all_segments.append(seg)
+            print(f"DROP_ATTITUDE: RobustContact — 전체 외부 segment {len(all_segments)}개")
+
+            # 4. 파트 간 중복 segment 제거 + Tied 면 제외
+            seen_segs = set()
+            filtered_segments = []
+            n_dup_seg = 0
+            for seg in all_segments:
+                seg_key = frozenset(seg)
+                if seg_key in seen_segs:
+                    n_dup_seg += 1
+                    continue
+                seen_segs.add(seg_key)
+                if seg_key not in tied_interface_segments:
+                    filtered_segments.append(seg)
+            if n_dup_seg > 0:
+                print(f"DROP_ATTITUDE: RobustContact — 파트 간 중복 segment {n_dup_seg}개 제거")
+            print(f"DROP_ATTITUDE: RobustContact — Tied 제외 후 {len(filtered_segments)}개 segment")
+
+            # 5. Segment Set 생성
+            ss_seg_set = self.dynaImporter.segmentSetManager.CreateSegmentSet(name="RobustContact_SS")
+            ss_seg_set.AddSegments(filtered_segments)
+
+            # 6. 모든 SINGLE_SURFACE의 SSID/SSTYP를 Segment Set으로 교체
+            ss_replaced = 0
+            for _, c in list(self.dynaImporter.contactManager.contacts.items()):
+                ctype = type(c).__name__
+                if 'AutomaticSingleSurface' in ctype or 'SingleSurface' in ctype:
+                    c.SSID = ss_seg_set.sid
+                    c.SSTYP = 0  # Segment Set
+                    c.SetOptCardA(opt_SOFT, opt_SOFSCL, opt_LCIDAB, opt_MAXPAR, opt_SBOPT, opt_DEPTH, opt_BSORT, opt_FRCFRQ)
+                    c.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
+                    if has_optC:
+                        c.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
+                    if has_optD:
+                        c.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
+                    ss_replaced += 1
+                    print(f"DROP_ATTITUDE: RobustContact — SS CID={c.cid} → SSID={ss_seg_set.sid}(SegSet), SOFT=2, DEPTH=3")
+
+            # exclusion 불필요 — 제거
+            self.dynaImporter.contactManager.exclusions.clear()
+
+            print(f"DROP_ATTITUDE: RobustContact 완료 — {n_dup} 중복 Tied 제거, {len(tied_interface_segments)} Tied segment 제외")
+
+        # GENERAL 유지(ConvertGeneralToSingleSurface False) + D2R — 모델 GENERAL 을 바닥판 뺀 파트 묶음의 Internal_GENERAL 로 바꾸고 바닥판
+        # 접촉은 각도마다 따로 만든다. 바꾸기는 각도와 무관해 접촉 처리와 같이 각도 루프 앞에서 한 번 한다 — 예전엔 바닥판 다음에 돌아
+        # Fast 캐시 판에 모델 GENERAL 이 남고 각도 2 부터는 Internal_GENERAL 이 빠졌다(미룬 일 A86). 조건은 루프 안 바닥판 접촉 갈래와 같다
+        includeWallInGeneral = option.get("IncludeWallInGeneral", False)
+        if dropSurface[0] != "RigidWall" and not includeWallInGeneral and not convertToSS and option.get("DeformableToRigid", False):
+            # 기존 GENERAL 설정값 가져오기
+            if general_cids:
+                orig_general = self.dynaImporter.contactManager.contacts[general_cids[0]]
+                gen_FS = orig_general.FS
+                gen_FD = orig_general.FD
+                gen_DC = orig_general.DC
+                gen_VC = orig_general.VC
+                gen_VDC = orig_general.VDC
+                gen_PENCHK = orig_general.PENCHK
+                gen_BT = orig_general.BT
+                gen_DT = orig_general.DT
+                gen_SFS = orig_general.SFS if orig_general.SFS != "" else 1.0
+                gen_SFM = orig_general.SFM if orig_general.SFM != "" else 1.0
+            else:
+                gen_FS = drop_contact.get("FS", 0.3)
+                gen_FD = drop_contact.get("FD", 0.2)
+                gen_DC = 0.0
+                gen_VC = 0.0
+                gen_VDC = drop_contact.get("VDC", 10.0)
+                gen_PENCHK = 1
+                gen_BT = 0.0
+                gen_DT = "1.0000E+20"
+                gen_SFS = 1.0
+                gen_SFM = 1.0
+
+            # 기존 GENERAL 제거 → 바닥판 제외 part set으로 내부 접촉 GENERAL 재생성
+            modelPartSet = self.dynaImporter.partManager.CreatePartSet(pids=existingPartIDs, name="ModelParts_General")
+            for cid_g in general_cids:
+                orig_g = self.dynaImporter.contactManager.contacts[cid_g]
+                internalGeneral = self.dynaImporter.contactManager.CreateContactAutomaticGeneral(
+                    modelPartSet.psid, 0, 2, 0, 0, 0, 0, 0,
+                    gen_FS, gen_FD, gen_DC, gen_VC, gen_VDC,
+                    int(gen_PENCHK), gen_BT, gen_DT,
+                    gen_SFS, gen_SFM, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)
+                internalGeneral.name = "Internal_GENERAL"
+                internalGeneral.SetOptCardA(opt_SOFT if opt_SOFT != 2 else 1, opt_SOFSCL, opt_LCIDAB, opt_MAXPAR, opt_SBOPT, opt_DEPTH, opt_BSORT, opt_FRCFRQ)
+                internalGeneral.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
+                if has_optC:
+                    internalGeneral.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
+                elif orig_g.OptCardC:
+                    internalGeneral.OptCardC = orig_g.OptCardC
+                if has_optD:
+                    internalGeneral.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
+                elif orig_g.OptCardD:
+                    internalGeneral.OptCardD = orig_g.OptCardD
+                if orig_g.OptCardE: internalGeneral.OptCardE = orig_g.OptCardE
+                if orig_g.OptCardF: internalGeneral.OptCardF = orig_g.OptCardF
+                self.dynaImporter.contactManager.RemoveContactbyID(cid_g)
+                print("DROP_ATTITUDE: GENERAL(CID={0}) -> Internal_GENERAL(CID={1}, PartSet, SOFT=1)".format(cid_g, internalGeneral.cid))
+
+        # IncludeWallInGeneral 이 바닥판을 넣는 모델 GENERAL — 바뀐 SINGLE_SURFACE(SS_from_GENERAL_CID…)도. 그 범위의 모델 파트 묶음·
+        # RobustContact 세그먼트 묶음은 각도마다 바닥판이 더해져 여러 각도 캐시 글에서 빼고 차분에 쓰며, 되돌릴 때 원래 내용으로 둔다 —
+        # 예전엔 캐시 글의 파트 묶음에 바닥판이 없었고(GENERAL 유지 덱은 바닥판이 어느 접촉에도 없다) RobustContact 는 rc 1 이었다(미룬 일 A86)
+        _iwgInt = lambda v: int(float(str(v).strip() or 0))
+
+        def _iwg_contact(cid_g):
+            cm_ = self.dynaImporter.contactManager
+            return cm_.contacts.get(cid_g) or next(
+                (x for x in cm_.contacts.values() if getattr(x, "name", "") == "SS_from_GENERAL_CID{0}".format(cid_g)), None)
+        iwgPartSets, iwgSegSets = set(), set()
+        if includeWallInGeneral and dropSurface[0] != "RigidWall":
+            for cid_g in general_cids:
+                c_g = _iwg_contact(cid_g)
+                if c_g is None:
+                    continue
+                styp, sid = _iwgInt(getattr(c_g, "SSTYP", 0)), _iwgInt(getattr(c_g, "SSID", 0))
+                if styp == 2 and sid in self.dynaImporter.partManager.partSets:
+                    iwgPartSets.add(sid)
+                elif styp == 0 and robust_contact and sid == ss_seg_set.sid:
+                    iwgSegSets.add(sid)
+
         # === FastDOE: 베이스 캐시 초기화 ===
         use_fast_mode = len(RxList) > 1
         cached_base = None
         base_state = None
+        exclude_sids = {nodeSetFixed.sid} if nodeSetFixed else set()
         if use_fast_mode:
             try:
-                exclude_sids = {nodeSetFixed.sid} if nodeSetFixed else set()
-                cached_base, base_state = self._CacheBaseKeyword(exclude_nodeset_sids=exclude_sids)
+                cached_base, base_state = self._CacheBaseKeyword(exclude_nodeset_sids=exclude_sids, exclude_partset_sids=iwgPartSets,
+                                                                 exclude_segset_sids=iwgSegSets)
                 print(f"Fast DOE mode 활성화: 베이스 캐시 완료 ({len(cached_base)//1024//1024}MB)")
             except Exception as e:
                 print(f"Fast DOE mode 초기화 실패, 기존 방식 사용: {e}")
                 use_fast_mode = False
+        if len(RxList) > 1 and not use_fast_mode:
+            # 비 Fast 여러 각도도 같은 기준 상태로 되돌린다(전체 기록기라 캐시 글은 없다) — 예전엔 바닥판·바닥 접촉·초기 속도만 지워 각도마다
+            # 만든 파트 묶음·접촉·세그먼트 묶음이 쌓이고 바닥판 PID 가 밀렸다(미룬 일 A86)
+            base_state = self._SnapshotBaseState(exclude_nodeset_sids=exclude_sids, exclude_partset_sids=iwgPartSets,
+                                                 exclude_segset_sids=iwgSegSets)
 
         for i in range(len(RxList)):
             if i != 0:
-                if use_fast_mode:
-                    self._RestoreBaseState(base_state)
-                else:
-                    # RigidWall 바닥은 바닥판 파트가 없다 — 예전엔 None.elementManager 로 둘째 각도에서 죽었다(v131 리뷰 R8 F3, 남은 결함 A31)
-                    if part is not None:
-                        nodes = part.elementManager.GetElementNodes()
-                        part.elementManager.RemoveAllElements()
-                        part.nodeManager.RemoveNodesExceptNodes(nodes)
-                    if surfacetosurfaceContact is not None:
-                        self.dynaImporter.contactManager.RemoveContact(surfacetosurfaceContact)
-                    if part is not None:
-                        self.dynaImporter.partManager.RemovePart(part.id)
-                    if dropRigidWallID is not None:
-                        # 앞 각도 바닥 벽 — 지우지 않으면 다음 각도 덱에 벽이 둘이다. Fast 되돌리기처럼 번호도 되돌려 같은 번호로 다시 만든다
-                        self.dynaImporter.additionalManager.rigidwalls.pop(dropRigidWallID, None)
-                        self.dynaImporter.additionalManager.maxRWID = dropRigidWallID - 1
-                    self.dynaImporter.initialManager.RemoveInitial(initV.id)
-                    if nodeSetFixed != None:
-                        nodeSetFixed.Clear()
-                    self.dynaImporter.additionalManager.d2r_automatics.clear()
+                # 바닥판·바닥 벽·바닥 접촉·초기 속도·각도마다 만든 묶음을 지우고 번호를 되돌린다. RigidWall 바닥은 바닥판 파트가 없다(v131 리뷰 R8 F3)
+                self._RestoreBaseState(base_state)
 
             if not use_fast_mode:
                 self.dynaImporter.SyncronizeMaxID()
@@ -2819,440 +3338,7 @@ class KooDynaAdvancedModification:
                       f"axis=({initV.NX:.6g}, {initV.NY:.6g}, {initV.NZ:.6g}) V=({velocity[0]:.6g}, {velocity[1]:.6g}, {velocity[2]:.6g}) "
                       f"(각도 {i + 1}/{len(RxList)}) — 덱 좌표 강체 회전(*INITIAL_VELOCITY_GENERATION)")
 
-            # 접촉 처리 (바닥판 생성 전)
-            convertToSS = option.get("ConvertGeneralToSingleSurface", True)
-            decomposeGeneral = option.get("DecomposeGeneralContact", False)
-            ensureSingleSurface = option.get("EnsureSingleSurface", False)
-            drop_contact = option.get("DropContact", {})
-            # 키 철자 정규화 — 사용자가 고른 철자(type / inherit_general_contact)와 구현 키(Type /
-            # InheritGeneral)가 대소문자·밑줄로 어긋나면 경고 없이 기본값으로 떨어졌다(10-07 감사).
-            # 세 키만 정규화한다. LS-DYNA 필드명(FS, SOFT …)은 원래 대문자라 그대로 둔다.
-            _DC_ALIASES = {"inheritgeneral": "InheritGeneral", "inheritgeneralcontact": "InheritGeneral",
-                           "type": "Type", "contacttype": "Type", "scope": "Scope"}
-            for _k in list(drop_contact.keys()):
-                _canon = _DC_ALIASES.get(str(_k).lower().replace("_", ""))
-                if _canon and _k != _canon:
-                    drop_contact[_canon] = drop_contact.pop(_k)
-                    print("DROP_ATTITUDE: DropContact.{0} → {1} 로 해석".format(_k, _canon))
-            SOFT_opt = drop_contact.get("SOFT", 2)
-            SOFSCL_opt = drop_contact.get("SOFSCL", 0.1)
-            SBOPT_opt = drop_contact.get("SBOPT", 3)
-            DEPTH_opt = drop_contact.get("DEPTH", 35)
-            BSORT_opt = drop_contact.get("BSORT", 100)
-            FRCFRQ_opt = drop_contact.get("FRCFRQ", 1)
-            LCIDAB_opt = int(drop_contact.get("LCIDAB", 0))      # 예전엔 리터럴 0
-            MAXPAR_opt = drop_contact.get("MAXPAR", 1.025)       # 예전엔 리터럴 1.025
-            # OptCardA/B (바닥판 + robust_contact 공용)
-            opt_SOFT = int(drop_contact.get("SOFT", 1))
-            opt_SOFSCL = drop_contact.get("SOFSCL", 0.1)
-            opt_LCIDAB = int(drop_contact.get("LCIDAB", 0))
-            opt_MAXPAR = drop_contact.get("MAXPAR", 1.025)
-            opt_SBOPT = int(drop_contact.get("SBOPT", 0))
-            opt_DEPTH = int(drop_contact.get("DEPTH", 0))
-            opt_BSORT = int(drop_contact.get("BSORT", 100))
-            opt_FRCFRQ = int(drop_contact.get("FRCFRQ", 1))
-            opt_PENMAX = drop_contact.get("PENMAX", 0.0)
-            opt_THKOPT = int(drop_contact.get("THKOPT", 1))
-            opt_SHLTHK = int(drop_contact.get("SHLTHK", 1))
-            opt_SNLOG = int(drop_contact.get("SNLOG", 0))
-            opt_ISYM = int(drop_contact.get("ISYM", 0))
-            opt_I2D3D = int(drop_contact.get("I2D3D", 0))
-            opt_SLDTHK = drop_contact.get("SLDTHK", 0.0)
-            opt_SLDSTF = drop_contact.get("SLDSTF", 0.0)
-            # OptCardC
-            opt_IGAP = int(drop_contact.get("IGAP", 1))
-            opt_IGNORE = int(drop_contact.get("IGNORE", 0))
-            opt_DPRFAC = drop_contact.get("DPRFAC", 0.0)
-            opt_DTSTIF = drop_contact.get("DTSTIF", 0.0)
-            opt_EDGEK = drop_contact.get("EDGEK", 0.0)
-            opt_FLANGL = drop_contact.get("FLANGL", 0.0)
-            opt_CID_RCF = int(drop_contact.get("CID_RCF", 0))
-            has_optC = any(drop_contact.get(k) for k in ["IGAP", "IGNORE", "DPRFAC", "DTSTIF", "EDGEK", "FLANGL", "CID_RCF"])
-            # OptCardD
-            opt_Q2TRI = int(drop_contact.get("Q2TRI", 0))
-            opt_DTPCHK = drop_contact.get("DTPCHK", 0.0)
-            opt_SFNBR = drop_contact.get("SFNBR", 0.0)
-            opt_FNLSCL = drop_contact.get("FNLSCL", 0.0)
-            opt_DNLSCL = drop_contact.get("DNLSCL", 0.0)
-            opt_TCSO = int(drop_contact.get("TCSO", 0))
-            opt_TIEDID = int(drop_contact.get("TIEDID", 0))
-            opt_SHLEDG = int(drop_contact.get("SHLEDG", 0))
-            has_optD = any(drop_contact.get(k) for k in ["Q2TRI", "DTPCHK", "SFNBR", "FNLSCL", "DNLSCL", "TCSO", "TIEDID", "SHLEDG"])
-
-            general_cids = []
-            for cid_g, contact_g in self.dynaImporter.contactManager.contacts.items():
-                if type(contact_g).__name__ == "KooContactAutomaticGeneral":
-                    general_cids.append(cid_g)
-
-            # 기존 SINGLE_SURFACE 존재 여부 확인
-            has_single_surface = False
-            for _, contact_c in self.dynaImporter.contactManager.contacts.items():
-                if type(contact_c).__name__ == "KooContactAutomaticSingleSurface":
-                    has_single_surface = True
-                    break
-
-            # 기존 모델 part ID 수집 (바닥판 제외용)
-            existingPartIDs = [pid for pid, p in self.dynaImporter.partManager.parts.items()
-                               if p.elementManager.elements]
-
-            robust_contact = option.get("RobustContact", False)
-
-            # 바닥판 접촉 상속(DropContact.InheritGeneral)용 원본 GENERAL 스냅샷.
-            # 아래에서 GENERAL 이 SINGLE_SURFACE 로 변환·제거되므로 그 전에 참조를 잡아둔다.
-            _general_snapshot = (self.dynaImporter.contactManager.contacts[general_cids[0]]
-                                 if general_cids else None)
-
-            # OptCardA 상속 — DropContact.InheritGeneral 이 켜져 있고 drop_contact 에 명시하지 않은
-            # 필드만 원본 GENERAL 의 OptCardA(SOFT SOFSCL LCIDAB MAXPAR SBOPT DEPTH BSORT FRCFRQ)를
-            # 따른다. OptCardA 는 어느 경로에서도 상속되지 않아, 입력 덱의 MAXPAR=0.0/BSORT=0 이
-            # 공통 기본값 1.025/100 으로 덮이던 것을 고친다(2026-10-06 실측).
-            # 🔴 robust_contact 가 켜져 있으면 SOFT·DEPTH 는 상속하지 않는다 — 뒤에서 SOFT=2·DEPTH=3 을
-            # 강제하는 것이 segfault·관통 방지를 위한 의도된 동작이라 그쪽이 이긴다.
-            _inh_a = {}
-            if (str(drop_contact.get("InheritGeneral", False)).strip().lower() in ("true", "1", "yes")
-                    and _general_snapshot is not None and getattr(_general_snapshot, "OptCardA", None)):
-                _ga = _general_snapshot.OptCardA
-                for _i, _n in enumerate(("SOFT", "SOFSCL", "LCIDAB", "MAXPAR", "SBOPT", "DEPTH", "BSORT", "FRCFRQ")):
-                    if _n in drop_contact or _i >= len(_ga):
-                        continue
-                    if robust_contact and _n in ("SOFT", "DEPTH"):
-                        continue
-                    # 덱에서 읽힌 값은 10칸 패딩 문자열('     0.000')일 수 있다.
-                    # - 정수 필드(SOFT·LCIDAB·SBOPT·DEPTH·BSORT·FRCFRQ)는 진짜 int 로 — 뒤에서
-                    #   `opt_SOFT != 2` 같은 비교를 하므로 문자열이면 틀어진다. '2.0' 표기도 받는다.
-                    # - 실수 필드(SOFSCL·MAXPAR)는 공백만 벗긴 원문 문자열로 둔다 — 하류에 산술이 없고
-                    #   format(x, ">10") 으로만 쓰므로 원본 덱 표기('0.000')가 그대로 보존된다.
-                    #   float 로 바꾸면 '0.0' 으로 찍혀 원본과 달라진다(실측).
-                    _raw = str(_ga[_i]).strip()
-                    if _raw == "":
-                        continue
-                    if _n in ("SOFSCL", "MAXPAR"):
-                        _inh_a[_n] = _raw
-                    else:
-                        try:
-                            _inh_a[_n] = int(float(_raw))
-                        except ValueError:
-                            continue
-                if _inh_a:
-                    # 양 계열(SS 경로 *_opt / GENERAL·바닥판 경로 opt_*) 모두 갱신
-                    if "SOFT"   in _inh_a: opt_SOFT   = int(_inh_a["SOFT"]);   SOFT_opt   = int(_inh_a["SOFT"])
-                    if "SOFSCL" in _inh_a: opt_SOFSCL = _inh_a["SOFSCL"];      SOFSCL_opt = _inh_a["SOFSCL"]
-                    if "LCIDAB" in _inh_a: opt_LCIDAB = int(_inh_a["LCIDAB"]); LCIDAB_opt = int(_inh_a["LCIDAB"])
-                    if "MAXPAR" in _inh_a: opt_MAXPAR = _inh_a["MAXPAR"];      MAXPAR_opt = _inh_a["MAXPAR"]
-                    if "SBOPT"  in _inh_a: opt_SBOPT  = int(_inh_a["SBOPT"]);  SBOPT_opt  = int(_inh_a["SBOPT"])
-                    if "DEPTH"  in _inh_a: opt_DEPTH  = int(_inh_a["DEPTH"]);  DEPTH_opt  = int(_inh_a["DEPTH"])
-                    if "BSORT"  in _inh_a: opt_BSORT  = int(_inh_a["BSORT"]);  BSORT_opt  = int(_inh_a["BSORT"])
-                    if "FRCFRQ" in _inh_a: opt_FRCFRQ = int(_inh_a["FRCFRQ"]); FRCFRQ_opt = int(_inh_a["FRCFRQ"])
-                    print("DROP_ATTITUDE: OptCardA 상속 from GENERAL(CID={0}): {1}{2}".format(
-                        general_cids[0], _inh_a,
-                        "  (robust_contact → SOFT·DEPTH 는 강제값 유지)" if robust_contact else ""))
-
-            if convertToSS and not decomposeGeneral and general_cids:
-                # GENERAL → SINGLE_SURFACE(SOFT=2) 변환 (바닥판 제외 part set)
-                modelPartSet = self.dynaImporter.partManager.CreatePartSet(pids=existingPartIDs, name="ModelParts_SS")
-                for cid_g in general_cids:
-                    contact_g = self.dynaImporter.contactManager.contacts[cid_g]
-                    ss = self.dynaImporter.contactManager.CreateContactAutomaticSingleSurface(
-                        modelPartSet.psid, 0, 2, 0,
-                        contact_g.SBOXID, 0, contact_g.SPR, contact_g.MPR,
-                        contact_g.FS, contact_g.FD, contact_g.DC, contact_g.VC, contact_g.VDC,
-                        int(contact_g.PENCHK), contact_g.BT, contact_g.DT,
-                        contact_g.SFS if contact_g.SFS != "" else 1.0,
-                        contact_g.SFM if contact_g.SFM != "" else 1.0,
-                        contact_g.SST if contact_g.SST != "" else 0.0,
-                        contact_g.MST if contact_g.MST != "" else 0.0,
-                        contact_g.SFST if contact_g.SFST != "" else 1.0,
-                        contact_g.SFMT if contact_g.SFMT != "" else 1.0,
-                        contact_g.FSF if contact_g.FSF != "" else 1.0,
-                        contact_g.VSF if contact_g.VSF != "" else 1.0)
-                    ss.SetOptCardA(SOFT_opt, SOFSCL_opt, LCIDAB_opt, MAXPAR_opt, SBOPT_opt, DEPTH_opt, BSORT_opt, FRCFRQ_opt)
-                    if contact_g.OptCardB:
-                        ss.OptCardB = contact_g.OptCardB
-                    else:
-                        ss.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
-                    ss.name = "SS_from_GENERAL_CID{0}".format(cid_g)
-                    if has_optC:
-                        ss.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
-                    elif contact_g.OptCardC:
-                        ss.OptCardC = contact_g.OptCardC
-                    if has_optD:
-                        ss.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
-                    elif contact_g.OptCardD:
-                        ss.OptCardD = contact_g.OptCardD
-                    if contact_g.OptCardE: ss.OptCardE = contact_g.OptCardE
-                    if contact_g.OptCardF: ss.OptCardF = contact_g.OptCardF
-                    self.dynaImporter.contactManager.RemoveContactbyID(cid_g)
-                    has_single_surface = True
-                    print("DROP_ATTITUDE: GENERAL(CID={0}) -> SINGLE_SURFACE(CID={1}, SSID={2}(PartSet), SOFT={3}, {4} parts)".format(
-                        cid_g, ss.cid, modelPartSet.psid, SOFT_opt, len(existingPartIDs)))
-            elif decomposeGeneral and general_cids:
-                # GENERAL → 개별 S2S pair로 분해
-                decomposeMargin = option.get("DecomposeContactMargin", 1.5)
-                absMarginX = option.get("DecomposeContactAbsoluteMarginX", 5.0)
-                absMarginY = option.get("DecomposeContactAbsoluteMarginY", 5.0)
-                absMarginZ = option.get("DecomposeContactAbsoluteMarginZ", 0.5)
-                for cid_g in general_cids:
-                    print("DROP_ATTITUDE: Decomposing AUTOMATIC_GENERAL (CID={0}) into S2S pairs".format(cid_g))
-                    self.dynaImporter.contactManager.ConvertAss5ToAstsPartPairs(
-                        self.dynaImporter.partManager, cid_g,
-                        marginX=decomposeMargin, marginY=decomposeMargin, marginZ=decomposeMargin,
-                        absoluteMarginX=absMarginX, absoluteMarginY=absMarginY, absoluteMarginZ=absMarginZ)
-
-            # GENERAL도 SINGLE_SURFACE도 없는 경우 → 전체 part set으로 SINGLE_SURFACE 자동 생성
-            if ensureSingleSurface and not has_single_surface and not decomposeGeneral:
-                allPartIDs = [pid for pid, p in self.dynaImporter.partManager.parts.items()
-                              if p.elementManager.elements]
-                if allPartIDs:
-                    allPartSet = self.dynaImporter.partManager.CreatePartSet(pids=allPartIDs, name="AllParts_SS")
-                    ss = self.dynaImporter.contactManager.CreateContactAutomaticSingleSurface(
-                        allPartSet.psid, 0, 2, 0, 0, 0, 0, 0,
-                        drop_contact.get("FS", 0.3), drop_contact.get("FD", 0.2),
-                        0.0, 0.0, drop_contact.get("VDC", 10.0),
-                        0, 0.0, 1.0E20,
-                        1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)
-                    ss.SetOptCardA(SOFT_opt, SOFSCL_opt, LCIDAB_opt, MAXPAR_opt, SBOPT_opt, DEPTH_opt, BSORT_opt, FRCFRQ_opt)
-                    ss.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
-                    if has_optC:
-                        ss.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
-                    if has_optD:
-                        ss.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
-                    ss.name = "SS_AllParts_Auto"
-                    print("DROP_ATTITUDE: No GENERAL/SS found -> Created SINGLE_SURFACE(CID={0}, SOFT={1}) with {2} parts".format(
-                        ss.cid, SOFT_opt, len(allPartIDs)))
-
-            dropContactCID = None
-
-            # RobustContact: 전체 외부 segment에서 Tied 인터페이스 면 제외한 Segment Set으로 SS 교체
-            if robust_contact:
-                # SOFT=2, DEPTH=3 강제
-                opt_SOFT = 2
-                opt_DEPTH = 3
-
-                # 0. tied_options 처리 (Part→Segment 변환 + 파라미터 수정)
-                tied_opts = option.get("TiedOptions", {})
-                if tied_opts.get("ConvertToSegment", False):
-                    tied_tol = tied_opts.get("Tolerance", rc_tolerance if 'rc_tolerance' in dir() else 0.1)
-                    tied_angle = tied_opts.get("NormalAngleLimit", 30.0)
-                    self.dynaImporter.contactManager.ConvertTiedToSegment(
-                        self.dynaImporter.partManager,
-                        self.dynaImporter.segmentSetManager,
-                        self.dynaImporter.nodeManager,
-                        tolerance=tied_tol,
-                        normal_angle_limit=tied_angle)
-
-                # Tied 파라미터 일괄 수정 — 제어 옵션 제외 후 나머지 전부 Contact 파라미터로 전달. 준 키만 바꾼다.
-                # 예전엔 SAST·SBST 를 안 주면 0.005 로 덮었다(3d3f50c). R16 TIED 묶기 거리(접촉 일반 주의 4)에 들어가는 셸
-                # 두께를 단위 없이 덮어 mm 덱에선 사실상 0, m 덱에선 5 mm 였다 — 이제 덱 값 그대로다(사용자 결정 2026-11-03)
-                _tied_control_keys = {"ConvertToSegment", "Tolerance", "NormalAngleLimit"}
-                tied_params = {k: v for k, v in tied_opts.items() if k not in _tied_control_keys}
-                # 실제로 바꾼 칸과 맞는 칸이 없어 무시한 키는 ModifyTiedParameters 가 적는다(칸 이름은 대문자만 맞는다)
-                if tied_params:
-                    print(f"  RobustContact: TiedOptions 로 받은 키 {', '.join(f'{k}={v}' for k, v in tied_params.items())} "
-                          f"— 바꾼 칸·무시한 키는 [ModifyTiedParameters] 줄(SAST→SST·SBST→MST, 안 준 칸은 덱 값)")
-                    self.dynaImporter.contactManager.ModifyTiedParameters(dict(tied_params))
-
-                # 1. 중복 Tied 먼저 제거
-                n_dup = self.dynaImporter.contactManager.RemoveDuplicateTiedContacts()
-
-                # 2. Tied 인터페이스 segment 수집 (KD-tree proximity + normal vector 기반)
-                from KooCAEManager.KooElement import compute_segment_normal, compute_segment_center, are_segments_facing, FaceElement
-                tied_interface_segments = set()  # frozenset(sorted node IDs)
-                rc_tolerance = option.get("RobustContactTolerance", 0.1)  # mm 단위
-                rc_normal_angle = tied_opts.get("NormalAngleLimit", 30.0) if tied_opts else 30.0
-                nodeMan = self.dynaImporter.nodeManager
-
-                def _seg_center(seg):
-                    """segment 노드 ID 리스트 → 중심점 (x,y,z) 또는 None"""
-                    cx, cy, cz, nn = 0, 0, 0, 0
-                    for nid in seg:
-                        n = nodeMan.GetNode(nid)
-                        if n is None:
-                            return None
-                        cx += n.x; cy += n.y; cz += n.z; nn += 1
-                    return (cx/nn, cy/nn, cz/nn) if nn > 0 else None
-
-                # 파트별 외부 면 + KD-tree + 법선 캐시
-                _bound_cache = {}   # pid → (segments, centers, normals, tree)
-                def _get_part_surface(pid):
-                    if pid in _bound_cache:
-                        return _bound_cache[pid]
-                    p = self.dynaImporter.partManager.parts.get(pid)
-                    if p is None or not p.elementManager.elements:
-                        _bound_cache[pid] = ([], [], [], None)
-                        return _bound_cache[pid]
-                    # Shell: 요소 connectivity가 면, Solid: 외부 면 추출
-                    first_elem = next(iter(p.elementManager.elements.values()))
-                    if isinstance(first_elem, FaceElement):
-                        segs = []
-                        for eid, elem in p.elementManager.elements.items():
-                            nids = [n.id for n in elem.nodes if n is not None]
-                            if len(nids) >= 3:
-                                segs.append(nids)
-                    else:
-                        segs = [s for s in p.elementManager.GetExternalBoundary(False) if len(set(s)) >= 3]
-                    centers = []
-                    normals = []
-                    valid_segs = []
-                    for seg in segs:
-                        c = _seg_center(seg)
-                        if c:
-                            n = compute_segment_normal(seg, nodeMan)
-                            if n is None:
-                                continue  # zero-area face 제외
-                            centers.append(c)
-                            normals.append(n)
-                            valid_segs.append(seg)
-                    tree = KDTree(centers) if centers else None
-                    _bound_cache[pid] = (valid_segs, centers, normals, tree)
-                    return _bound_cache[pid]
-
-                segSetMan = self.dynaImporter.segmentSetManager
-
-                for _, contact in list(self.dynaImporter.contactManager.contacts.items()):
-                    if 'Tied' not in type(contact).__name__:
-                        continue
-
-                    if contact.SSTYP == 0 and contact.MSTYP == 0:
-                        # Segment Set 기반 Tied — segment를 직접 가져옴
-                        ssidA = contact.SSID
-                        ssidB = contact.MSID
-                        if ssidA in segSetMan.segmentSetList:
-                            for seg in segSetMan.segmentSetList[ssidA].segments:
-                                tied_interface_segments.add(frozenset(seg))
-                        if ssidB in segSetMan.segmentSetList:
-                            for seg in segSetMan.segmentSetList[ssidB].segments:
-                                tied_interface_segments.add(frozenset(seg))
-
-                    elif contact.SSTYP == 3 and contact.MSTYP == 3:
-                        # Part-to-Part Tied — proximity + normal vector 기반 segment 탐색
-                        pidA, pidB = contact.SSID, contact.MSID
-
-                        segsA, centersA, normalsA, treeA = _get_part_surface(pidA)
-                        segsB, centersB, normalsB, treeB = _get_part_surface(pidB)
-
-                        # 세그먼트 번호는 si — 예전엔 i 라 바깥 각도 루프의 i 를 덮어 runids[i] 가 틀렸다(여러 각도가 Run 폴더
-                        # 하나에 겹쳐 쓰여 나머지가 rc 0 으로 사라짐 — v131 리뷰 R8, v130 부터)
-                        if treeB and centersA:
-                            for si, seg in enumerate(segsA):
-                                dists, idxs = treeB.query(centersA[si], k=1)
-                                if dists < rc_tolerance:
-                                    j = int(idxs)
-                                    if are_segments_facing(normalsA[si], normalsB[j], rc_normal_angle):
-                                        tied_interface_segments.add(frozenset(seg))
-                                        tied_interface_segments.add(frozenset(segsB[j]))
-
-                        if treeA and centersB:
-                            for si, seg in enumerate(segsB):
-                                dists, idxs = treeA.query(centersB[si], k=1)
-                                if dists < rc_tolerance:
-                                    j = int(idxs)
-                                    if are_segments_facing(normalsB[si], normalsA[j], rc_normal_angle):
-                                        tied_interface_segments.add(frozenset(seg))
-                                        tied_interface_segments.add(frozenset(segsA[j]))
-
-                    elif contact.SSTYP == 0 and contact.MSTYP == 3:
-                        # 혼합: SS=Segment Set, MS=Part
-                        if contact.SSID in segSetMan.segmentSetList:
-                            for seg in segSetMan.segmentSetList[contact.SSID].segments:
-                                tied_interface_segments.add(frozenset(seg))
-                        # Part 쪽은 proximity + normal로 추가 탐색
-                        segsM, centersM, normalsM, treeM = _get_part_surface(contact.MSID)
-                        if treeM and contact.SSID in segSetMan.segmentSetList:
-                            ssSegs = segSetMan.segmentSetList[contact.SSID].segments
-                            for seg in ssSegs:
-                                c = _seg_center(list(seg))
-                                if c and treeM:
-                                    nA = compute_segment_normal(list(seg), nodeMan)
-                                    dists, idxs = treeM.query(c, k=1)
-                                    if dists < rc_tolerance:
-                                        j = int(idxs)
-                                        if are_segments_facing(nA, normalsM[j], rc_normal_angle):
-                                            tied_interface_segments.add(frozenset(segsM[j]))
-
-                    elif contact.SSTYP == 3 and contact.MSTYP == 0:
-                        # 혼합: SS=Part, MS=Segment Set
-                        if contact.MSID in segSetMan.segmentSetList:
-                            for seg in segSetMan.segmentSetList[contact.MSID].segments:
-                                tied_interface_segments.add(frozenset(seg))
-                        segsS, centersS, normalsS, treeS = _get_part_surface(contact.SSID)
-                        if treeS and contact.MSID in segSetMan.segmentSetList:
-                            msSegs = segSetMan.segmentSetList[contact.MSID].segments
-                            for seg in msSegs:
-                                c = _seg_center(list(seg))
-                                if c and treeS:
-                                    nM = compute_segment_normal(list(seg), nodeMan)
-                                    dists, idxs = treeS.query(c, k=1)
-                                    if dists < rc_tolerance:
-                                        j = int(idxs)
-                                        if are_segments_facing(nM, normalsS[j], rc_normal_angle):
-                                            tied_interface_segments.add(frozenset(segsS[j]))
-
-                print(f"DROP_ATTITUDE: RobustContact — {len(tied_interface_segments)} Tied 인터페이스 segment 감지")
-
-                # 3. 전체 모델 외부 segment 수집 (바닥판 + 강체화 파트 제외)
-                rigidified_set = set(rigidified_pids) if rigidified_pids else set()
-                all_segments = []
-                for pid, p in self.dynaImporter.partManager.parts.items():
-                    if not p.elementManager.elements:
-                        continue
-                    if pid in rigidified_set:
-                        continue  # 강체화된 파트 제외
-                    first_elem = next(iter(p.elementManager.elements.values()))
-                    if isinstance(first_elem, FaceElement):
-                        # Shell: 요소 connectivity가 면
-                        for eid, elem in p.elementManager.elements.items():
-                            nids = [n.id for n in elem.nodes if n is not None]
-                            if len(nids) >= 3:
-                                all_segments.append(nids)
-                    else:
-                        # Solid: 외부 면 추출 (퇴화 요소의 zero-area face 제외)
-                        ext_segs = p.elementManager.GetExternalBoundary(False)
-                        for seg in ext_segs:
-                            if len(set(seg)) >= 3:  # 고유 노드 3개 이상만
-                                all_segments.append(seg)
-                print(f"DROP_ATTITUDE: RobustContact — 전체 외부 segment {len(all_segments)}개")
-
-                # 4. 파트 간 중복 segment 제거 + Tied 면 제외
-                seen_segs = set()
-                filtered_segments = []
-                n_dup_seg = 0
-                for seg in all_segments:
-                    seg_key = frozenset(seg)
-                    if seg_key in seen_segs:
-                        n_dup_seg += 1
-                        continue
-                    seen_segs.add(seg_key)
-                    if seg_key not in tied_interface_segments:
-                        filtered_segments.append(seg)
-                if n_dup_seg > 0:
-                    print(f"DROP_ATTITUDE: RobustContact — 파트 간 중복 segment {n_dup_seg}개 제거")
-                print(f"DROP_ATTITUDE: RobustContact — Tied 제외 후 {len(filtered_segments)}개 segment")
-
-                # 5. Segment Set 생성
-                ss_seg_set = self.dynaImporter.segmentSetManager.CreateSegmentSet(name="RobustContact_SS")
-                ss_seg_set.AddSegments(filtered_segments)
-
-                # 6. 모든 SINGLE_SURFACE의 SSID/SSTYP를 Segment Set으로 교체
-                ss_replaced = 0
-                for _, c in list(self.dynaImporter.contactManager.contacts.items()):
-                    ctype = type(c).__name__
-                    if 'AutomaticSingleSurface' in ctype or 'SingleSurface' in ctype:
-                        c.SSID = ss_seg_set.sid
-                        c.SSTYP = 0  # Segment Set
-                        c.SetOptCardA(opt_SOFT, opt_SOFSCL, opt_LCIDAB, opt_MAXPAR, opt_SBOPT, opt_DEPTH, opt_BSORT, opt_FRCFRQ)
-                        c.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
-                        if has_optC:
-                            c.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
-                        if has_optD:
-                            c.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
-                        ss_replaced += 1
-                        print(f"DROP_ATTITUDE: RobustContact — SS CID={c.cid} → SSID={ss_seg_set.sid}(SegSet), SOFT=2, DEPTH=3")
-
-                # exclusion 불필요 — 제거
-                self.dynaImporter.contactManager.exclusions.clear()
-
-                print(f"DROP_ATTITUDE: RobustContact 완료 — {n_dup} 중복 Tied 제거, {len(tied_interface_segments)} Tied segment 제외")
-
+            dropContactCID = None   # 각도마다 — 접촉 처리가 각도 루프 앞으로 가서 거기서 비우던 것을 여기서도(미룬 일 A86)
             if dropSurface[0] == "RigidWall":
                 # RIGIDWALL_PLANAR_MOVING_FORCES — 메시 없는 무한 강체 평면
                 rw_opts = option.get("DropContact", {})
@@ -3407,22 +3493,20 @@ class KooDynaAdvancedModification:
 
                     print(f"DROP_ATTITUDE: 최소 SPC — N{n_xyz.id}(xyz), N{n_x.id}(yz), N{n_y.id}(z)")
 
-            # 바닥판 접촉 생성 (RigidWall이면 part=None → 접촉/D2R 전체 skip)
-            includeWallInGeneral = option.get("IncludeWallInGeneral", False)
+            # 바닥판 접촉 생성 (RigidWall이면 part=None → 접촉/D2R 전체 skip). includeWallInGeneral 은 각도 루프 앞에서 읽었다
 
             if part is not None and includeWallInGeneral:
                 # 바닥판 파트를 기존 AUTOMATIC_GENERAL에 포함 — 별도 접촉 생성하지 않음
                 # GENERAL이 없으면 전체 파트(모델+바닥판)로 GENERAL 생성
                 if general_cids:
                     # 바닥판을 실제로 넣는다 — 예전엔 「자동 포함」 이라고만 찍었는데, ConvertGeneralToSingleSurface(기본)가 GENERAL 을 이미
-                    # 「모델 파트만」 SINGLE_SURFACE 로 바꿔 바닥판은 어느 접촉에도 없었다(한 단계 낙하와 누적 체인 둘째 낙하, 2026-11-08)
-                    _i = lambda v: int(float(str(v).strip() or 0))
-                    pm_, cm_ = self.dynaImporter.partManager, self.dynaImporter.contactManager
+                    # 「모델 파트만」 SINGLE_SURFACE 로 바꿔 바닥판은 어느 접촉에도 없었다(한 단계 낙하와 누적 체인 둘째 낙하, 2026-11-08).
+                    # 여러 각도는 이 묶음들을 캐시 글에서 빼고 차분에 쓰며 각도마다 원래 내용으로 되돌린다(각도 루프 앞 iwgPartSets·iwgSegSets)
+                    _i = _iwgInt
+                    pm_ = self.dynaImporter.partManager
                     scopes = []
-                    robustFast = False
                     for cid_g in general_cids:
-                        c_g = cm_.contacts.get(cid_g) or next(
-                            (x for x in cm_.contacts.values() if getattr(x, "name", "") == "SS_from_GENERAL_CID{0}".format(cid_g)), None)
+                        c_g = _iwg_contact(cid_g)
                         if c_g is None:
                             continue
                         styp, sid = _i(getattr(c_g, "SSTYP", 0)), _i(getattr(c_g, "SSID", 0))
@@ -3435,20 +3519,11 @@ class KooDynaAdvancedModification:
                             scopes.append(f"CID {c_g.cid}(모든 파트)")
                         elif styp == 0 and robust_contact and sid == ss_seg_set.sid:
                             # RobustContact 가 바뀐 SINGLE_SURFACE 를 세그먼트 묶음으로 바꿨다 — 바닥판 바깥 면을 그 묶음에 더한다(파트 묶음에
-                            # 파트를 넣는 것과 같은 범위). 예전엔 넣을 곳이 없다며 rc 1 이었다(남은 결함 A29). 여러 각도는 각도마다 만드는
-                            # 세그먼트 묶음을 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 넣지 않고 아래에서 멈춘다
-                            if len(RxList) > 1:
-                                robustFast = True
-                                continue
+                            # 파트를 넣는 것과 같은 범위). 예전엔 넣을 곳이 없다며 rc 1 이었다(남은 결함 A29). 여러 각도도 된다(미룬 일 A86)
                             if not any("RobustContact 세그먼트 묶음" in s for s in scopes):   # GENERAL 이 여럿이어도 묶음은 하나다 — 한 번만
                                 plateSegs = [s for s in part.elementManager.GetExternalBoundary(False) if len(set(s)) >= 3]
                                 ss_seg_set.AddSegments(plateSegs)
                             scopes.append(f"CID {c_g.cid}(RobustContact 세그먼트 묶음 {sid}, 바닥판 면 {len(plateSegs)}개)")
-                    if not scopes and robustFast:
-                        print(f"🔴 DROP_ATTITUDE: IncludeWallInGeneral + RobustContact — 여러 각도는 RobustContact 세그먼트 묶음을 각도마다 덱에 "
-                              f"바르게 싣지 못해 바닥판(PID={part.id})을 넣을 수 없다. 각도를 하나씩 돌리거나 IncludeWallInGeneral 없이 바닥판 "
-                              f"접촉을 따로 만들 것 (종료 코드 1)")
-                        sys.exit(1)
                     if not scopes:
                         print(f"🔴 DROP_ATTITUDE: IncludeWallInGeneral — 바닥판(PID={part.id})을 넣을 GENERAL 이 없다(GENERAL {general_cids} 이 "
                               f"분해됐거나 파트 묶음·모든 파트가 아닌 범위다). DecomposeGeneralContact 를 끄거나 IncludeWallInGeneral 없이 "
@@ -3551,57 +3626,7 @@ class KooDynaAdvancedModification:
                         drop_contact.get("Scope")))
 
                 if not convertToSS and option.get("DeformableToRigid", False):
-                    # GENERAL 유지 + D2R → 내부 접촉 GENERAL + 바닥판 접촉 GENERAL 분리
-                    # 기존 GENERAL 설정값 가져오기
-                    if general_cids:
-                        orig_general = self.dynaImporter.contactManager.contacts[general_cids[0]]
-                        gen_FS = orig_general.FS
-                        gen_FD = orig_general.FD
-                        gen_DC = orig_general.DC
-                        gen_VC = orig_general.VC
-                        gen_VDC = orig_general.VDC
-                        gen_PENCHK = orig_general.PENCHK
-                        gen_BT = orig_general.BT
-                        gen_DT = orig_general.DT
-                        gen_SFS = orig_general.SFS if orig_general.SFS != "" else 1.0
-                        gen_SFM = orig_general.SFM if orig_general.SFM != "" else 1.0
-                    else:
-                        gen_FS = drop_contact.get("FS", 0.3)
-                        gen_FD = drop_contact.get("FD", 0.2)
-                        gen_DC = 0.0
-                        gen_VC = 0.0
-                        gen_VDC = drop_contact.get("VDC", 10.0)
-                        gen_PENCHK = 1
-                        gen_BT = 0.0
-                        gen_DT = "1.0000E+20"
-                        gen_SFS = 1.0
-                        gen_SFM = 1.0
-
-                    # 기존 GENERAL 제거 → 바닥판 제외 part set으로 내부 접촉 GENERAL 재생성
-                    modelPartSet = self.dynaImporter.partManager.CreatePartSet(pids=existingPartIDs, name="ModelParts_General")
-                    for cid_g in general_cids:
-                        orig_g = self.dynaImporter.contactManager.contacts[cid_g]
-                        internalGeneral = self.dynaImporter.contactManager.CreateContactAutomaticGeneral(
-                            modelPartSet.psid, 0, 2, 0, 0, 0, 0, 0,
-                            gen_FS, gen_FD, gen_DC, gen_VC, gen_VDC,
-                            int(gen_PENCHK), gen_BT, gen_DT,
-                            gen_SFS, gen_SFM, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0)
-                        internalGeneral.name = "Internal_GENERAL"
-                        internalGeneral.SetOptCardA(opt_SOFT if opt_SOFT != 2 else 1, opt_SOFSCL, opt_LCIDAB, opt_MAXPAR, opt_SBOPT, opt_DEPTH, opt_BSORT, opt_FRCFRQ)
-                        internalGeneral.SetOptCardB(opt_PENMAX, opt_THKOPT, opt_SHLTHK, opt_SNLOG, opt_ISYM, opt_I2D3D, opt_SLDTHK, opt_SLDSTF)
-                        if has_optC:
-                            internalGeneral.SetOptCardC(opt_IGAP, opt_IGNORE, opt_DPRFAC, opt_DTSTIF, opt_EDGEK, 0.0, opt_FLANGL, opt_CID_RCF)
-                        elif orig_g.OptCardC:
-                            internalGeneral.OptCardC = orig_g.OptCardC
-                        if has_optD:
-                            internalGeneral.SetOptCardD(opt_Q2TRI, opt_DTPCHK, opt_SFNBR, opt_FNLSCL, opt_DNLSCL, opt_TCSO, opt_TIEDID, opt_SHLEDG)
-                        elif orig_g.OptCardD:
-                            internalGeneral.OptCardD = orig_g.OptCardD
-                        if orig_g.OptCardE: internalGeneral.OptCardE = orig_g.OptCardE
-                        if orig_g.OptCardF: internalGeneral.OptCardF = orig_g.OptCardF
-                        self.dynaImporter.contactManager.RemoveContactbyID(cid_g)
-                        print("DROP_ATTITUDE: GENERAL(CID={0}) -> Internal_GENERAL(CID={1}, PartSet, SOFT=1)".format(cid_g, internalGeneral.cid))
-
+                    # GENERAL 유지 + D2R → 내부 접촉 GENERAL(각도 루프 앞에서 바꿨다 — 미룬 일 A86) + 바닥판 접촉 GENERAL 분리
                     # 외곽 part vs 바닥판: D2R 감시용 접촉.
                     # DropContact.Type — "General"(기본, 기존 동작) | "SurfaceToSurface".
                     # S2S 는 정의상 slave↔master 양면만 보므로 트리거 경계가 더 명확하다.

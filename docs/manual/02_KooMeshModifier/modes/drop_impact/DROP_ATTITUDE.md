@@ -221,6 +221,10 @@ InitialVelocityZ,0,0,0,0
 
 > 다수 방향(`len(EulerRolling)>1`)일 때는 베이스 키워드를 캐시하는 Fast DOE 모드가 활성화되어
 > 케이스마다 모델 재구성 없이 빠르게 데크를 찍어낸다 (`:2157-2173`, `_CacheBaseKeyword`/`_RestoreBaseState`).
+> 6번 접촉 처리(GENERAL 변환·분해·RobustContact, D2R + GENERAL 유지의 Internal_GENERAL)는 각도와 무관해 각도 루프 앞에서
+> 한 번 하고 그 뒤 판을 캐시한다 — 각 각도 덱은 같은 각도를 하나만 돌린 덱과 같다(Fast 는 블록 차례만 다르다). 각도마다 바닥판이
+> 더해지는 모델 묶음(IncludeWallInGeneral 대상)은 캐시에서 빼고 차분에 쓴다(2026-12-01, 미룬 일 A85·A86 — 예전엔 캐시 판에 모델
+> GENERAL 이 남아 각도 1 은 접촉이 둘, 각도 2 부터는 변환이 빠졌고, 여러 각도 + IncludeWallInGeneral + RobustContact 는 종료 코드 1).
 
 ---
 

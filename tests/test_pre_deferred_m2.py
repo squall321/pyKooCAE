@@ -8,7 +8,8 @@
         TIED 둘·초기 속도를 다른 두 경로와 같게 만든다
   [A29] IncludeWallInGeneral + RobustContact 에 모델 GENERAL 이 있으면 rc 1 이었다(RobustContact 가 바뀐 SINGLE_SURFACE 를 세그먼트
         묶음으로 바꿔 바닥판을 넣을 곳이 없었다) → 한 각도는 바닥판 바깥 면을 그 세그먼트 묶음에 넣는다. 여러 각도는 그 묶음을
-        각도마다 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 예전처럼 rc 1 + 까닭
+        각도마다 덱에 바르게 싣지 못해(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함) 예전처럼 rc 1 + 까닭.
+        → M3 A86 이 풀었다: 여러 각도도 각도마다 바닥판 면을 넣는다(tests/test_pre_deferred_m3.py)
   [A30] 도움말 IncludeWallInGeneral 에 종료 코드 1 조건
   [A31] v131 리뷰 R8 남은 둘 — F2 짝이라 적었지만 상대가 되가리키지 않는 D2R 세트를 지울 때 그 상대(남은 사용자 짝)까지 지웠다 →
         서로 가리키는 짝만 함께 지운다(지운 세트를 가리키는 짝 아닌 세트는 예전처럼 지우되 알린다). F3 Fast 초기화가 실패한 여러 각도
@@ -210,15 +211,22 @@ def a29():
           f"TIED 면 {tied_faces} 모델 면 {len(segs) - len(on_plate)}")
     check("[A29] 한 각도: 바닥판을 RobustContact 세그먼트 묶음 범위에 넣었다고 알린다", "IncludeWallInGeneral" in log and "세그먼트 묶음" in log,
           log[-500:])
-    # 여러 각도는 RobustContact 세그먼트 묶음을 각도마다 덱에 바르게 싣지 못한다(Fast 차분에 없고 비 Fast 는 되돌리지 않음 — 기존 결함)
-    # — 예전처럼 rc 1 로 멈추고 까닭을 알린다
+    # 여러 각도도 각도마다 바닥판 면을 그 묶음에 넣는다(미룬 일 A86 — 예전엔 묶음을 각도마다 덱에 싣지 못해 rc 1 이었다)
     two = R.drop([0, 30], "IncludeWallInGeneral,True\nRobustContact,True\n")
-    d2, rc2, log2 = R.run("m2_a29_two", {"model.k": deck}, two)
-    check("[A29] 여러 각도(Fast): 예전처럼 rc 1, 까닭(여러 각도)을 알린다", rc2 == 1 and R.no_tb(log2) and "여러 각도" in log2, f"rc={rc2} " + log2[-400:])
+    runs2 = [("Fast",) + R.run("m2_a29_two", {"model.k": deck}, two)]
     if R.KMM_CMD[0] == R.PY:   # 비 Fast 경로(Fast 초기화 실패)는 소스로만 탈 수 있다
-        d3, rc3, log3 = run_nofast("a29_two_nofast", {"model.k": deck}, two)
-        check("[A29] 여러 각도(비 Fast): 예전처럼 rc 1, 까닭(여러 각도)을 알린다", rc3 == 1 and R.no_tb(log3) and "여러 각도" in log3
-              and "Fast DOE mode 초기화 실패" in log3, f"rc={rc3} " + log3[-400:])
+        runs2.append(("비 Fast",) + run_nofast("a29_two_nofast", {"model.k": deck}, two))
+    for tag, d2, rc2, log2 in runs2:
+        rs2 = runs_in_order(d2, "DropSet.k")
+        got = []
+        for _, t2, _ in rs2:
+            pl2 = sorted(set(R.part_cards(t2)) - {1, 2})
+            pn2 = {n for lst in R.elements(t2).values() for pid, ns in lst if pl2 and pid == pl2[0] for n in ns}
+            ss2 = [f for f in card1s(t2, "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID") if len(f) >= 3]
+            segs2 = seg_sets(t2).get(ss2[0][0], []) if len(ss2) == 1 and ss2[0][2] == 0 else []
+            got.append(len([s for s in segs2 if s and s <= pn2]))
+        check(f"[A29] 여러 각도({tag}): rc 0, 각도마다 SINGLE_SURFACE 의 세그먼트 묶음에 바닥판 면이 든다(미룬 일 A86 — 예전엔 rc 1)",
+              rc2 == 0 and R.no_tb(log2) and len(rs2) == 2 and all(got), f"rc={rc2} 바닥판 면 {got} " + log2[-400:])
 
 
 def a30():
@@ -227,7 +235,7 @@ def a30():
     from KooCLIHelp import kmm_catalog   # noqa: E402
     keys = [k for m in kmm_catalog.CATALOG.modes if m.name == "DROP_ATTITUDE" for k in m.keys if k.name == "IncludeWallInGeneral"]
     desc = keys[0].desc if keys else ""
-    check("[A30] DROP_ATTITUDE IncludeWallInGeneral 설명에 종료 코드 1 조건(분해·범위·여러 각도 RobustContact)이 있다",
+    check("[A30] DROP_ATTITUDE IncludeWallInGeneral 설명에 종료 코드 1 조건(분해·범위)과 여러 각도·RobustContact 범위가 있다",
           "종료 코드 1" in desc and "DecomposeGeneralContact" in desc and "RobustContact" in desc and "여러 각도" in desc, desc)
 
 

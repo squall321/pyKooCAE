@@ -3086,8 +3086,9 @@ class KooDynaImporter():
                   f"{'그 출력은 보존 인클루드보다 먼저 읽혀' if where else 'KMM 이 해석해 다시 쓰거나 모드가 값을 바꾼 카드라'} &참조로 둘 수 없다. "
                   f"그 파일을 바꿔도 이 카드는 따라가지 않는다(덱 확인)")
 
-    def WriteStreamBaseKeyword(self, exclude_nodeset_sids=None, exclude_d2r=True):
-        """베이스 모델 직렬화 (FastDOE용). nodeSetFixed와 D2R을 제외."""
+    def WriteStreamBaseKeyword(self, exclude_nodeset_sids=None, exclude_d2r=True, exclude_partset_sids=None, exclude_segset_sids=None):
+        """베이스 모델 직렬화 (FastDOE용). nodeSetFixed와 D2R을 제외. exclude_partset_sids·exclude_segset_sids — 각도마다 내용이
+        바뀌는 모델 묶음(여러 각도 DROP 의 IncludeWallInGeneral 대상)도 빼고 차분(WriteStreamDeltaKeyword)에 쓴다(미룬 일 A86)."""
         stream = StringIO()
         if len(self.title) > 0:
             stream.write("*TITLE\n")
@@ -3099,7 +3100,15 @@ class KooDynaImporter():
         self.dampingManager.WriteStreamDynaKeyword(stream, 0)
         self.matManager.WriteStreamDynaKeyword(stream, 0)
         self.sectionManager.WriteStreamDynaKeyword(stream)
-        self.partManager.WriteStreamDynaKeyword(stream, 0, 0, 0)
+        if exclude_partset_sids:
+            keep = self.partManager.partSets
+            self.partManager.partSets = {k: v for k, v in keep.items() if k not in exclude_partset_sids}
+            try:
+                self.partManager.WriteStreamDynaKeyword(stream, 0, 0, 0)
+            finally:
+                self.partManager.partSets = keep
+        else:
+            self.partManager.WriteStreamDynaKeyword(stream, 0, 0, 0)
         self.nodeManager.WriteStreamDynaKeyword(stream, 0)
         if len(self.partManager.elementManager.elements) > 0 or len(self.partManager.elementManager.sets) > 0:
             self.partManager.elementManager.WriteStreamDynaKeyword(stream, 0, 0, 0)
@@ -3110,7 +3119,12 @@ class KooDynaImporter():
                     self.nodeSetManager.nodeSets[key].WriteStreamDynaKeyword(stream, 0)
         else:
             self.nodeSetManager.WriteStreamDynaKeyword(stream, 0)
-        self.segmentSetManager.WriteStreamDynaKeyword(stream, 0)
+        if exclude_segset_sids:
+            for sid, ss in self.segmentSetManager.segmentSetList.items():
+                if sid not in exclude_segset_sids:
+                    ss.WriteStreamDynaKeyword(stream, 0)
+        else:
+            self.segmentSetManager.WriteStreamDynaKeyword(stream, 0)
         self.defineManager.WriteStreamDynaKeyword(stream, 0)
         self.loadManager.WriteStreamDynaKeyword(stream, 0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream, 0)
@@ -3168,14 +3182,14 @@ class KooDynaImporter():
                 rw.WriteStreamDynaKeyword(stream)
         # 7. 새 파트 셋 — 각도마다 만드는 접촉(SSTYP 2)이 가리킨다. 예전엔 빠져 접촉이 없는 셋을 가리켰다(v131 M3)
         for psid, ps in self.partManager.partSets.items():
-            if psid not in base_state.get("part_set_keys", set()):
-                ps.WriteStreamDynaKeyword(stream)
+            if psid not in base_state.get("part_set_keys", set()) or psid in base_state.get("excluded_partsets", {}):
+                ps.WriteStreamDynaKeyword(stream)   # 캐시 글에서 뺀 모델 파트 묶음(IncludeWallInGeneral 대상)도 — 미룬 일 A86
         # 8. 새 세그먼트 셋·절점 셋·경계·비반사 경계 — 각도마다 만드는 RobustContact 세그먼트 묶음·비반사 경계(바닥 세그먼트 묶음,
         # 모서리 절점 셋과 SPC). 예전엔 빠져 접촉·경계가 덱에 없는 묶음을 가리킨 채 rc 0 이었다(미룬 일 A85). 베이스 판은 비반사 경계를
-        # 쓰지 않는다(exclude_d2r) — 캐시 뒤에 만든 것만 여기서
+        # 쓰지 않는다(exclude_d2r) — 캐시 뒤에 만든 것만 여기서. 캐시 글에서 뺀 세그먼트 묶음(바닥판 면을 넣는 RobustContact 묶음)도
         if "segset_keys" in base_state:
             for sid, ss in self.segmentSetManager.segmentSetList.items():
-                if sid not in base_state["segset_keys"]:
+                if sid not in base_state["segset_keys"] or sid in base_state.get("excluded_segsets", {}):
                     ss.WriteStreamDynaKeyword(stream, 0)
         if "nodeset_keys" in base_state:
             for nsid, ns in self.nodeSetManager.nodeSets.items():
