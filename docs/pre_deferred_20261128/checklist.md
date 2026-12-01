@@ -219,18 +219,22 @@
 - [ ] A162 (Z2 발견) M5 skip 알림이 키워드마다 첫 까닭만 · S · M6
 
 ### A37 리뷰가 찾은 것(체인·DTI·강체벽)
-- [ ] A147 (#1 e14, 🔴 조용한 손상) DTI 의 *DynamicRelaxation,True 가 사용자 *CONTROL_*·*DATABASE_* 를 모두 지움(질량 스케일링·HOURGLASS 사라짐) — 08ce963 부터 · F1
-- [ ] A148 (#2 e22, 🔴) DROP → IMPACT 체인 충격 위치 어긋남(DROP 이 모델을 가운데로 옮긴 좌표가 남음 — KCR 위치는 원래 model_file bbox) · F1
-- [ ] A149 (#4 e06·e15) DTI 가 지운 바닥판 세그먼트가 RobustContact 묶음·*BOUNDARY_NON_REFLECTING 에 남음(A29 로 생긴 쪽 포함) · F1
-- [ ] A150 (#5 e07) IncludeWallInGeneral 2단계에서 모델 자기 접촉이 두 벌(SINGLE_SURFACE + 새 GENERAL) · F1
-- [ ] A151 (#7 e11·e24, 🔴) dynain 에 없는 요소·절점을 DTI 가 그대로 둠(침식 요소 되살아남, 강체화 파트가 springback 묶음에서 빠짐) · F1
-- [ ] A152 (#12 e03) 지운 것이 없는데도 *SpecimenModified 를 적어 DTI rc 1 · F1
+- [x] A147 (#1 e14, 🔴 조용한 손상) DTI 의 *DynamicRelaxation,True 가 사용자 *CONTROL_*·*DATABASE_* 를 모두 지움(질량 스케일링·HOURGLASS 사라짐) — 08ce963 부터 · F1 → **F1 ab5d563 — DR 카드만 넣고 사용자 카드는 그대로(15/15 덱 = DR 끈 DTI + DR 카드 한 장)**
+- [x] A148 (#2 e22, 🔴) DROP → IMPACT 체인 충격 위치 어긋남(DROP 이 모델을 가운데로 옮긴 좌표가 남음 — KCR 위치는 원래 model_file bbox) · F1 → **F1 8929919 — DROP 원점 이동량(누적)을 *OriginShift 로 → DTI 가 *COMMENT 표지 → DWI 가 원래 좌표 LocationX·Y 를 옮겨 침(원복 회전 B47 은 그대로, large-scale 은 A159)**
+- [x] A149 (#4 e06·e15) DTI 가 지운 바닥판 세그먼트가 RobustContact 묶음·*BOUNDARY_NON_REFLECTING 에 남음(A29 로 생긴 쪽 포함) · F1 → **F1 efd3368 — 지운 바닥판 절점 세그먼트 빼고 빈 셋·그 경계·접촉 정리(⚠️), e06·e15 없는 절점 600·100 → 0**
+- [x] A150 (#5 e07) IncludeWallInGeneral 2단계에서 모델 자기 접촉이 두 벌(SINGLE_SURFACE + 새 GENERAL) · F1 → **F1 09e1fc5 — 이어 온 SS_from_GENERAL 에 바닥판을 넣고 새 GENERAL 을 안 만듦**
+- [x] A151 (#7 e11·e24, 🔴) dynain 에 없는 요소·절점을 DTI 가 그대로 둠(침식 요소 되살아남, 강체화 파트가 springback 묶음에서 빠짐) · F1 → **F1 6a96957 — dynain 에 요소가 있는 파트에서 없는 요소(침식)를 빼고 ⚠️, DROP 강체화 파트를 springback PSID 에(R16 *INTERFACE_SPRINGBACK·부록 X 근거)**
+- [x] A152 (#12 e03) 지운 것이 없는데도 *SpecimenModified 를 적어 DTI rc 1 · F1 → **F1 77a018e — 실제로 자르거나 강체로 바꿨을 때만 충격점마다, 문구에 개수**
 - [ ] A153 (#3 e23, 🔴) *RIGIDWALL_PLANAR_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 한 블록 여러 벽의 둘째부터 소실(rc 0) · F2
 - [ ] A154 (#8 e04·e05·e01b) 강체벽 정의 차례가 바뀌어 덱 D2R CODE 1·3 ENTNO 가 다른 벽을 가리킴(해석 벽을 원문 벽보다 먼저, 여러 벽 블록 뒤 다른 종류, DROP 한 각도와 Fast 의 바닥 벽 자리) · F2
 - [ ] A155 (#9 e01·e04b·e18) DROP 원점 이동이 원문 강체벽·*DEFINE_BOX 를 안 옮김(알림 없음, BOXID 벽이 꺼짐) — _shift 를 move_coord_cards 로 · F2
-- [ ] A156 (#10 e12·e13) 열 이월 정책 구멍 — 한 단계 DROP·DWI DampingSpring 이 사용자 원래 *LOAD_THERMAL_VARIABLE 을 지움, DWI OutsideRigidElement·Part 는 정책을 안 탐 · F1
+- [x] A156 (#10 e12·e13) 열 이월 정책 구멍 — 한 단계 DROP·DWI DampingSpring 이 사용자 원래 *LOAD_THERMAL_VARIABLE 을 지움, DWI OutsideRigidElement·Part 는 정책을 안 탐 · F1 → **F1 3d88ae1 — 낙하·충격은 KMM 램프 곡선 열하중만 지우고 사용자 원문은 두고 ⚠️, DWI 모든 생성 방식이 정책을 탐**
 - [ ] A157 (#11 e01b·e21) 번호 겹침 — 바닥 벽 RWID = 원문 강체벽 RWID, 바닥판 PID = FLAT_DISPLAY 의 DISPLAY PID · F2
 - [ ] A158 (#13 e10) IMPORT_MERGE_K 가 NSID 0 벽을 알림 없이 옮김(합친 모델 모든 절점 추적) · F2
+- [ ] A163 (F1 발견, 🔴) DWI OutsideRigidElement·Part 가 절점이 모두 경계 밖이면 「밖」 — BoundaryDistance 가 요소 크기보다 작으면 충격 바로 아래 요소까지 강체(S2 덱 판 전체 9요소) · S~M · F3
+- [ ] A164 (F1 발견) DampingSpring 이 지운 것이 없어도 빈 *SET_NODE_LIST 둘과 그것을 가리키는 *BOUNDARY_SPC_SET 을 씀 · S · F3
+- [ ] A165 (F1 발견) DTI 가 바닥판 파트를 지워도 *MAT·*SECTION 이 남아 단계마다 RigidWall 재질이 쌓임 · S · F3
+- [ ] A166 (F1 발견) 1단계 AllNodes *SET_NODE_LIST 가 _dti.k 로 넘어가 단계마다 쌓임 · S · F3
 - [ ] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR
 
 ## 합치기·배포
@@ -257,6 +261,7 @@
 - [x] C5 → main
 - [x] R4 → main(KooPart 등 M5 와 다른 자리)
 - [x] Z2 → main
+- [x] F1 → main(ddd69e2)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
