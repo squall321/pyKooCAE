@@ -15,6 +15,8 @@
   [A90] TRANSFORM 회전·거울이 방향 칸을 바꾸지 않았고 알리지도 않았다 → 벡터 칸(초기 속도·절점 힘·몸체 하중 벡터·일반 몸체 하중·ORTHO
          a·d·빔 방향·오프셋)은 돌리고, DOF 꼴 칸(SPC 고정 플래그·처방 운동·절점 하중 DOF·*LOAD_BODY_X…RZ)은 그 축이 다시 전역 축으로 갈 때만
          축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). MIRROR 는 원문 ORTHO 솔리드의 절점 차례도 뒤집는다
+         — 이어서: 원문 처방 운동 SET 의 카드 3(DOF 9·10·11 회전축 점)이 파트 이동 모드(PART_TRANSLATE·TRANSLATION_DOE·
+         PART_LOCATION_DOE)와 DROP 원점 이동을 따라가지 않았다 → 셋 절점이 모두 그 파트에 들면 같이 옮긴다(걸치면 ⚠️)
 
 실행: venv312/bin/python tests/test_pre_deferred_m4.py [a105 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -348,9 +350,62 @@ def a90():
           f"rc={rc} {o}")
 
 
+def pm_set_axes(t):
+    """원문 *BOUNDARY_PRESCRIBED_MOTION_SET 의 {셋 번호: (DOF, OFFSET1, OFFSET2)} — 카드 1 + 카드 3(DOF 9·10·11) 짝."""
+    out = {}
+    for rows in rows_of(t, "*BOUNDARY_PRESCRIBED_MOTION_SET"):
+        k = 0
+        while k + 1 < len(rows):
+            v, c3 = nums(rows[k]), nums(rows[k + 1])
+            out[int(v[0])] = (int(v[1]), c3[0], c3[1])
+            k += 2
+    return out
+
+
+def a90b():
+    print("[A90] 원문 처방 운동 SET 의 카드 3(DOF 9·10·11 회전축 점)이 파트 이동 모드·DROP 원점 이동을 따라간다 (예전엔 해석한 꼴만)")
+    # 파트 1(절점 1~8)·파트 2(9~16) — 셋 11(파트 1) DOF 11 축 (x, y) = (0.5, 0.5), 셋 12(파트 2) DOF 9 (y, z) = (0.25, 0.75),
+    # 셋 13(절점 1·9 — 두 파트에 걸친다) DOF 10 (z, x) = (0.1, 0.2)
+    two = ("*KEYWORD\n" + R.node_block(R.cubes(2)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.part(1) + R.part(2)
+           + R.SOLID1 + R.ELASTIC + "*SET_NODE_LIST\n" + f10(11) + f10(*range(1, 9)) + "*SET_NODE_LIST\n" + f10(12) + f10(*range(9, 17))
+           + "*SET_NODE_LIST\n" + f10(13) + f10(1, 9)
+           + "*BOUNDARY_PRESCRIBED_MOTION_SET\n" + f10(11, 11, 0, 7, 1.0) + f10(0.5, 0.5) + f10(12, 9, 0, 7, 1.0) + f10(0.25, 0.75)
+           + f10(13, 10, 0, 7, 1.0) + f10(0.1, 0.2) + CURVE7 + "*END\n")
+    same = lambda a, b: a is not None and a[0] == b[0] and close(list(a[1:]), list(b[1:]), 1e-6)
+    opt = lambda mode, block: f"*Inputfile\nmodel.k\n*Mode\n{mode},1\n{block}*End\n"
+    d, rc, log = R.run("m4_a90b_pt", {"model.k": two}, opt("PART_TRANSLATE", "**PartTranslate,1\nTranslate,1,30,100,7\n**EndPartTranslate\n"))
+    got = pm_set_axes(R.read(d, "model_trans.k") or R.read(d, "model_pt.k"))
+    check("[A90] PART_TRANSLATE 파트 1 (30,100,7): 셋 11 카드 3 = (30.5, 100.5), 파트 2 셋 12 그대로, 두 파트에 걸친 셋 13 은 그대로 + ⚠️, rc 0",
+          rc == 0 and same(got.get(11), (11, 30.5, 100.5)) and same(got.get(12), (9, 0.25, 0.75)) and same(got.get(13), (10, 0.1, 0.2))
+          and "⚠️" in log and "13" in " ".join(l for l in log.splitlines() if "⚠️" in l), f"rc={rc} {got} " + log[-400:])
+    tdoe = opt("TRANSLATION_DOE", "**Translation_DOE,1\nTranslationX,1,0.0,30.0\nTranslationY,1,0.0,100.0\nTranslationZ,1,0.0,7.0\n**End\n")
+    d, rc, log = R.run("m4_a90b_tdoe", {"model.k": two}, tdoe)
+    got = [pm_set_axes(R.read(d, f"model_TranslationDOE_{i}.k")).get(11) for i in (0, 1)]
+    check("[A90] TRANSLATION_DOE 두 표본: 셋 11 카드 3 = 표본 0 (0.5, 0.5)·표본 1 (30.5, 100.5)(앞 표본 이동이 쌓이지 않는다)",
+          rc == 0 and same(got[0], (11, 0.5, 0.5)) and same(got[1], (11, 30.5, 100.5)), f"rc={rc} {got} " + log[-300:])
+    pld = opt("PART_LOCATION_DOE", "**PartLocationDOE,1\n*PIDs,1\n*dx,0.5\n*dy,0.5\n*nx,10\n*ny,10\n*MaskPID,0\n*Dilation,1\n"
+              "*Sampling,LatinHypercube,2\n**EndPartLocationDOE\n")
+    d, rc, log = R.run("m4_a90b_pld", {"model.k": two}, pld)
+    outs = [p.read_text(errors="replace") for p in sorted(Path(d).glob("model_DX_*.k"))]
+    det, ok = [], len(outs) == 2
+    for t in outs:
+        n7, c = R.nodes(t).get(7), pm_set_axes(t).get(11)
+        det.append((n7, c))
+        ok = ok and n7 is not None and same(c, (11, 0.5 + n7[0] - 1.0, 0.5 + n7[1] - 1.0)) and (n7[0], n7[1]) != (1.0, 1.0)
+    check("[A90] PART_LOCATION_DOE 두 표본: 셋 11 카드 3 = (0.5, 0.5) + 절점 7 이동", rc == 0 and ok, f"rc={rc} {det} " + log[-300:])
+    d, rc, log = R.run("m4_a90b_drop", {"model.k": two}, R.drop([0], "RunID,101\n"))
+    t = M3.run_deck(d, 101)
+    n1 = R.nodes(t).get(1)
+    got = pm_set_axes(t)
+    s = n1 if n1 else (0.0, 0.0, 0.0)   # 절점 1 은 (0,0,0) 이었다 — DROP 원점 이동량
+    check("[A90] DROP 한 각도: 원점 이동만큼 세 셋의 카드 3 이 같이(셋 11 (x,y)·12 (y,z)·13 (z,x))",
+          rc == 0 and n1 is not None and same(got.get(11), (11, 0.5 + s[0], 0.5 + s[1])) and same(got.get(12), (9, 0.25 + s[1], 0.75 + s[2]))
+          and same(got.get(13), (10, 0.1 + s[2], 0.2 + s[0])) and any(abs(x) > 1e-9 for x in s), f"rc={rc} n1={n1} {got} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a105)
-    for f in (a105, a102, a90pre, a90):
+    for f in (a105, a102, a90pre, a90, a90b):
         if only and f.__name__ not in only:
             continue
         try:

@@ -2728,8 +2728,8 @@ class KooDynaAdvancedModification:
 
         _shift = (-boundingBox[0]-xLength/2.0, -boundingBox[1]-yLength/2.0, -boundingBox[2]-zLength/2.0)
         self.dynaImporter.nodeManager.MoveNodes(*_shift)
-        for _c3 in self._PMAxisCards():   # DOF 9·10·11 처방 운동 회전축 점(카드 3)도 같이 — 모델은 돌리지 않는다(바닥판·속도를 돌린다)
-            _c3.Translate(_shift)
+        for _c3 in self._PMAxisCards() + self._RawPMAxisCards():   # DOF 9·10·11 처방 운동 회전축 점(카드 3 — 원문 SET 꼴도, 미룬 일 A90)도
+            _c3.Translate(_shift)                                     # 같이 — 모델은 돌리지 않는다(바닥판·속도를 돌린다)
         _ni = _shift_inertia_centres(self.dynaImporter, _shift)   # 원문 *_INERTIA 무게중심(NODEID 없는 것)도 같이(남은 결함 43⑤)
         if _ni:
             print(f"  DROP_ATTITUDE: 원문 *_INERTIA 무게중심 {_ni}개를 원점 이동({_shift[0]:.6g}, {_shift[1]:.6g}, {_shift[2]:.6g})만큼 옮겼다")
@@ -4146,6 +4146,29 @@ class KooDynaAdvancedModification:
                 hit = getattr(getattr(b, "node", None), "id", None) in nids
             if hit:
                 out.append(c3)
+        return out + self._RawPMAxisCards(nids)
+
+    def _RawPMAxisCards(self, nids=None):
+        """원문 처방 운동 SET 꼴(KMM 이 해석하지 않는다)의 DOF 9·10·11 회전축 점(카드 3) — 예전엔 파트 이동 모드·DROP 원점 이동을 따라가지
+        않았다(미룬 일 A90). nids 를 주면 셋의 절점이 모두 그 안에 드는 것만(그 파트를 옮길 때). 걸친 셋·읽지 못한 셋은 옮기지 않고 알린다."""
+        from KooCAEManager.KooRawCoordTransform import raw_pm_axis_cards
+        from KooCAEManager.KooRigidBodyProperties import _Deck
+        out = []
+        for c3, kw, typeid in raw_pm_axis_cards(self.dynaImporter):
+            if nids is None:
+                out.append(c3)
+                continue
+            if "SEGMENT" in kw.split("_"):
+                ss = self.dynaImporter.segmentSetManager.segmentSetList.get(typeid)
+                members = {getattr(n, "id", n) for seg in ss.segments for n in seg} if ss is not None else None
+            else:
+                members = _Deck(self.dynaImporter).set_nodes(typeid)
+            if members and members <= nids:
+                out.append(c3)
+            elif members is None or members & nids:
+                print(f"  ⚠️ *{kw} 셋 {typeid} 의 DOF {c3.dof} 회전축 점(카드 3)은 "
+                      + ("셋을 읽지 못해" if members is None else "옮기는 파트 밖 절점에도 걸쳐")
+                      + " 그대로 둔다(덱 확인)")
         return out
 
     def Transform(self, option):

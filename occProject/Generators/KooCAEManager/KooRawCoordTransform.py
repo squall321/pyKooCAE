@@ -222,6 +222,60 @@ def inertia_bodies(dk):
                     k += size
 
 
+def raw_pm_axis_cards(imp):
+    """원문 처방 운동 SET 꼴(*BOUNDARY_PRESCRIBED_MOTION_SET·_SET_ID·_SET_BOX·_SET_LINE·_SET_SEGMENT)의 DOF 9·10·11 카드 3 → [(카드, 키워드,
+    TYPEID)] — 파트 이동 모드·DROP 원점 이동이 회전축 점(OFFSET1·OFFSET2)을 옮길 때 쓴다. 예전엔 해석한 꼴(NODE·RIGID)만 따라갔다(미룬 일
+    A90). 카드는 해석한 _PMCard3 와 같은 꼴이라 Translate·값 되돌리기를 그대로 쓰고, 값이 바뀌면 원문 블록 줄을 바로 고쳐 쓴다(되돌리면
+    덱 글 그대로). 카드 묶음은 _Mover.pm_set 과 같다. long(20칸) 블록은 뺀다(카드 3 을 10칸으로 읽는다)."""
+    from KooCAEManager.KooBoundaryNode import _PMCard3
+    from KooCAEManager.KooRigidBodyProperties import _Deck
+
+    class _RawPMCard3(_PMCard3):
+        def __init__(self, block, j, dof):
+            line = str(block[j])
+            self.__dict__["_raw"] = (block, j, "\n" if line.endswith("\n") else "")
+            super().__init__(line.rstrip("\n"), dof, {})
+
+        def __setattr__(self, name, value):
+            object.__setattr__(self, name, value)
+            if name in ("offset1", "offset2") and "_deck" in self.__dict__:
+                block, j, eol = self.__dict__["_raw"]
+                block[j] = self.render() + eol
+
+    mgr, dk, out = imp.dynaManager, _Deck(imp), []
+    interpreted = getattr(imp, "keywordInterpreted", {}) or {}
+    for kw, blocks in list((getattr(mgr, "_raw_keyword_dict", None) or {}).items()):
+        tok = _tokens(kw, "BOUNDARY_PRESCRIBED_MOTION") if kw.startswith("BOUNDARY_PRESCRIBED_MOTION_SET") else None
+        if not tok or not tok <= {"SET", "ID", "BOX", "LINE", "SEGMENT"} or interpreted.get(kw, False):
+            continue
+        with_id, box, line = "ID" in tok, int("BOX" in tok), int("LINE" in tok)
+        fmts = (getattr(mgr, "_block_formats", None) or {}).get(kw) or []
+        for bi, block in enumerate(blocks):
+            fmt = fmts[bi] if bi < len(fmts) else None
+            if fmt == "long":
+                continue
+            lines = [str(x) for x in block]
+            k, n = 0, len(lines)
+            while True:
+                g = []
+                while len(g) < 1 + with_id and k < n:
+                    if lines[k].strip() and not lines[k].lstrip().startswith("$"):
+                        g.append(k)
+                    k += 1
+                if len(g) < 1 + with_id:
+                    break
+                c = dk.fields(lines[g[-1]], fmt, 8)
+                typeid, dof, vad = dk.int(c[0], 0), dk.int(c[1], 0), dk.int(c[2], 0)
+                k += box
+                if not (abs(dof) in (9, 10, 11) or vad == 4) or k >= n:
+                    k += line
+                    continue
+                j3, k = k, k + 1 + line
+                if abs(dof) in (9, 10, 11):
+                    out.append((_RawPMCard3(block, j3, dof), kw, typeid))
+    return out
+
+
 class _Mover:
     def __init__(self, imp, M):
         from KooCAEManager.KooRigidBodyProperties import _Deck

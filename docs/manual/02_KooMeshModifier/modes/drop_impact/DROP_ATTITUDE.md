@@ -247,7 +247,7 @@ InitialVelocityZ,0,0,0,0
 - **원문 관성 몸체(2026-11-22)**: 이 모드는 모델을 돌리지 않고(바닥판 법선·속도 벡터를 돌린다) 원점 맞춤으로 옮기기만 한다. 덱의 `*PART_INERTIA`·
   `*CONSTRAINED_NODAL_RIGID_BODY(_SPC)_INERTIA` 무게중심(XC·YC·ZC, NODEID 0 일 때)은 같은 이동만큼 옮겨 쓴다(NODEID 로 준 것은 그 절점이 따라간다).
   관성 텐서는 그대로 맞다. 초기 속도 칸(VTX…VRZ)은 낙하 속도로 바꾸지 않는다 — KMM 의 `*INITIAL_VELOCITY` 는 IRIGID 0 이고, 0 일 때 LS-DYNA 가
-  관성 카드 속도를 덮는지는 문서마다 달라 실행 로그에 ⚠️ 줄이 나온다(덱·LS-DYNA 로 확인). 처방 운동 카드 3 의 회전축 점도 원점 맞춤 이동을 따라간다.
+  관성 카드 속도를 덮는지는 문서마다 달라 실행 로그에 ⚠️ 줄이 나온다(덱·LS-DYNA 로 확인). 처방 운동 카드 3 의 회전축 점도 원점 맞춤 이동을 따라간다(KMM 이 해석하지 않는 원문 `*BOUNDARY_PRESCRIBED_MOTION_SET` 꼴도 — 2026-12-01, 미룬 일 A90).
 
 ---
 
