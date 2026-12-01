@@ -13,8 +13,10 @@
          면 접촉은 받지 않는다)였고 절점 좌표가 16.6f 라 자릿수를 잃었다 → 빈 줄 없이 SURFATYP 3(파트), 좌표는 KMM 절점 기록기와 같은 16.8e
   [A106d] REMESH_TETRA 의 새 요소·절점이 지운 뒤 남은 최댓값부터 번호를 받아 파트 옛 번호를 다시 썼고, 옛 요소를 가리키던 요소 셋이 그대로
          남았다 → 번호는 지우기 전 덱 최댓값 뒤로, 파트 옛 요소를 모두 담은 *SET_SOLID 는 새 요소로·일부만 담은 셋은 옛 번호를 빼고 ⚠️
+  [A106e] 여러 각도 DROP 되돌림이 기준 상태 절점 번호를 키 최댓값으로 잡아, 앞 모드가 절점을 지운 덱(DTI *RemovePartbyID)에서 둘째 각도부터
+         바닥판 절점이 지운 번호를 다시 받았다 → 절점 매니저 maxID 와 키 최댓값 가운데 큰 값
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -300,7 +302,28 @@ def a106d():
           6 not in ss and any("⚠️" in l and "셋" in l and "6" in l for l in log.splitlines()), f"{ss.get(6)} " + log[-400:])
 
 
-TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d}
+def a106e():
+    print("[A106] 여러 각도 DROP 되돌림 — 기준 상태 절점 번호를 키 최댓값으로 잡아 둘째 각도부터 지운 절점 번호를 다시 쓰던 것")
+    pts = R.cubes(2)
+    deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.part(1) + R.part(2)
+            + R.SOLID1 + R.ELASTIC + "*END\n")
+    dyn = ("*KEYWORD\n" + R.node_block({k: (x, y, z + 0.01) for k, (x, y, z) in pts.items()}) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1)
+           + R.hex_row(2, 2, 9) + "*END\n")
+    blk = R.drop([0, 30], "RunID,101,102\n").split("**DropAttitude,1\n", 1)[1].split("*End\n")[0]
+    # DTI 가 파트 2(절점 9~16 — 가장 큰 번호)를 지운 뒤 같은 실행에서 두 각도 DROP(Fast 캐시)
+    opt = ("*Inputfile\nmodel.k\n*RunDirectoryMode,True,runs\n*Mode\nDYNAIN_TO_INITIAL,1\nDROP_ATTITUDE,2\n"
+           "**DynainToInitial,1\n*DynainPath,dynain\n*IncludeStress,False\n*RemovePartbyID,2\n**EndDynainToInitial\n"
+           "**DropAttitude,2\n" + blk + "*End\n")
+    d, rc, log = R.run("m5_a106e", {"model.k": deck, "dynain": dyn}, opt)
+    decks = R.dropsets(d)
+    ids = [set(R.try_(lambda t=t: R.nodes(t), {})) for t in decks]
+    floor = [sorted(k for k in s if k > 8) for s in ids]
+    check("[A106] DTI 로 파트 2(절점 9~16)를 지운 뒤 두 각도 DROP: 두 각도 덱의 절점 번호가 같고, 바닥판 절점은 지운 번호(9~16)를 다시 받지 "
+          "않는다(예전엔 둘째 각도만 9 부터)", rc == 0 and R.no_tb(log) and len(ids) == 2 and ids[0] == ids[1] and floor[0] and floor[0][0] > 16,
+          f"rc={rc} 덱 {len(decks)} 바닥판 첫 번호 {[f[:2] for f in floor]} " + log[-300:])
+
+
+TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e}
 
 
 def main():

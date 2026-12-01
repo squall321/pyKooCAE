@@ -2140,8 +2140,12 @@ class KooDynaAdvancedModification:
     def _SnapshotBaseState(self, exclude_nodeset_sids=None, reusable_part_ids=None, exclude_partset_sids=None, exclude_segset_sids=None):
         """각도(위치)마다 되돌아갈 기준 상태의 경계값 — Fast 캐시와 비 Fast 여러 각도 DROP 이 같이 쓴다(미룬 일 A86)."""
         pm, ssm = self.dynaImporter.partManager, self.dynaImporter.segmentSetManager
+        nm = self.dynaImporter.nodeManager
         base_state = {
-            "max_nid": max(self.dynaImporter.nodeManager.nodes.keys()) if self.dynaImporter.nodeManager.nodes else 0,
+            # 절점 매니저 maxID 도 — 앞 모드가 지운 절점(DTI *RemovePartbyID 등)의 번호는 키에 없지만 maxID 에 남아 있다. 예전엔 키 최댓값만
+            # 잡아 되돌릴 때 maxID 를 그 값으로 낮춰, 둘째 각도부터 바닥판 절점이 지운 번호를 다시 받아 첫 각도·한 각도 덱과 번호가
+            # 달랐다(미룬 일 A106). 이 값보다 큰 절점이 각도마다 만든 것이다(그 위로만 만든다)
+            "max_nid": max([getattr(nm, "maxID", 0) or 0] + list(nm.nodes.keys())),
             "max_eid": self.dynaImporter.maxEID,
             "part_ids": set(self.dynaImporter.partManager.parts.keys()),
             "contact_keys": set(self.dynaImporter.contactManager.contacts.keys()),
