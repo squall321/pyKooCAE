@@ -13,6 +13,30 @@
   [A82]  (사용자 결정 B17 「알림」) KooDynaFloat 가 숫자 칸의 숫자 아닌 글('abc'·'1.0x')을 말없이 기본값으로 읽었다 → 읽기·출력은
          그대로 두고 덱을 다 읽은 뒤 키워드별로 ⚠️ 한 줄(칸 번호·글·쓴 기본값·덱 줄). 같은 키워드·글은 한 번, 한 줄에 글 셋까지, 키워드
          줄 20 까지. 틀 글({{…}})·빈 칸은 알리지 않는다. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다
+  [A13]  남은 >10.3f·>10.3e(와 같은 계열 >10.4e·>10.4f·감쇠 _fmt_dyna_float) 실수 칸 — 덱 값이 오는 칸만 KooDefine._keep10 으로:
+         예전 꼴이 값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기(덱 값은 늘 담긴다), 그래도 안 담기는 값(KMM 이 셈한
+         값)은 예전 꼴 — DROP·DWI·VIB 의 셈한 출력은 바이트 그대로. 칸 표(읽은 길 → 덱 값이 오는가 → 결정):
+           감쇠 GLOBAL·PART_MASS(_SET)·PART_STIFFNESS(_SET) ST·SR·VALDMP·SF·COEF ......... 덱 + DROP COEF 0.01 ............. 고침
+           제어 OUTPUT·SHELL·SOLID·BULK_VISCOSITY·TERMINATION·TIMESTEP·HOURGLASS·DR·CONTACT  덱(안 바뀐 칸은 KooDeckEcho 가 덱 글로
+             되살렸다) + DROP 옵션(tFinal·DTMIN·ControlTimestep·QH)·상수 1e-10·1e7·0.7·0.1·1e99 ................ 고침
+           제어 THERMAL_SOLVER·THERMAL_TIMESTEP ....... 덱에서 읽지 않음(THERMAL_LOAD 옵션·상수) ................... 둔다
+           DB ASCII(RBDOUT 포함)·NODOUT·BINARY DT·OPTION1·DTCYCL ... 덱(되살리기가 지킴) + DROP 옵션 dt ............ 고침
+           초기 STRESS_SOLID(_SET) LARGE=0·VELOCITY(_NODE)·VELOCITY_GENERATION ... 덱 + DROP·DWI·RIGID_DROP_ENDTIME·잔류응력·
+             TRANSFORM 이 셈한·돌린 값(10칸에 정확히 안 담겨 예전 꼴) ......................................... 고침
+           초기 TEMPERATURE_SET ......................... THERMAL_LOAD 만 ........................................ 둔다
+           구속 NODE_SET TF·INTERPOLATION 가중치·JOINT_SPHERICAL(_ID) RPS·DAMP ... 덱만 ......................... 고침
+           *HOURGLASS QM·Q1·Q2·QB·QW ........................ 덱만(기본값 0.1·1.5·0.06 은 예전 글이 담음) ...... 고침
+           접촉 ADD_WEAR P1~P6·*BOUNDARY_PZEPOT SF ..... 덱에서 읽고 해석 표시를 세우지만 출력에 쓰지 않는다(rc 0 소실 — 새로
+             찾은 것, 실제 덱 3450 개에 없음) — 칸 꼴은 손대지 않았다 ................................... 둔다
+           셋 *SET_NODE DA1~4(>10.4e) · *SET_SEGMENT DA1~4·A1~A4 ... 덱(KMM 이 만드는 셋은 0) ................... 고침
+           하중 LOAD_SEGMENT(_SET) 문자열 길 SF·AT ....... 덱 + 진동(스트림 길은 이미 _e10) ..................... 고침(_e10)
+           경계 CONVECTION_SET·TEMPERATURE_SET, 하중 BODY_PARTS·THERMAL_VARIABLE·HEAT_GENERATION·LoadNodes ... VIB·THERMAL·
+             KAM 이 셈한 값만 ........................................................................... 둔다
+           KMM 이 만드는 D2R(_d2r_num)·NON_REFLECTING, MATERIAL_EXCHANGE(DOE 값 — 출력 파일 이름에도), Mat*Title.Add*(KMM 출력
+             길 아님), KooIGAPart·KooPartValidator(셈한 값) ................................................... 둔다
+           얇은 셸 *PART_COMPOSITE THICKi ........................................................... A128 에서
+         「0.000 잘림에 기대던 코드 상수」: 고친 칸에 들어가는 코드 상수는 모두 예전 꼴이 값을 그대로 담는다(0·0.01·0.06·0.1·0.7·0.9·
+         1·1.5·10·20·1e-10·1e7·1e8·1e20·1e99) — 바뀌는 출력은 덱 값(과 옵션 값)이 예전 꼴로 잘리던 칸뿐이다
 
 실행: venv312/bin/python tests/test_pre_deferred_r4.py [a103 …] (KMM 여러 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r4base)
@@ -213,9 +237,49 @@ def a82():
               f"{out} " + plog[-300:])
 
 
+# ── A13 실수 칸 감사 — 덱 값이 오는 칸은 덱 값 그대로 ─────────────────────────────────────────────────────────────
+def cells(line, w=10):
+    """데이터 줄 → 칸 글 목록(앞뒤 공백 뺌)."""
+    return [line[k:k + w].strip() for k in range(0, len(line), w)]
+
+
+def a13_run(tag, extra, expect, opt=None):
+    """덱(육면체 + extra)을 돌려(기본 TRANSFORM 0) expect = [(키워드, 블록 차례, 데이터 줄 차례, 칸 차례, 덱 값, 칸 폭)] 칸이 덱 값과
+    수치로 같은지 — 다른 칸 목록(키워드·줄·칸·나온 글)을 돌려준다. 제목 꼴(_TITLE·*SET_SEGMENT_TITLE)은 제목 줄을 뗀다."""
+    d, rc, log = R.run(tag, {"model.k": R.cube_deck(extra)}, *(() if opt is None else (opt,)))
+    t = R.read(d, "model_trans.k")
+    bad = [] if rc == 0 and R.no_tb(log) else [f"rc={rc} " + log[-300:]]
+    for kw, bi, ri, fi, want, w in expect:
+        blocks = P5.rows(t, kw)
+        try:
+            rows = blocks[bi][1:] if kw.endswith("_TITLE") else blocks[bi]
+            got = cells(rows[ri], w)[fi]
+            ok = R.near(float(got), float(want), 0.0)
+        except (IndexError, ValueError):
+            got, ok = "(없음)", False
+        if not ok:
+            bad.append(f"{kw}[{bi}] 줄 {ri} 칸 {fi}: {got!r} ≠ 덱 {want}")
+    return bad, t, log
+
+
+def a13_damping():
+    print("[A13] 감쇠 — *DAMPING_GLOBAL·_PART_MASS·_PART_STIFFNESS 의 VALDMP·ST·SR·SF·COEF 가 덱 값 그대로")
+    extra = ("*DAMPING_GLOBAL\n" + f10(0, "0.12345", "0.0005", "1.0", "1.0", "1.0", "1.0", "1.0")
+             + "*DAMPING_PART_MASS\n" + f10(1, 7, "12.34567", 1) + f10("0.0005", "1.0", "0.25", "1.0", "1.0", "1.0")
+             + "*DAMPING_PART_STIFFNESS\n" + f10(1, "1.2345E-5") + CURVE7)
+    expect = [("*DAMPING_GLOBAL", 0, 0, 1, 0.12345, 10), ("*DAMPING_GLOBAL", 0, 0, 2, 0.0005, 10),
+              ("*DAMPING_PART_MASS", 0, 0, 2, 12.34567, 10), ("*DAMPING_PART_MASS", 0, 1, 0, 0.0005, 10),
+              ("*DAMPING_PART_MASS", 0, 1, 2, 0.25, 10), ("*DAMPING_PART_STIFFNESS", 0, 0, 1, 1.2345e-5, 10)]
+    bad, t, log = a13_run("a13_damping", extra, expect)
+    check("[A13] 감쇠 칸 — 덱 값 그대로(예전 0.1235·0.001·12.3457·1.23E-05)", not bad, f"{bad}")
+    st = [b for b in P5.rows(t, "*DAMPING_GLOBAL")]
+    check("[A13] 지킴: 예전 꼴이 값을 담던 칸은 예전 글 그대로(STY 1.0 → '     1.000')", st and cells(st[0][0])[3] == "1.000"
+          and st[0][0][30:40] == "     1.000", f"{st}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a103", a103), ("a126", a126), ("a82", a82)):
+    for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping)):
         if not only or name in only:
             fn()
     print()

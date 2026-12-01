@@ -18,6 +18,28 @@ def _real10(v):
     cands = [c for c in cands if len(c) <= 10]
     return format(min(cands, key=lambda c: (abs(float(c) - v), len(c))), ">10")
 
+
+def _keep10(v, fmt):
+    """덱 값을 지키는 10칸 실수 칸(미룬 일 A13) — 예전 꼴 fmt('>10.3e'·'>10.3f' 등)가 값을 그대로 담으면 예전 바이트 그대로.
+    아니면 10칸 안에 값이 정확히 담기는 표기(_real10)가 있을 때만 그것 — 덱 칸은 10자라 덱 값은 늘 담긴다(예전엔 유효숫자
+    4자리·소수 셋째 자리에서 깎였다: 0.12345 → 1.235e-01, 0.0005 → 0.001). 그래도 담기지 않는 값(KMM 이 셈한 값 — 낙하 속도·
+    회전한 벡터)은 예전 꼴 그대로라 DROP·DWI·VIB 출력 바이트가 바뀌지 않는다. 예전 꼴이 10칸을 넘치면(뒤 칸 밀림) 가장 가까운 표기."""
+    return _keep10_text(v, format(v, fmt))
+
+
+def _keep10_text(v, s):
+    """_keep10 의 몸 — 예전 기록기가 v 를 쓴 글 s 를 받는다(예전 꼴이 함수인 칸, 예: 감쇠 칸)."""
+    try:
+        f = float(v)
+        if f != f or f in (float("inf"), float("-inf")):
+            return s
+        if len(s) <= 10 and float(s) == f:
+            return s
+        r = _real10(f)
+        return r if (float(r) == f or len(s) > 10) else s
+    except (TypeError, ValueError, OverflowError):
+        return s
+
 def _curve_points(rows, lcid):
     """*DEFINE_CURVE 점 카드 → (A1 목록, O1 목록). 빈 칸은 기본값 0.0 이다(R16 점 카드 A1·O1 Default 0.0, Appendix V) —
     부록 V 대로면 빈 줄은 점 (0,0) 이다(실행 확인은 라이선스가 없어 못 함). 예전엔 float('') 로 죽었다(리뷰 G). 빈 줄은 개수를 알린다."""

@@ -1,17 +1,19 @@
 from __future__ import annotations
 from KooCAEManager.KooOperator import *
+from KooCAEManager.KooDefine import _keep10, _keep10_text   # 덱 값을 지키는 10칸 실수(미룬 일 A13)
 
 def _fmt_dyna_float(val, width=10):
-    """LS-DYNA 호환 실수 출력. 작은 값은 지수 표기, 일반 값은 고정 소수점."""
+    """LS-DYNA 호환 실수 출력. 작은 값은 지수 표기, 일반 값은 고정 소수점. 그 글이 값을 잃으면(0.12345 → 0.1235, 1.2345E-5 →
+    1.23E-05) 10칸에 값이 정확히 담기는 표기로 덱 값을 지킨다 — 담기지 않는 값은 예전 글 그대로(미룬 일 A13)."""
     if val == 0.0:
         return format(0.0, f">{width}.1f")
     abs_val = abs(val)
     if abs_val < 0.001 or abs_val >= 1.0e7:
         # 지수 표기: 1.00E-04 형태
         s = f"{val:.2E}"
-        return format(s, f">{width}")
+        return _keep10_text(val, format(s, f">{width}"))
     else:
-        return format(val, f">{width}.4f")
+        return _keep10_text(val, format(val, f">{width}.4f"))
 
 class KooDamping:
     def __init__(self, did):
@@ -36,12 +38,12 @@ class KooDampingGlobal(KooDamping):
         keyword += "*DAMPING_GLOBAL\n"
         keyword += format(self.LCID, ">10")
         keyword += _fmt_dyna_float(self.VALDMP)
-        keyword += format(self.STX, ">10.3f")
-        keyword += format(self.STY, ">10.3f")
-        keyword += format(self.STZ, ">10.3f")
-        keyword += format(self.SRX, ">10.3f")
-        keyword += format(self.SRY, ">10.3f")
-        keyword += format(self.SRZ, ">10.3f")
+        keyword += _keep10(self.STX, ">10.3f")
+        keyword += _keep10(self.STY, ">10.3f")
+        keyword += _keep10(self.STZ, ">10.3f")
+        keyword += _keep10(self.SRX, ">10.3f")
+        keyword += _keep10(self.SRY, ">10.3f")
+        keyword += _keep10(self.SRZ, ">10.3f")
         keyword += "\n"
         return keyword
     
@@ -49,12 +51,12 @@ class KooDampingGlobal(KooDamping):
         stream.write("*DAMPING_GLOBAL\n")
         stream.write(format(self.LCID, ">10"))
         stream.write(_fmt_dyna_float(self.VALDMP))
-        stream.write(format(self.STX, ">10.3f"))
-        stream.write(format(self.STY, ">10.3f"))
-        stream.write(format(self.STZ, ">10.3f"))
-        stream.write(format(self.SRX, ">10.3f"))
-        stream.write(format(self.SRY, ">10.3f"))
-        stream.write(format(self.SRZ, ">10.3f"))
+        stream.write(_keep10(self.STX, ">10.3f"))
+        stream.write(_keep10(self.STY, ">10.3f"))
+        stream.write(_keep10(self.STZ, ">10.3f"))
+        stream.write(_keep10(self.SRX, ">10.3f"))
+        stream.write(_keep10(self.SRY, ">10.3f"))
+        stream.write(_keep10(self.SRZ, ">10.3f"))
         stream.write("\n")
     
         
@@ -124,12 +126,12 @@ class KooDampingPartMass(KooDamping):
         keyword += format(self.flag, ">10")        
         keyword += "\n"
         if self.flag == 1:
-            keyword += format(self.STX, ">10.3f")
-            keyword += format(self.STY, ">10.3f")
-            keyword += format(self.STZ, ">10.3f")
-            keyword += format(self.SRX, ">10.3f")
-            keyword += format(self.SRY, ">10.3f")
-            keyword += format(self.SRZ, ">10.3f")
+            keyword += _keep10(self.STX, ">10.3f")
+            keyword += _keep10(self.STY, ">10.3f")
+            keyword += _keep10(self.STZ, ">10.3f")
+            keyword += _keep10(self.SRX, ">10.3f")
+            keyword += _keep10(self.SRY, ">10.3f")
+            keyword += _keep10(self.SRZ, ">10.3f")
             keyword += "\n"
         return keyword
     
@@ -141,12 +143,12 @@ class KooDampingPartMass(KooDamping):
         stream.write(format(self.flag, ">10"))        
         stream.write("\n")
         if self.flag == 1:
-            stream.write(format(self.STX, ">10.3f"))
-            stream.write(format(self.STY, ">10.3f"))
-            stream.write(format(self.STZ, ">10.3f"))
-            stream.write(format(self.SRX, ">10.3f"))
-            stream.write(format(self.SRY, ">10.3f"))
-            stream.write(format(self.SRZ, ">10.3f"))
+            stream.write(_keep10(self.STX, ">10.3f"))
+            stream.write(_keep10(self.STY, ">10.3f"))
+            stream.write(_keep10(self.STZ, ">10.3f"))
+            stream.write(_keep10(self.SRX, ">10.3f"))
+            stream.write(_keep10(self.SRY, ">10.3f"))
+            stream.write(_keep10(self.SRZ, ">10.3f"))
             stream.write("\n")
 
 class KooDampingPartMassSet(KooDamping):
@@ -173,12 +175,12 @@ class KooDampingPartMassSet(KooDamping):
         keyword += format(self.flag, ">10")        
         keyword += "\n"
         if self.flag == 1:
-            keyword += format(self.STX, ">10.3f")
-            keyword += format(self.STY, ">10.3f")
-            keyword += format(self.STZ, ">10.3f")
-            keyword += format(self.SRX, ">10.3f")
-            keyword += format(self.SRY, ">10.3f")
-            keyword += format(self.SRZ, ">10.3f")
+            keyword += _keep10(self.STX, ">10.3f")
+            keyword += _keep10(self.STY, ">10.3f")
+            keyword += _keep10(self.STZ, ">10.3f")
+            keyword += _keep10(self.SRX, ">10.3f")
+            keyword += _keep10(self.SRY, ">10.3f")
+            keyword += _keep10(self.SRZ, ">10.3f")
             keyword += "\n"
         return keyword
     
@@ -190,12 +192,12 @@ class KooDampingPartMassSet(KooDamping):
         stream.write(format(self.flag, ">10"))        
         stream.write("\n")
         if self.flag == 1:
-            stream.write(format(self.STX, ">10.3f"))
-            stream.write(format(self.STY, ">10.3f"))
-            stream.write(format(self.STZ, ">10.3f"))
-            stream.write(format(self.SRX, ">10.3f"))
-            stream.write(format(self.SRY, ">10.3f"))
-            stream.write(format(self.SRZ, ">10.3f"))
+            stream.write(_keep10(self.STX, ">10.3f"))
+            stream.write(_keep10(self.STY, ">10.3f"))
+            stream.write(_keep10(self.STZ, ">10.3f"))
+            stream.write(_keep10(self.SRX, ">10.3f"))
+            stream.write(_keep10(self.SRY, ">10.3f"))
+            stream.write(_keep10(self.SRZ, ">10.3f"))
             stream.write("\n")
             
     
