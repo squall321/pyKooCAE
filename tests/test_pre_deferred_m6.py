@@ -16,6 +16,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
          (WriteStreamDynaKeyword)는 addPZElectric 을 쓰지도 않았다 → 읽고(한 블록 여러 개체 포함) 덱 카드 일곱을 원문 그대로 쓴다(MID 칸은
          번호가 바뀌었을 때만 — *MAT_ADD_EROSION 과 같은 규약). IMPORT_MERGE_K 는 가져온 재질과 함께 옮긴다. TRANSFORM 은 AOPT 1·2 의
          점·벡터를 옮기지 않고 ⚠️
+  [A144] *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR 는 해석 표시를 세우고 매니저에 담았지만 KMM 기록기가 쓰지 않아 rc 0 으로 사라졌다(PZEPOT 은
+         덱 ID 를 경계 매니저 번호로 써 같은 번호의 다른 경계 — *BOUNDARY_SPC_NODE 등 — 를 덮었고, 마모 기록기는 R16 에 없는 _ID 꼴에 카드
+         2 를 버렸다) → 둘 다 원문 그대로 통과(해석하지 않는다 — 덱 글 그대로, 다른 경계를 덮지 않는다)
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -285,7 +288,42 @@ def a137():
           f"rc={rc} {blk} " + log[-500:])
 
 
-ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137}
+# ---------------------------------------------------------------- A144
+A144_SET = "*SET_NODE_LIST\n" + f10(5) + f10(1, 2, 3, 4)
+A144_SPC = "*BOUNDARY_SPC_NODE\n" + f10(1, 0, 1, 1, 1, 0, 0, 0)
+A144_PZ = f10(1, 5, 0, "1.2345678") + f10(8, 5, 3, "2.5-1")
+A144_WEAR1 = f10(1, 0, "0.00123456", 1000.0, 2000.0)
+A144_WEAR2 = f10(2, -1, 3, 2) + f10(0.1, 0.2, 0.3)       # WTYPE < 0 — 사용자 마모 칸 카드 2
+A144_DECK = (A144_SET + A144_SPC + "*BOUNDARY_PZEPOT\n" + A144_PZ + "*CONTACT_ADD_WEAR\n" + A144_WEAR1
+             + "*CONTACT_ADD_WEAR\n" + A144_WEAR2)
+
+
+def raw_rows(t, kw):
+    return [[r.rstrip() for r in rs] for _, rs in R.kw_blocks(t, kw)]
+
+
+def a144():
+    print("[A144] *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR — 해석 표시를 세우고도 출력에 쓰지 않았다(rc 0 소실), PZEPOT ID 가 다른 경계를 덮었다")
+    d, rc, log = R.run("m6_a144", {"model.k": R.cube_deck(A144_DECK)})
+    t = R.read(d, "model_trans.k")
+    want_pz = [[r.rstrip() for r in A144_PZ.splitlines()]]
+    want_wear = [[r.rstrip() for r in A144_WEAR1.splitlines()], [r.rstrip() for r in A144_WEAR2.splitlines()]]
+    check("[A144] TRANSFORM 0 — 종료 코드 0, *BOUNDARY_PZEPOT 두 줄이 덱 글 그대로(SF 1.2345678·2.5-1 — 예전엔 블록이 사라졌다)",
+          rc == 0 and R.no_tb(log) and raw_rows(t, "*BOUNDARY_PZEPOT") == want_pz, f"rc={rc} {raw_rows(t, '*BOUNDARY_PZEPOT')} " + log[-300:])
+    check("[A144] *CONTACT_ADD_WEAR 두 블록(사용자 마모 칸 카드 2 포함)이 덱 글 그대로 · 없는 키워드 *CONTACT_ADD_WEAR_ID 를 쓰지 않는다",
+          raw_rows(t, "*CONTACT_ADD_WEAR") == want_wear and not raw_rows(t, "*CONTACT_ADD_WEAR_ID"), f"{raw_rows(t, '*CONTACT_ADD_WEAR')}")
+    spc = raw_rows(t, "*BOUNDARY_SPC_NODE")
+    check("[A144] PZEPOT ID 1 이 *BOUNDARY_SPC_NODE(경계 번호 1)를 덮지 않는다 — 절점 1 구속이 남는다(예전엔 둘 다 사라졌다)",
+          bool(spc) and any(R.try_(lambda r=r: R.ints(r, 10)[:5], []) == [1, 0, 1, 1, 1] for b in spc for r in b), f"{spc}")
+    # DROP 덱(각도 하나) 에도 덱 글 그대로
+    d, rc, log = R.run("m6_a144_drop", {"model.k": R.cube_deck(A144_DECK)}, R.drop([0], "RunID,101\n"))
+    ds = R.dropsets(d)
+    t = ds[0] if ds else ""
+    check("[A144] DROP — 종료 코드 0, DropSet.k 에 *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR 가 덱 글 그대로",
+          rc == 0 and raw_rows(t, "*BOUNDARY_PZEPOT") == want_pz and raw_rows(t, "*CONTACT_ADD_WEAR") == want_wear, f"rc={rc} " + log[-300:])
+
+
+ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144}
 
 
 def main():

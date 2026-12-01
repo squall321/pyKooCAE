@@ -2290,8 +2290,8 @@ class KooDynaImporter():
             self.keywordInterpreted["BOUNDARY_PRESCRIBED_MOTION_RIGID"] = True
         if "BOUNDARY_PRESCRIBED_MOTION_RIGID_ID" in dynaKeyword:
             self.keywordInterpreted["BOUNDARY_PRESCRIBED_MOTION_RIGID_ID"] = True
-        if "BOUNDARY_PZEPOT" in dynaKeyword:
-            self.keywordInterpreted["BOUNDARY_PZEPOT"] = True
+        # *BOUNDARY_PZEPOT 은 해석하지 않고 원문 그대로 지나간다(미룬 일 A144) — 예전엔 해석 표시를 세우고 경계 매니저에 담았지만 KMM 기록기가
+        # 쓰지 않아 rc 0 으로 사라졌고, 덱 ID 를 매니저 번호로 써 같은 번호의 다른 경계(*BOUNDARY_SPC_NODE 등)를 덮었다
         if "BOUNDARY_SPC_SET" in dynaKeyword:
             self.keywordInterpreted["BOUNDARY_SPC_SET"] = True
         if "BOUNDARY_SPC_SET_ID" in dynaKeyword:
@@ -2325,11 +2325,6 @@ class KooDynaImporter():
         if "BOUNDARY_PRESCRIBED_MOTION_RIGID_ID" in dynaKeyword:
             boundaryPrescribedMotionRigidIDKeyword : BoundaryPrescribedMotionRigidID = dynaKeyword["BOUNDARY_PRESCRIBED_MOTION_RIGID_ID"]
             boundaryNodes = boundaryPrescribedMotionRigidIDKeyword.getBoundaryPrescribedMotionRigidIDList()
-            for boundaryNode in boundaryNodes:
-                self.boundaryNodeManager.AddBoundaryNodefromDyna(boundaryNode,self.nodeManager, self.nodeSetManager)
-        if "BOUNDARY_PZEPOT" in dynaKeyword:
-            boundaryPZEPOTKeyword : BoundaryPZEPOT = dynaKeyword["BOUNDARY_PZEPOT"]
-            boundaryNodes = boundaryPZEPOTKeyword.getBoundaryPZEPOTList()
             for boundaryNode in boundaryNodes:
                 self.boundaryNodeManager.AddBoundaryNodefromDyna(boundaryNode,self.nodeManager, self.nodeSetManager)
         if "BOUNDARY_SPC_SET" in dynaKeyword:
@@ -2442,8 +2437,8 @@ class KooDynaImporter():
 
     def importContact(self):
         dynaKeyword = self.dynaManager.dynaKeywordMan.keywords
-        if "CONTACT_ADD_WEAR" in dynaKeyword:
-            self.keywordInterpreted["CONTACT_ADD_WEAR"] = True
+        # *CONTACT_ADD_WEAR 는 해석하지 않고 원문 그대로 지나간다(미룬 일 A144) — 예전엔 해석 표시를 세우고 접촉 매니저에 담았지만 KMM 기록기가
+        # 쓰지 않아 rc 0 으로 사라졌다(그 기록기도 R16 에 없는 *CONTACT_ADD_WEAR_ID 꼴에 사용자 마모 칸 카드 2 를 버린다)
         if "CONTACT_AUTOMATIC_GENERAL" in dynaKeyword:
             self.keywordInterpreted["CONTACT_AUTOMATIC_GENERAL"] = True
         if "CONTACT_AUTOMATIC_GENERAL_ID" in dynaKeyword:
@@ -2484,11 +2479,6 @@ class KooDynaImporter():
             self.keywordInterpreted["CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID"] = True
             
             
-        if "CONTACT_ADD_WEAR" in dynaKeyword:
-            contactAddWearKeyword : ContactAddWear = dynaKeyword["CONTACT_ADD_WEAR"]
-            contacts = contactAddWearKeyword.getContactAddWearList()
-            for contact in contacts:
-                self.contactManager.AddContactAddWearfromDyna(contact)
         if "CONTACT_AUTOMATIC_GENERAL" in dynaKeyword:
             automaticGeneralKeyword : ContactAutomaticGeneral = dynaKeyword["CONTACT_AUTOMATIC_GENERAL"]
             contacts = automaticGeneralKeyword.getAutomaticGeneralList()
