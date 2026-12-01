@@ -8,6 +8,11 @@
         (KooRigidBodyProperties — RIGID_DROP_ENDTIME·RigidAngularVelocity 중심)은 카드 TM 을 한 번만 더하고 요소의 밀도 질량은 세지
         않는다(R16 *PART Remark 3), 요소는 껍질·외곽면에 들어간다. IMPORT_MERGE_K 는 가져온 원문 줄의 PID·NODEID·ANSID 를 민다.
         카드 수가 맞지 않거나 long('+') 이면 예전처럼 원문 그대로(⚠️). 이름 SECID 도 *PART 처럼 번호로(미룬 일 A04 와 같이)
+  [A24] VIBRATION_LOAD 질량이 단면 두께만 보고(*ELEMENT_SHELL_THICKNESS 무시) 그 파트의 *ELEMENT_MASS 를 빼고, materials 에 없는 재질
+        (리더가 해석하지 않는 *MAT_024·*MAT_JOHNSON_COOK 등·읽기 전용 무니-리블린)은 밀도 0 이라 질량 0 → Force SF 0 이었다 → 요소
+        두께·그 파트 PID 의 질량 요소·원문 RO·읽기 전용 재질 밀도·*PART_COMPOSITE 층·*PART_INERTIA TM. 솔리드 꼭짓점 부피·빔 무시는
+        그대로(보통 덱 SF 바이트 같음). RIGIDIFY_SMALL_DT 는 파트 재질이 없는 무니-리블린 파트를 건너뛰었다 → 읽기 전용 객체의
+        RO·PR·작은 변형 E 로 잰다(곡선 맞춤이면 ⚠️ 건너뜀)
 
 실행: venv312/bin/python tests/test_pre_deferred_r5.py [a01 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r5base)
@@ -261,9 +266,96 @@ def a01():
           and 2 in R.elements(t), f"rc={rc} {blk} " + log[-400:])
 
 
+# ── A24 진동 하중 질량 ──────────────────────────────────────────────────────────────────────────────────
+MOONEY = "*MAT_MOONEY-RIVLIN_RUBBER\n" + f10(5, "1.1E-09", 0.495, 0.5, 0.1, 0) + f10(0, 0, 0, 0)
+MAT024 = ("*MAT_024\n" + f10(3, "2.0E-09", 210000.0, 0.3, 250.0) + f10(0, 0, 0, 0, 0) + f10(*[0] * 8) + f10(*[0] * 8))
+
+
+def vib_deck():
+    """파트 1 육면체(ρ 7.85e-9) · 2 셸 둘(단면 T1 1.0, 하나는 *ELEMENT_SHELL_THICKNESS 2.0) · 3 육면체 *MAT_024(리더 미해석, RO 2e-9) ·
+    4 육면체 + *ELEMENT_MASS 5e-9 · 5 육면체 무니-리블린(RO 1.1e-9) · 6 *PART_INERTIA 육면체(TM 2e-8) · 7 *PART_COMPOSITE 셸 하나
+    (MID 1 0.5 + MID 3 0.5) · 8 셸 하나(단면 T1~T4 0.5, 지킴)."""
+    pts = R.cubes(6)   # 육면체 k → 절점 8k+1 ~ 8k+8, x 2k
+    shell = {101: (0, 0, 5), 102: (1, 0, 5), 103: (2, 0, 5), 104: (0, 1, 5), 105: (1, 1, 5), 106: (2, 1, 5),
+             111: (0, 0, 8), 112: (1, 0, 8), 113: (1, 1, 8), 114: (0, 1, 8), 121: (0, 0, 9), 122: (1, 0, 9), 123: (1, 1, 9), 124: (0, 1, 9)}
+    pts.update(shell)
+    hexes = {1: 1, 3: 3, 4: 4, 5: 5, 6: 6}   # PID → 육면체 차례(0 은 비움 — PID 2 는 셸)
+    els = "".join(R.hex_row(pid, pid, 8 * (k - 1) + 1) for pid, k in hexes.items())
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + els
+            + "*ELEMENT_SHELL\n" + f"{11:8d}{2:8d}{101:8d}{102:8d}{105:8d}{104:8d}\n" + f"{71:8d}{7:8d}{111:8d}{112:8d}{113:8d}{114:8d}\n"
+            + f"{81:8d}{8:8d}{121:8d}{122:8d}{123:8d}{124:8d}\n"
+            + "*ELEMENT_SHELL_THICKNESS\n" + f"{12:8d}{2:8d}{102:8d}{103:8d}{106:8d}{105:8d}\n" + f"{2.0:16.4f}" * 4 + "\n"
+            + "*ELEMENT_MASS\n" + f"{41:8d}{25:8d}{'5.0E-09':>16}{4:8d}\n"
+            + R.part(1) + "*PART\nshell2\n" + f10(2, 2, 1) + R.part(3, 1, 3) + R.part(4) + R.part(5, 1, 5) + R.part(8, 8, 1)
+            + "*SECTION_SHELL\n" + f10(2, 2) + f10(1.0) + "*SECTION_SHELL\n" + f10(8, 2) + f10(0.5, 0.5, 0.5, 0.5)
+            + R.SOLID1 + R.ELASTIC + RIGID + MAT024 + MOONEY
+            + "*PART_INERTIA\nlump\n" + f10(6, 1, 2) + "".join(c + "\n" for c in INERT3)
+            + "*PART_COMPOSITE\ncomp\n" + f10(7, 2, "", "", "", "", "", "") + f10(1, 0.5, 0.0, 0, 3, 0.5, 0.0, 0)
+            + "*END\n")
+
+
+VIB_OPT = ("*Inputfile\nmodel.k\n*Mode\nVIBRATION_LOAD,1\n**VibrationLoad,1\nDirection,Z\nLoadType,Force\nRelativeMode,Explicit\n"
+           "LoadCurve\n0.0, 0.0\n0.001, 100.0\n0.002, 0.0\nEndLoadCurve\nPartFactors\n"
+           + "".join(f"{p}, 1.0\n" for p in range(1, 9)) + "EndPartFactors\n**EndVibrationLoad\n*End\n")
+
+
+def vib_props(log):
+    """VIBRATION_LOAD 로그 'PID n: volume=…, mass=…' → {PID: (부피, 질량)}."""
+    return {int(m.group(1)): (float(m.group(2)), float(m.group(3)))
+            for m in re.finditer(r"PID (\d+): volume=([-+0-9.eE]+), mass=([-+0-9.eE]+)", log)}
+
+
+def a24():
+    print("[A24] VIBRATION_LOAD 질량 — 셸 요소 두께·*ELEMENT_MASS·밀도 0(원문 재질·무니-리블린)·*PART_COMPOSITE·*PART_INERTIA, RIGIDIFY 무니-리블린")
+    d, rc, log = R.run("a24_vib", {"model.k": vib_deck()}, VIB_OPT)
+    pr = vib_props(log)
+    near = lambda a, b: abs(a - b) <= 1e-3 * max(abs(a), abs(b), 1e-30)  # noqa: E731 — 로그 4자리
+    want = {1: (1.0, RHO), 2: (3.0, 3.0 * RHO), 3: (1.0, 2.0e-9), 4: (1.0, RHO + 5.0e-9), 5: (1.0, 1.1e-9), 6: (1.0, TM),
+            7: (1.0, 0.5 * RHO + 0.5 * 2.0e-9), 8: (0.5, 0.5 * RHO)}
+    got = {p: pr.get(p, (None, None)) for p in want}
+    check("[A24] rc 0, 파트 1·8(보통 솔리드·고른 단면 셸) 부피·질량은 예전 규칙 그대로", rc == 0 and all(
+        got[p][0] is not None and near(got[p][0], want[p][0]) and near(got[p][1], want[p][1]) for p in (1, 8)), f"rc={rc} {got}")
+    check("[A24] 셸 파트 2 — *ELEMENT_SHELL_THICKNESS 요소 두께 2.0 을 쓴다: 부피 1×1 + 1×2 = 3 (예전엔 단면 두께로 2)",
+          got[2][0] is not None and near(got[2][0], 3.0) and near(got[2][1], 3.0 * RHO), f"{got[2]}")
+    check("[A24] 파트 3 — 리더가 해석하지 않는 *MAT_024 는 원문 카드 1 RO 2e-9 (예전엔 질량 0)",
+          got[3][1] is not None and near(got[3][1], 2.0e-9) and "원문 *MAT_024" in log, f"{got[3]}")
+    check("[A24] 파트 4 — 그 파트 PID 의 *ELEMENT_MASS 5e-9 를 더한다", got[4][1] is not None and near(got[4][1], RHO + 5.0e-9),
+          f"{got[4]}")
+    check("[A24] 파트 5 — 무니-리블린(읽기 전용 재질) RO 1.1e-9 (예전엔 질량 0)", got[5][1] is not None and near(got[5][1], 1.1e-9),
+          f"{got[5]}")
+    check("[A24] 파트 6 — *PART_INERTIA 는 카드 TM 2e-8(요소 밀도 질량 7.85e-9 를 쓰지 않는다)", got[6][1] is not None
+          and near(got[6][1], TM), f"{got[6]}")
+    check("[A24] 파트 7 — *PART_COMPOSITE 층 두께 합 1·밀도 두께 가중 평균 (예전엔 부피·질량 0)",
+          got[7][0] is not None and near(got[7][0], 1.0) and near(got[7][1], want[7][1]), f"{got[7]}")
+    # 덱 SF = 계수 ÷ 질량 — 파트 2 의 *LOAD_BODY_GENERALIZED_SET_PART AZ
+    t = R.read(d, "model_vib.k")
+    sfs = [R.try_(lambda r=r: fl(r[1], 3)[2], None) for r in rows(t, "*LOAD_BODY_GENERALIZED_SET_PART") if len(r) > 1]
+    check("[A24] 덱 SF(AZ) = 1 ÷ 질량 — 파트 2 는 1/(3ρ) (예전 1/(2ρ))", any(s is not None and near(s, 1.0 / (3.0 * RHO)) for s in sfs),
+          f"{sfs}")
+
+    # RIGIDIFY_SMALL_DT — 무니-리블린 파트(사면체)를 그 RO·PR·작은 변형 E 로 잰다, 곡선 맞춤(SGL≠0)이면 ⚠️ 건너뜀
+    tet = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0), 4: (0, 0, 1), 11: (3, 0, 0), 12: (4, 0, 0), 13: (3, 1, 0), 14: (3, 0, 1)}
+    deck = ("*KEYWORD\n" + R.node_block(tet) + "*ELEMENT_SOLID\n" + "".join(f"{e:8d}{p:8d}" + "".join(f"{n:8d}" for n in ns) + "\n"
+                                                                       for e, p, ns in ((1, 9, (1, 2, 3, 4, 4, 4, 4, 4)),
+                                                                                        (2, 10, (11, 12, 13, 14, 14, 14, 14, 14))))
+            + R.part(9, 1, 5) + R.part(10, 1, 6) + R.SOLID1 + MOONEY
+            + "*MAT_MOONEY-RIVLIN_RUBBER\n" + f10(6, "1.1E-09", 0.495, 0.5, 0.1, 0) + f10(1.0, 1.0, 1.0, 7)
+            + "*DEFINE_CURVE\n" + f10(7) + f"{0.0:20.6f}{0.0:20.6f}\n{1.0:20.6f}{1.0:20.6f}\n" + "*END\n")
+    ropt = "*Inputfile\nmodel.k\n*Mode\nRIGIDIFY_SMALL_DT,1\n**RigidifySmallDT,1\n*DtThreshold,1.0\n**End\n*End\n"
+    d, rc, log = R.run("a24_rsdt", {"model.k": deck}, ropt)
+    t = R.read(d, "model_rsdt.k")
+    rig = [r for r in rows(t, "*MAT_RIGID_TITLE") + rows(t, "*MAT_RIGID")]
+    ro_e = [R.try_(lambda r=r: fl(r[-3] if len(r) >= 3 else r[0], 4)[1:3], None) for r in rig]
+    check("[A24] RIGIDIFY_SMALL_DT — 무니-리블린 파트 9 의 사면체를 강체 파트로(재질 RO 1.1e-9·E = 4(A+B)(1+PR) = 3.588), rc 0",
+          rc == 0 and "RIGID_SmallDT_from_P9" in t and any(v and abs(v[0] - 1.1e-9) < 1e-12 and abs(v[1] - 3.588) < 1e-3 for v in ro_e),
+          f"rc={rc} {ro_e} " + log[-400:])
+    check("[A24] 곡선 맞춤 무니-리블린(카드 2 SGL≠0) 파트 10 은 ⚠️ 와 함께 건너뛴다", "RIGID_SmallDT_from_P10" not in t
+          and "PID 10" in log and "곡선 맞춤" in log, log[-400:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a01", a01),):
+    for name, fn in (("a01", a01), ("a24", a24)):
         if not only or name in only:
             fn()
     print()

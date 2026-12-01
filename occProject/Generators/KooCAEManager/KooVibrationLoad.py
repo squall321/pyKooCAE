@@ -275,10 +275,43 @@ def _apply_set_target(dynaImporter, option, target, direction, load_type, relati
 # ============================================================================
 # helpers
 # ============================================================================
+def _material_density(dynaImporter, mid, pid):
+    """재질 밀도 — 재질 GetRho(). 0 이거나 재질이 없으면 원문으로 나가는 읽기 전용 재질(무니-리블린 — passthroughMaterials, 미룬 일
+    A09), 그다음 원문 *MAT 카드 1 RO(KooRigidBodyProperties 와 같은 규칙 — 리더가 해석하지 않는 *MAT_024 등·GetRho 가 0 인 재질).
+    예전엔 materials 만 봐 그런 파트의 질량이 0 이었다(미룬 일 A24)."""
+    mat = dynaImporter.matManager.materials.get(mid)
+    rho = 0.0
+    if mat is not None:
+        try:
+            rho = float(mat.GetRho()) if hasattr(mat, 'GetRho') else float(getattr(mat, 'rho', 0))
+        except Exception:
+            rho = 0.0
+    if rho > 0:
+        return rho
+    pm = (getattr(dynaImporter.matManager, "passthroughMaterials", None) or {}).get(mid)
+    if pm is not None and float(pm.GetRho() or 0.0) > 0:
+        print(f"  PID {pid}: MID {mid} 밀도는 읽기 전용 재질({type(pm).__name__}) RO={float(pm.GetRho()):g}")
+        return float(pm.GetRho())
+    from KooCAEManager.KooRigidBodyProperties import _Deck, _raw_materials
+    r, kw = _raw_materials(_Deck(dynaImporter))[0].get(mid, (0.0, None))
+    if r > 0:
+        print(f"  PID {pid}: MID {mid} 밀도는 원문 *{kw} 카드 1 RO={r:g} (리더 재질 밀도가 0 이거나 재질을 읽지 않았다)")
+        return r
+    if mat is None:
+        print(f"  Warning: MID {mid} (for PID {pid}) not found, density=0")
+    return 0.0
+
+
 def _compute_part_mass_volume(dynaImporter, pid):
-    """파트의 mass와 volume 계산 (Solid + Shell, Beam 무시)."""
+    """파트의 mass 와 volume (Solid + Shell, Beam 무시).
+
+    부피 = 솔리드 꼭짓점 부피(_solid_volume) + 셸 넓이 × 두께. 셸 두께는 *ELEMENT_SHELL_THICKNESS 로 요소 두께를 준 셸이면 그 절점
+    두께의 평균(0·빈 칸은 단면 값, 단면 T2~T4 의 0·빈 칸은 T1 — R16, KooRigidBodyProperties 와 같다), 아니면 예전처럼 단면 T1~T4 의
+    양수 평균이다. *PART_COMPOSITE 는 층 두께 합.
+    질량 = 밀도 × 부피 + 그 파트의 *ELEMENT_MASS·*ELEMENT_MASS_NODE_SET 질량(PID 가 그 파트). 밀도는 _material_density,
+    *PART_COMPOSITE 는 층 두께 가중 평균. *PART_…INERTIA… 파트(미룬 일 A01)는 카드 TM 이 몸체 질량이다(R16 *PART Remark 3).
+    예전엔 요소 두께·질량 요소·밀도 0 재질을 빼고 쟀다(미룬 일 A24). 빔은 예전처럼 세지 않는다."""
     partMan = dynaImporter.partManager
-    matMan = dynaImporter.matManager
     secMan = dynaImporter.sectionManager
 
     part = partMan.parts.get(pid) or getattr(partMan, 'partsRigid', {}).get(pid)
@@ -286,31 +319,34 @@ def _compute_part_mass_volume(dynaImporter, pid):
         print(f"  Warning: PID {pid} not found")
         return 0.0, 0.0
 
+    composite = getattr(part, "partType", "") == "PartComposite"
     # Material density
-    mid = getattr(part, 'mid', 0)
-    mat = matMan.materials.get(mid)
-    if mat is None:
-        print(f"  Warning: MID {mid} (for PID {pid}) not found, density=0")
-        rho = 0.0
+    if composite:
+        th = [float(x) for x in getattr(part, "thicki", []) or []]
+        rs = [_material_density(dynaImporter, int(m), pid) for m in getattr(part, "midi", []) or []]
+        tot = sum(th[:len(rs)])
+        rho = sum(r * t for r, t in zip(rs, th)) / tot if tot > 0 else 0.0
     else:
-        try:
-            rho = float(mat.GetRho()) if hasattr(mat, 'GetRho') else float(getattr(mat, 'rho', 0))
-        except Exception:
-            rho = 0.0
+        rho = _material_density(dynaImporter, getattr(part, 'mid', 0), pid)
 
     # Section thickness (shell)
-    secid = getattr(part, 'secid', 0)
-    section = secMan.sections.get(secid)
-    shell_thickness = 0.0
-    if section is not None:
-        # SECTION_SHELL: T1/T2/T3/T4 평균
-        ts = [getattr(section, attr, 0) for attr in ('T1', 'T2', 'T3', 'T4')]
-        ts = [float(t) for t in ts if t is not None and float(t) > 0]
-        if ts:
-            shell_thickness = sum(ts) / len(ts)
+    shell_thickness, st = 0.0, [0.0] * 4
+    if composite:
+        shell_thickness = sum(float(x) for x in getattr(part, "thicki", []) or [])
+        st = [shell_thickness] * 4
+    else:
+        section = secMan.sections.get(getattr(part, 'secid', 0))
+        if section is not None:
+            # SECTION_SHELL: T1/T2/T3/T4 평균
+            ts = [getattr(section, attr, 0) for attr in ('T1', 'T2', 'T3', 'T4')]
+            st = [float(t or 0.0) for t in ts]
+            st = [t if t > 0 else st[0] for t in st]
+            ts = [float(t) for t in ts if t is not None and float(t) > 0]
+            if ts:
+                shell_thickness = sum(ts) / len(ts)
 
     # 요소 순회
-    total_volume = 0.0
+    total_volume, point_mass = 0.0, 0.0
     elem_mgr = getattr(part, 'elementManager', None)
     if elem_mgr is None:
         return 0.0, 0.0
@@ -323,15 +359,40 @@ def _compute_part_mass_volume(dynaImporter, pid):
             elif cls_name in ('FaceElement',) or 'Face' in cls_name or 'Shell' in cls_name:
                 # Shell: area × thickness
                 area = _face_area(elem)
-                if shell_thickness > 0:
-                    total_volume += area * shell_thickness
+                t = _element_thickness(elem, st)
+                t = shell_thickness if t is None else t
+                if t > 0:
+                    total_volume += area * t
+            elif getattr(elem, 'type', '') in ('POINT', 'POINT_NSET'):
+                point_mass += float(getattr(elem, 'mass', 0.0) or 0.0)   # *ELEMENT_MASS(_NODE_SET) — 셋 질량은 셋 전체
             # LineElement / Beam: 무시 (사용자 결정 Q7)
         except Exception as e:
             # 실패 시 그 요소만 스킵
             continue
 
-    mass = total_volume * rho
+    cards = getattr(part, "inertiaCards", None)
+    if cards is not None:   # *PART_…INERTIA… — 몸체 질량은 카드 TM(요소 밀도 질량·절점 질량을 더하지 않는다)
+        from KooCAEManager.KooDynaKeyword import _card_fields, _dyna_float
+        tm = float(_dyna_float(_card_fields(next(iter(cards)), cards.fmt, 6)[3]))
+        print(f"  PID {pid}: {getattr(part, 'dynaPartKeyword', '*PART_INERTIA')} — 질량은 카드 TM={tm:g} (요소 밀도 질량 "
+              f"{total_volume * rho:g}·절점 질량 {point_mass:g} 은 세지 않는다)")
+        return tm, total_volume
+    if point_mass > 0:
+        print(f"  PID {pid}: *ELEMENT_MASS 질량 {point_mass:g} 을 더한다")
+    mass = total_volume * rho + point_mass
     return mass, total_volume
+
+
+def _element_thickness(elem, st):
+    """*ELEMENT_SHELL_THICKNESS 로 요소 두께를 준 셸의 두께 — 꼭짓점 절점 두께의 평균(0·빈 칸은 단면 st, R16). 요소 두께가 없거나 모두
+    0 이면 None(단면 두께를 쓴다)."""
+    from KooCAEManager.KooDynaKeyword import _dyna_float
+    th = list(getattr(elem, 'theta', None) or [])
+    k = 3 if str(getattr(elem, 'type', '')).startswith('TRI') else 4
+    tn = [float(_dyna_float(th[i])) if i < len(th) else 0.0 for i in range(k)]
+    if not any(t > 0 for t in tn):
+        return None
+    return sum(tn[i] if tn[i] > 0 else st[i] for i in range(k)) / k
 
 
 def _solid_volume(elem):

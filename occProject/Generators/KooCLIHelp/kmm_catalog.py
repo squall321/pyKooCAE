@@ -555,7 +555,11 @@ EndSetFactors
                  verify={"mode": "VIBRATION_LOAD", "id": 1, "expect": {
                      "LoadTarget": "NodeSet", "SetFactors": {201: 1.0}, "LoadType": "Force"}}),
      ],
-     notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.", "모르는 키는 Warning 을 찍고 무시한다."],
+     notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.", "모르는 키는 Warning 을 찍고 무시한다.",
+            "파트 부피 = 솔리드 꼭짓점 부피 + 셸 넓이 × 두께(*ELEMENT_SHELL_THICKNESS 요소 두께가 있으면 그 절점 평균, 없으면 단면 "
+            "T1~T4 양수 평균, *PART_COMPOSITE 는 층 두께 합). 질량 = 밀도 × 부피 + 그 파트 PID 의 *ELEMENT_MASS(_NODE_SET). 밀도는 재질 "
+            "값, 0 이거나 해석하지 않는 재질이면 읽기 전용 재질(무니-리블린)·원문 *MAT 카드 1 RO. *PART_INERTIA 파트는 카드 TM. "
+            "빔은 세지 않는다."],
      related=["THERMAL_LOAD"])
 
 mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC 발열(ICPower) 2-pass",
@@ -843,6 +847,8 @@ mode("RIGIDIFY_SMALL_DT", "stable dt 가 작은 요소를 강체 파트로 분�
                        explain=["출력: model_rsdt.k. DROP_ATTITUDE 안에서 쓰려면 RigidifySmallDtThreshold 키를 쓴다."],
                        verify={"mode": "RIGIDIFY_SMALL_DT", "id": 1, "expect": {
                            "DtThreshold": 1e-08, "MaxAspectRatio": 20.0, "ExceptPIDs": {5, 6}}})],
+     notes=["재질은 파트 재질 값으로 잰다. 원문으로 나가는 읽기 전용 재질(*MAT_MOONEY-RIVLIN_RUBBER)은 RO·PR·작은 변형 영률 "
+            "E = 4(A+B)(1+PR) 로 잰다 — 카드 2 시험 곡선 맞춤이면 E 를 몰라 ⚠️ 와 함께 그 파트를 건너뛴다."],
      related=["ERODING_MIN_DT", "REMESH_TETRA", "DROP_ATTITUDE"])
 
 mode("ERODING_MIN_DT", "요소 삭제(erosion) 최소 dt 설정 — MAT_ADD_EROSION 류",

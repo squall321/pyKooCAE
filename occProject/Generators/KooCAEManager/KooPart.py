@@ -3149,10 +3149,16 @@ class KooPartManager():
             if not part.elementManager.elements:
                 continue
 
-            # 재료 물성 가져오기
+            # 재료 물성 가져오기 — 원문으로 나가는 읽기 전용 재질(무니-리블린 — passthroughMaterials, 미룬 일 A09)은 그 객체의
+            # RO·PR·작은 변형 E 로 잰다(미룬 일 A24). 예전엔 파트 재질이 없어 알림 없이 건너뛰었다
             mat = part.material
             if mat is None:
-                continue
+                mat = (getattr(materialMan, "passthroughMaterials", None) or {}).get(getattr(part, "mid", 0))
+                if mat is None:
+                    continue
+                if mat.GetE() <= 0:
+                    print(f"  ⚠️ RigidifySmallDtElements: PID {pid} 의 원문 재질(MID {part.mid})은 카드 2 시험 곡선 맞춤이라 작은 변형 "
+                          f"영률을 모른다 — 시간 간격을 잴 수 없어 이 파트는 건너뛴다")
             E = mat.GetE()
             rho = mat.GetRho()
             nu = mat.GetNu()
