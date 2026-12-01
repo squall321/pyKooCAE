@@ -6,7 +6,8 @@
 배경 (2026-11-04, 남은 기존 결함 묶음 — docs/kmm_remaining_defects_20261104/)
   M1 DECOMPOSE_K 가 원문 요소만 쓰는 절점·PID 없는 *ELEMENT_MASS·셋·데이터 없는 키워드를 버렸다. *ELEMENT_MASS_NODE_SET 이 든 파트는 TypeError.
   M2 IMPORT_MERGE_K — 가져온 PART 의 SECID 가 밀리지 않아 기준 덱 단면을 가리켰다. psid 오프셋이 늘 0. *SET_NODE_LIST·*SET_PART_LIST 크래시.
-     가져온 덱의 원문 블록·해석된 초기·하중 조건이 경고 없이 사라졌다.
+     가져온 덱의 원문 블록·해석된 초기·하중 조건이 경고 없이 사라졌다. (구속·부분 감쇠·강체벽은 미룬 일 A34 부터 번호를 밀어
+     옮긴다 — M2e 판정을 그에 맞췄다)
   M3 Fast 기록기(여러 각도 DROP·TRANSLATION_DOE·PART_LOCATION_DOE·DWI Part)가 원문 블록을 쓰지 않았고, 여러 각도 DROP 은
      바닥판 접촉이 가리키는 *SET_PART 를 빠뜨렸다. *KEYWORD 줄 옵션도 버렸다.
   M4 DTI 가 dynain 의 *INITIAL_STRESS_SHELL·TSHELL 을 버렸다.
@@ -300,9 +301,14 @@ def main():
               f"term={term} crv={crv} hg={hg}")
         check(f"M2e {tag}: 경계는 기준 덱 것(절점 1·PID 1)과 가져온 것(밀린 절점 13·PID 2)이 모두 있다",
               spc == [1, 13] and pmr == [1, 2], f"spc={spc} pmr={pmr}")
-        check(f"M2e {tag}: 구속·부분 감쇠·강체벽은 옮기지 않고 🔴 + rc 3",
-              rc == 3 and not k & {"*CONSTRAINED_EXTRA_NODES_SET", "*DAMPING_PART_STIFFNESS"} and not any(x.startswith("*RIGIDWALL") for x in k)
-              and all(x in log for x in ("CONSTRAINED_EXTRA_NODES_SET", "DAMPING_PART_STIFFNESS", "RIGIDWALL_PLANAR")), f"rc={rc} {sorted(k)}")
+        # 구속·부분 감쇠·강체벽은 번호를 밀어 옮긴다 — 가져온 PID 1·NSID 1 → 2·2(미룬 일 A34. v131 M2 에선 옮기지 않고 🔴 rc 3 이었다).
+        # 종료 코드는 번호 충돌(다른 곡선·HOURGLASS)일 때만 3
+        row0 = lambda kw: [b[0] for b in blocks(t, kw) if b]
+        ces = [(int(r[:10]), int(r[10:20])) for r in row0("*CONSTRAINED_EXTRA_NODES_SET")]
+        damp = [int(r[:10]) for r in row0("*DAMPING_PART_STIFFNESS")]
+        rw = [int(r[:10]) for r in row0("*RIGIDWALL_PLANAR")]
+        check(f"M2e {tag}: 구속·부분 감쇠·강체벽을 밀린 번호(PID 2·NSID 2)로 옮긴다, 종료 코드는 번호 충돌 때만 3(미룬 일 A34)",
+              rc == (0 if cv == 1.0 else 3) and ces == [(2, 2)] and damp == [2] and rw == [2], f"rc={rc} {ces} {damp} {rw} {sorted(k)}")
         conflict = "같은 번호인데 내용이 다른 정의" in log
         check(f"M2e {tag}: 번호 충돌 알림은 내용이 다를 때만(곡선 LCID 1·HOURGLASS HGID 1)",
               conflict == (cv != 1.0) and (not conflict or ("곡선 LCID 1" in log and "HOURGLASS HGID 1" in log)), log[-400:])

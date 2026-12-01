@@ -28,6 +28,9 @@
         않으면 원래 메시). 외곽면 넓이·부피가 5% 넘게 바뀌면 알린다
   [A36] RobustContact 의 Tied 면 감지가 맞물린 메시에서만 됐다(큰 면 하나 ↔ 작은 면 넷이면 0) → 파트 대 파트 Tied 는 면 중심이
         마주 보는 면 위에 놓이고 법선이 마주 보면 Tied 면으로 더한다
+  [A34] IMPORT_MERGE_K 가 가져온 덱의 구속·부분 감쇠·강체벽·D2R 를 옮기지 않고 🔴 rc 3 이었다(v131 M2 — 정수 참조를 밀지 못함) →
+        PID·NID·NSID·PSID·SSID·접촉·벽 차례·SWSET 을 밀어 옮긴다(벽은 기준 덱 벽 뒤, D2R 원문은 칸 폭 그대로). BOXID 벽·기준 덱 원문
+        벽·옮기지 않은 것을 가리키는 D2R·KMM 이 읽지 못하는 *CONSTRAINED_RIGID_BODIES(_SET) 은 예전처럼 🔴 rc 3
 
 실행: venv312/bin/python tests/test_pre_deferred_m3.py [a85 a86 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -670,9 +673,159 @@ def a36():
     check("[A36] 나머지 바깥면 17개(파트 1 의 다섯 + 파트 2 윗면 넷·옆면 여덟)는 그대로 든다", len(segs) == 17, f"묶음 면 {len(segs)}")
 
 
+# ── A34 IMPORT_MERGE_K 구속·감쇠·강체벽·D2R ───────────────────────────────────────────────────────────────────────────
+# 기준 덱: 파트 1·절점 1~8·절점 셋 1·파트 셋 1·접촉 1·강체벽 하나·D2R SWSET 1 → 가져온 덱 번호는 PID +1·NID +8·NSID +1·PSID +1·
+# CID +1·SWSET +1 로 밀리고, 가져온 강체벽은 기준 덱 벽 뒤(차례 2·3)에 붙는다
+BASE34 = ("*KEYWORD\n" + R.node_block(R.cubes(1)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC
+          + "*SET_NODE_LIST\n" + f10(1) + f10(1, 2) + "*SET_PART_LIST\n" + f10(1) + f10(1)
+          + "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID\n" + f"{1:10d}base_con\n" + f10(1, 0, 2, 0) + f10(0.1, 0.1) + f10(1.0, 1.0)
+          + "*RIGIDWALL_PLANAR\n" + f10(1, 0, 0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, 1.0)
+          + "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(1, 0, 0.5) + f10("", "", "", "", 1, 0) + f10(1, 0, "PART"))
+WALLS34 = ("*RIGIDWALL_PLANAR_ID\n" + f"{1:10d}impwall\n" + f10(2, 0, 0, 0.0) + f10(0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0)
+           + "*RIGIDWALL_PLANAR_MOVING_FORCES\n" + f10(1, 0, 0) + f10(0.0, 0.0, 5.0, 0.0, 0.0, 4.0) + f10(1.0, 0.0)
+           + f10(0, 0, 100, 101, 100, 101))
+D2R34 = ("*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(1, 2, "", "", "", 1, 2, 1) + f10("", "", "", "", 1, 0) + f10(1, 2, "PART")
+         + "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(2, 4, "", "", "", 1, 1, -1) + f10("", "", "", "", 0, 1) + f10(1, "PART")
+         + "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(3, 3, "", "", "", 2, 0, 0) + f10("", "", "", "", 1, 0) + f10(1, 0, "PSET")
+         + "*DEFORMABLE_TO_RIGID\n" + f10(1, 2, "PART"))
+CONS34 = ("*CONSTRAINED_NODE_SET_ID\n" + f10(1) + f10(1, 7) + "*CONSTRAINED_NODAL_RIGID_BODY\n" + f10(50, 0, 2, 100)
+          + "*CONSTRAINED_EXTRA_NODES_NODE\n" + f10(2, 100) + "*CONSTRAINED_EXTRA_NODES_SET\n" + f10(2, 2)
+          + "*CONSTRAINED_JOINT_SPHERICAL_ID\n" + f"{3:10d}joint3\n" + f10(100, 101)
+          + "*CONSTRAINED_INTERPOLATION\n" + f10(4, 101, 123456) + f10(1, 123) + f10(2, 123))
+DAMP34 = "*DAMPING_PART_STIFFNESS\n" + f10(1, 0.05) + "*DAMPING_PART_MASS_SET\n" + f10(1, 0, 0.5, 0)
+
+
+def imp34(walls=WALLS34, d2r=D2R34, rb="", extra=""):
+    """가져올 덱: 파트 1(탄성)·2·3(강체) 육면체, 절점 100·101, 절점 셋 1(1·2)·2(100·101), 파트 셋 1, 접촉 1(파트 1 ↔ 2)."""
+    pts = {**R.cubes(3), 100: (10.0, 0.0, 0.0), 101: (11.0, 0.0, 0.0)}
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.hex_row(3, 3, 17)
+            + R.part(1, 1, 2) + R.part(2, 1, 3) + R.part(3, 1, 3) + R.SOLID1 + "*MAT_ELASTIC\n" + f10(2, "2.70E-09", 70000, 0.33)
+            + "*MAT_RIGID\n" + f10(3, "7.85E-09", 210000, 0.3) + f10(0.0) + f10(0.0)
+            + "*SET_NODE_LIST\n" + f10(1) + f10(1, 2) + "*SET_NODE_LIST\n" + f10(2) + f10(100, 101) + "*SET_PART_LIST\n" + f10(1) + f10(1)
+            + "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID\n" + f"{1:10d}imp_con\n" + f10(1, 2, 3, 3) + f10(0.1, 0.1) + f10(1.0, 1.0)
+            + CONS34 + rb + DAMP34 + walls + d2r + extra + "*END\n")
+
+
+def rows_of(t, *kws):
+    """정확히 그 키워드(들)인 블록의 데이터 줄 목록들 — 덱 차례대로."""
+    return [rows for h, rows in blocks(t) if h.split()[0].upper() in kws]
+
+
+def int_fields(row, n=8):
+    return (R.try_(lambda: [int(row[k:k + 10]) if row[k:k + 10].strip().lstrip("-").isdigit() else row[k:k + 10].strip()
+                           for k in range(0, 10 * n, 10)], []) + [""] * n)[:n]
+
+
+def a34():
+    print("[A34] IMPORT_MERGE_K — 가져온 덱의 구속·부분 감쇠·강체벽·D2R 를 번호를 밀어 옮긴다 (예전엔 옮기지 않고 🔴 rc 3)")
+    d, rc, log = R.run("m3_a34", {"base.k": BASE34 + "*END\n", "imp.k": imp34()}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    check("[A34] rc 0 — 구속·감쇠·강체벽·D2R 를 옮기지 못했다는 🔴 가 없다", rc == 0 and R.no_tb(log) and "옮기지 못했다" not in log,
+          f"rc={rc} " + log[-500:])
+    first = lambda kws, k=0: [int_fields(r[k]) for r in rows_of(t, *kws) if len(r) > k]
+    check("[A34] *CONSTRAINED_NODE_SET_ID: NSID 1 → 2(절점 셋을 따라 민다)", [f[:2] for f in first(("*CONSTRAINED_NODE_SET_ID",), 1)] == [[2, 7]],
+          str(first(("*CONSTRAINED_NODE_SET_ID",), 1)))
+    nrb = [int_fields(r[-1]) for r in rows_of(t, "*CONSTRAINED_NODAL_RIGID_BODY", "*CONSTRAINED_NODAL_RIGID_BODY_TITLE") if r]
+    check("[A34] *CONSTRAINED_NODAL_RIGID_BODY: PID 50 → 51, NSID 2 → 3, PNODE 100 → 108", [f[:4] for f in nrb] == [[51, 0, 3, 108]], str(nrb))
+    check("[A34] *CONSTRAINED_EXTRA_NODES_NODE·_SET: 강체 PID 2 → 3, 절점 100 → 108, 절점 셋 2 → 3",
+          [f[:2] for f in first(("*CONSTRAINED_EXTRA_NODES_NODE",))] == [[3, 108]]
+          and [f[:2] for f in first(("*CONSTRAINED_EXTRA_NODES_SET",))] == [[3, 3]],
+          str((first(("*CONSTRAINED_EXTRA_NODES_NODE",)), first(("*CONSTRAINED_EXTRA_NODES_SET",)))))
+    js = [(int_fields(r[0])[0], int_fields(r[1])[:2]) for r in rows_of(t, "*CONSTRAINED_JOINT_SPHERICAL_ID") if len(r) > 1]
+    check("[A34] *CONSTRAINED_JOINT_SPHERICAL_ID: JID 3(기준 덱에 관절 없음), N1·N2 100·101 → 108·109", js == [(3, [108, 109])], str(js))
+    ip = [[int_fields(x)[:2] for x in r] for r in rows_of(t, "*CONSTRAINED_INTERPOLATION")]
+    check("[A34] *CONSTRAINED_INTERPOLATION: ICID 4, DNID 101 → 109, 독립 절점 1·2 → 9·10",
+          ip == [[[4, 109], [9, 123], [10, 123]]], str(ip))
+    dm =(first(("*DAMPING_PART_STIFFNESS",)), first(("*DAMPING_PART_MASS_SET",)))
+    check("[A34] *DAMPING_PART_STIFFNESS PID 1 → 2, *DAMPING_PART_MASS_SET PSID 1 → 2", [f[0] for f in dm[0]] == [2] and [f[0] for f in dm[1]] == [2],
+          str(dm))
+    ws = [(h.split()[0].upper(), rows) for h, rows in blocks(t) if h.startswith("*RIGIDWALL")]
+    wk = [k for k, _ in ws]
+    check("[A34] 강체벽 차례: 기준 덱 벽 → 가져온 _ID 벽(번호 2) → 가져온 움직이는 벽",
+          wk == ["*RIGIDWALL_PLANAR", "*RIGIDWALL_PLANAR_ID", "*RIGIDWALL_PLANAR_MOVING_FORCES"]
+          and R.try_(lambda: int_fields(ws[1][1][0])[0]) == 2, str([(k, r[:1]) for k, r in ws]))
+    check("[A34] 가져온 벽 NSID 2 → 3 · 1 → 2, 움직이는 벽 N1~N4 100·101 → 108·109(기준 덱 벽 NSID 1 그대로)",
+          len(ws) == 3 and int_fields(ws[0][1][0])[0] == 1 and int_fields(ws[1][1][1])[0] == 3 and int_fields(ws[2][1][0])[0] == 2
+          and int_fields(ws[2][1][3])[2:6] == [108, 109, 108, 109], str(ws))
+    d2r = [[int_fields(x) for x in r] for r in rows_of(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC")]
+    sw = {b[0][0]: b for b in d2r if b}
+    check("[A34] 기준 덱 D2R SWSET 1 은 그대로, 가져온 D2R SWSET 1·2·3 → 2·3·4", sorted(sw) == [1, 2, 3, 4] and sw[1][2][0] == 1,
+          str(d2r))
+    ok = (len(sw) == 4 and sw[2][0][1:8] == [2, "", "", "", 2, 3, 1] and sw[2][2][:3] == [2, 3, "PART"]
+          and sw[3][0][1:8] == [4, "", "", "", 2, 2, -1] and sw[3][2][:2] == [2, "PART"]
+          and sw[4][0][1:6] == [3, "", "", "", 3] and sw[4][2][:3] == [2, 0, "PSET"])
+    check("[A34] 가져온 D2R: 접촉 ENTNO 1 → 2(CODE 2·4), 짝 RELSW 를 따라 민다, 강체벽 ENTNO 2 → 3(차례 — 기준 덱 벽 하나 뒤), "
+          "D2R·R2D PID·LRB·PSET 을 민다", ok, str(sw))
+    plain = [[int_fields(x)[:3] for x in r] for r in rows_of(t, "*DEFORMABLE_TO_RIGID")]
+    check("[A34] *DEFORMABLE_TO_RIGID: PID 1 → 2, LRB 2 → 3", plain == [[[2, 3, "PART"]]], str(plain))
+
+    # ── 칸 꼴: long('+')·콤마 D2R, _INERTIA, 데이터 없는 *DEFORMABLE_TO_RIGID 표지, DISPLAY 강체벽의 PID ─────────────────────────────
+    f20 = lambda *v: "".join(f"{x:>20}" for x in v) + "\n"
+    forms = (D2R34.replace("*DEFORMABLE_TO_RIGID\n" + f10(1, 2, "PART"), "") + "*DEFORMABLE_TO_RIGID_AUTOMATIC +\n" + f20(5, 0, 0.25) + f20("", "", "", "", 1, 0) + f20(3, 0, "PART")
+             + "*DEFORMABLE_TO_RIGID_AUTOMATIC\n7,4,,,,1,0,0\n,,,,1,0\n3,0,PART\n"
+             + "*DEFORMABLE_TO_RIGID_INERTIA\n" + f10(3) + f10(0.0, 0.0, 0.0, 1.0) + f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0))
+    flat = ("*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID\n" + f"{4:10d}flat\n" + f10(2, 0, 0, 0.0, "1.0E20") + f10(0.0, 0.0, -4.0, 0.0, 0.0, -3.0)
+            + f10(1.0, 0.0, 0.0, 5.0, 5.0) + f10(60, "1.0E-9", "1.0E-4", 0.3))
+    d, rc, log = R.run("m3_a34_forms", {"base.k": BASE34 + "*END\n", "imp.k": imp34(walls=WALLS34 + flat, d2r=forms).replace(
+        "*END\n", "*DEFORMABLE_TO_RIGID\n*END\n")}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    heads = [h for h, _ in blocks(t)]
+    longb = [rows for h, rows in blocks(t) if h.split()[0] == "*DEFORMABLE_TO_RIGID_AUTOMATIC" and "+" in h.split()[1:]]
+    comma = [rows for h, rows in blocks(t) if h.split()[0] == "*DEFORMABLE_TO_RIGID_AUTOMATIC" and rows and "," in rows[0]]
+    inert = rows_of(t, "*DEFORMABLE_TO_RIGID_INERTIA")
+    disp = [rows for h, rows in blocks(t) if h.split()[0] == "*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID"]
+    check("[A34] long('+') D2R: 머리 줄 '+' 그대로, 20칸 SWSET 5 → 6·PID 3 → 4", rc == 0 and len(longb) == 1
+          and R.try_(lambda: (int(longb[0][0][:20]), int(longb[0][2][:20]))) == (6, 4) and len(longb[0][0]) > 40,
+          f"rc={rc} {longb} " + log[-300:])
+    check("[A34] 콤마 D2R: SWSET 7 → 8, 접촉 ENTNO 1 → 2, PID 3 → 4(콤마 꼴 그대로)",
+          [r[0].split(",")[:6] + r[2].split(",")[:1] for r in comma] == [["8", "4", "", "", "", "2", "4"]], str(comma))
+    check("[A34] *DEFORMABLE_TO_RIGID_INERTIA: PID 3 → 4", [int_fields(r[0])[0] for r in inert] == [4], str(inert))
+    check("[A34] 데이터 카드 없는 *DEFORMABLE_TO_RIGID 표지: 기준 덱에 없으면 표지만 남긴다(재시작 전환용 카드)",
+          "*DEFORMABLE_TO_RIGID" in heads and rows_of(t, "*DEFORMABLE_TO_RIGID") == [[]], str(heads[-8:]))
+    check("[A34] *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID: 번호 4 → 5, NSID 2 → 3, DISPLAY PID 60 → 61",
+          [(int_fields(r[0])[0], int_fields(r[1])[0], int_fields(r[4])[0]) for r in disp if len(r) > 4] == [(5, 3, 61)], str(disp))
+
+    # ── 기준 덱 CNRB PID 50 과 가져온 CNRB PID 50 — PID 오프셋이 기준 덱 CNRB 를 넘는다 ─────────────────────────────────────────
+    cnrb = "*SET_NODE_LIST\n" + f10(5) + f10(3, 4) + "*CONSTRAINED_NODAL_RIGID_BODY\n" + f10(50, 0, 5)
+    d, rc, log = R.run("m3_a34_cnrb", {"base.k": BASE34 + cnrb + "*END\n", "imp.k": imp34()}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    nrb = sorted(int_fields(r[-1])[0] for r in rows_of(t, "*CONSTRAINED_NODAL_RIGID_BODY", "*CONSTRAINED_NODAL_RIGID_BODY_TITLE") if r)
+    pids = sorted(R.part_cards(t))
+    check("[A34] 기준 덱 CNRB PID 50 · 가져온 CNRB PID 50: 가져온 PID 가 50 뒤로(CNRB 100, 파트 51·52·53) — 겹치지 않는다",
+          rc == 0 and nrb == [50, 100] and pids == [1, 51, 52, 53], f"rc={rc} cnrb={nrb} pids={pids} " + log[-300:])
+
+    # ── 옮기지 못하는 것은 예전처럼 🔴 rc 3 ────────────────────────────────────────────────────────────────────────────────
+    box = WALLS34.replace(f10(2, 0, 0, 0.0), f10(2, 0, 7, 0.0))   # BOXID 7 — *DEFINE_BOX 를 옮기지 않으니 벽도 옮기지 않는다
+    d, rc, log = R.run("m3_a34_box", {"base.k": BASE34 + "*END\n", "imp.k": imp34(walls=box)}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    sws = sorted(R.try_(lambda: int(r[0][:10]), -1) for r in rows_of(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC") if r)
+    check("[A34] 가져온 강체벽에 BOXID: 그 벽을 옮기지 않고(🔴 rc 3) 벽 차례를 쓰는 D2R(CODE 3)도 옮기지 않는다 — 접촉 D2R 짝은 옮긴다",
+          rc == 3 and "RIGIDWALL_PLANAR_ID" in log and [h.split()[0] for h, _ in blocks(t) if h.startswith("*RIGIDWALL")]
+          == ["*RIGIDWALL_PLANAR", "*RIGIDWALL_PLANAR_MOVING_FORCES"] and sws == [1, 2, 3], f"rc={rc} sw={sws} " + log[-400:])
+    for kw, card in (("*CONSTRAINED_RIGID_BODIES", f10(2, 3)), ("*CONSTRAINED_RIGID_BODIES_SET", f10(2, 1))):
+        d, rc, log = R.run("m3_a34_rb", {"base.k": BASE34 + "*END\n", "imp.k": imp34(rb=kw + "\n" + card)}, R.IMO)
+        t = R.read(d, "base_imported.k")
+        check(f"[A34] 가져온 {kw}: KMM 이 구속으로 읽지 못해(기존 결함) 옮기지 않고 🔴 rc 3 — 조용히 빠지지 않는다",
+              rc == 3 and kw.lstrip("*") in log and "🔴" in log
+              and not rows_of(t, "*CONSTRAINED_RIGID_BODY", "*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_RIGID_BODIES_SET"),
+              f"rc={rc} " + log[-400:])
+    bad = D2R34.replace(f10(1, 2, "", "", "", 1, 2, 1), f10(1, 2, "", "", "", 9, 2, 1))   # 없는 접촉 9 — 짝(SWSET 2)도 함께 남긴다
+    d, rc, log = R.run("m3_a34_entno", {"base.k": BASE34 + "*END\n", "imp.k": imp34(d2r=bad)}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    sws = sorted(R.try_(lambda: int(r[0][:10]), -1) for r in rows_of(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC") if r)
+    check("[A34] 가져온 D2R 이 옮기지 않은 접촉(없는 9)을 가리키면 그 세트와 짝을 옮기지 않는다(🔴 rc 3), 강체벽 D2R 은 옮긴다",
+          rc == 3 and "DEFORMABLE_TO_RIGID_AUTOMATIC" in log and sws == [1, 4], f"rc={rc} sw={sws} " + log[-400:])
+    fin = "*RIGIDWALL_PLANAR_FINITE\n" + f10(1, 0, 0) + f10(0.0, 0.0, -3.0, 0.0, 0.0, 1.0) + f10(1.0, 0.0, 0.0, 10.0, 10.0)
+    d, rc, log = R.run("m3_a34_rawwall", {"base.k": BASE34 + fin + "*END\n", "imp.k": imp34()}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    check("[A34] 기준 덱에 원문 강체벽(*RIGIDWALL_PLANAR_FINITE): 가져온 벽을 옮기지 않는다(🔴 rc 3 — 원문 벽 차례가 밀린다)",
+          rc == 3 and "RIGIDWALL_PLANAR_ID" in log and [h.split()[0] for h, _ in blocks(t) if h.startswith("*RIGIDWALL")]
+          == ["*RIGIDWALL_PLANAR", "*RIGIDWALL_PLANAR_FINITE"], f"rc={rc} " + log[-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86, a23, a27, a11, a93, a35, a36):
+    for f in (a85, a86, a23, a27, a11, a93, a35, a36, a34):
         if only and f.__name__ not in only:
             continue
         try:

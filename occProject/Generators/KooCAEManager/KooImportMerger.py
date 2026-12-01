@@ -4,8 +4,10 @@
 - 새 파일의 PID/NID/EID/SID/NSID/PSID/SSID/CID(접촉)는 기존 max + 1부터 자동 재할당
 - MID/EOSID/HGID·곡선 LCID·좌표계 CID 는 그대로 보존 (재료·곡선은 공통 DB — 재질이 곡선 번호를 참조한다)
 - 기존 모델에 없는 번호만 새로 추가. 곡선·HOURGLASS 가 같은 번호로 내용이 다르면 기준 덱 것을 남기고 🔴(종료 코드 3)
-- 경계 조건은 새 번호로 더한다. 번호를 밀 수 없는 구속·부분 감쇠·강체벽·INTERFACE·하중·초기 조건·원문 블록은
-  옮기지 않고 🔴, CONTROL·DATABASE·DAMPING_GLOBAL 은 기준 덱 설정을 쓴다(알림)(v131 M2)
+- 경계 조건은 새 번호로 더한다. INTERFACE·하중·초기 조건·원문 블록은 옮기지 않고 🔴, CONTROL·DATABASE·DAMPING_GLOBAL 은
+  기준 덱 설정을 쓴다(알림)(v131 M2)
+- 구속·부분 감쇠·강체벽·D2R(원문)은 지닌 번호(PID·NID·NSID·PSID·SSID·접촉·벽 차례)를 같이 밀어 옮긴다. 밀 번호를 정할 수
+  없는 것(BOXID 강체벽·KMM 이 읽지 못하는 *CONSTRAINED_RIGID_BODIES(_SET)·옮기지 않은 접촉을 가리키는 D2R 등)만 🔴(미룬 일 A34)
 - 새 파일의 *INCLUDE는 모두 인라인 (IGA passthrough 비활성)
 
 사용 케이스:
@@ -54,7 +56,7 @@ def import_merge_k(simGenerator, option):
 
     # 2. 기존 모델 maxID 계산
     dynaImporter.SyncronizeMaxID()
-    offsets = _compute_offsets(dynaImporter)
+    offsets = _compute_offsets(dynaImporter, new_importer)
     print(f"[IMPORT_MERGE_K] Offset (기존 maxID 기준): {offsets}")
 
     # 3. 새 매니저들에 OffsetID 적용 (MAT/EOS/HG는 offset 안 함)
@@ -66,8 +68,8 @@ def import_merge_k(simGenerator, option):
                                    _raw_ids(dynaImporter, "EOS_"), _used_mids(new_importer))
     print(f"[IMPORT_MERGE_K] MAT/EOS 병합: 신규 추가 {n_added_mat}개 (기존 ID는 보존)")
 
-    # 5. 나머지 매니저 병합(번호를 민 것만 — _merge_managers)
-    _merge_managers(dynaImporter, new_importer, offsets)
+    # 5. 나머지 매니저 병합(번호를 민 것만 — _merge_managers). 옮기거나 따로 알린 키워드를 돌려받는다(미룬 일 A34)
+    handled = _merge_managers(dynaImporter, new_importer, offsets)
 
     # 6. 최종 maxID 동기화
     dynaImporter.SyncronizeMaxID()
@@ -75,7 +77,7 @@ def import_merge_k(simGenerator, option):
           f"nodes={len(dynaImporter.nodeManager.nodes)}")
 
     # 7. 옮기지 못한 것을 알린다 — 예전엔 가져온 덱의 원문 블록·하중·초기 조건이 경고 없이 사라졌다(v131 M2)
-    _report_unmerged(new_importer)
+    _report_unmerged(new_importer, handled)
     if _CONFLICTS:
         from KooCAEManager.KooElement import note_content_loss
         print(f"  🔴 [IMPORT_MERGE_K] 같은 번호인데 내용이 다른 정의 — 기준 덱 것을 남겼다: {', '.join(_CONFLICTS)}")
@@ -94,7 +96,7 @@ def _build_new_importer():
     return KooDynaImporter()
 
 
-def _compute_offsets(dynaImporter):
+def _compute_offsets(dynaImporter, new_importer=None):
     """기존 모델의 maxID 모음. 새 ID는 maxID + 1부터 시작."""
     partMan = dynaImporter.partManager
     nodeMan = dynaImporter.nodeManager
@@ -112,8 +114,14 @@ def _compute_offsets(dynaImporter):
                      for p in list(partMan.parts.values()) + list(getattr(partMan, 'partsRigid', {}).values())
                      if getattr(p, 'elementManager', None) is not None])
 
+    # 가져온 덱에 파트 번호 공간의 PID 를 지닌 카드(*CONSTRAINED_NODAL_RIGID_BODY·DISPLAY 강체벽)가 있으면 PID 오프셋이 기준 덱의 그
+    # PID(원문 CNRB 꼴 포함)도 넘는다 — 밀어 옮긴 PID 가 기준 덱 CNRB 와 겹치지 않게(미룬 일 A34). 없으면 예전 오프셋 그대로
+    pid = getattr(partMan, 'maxID', 0)
+    if new_importer is not None and _part_like_pids(new_importer):
+        pid = max([pid or 0] + _part_like_pids(dynaImporter, raw=True))
+
     return {
-        'pid': getattr(partMan, 'maxID', 0),
+        'pid': pid,
         'nid': getattr(nodeMan, 'maxID', 0),
         'eid': max_eid,
         # 기준 덱의 원문 단면(*SECTION_DISCRETE 등) 번호도 넘는다 — 예전엔 해석한 단면만 봐 같은 SECID 가 둘 생겼다(v131 리뷰 R3)
@@ -315,9 +323,9 @@ def _merge_materials(target_mat_mgr, new_mat_mgr, base_raw_mids=frozenset(), bas
 
 def _merge_managers(target_importer, new_importer, off=None):
     """MaterialManager 외 매니저 병합. 번호를 민 매니저만 OverwritefromXxx 로 합친다. 곡선·경계·HOURGLASS 는 기준 덱 것을
-    덮지 않게 따로 합치고, 번호를 밀 수 없는 구속·감쇠·강체벽 등과 설정(CONTROL·DATABASE)은 옮기지 않는다 — 예전엔 모두
-    Overwrite 로 합쳐 같은 번호의 기준 덱 정의·설정을 덮었고, 구속·감쇠·강체벽은 기준 덱 파트·셋을 가리켰다(v131 M2).
-    옮기지 않은 것은 _report_unmerged 가 알린다."""
+    덮지 않게 따로 합치고, 설정(CONTROL·DATABASE)은 옮기지 않는다 — 예전엔 모두 Overwrite 로 합쳐 같은 번호의 기준 덱 정의·
+    설정을 덮었고, 구속·감쇠·강체벽은 기준 덱 파트·셋을 가리켰다(v131 M2). 구속·부분 감쇠·강체벽·원문 D2R 은 지닌 번호를 밀어
+    따로 옮긴다(미룬 일 A34). 옮기지 않은 것은 _report_unmerged 가 알린다 → 옮기거나 따로 알린 키워드 집합을 돌려준다."""
     off = off or {}
     _merge_defines(target_importer.defineManager, new_importer.defineManager,
                    _raw_ids(target_importer, "DEFINE_COORDINATE_", all_lines=True))
@@ -345,12 +353,427 @@ def _merge_managers(target_importer, new_importer, off=None):
             method(new)
         except Exception as e:
             print(f"  Warning: {mgr_name} 병합 실패 (skip): {e}")
+    # 구속·부분 감쇠·강체벽·원문 D2R(미룬 일 A34) — 접촉을 고른 뒤(_drop_branch_contacts) 옮긴다: D2R 이 옮긴 접촉만 가리키게
+    handled = set()
+    pids = _merge_constraints(target_importer, new_importer, off, handled)
+    _merge_dampings(target_importer, new_importer, off, handled)
+    walls, wall_pids = _merge_rigidwalls(target_importer, new_importer, off, handled)
+    _merge_raw_d2r(target_importer, new_importer, off, walls, handled)
+    pm = target_importer.partManager
+    pm.maxID = max([pm.maxID or 0] + pids + wall_pids)   # 옮긴 CNRB·DISPLAY 벽 PID 뒤에서 다음 모드가 새 파트 번호를 받게
+    return handled
+
+
+# ── 구속·부분 감쇠·강체벽·D2R (미룬 일 A34) ──────────────────────────────────────────────────────────────────────────
+# 예전(v131 M2)엔 정수로 지닌 PID·NID·NSID 를 밀지 못해 옮기지 않고 🔴 + 종료 코드 3 이었다. 참조 번호에 가져온 덱 오프셋을 더해
+# 옮긴다 — 0(없음·전체)은 밀지 않는다. 제 번호(CNSID·ICID·JID·강체벽 ID·SWSET)는 기준 덱의 같은 종류 최댓값만큼 민다
+_CONS_KWS = ("CONSTRAINED_NODE_SET", "CONSTRAINED_NODE_SET_ID", "CONSTRAINED_NODAL_RIGID_BODY", "CONSTRAINED_NODAL_RIGID_BODY_TITLE",
+             "CONSTRAINED_INTERPOLATION", "CONSTRAINED_RIGID_BODIES", "CONSTRAINED_EXTRA_NODES_NODE", "CONSTRAINED_EXTRA_NODES_SET",
+             "CONSTRAINED_JOINT_SPHERICAL", "CONSTRAINED_JOINT_SPHERICAL_ID")
+_DAMP_KWS = ("DAMPING_PART_STIFFNESS", "DAMPING_PART_STIFFNESS_SET", "DAMPING_PART_MASS", "DAMPING_PART_MASS_SET")
+_RW_KWS = ("RIGIDWALL_PLANAR", "RIGIDWALL_PLANAR_ID", "RIGIDWALL_PLANAR_MOVING_FORCES", "RIGIDWALL_PLANAR_MOVING_FORCES_ID",
+           "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY", "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID")
+_D2R_KWS = ("DEFORMABLE_TO_RIGID_AUTOMATIC", "DEFORMABLE_TO_RIGID", "DEFORMABLE_TO_RIGID_INERTIA")
+
+
+def _sh(v, d):
+    """정수 참조 번호를 민다 — 0·빈 칸(없음·전체)과 정수가 아닌 값은 그대로."""
+    return v + d if isinstance(v, int) and not isinstance(v, bool) and v > 0 else v
+
+
+def _present(importer, kws):
+    interp = getattr(importer, "keywordInterpreted", {}) or {}
+    return [k for k in kws if interp.get(k, False)]
+
+
+def _lost(label, kws, n, why):
+    from KooCAEManager.KooElement import note_content_loss
+    print(f"  🔴 [IMPORT_MERGE_K] 가져온 덱의 {label} {n}개는 옮기지 않았다({', '.join('*' + k for k in kws)}) — {why}. 병합 뒤 직접 넣을 것")
+    note_content_loss(f"IMPORT_MERGE_K — 가져온 덱 {label}", n)
+
+
+def _part_like_pids(importer, raw=False):
+    """파트 번호 공간의 PID 를 지닌 카드의 PID — *CONSTRAINED_NODAL_RIGID_BODY(R16 "Part ID of the nodal rigid body")와 강체벽
+    DISPLAY 카드의 PID. raw 면 원문 CNRB 꼴(_INERTIA·_SPC 등 — 카드 1 첫 칸, _TITLE 은 제목 줄 다음)도 본다."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    pos = lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0
+    out = [o.pid for o in importer.constrainedManager.constrainedNodalRigidbodyList.values() if pos(getattr(o, "pid", 0))]
+    out += [w.display[0] for w in importer.additionalManager.rigidwalls.values() if getattr(w, "display", None) and pos(w.display[0])]
+    if raw:
+        dm = importer.dynaManager
+        fmts_all = getattr(dm, "_block_formats", None) or {}
+        interp = getattr(importer, "keywordInterpreted", {}) or {}
+        for kw, blocks in (getattr(dm, "_raw_keyword_dict", None) or {}).items():
+            if not kw.startswith("CONSTRAINED_NODAL_RIGID_BODY") or interp.get(kw, False):
+                continue
+            fmts = fmts_all.get(kw, [])
+            for bi, b in enumerate(blocks):
+                lines = [str(l) for l in b if not str(l).lstrip().startswith("$")]
+                lines = [l for l in (lines[1:] if "TITLE" in kw.split("_") else lines) if l.strip()]   # 빈 제목 줄도 제목이다
+                if lines:
+                    v = _whole_int(_first_field(lines[0], 20 if (bi < len(fmts) and fmts[bi] == "long") else 10))
+                    if v is not None and v > 0:
+                        out.append(v)
+    return out
+
+
+def _merge_constraints(target_importer, new_importer, off, handled):
+    """구속 — 해석한 열 꼴(NODE_SET·NODAL_RIGID_BODY·INTERPOLATION·RIGID_BODIES·EXTRA_NODES·JOINT_SPHERICAL)을 옮긴다. NSID·
+    NID·PID 는 오프셋만큼(PNODE 는 부호 그대로 — 음수는 전역 출력 뜻, R16), CNRB 의 PID 는 파트 번호 공간이라 PID 오프셋, 좌표계
+    CID 는 보존(곡선처럼 번호를 지키는 공통 DB). 제 번호 CNSID·ICID·JID 는 기준 덱 최댓값 뒤로. *CONSTRAINED_RIGID_BODIES(_SET) 은
+    KMM 리더가 구속 매니저에 넣지 않아(기존 결함) 옮기지 않고 알린다 → 옮긴 CNRB PID."""
+    tc, nc = target_importer.constrainedManager, new_importer.constrainedManager
+    present = _present(new_importer, _CONS_KWS + ("CONSTRAINED_RIGID_BODIES_SET",))
+    if not present:
+        return []
+    handled.update(present)
+    top = lambda cnt, *dicts: max([cnt or 0] + [k for dct in dicts for k in dct if isinstance(k, int)])
+
+    def move(src, dst, base, fix):
+        for k, obj in list(src.items()):
+            fix(obj, k + base)
+            dst[k + base] = obj
+
+    # NODE_SET(_ID) — 열쇠 = CNSID
+    def f_ns(o, k):
+        o.cnsid, o.nsid = k, _sh(o.nsid, off['nsid'])
+    move(nc.constrainedNodeSetList, tc.constrainedNodeSetList, top(tc.maxCNSID, tc.constrainedNodeSetList), f_ns)
+    tc.maxCNSID = top(tc.maxCNSID, tc.constrainedNodeSetList)
+    # INTERPOLATION — 열쇠 = ICID(기준 덱 원문 _LOCAL·_SPOTWELD 의 번호도 넘는다). ITYP 1 이면 INID 는 절점 셋(R16)
+    def f_ip(o, k):
+        o.icid, o.dnid = k, _sh(o.dnid, off['nid'])
+        o.inid = [_sh(x, off['nsid'] if o.ityp == 1 else off['nid']) for x in o.inid]
+    move(nc.constrainedInterpolationList, tc.constrainedInterpolationList,
+         max(top(tc.maxICID, tc.constrainedInterpolationList), _raw_card1_max(target_importer, "CONSTRAINED_INTERPOLATION")), f_ip)
+    tc.maxICID = top(tc.maxICID, tc.constrainedInterpolationList)
+    # NODAL_RIGID_BODY(_TITLE) — 열쇠는 안쪽 번호
+    pids = []
+
+    def f_nrb(o, k):
+        o.cnsid, o.pid, o.nsid = k, _sh(o.pid, off['pid']), _sh(o.nsid, off['nsid'])
+        o.pnode = -_sh(-o.pnode, off['nid']) if isinstance(o.pnode, int) and o.pnode < 0 else _sh(o.pnode, off['nid'])
+        if isinstance(o.pid, int) and o.pid > 0:
+            pids.append(o.pid)
+    move(nc.constrainedNodalRigidbodyList, tc.constrainedNodalRigidbodyList, top(tc.maxCNRBID, tc.constrainedNodalRigidbodyList), f_nrb)
+    tc.maxCNRBID = top(tc.maxCNRBID, tc.constrainedNodalRigidbodyList)
+    # RIGID_BODIES — 구속 매니저가 덱 블록을 다 지니고 셋 꼴이 없을 때만 옮긴다. 지금 리더(SetConstrained)는 'RIGID_BODY' 로 이름을
+    # 견줘 *CONSTRAINED_RIGID_BODIES(_SET) 을 매니저에 넣지 않는다(해석 표시만 — 모든 출력에서 빠지는 기존 결함, 보고)
+    rb_kws = [k for k in present if k.startswith("CONSTRAINED_RIGID_BODIES")]
+    raw_n = getattr(new_importer.dynaManager, "_raw_keyword_dict", None) or {}
+    n_rb = sum(len(raw_n.get(k) or []) for k in rb_kws)
+    if rb_kws and ("CONSTRAINED_RIGID_BODIES_SET" in rb_kws or len(nc.constrainedRigidbodyList) != n_rb):
+        _lost("강체 묶음 구속", rb_kws, n_rb, "KMM 이 이 구속을 읽지 못한다(덱을 읽을 때부터 빠진다) — 셋 꼴은 PIDC 가 파트 셋인지 남지 "
+              "않는다. 밀 번호를 정할 수 없다")
+    else:
+        def f_rb(o, k):
+            o.icid = k
+            o.PIDLList = [_sh(p, off['pid']) for p in o.PIDLList]
+            o.PIDCList = [_sh(p, off['pid']) for p in o.PIDCList]
+        move(nc.constrainedRigidbodyList, tc.constrainedRigidbodyList, top(tc.maxCRBID, tc.constrainedRigidbodyList), f_rb)
+        tc.maxCRBID = top(tc.maxCRBID, tc.constrainedRigidbodyList)
+    # EXTRA_NODES_NODE·_SET
+    def f_en(o, k):
+        o.cnsid, o.pid, o.nid = k, _sh(o.pid, off['pid']), _sh(o.nid, off['nid'])
+
+    def f_es(o, k):
+        o.cnsid, o.pid, o.nsid = k, _sh(o.pid, off['pid']), _sh(o.nsid, off['nsid'])
+    move(nc.constrainedExtraNodesNodeList, tc.constrainedExtraNodesNodeList, top(tc.maxCENID, tc.constrainedExtraNodesNodeList), f_en)
+    tc.maxCENID = top(tc.maxCENID, tc.constrainedExtraNodesNodeList)
+    move(nc.constrainedExtraNodesSetList, tc.constrainedExtraNodesSetList, top(tc.maxCESID, tc.constrainedExtraNodesSetList), f_es)
+    tc.maxCESID = top(tc.maxCESID, tc.constrainedExtraNodesSetList)
+    # JOINT_SPHERICAL(_ID) — 두 목록이 안쪽 번호(maxCJSID)를 같이 쓴다. JID 는 모든 관절에서 하나여야 한다(R16) — 기준 덱 원문
+    # *CONSTRAINED_JOINT_…_ID 의 번호도 넘는다
+    base = top(tc.maxCJSID, tc.constrainedJointSphericalList, tc.constrainedJointSphericalIDList)
+    jid = max([0] + [o.id for o in tc.constrainedJointSphericalIDList.values() if isinstance(o.id, int)]
+              + [_raw_card1_max(target_importer, "CONSTRAINED_JOINT_", tok="ID")])
+
+    def f_js(o, k):
+        o.cnsid = k
+        o.n1, o.n2, o.n3, o.n4, o.n5, o.n6 = (_sh(n, off['nid']) for n in (o.n1, o.n2, o.n3, o.n4, o.n5, o.n6))
+
+    def f_jsid(o, k):
+        f_js(o, k)
+        o.id = _sh(o.id, jid)
+    move(nc.constrainedJointSphericalList, tc.constrainedJointSphericalList, base, f_js)
+    move(nc.constrainedJointSphericalIDList, tc.constrainedJointSphericalIDList, base, f_jsid)
+    tc.maxCJSID = top(tc.maxCJSID, tc.constrainedJointSphericalList, tc.constrainedJointSphericalIDList)
+    return pids
+
+
+def _merge_dampings(target_importer, new_importer, off, handled):
+    """부분 감쇠(*DAMPING_PART_STIFFNESS·_MASS 와 _SET) — PID·PSID 를 민다. 곡선 LCID 는 보존(곡선 병합 규칙). *DAMPING_GLOBAL 은
+    설정이라 기준 덱 것을 쓴다(그대로)."""
+    td, nd = target_importer.dampingManager, new_importer.dampingManager
+    handled.update(_present(new_importer, _DAMP_KWS))
+    items = [(k, v) for k, v in nd.dampings.items() if getattr(v, "dtype", None) in _DAMP_KWS and isinstance(k, int)]
+    if not items:
+        return
+    base = max([td.maxid or 0] + [k for k in td.dampings if isinstance(k, int)])
+    for k, dmp in items:
+        if hasattr(dmp, "pid"):
+            dmp.pid = _sh(dmp.pid, off['pid'])
+        if hasattr(dmp, "psid"):
+            dmp.psid = _sh(dmp.psid, off['psid'])
+        dmp.did = k + base
+        td.dampings[dmp.did] = dmp
+    td.maxid = max([td.maxid or 0] + [k for k in td.dampings if isinstance(k, int)])
+
+
+def _merge_rigidwalls(target_importer, new_importer, off, handled):
+    """강체벽(*RIGIDWALL_PLANAR 네 꼴·GEOMETRIC_FLAT_DISPLAY) — NSID·NSIDEX·SSID·N1~N4·DISPLAY PID 를 밀고 벽 번호는 기준 덱
+    최댓값 뒤로, 기준 덱 벽 뒤에 덱 차례대로 붙인다. BOXID 벽은 *DEFINE_BOX 를 옮기지 않아 옮기지 않는다. 기준 덱에 원문 벽(KMM 이
+    해석하지 않는 꼴)이 있으면 가져온 벽을 옮기지 않는다 — 원문 벽은 해석한 벽 뒤에 써서, 넣으면 원문 벽 차례(D2R ENTNO 는 벽 차례,
+    R16 Remark 2)가 밀린다. → ((기준 덱 벽 수, 옮긴 가져온 벽 수, 가져온 벽을 모두 덱 차례대로 옮겼나), 옮긴 DISPLAY PID)."""
+    ta, na = target_importer.additionalManager, new_importer.additionalManager
+    present = _present(new_importer, _RW_KWS)
+    handled.update(present)
+    walls = list(na.rigidwalls.values())
+    n_before = len(ta.rigidwalls)
+    raw_new = any(True for _ in _raw_blocks(new_importer, "RIGIDWALL_"))
+    if not walls:
+        return (n_before, 0, not raw_new), []
+    if any(True for _ in _raw_blocks(target_importer, "RIGIDWALL_")):
+        _lost("강체벽", present, len(walls), "기준 덱에 KMM 이 해석하지 않는 원문 강체벽이 있다 — 원문 벽은 해석한 벽 뒤에 써서 가져온 벽을 "
+              "넣으면 원문 벽 차례(D2R CODE 1·3 의 ENTNO, R16 Remark 2)가 밀린다")
+        return (n_before, 0, False), []
+    base = max([ta.maxRWID or 0] + [k for k in ta.rigidwalls if isinstance(k, int)])
+    boxed, pids, n = [], [], 0
+    for w in walls:
+        if getattr(w, "BOXID", 0):
+            boxed.append(w.kw.lstrip("*"))
+            continue
+        w.NSID, w.NSIDEX = _sh(w.NSID, off['nsid']), _sh(w.NSIDEX, off['nsid'])
+        if hasattr(w, "SSID"):
+            w.SSID = _sh(w.SSID, off['ssid'])
+        for a in ("N1", "N2", "N3", "N4"):
+            if hasattr(w, a):
+                setattr(w, a, _sh(getattr(w, a), off['nid']))
+        if getattr(w, "display", None):
+            w.display = (_sh(w.display[0], off['pid']),) + tuple(w.display[1:])
+            if isinstance(w.display[0], int) and w.display[0] > 0:
+                pids.append(w.display[0])
+        w.ID += base
+        ta.rigidwalls[w.ID] = w
+        ta.maxRWID = max(ta.maxRWID or 0, w.ID)
+        n += 1
+    if boxed:
+        _lost("BOXID 강체벽", sorted(set(boxed)), len(boxed), "*DEFINE_BOX 를 옮기지 않아 상자 번호를 밀 수 없다")
+    return (n_before, n, not boxed and not raw_new), pids
+
+
+def _cards(block, w):
+    """원문 블록 → [(줄 자리, 칸 글 목록)] — 주석 줄과 끝 빈 줄은 뺀다(가운데 빈 줄은 기본값 카드). 콤마 줄은 콤마로 나눈다."""
+    idx = [i for i, l in enumerate(block) if not str(l).lstrip().startswith("$")]
+    while idx and not str(block[idx[-1]]).strip():
+        idx.pop()
+    out = []
+    for i in idx:
+        s = str(block[i]).rstrip("\r\n")
+        out.append((i, [x.strip() for x in (s.split(",") if "," in s else [s[k:k + w] for k in range(0, max(len(s), w), w)])]))
+    return out
+
+
+def _put_field(line, k, w, value):
+    """원문 카드 줄의 k 번째 칸을 정수 value 로 — 칸 폭·콤마 꼴은 그대로, 줄 끝 개행도. 칸에 들지 않으면 None."""
+    s = str(line)
+    nl = s[len(s.rstrip("\r\n")):]
+    body, txt = s[:len(s) - len(nl)], str(value)
+    if "," in body:
+        f = body.split(",")
+        f += [""] * (k + 1 - len(f))
+        f[k] = txt
+        return ",".join(f) + nl
+    if len(txt) > w:
+        return None
+    body = body.ljust((k + 1) * w)
+    return body[:k * w] + txt.rjust(w) + body[(k + 1) * w:] + nl
+
+
+def _raw_card1_max(importer, prefix, tok=None):
+    """원문 블록(prefix 로 시작, tok 을 주면 이름 토막에 tok 이 있는 것) 첫 데이터 줄 첫 칸의 최댓값 — 제 번호를 넘기 위한 값이라
+    넉넉해도 된다."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    top = 0
+    for kw, lines, w in _raw_blocks(importer, prefix):
+        if (tok and tok not in kw.split("_")) or not lines:
+            continue
+        v = _whole_int(_first_field(lines[0], w))
+        if v is not None:
+            top = max(top, v)
+    return top
+
+
+def _append_raw_block(target_importer, kw, block, src_importer, src_bi):
+    """가져온 원문 블록을 기준 덱 원문 끝에 더한다 — 블록과 1:1 인 형식·10칸 절점·출처 목록도 같이(길이가 블록 수와 맞을 때만,
+    _DropRawBlocks 와 같은 규칙). 원문 기록기는 블록 객체로 형식(long '+' 등)을 찾는다."""
+    tm, sm = target_importer.dynaManager, src_importer.dynaManager
+    if getattr(tm, "_raw_keyword_dict", None) is None:
+        tm._raw_keyword_dict = {}
+    blocks = tm._raw_keyword_dict.setdefault(kw, [])
+    for a in ("_block_formats", "_block_tennodes", "_include_sources"):
+        tmeta, smeta = getattr(tm, a, None), getattr(sm, a, None)
+        if not isinstance(tmeta, dict):
+            continue
+        if kw not in tmeta and not blocks:
+            tmeta[kw] = []
+        lst = tmeta.get(kw)
+        if isinstance(lst, list) and len(lst) == len(blocks):
+            sl = smeta.get(kw) if isinstance(smeta, dict) else None
+            lst.append(sl[src_bi] if isinstance(sl, list) and src_bi < len(sl) else None)
+    blocks.append(block)
+    seen = getattr(tm, "_raw_keywords_seen", None)
+    if isinstance(seen, list) and kw not in seen:
+        seen.append(kw)
+
+
+def _merge_raw_d2r(target_importer, new_importer, off, walls, handled):
+    """원문 *DEFORMABLE_TO_RIGID_AUTOMATIC·*DEFORMABLE_TO_RIGID·_INERTIA(KMM 은 덱 D2R 을 원문 그대로 둔다) — 칸 글을 고쳐 기준 덱
+    원문 끝에 더한다(칸 폭·콤마 꼴 그대로). AUTOMATIC: SWSET·RELSW 는 기준 덱 세트 번호(원문 + KMM 이 만든 것) 최댓값만큼,
+    ENTNO 는 CODE 2·4 면 접촉 번호(옮긴 접촉만), CODE 1·3 이면 벽 차례(R16 Remark 2 — 기준 덱 벽 뒤로 붙으므로 기준 덱 벽 수만큼,
+    가져온 벽을 모두 차례대로 옮겼을 때만), D2R·R2D 카드의 PID(PTYPE PART → PID, PSET → PSID)·LRB 를 민다. 밀 번호를 정할 수 없는
+    세트(옮기지 않은 파트·셋·접촉·벽, 카드 수가 카드 2 와 다름, 칸이 넘침)는 옮기지 않고, 그 세트를 RELSW 로 가리키는 세트도 함께
+    남긴다(짝 한쪽만 옮기면 없는 SWSET 을 가리킨다). 데이터 카드 없는 *DEFORMABLE_TO_RIGID(재시작 전환용 표지)는 기준 덱에 없을 때
+    표지만 더한다."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    sm, tm = new_importer.dynaManager, target_importer.dynaManager
+    raw_s = getattr(sm, "_raw_keyword_dict", None) or {}
+    interp = getattr(new_importer, "keywordInterpreted", {}) or {}
+    kws = [k for k in _D2R_KWS if raw_s.get(k) and not interp.get(k, False)]
+    empties = getattr(sm, "_empty_keyword_names", None) or []
+    if not kws and "DEFORMABLE_TO_RIGID" not in empties:
+        return
+    fmts_s = getattr(sm, "_block_formats", None) or {}
+    pm = new_importer.partManager
+    parts = set(pm.parts) | set(getattr(pm, "partsRigid", {}))
+    psets = set(getattr(pm, "partSets", {}))
+    cids = set(new_importer.contactManager.contacts)
+    n_walls, n_moved, walls_ok = walls
+    sw_off = max([0] + [k for k in target_importer.additionalManager.d2r_automatics if isinstance(k, int)]
+                 + [_raw_card1_max(target_importer, "DEFORMABLE_TO_RIGID_AUTOMATIC")])
+    ok_p = lambda p: p + off['pid'] in parts
+
+    def part_card(f, d2r):
+        """D2R(PID LRB PTYPE)·R2D(PID PTYPE) 카드 → ([(칸 자리, 새 값)], 까닭)."""
+        f = f + [""] * 3
+        pid, ptype = _whole_int(f[0]), (f[2] if d2r else f[1]).strip().upper() or "PART"
+        if pid is None or pid <= 0:
+            return [], f"PID 칸 {f[0]!r}"
+        if ptype == "PSET":
+            if pid + off['psid'] not in psets:
+                return [], f"파트 셋 {pid} 를 옮기지 않았다"
+            ed = [(0, pid + off['psid'])]
+        elif ptype == "PART":
+            if not ok_p(pid):
+                return [], f"파트 {pid} 를 옮기지 않았다"
+            ed = [(0, pid + off['pid'])]
+        else:
+            return [], f"PTYPE {ptype!r}"
+        lrb = (_whole_int(f[1]) or 0) if d2r else 0
+        if lrb > 0:
+            if not ok_p(lrb):
+                return [], f"LRB 파트 {lrb} 를 옮기지 않았다"
+            ed.append((1, lrb + off['pid']))
+        return ed, None
+
+    recs = []   # [키워드, 블록 자리, 새 블록 또는 None, 까닭, SWSET, RELSW]
+    for kw in kws:
+        fmts = fmts_s.get(kw, [])
+        for bi, b in enumerate(raw_s[kw]):
+            w = 20 if (bi < len(fmts) and fmts[bi] == "long") else 10
+            cards, edits, why, sw, rel = _cards(b, w), [], None, None, 0
+            if kw == "DEFORMABLE_TO_RIGID_AUTOMATIC":
+                c1 = (cards[0][1] if cards else []) + [""] * 8
+                c2 = (cards[1][1] if len(cards) > 1 else []) + [""] * 8
+                sw, code, entno, rel = _whole_int(c1[0]), _whole_int(c1[1]) or 0, _whole_int(c1[5]) or 0, _whole_int(c1[6]) or 0
+                nd, nr = _whole_int(c2[4]) or 0, _whole_int(c2[5]) or 0
+                if sw is None or len(cards) < 2:
+                    why = "카드 1·2 를 읽지 못했다"
+                elif len(cards) - 2 != nd + nr:
+                    why = f"D2R·R2D 카드 수({len(cards) - 2})가 카드 2 의 D2R {nd}·R2D {nr} 와 다르다"
+                else:
+                    li = cards[0][0]
+                    if sw_off:
+                        edits.append((li, 0, sw + sw_off))
+                        if rel > 0:
+                            edits.append((li, 6, rel + sw_off))
+                    if code in (1, 3) and entno > 0:
+                        if walls_ok and entno <= n_moved:
+                            edits.append((li, 5, entno + n_walls))
+                        else:
+                            why = (f"강체벽 차례 ENTNO {entno} 를 맞출 수 없다 — 가져온 강체벽을 모두 옮기지 못했거나(원문 벽·BOXID·기준 덱 "
+                                   f"원문 벽) 그 차례의 벽이 없다")
+                    elif code in (2, 4) and entno > 0:
+                        if entno + off['cid'] in cids:
+                            edits.append((li, 5, entno + off['cid']))
+                        else:
+                            why = f"가리키는 접촉 {entno} 를 옮기지 않았다(원문·가지 접촉 또는 없는 번호)"
+                    for j, (lj, f) in enumerate(cards[2:]):
+                        if why:
+                            break
+                        ed, why = part_card(f, j < nd)
+                        edits += [(lj, k, v) for k, v in ed]
+            elif kw == "DEFORMABLE_TO_RIGID":
+                for lj, f in cards:
+                    ed, why = part_card(f, True)
+                    if why:
+                        break
+                    edits += [(lj, k, v) for k, v in ed]
+            else:   # _INERTIA — 카드 셋(PID / XC YC ZC TM / IXX…)마다 PID
+                if not cards or len(cards) % 3:
+                    why = f"카드 {len(cards)}줄이 PID·질량 중심·관성 세 줄 묶음으로 나누어떨어지지 않는다"
+                for lj, f in cards[::3]:
+                    if why:
+                        break
+                    pid = _whole_int((f + [""])[0])
+                    if pid is None or pid <= 0 or not ok_p(pid):
+                        why = f"파트 {(f + [''])[0]!r} 를 옮기지 않았다"
+                    else:
+                        edits.append((lj, 0, pid + off['pid']))
+            new = None
+            if not why:
+                new = list(b)
+                for lj, k, v in edits:
+                    s = _put_field(new[lj], k, w, v)
+                    if s is None:
+                        why = f"번호 {v} 가 {w}칸을 넘는다"
+                        new = None
+                        break
+                    new[lj] = s
+            recs.append([kw, bi, new, why, sw if kw == "DEFORMABLE_TO_RIGID_AUTOMATIC" else None, rel])
+    # 짝 — 옮기지 않은 세트(또는 가져온 덱에 없는 세트)를 RELSW 로 가리키는 세트도 남긴다
+    by_sw = {r[4]: r for r in recs if r[4] is not None}
+    changed = True
+    while changed:
+        changed = False
+        for r in recs:
+            if r[3] is None and r[5] > 0:
+                p = by_sw.get(r[5])
+                if p is None or p[3] is not None:
+                    r[2], r[3] = None, (f"짝 RELSW {r[5]} 가 가져온 덱에 없다" if p is None else f"짝 SWSET {r[5]} 를 옮기지 않았다")
+                    changed = True
+    for r in recs:
+        if r[2] is not None:
+            _append_raw_block(target_importer, r[0], r[2], new_importer, r[1])
+    traw = getattr(tm, "_raw_keyword_dict", None) or {}
+    temp = getattr(tm, "_empty_keyword_names", None)
+    if "DEFORMABLE_TO_RIGID" in empties and not traw.get("DEFORMABLE_TO_RIGID") and isinstance(temp, list) \
+            and "DEFORMABLE_TO_RIGID" not in temp:
+        temp.append("DEFORMABLE_TO_RIGID")
+    handled.update(kws)
+    if "DEFORMABLE_TO_RIGID" in empties:
+        handled.add("DEFORMABLE_TO_RIGID")
+    bad = [r for r in recs if r[2] is None]
+    if bad:
+        _lost("D2R 세트", sorted({r[0] for r in bad}), len(bad),
+              "; ".join(f"*{r[0]}" + (f" SWSET {r[4]}" if r[4] is not None else f" 블록 {r[1] + 1}") + f": {r[3]}" for r in bad[:4])
+              + (" …" if len(bad) > 4 else ""))
 
 
 # 기준 덱 설정을 쓰므로 옮기지 않아도 되는 것(알리기만 한다). *PARAMETER 는 읽을 때 값을 이미 넣었다
 _SETTINGS_PREFIX = ("CONTROL_", "DATABASE_", "TITLE", "PARAMETER", "DAMPING_GLOBAL", "INCLUDE_PATH")
 _SKIP = {"_INCLUDE_PASSTHROUGH", "INCLUDE", "KEYWORD", "END"}
-# 해석은 하지만 병합하지 않는 것 — 정수로 지닌 PID·NSID·NID·SSID 를 밀 수 없어 합치면 기준 덱 파트·셋을 가리킨다
+# 해석은 하지만 병합하지 않는 것 — 정수로 지닌 PID·NSID·NID·SSID 를 밀 수 없어 합치면 기준 덱 파트·셋을 가리킨다. 구속·부분
+# 감쇠·강체벽·D2R 가운데 밀어 옮기는 꼴(_CONS_KWS·_DAMP_KWS·_RW_KWS·_D2R_KWS, 미룬 일 A34)은 _merge_managers 가 처리했다고 돌려준다
 _NOT_MERGED_PREFIX = ("LOAD_", "INITIAL_", "CONSTRAINED_", "DAMPING_", "RIGIDWALL_", "INTERFACE_", "DEFORMABLE_TO_RIGID",
                       "BOUNDARY_NON_REFLECTING")
 _CONFLICTS = []   # 같은 번호·다른 내용(곡선·HOURGLASS) — import_merge_k 끝에서 🔴 로 알린다
@@ -542,10 +965,11 @@ def _drop_branch_contacts(new_importer):
         note_content_loss("IMPORT_MERGE_K — 가지를 가리키는 접촉", len(bad))
 
 
-def _report_unmerged(new_importer):
+def _report_unmerged(new_importer, handled=frozenset()):
     """가져온 덱에서 병합하지 못한 것을 알린다 — 원문 블록(KMM 이 해석하지 않는 키워드)과, 해석했지만 병합하지 않는 하중·초기
-    조건·구속·부분 감쇠·강체벽·INTERFACE. 모델 카드는 🔴 + 종료 코드 3(카드 소실 장부), 설정(CONTROL·DATABASE·TITLE·PARAMETER·
-    DAMPING_GLOBAL)은 기준 덱 것을 쓰므로 알리기만 한다(v131 M2)."""
+    조건·INTERFACE·비반사 경계. 모델 카드는 🔴 + 종료 코드 3(카드 소실 장부), 설정(CONTROL·DATABASE·TITLE·PARAMETER·
+    DAMPING_GLOBAL)은 기준 덱 것을 쓰므로 알리기만 한다(v131 M2). handled 는 _merge_managers 가 옮겼거나 따로 알린 키워드다(구속·
+    부분 감쇠·강체벽·원문 D2R — 미룬 일 A34)."""
     from KooCAEManager.KooElement import note_content_loss
     mgr = new_importer.dynaManager
     raw = getattr(mgr, "_raw_keyword_dict", None) or {}
@@ -555,7 +979,7 @@ def _report_unmerged(new_importer):
         counts.setdefault(k, 0)
     lost, settings = [], []
     for kw, n in counts.items():
-        if kw in _SKIP:   # *INCLUDE 는 읽을 때 펼쳤다. *INCLUDE_TRANSFORM 등 변형은 원문으로 남아 옮기지 못한다 — 예전엔 건너뛰어 조용히 빠졌다(리뷰 R3)
+        if kw in _SKIP or kw in handled:   # *INCLUDE 는 읽을 때 펼쳤다. *INCLUDE_TRANSFORM 등 변형은 원문으로 남아 옮기지 못한다 — 예전엔 건너뛰어 조용히 빠졌다(리뷰 R3)
             continue
         if kw.startswith(_SETTINGS_PREFIX):
             settings.append((kw, n))
@@ -567,8 +991,8 @@ def _report_unmerged(new_importer):
     if lost:
         print(f"  🔴 [IMPORT_MERGE_K] 가져온 덱의 다음 카드는 옮기지 못했다 — 병합 결과에 없다: "
               f"{', '.join(f'*{k}({n})' if n else '*' + k for k, n in lost)}")
-        print("     원문 키워드(KMM 이 해석하지 않는 것)와 하중·초기 조건·구속·부분 감쇠·강체벽·INTERFACE 는 참조 번호를 함께 밀 수 "
-              "없어 옮기지 않는다. 가져올 덱에서 빼거나 병합 뒤 직접 넣을 것")
+        print("     원문 키워드(KMM 이 해석하지 않는 것)와 하중·초기 조건·INTERFACE·비반사 경계는 참조 번호를 함께 밀지 않아 옮기지 "
+              "않는다. 가져올 덱에서 빼거나 병합 뒤 직접 넣을 것")
         for kw, n in lost:
             note_content_loss(f"IMPORT_MERGE_K — 가져온 덱 *{kw}", max(n, 1))
 

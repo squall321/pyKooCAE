@@ -10,11 +10,17 @@
 - MID/EOSID/HGID·곡선 LCID·좌표계 CID 는 **그대로 보존**한다. 재료·곡선은 공통 DB로 취급한다(재질이 곡선 번호를 참조하므로 곡선만 밀 수 없다).
 - 기존 모델에 **없는 번호만 새로 추가**한다. 곡선·좌표계·HOURGLASS 가 같은 번호인데 내용이 다르면 기준 덱 것을 남기고 🔴 + 종료 코드 3 으로 알린다(v131).
 - 경계 조건(*BOUNDARY_SPC_*·*BOUNDARY_PRESCRIBED_MOTION_*·PZEPOT)은 기준 덱 번호 뒤 새 번호로 더한다. 절점·절점 셋·강체 PID 참조는 오프셋을 따라간다.
-- 번호를 함께 밀 수 없는 카드 — 구속(*CONSTRAINED_*)·부분 감쇠(*DAMPING_PART_*)·강체벽(*RIGIDWALL_*)·*INTERFACE_*·*DEFORMABLE_TO_RIGID*·하중(*LOAD_*)·초기 조건(*INITIAL_*), 그리고 KMM 이 해석하지 않는 원문 키워드 — 는 **옮기지 않고** 🔴 + 종료 코드 3('카드 소실')으로 알린다.
+- 구속·부분 감쇠·강체벽·덱 D2R 은 지닌 번호를 **같이 밀어 옮긴다**(2026-12-01, 미룬 일 A34). 0(없음·전체)은 밀지 않는다.
+  - 구속: *CONSTRAINED_NODE_SET(_ID) NSID·*CONSTRAINED_NODAL_RIGID_BODY(_TITLE) PID(파트 번호 공간)·NSID·PNODE(부호 그대로)·*CONSTRAINED_INTERPOLATION DNID·INID(ITYP 1 이면 절점 셋)·*CONSTRAINED_EXTRA_NODES_NODE/_SET PID·NID/NSID·*CONSTRAINED_JOINT_SPHERICAL(_ID) N1~N6. 제 번호 CNSID·ICID·JID 는 기준 덱의 같은 종류 최댓값(원문 관절 _ID·원문 INTERPOLATION 포함)만큼 민다. 좌표계 CID 는 보존.
+  - 부분 감쇠: *DAMPING_PART_STIFFNESS·*DAMPING_PART_MASS(_SET) PID·PSID(곡선 LCID 는 보존).
+  - 강체벽: *RIGIDWALL_PLANAR(_ID)·_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 의 NSID·NSIDEX·SSID·N1~N4·DISPLAY PID 를 밀고, 벽 번호는 기준 덱 최댓값 뒤로, **기준 덱 벽 뒤에 덱 차례대로** 붙인다.
+  - 덱 D2R(KMM 은 원문으로 둔다): *DEFORMABLE_TO_RIGID_AUTOMATIC 의 SWSET·RELSW(기준 덱 세트 번호 최댓값만큼), ENTNO(CODE 2·4 는 접촉 번호, CODE 1·3 은 벽 차례 — R16 Remark 2, 기준 덱 벽 수만큼), D2R·R2D 카드의 PID(PTYPE PART → 파트, PSET → 파트 셋)·LRB, *DEFORMABLE_TO_RIGID 의 PID·LRB, *DEFORMABLE_TO_RIGID_INERTIA 의 PID. 원문 칸 폭(10·long 20·콤마)은 그대로 두고 그 칸 글만 바꾼다. 데이터 카드 없는 *DEFORMABLE_TO_RIGID 표지는 기준 덱에 없을 때 표지만 더한다.
+  - 가져온 덱에 *CONSTRAINED_NODAL_RIGID_BODY·DISPLAY 강체벽이 있으면 PID 오프셋이 기준 덱의 CNRB(원문 꼴 포함)·DISPLAY PID 도 넘는다 — 그런 카드가 없으면 예전 오프셋 그대로다.
+- 밀 번호를 정할 수 없는 것은 **옮기지 않고** 🔴 + 종료 코드 3('카드 소실')으로 알린다 — BOXID 강체벽(*DEFINE_BOX 를 옮기지 않는다), 기준 덱에 KMM 이 해석하지 않는 원문 강체벽이 있을 때의 가져온 벽(원문 벽은 해석한 벽 뒤에 써서 넣으면 원문 벽 차례가 밀린다), 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 세트와 그 세트를 RELSW 로 가리키는 세트, KMM 이 읽지 못하는 *CONSTRAINED_RIGID_BODIES(_SET)(기존 결함 — 덱을 읽을 때부터 빠진다), 그리고 *INTERFACE_*·하중(*LOAD_*)·초기 조건(*INITIAL_*)·비반사 경계·KMM 이 해석하지 않는 원문 키워드.
 - 설정 카드(*CONTROL_*·*DATABASE_*·*DAMPING_GLOBAL·*TITLE·*PARAMETER)는 **기준 덱 것을 쓴다**(가져온 덱 설정은 옮기지 않고 알린다).
 - 새 파일의 `*INCLUDE` 는 모두 인라인하며, IGA passthrough 는 비활성화한다.
 
-> v131(2026-11-04) 전에는 PSID·LCID 오프셋이 늘 0 이었고(속성 이름 잘못), 같은 번호의 기준 덱 곡선·경계 조건·HOURGLASS·CONTROL 설정을 가져온 것으로 덮어썼으며, 구속·감쇠·강체벽은 밀리지 않은 PID·NSID 로 기준 덱 파트·셋을 가리켰다. 원문 블록·하중·초기 조건은 경고 없이 사라졌다.
+> v131(2026-11-04) 전에는 PSID·LCID 오프셋이 늘 0 이었고(속성 이름 잘못), 같은 번호의 기준 덱 곡선·경계 조건·HOURGLASS·CONTROL 설정을 가져온 것으로 덮어썼으며, 구속·감쇠·강체벽은 밀리지 않은 PID·NSID 로 기준 덱 파트·셋을 가리켰다. 원문 블록·하중·초기 조건은 경고 없이 사라졌다. v131 부터 미룬 일 A34 전까지는 구속·부분 감쇠·강체벽·D2R 을 옮기지 않고 🔴 + 종료 코드 3 으로 알렸다.
 
 사용 케이스 (docstring 기준): 신규 파트를 따로 모델링한 뒤 기존 모델에 합치기, 멀티 모델 통합(조립 시뮬레이션 빌드).
 
@@ -72,7 +78,7 @@ ImportFile,new_part.k
 3. **오프셋 적용** — `_apply_offsets()` 가 새 매니저들의 ID 에 offset 을 가한다. NODE/SECTION/PART/NODESET/SEGMENTSET/CONTACT/DEFINE 순으로 처리하며 **MAT/EOS/HG 는 건드리지 않는다**. 각 파트의 `elementManager.OffsetID(eid, elem_set_sid)` 는 직접 호출하고(KooPart.OffsetID 가 파트별 elementManager 를 처리하지 않는 한계 우회), PID/PSID 는 수동으로 `+= offset` 한다 (KooImportMerger.py:56-57, 114-168).
 4. **dict re-key** — `OffsetID` 는 객체의 `.id` 만 바꾸고 dict key 는 그대로 두므로, `_rekey_all_managers()` 로 모든 매니저 dict 를 새 id 기준으로 재구성한다. 이를 빠뜨리면 Overwrite 시 기존 모델의 같은 key 를 덮어쓰는 버그가 생긴다 (KooImportMerger.py:170-172, 175-222).
 5. **재료 병합** — `_merge_materials()` 가 기존에 **없는 MID/EOSID/HGID 만** 추가한다(충돌 시 기존 보존). `maxid` 는 양쪽 max 로 갱신한다 (KooImportMerger.py:59-61, 225-242).
-6. **나머지 매니저 통합** — `_merge_managers()` 는 번호를 민 매니저(node/part/section/nodeset/segmentset/contact)만 `OverwritefromXxx(new)` 로 합친다. 곡선·좌표계(`_merge_defines`)·HOURGLASS(`_merge_hourglasses`)는 없는 번호만 더하고 같은 번호·다른 내용을 충돌로 모은다. 경계 조건(`_merge_boundaries`)은 새 번호로 더한다. 구속·감쇠·강체벽 등과 CONTROL·DATABASE 매니저는 합치지 않는다. 마지막으로 `dynaImporter.SyncronizeMaxID()` 로 통합 maxID 를 맞춘다.
+6. **나머지 매니저 통합** — `_merge_managers()` 는 번호를 민 매니저(node/part/section/nodeset/segmentset/contact)만 `OverwritefromXxx(new)` 로 합친다. 곡선·좌표계(`_merge_defines`)·HOURGLASS(`_merge_hourglasses`)는 없는 번호만 더하고 같은 번호·다른 내용을 충돌로 모은다. 경계 조건(`_merge_boundaries`)은 새 번호로 더한다. 구속(`_merge_constraints`)·부분 감쇠(`_merge_dampings`)·강체벽(`_merge_rigidwalls`)·덱 D2R 원문(`_merge_raw_d2r`)은 지닌 번호를 밀어 옮기고(미룬 일 A34), CONTROL·DATABASE 매니저는 합치지 않는다. 마지막으로 `dynaImporter.SyncronizeMaxID()` 로 통합 maxID 를 맞춘다.
 7. **옮기지 못한 것 알리기** — `_report_unmerged()` 가 가져온 덱의 키워드를 훑어, 원문 키워드와 합치지 않는 키워드(위 목록)는 🔴 와 함께 '카드 소실' 장부에 적고(KMM 이 끝에서 종료 코드 3), 설정 카드는 알리기만 한다. 번호 충돌(곡선·HOURGLASS)도 같은 장부에 적는다.
 
 ### 4.3 출력
@@ -85,10 +91,11 @@ ImportFile,new_part.k
 
 - **MID 충돌 시 소스 재료가 무시됨**: 같은 MID 가 양쪽에 있으면 기존(타깃) 모델 재료가 유지되고, 가져온 모델의 동일 MID 재료는 추가되지 않는다. 두 모델이 서로 다른 재료에 같은 MID 를 쓰면 가져온 파트가 의도와 다른 재료를 참조하게 된다 — 사전 MID 정리 필요(곡선·HOURGLASS 는 내용이 다르면 🔴 로 알리지만 재질은 알리지 않는다).
 - **MAT/EOS/HG·곡선·좌표계는 ID 보존**, 파트·절점·요소·셋·접촉 ID 는 오프셋된다. 가져온 모델의 PID/NID/EID 등은 원본과 달라지므로, 절대 ID 로 참조하던 외부 스크립트/후처리와는 호환되지 않는다.
-- **종료 코드 3 이면 병합 결과에 빠진 카드가 있다**: 로그의 🔴 목록(구속·감쇠·강체벽·하중·초기 조건·원문 키워드·번호 충돌)을 확인하고, 가져올 덱에서 빼거나 병합 뒤 직접 넣는다.
+- **종료 코드 3 이면 병합 결과에 빠진 카드가 있다**: 로그의 🔴 목록(밀 번호를 정할 수 없는 강체벽·D2R·*CONSTRAINED_RIGID_BODIES, 하중·초기 조건·원문 키워드·번호 충돌)을 확인하고, 가져올 덱에서 빼거나 병합 뒤 직접 넣는다.
+- **(2026-12-01, 미룬 일 A34) 벽 차례**: 가져온 강체벽은 기준 덱 벽 뒤에 붙으므로 가져온 D2R 의 CODE 1·3 ENTNO(벽 차례)는 기준 덱 벽 수만큼 밀린다. 가져온 벽 가운데 옮기지 못한 것(원문 벽·BOXID)이 있으면 차례를 맞출 수 없어 CODE 1·3 D2R 을 옮기지 않는다. KMM 이 해석하지 않는 *CONSTRAINED_RIGID_BODIES(_SET) 은 IMPORT_MERGE_K 와 상관없이 모든 출력에서 빠지는 기존 결함이다(리더가 이름을 'RIGID_BODY' 로 견준다).
 - **substring 매칭 충돌 주의**: 모드/옵션 키워드는 부분 문자열 매칭(`if "<kw>" in ...`)이라 `import_merge_k` 를 `merge_k` 보다 먼저 검사하는 식의 순서 의존이 있다 (KooMeshModifier.py:330-336, 2381 vs 2402). 새 키워드 추가 시 충돌 주의.
 - **새 모델 로드 시 IGA 보존 비활성**: 가져올 파일의 `*INCLUDE` 는 전부 인라인되고 IGA passthrough 가 꺼진다 (KooImportMerger.py:39-40). IGA(`*PARAMETER_LOCAL` 스코프 의존) 모델을 가져오면 스코프가 깨질 수 있음 — 확인 필요.
-- **OffsetID/Overwrite 의존**: 일부 매니저(예: boundaryNode/damping/control/database/additional)는 `OverwritefromXxx` 메서드 부재나 예외 시 조용히 skip 된다 (KooImportMerger.py:265-274). 해당 카드가 가져온 모델에 있으면 병합 누락 가능 — 결과 검증 필요.
+- **OffsetID/Overwrite 의존**: `OverwritefromXxx` 로 합치는 매니저(node/part/section/nodeset/segmentset/contact)는 메서드 부재나 예외 시 경고 뒤 skip 된다. 경계 조건·구속·감쇠·강체벽(additional)·덱 D2R 은 전용 함수로 합치고, control/database 는 합치지 않는다(설정) — 결과 검증 필요.
 - **전용 예제·테스트 부재**: `Examples/` 에 입력 예시가 없다(grep 0건). 실사용 시 소규모 모델로 ID 오프셋·재료 병합 결과를 먼저 검증할 것.
 
 ## 6. 개발 현황
