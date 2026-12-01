@@ -627,6 +627,20 @@ def _fix_air_stl_orientation(path, binary, warnings):
     for b in bodies:
         b.fix_normals()  # 각 셸을 자기 내부 기준 outward로 정렬
 
+    for b, depth in zip(bodies, _shell_depths(bodies)):
+        if depth % 2 == 1:
+            b.invert()  # 홀수 깊이 = 공기가 셸 바깥 → 반전해야 공기 외향
+    merged = trimesh.util.concatenate(bodies)
+    merged.export(path, file_type="stl" if binary else "stl_ascii")
+    return True
+
+
+def _shell_depths(bodies):
+    """셸마다 중첩 깊이(자신을 포함하는 다른 셸 수). air.stl 방향 보정과 이산 기대값(P2)이 같은 판정을 쓴다(미룬 일 A122).
+
+    탐침 = 셸의 첫 꼭짓점, bbox 밖이면 포함 불가. 포함은 감김수로 본다 — trimesh.contains 는 rtree 가 없으면 늘 실패해 bbox 포함으로
+    근사했고, bbox 만 겹치는 이웃 공동 셸을 세어 그 셸이 뒤집히지 않았다(미룬 일 A107). 감김수는 절댓값을 보므로 셸 방향과 상관없다.
+    """
     def _depth(i):
         probe = bodies[i].vertices[0]
         d = 0
@@ -636,18 +650,25 @@ def _fix_air_stl_orientation(path, binary, warnings):
             bmin, bmax = other.bounds
             if not (np.all(probe >= bmin - 1e-12) and np.all(probe <= bmax + 1e-12)):
                 continue  # bbox 밖이면 포함 불가
-            # 포함은 감김수로 본다 — trimesh.contains 는 rtree 가 없으면 늘 실패해 bbox 포함으로 근사했고,
-            # bbox 만 겹치는 이웃 공동 셸을 세어 그 셸이 뒤집히지 않았다(미룬 일 A107)
             if abs(_winding(probe, other.vertices, other.faces)) > 0.5:
                 d += 1
         return d
 
-    for i, b in enumerate(bodies):
-        if _depth(i) % 2 == 1:
-            b.invert()  # 홀수 깊이 = 공기가 셸 바깥 → 반전해야 공기 외향
-    merged = trimesh.util.concatenate(bodies)
-    merged.export(path, file_type="stl" if binary else "stl_ascii")
-    return True
+    return [_depth(i) for i in range(len(bodies))]
+
+
+def _cavity_volume_oriented(path):
+    """cavity.stl 이 감싸는 솔리드 체적 — 셸마다 바깥 법선으로 맞춘 |부피| 를 중첩 깊이 홀짝으로 더하고 뺀다(보이드는 빼고 그 안
+    솔리드는 다시 더함). air.stl 방향 보정과 같은 셸 판정(_shell_depths)이다. gmsh 가 쓴 cavity.stl 은 셸 부호·셸 안 감김이 고르지
+    않아(실제 ECAD — 부호 반대 셸·감김 엇갈린 셸) 전체 부호 체적으로는 셀 수 없다(미룬 일 A122). 5M 삼각형 넘으면 None(air.stl 보정과
+    같은 한도 — 부르는 쪽이 예전 셈으로)."""
+    m = trimesh.load(path, force="mesh")
+    if len(m.faces) > 5_000_000:
+        return None
+    bodies = [b.copy() for b in m.split(only_watertight=False)]
+    for b in bodies:
+        b.fix_normals()
+    return float(sum((-1.0) ** d * abs(float(b.volume)) for b, d in zip(bodies, _shell_depths(bodies))))
 
 
 def _winding(p, xyz, tris):
@@ -694,10 +715,13 @@ def _validate_outputs(cfg, stl_info, bool_info, warnings, deferred_failures):
         cad = bool_info["air_cad_volume"]
         vol_info["faceting_error_vs_cad_pct"] = 100.0 * (air_discrete - cad) / cad
 
-        # 이산 기대값 대비 검증 (P2): box_discrete − cavity_discrete
+        # 이산 기대값 대비 검증 (P2): box_discrete − cavity_discrete. cavity 는 셸 방향을 air.stl 보정과 같은 판정으로 맞춰 센다 —
+        # 예전엔 gmsh 가 쓴 그대로의 부호 체적이라 셸 부호가 엇갈린 ECAD 에서 −1.9% 거짓 경고였다(미룬 일 A122)
         if "outer_box" in stl_info and "cavity" in stl_info:
-            expected_discrete = abs(stl_info["outer_box"]["signed_volume"]) \
-                - abs(stl_info["cavity"]["signed_volume"])
+            cavity_discrete = _cavity_volume_oriented(stl_info["cavity"]["path"])
+            if cavity_discrete is None:   # 5M 삼각형 넘음 — 예전 셈 그대로
+                cavity_discrete = abs(stl_info["cavity"]["signed_volume"])
+            expected_discrete = abs(stl_info["outer_box"]["signed_volume"]) - cavity_discrete
             vol_info["air_expected_discrete"] = expected_discrete
             if expected_discrete > 0:
                 err = 100.0 * (air_discrete - expected_discrete) / expected_discrete

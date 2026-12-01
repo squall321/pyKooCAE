@@ -159,3 +159,16 @@ T1 골든예제 run.sh e2e / T2 밀폐 보이드 orientation / T3 다중 솔리�
 ### 찾은 기존 결함(고치지 않음 — 보고만)
 - **이산 기대값 대조(P2)가 방향 보정 안 한 cavity.stl 부호 체적을 쓴다.** cavity.stl 은 gmsh 가 쓴 그대로라 셸 부호·감김이 고르지 않다(CU.stp 75 셸 — 부호 반대 하나, 셸 안 감김이 엇갈린 것 하나). 그래서 `air_discrete_vs_expected_pct` 가 −1.9% 로 「이산 공기체적 불일치」 거짓 경고를 낸다(air.stl·.msh 는 일치, 옛 코드도 −1.85%).
 - **hex_core + algorithm3d delaunay + 꼭짓점이 맞닿은 상자 둘 → 버퍼 사면체화(`_mesh_buffer`)에서 gmsh segfault**(옛 코드도). 프로세스가 죽어 리포트·폴백이 없다. 기본 hxt 는 실패를 예외로 받아 사다리·폴백으로 간다.
+
+## 2026-12-01 — 이산 기대값(P2)의 cavity 셸 방향 (전처리 미룬 일 A122)
+
+시험 `tests/test_pre_deferred_k4.py` [A122].
+
+### 결정과 이유
+1. **cavity 체적 = 셸마다 바깥 법선으로 맞춘 |부피| 를 중첩 깊이 홀짝으로 더하고 뺀다.** gmsh 가 쓴 cavity.stl 은 셸 부호·셸 안 감김이 고르지 않아(실제 ECAD — 부호 반대 셸, 감김이 엇갈린 셸) 전체 부호 체적의 절댓값으로는 셀 수 없다. 깊이 0 솔리드는 빼고, 그 안 보이드(깊이 1)는 더하고, 보이드 안 솔리드(깊이 2)는 다시 뺀다.
+2. **air.stl 방향 보정과 같은 판정을 쓴다.** `_fix_air_stl_orientation` 의 깊이 셈을 `_shell_depths` 로 빼서 둘이 같이 쓴다(탐침 = 첫 꼭짓점, bbox 앞 검사, 감김수 절댓값 > 0.5). 예전 코드는 셸을 뒤집으며 깊이를 셌지만 감김수 절댓값은 셸 방향과 상관없어 판정이 비트까지 같다.
+3. **cavity.stl 파일은 그대로 둔다.** 고쳐 쓰면 산출 바이트가 바뀐다 — 기대값은 메모리에서만 센다. 5M 삼각형을 넘으면 air.stl 보정처럼 건너뛰고 예전 셈(부호 체적 절댓값)을 쓴다.
+
+### 실측
+- 바이트 대조(옛 4f0af38 / 새, delaunay): 골든 예제 tetra·hex_core(폴백·성공)·합성 아홉 tetra·합성 다섯 hex_core — msh·STL 셋 같음, 리포트 P2 값(`air_expected_discrete`)도 비트까지 같음(고르게 쓴 cavity 는 예전 셈도 맞았다).
+- ECAD CU.stp(padding 0.7, h 0.15, size_guard 끔, delaunay): tetra·hex_core 모두 msh·STL 같음, `air_expected_discrete` 71.643624 → 70.256646(= air.stl, .msh 사면체 합 70.256630), `air_discrete_vs_expected_pct` −1.936% → −1e-13%, 「이산 공기체적 불일치」 경고가 빠짐.

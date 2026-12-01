@@ -59,3 +59,4 @@
 - [x] 실제(비합성) STEP 헥사 코어 실증 — ECAD CU_14·CU_2·CU(273 솔리드) 모두 체적 폐합·정합(시험 밖 실측, AirMesh_context-notes 2026-12-01)
 - [ ] 코어 국부 세분(지금은 균일 칸) · 컴파일 KAM 헥사 코어 스모크(다음 빌드)
 - [x] (발견) air.stl 방향 보정이 rtree 없이 bbox 근사 — bbox 겹치는 공동 셸 방향 틀림(ECAD CU.stp 20/75, tetra 도 같음) → 셸 포함을 감김수로(미룬 일 A107, 시험 tests/test_pre_deferred_k3.py — bbox 가 맞던 입력은 바이트 같음)
+- [x] (발견) 이산 기대값(P2)이 방향 보정 안 한 cavity.stl 부호 체적 — ECAD CU.stp 에서 −1.9% 거짓 경고 → 셸마다 바깥 법선 부피를 air.stl 보정과 같은 깊이 홀짝으로(미룬 일 A122, 시험 tests/test_pre_deferred_k4.py — 고르게 쓴 cavity 는 값까지 같음)

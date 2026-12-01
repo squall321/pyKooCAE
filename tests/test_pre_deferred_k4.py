@@ -10,6 +10,10 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K4 — KooAutomatedM
         Windows 기본 경로 `.\` 를 썼다: 작업 폴더에 `.\` 폴더가 생기고 gmsh 가 .geo 옆에서 `.\/.\/temp.brep` 을 찾다 실패(종료 코드 1).
         내보낸 `_mesh` PKG(SolderJoint 층 Tetra + 솔더볼 원통)가 모두 이 꼴이다 → 다른 꼴처럼 메시 폴더·`<층>_CylinderMesh<번호>`.
         판정은 시험이 덱을 직접 읽어 — 원통 파트 수·사면체·MID, 층 본체 + 원통 부피 = 층 상자(상대 1e-9), 실제 내보낸 파일(원통 103)도
+  [A122] AIRMESH 이산 기대값(P2) — `air_expected_discrete = |outer_box| − |cavity 부호 체적|` 이 gmsh 가 쓴 그대로의 cavity.stl 을 써,
+        셸 부호·셸 안 감김이 엇갈린 실제 ECAD 에서 −1.9% 「이산 공기체적 불일치」 거짓 경고(air.stl·.msh 는 맞다) → 셸마다 바깥 법선
+        |부피| 를 air.stl 방향 보정과 같은 깊이 홀짝(감김수)으로. 판정은 시험이 만든 cavity.stl(해석값 6584 — 보이드·보이드 안 솔리드
+        포함)과 실제 ECAD(.msh 사면체 합), 예전 셈을 아는 불량으로 잡는지. 고르게 쓴 cavity 는 예전 값 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_k4.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -228,10 +232,152 @@ def a124():
                   6.655 * 5.255 * 0.08)
 
 
+# ---------------------------------------------------------------- A122
+# 단위 판정 — 셸 부호·감김이 고르지 않은 cavity.stl(gmsh 가 쓴 그대로의 꼴)을 시험이 만들어 _validate_outputs 에 준다.
+# 박스 [0,20]³ 안: A [1,3]³(바깥 법선) · B 4³(안쪽 법선) · C 4³(삼각형 셋 뒤집힘 — 셸 안 감김 엇갈림) · 속 빈 솔리드 D 12³ − 보이드 E 8³
+# + 보이드 안 솔리드 F 4³. 공기 = 8000 − (8 + 64 + 64 + 1728 − 512 + 64) = 6584(평면이라 해석값 = 이산값)
+A122_UNIT = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+import trimesh
+from KooAirMesh import AirMeshCore as C
+WD = sys.argv[2]
+
+
+def cube(lo, hi):
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    m = trimesh.creation.box(extents=hi - lo)
+    m.apply_translation((lo + hi) / 2.0)
+    return trimesh.Trimesh(vertices=m.vertices.copy(), faces=m.faces.copy(), process=False)
+
+
+def inv(m):
+    return trimesh.Trimesh(vertices=m.vertices.copy(), faces=m.faces[:, ::-1].copy(), process=False)
+
+
+def flip_some(m, idx):
+    f = m.faces.copy()
+    f[idx] = f[idx][:, ::-1]
+    return trimesh.Trimesh(vertices=m.vertices.copy(), faces=f, process=False)
+
+
+def write(name, shells):
+    p = os.path.join(WD, name)
+    trimesh.util.concatenate(shells).export(p, file_type="stl")
+    return p
+
+
+box = cube([0, 0, 0], [20, 20, 20])
+A, B, Cc = cube([1, 1, 1], [3, 3, 3]), cube([5, 1, 1], [9, 5, 5]), cube([11, 1, 1], [15, 5, 5])
+D, E, F = cube([1, 7, 7], [13, 19, 19]), cube([3, 9, 9], [11, 17, 17]), cube([5, 11, 11], [9, 15, 15])
+AIR = 8000.0 - (8 + 64 + 64 + 1728 - 512 + 64)
+# 공기 기준 바깥 법선(air.stl 방향 보정이 내야 하는 꼴) — 박스 +, 깊이 홀수(A·B·C·D·F) −, 보이드 E +
+air = write("air.stl", [box, inv(A), inv(B), inv(Cc), inv(D), E, inv(F)])
+outer = write("outer_box.stl", [box])
+cases = {
+    # gmsh 가 고르게 쓴 꼴(모든 셸이 공기 쪽을 봄) — 예전 셈(부호 체적 절댓값)도 맞던 꼴
+    "consistent": [inv(A), inv(B), inv(Cc), inv(D), E, inv(F)],
+    # 셸마다 부호가 엇갈리고(B·E 안쪽) C 는 셸 안 감김이 엇갈린 꼴 — 실제 ECAD cavity.stl 이 이렇다(K3 실측)
+    "mixed": [A, inv(B), flip_some(Cc, [0, 5, 9]), D, inv(E), F],
+}
+out = {"air_exact": AIR}
+for name, shells in cases.items():
+    cav = write(name + "_cavity.stl", shells)
+    stl = {"air": {"path": air}, "cavity": {"path": cav}, "outer_box": {"path": outer}}
+    w, deferred = [], []
+    v = C._validate_outputs({"validation": {"volume_error_warn": 0.05}}, stl, {"air_cad_volume": AIR}, w, deferred)
+    out[name] = {"vol": v, "warnings": w, "deferred": deferred, "cavity_signed": stl["cavity"]["signed_volume"],
+                 "cavity_winding": stl["cavity"]["winding_consistent"], "air_signed": stl["air"]["signed_volume"]}
+print("RESULT " + json.dumps(out, ensure_ascii=False))
+"""
+
+# 실제 ECAD STEP(구리 트레이스 273 → 공동 셸 75) — K3 A107 과 같은 설정. 참값은 .msh 사면체 체적 합(시험이 다시 셈)
+A122_ECAD = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import gmsh
+import numpy as np
+import trimesh
+from KooAirMesh.AirMeshGenerator import run_from_config
+os.chdir(sys.argv[2])
+json.dump({"airmesh_version": 1, "input_step": sys.argv[3], "mesh_size": 0.15, "padding": 0.7,
+           "mesh": {"size_guard": False, "algorithm3d": "delaunay"}}, open("airmesh.json", "w"))
+run_from_config(os.path.abspath("airmesh.json"))
+rep = json.load(open("airmesh_report.json"))
+out = {"status": rep["status"], "error": rep.get("error")}
+if rep["status"] == "ok":
+    gmsh.initialize(readConfigFiles=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.open("airmesh_air.msh")
+        tags, xyz, _ = gmsh.model.mesh.getNodes()
+        pos = np.full(int(tags.max()) + 1, -1)
+        pos[tags] = np.arange(len(tags))
+        X = xyz.reshape(-1, 3)
+        v = 0.0
+        for et, _, en in zip(*gmsh.model.mesh.getElements(3)):
+            t = pos[np.asarray(en, np.int64).reshape(-1, 4)]
+            a, b, c, d = (X[t[:, k]] for k in range(4))
+            v += float((np.einsum("ij,ij->i", np.cross(b - a, c - a), d - a) / 6.0).sum())
+    finally:
+        gmsh.finalize()
+    out.update({"volumes": rep["volumes"], "warnings": rep["warnings"], "msh_volume": v,
+                "cavity_signed": rep["stl"]["cavity"]["signed_volume"], "outer_signed": rep["stl"]["outer_box"]["signed_volume"]})
+print("RESULT " + json.dumps(out, ensure_ascii=False))
+"""
+
+
+def a122():
+    print("[A122] AIRMESH P2 이산 기대값 — cavity.stl 셸 방향을 air.stl 방향 보정과 같은 판정으로(예전엔 부호 체적 그대로 → 거짓 경고)")
+    d = BASE / "a122"
+    d.mkdir()
+    rc, got, log = child(A122_UNIT, d)
+    check("단위 자식 rc 0 · 결과 있음", rc == 0 and got is not None, (log or "")[-1500:])
+    if got:
+        exact = got["air_exact"]
+        for name, why in (("consistent", "gmsh 가 셸을 고르게 쓴 꼴(예전 셈도 맞던 꼴)"),
+                          ("mixed", "셸 부호 엇갈림 + 셸 안 감김 엇갈림(실제 ECAD cavity.stl 꼴)")):
+            r = got[name]
+            v = r["vol"]
+            exp = v.get("air_expected_discrete")
+            check(f"{why}: 이산 기대값 = 박스 − 솔리드 {exact:g}(상대 1e-9 — 보이드 E 는 더하고 그 안 F 는 뺀다)",
+                  exp is not None and abs(exp - exact) <= 1e-9 * exact, f"{exp!r} vs {exact!r} (cavity 부호 체적 {r['cavity_signed']!r})")
+            check(f"  {why}: air_discrete_vs_expected_pct ≈ 0 · 「이산 공기체적 불일치」 경고 없음",
+                  v.get("air_discrete_vs_expected_pct") is not None and abs(v["air_discrete_vs_expected_pct"]) < 1e-6
+                  and not any("불일치" in w for w in r["warnings"]), json.dumps(v) + " " + str(r["warnings"]))
+        r = got["mixed"]
+        old = 8000.0 - abs(r["cavity_signed"])
+        check("  판정기가 아는 불량(예전 셈 = |박스| − |cavity 부호 체적|)을 잡는다 — 그 값은 해석값과 0.5% 넘게 다르다",
+              abs(old - exact) > 0.005 * exact and r["cavity_winding"] is False, f"예전 셈 {old!r}")
+    # 실제 ECAD — 예전엔 −1.9% 「이산 공기체적 불일치」 거짓 경고(air.stl·.msh 는 일치)
+    e = BASE / "a122_ecad"
+    e.mkdir()
+    step = ROOT / "Examples" / "ODB" / "ECADfilesforPBA_P3_Export_detail_pcb_multiscale_CU.stp"
+    if not step.exists():
+        print(f"  (건너뜀) ECAD STEP 이 없다: {step}")
+        return
+    rc, got, log = child(A122_ECAD, e, step, timeout=900)
+    ok = rc == 0 and got is not None and got["status"] == "ok"
+    check("ECAD CU.stp(솔리드 273) tetra h 0.15·padding 0.7: status ok", ok, (log or "")[-1500:])
+    if not ok:
+        return
+    v = got["volumes"]
+    pct = v.get("air_discrete_vs_expected_pct")
+    check(f"  ECAD: air_discrete_vs_expected_pct {pct} — 0.01% 안(예전 −1.9%) · 「이산 공기체적 불일치」 경고 없음",
+          pct is not None and abs(pct) < 0.01 and not any("불일치" in w for w in got["warnings"]), json.dumps(v) + str(got["warnings"]))
+    ref = got["msh_volume"]
+    check(f"  ECAD: 이산 기대값(박스 − 공동 셸) = .msh 사면체 체적 합 {ref:.6f}(상대 1e-5)",
+          abs(v["air_expected_discrete"] - ref) <= 1e-5 * ref, f"{v['air_expected_discrete']!r} vs {ref!r}")
+    old = abs(got["outer_signed"]) - abs(got["cavity_signed"])
+    check("  ECAD: 판정기가 아는 불량(예전 셈)을 잡는다 — 그 값은 .msh 와 1% 넘게 다르다", abs(old - ref) > 0.01 * ref, f"예전 셈 {old!r}")
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a121()
     a124()
+    a122()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")
