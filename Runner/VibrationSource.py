@@ -25,9 +25,8 @@ P1 범위 (IMPLEMENTATION.md):
     - components/curve/direction 헬퍼
 
 P2+ 범위 (본 파일 미구현 — TODO 주석으로 진입로만 표시):
-    - curve_library resolver (per_cap·circuit_group 은 P2, cap_combination 은 P3 로 구현됨)
-    - csv kind materializer
     - components_ref 외부화
+    (per_cap·circuit_group P2, cap_combination P3, csv·library_lookup kind 와 curve_library 는 구현됨)
 
 DOE 폭증 가드 (보강 결정 H, 사용자 결정 B12): environment.max_doe_count — 없으면 DEFAULT_MAX_DOE_COUNT(500)
     + prepare ⚠️ 한 줄, 넘으면 DOEExplosionError (prepare 종료 코드 2). resolve_max_doe_count·check_doe_count_guard.
@@ -41,6 +40,8 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -78,6 +79,8 @@ class VibrationLoadSpec:
             doe_vibrations 카탈로그를 생성한다.
         doe_reference_parts: VolumeProportional 의 DOE 별 기준 PID (doe_factors_list 와 같은 차례, 없으면 None
             — KMM 이 첫 파트를 쓴다). Explicit 이면 빈 튜플.
+        doe_load_curves: DOE 별 곡선 (doe_factors_list 와 같은 차례) — curve_library 처럼 DOE 마다 곡선이 다를 때.
+            비면 모든 DOE 가 load_curve 를 쓴다.
     """
 
     direction: str
@@ -90,6 +93,7 @@ class VibrationLoadSpec:
     doe_factors_list: Any = ()
     doe_names: Optional[List[str]] = None
     doe_reference_parts: Any = ()
+    doe_load_curves: Any = ()
 
     @property
     def doe_count(self) -> int:
@@ -372,13 +376,99 @@ def _materialize_inline(curve: dict, ctx: VibrationContext) -> List[Tuple[float,
     return out
 
 
-# TODO(P2+): csv kind materializer.
-# @_register_curve_kind("csv")
-# def _materialize_csv(curve, ctx):
-#     # path/t_col/v_col/skiprows 로 numpy.loadtxt 또는 csv.reader
-#     ...
+def _resolve_path(path: Any, ctx: VibrationContext, what: str) -> str:
+    """scenario.json 폴더(ctx.scenario_dir) 기준 상대 경로 → 절대 경로. 글이 아니면 ValueError."""
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError(f"{what}: path 가 필요하다 (받은 값 {path!r})")
+    path = os.path.expanduser(path.strip())
+    if not os.path.isabs(path):
+        path = os.path.join(ctx.scenario_dir or os.getcwd(), path)
+    return os.path.normpath(path)
 
-# TODO(P?+): analytic / library_ref / composite hooks.
+
+def _nonneg_int(value: Any, what: str, default: int) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or float(value) != int(value) or int(value) < 0:
+        raise ValueError(f"{what} 는 0 이상 정수여야 한다 (받은 값 {value!r})")
+    return int(value)
+
+
+def read_curve_csv(path: str, t_col: int = 0, v_col: int = 1, skiprows: int = 0,
+                   what: str = "base_curve(csv)") -> List[Tuple[float, float]]:
+    """시간-값 곡선 파일 → [(t, v), ...] (G — csv kind, EXAMPLES §4 규약).
+
+    앞 skiprows 줄을 버린 뒤 빈 줄·'#'·'$' 줄은 건너뛰고, 쉼표가 있으면 쉼표로 아니면 공백·탭으로 칸을 나눠 t_col·v_col
+    칸을 읽는다(BOM 무시). 수로 못 읽는 줄(머리 줄 등)·유한하지 않은 값·시간이 앞 줄보다 작은 줄·점 2 개 미만은
+    줄 번호와 함께 ValueError — 말없이 건너뛰지 않는다.
+    """
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        raise ValueError(f"{what}: 곡선 파일을 읽지 못했다 — {path} ({e.strerror or e})") from None
+    pts: List[Tuple[float, float]] = []
+    for no, raw in enumerate(lines[skiprows:], skiprows + 1):
+        s = raw.strip()
+        if not s or s[0] in "#$":
+            continue
+        cells = [c.strip() for c in s.split(",")] if "," in s else s.split()
+        try:
+            t, v = float(cells[t_col]), float(cells[v_col])
+        except IndexError:
+            raise ValueError(f"{what}: {path}:{no} 줄에 t_col {t_col}·v_col {v_col} 칸이 없다 ({s[:60]!r})") from None
+        except ValueError:
+            raise ValueError(f"{what}: {path}:{no} 줄을 수로 읽지 못했다 ({s[:60]!r}) — 머리 줄이면 skiprows 를, "
+                             f"열이 다르면 t_col·v_col 을 줄 것") from None
+        if not (math.isfinite(t) and math.isfinite(v)):
+            raise ValueError(f"{what}: {path}:{no} 줄 값이 유한하지 않다 ({s[:60]!r})")
+        if pts and t < pts[-1][0]:
+            raise ValueError(f"{what}: {path}:{no} 줄 시간 {t} 가 앞 줄 {pts[-1][0]} 보다 작다 — 시간은 오름차순이어야 한다")
+        pts.append((t, v))
+    if len(pts) < 2:
+        raise ValueError(f"{what}: {path} 에 곡선 점이 2 개 미만이다 ({len(pts)} 개)")
+    return pts
+
+
+def _csv_columns(curve: dict, what: str) -> Tuple[int, int, int]:
+    return (_nonneg_int(curve.get("t_col"), f"{what}.t_col", 0), _nonneg_int(curve.get("v_col"), f"{what}.v_col", 1),
+            _nonneg_int(curve.get("skiprows"), f"{what}.skiprows", 0))
+
+
+@_register_curve_kind("csv")
+def _materialize_csv(curve: dict, ctx: VibrationContext) -> List[Tuple[float, float]]:
+    """`{"kind": "csv", "path": "./curves/x.csv", "t_col": 0, "v_col": 1, "skiprows": 0}` → [(t, v), ...].
+
+    path 는 scenario.json 폴더 기준. prepare(헤드 노드)에서 읽어 runner_config 에 점으로 적는다 — 계산 노드는 파일을 보지 않는다.
+    """
+    t_col, v_col, skiprows = _csv_columns(curve, "base_curve(csv)")
+    return read_curve_csv(_resolve_path(curve.get("path"), ctx, "base_curve(csv)"), t_col, v_col, skiprows)
+
+
+@_register_curve_kind("csv_file")
+def _materialize_csv_file(curve: dict, ctx: VibrationContext) -> List[Tuple[float, float]]:
+    """EXAMPLES.md 의 이름 — csv 와 같다."""
+    return _materialize_csv(curve, ctx)
+
+
+def _library_file(library_path: str, history_id: Any, what: str) -> str:
+    if not isinstance(history_id, str) or not history_id.strip():
+        raise ValueError(f"{what}: history_id 가 필요하다 (받은 값 {history_id!r})")
+    hid = history_id.strip()
+    return os.path.join(library_path, hid if os.path.splitext(hid)[1] else hid + ".csv")
+
+
+@_register_curve_kind("library_lookup")
+def _materialize_library_lookup(curve: dict, ctx: VibrationContext) -> List[Tuple[float, float]]:
+    """`{"kind": "library_lookup", "library_path": "./vibration_curves", "history_id": "vib_001"}` →
+    <library_path>/vib_001.csv 를 csv 처럼 읽는다 (확장자를 주면 그대로)."""
+    what = "base_curve(library_lookup)"
+    lib = _resolve_path(curve.get("library_path"), ctx, f"{what}.library_path")
+    t_col, v_col, skiprows = _csv_columns(curve, what)
+    return read_curve_csv(_library_file(lib, curve.get("history_id"), what), t_col, v_col, skiprows, what)
+
+# TODO(P?+): analytic / composite hooks.
 
 
 def materialize_curve(curve: dict, ctx: VibrationContext) -> List[Tuple[float, float]]:
@@ -824,7 +914,91 @@ def _parse_cap_combination(config: dict, ctx: VibrationContext) -> VibrationLoad
         doe_reference_parts=doe_refs,
     )
 
-# TODO(P?+): curve_library resolver — 외부 곡선 사전 lookup
-# @register_vibration_source("curve_library")
-# def _parse_curve_library(config, ctx) -> VibrationLoadSpec:
-#     ...
+def _library_part_factors(block: dict) -> List[Tuple[int, float]]:
+    """curve_library 의 파트 — part_factors([[pid, f], ...] 또는 {pid: f}) 또는 parts + amplitude(기본 1.0)."""
+    pf = block.get("part_factors")
+    if pf:
+        items = pf.items() if isinstance(pf, dict) else pf
+        out = []
+        for i, item in enumerate(items):
+            if len(item) != 2:
+                raise ValueError(f"curve_library.part_factors[{i}] 는 [pid, 계수] 여야 한다 (받은 값 {item!r})")
+            out.append((_as_pid(item[0], "curve_library.part_factors 의 pid"), float(item[1])))
+        return out
+    parts = block.get("parts")
+    if not isinstance(parts, list) or not parts:
+        raise ValueError("curve_library 에 파트가 없다 — parts: [pid, ...](+ amplitude) 또는 part_factors: [[pid, 계수], ...]")
+    amplitude = float(block.get("amplitude", 1.0))
+    return [(_as_pid(p, "curve_library.parts 원소"), amplitude) for p in parts]
+
+
+@register_vibration_source("curve_library")
+def _parse_curve_library(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
+    """`curve_library` resolver — 곡선 사전(폴더)의 시간 이력마다 DOE 1 개, 파트는 모든 DOE 가 같다 (DECISIONS Q6).
+
+    scenario.json 예시:
+        "vibration_source": {
+            "source_type": "curve_library",
+            "direction": "Z",
+            "load_type": "Acceleration",
+            "curve_library": {
+                "library_path": "./vibration_curves",      # scenario.json 폴더 기준
+                "histories": ["vib_001", "vib_002"],        # 없으면 폴더의 *.csv 전부(이름 차례)
+                "parts": [101, 102], "amplitude": 1.0       # 또는 "part_factors": [[101, 1.0], [102, 0.5]]
+                # t_col·v_col·skiprows — 모든 곡선에 같게 (csv kind 와 같은 뜻)
+            }
+        }
+    case_name = VIB_<history_id>(글자·숫자·_·- 밖은 _). 곡선 수로 가드를 먼저 부른 뒤 곡선을 읽는다.
+    base_curve 는 쓰지 않는다(주면 ⚠️ 한 줄).
+    """
+    direction = validate_direction(config.get("direction"))
+    load_type = config.get("load_type", "Force")
+    if load_type not in ("Force", "Acceleration"):
+        raise ValueError(
+            f"load_type must be 'Force' or 'Acceleration', got: {load_type!r}"
+        )
+    relative_mode = normalize_relative_mode(config.get("relative_mode"))
+    block = config.get("curve_library")
+    if not isinstance(block, dict):
+        raise ValueError(
+            "vibration_source.curve_library object required for source_type='curve_library' "
+            "(expected: {'library_path': '…', 'histories': [...], 'parts': [pid, ...]})"
+        )
+    lib = _resolve_path(block.get("library_path"), ctx, "curve_library.library_path")
+    if not os.path.isdir(lib):
+        raise ValueError(f"curve_library.library_path 폴더가 없다 — {lib}")
+    histories = block.get("histories")
+    if histories is None:
+        histories = sorted(n for n in os.listdir(lib) if n.lower().endswith(".csv") and os.path.isfile(os.path.join(lib, n)))
+    if not isinstance(histories, list) or not histories:
+        raise ValueError(f"curve_library 에 곡선이 없다 — histories 가 비었거나 {lib} 에 *.csv 가 없다")
+    factors = tuple(_library_part_factors(block))
+    if config.get("base_curve") is not None:
+        print("⚠️  [VIB] curve_library 는 곡선을 사전에서 DOE 마다 읽는다 — base_curve 는 쓰지 않는다")
+
+    check_doe_count_guard(len(histories), ctx, "curve_library 곡선")
+    t_col, v_col, skiprows = _csv_columns(block, "curve_library")
+    names, curves = [], []
+    for hid in histories:
+        path = _library_file(lib, hid, "curve_library.histories")
+        curves.append(read_curve_csv(path, t_col, v_col, skiprows, "curve_library"))
+        stem = os.path.splitext(os.path.basename(str(hid).strip()))[0]
+        names.append("VIB_" + re.sub(r"[^0-9A-Za-z_-]", "_", stem))
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        raise ValueError(f"curve_library 곡선 이름이 겹친다 (DOE 이름 {dup}) — histories 를 확인할 것")
+    doe_factors_list = tuple((name, factors) for name in names)
+    part_list, doe_refs, ref = _relative_mode_extras(config, relative_mode, doe_factors_list)
+
+    return VibrationLoadSpec(
+        direction=direction,
+        load_type=load_type,
+        relative_mode=relative_mode,
+        load_curve=curves[0],
+        part_factors=list(factors),
+        part_list=part_list,
+        reference_part=ref,
+        doe_factors_list=doe_factors_list,
+        doe_reference_parts=doe_refs,
+        doe_load_curves=tuple(curves),
+    )

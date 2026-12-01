@@ -1074,11 +1074,15 @@ class CumulativeDesigner:
                 "load_curve": load_curve_serialized,
             }
             doe_refs = tuple(getattr(spec, "doe_reference_parts", ()) or ())
+            doe_curves = tuple(getattr(spec, "doe_load_curves", ()) or ())
             for case_idx, (case_name, case_part_factors) in enumerate(spec.doe_factors_list):
                 doe_key = str(case_idx + 1)  # 1-based
                 # part_factors → {"<pid>": factor} 딕셔너리 (JSON-friendly)
                 factors_dict = {str(pid): float(factor)
                                 for pid, factor in case_part_factors}
+                # curve_library — DOE 마다 곡선이 다르면 그 DOE 곡선으로 (없으면 공통 곡선 그대로라 바이트 같음)
+                if doe_curves:
+                    common_fields = dict(common_fields, load_curve=[[float(t), float(v)] for t, v in doe_curves[case_idx]])
                 # P4 — VolumeProportional 은 러너가 PartList(+ ReferencePart)를 쓴다. Explicit 은 키가 없어 바이트 그대로
                 volume_fields = {}
                 if spec.relative_mode != "Explicit":

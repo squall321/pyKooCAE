@@ -323,6 +323,8 @@ squeue -u $USER | grep VIB_cap_combination | wc -l
 
 ## 4. 외부 Curve Library 구조
 
+> **구현 (2026-11-28 A65)** — 파일 규약은 이 절 그대로다(`#` 주석·빈 줄 건너뜀, `time, amplitude` 두 칸, 쉼표 또는 공백). `base_curve` kind `library_lookup`(아래 예시)과 source_type `curve_library`(곡선 파일마다 DOE 1 개 — `curve_library: {library_path, histories, parts|part_factors}`)가 읽는다. 경로는 scenario.json 폴더 기준이고 prepare 에서 읽어 runner_config 에 점으로 적는다. 시간이 거꾸로이거나 수로 못 읽는 줄은 prepare 오류(머리 줄은 `skiprows`).
+
 ### 폴더 구조
 
 ```
@@ -408,6 +410,8 @@ vibration_curves/
 ---
 
 ## 5. base_curve 입력 3가지 형식
+
+> **구현 상태 (2026-11-28 A65)** — `inline`·`csv`(별칭 `csv_file`)·`library_lookup` 이 있다. **C. sine 은 구현되지 않았다**(kind 를 모른다는 prepare 오류).
 
 discriminated union (`kind` 필드)으로 3가지 형식 지원. 모두 런타임에 `list[(t,v)]` 로 materialize 되어 KooVibrationLoad 에 전달.
 

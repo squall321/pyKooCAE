@@ -322,7 +322,7 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 
 `relative_mode`(2026-11-28 A62, VibrationSource.normalize_relative_mode) — 세 소스 모두 받는다. `Explicit`(기본): 소스 계수(factor·amplitude)가 KMM `PartFactors`. `VolumeProportional`(별칭 `volume_proportional`, 대소문자·밑줄 무시): DOE 파트가 KMM `PartList` 이고 계수는 KMM 이 부피 비(파트 부피 ÷ 기준 파트 부피)로 정한다 — 그래서 소스 계수·amplitude 는 모두 1.0 이어야 한다(아니면 prepare 오류). 기준 파트는 `reference_part`(vibration_source 전체) 또는 `circuit_group.circuits.<이름>.reference_part`(회로별, 앞섬) — 그 DOE 파트 안이어야 하고(아니면 prepare 오류), 없으면 KMM 이 첫 파트를 쓴다. runner_config `doe_vibrations` 항목에 `part_list`·`reference_part` 가 더해진다(Explicit 은 그대로). `MassProportional`·`Equal`·그 밖의 글은 KMM 에 없어 prepare 가 멈춘다. 예전엔 per_cap·explicit_factors 가 relative_mode 를 말없이 Explicit 으로 두었고, circuit_group 은 받은 글을 그대로 넘겨 Explicit 밖은 계산 노드의 step config 생성에서 죽었다.
 
-`base_curve` 는 `kind` discriminated union: P1 은 `inline` 만 구현 — `{ "kind": "inline", "points": [[t, v], ...] }` (≥2점, VibrationSource.py:238-252).
+`base_curve` 는 `kind` discriminated union — `inline`: `{ "kind": "inline", "points": [[t, v], ...] }` (≥2점, VibrationSource.py:238-252). `csv`(별칭 `csv_file`, 2026-11-28 A65): `{ "kind": "csv", "path": "./curves/x.csv", "t_col": 0, "v_col": 1, "skiprows": 0 }` — path 는 scenario.json 폴더 기준, 앞 skiprows 줄을 버린 뒤 빈 줄·`#`·`$` 줄은 건너뛰고 쉼표(없으면 공백·탭)로 칸을 나눈다(BOM 무시). 수로 못 읽는 줄·유한하지 않은 값·시간이 앞 줄보다 작은 줄·점 2 개 미만은 줄 번호와 함께 prepare 오류. `library_lookup`: `{ "kind": "library_lookup", "library_path": "./vibration_curves", "history_id": "vib_001" }` → `<library_path>/vib_001.csv`(확장자를 주면 그대로). 곡선 파일은 prepare(헤드 노드)에서 읽어 runner_config 에 점으로 적는다 — 계산 노드는 파일을 보지 않는다.
 
 `source_type` 별 핵심 입력:
 
@@ -331,6 +331,7 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 | `explicit_factors` | `explicit_factors`: `[[pid, factor], ...]` 또는 `{"part_factors": {pid: factor}}`, 선택 `case_name`(기본 `VIB_EXPLICIT`) | 1 | VibrationSource.py:324-417 |
 | `per_cap` | `per_cap`: `{"cap_pids": [...], "amplitude": 1.0}` | len(cap_pids) | VibrationSource.py:424-505 |
 | `circuit_group` | `circuit_group.circuits`: `{name: {"parts": [...], "amplitude": v}}` | 회로 수 | VibrationSource.py:507-594 |
+| `curve_library` | `curve_library`: `{"library_path": "./vibration_curves", "histories": ["vib_001", ...](없으면 폴더의 *.csv 전부, 이름 차례), "parts": [pid, ...], "amplitude": 1.0}` 또는 `part_factors`, `t_col`·`v_col`·`skiprows`. 곡선마다 DOE 1 개(이름 `VIB_<history>`), 파트는 모든 DOE 가 같고 곡선은 DOE 마다 다르다 (runner_config 항목마다 그 곡선). `base_curve` 는 쓰지 않는다(⚠️). 곡선 수로 가드를 먼저 부른다(2026-11-28 A65) | 곡선 수 | VibrationSource._parse_curve_library |
 | `cap_combination` | `cap_combination`: `{"cap_pool": [pid, ...], "select_k": k, "amplitude": 1.0}` (최상위 `cap_pool`·`select_k` 도 받음). 조합 차례 = `itertools.combinations(cap_pool, k)`, 이름 `VIB_COMB_<pid>-<pid>-…`(80 자를 넘으면 `VIB_COMB_<번호>`). 조합 수를 먼저 세어 `[VIB] cap_combination: C(n, k) = N 조합` 한 줄을 찍고 가드를 부른다 — 넘으면 조합을 만들지 않는다(2026-11-28 A61) | C(len(cap_pool), select_k) | VibrationSource._parse_cap_combination |
 
 DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 500 + prepare ⚠️ 한 줄)를 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다(2026-11-28 A83, 사용자 결정 B12 — DECISIONS_OPEN Q8 의 「명시 강제」를 바꿈). 그대로 낼 것이면 `KooChainRun prepare --yes`(⚠️ `[DOE Guard]` 한 줄 뒤 계속) — `--yes` 없이 stdin 이 터미널이면 한 번 묻고(기본 N), 잡·MCP·파이프처럼 터미널이 아니면 묻지 않고 멈춘다(2026-11-28 A61). prepare 는 소스마다 `[VIB] <source_type>: DOE N 개 × 스텝 S (상한 …)` 미리보기 한 줄을 찍는다.
@@ -537,7 +538,7 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 - **단위 일관성**: 모든 dimensional 입력(치수, height, mesh_size, density, youngs_modulus, base_curve.points 등)은 deck(model.k) 단위계와 반드시 일치해야 한다. KooMeshModifier 는 무변환으로 그대로 카드에 기록한다 (Examples 주석: drop_attitude_example.json:2, impact_example.json:2).
 - **라이선스 서버**: `LSTC_LICENSE_SERVER` 에 `localhost` 지정 금지. 컴퓨트 노드에서 sbatch 실행 시 localhost = 컴퓨트 노드가 되어 라이선스 획득에 실패한다. 헤드노드 IP 를 명시할 것 (MEMORY.md 기재 / 예제 IP 사용).
 - **두 가지 스키마 공존**: 최상위 `mode == "drop_weight_impact"` 인 파일(예: Examples/drop_weight_impact/scenario.json)은 본 cumulative 스키마와 **다른 키 구조**(`model_file`, `output_dir`, `simulation_params.impactor`, `simulation_params.locations` 등)를 사용한다. 7장 참조.
-- **VIBRATION P1/P2 범위**: `base_curve.kind` 는 현재 `inline` 만 구현(`csv` 등은 hook 예약, VibrationSource.py:254-). `load_type` 은 `Force`/`Acceleration` 만 허용 (VibrationSource.py:357-360).
+- **VIBRATION 범위**: `base_curve.kind` 는 `inline`·`csv`(`csv_file`)·`library_lookup` (sine·analytic 등은 없음 — 2026-11-28 A65). `load_type` 은 `Force`/`Acceleration` 만 허용 (VibrationSource.py:357-360).
 - **혼합 mode_sequence**: VIBRATION 이 포함된 시퀀스는 다른 모드보다 먼저 분기되며, 혼합 시퀀스(VIB + 타 모드) 정책은 코드 주석상 P2 결정 사항으로 표기되어 있다 (CumulativeDesigner.py:198-199). **확인 필요** — 혼합 시퀀스 실제 동작.
 - **`time_limit` 필드**: `environment.time_limit`(예제값 `"01:00:00"`)이 SlurmSubmitter 의 시간 계산(`timeout*2`, SlurmSubmitter.py:54)과 어떻게 결합/우선되는지는 본 조사 범위에서 직접 코드 경로를 확인하지 못함 — **확인 필요**.
 
@@ -548,7 +549,7 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 **부분구현**.
 
 - 구현됨: cumulative 포맷 전체(DROP/IMPACT/THERM 모드 전처리), VIBRATION `explicit_factors`/`per_cap`/`circuit_group`, `postprocess` 셸 생성/자동 실행, `environment` Apptainer·라이선스 전달. (근거: CumulativeDesigner.py 의 `_process_*` 메서드, VibrationSource.py 의 등록된 3개 resolver, CumulativeScenarioRunner.py 의 모드 분기, PostprocessShellGenerator.py)
-- 계획/hook 예약: `base_curve.kind` 의 `csv`/analytic/library (VibrationSource.py:254-, 602-605), `cap_combination` resolver(:596-600). 혼합 mode_sequence 정책(CumulativeDesigner.py:198-199). (VolumeProportional 진동 모드는 2026-11-28 A62 에 구현 — 위 2-6 절)
+- 계획/hook 예약: `base_curve.kind` 의 analytic·composite. 혼합 mode_sequence 정책(CumulativeDesigner.py:198-199). (2026-11-28 구현: VolumeProportional A62, cap_combination A61, csv·library_lookup·curve_library A65 — 위 2-6 절)
 
 ---
 

@@ -468,19 +468,24 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
      when=["부품별 가진 하중 케이스를 만들 때"],
      syntax=['cumulative.mode_sequence: ["VIBRATION"] (또는 "VIB")', "scenarios[].vibration_source"],
      keys=[
-         K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다) | cap_combination(C(n,k) 조합마다)", True),
+         K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다) | cap_combination(C(n,k) 조합마다) | curve_library(곡선 파일마다)", True),
          K("vibration_source.direction / load_type", "문자", "- / Force", "X|Y|Z / Force|Acceleration"),
          K("vibration_source.relative_mode", "문자", "Explicit",
            "Explicit(계수 그대로) | VolumeProportional(별칭 volume_proportional — KMM 이 부피 비로 계수를 정한다. "
            "계수·amplitude 는 1.0 만, DOE 파트가 PartList). MassProportional 등 그 밖은 prepare 에서 멈춘다"),
          K("vibration_source.reference_part / circuits.<이름>.reference_part", "정수", "-",
            "VolumeProportional 기준 파트(그 DOE 파트 안) — 없으면 KMM 이 첫 파트. Explicit 이면 ⚠️ 뒤 쓰지 않음"),
-         K("vibration_source.base_curve", "객체", "-", '{"kind": "inline", "points": [[t, v], ...]} (2점 이상)'),
+         K("vibration_source.base_curve", "객체", "-",
+           '{"kind": "inline", "points": [[t, v], ...]} (2점 이상) | {"kind": "csv"(또는 csv_file), "path": "x.csv", '
+           '"t_col": 0, "v_col": 1, "skiprows": 0} | {"kind": "library_lookup", "library_path": "dir", "history_id": "vib_001"} '
+           '— 경로는 scenario.json 폴더 기준, prepare 가 읽어 runner_config 에 점으로'),
          K("vibration_source.explicit_factors", "[[pid, 계수], ...]", "-", "explicit_factors 입력"),
          K("vibration_source.per_cap", "{cap_pids, amplitude}", "-", "per_cap 입력"),
          K("vibration_source.circuit_group.circuits", "{이름: {parts, amplitude}}", "-", "circuit_group 입력"),
          K("vibration_source.cap_combination", "{cap_pool, select_k, amplitude}", "-",
            "cap_combination 입력 — 조합 수 C(n,k) 를 먼저 세어 미리보기·가드(넘으면 조합을 만들지 않는다), 이름 VIB_COMB_<pid>-<pid>-…"),
+         K("vibration_source.curve_library", "{library_path, histories, parts|part_factors}", "-",
+           "curve_library 입력 — 곡선 파일(<library_path>/<history>.csv, histories 없으면 *.csv 전부)마다 DOE, DOE 마다 그 곡선(base_curve 안 씀)"),
          K("environment.max_doe_count", "정수 ≥ 1", "500", "진동 DOE 상한 — 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2. "
            "없으면 기본 500 + ⚠️ 한 줄 (DROP·IMPACT·THERM 은 가드 밖). 넘는데도 낼 것이면 prepare --yes (터미널이면 한 번 묻는다)"),
      ],

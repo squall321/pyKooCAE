@@ -662,6 +662,131 @@ def test_a61():
     check("등록 목록에 cap_combination", "cap_combination" in list_registered_sources(), str(list_registered_sources()))
 
 
+# ── [A65] CSV 곡선·curve_library ─────────────────────────────────
+CSV_SINE = ("# vib_001.csv\n# description: 표준 사인 (주석 줄)\n# units: time_s, amplitude\n"
+            "0.000,    0.000\n0.001,  309.017\n\n0.002,  587.785\n0.003,  809.017\n")
+
+
+def write(path, text, encoding="utf-8"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    Path(path).write_text(text, encoding=encoding)
+
+
+def test_a65():
+    print("[A65] base_curve kind csv(별칭 csv_file)·library_lookup, source_type curve_library(곡선마다 DOE)")
+    want = [[0.0, 0.0], [0.001, 309.017], [0.002, 587.785], [0.003, 809.017]]
+    # ① csv — scenario 폴더 기준 상대 경로, 주석·빈 줄·쉼표 뒤 공백
+    for kind in ("csv", "csv_file"):
+        tmp = new_tmp("v1_a65_csv_")
+        write(os.path.join(tmp, "curves", "vib_001.csv"), CSV_SINE)
+        src = dict(SOURCES["per_cap"], base_curve={"kind": kind, "path": "curves/vib_001.csv"})
+        try:
+            rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+            lc = rc["scenario"]["doe_vibrations"]["1"]["1"]["load_curve"]
+            step = list(runner_step_configs(rc).values())[0]
+            good = lc == want and "LoadCurve\n0.0,0.0\n0.001,309.017\n0.002,587.785\n0.003,809.017\nEndLoadCurve" in step
+        except Exception as e:  # noqa: BLE001
+            good, lc = False, repr(e)
+        check(f"kind {kind}: 상대 경로 · 주석·빈 줄 건너뜀 → load_curve 4점 · step config LoadCurve", good, str(lc)[:300])
+    # ② 머리 줄 + skiprows + 열 고르기 + BOM, 공백 구분 파일
+    tmp = new_tmp("v1_a65_cols_")
+    write(os.path.join(tmp, "c.csv"), "﻿time,force,accel\n0,1,10\n0.5,2,20\n1,3,30\n")
+    write(os.path.join(tmp, "w.txt"), "0.0 5.0\n0.1   6.0\n0.2\t7.0\n")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, dict(SOURCES["per_cap"], base_curve={
+            "kind": "csv", "path": os.path.join(tmp, "c.csv"), "skiprows": 1, "t_col": 0, "v_col": 2}),
+            env={"max_doe_count": 10}))
+        a = rc["scenario"]["doe_vibrations"]["1"]["1"]["load_curve"]
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, dict(SOURCES["per_cap"], base_curve={"kind": "csv", "path": "w.txt"}),
+                                                    env={"max_doe_count": 10}))
+        b = rc["scenario"]["doe_vibrations"]["1"]["1"]["load_curve"]
+        good = a == [[0.0, 10.0], [0.5, 20.0], [1.0, 30.0]] and b == [[0.0, 5.0], [0.1, 6.0], [0.2, 7.0]]
+    except Exception as e:  # noqa: BLE001
+        good, a, b = False, repr(e), None
+    check("BOM·머리 줄 skiprows 1·v_col 2(절대 경로) / 공백·탭 구분 → 맞는 점", good, f"{a} {b}")
+    # ③ 틀린 곡선 → ValueError(까닭)
+    bad = {"없는 파일": ({"kind": "csv", "path": "no.csv"}, "no.csv", None),
+           "머리 줄 skiprows 없음": ({"kind": "csv", "path": "h.csv"}, "skiprows", "t,v\n0,0\n1,1\n"),
+           "시간 거꾸로": ({"kind": "csv", "path": "r.csv"}, "오름차순", "0,0\n1,1\n0.5,2\n"),
+           "점 하나": ({"kind": "csv", "path": "o.csv"}, "2", "0,0\n"),
+           "nan": ({"kind": "csv", "path": "n.csv"}, "유한", "0,0\n1,nan\n"),
+           "열 밖": ({"kind": "csv", "path": "c3.csv", "v_col": 5}, "v_col", "0,0\n1,1\n"),
+           "path 없음": ({"kind": "csv"}, "path", None),
+           "skiprows -1": ({"kind": "csv", "path": "c4.csv", "skiprows": -1}, "skiprows", "0,0\n1,1\n")}
+    res = {}
+    for label, (curve, word, text) in bad.items():
+        tmp = new_tmp("v1_a65_bad_")
+        if text is not None:
+            write(os.path.join(tmp, curve["path"]), text)
+        err, out = designer_error(tmp, vib_user(tmp, dict(SOURCES["per_cap"], base_curve=curve), env={"max_doe_count": 10}))
+        res[label] = (isinstance(err, ValueError) and word in str(err) and "Unknown base_curve.kind" not in str(err),
+                      str(err)[:150])
+    check("틀린 csv(없는 파일·머리 줄·거꾸로·점 하나·nan·열 밖·path 없음·skiprows<0) → ValueError(까닭)",
+          all(v[0] for v in res.values()), str({k: v for k, v in res.items() if not v[0]}))
+    # ④ library_lookup — library_path + history_id(.csv 생략)
+    tmp = new_tmp("v1_a65_lib_")
+    write(os.path.join(tmp, "vibration_curves", "vib_001.csv"), CSV_SINE)
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, dict(SOURCES["per_cap"], base_curve={
+            "kind": "library_lookup", "library_path": "./vibration_curves", "history_id": "vib_001"}),
+            env={"max_doe_count": 10}))
+        good = rc["scenario"]["doe_vibrations"]["1"]["1"]["load_curve"] == want
+    except Exception as e:  # noqa: BLE001
+        good = False
+    check("kind library_lookup(./vibration_curves + vib_001) → 같은 4점", good)
+    # ⑤ curve_library — 곡선 파일마다 DOE, 곡선은 DOE 마다 다르다
+    tmp = new_tmp("v1_a65_cl_")
+    lib = os.path.join(tmp, "vibration_curves")
+    write(os.path.join(lib, "b_sweep.csv"), "0,0\n1,2\n")
+    write(os.path.join(lib, "a_pulse.csv"), "0,0\n0.5,5\n1,0\n")
+    write(os.path.join(lib, "c_step.csv"), "# 계단\n0,1\n1,1\n")
+    write(os.path.join(lib, "notes.txt"), "not a curve\n")
+    src = {"source_type": "curve_library", "direction": "Z", "load_type": "Acceleration",
+           "curve_library": {"library_path": "vibration_curves", "parts": [4, 5], "amplitude": 0.5}}
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        vib = rc["scenario"]["doe_vibrations"]
+        names = [vib[str(i)]["1"]["case_name"] for i in (1, 2, 3)]
+        curves = [vib[str(i)]["1"]["load_curve"] for i in (1, 2, 3)]
+        steps = runner_step_configs(rc)
+        good = (rc["scenario"]["doe_count"] == 3 and names == ["VIB_a_pulse", "VIB_b_sweep", "VIB_c_step"]
+                and curves == [[[0.0, 0.0], [0.5, 5.0], [1.0, 0.0]], [[0.0, 0.0], [1.0, 2.0]], [[0.0, 1.0], [1.0, 1.0]]]
+                and vib["2"]["1"]["factors"] == {"4": 0.5, "5": 0.5}
+                and "LoadCurve\n0.0,0.0\n1.0,2.0\nEndLoadCurve" in steps["step_config_doe002_s001.txt"])
+    except Exception as e:  # noqa: BLE001
+        good, names = False, repr(e)
+    check("curve_library(histories 없음) → *.csv 이름 차례 3 DOE · DOE 마다 다른 곡선 · parts×amplitude", good, str(names)[:300])
+    src2 = dict(src, curve_library={"library_path": "vibration_curves", "histories": ["c_step", "a_pulse.csv"],
+                                    "part_factors": [[4, 1.0], [9, 2.0]]})
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src2, env={"max_doe_count": 10}))
+        vib = rc["scenario"]["doe_vibrations"]
+        good = (rc["scenario"]["doe_count"] == 2 and vib["1"]["1"]["case_name"] == "VIB_c_step"
+                and vib["2"]["1"]["load_curve"] == [[0.0, 0.0], [0.5, 5.0], [1.0, 0.0]]
+                and vib["1"]["1"]["factors"] == {"4": 1.0, "9": 2.0})
+    except Exception as e:  # noqa: BLE001
+        good = False
+    check("curve_library histories 차례 그대로(.csv 붙여도 됨) · part_factors", good)
+    # 가드는 파일을 읽기 전에 — 셋째 파일이 깨져 있어도 수(3 > 2)로 먼저 멈춘다
+    write(os.path.join(lib, "c_step.csv"), "broken,,\n")
+    err, out = designer_error(tmp, vib_user(tmp, src, env={"max_doe_count": 2}))
+    check("curve_library 3 > max_doe_count 2 → 곡선을 읽기 전에 DOEExplosionError", type(err).__name__ == "DOEExplosionError",
+          f"{type(err).__name__}: {err}")
+    bad2 = {"library 폴더 없음": dict(src, curve_library={"library_path": "nope", "parts": [4]}),
+            "곡선 0 개": dict(src, curve_library={"library_path": ".", "histories": [], "parts": [4]}),
+            "parts·part_factors 없음": dict(src, curve_library={"library_path": "vibration_curves"}),
+            "없는 history": dict(src, curve_library={"library_path": "vibration_curves", "histories": ["zz"], "parts": [4]})}
+    res = {}
+    for label, s in bad2.items():
+        err, out = designer_error(tmp, vib_user(tmp, s, env={"max_doe_count": 10}))
+        res[label] = (isinstance(err, ValueError) and type(err).__name__ != "DOEExplosionError"
+                      and "Unknown vibration source_type" not in str(err), str(err)[:150])
+    check("틀린 curve_library(폴더 없음·곡선 0·파트 없음·없는 history) → ValueError", all(v[0] for v in res.values()),
+          str({k: v for k, v in res.items() if not v[0]}))
+    from Runner.VibrationSource import list_registered_sources
+    check("등록 목록에 curve_library", "curve_library" in list_registered_sources(), str(list_registered_sources()))
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -672,7 +797,7 @@ def print_golden():
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61}
+TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65}
 
 
 def main():

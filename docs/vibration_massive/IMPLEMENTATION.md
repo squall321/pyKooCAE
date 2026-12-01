@@ -25,6 +25,7 @@
 | **P4** | VolumeProportional 노출 | ✅ 2026-11-28 A62 — `relative_mode` Explicit·VolumeProportional(별칭 volume_proportional) 세 소스 모두, VolumeProportional 은 PartList(+ ReferencePart, 회로별 가능)·계수 1.0 만. MassProportional 은 KMM 미지원이라 prepare 에서 멈춤 |
 | **P5** | (옵션) node/segment — KooMeshModifier 확장 | 대기 |
 | **P6** | 회로 자동 제안 helper | 대기 |
+| **R5 곡선** | CSV 곡선·곡선 사전 | ✅ 2026-11-28 A65 — base_curve kind `csv`(별칭 `csv_file`)·`library_lookup`, source_type `curve_library`(곡선마다 DOE, DOE 마다 곡선). prepare 에서 읽어 runner_config 에 점으로 |
 
 ---
 
