@@ -205,6 +205,13 @@ def _split_curve_line(line):
     return cells
 
 
+def _is_define_block_head(cells):
+    """*Define 블록 머리 줄인가 — 첫 칸에 curve(Curve·CurveFunction), 9칸 이상(종류 LCID SIDR SFA SFO OFFA OFFO DATTYP LCINT).
+    점 줄·변수 줄(2칸)·기준 줄(4칸)·식 줄(1칸)·`$` 주석·`*` 절 머리는 아니다. 블록을 읽다 이 줄을 만나면 그 블록은 끝나고 이 줄은
+    *Define 루프가 다음 블록 머리로 다시 읽는다 — 예전엔 블록이 이 줄을 삼켜 뒤 블록이 빠졌다(미룬 일 A98)."""
+    return len(cells) >= 9 and cells[0][:1] not in ("$", "*") and "curve" in cells[0].lower()
+
+
 
 class PackageUserdefined:
 
@@ -1632,10 +1639,14 @@ class PackageUserdefined:
                             spcsetOptionList["DOFRZ"] = dofrz
                             self.boundaryOptions.append(spcsetOptionList)
                 elif "*define" in svector[0].lower():
+                    pendingLine = None   # 블록이 끝을 알린 다음 블록 머리 줄 — 다시 읽는다(미룬 일 A98 ①)
                     while True:
-                        line = f.readline()
-                        if not line:break
-                        line = line.replace('\n','')
+                        if pendingLine is not None:
+                            line, pendingLine = pendingLine, None
+                        else:
+                            line = f.readline()
+                            if not line:break
+                            line = line.replace('\n','')
                         svector = line.split(',')
                         if svector[0][0] == "*":
                             break
@@ -1669,6 +1680,9 @@ class PackageUserdefined:
                                     break
                                 elif svector[0][0] == "$":
                                     continue
+                                if _is_define_block_head(svector):   # 식 줄 전에 다음 블록 머리 — 이 블록은 여기서 끝(미룬 일 A98 ①)
+                                    pendingLine = line
+                                    break
                                 if len(svector) == 1:
                                     OutputFunction = svector[0]
                                     break
@@ -1682,6 +1696,8 @@ class PackageUserdefined:
                                     
                             if baseVarEnd == 0.0 or len(OutputFunction) == 0:
                                  print("Warning : DEFINE_CURVE_FUNCTION LCID {0} 블록에서 식 줄(괄호 밖 쉼표가 없는 한 칸)이나 기준 변수 줄(이름,시작,간격,끝 — 끝은 0 아님)을 찾지 못해 커브를 만들지 않았다".format(LCID))
+                                 if breakMode:   # `*` 줄에서 끝난 블록 — 그 줄은 다음 절 머리라 *Define 를 끝낸다(미룬 일 A98 ② — 예전엔 continue 로 다음 절을 삼켰다)
+                                     break
                                  continue
                             curveOptionList = {}
                             curveOptionList["DefineType"] = "DEFINE_CURVE_FUNCTION"
@@ -1722,6 +1738,9 @@ class PackageUserdefined:
                                 if svector[0][0] == "*":
                                     breakMode = True        
                                     break  
+                                if _is_define_block_head(svector):   # 다음 블록 머리 — 예전엔 아래 len != 2 로 이 줄을 삼켜 뒤 블록이 빠졌다(미룬 일 A98 ①)
+                                    pendingLine = line
+                                    break
                                 if len(svector) != 2:
                                     break
                                 elif svector[0][0] == "$":
