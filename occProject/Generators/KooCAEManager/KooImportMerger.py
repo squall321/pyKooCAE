@@ -579,6 +579,7 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
     walls = list(na.rigidwalls.values())
     n_before = len(ta.rigidwalls)
     raw_new = any(True for _ in _raw_blocks(new_importer, "RIGIDWALL_"))
+    _warn_base_allnode_walls(target_importer, bool(new_importer.nodeManager.nodes))
     if not walls:
         return (n_before, 0, not raw_new), []
     if any(True for _ in _raw_blocks(target_importer, "RIGIDWALL_")):
@@ -586,7 +587,7 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
               "넣으면 원문 벽 차례(D2R CODE 1·3 의 ENTNO, R16 Remark 2)가 밀린다")
         return (n_before, 0, False), []
     base = max([ta.maxRWID or 0] + [k for k in ta.rigidwalls if isinstance(k, int)])
-    boxed, pids, n = [], [], 0
+    boxed, pids, n, allnode = [], [], 0, []
     for w in walls:
         if getattr(w, "BOXID", 0):
             boxed.append(w.kw.lstrip("*"))
@@ -605,9 +606,47 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
         ta.rigidwalls[w.ID] = w
         ta.maxRWID = max(ta.maxRWID or 0, w.ID)
         n += 1
+        if not w.NSID:
+            allnode.append(_wall_name(w))
     if boxed:
         _lost("BOXID 강체벽", sorted(set(boxed)), len(boxed), "*DEFINE_BOX 를 옮기지 않아 상자 번호를 밀 수 없다")
+    if allnode:   # 가져온 덱에서는 그 덱 절점만이던 추적 범위가 합친 모델 전체로 넓어진다(미룬 일 A158)
+        print(f"  ⚠️ [IMPORT_MERGE_K] 가져온 강체벽 {', '.join(allnode)} 은 NSID 0(모든 절점을 추적 — R16 「EQ.0: All nodes are tracked」)이다 "
+              f"— 합친 모델에서는 기준 덱 절점도 추적한다(가져온 덱에서는 그 덱 절점만이었다). 가져온 절점만 쓰려면 가져올 덱에서 절점 셋"
+              f"(NSID)을 주고 병합할 것(덱 확인)")
     return (n_before, n, not boxed and not raw_new), pids
+
+
+def _wall_name(w):
+    """알림용 강체벽 이름 — '*키워드 번호'(번호 없는 꼴은 덱 차례 자리를 모르니 키워드만)."""
+    kw = str(getattr(w, "kw", "") or "*RIGIDWALL")
+    return f"{kw} {w.ID}" if kw.endswith("_ID") else kw
+
+
+def _warn_base_allnode_walls(target_importer, any_nodes):
+    """기준 덱 강체벽 가운데 NSID 0·BOXID 0(모든 절점을 추적)인 것을 알린다 — 합친 모델에서는 가져온 덱 절점도 그 벽에 닿는다(미룬 일
+    A158). 해석한 벽과 원문 벽(카드 세트 R16 Card Summary — 나눌 수 없는 블록은 건너뛴다) 모두 본다. 동작은 그대로(종료 코드 0)."""
+    if not any_nodes:
+        return
+    from KooCAEManager.KooDynaKeyword import rigidwall_card_sets, rigidwall_cell
+    names = [_wall_name(w) for w in target_importer.additionalManager.rigidwalls.values()
+             if not getattr(w, "NSID", 0) and not getattr(w, "BOXID", 0)]
+    dm = target_importer.dynaManager
+    fmts_all = getattr(dm, "_block_formats", None) or {}
+    interp = getattr(target_importer, "keywordInterpreted", {}) or {}
+    for kw, blocks in (getattr(dm, "_raw_keyword_dict", None) or {}).items():
+        if not kw.startswith(("RIGIDWALL_PLANAR", "RIGIDWALL_GEOMETRIC_")) or interp.get(kw, False):
+            continue
+        fmts = fmts_all.get(kw, [])
+        for bi, b in enumerate(blocks):
+            lines = [str(l) for l in b]
+            cell = rigidwall_cell(lines, fmts[bi] if bi < len(fmts) else None)
+            for s in rigidwall_card_sets(kw, lines, cell) or ():
+                if cell(s["c1"], 0) == 0 and cell(s["c1"], 2) == 0:
+                    names.append(f"*{kw}" + (f" {cell(s['id'], 0)}" if s["id"] is not None else ""))
+    if names:
+        print(f"  ⚠️ [IMPORT_MERGE_K] 기준 덱 강체벽 {', '.join(names[:6])}{' …' if len(names) > 6 else ''} 은 NSID 0(모든 절점을 추적)이라 "
+              f"합친 모델에서는 가져온 덱 절점도 추적한다(덱 확인)")
 
 
 def _cards(block, w):

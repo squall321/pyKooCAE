@@ -13,6 +13,7 @@
          해석한 벽 앞, 여러 벽 블록 뒤 다른 종류, DROP 바닥 벽 자리가 한 각도와 여러 각도에서 다름 → 벽 단위 덱 차례로 쓴다(바닥 벽은 덱 벽 뒤)
   [A157] (리뷰 #11 e01b·e21) DROP 바닥 벽 RWID 가 원문 강체벽 RWID 와, 바닥판 PID 가 강체벽 표시 파트 번호(FLAT_DISPLAY DISPLAY PID, 원문
          DISPLAY 벽)와 겹쳤다 → 그 번호를 읽을 때 예약한다
+  [A158] (리뷰 #13 e10) IMPORT_MERGE_K 가 NSID 0(모든 절점 추적) 강체벽을 알림 없이 옮겼다 — 합친 모델에서는 다른 덱 절점도 추적한다 → ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_f2.py [a153 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -353,9 +354,43 @@ def a157():
           f"rc={rc} {pids} " + log[-300:])
 
 
+# ── A158 IMPORT_MERGE_K 의 NSID 0 강체벽 ────────────────────────────────────────────────────────────────────────────
+def imp_deck(walls_=""):
+    pts = {k: (x + 5.0, y, z) for k, (x, y, z) in R.cubes(1).items()}
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC
+            + "*SET_NODE_LIST\n" + f10(10) + f10(1, 2, 3, 4) + walls_ + "*END\n")
+
+
+IMP_MF = ("*RIGIDWALL_PLANAR_MOVING_FORCES_ID\n" + RID(1, "impMF") + f10(10, 0, 0, 0.0, 0.0, "1.0E+20", 1.0)
+          + f10(5.0, 0.0, -1.0, 5.0, 0.0, 0.0, 0.0, 0.0) + f10(2.5, 1.5) + f10(0, 0, 0, 0, 0, 0))
+IMP_PL0 = "*RIGIDWALL_PLANAR\n" + f10(0, 0, 0, 0.0, 0.0, "1.0E+20", 1.0) + f10(5.0, 0.0, -2.0, 5.0, 0.0, -1.0, 0.0, 0.0)
+IMP_PID0 = "*RIGIDWALL_PLANAR_ID\n" + RID(4, "impall") + PL(-3.0)
+
+
+def a158():
+    print("[A158] IMPORT_MERGE_K — NSID 0(모든 절점 추적) 강체벽은 합친 모델에서 뜻이 바뀐다 → ⚠️(동작·종료 코드 그대로)")
+    imp_w = lambda log: [ln for ln in log.splitlines() if "⚠️" in ln and "가져온 강체벽" in ln and "NSID 0" in ln]
+    base_w = lambda log: [ln for ln in log.splitlines() if "⚠️" in ln and "기준 덱 강체벽" in ln and "NSID 0" in ln]
+    d, rc, log = R.run("f2_a158_e10", {"base.k": R.cube_deck(PID7), "imp.k": imp_deck(IMP_MF + IMP_PL0 + IMP_PID0)}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    got = order(t)
+    w = imp_w(log)
+    check("[A158] 가져온 NSID 0 벽(*RIGIDWALL_PLANAR 번호 없음·*RIGIDWALL_PLANAR_ID 4→11)을 ⚠️ 로 — NSID 10 벽(MOVING_FORCES_ID)은 알리지 "
+          "않고, 벽은 예전처럼 옮긴다(벽 넷·rc 0)",
+          rc == 0 and len(w) == 1 and "*RIGIDWALL_PLANAR," in w[0] and "*RIGIDWALL_PLANAR_ID 11" in w[0] and "MOVING_FORCES" not in w[0]
+          and len(got) == 4, f"rc={rc} {w} {got} " + log[-300:])
+    check("[A158] 기준 덱 NSID 0 벽(PLANAR_ID 7)도 ⚠️(가져온 절점도 추적한다)", len(base_w(log)) == 1 and "*RIGIDWALL_PLANAR_ID 7" in base_w(log)[0],
+          f"{base_w(log)}")
+    d, rc, log = R.run("f2_a158_nsid", {"base.k": R.cube_deck(), "imp.k": imp_deck(IMP_MF)}, R.IMO)
+    check("[A158] 가져온 벽이 NSID 10 뿐·기준 덱 벽 없음: ⚠️ 없음(rc 0)", rc == 0 and not imp_w(log) and not base_w(log), log[-300:])
+    d, rc, log = R.run("f2_a158_rawbase", {"base.k": R.cube_deck(FIN), "imp.k": imp_deck()}, R.IMO)
+    check("[A158] 기준 덱 원문 PLANAR_FINITE(NSID 0) + 벽 없는 가져온 덱: 기준 덱 벽 ⚠️(rc 0)",
+          rc == 0 and len(base_w(log)) == 1 and "*RIGIDWALL_PLANAR_FINITE" in base_w(log)[0], f"rc={rc} {base_w(log)} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a153)
-    for f in (a153, a155, a154, a157):
+    for f in (a153, a155, a154, a157, a158):
         if only and f.__name__ not in only:
             continue
         try:
