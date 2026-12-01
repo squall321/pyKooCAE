@@ -2,6 +2,9 @@
 """
 실행: venv312/bin/python tests/test_result_return.py            (가짜 apptainer 로 셸 배선만 본다, 수 초)
 수정 전 코드로 볼 때: KCR_ROOT=<옛 트리(git archive <rev> Runner KooChainRun)> venv312/bin/python tests/test_result_return.py
+SIF 판정: KCR_IN_SIF=1 KCR_BIN=<SIF 안 KooChainRun 감싸개> — KooChainRun 이 컨테이너 안에서 도는 판정이다. 그 안에는 이 시험의 가짜
+  apptainer 도 운영의 apptainer 도 없어(호스트 PATH 가 넘어가지 않는다), KooChainRun postprocess 가 apptainer 를 불러야 하는 판정은
+  호스트 전용이다 — 「건너뜀(까닭)」으로 센다(2026-12-01 A77, 예전엔 FAIL 10). 호스트 모드(KCR_IN_SIF 없음)의 판정은 그대로다.
 
 배경 (2026-10-28, docs/result_return_20261028/)
   [1] A·E — 부분충격(DWI) prepare 가 impact_report.sh 를 안 만들어 의존 잡·postprocess 가 부를 파일이 없었다.
@@ -23,6 +26,10 @@ PY = str(ROOT / "venv312" / "bin" / "python")
 KCR = [os.environ["KCR_BIN"]] if os.environ.get("KCR_BIN") else [PY, str(KCR_ROOT / "KooChainRun")]
 BASE = Path(tempfile.mkdtemp(prefix="result_return_"))
 FAILS = []
+SKIPS = []
+IN_SIF = bool(os.environ.get("KCR_IN_SIF"))
+HOST_ONLY = ("KooChainRun 이 SIF 안 — 컨테이너 안에는 가짜·운영 apptainer 가 없다(운영 postprocess 는 호스트에서 apptainer 를 부른다, "
+             "호스트 모드에서 본다)")
 
 # 가짜 apptainer — SIF 없이 생성 셸이 넘기는 인자·바인드·test_dir 를 기록하고, 로더처럼 test_dir/output 아래 런을 센다
 FAKE_APPTAINER = r"""#!/bin/bash
@@ -72,6 +79,15 @@ def check(name, cond, detail=""):
     print("  %-72s %s" % (name, "OK" if cond else "FAIL"))
     if not cond:
         FAILS.append("%s %s" % (name, detail))
+
+
+def hcheck(name, cond, detail=""):
+    """호스트 전용 판정 — KooChainRun(postprocess)이 apptainer 를 불러야 하는 것. SIF 모드(KCR_IN_SIF)면 건너뜀으로 센다(A77)."""
+    if IN_SIF:
+        print("  %-72s 건너뜀" % name)
+        SKIPS.append(f"{name} — {HOST_ONLY}")
+        return
+    check(name, cond, detail)
 
 
 def run(cmd, env=None, cwd=None):
@@ -140,9 +156,9 @@ def test_dwi_impact_report():
     calls = log.read_text(encoding="utf-8")
     check("E: postprocess 가 최상위 output_dir(dwi_output)을 본다", f"output_dir: {out.resolve()}" in p.stdout,
           p.stdout[-600:])
-    check("A: impact_report.sh 가 .impact_root 를 test_dir 로 — 런 2개", "runs=2" in calls, calls)
-    check("바인드는 output_dir(링크 대상까지 보이게)", f"bind=/data:/data,{out.resolve()}:{out.resolve()}" in calls, calls)
-    check("impact_report.html·json 생성", (out / "impact_report.html").exists() and (out / "impact_report.json").exists())
+    hcheck("A: impact_report.sh 가 .impact_root 를 test_dir 로 — 런 2개", "runs=2" in calls, calls)
+    hcheck("바인드는 output_dir(링크 대상까지 보이게)", f"bind=/data:/data,{out.resolve()}:{out.resolve()}" in calls, calls)
+    hcheck("impact_report.html·json 생성", (out / "impact_report.html").exists() and (out / "impact_report.json").exists())
     root = out / ".impact_root"
     check(".impact_root/output/results 는 링크(output_dir 자체를 링크하지 않음 — 고리 없음)",
           (root / "output" / "results").is_symlink() and not (root / "output").is_symlink())
@@ -199,24 +215,24 @@ def test_exit_codes():
     cfg, out = chain_impact_config(BASE / "c_old_sif", sif)
     fake_dwi_results(out)
     p = run(KCR + ["postprocess", str(cfg), "--impact"], env=dict(env, FAKE_IMPORT_RC="1"))
-    check("구버전 SIF(koo_impact_report 없음) → rc 3, 이유 구버전 SIF",
-          p.returncode == 3 and "구버전 SIF" in p.stdout, f"rc={p.returncode} {p.stdout[-300:]}")
+    hcheck("구버전 SIF(koo_impact_report 없음) → rc 3, 이유 구버전 SIF",   # SIF 안에서는 apptainer 가 없어 우연히 같은 rc 3
+           p.returncode == 3 and "구버전 SIF" in p.stdout, f"rc={p.returncode} {p.stdout[-300:]}")
     r = run(["bash", str(out / "impact_report.sh")], env=dict(env, FAKE_IMPORT_RC="1"))
     check("impact_report.sh 자체도 구버전 SIF 에서 0 이 아닌 코드(4)", r.returncode == 4, f"rc={r.returncode}")
 
     cfg, out = chain_impact_config(BASE / "c_noruns", sif)
     p = run(KCR + ["postprocess", str(cfg), "--impact"], env=env)
-    check("도구 실패(런 0개) → rc 1", p.returncode == 1, f"rc={p.returncode}")
+    hcheck("도구 실패(런 0개) → rc 1", p.returncode == 1, f"rc={p.returncode}")
 
     cfg, out = chain_impact_config(BASE / "c_ok", sif)
     fake_dwi_results(out)
     p = run(KCR + ["postprocess", str(cfg), "--impact"], env=env)
-    check("성공 → rc 0, 요약 impact_report=ok", p.returncode == 0 and "impact_report=ok" in p.stdout,
-          f"rc={p.returncode} {p.stdout[-300:]}")
+    hcheck("성공 → rc 0, 요약 impact_report=ok", p.returncode == 0 and "impact_report=ok" in p.stdout,
+           f"rc={p.returncode} {p.stdout[-300:]}")
 
     p = run(KCR + ["postprocess", str(cfg), "--deep"], env=dict(env, FAKE_DEEP_RC="1"))
-    check("deep 실패 → rc 1, 요약 deep=fail", p.returncode == 1 and "deep=fail" in p.stdout,
-          f"rc={p.returncode} {p.stdout[-300:]}")
+    hcheck("deep 실패 → rc 1, 요약 deep=fail", p.returncode == 1 and "deep=fail" in p.stdout,   # SIF 안에서는 apptainer 가 없어 우연히 fail
+           f"rc={p.returncode} {p.stdout[-300:]}")
 
     cfg, out = chain_impact_config(BASE / "c_empty", sif)
     p = run(KCR + ["postprocess", str(cfg), "--deep"], env=env)
@@ -228,8 +244,8 @@ def test_exit_codes():
     fake_dwi_results(out)
     p = run(KCR + ["postprocess", str(cfg), "--impact"], env=dict(env, LANG="C", LC_ALL="C", PYTHONUTF8="0",
                                                                   PYTHONIOENCODING=""))
-    check("LANG=C 에서도 rc 0 · 한글 요약 줄", p.returncode == 0 and "[Postprocess] 요약 impact_report=ok" in p.stdout,
-          f"rc={p.returncode} {p.stdout[-200:]} {p.stderr[-300:]}")
+    hcheck("LANG=C 에서도 rc 0 · 한글 요약 줄", p.returncode == 0 and "[Postprocess] 요약 impact_report=ok" in p.stdout,
+           f"rc={p.returncode} {p.stdout[-200:]} {p.stderr[-300:]}")
 
 
 def test_deep_skip_existing():
@@ -243,13 +259,13 @@ def test_deep_skip_existing():
         (rep / name).write_text("{}", encoding="utf-8")
     p = run(KCR + ["postprocess", str(cfg), "--all"], env=env)
     deep_runs = [ln for ln in log.read_text(encoding="utf-8").splitlines() if ln.startswith("deep ")]
-    check("--all: deep 은 산출물 없는 dwi_0003 하나만", len(deep_runs) == 1 and "dwi_0003" in deep_runs[0], str(deep_runs))
-    check("--all: 요약에 이미 있음 2, rc 0", "이미 있음 2" in p.stdout and p.returncode == 0,
-          f"rc={p.returncode} {p.stdout[-300:]}")
+    hcheck("--all: deep 은 산출물 없는 dwi_0003 하나만", len(deep_runs) == 1 and "dwi_0003" in deep_runs[0], str(deep_runs))
+    hcheck("--all: 요약에 이미 있음 2, rc 0", "이미 있음 2" in p.stdout and p.returncode == 0,
+           f"rc={p.returncode} {p.stdout[-300:]}")
     log.write_text("", encoding="utf-8")
     p = run(KCR + ["postprocess", str(cfg), "--deep"], env=env)
     deep_runs = [ln for ln in log.read_text(encoding="utf-8").splitlines() if ln.startswith("deep ")]
-    check("--deep: 이미 있어도 3개 모두 다시", len(deep_runs) == 3 and p.returncode == 0, f"rc={p.returncode} {deep_runs}")
+    hcheck("--deep: 이미 있어도 3개 모두 다시", len(deep_runs) == 3 and p.returncode == 0, f"rc={p.returncode} {deep_runs}")
 
 
 def test_sphere_json():
@@ -340,9 +356,9 @@ def test_dwi_inline_deep():
     log.write_text("", encoding="utf-8")
     p = run(KCR + ["postprocess", str(d / "runner_config.json"), "--all"], env=env)
     calls = log.read_text(encoding="utf-8")
-    check("뒤이은 postprocess --all 은 deep 을 다시 돌지 않고(이미 있음 2) 리포트만, rc 0",
-          "deep " not in calls and "이미 있음 2" in p.stdout and "runs=2" in calls and p.returncode == 0,
-          f"rc={p.returncode} {calls} {p.stdout[-300:]}")
+    hcheck("뒤이은 postprocess --all 은 deep 을 다시 돌지 않고(이미 있음 2) 리포트만, rc 0",
+           "deep " not in calls and "이미 있음 2" in p.stdout and "runs=2" in calls and p.returncode == 0,
+           f"rc={p.returncode} {calls} {p.stdout[-300:]}")
 
     d2, _, _ = prepare("deepfail", {"enabled": True})
     r = run(["bash", str(d2 / "dwi_output" / "run.sh")], env=dict(env, SLURM_ARRAY_TASK_ID="1", FAKE_DEEP_RC="1"), cwd=str(d2))
@@ -369,15 +385,17 @@ def test_dwi_inline_deep():
 
 
 if __name__ == "__main__":
-    print(f"코드: {KCR_ROOT}  작업: {BASE}")
+    print(f"코드: {KCR_ROOT}  작업: {BASE}" + ("  (SIF 모드 — 호스트 전용 판정은 건너뜀)" if IN_SIF else ""))
     test_dwi_impact_report()
     test_exit_codes()
     test_deep_skip_existing()
     test_sphere_json()
     test_dwi_inline_deep()
+    for s in SKIPS:
+        print("  건너뜀:", s[:300])
     if FAILS:
-        print(f"FAILED {len(FAILS)}")
+        print(f"FAILED {len(FAILS)}" + (f" (건너뜀 {len(SKIPS)})" if SKIPS else ""))
         for f in FAILS:
             print("  -", f[:300])
         sys.exit(1)
-    print("ALL PASS")
+    print("ALL PASS" + (f" (건너뜀 {len(SKIPS)})" if SKIPS else ""))

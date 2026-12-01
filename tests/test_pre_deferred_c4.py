@@ -30,6 +30,8 @@
         project.output_dir). 보기 = runner_config.json 링크 + Run_runid_XXXXX_StepYYY/{Output→단계 폴더, DropSet.json(metadata 각도·
         모델 파트 이름), deep_report.sh 링크} + sphere_report.sh. postprocess --all·submit 의 sphere 잡이 그것을 보고, 진짜 sphere
         로더(KooD3plotReader load_all — 없으면 건너뜀)가 런·DOE 각도 이름·파트 이름을 읽는다. 누적 캠페인은 예전 그대로
+  [A77] tests/test_result_return.py 를 SIF 모드(KCR_IN_SIF=1 + 컨테이너처럼 PATH 를 바꾸는 KooChainRun 감싸개)로 돌리면 KooChainRun
+        postprocess 가 apptainer 를 불러야 하는 판정 12 개(예전 FAIL 10 + 우연히 통과하던 2)가 「건너뜀(까닭)」, 호스트 모드는 그대로
 
       고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
@@ -706,7 +708,29 @@ def test_a88_view():
           f"{code} {fk.sbatch[-1:]} {out[-400:]}")
 
 
-TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99, "A88": test_a88_finish, "A88V": test_a88_view}
+# ── [A77] test_result_return 의 SIF 모드 ─────────────────────────────────────────────────────────────
+def test_a77():
+    print("[A77] test_result_return SIF 모드(KCR_IN_SIF=1) — 호스트 전용 판정은 '건너뜀(까닭)', 호스트 모드 판정은 그대로")
+    emul = WORK / "kcr_in_sif.sh"   # SIF 안 KooChainRun 흉내 — 컨테이너처럼 호스트 PATH(시험의 가짜 apptainer)가 없고 apptainer 도 없다
+    emul.write_text(f"#!/bin/bash\nexec env PATH=/usr/sbin:/usr/bin:/sbin:/bin {sys.executable} {CODE / 'KooChainRun'} \"$@\"\n")
+    os.chmod(emul, 0o755)
+    script = ROOT / "tests" / "test_result_return.py"
+    base_env = {k: v for k, v in os.environ.items() if k not in ("KCR_IN_SIF", "KCR_BIN")}
+    base_env.update(KCR_ROOT=str(CODE))
+    runs = {}
+    for label, extra in (("SIF", {"KCR_IN_SIF": "1", "KCR_BIN": str(emul)}), ("호스트", {})):
+        r = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=900, env={**base_env, **extra})
+        runs[label] = (r.returncode, r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "", r.stdout)
+    rc, last, out = runs["SIF"]
+    check("SIF 모드(흉내) — 종료 0 · 'ALL PASS (건너뜀 12)' · 건너뜀마다 까닭(SIF 안)", rc == 0 and last == "ALL PASS (건너뜀 12)"
+          and out.count("건너뜀: ") == 12 and "SIF 안" in out, f"rc={rc} {last} {out[-600:]}")
+    rc, last, out = runs["호스트"]
+    check("호스트 모드 — 종료 0 · 'ALL PASS'(건너뜀 없음 — 판정 그대로)", rc == 0 and last == "ALL PASS" and "건너뜀: " not in out,
+          f"rc={rc} {last} {out[-400:]}")
+
+
+TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99, "A88": test_a88_finish, "A88V": test_a88_view,
+         "A77": test_a77}
 
 
 def main():
