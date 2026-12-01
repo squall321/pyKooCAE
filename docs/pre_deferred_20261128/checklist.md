@@ -63,12 +63,12 @@
 - [x] A05 *ELEMENT_TSHELL_BETA 등 변형을 TSHELL8 로 읽어 낙하 접촉에 · M · v130/cn:50 → **R3 — *ELEMENT_TSHELL_BETA 를 TSHELL8 로(카드 2a 그대로), _COMPOSITE 는 원문 + ⚠️(일부)**
 
 ### M3 그 밖 모드
-- [ ] A23 ELASTIC_TO_RIGID 로 원문 재질 강체화(원문 칸에서 RO·E·PR) · M · R21/cn:67
-- [ ] A27 SolidStructuredZSlack 변환(지금 rc 1) · M · fix_layersplit/cn:95
-- [ ] A11 PART_VALIDATION_SPLIT 기록기 — 두께·2차 요소 중간 절점·I10 폭, 요소 소실 장부 · M · v126/cn:53 · v131/cn:37
-- [ ] A35 REMESH_TETRA 외곽면 품질·최소 dt, 초기응력 소실 · M · PLAN_AutomationInventory_ThermalSimulation.md:66
-- [ ] A34 IMPORT_MERGE_K 가 구속·감쇠·강체벽·D2R 번호도 밀어 옮기기(지금 rc 3) · L · v131/cn:47
-- [ ] A36 RobustContact Tied 감지 한계(맞물린 메시만) · L · v130/cn:23
+- [x] A23 ELASTIC_TO_RIGID 로 원문 재질 강체화(원문 칸에서 RO·E·PR) · M · R21/cn:67 → **004e798·3c5f851 — 원문 재질(*MAT_001·003·020·024 꼴) RO·E·PR, 무니-리블린은 passthroughMaterials(E = 4(A+B)(1+ν)), 카드 2 시험 곡선 맞춤이면 rc 1**
+- [x] A27 SolidStructuredZSlack 변환(지금 rc 1) · M · fix_layersplit/cn:95 → **370a08e — 남은 코드·이름으로 뜻을 정함(양 끝 단면 고정, 코사인 휨, 곡선 길이 = L × 길이 비) — 🔴 사용자 확인 필요(B37)**
+- [x] A11 PART_VALIDATION_SPLIT 기록기 — 두께·2차 요소 중간 절점·I10 폭, 요소 소실 장부 · M · v126/cn:53 · v131/cn:37 → **d620cfe·285ec5f — 파트 덱을 공용 요소 기록기로(두께·2차 요소·I10·내보내기 장부·바닥판 절점), 오면체 두 꼴·TSHELL_BETA 카드 2a 지킴**
+- [x] A35 REMESH_TETRA 외곽면 품질·최소 dt, 초기응력 소실 · M · PLAN_AutomationInventory_ThermalSimulation.md:66 → **08daf9e — 초기 응력을 새 요소로, MinDt 못 미치는 후보로는 안 바꿈, 형상 보존 잼. 외곽면 품질은 넓이·부피 5% 알림까지(일부)**
+- [x] A34 IMPORT_MERGE_K 가 구속·감쇠·강체벽·D2R 번호도 밀어 옮기기(지금 rc 3) · L · v131/cn:47 → **cc692e0 — 구속 열 꼴·DAMPING_PART·강체벽 여섯 꼴·덱 D2R 원문 번호 밀기. BOXID 벽·기준 덱 원문 벽이 있을 때·안 옮긴 대상을 가리키는 D2R·CONSTRAINED_RIGID_BODIES 는 rc 3**
+- [x] A36 RobustContact Tied 감지 한계(맞물린 메시만) · L · v130/cn:23 → **3b4dd27 — 맞물리지 않은 파트 대 파트 Tied 면(SSTYP 3/3) 감지. 섞인 Tied(0/3·3/0)는 면 중심만(일부)**
 
 ### C2 러너
 - [x] A49 REMAP 러너 셋 — try 밖 IO·'running' 고착, dti-fallback strict 무시, timeout·resume · M · 메모리 project_remap_runner_only → **1d709ef — 'running' 고착 → failed, dti 없음 경고·strict 면 실패, 끝난 REMAP 건너뜀, timeout_kooremapper_seconds**
@@ -128,15 +128,15 @@
 
 ## 새로 찾은 것(묶음 중 발견 — 다음 차례 후보)
 - [x] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3 → **7a45157 — diagnose 는 병합을 메모리로만(status 는 원래 읽기만), rerun 은 그대로 씀**
-- [ ] A85 (M2 발견) Fast 차분 기록기(WriteStreamDeltaKeyword)가 새 *SET_SEGMENT 를 쓰지 않음 — 여러 각도 + RobustContact 덱이 없는 세그먼트 묶음을 가리킨 채 rc 0 · M
-- [ ] A86 (M2 발견) 여러 각도 + 모델 AUTOMATIC_GENERAL — 캐시 판에 원본 GENERAL 이 남고 각도 2 부터 변환이 안 됨, 비 Fast 여러 각도는 각도마다 만든 묶음을 되돌리지 않음 · M
+- [x] A85 (M2 발견) Fast 차분 기록기(WriteStreamDeltaKeyword)가 새 *SET_SEGMENT 를 쓰지 않음 — 여러 각도 + RobustContact 덱이 없는 세그먼트 묶음을 가리킨 채 rc 0 · M → **c82b952 — Fast 차분이 각도마다 만든 세그먼트 묶음·절점 셋·경계·비반사 경계도 씀**
+- [x] A86 (M2 발견) 여러 각도 + 모델 AUTOMATIC_GENERAL — 캐시 판에 원본 GENERAL 이 남고 각도 2 부터 변환이 안 됨, 비 Fast 여러 각도는 각도마다 만든 묶음을 되돌리지 않음 · M → **5b5fea1 — 각도 덱 = 같은 각도 한 각도 덱, 각도와 무관한 접촉 처리를 루프 앞에서 한 번. 여러 각도 + IncludeWallInGeneral + RobustContact rc 1 풀림**
 - [x] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M · R2 56d4044 — 통과 인클루드가 모드 덱에서 빠질 때 ⚠️(일부), 리더 둘은 R3 · R3 — 카드 2 없는 MAT_ADD_EROSION 덤프·INITIAL_STRESS_SOLID_SET LARGE=1(완료)
 - [x] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M → **5ef2524·5ed9f9f·aac4362 — finish-step(provenance·health·inline deep, 0/1/3), large-scale .report_root(DropSet.json·sphere_report.sh). health 블록 없으면 판정 기록만**
 
 - [ ] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M
 - [ ] A91 (M1 발견) *RIGIDWALL_GEOMETRIC_FLAT XHEV — TRANSFORM 은 R16 문구대로 점, DROP 원점 이동(20b769d)은 방향으로 봐 어긋남. LS-DYNA 확인 필요(C-1) · S
 - [x] A92 (M1 발견) KMM 기록기의 오면체 꼴(N1 N2 N3 N3 N4 N5 N6 N6)이 R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 다르고 리더가 육면체로 다시 읽는 듯 — 확인 · S~M → **R3 — 두 꼴을 PENTA6 으로 읽고 읽은 꼴로 씀, 각뿔은 퇴화 육면체 그대로(실제 덱 각뿔 1216개가 망가지던 것 해결), PENTA6 아래 면 법선 바깥. 🔴 오면체 덱의 RobustContact 세그먼트에서 맞댄 안쪽 면이 빠짐(의도)**
-- [ ] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S
+- [x] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S → **754665b — SID 단면 카드가 덱 제목, 빔 단면이 파트에 안 붙던 결함도**
 
 - [x] A94 (C2 발견) 운영 KCR 바이너리에 KooCAEManager(KooIncludeManager)가 묶여 있지 않아 stage-in include 복사가 늘 실패(debug 한 줄로 묻힘, 지금은 ⚠️) — DeckScan include 목록으로 옮기게 · M → **ceeeb14 — DeckScan.stage_targets 로 상대 경로 include 를 같은 상대 자리로(절대 경로 그대로, ../ 밖은 ⚠️), *INCLUDE 여러 이름·' +' 이어 쓰기**
 - [x] A95 (C2 발견) 잡 스크립트 시작의 `find … -name "*.lock" -mmin +10 -delete` 가 10분 넘게 쥔 simulation_index.json.lock 을 지울 수 있음(flock 은 mtime 을 안 바꿈) · S → **cb0f345 — 잡 스크립트 넷에서 stale lock find 줄을 뺌(러너 쪽은 a878852 에서 이미 걷음, NFSv4.1 임대로 풀림)**
@@ -152,8 +152,11 @@
 - [x] (R3 발견·고침) *MAT_COHESIVE_MIXED_MODE(_TITLE) 가져오기 traceback·빈 GAMMA(R16 기본 1.0), 제목 없는 *MAT_COMPOSITE_DAMAGE 재질 소실 — 실제 CZM 덱 3개 rc 1 → 0·0·3
 - [ ] A102 (R3 발견) M1 의 _mirror_raw_solid_shell 이 원문 블록의 셸·응집 꼴 오면체를 육면체 차례로 뒤집음(응집 꼴이 깨짐) · S
 - [ ] A103 (R3 발견) 제목 없는 *MAT_LOW_DENSITY_FOAM 가져오기 traceback · S
-- [ ] A104 (R3 발견) R2 의 external_include 재질이 materials 에 있어 ELASTIC_TO_RIGID 가 같은 MID 의 강체 재질을 하나 더 만들 수 있음(잠재) · S · M3 에 넘김
+- [x] A104 (R3 발견) R2 의 external_include 재질이 materials 에 있어 ELASTIC_TO_RIGID 가 같은 MID 의 강체 재질을 하나 더 만들 수 있음(잠재) · S · M3 에 넘김 → **3c5f851 — 통과 인클루드 재질의 강체 사본을 만들지 않음**
 - [ ] (R3 남김) 무니-리블린 읽기 전용 값을 RIGIDIFY_SMALL_DT·VIBRATION_LOAD 질량이 아직 안 읽음 — R5(A24) 와 같이
+
+- [ ] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4
+- [ ] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -165,6 +168,7 @@
 - [x] V1 → main(rebase 뒤, KooMeshModifier.py 는 R2 와 다른 자리라 충돌 없음)
 - [x] R3 → main(8c3e7b4)
 - [x] C4 → main
+- [x] M3 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -206,6 +210,7 @@
 | B34 | (C2) squashfuse 정리 기본을 user → job 으로 — 🔴 헤드가 Slurm 노드(gpu 파티션, 지금 inval)라 거기서 KCR 잡이 돌면 기본 정리가 서비스 컨테이너를 죽일 수 있음. 기본 정리의 findmnt 조건 '/tmp' 는 /opt/tmp/apptainer_job_<이웃> 도 건다 | 노드 실검증(C-2) 뒤 job 으로 / 그대로 | 노드 실검증 뒤 결정 |
 | B35 | (V1) VIB 와 다른 모드를 섞은 mode_sequence 의 정책 | 허용 / 막음 | 사용자 판단 |
 | B36 | (R3) *MAT_LOW_DENSITY_FOAM_TITLE 이 빈 TC·HU·DAMP·SHAPE 를 R16 기본값(1e20·1·0.05·1) 대신 0 으로 씀 — 고치면 출력 값이 바뀜(실제 덱 4개는 모든 칸을 적어 영향 없음) | R16 기본값으로 / 그대로 | 사용자 판단 |
+| B37 | (M3) A27 SolidStructuredZSlack 의 뜻 — 사양이 없어 남은 코드·이름으로 「양 끝 단면 고정, 코사인 휨, 곡선 길이 = L × 길이 비」로 정함 | 이 뜻 확인 / 다른 뜻 | 사용자 확인 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
