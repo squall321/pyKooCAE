@@ -13,6 +13,9 @@
   [A51] 누적 러너가 조용히 삼키던 셋(가짜 KMM·LS-DYNA 로 stage-in·out 끝까지) — (1) include 를 로컬 실행 폴더로 못 옮김(운영 바이너리엔
         KooCAEManager 가 없어 늘 실패) → ⚠️ 이름·까닭 (2) rsync --size-only 가 크기가 같은 묵은 산출물을 덮지 않음 → ⚠️, rsync 실패 뒤
         대체 복사가 하위 폴더 안 폴더에서 IsADirectoryError → 하위까지 복사 (3) 충격 위치 (0,0)·모르는 자세 → 0 → ⚠️ + defaulted_input
+  [A52] Slurm 재큐 — SLURM_RESTART_COUNT ≥ 1 이면 ⚠️, environment.max_requeue 보다 크면 run_all 이 돌지 않는다(없으면 상한 없음 —
+        잡 스크립트는 그대로). DR 순서 엣지(감사 P4) — dynain 이 DR 카드를 실어도 DTI 병합이 앞선 제거를 되살리지 않는다(KMM 27a36d7
+        가드 — 이미 고쳐져 있어 지키는 판정. 가드를 뺀 트리 KMM_GEN=… 로 돌리면 'DR 끔' 이 FAIL)
 """
 import contextlib
 import io
@@ -514,7 +517,67 @@ def test_a51():
           f"{ok} {rec} {cap.text('WARNING')[-300:]}")
 
 
-TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51}
+def f10(*v):
+    return "".join(f"{x:>10}" for x in v) + "\n"
+
+
+DR_CARD = "*CONTROL_DYNAMIC_RELAXATION\n" + f10(250, 0.001, 0.995, "1.0E+99", 0.0, 0, 0.0, -1)
+DYNAIN_DR = ("*KEYWORD\n*NODE\n" + "".join(node_line(i + 1, x, y, z + 0.01) for i, (x, y, z) in enumerate(
+    [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]))
+    + "*INITIAL_STRESS_SOLID\n" + f10(1, 1, 0, 0, 0, 0, 0, 0) + f10(11.0, 12.0, 13.0, 1.0, 2.0, 3.0, 0.01) + DR_CARD + "*END\n")
+DTI_OPT = ("*Inputfile\nmodel.k\n*Mode\nDYNAIN_TO_INITIAL,1\n**DynainToInitial,1\n**DynainPath,dynain\n*IncludeStress,True\n"
+           "*RemoveDynamicRelaxation,True\n*MovetoOriginAutomatic,True\n{extra}**EndDynainToInitial\n*End\n")
+
+
+def dr_cards(text):
+    """*CONTROL_DYNAMIC_RELAXATION 블록마다 첫 데이터 카드."""
+    lines, out = text.splitlines(), []
+    for i, ln in enumerate(lines):
+        if ln.strip().upper().startswith("*CONTROL_DYNAMIC_RELAXATION"):
+            rows = [x for x in lines[i + 1:i + 4] if x.strip() and not x.startswith("$") and not x.startswith("*")]
+            out.append(rows[0] if rows else "")
+    return out
+
+
+# ── [A52] 재큐 · DR 순서 엣지 ────────────────────────────────────────────────
+def test_a52():
+    print("[A52] Slurm 재큐(SLURM_RESTART_COUNT) 알림·environment.max_requeue 상한 · DTI 의 DR 카드 순서 엣지")
+    os.environ.pop("FAKE_KR_MODE", None)
+    for label, restart, cap, want_run, want_warn, want_err in (
+            ("재큐 아님(SLURM_RESTART_COUNT 없음) → 알림 없이 돈다", None, None, True, "", ""),
+            ("두 번째 재큐 → ⚠️ 알림, 상한 없으면 이어서 돈다", "2", None, True, "재큐", ""),
+            ("재큐 2 > max_requeue 1 → ❌ 돌리지 않는다(run_all False·KooRemapper 0번)", "2", 1, False, "재큐", "max_requeue"),
+            ("재큐 1 = max_requeue 1 → 돈다", "1", 1, True, "재큐", ""),
+            ("max_requeue 0 + 재큐 1 → 돌리지 않는다", "1", 0, False, "재큐", "max_requeue"),
+            ("max_requeue 틀린 값('x') → ⚠️ 무시하고 돈다", "3", "x", True, "max_requeue", "")):
+        d, rcp, rc = campaign("a52", [REMAP_OK], environment={"max_requeue": cap} if cap is not None else None)
+        R = runner(rcp)
+        n0 = kr_calls()
+        with env_vars(SLURM_RESTART_COUNT=restart):
+            with captured() as cap_log:
+                ok = R.run_all()
+        ran = kr_calls() > n0
+        w, e = cap_log.text("WARNING"), cap_log.text("ERROR")
+        check(label, ok is want_run and ran is want_run and (want_warn in w if want_warn else "재큐" not in w)
+              and (want_err in e if want_err else "max_requeue" not in e), f"ok={ok} ran={ran} W={w[-300:]} E={e[-300:]}")
+
+    # DR 순서 엣지(감사 P4) — dynain 이 DR 카드를 실었을 때 병합(OverwritefromManager)이 앞선 제거를 되살리지 않는다(27a36d7 가드)
+    import test_v131_review as V   # noqa: E402 — KMM 실행(KMM_GEN·KMM_BIN 으로 다른 트리)
+    model = MODEL.replace("*END\n", DR_CARD + "*END\n")   # 앞 단계에서 이어 온 DR 카드
+    for label, extra, want in (("DR 끔: 모델·dynain 의 DR 카드가 _dti.k 에 남지 않는다", "", 0),
+                               ("DR 켬(DynamicRelaxation·Term 5e-4): DR 카드 하나, IDRFLG 1·DRTERM 5e-4",
+                                "*DynamicRelaxation,True\n*DynamicRelaxationTerm,0.0005\n", 1)):
+        dd, rc_k, log = V.run("c2_dr", {"model.k": model, "dynain": DYNAIN_DR}, DTI_OPT.format(extra=extra))
+        out = V.read(dd, "model_dti.k")
+        cards = dr_cards(out)
+        ok = rc_k == 0 and bool(out) and len(cards) == want
+        if ok and want:
+            f = [cards[0][i * 10:(i + 1) * 10].strip() for i in range(8)]
+            ok = abs(float(f[3]) - 5e-4) < 1e-12 and f[7] == "1"
+        check(label, ok, f"rc={rc_k} cards={cards} {log[-400:]}")
+
+
+TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51, "A52": test_a52}
 
 
 def main():

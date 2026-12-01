@@ -148,6 +148,7 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
   별칭이 `running` 에 남았다(A51).
 - **물리 기본값** — 충격 위치가 `doe_positions` 에 없어 (0,0) 으로 치거나, `doe_angles` 가 없고 자세 코드도 몰라 roll·pitch·yaw 0 으로 치면 ⚠️ 와 함께
   완료 기록 `defaulted_input` 에 적는다(A51).
+- **Slurm 재큐** — `SLURM_RESTART_COUNT` ≥ 1(노드 장애·선점 뒤 다시 도는 잡)이면 ⚠️ 로 몇 번째인지 알린다. `environment.max_requeue` 를 주면 그보다 많이 재큐된 실행은 돌지 않고 종료 1(끊긴 까닭을 고친 뒤 `rerun`). 없으면 상한 없음(A52).
 
 ---
 

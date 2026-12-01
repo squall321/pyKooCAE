@@ -56,6 +56,7 @@ cumulative 포맷의 최상위 키:
 | `timeout_koomeshmodifier_seconds` | int | 604800 | KooMeshModifier 타임아웃 | CumulativeDesigner.py:820 |
 | `timeout_kooremapper_seconds` | int | (`timeout_koomeshmodifier_seconds`) | REMAP 단계 KooRemapper 시간 제한(초). 없으면 예전처럼 KMM 시간 제한을 쓴다(2026-11-28 A49). runner_config 를 손으로 쓰면 `execution` 에 둬도 된다 | CumulativeScenarioRunner._run_kooremapper_step |
 | `timeout_dynain_seconds` | int | 604800 | dynain 생성 타임아웃 | CumulativeDesigner.py:821 |
+| `max_requeue` | int | (없음) | Slurm 재큐 상한(2026-11-28 A52). 잡 스크립트는 `#SBATCH --requeue` 라 노드 장애·선점 뒤 같은 잡이 처음부터 다시 돈다(끝난 단계는 건너뜀). 러너는 재큐 실행(`SLURM_RESTART_COUNT` ≥ 1)을 ⚠️ 로 알리고, 이 값을 주면 `SLURM_RESTART_COUNT` 가 이보다 클 때 돌지 않고 종료 1. 없으면 상한 없음(예전과 같다 — 잡 스크립트는 바뀌지 않는다). 0 이상 정수가 아니면 ⚠️ 뒤 무시 | CumulativeScenarioRunner._requeue_allowed |
 | `schedule` | bool / object | `true` | v134 — 사전 해석 ENDTIM 표가 있으면 DOE 실행 순서(긴 것부터)·`--sequential` 칸 수를 정한다. 아래 절 | Runner/DoeSchedule.py |
 
 #### `environment.schedule` (v134 — DOE 실행 순서·칸 수)

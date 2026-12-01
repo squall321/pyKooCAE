@@ -1052,6 +1052,8 @@ class CumulativeScenarioRunner:
         logging.info(f"Starting scenario: {scenario['name']}")
         logging.info(f"DOE count: {doe_count}, Steps per DOE: {len(steps)}")
         logging.info("=" * 60)
+        if not self._requeue_allowed():
+            return False
 
         # DOE 필터가 있으면 해당 DOE만 실행
         doe_range = [self.doe_filter] if self.doe_filter else range(1, doe_count + 1)
@@ -1125,6 +1127,32 @@ class CumulativeScenarioRunner:
         except Exception:
             pass
 
+        return True
+
+    def _requeue_allowed(self) -> bool:
+        """Slurm 재큐 실행인지 알리고 environment.max_requeue 상한을 본다(A52).
+
+        잡 스크립트는 #SBATCH --requeue 다(이 클러스터는 JobRequeue=1·PreemptMode=REQUEUE 라 빼도 같다). 노드 장애·선점·끊기지 않는
+        잡 뒤 노드 drain 으로 다시 돌면 SLURM_RESTART_COUNT 가 늘고, 같은 잡이 처음부터 다시 돈다(끝난 단계는 건너뛴다). 상한이 없으면
+        Slurm 이 정한 만큼 되풀이한다 — 예전엔 아무 기록이 없었다. 상한을 주면 그보다 많이 재큐된 실행은 돌리지 않는다(종료 1)."""
+        try:
+            restarts = int(os.environ.get("SLURM_RESTART_COUNT") or 0)
+        except ValueError:
+            restarts = 0
+        if restarts <= 0:
+            return True
+        logging.warning(f"⚠️ 이 Slurm 잡은 {restarts}번째 재큐 실행이다(SLURM_RESTART_COUNT={restarts}) — 앞 실행이 노드 장애·선점 등으로 "
+                        f"끊겼다. 끝난 단계는 건너뛰고 이어서 돈다")
+        cap = self.config.get("environment", {}).get("max_requeue")
+        if cap is None:
+            return True
+        if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+            logging.warning(f"⚠️ environment.max_requeue 는 0 이상 정수여야 한다: {cap!r} — 상한 없이 돈다")
+            return True
+        if restarts > cap:
+            logging.error(f"❌ 재큐 상한: SLURM_RESTART_COUNT={restarts} > environment.max_requeue={cap} — 이 실행은 돌리지 않는다(종료 1). "
+                          f"끊긴 까닭(노드·시간 제한·메모리)을 고친 뒤 KooChainRun rerun 으로 다시 낼 것")
+            return False
         return True
 
     def _update_scenario_status(self):

@@ -84,6 +84,8 @@ TOPICS = [
         "  timeout_per_step_seconds  스텝 wall-clock 제한 (기본 7일). 발산 케이스의 최종 안전망 — 짧게 줄 것",
         "  timeout_koomeshmodifier_seconds / timeout_dynain_seconds",
         "  timeout_kooremapper_seconds  REMAP 단계 KooRemapper 시간 제한 (없으면 timeout_koomeshmodifier_seconds)",
+        "  max_requeue               Slurm 재큐(노드 장애·선점) 상한 — SLURM_RESTART_COUNT 가 이보다 크면 러너가 돌지 않고 종료 1.",
+        "                            없으면 상한 없음(재큐 실행은 ⚠️ 로 알리고 끝난 단계는 건너뛴다)",
         "  koochainrun_path          잡 스크립트·deep_report.sh 의 d3plot 삭제 관문이 부를 KooChainRun",
         "  storage_budget            {pilot: 정상 파일럿 Run_*, threshold_pct: 90, concurrency: N, report_backlog: N}",
         "                            — pilot 이 있으면 submit 이 디스크 예산을 보고 통과가 아니면 멈춘다(--ignore-budget)",
