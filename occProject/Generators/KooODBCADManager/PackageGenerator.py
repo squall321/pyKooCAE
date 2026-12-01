@@ -2248,7 +2248,7 @@ class PackageUserdefined:
                                                        
         name = "Load" + str(lid)
         if lcid == 0:
-            defineCurve = self.defineManager.CreateDefineCurve("DefineCurveforLoad{0}".format(lid),SFA=1.0,SFO=1.0,OFFA=0.0,OFFO=0.0,DATTYP=0,LCINT=0,A1=[0.0,1.0], O1=[0.0,1.0])
+            defineCurve = self.defineManager.CreateDefineCurve(SIDR=0,SFA=1.0,SFO=1.0,OFFA=0.0,OFFO=0.0,DATTYP=0,LCINT=0,A1=[0.0,1.0], O1=[0.0,1.0])   # SIDR 은 R16 정수(0 과도 해석만·1 동적 이완만·2 둘 다) — 예전엔 이름 글 "DefineCurveforLoad<lid>" 를 이 자리에 넘겨 머리 줄이 밀렸다(미룬 일 A72)
             lcid = defineCurve.lcid
             
         for nodeid, count in boundary_counts:
@@ -2334,7 +2334,7 @@ class PackageUserdefined:
         '''    
         name = "Load" + str(lid)
         if lcid == 0:
-            defineCurve = self.defineManager.CreateDefineCurve("DefineCurveforLoad{0}".format(lid),SFA=1.0,SFO=1.0,OFFA=0.0,OFFO=0.0,DATTYP=0,LCINT=0,A1=[0.0,1.0], O1=[0.0,1.0])
+            defineCurve = self.defineManager.CreateDefineCurve(SIDR=0,SFA=1.0,SFO=1.0,OFFA=0.0,OFFO=0.0,DATTYP=0,LCINT=0,A1=[0.0,1.0], O1=[0.0,1.0])   # SIDR 은 R16 정수(0 과도 해석만·1 동적 이완만·2 둘 다) — 예전엔 이름 글 "DefineCurveforLoad<lid>" 를 이 자리에 넘겨 머리 줄이 밀렸다(미룬 일 A72)
             lcid = defineCurve.lcid
         
                
