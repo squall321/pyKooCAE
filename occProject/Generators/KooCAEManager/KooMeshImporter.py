@@ -1060,6 +1060,31 @@ class KooDynaImporter():
             block[:] = out
         return count
 
+    def _keep_raw_load_node_rows(self):
+        """*LOAD_NODE_POINT 가운데 하중 매니저가 읽지 않는 DOF(4 팔로워 힘·5~7 모멘트·8 팔로워 모멘트 — R16) 줄만 원문 블록에 남기고
+        해석 표시를 푼다 — 원문 기록기가 그 줄을 덱 글 그대로 쓰고, DOF 1·2·3 줄은 매니저가 쓴다. 예전엔 해석 표시만 서서 그 줄이
+        rc 0 으로 빠졌다(미룬 일 A90 중 발견). 그런 줄이 없으면 아무것도 바꾸지 않는다."""
+        from KooCAEManager.KooDynaKeyword import _card_fields
+        kw = "LOAD_NODE_POINT"
+        mgr = self.dynaManager
+        raw = getattr(mgr, "_raw_keyword_dict", None) or {}
+        meta = [getattr(mgr, a, None) for a in ("_block_formats", "_block_tennodes", "_include_sources")]
+        fmts = (meta[0] or {}).get(kw, [])
+        kept = []
+        for bi, block in enumerate(raw.get(kw) or []):
+            fmt = fmts[bi] if bi < len(fmts) else None
+            rows = [ln for ln in block if str(ln).strip() and not str(ln).lstrip().startswith("$")
+                    and KooDynaInt(str(_card_fields(str(ln), fmt, 2)[1]).strip(), 0) in (4, 5, 6, 7, 8)]
+            if rows:
+                kept.append((bi, rows))
+        if not kept:
+            return
+        raw[kw] = [rows for _, rows in kept]
+        for m in meta:   # 블록과 1:1 인 형식·10칸 절점·출처 목록도 같이(원문 기록기가 블록 객체로 형식을 찾는다)
+            if isinstance(m, dict) and isinstance(m.get(kw), list):
+                m[kw] = [m[kw][bi] if bi < len(m[kw]) else None for bi, _ in kept]
+        self.keywordInterpreted[kw] = False
+
     def _keep_raw_tshell_rows(self, keyword, leftover):
         """KMM 이 파트로 읽지 않는 PID 의 *ELEMENT_TSHELL(_BETA) 줄만 원문 블록에 남기고 해석 표시를 푼다 — 원문 기록기가 그 줄을
         형식 표시(%·+)와 함께 그대로 쓰고, 해석한 줄은 요소 매니저가 쓴다(중복 없음, 리뷰 W 🔴2). _BETA 는 요소마다 카드 1·2a 두 줄을
@@ -2051,13 +2076,18 @@ class KooDynaImporter():
             self.keywordInterpreted["LOAD_BODY_Z"] = True
         if "LOAD_BODY_VECTOR" in dynaKeyword:
             self.keywordInterpreted["LOAD_BODY_VECTOR"] = True
-        
+        # 회전 몸체 하중도 매니저가 읽고 쓴다(아래) — 해석 표시가 없어 원문 판도 함께 나가 두 번 걸렸다(미룬 일 A90 중 발견)
+        for _kw in ("LOAD_BODY_RX", "LOAD_BODY_RY", "LOAD_BODY_RZ"):
+            if _kw in dynaKeyword:
+                self.keywordInterpreted[_kw] = True
+
         
         if "LOAD_NODE_POINT" in dynaKeyword:
             loadNodePointKeyword : LoadNodePoint = dynaKeyword["LOAD_NODE_POINT"]
             loads = loadNodePointKeyword.getLoadNodePointList()
             for load in loads:
                 self.loadManager.AddLoadfromDyna(load, self.nodeManager,self.nodeSetManager,self.segmentSetManager)
+            self._keep_raw_load_node_rows()
         if "LOAD_SEGMENT" in dynaKeyword:
             loadSegmentKeyword : LoadSegment = dynaKeyword["LOAD_SEGMENT"]
             loads = loadSegmentKeyword.getLoadSegmentList()

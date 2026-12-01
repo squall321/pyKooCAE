@@ -10,6 +10,8 @@
          — 이어서: 번호 없는 *CONSTRAINED_NODE_SET 의 자동 번호가 덱 *CONSTRAINED_NODE_SET_ID 번호와 겹쳐 하나가 빠지던 것
   [A102] MIRROR 가 원문 솔리드 블록·원문 *ELEMENT_TSHELL 줄의 셸·응집 꼴 오면체(N1 N2 N3 N3 N4 N5 N6 N6)를 육면체 차례로 뒤집어
          XY·XZ 거울에서 그 꼴이 깨졌다 → R3 판정(penta_shape)으로 꼴을 가려 그 꼴 그대로(N2 N1 N3 N3 N5 N4 N6 N6) 뒤집는다
+  [A90 중 발견] *LOAD_BODY_RX/RY/RZ 가 매니저 판·원문 판 두 번 나갔고, *LOAD_NODE_POINT 의 DOF 4~8(팔로워 힘·모멘트) 줄이 rc 0 으로
+         빠졌다 → 회전 몸체 하중은 해석 표시, DOF 4~8 줄은 원문 블록에 남긴다
 
 실행: venv312/bin/python tests/test_pre_deferred_m4.py [a105 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -178,9 +180,38 @@ def a102():
               e102 == [31, 30, 33, 32, 34, 34, 35, 35] and (vol(e102) or 0) > 0, f"102={e102} vol={vol(e102)}")
 
 
+# ── A90 TRANSFORM 회전·거울이 방향 칸을 옮긴다 ─────────────────────────────────────────────────────────────────────────────
+CURVE7 = "*DEFINE_CURVE\n" + f10(7) + f"{0.0:>20}{1.0:>20}\n{1.0:>20}{1.0:>20}\n"
+
+
+def nums(row, w=10, n=8):
+    """고정폭 칸 수(빈 칸 0) — 정수·실수 모두 float."""
+    return [R.try_(lambda k=k: float(row[k:k + w]) if row[k:k + w].strip() else 0.0, None) for k in range(0, w * n, w)]
+
+
+def close(a, b, tol=2e-3):
+    return a is not None and b is not None and len(a) == len(b) and all(x is not None and abs(x - y) <= tol * max(1.0, abs(y)) for x, y in zip(a, b))
+
+
+def a90pre():
+    """A90 중 찾은 하중 읽기 결함 둘 — 방향 칸을 옮기기 전에 덱 그대로 남아야 한다."""
+    print("[A90 중 발견] *LOAD_BODY_RX/RY/RZ 가 두 번 나가고, *LOAD_NODE_POINT 의 DOF 4~8(팔로워 힘·모멘트) 줄이 rc 0 으로 빠졌다")
+    extra = ("*LOAD_BODY_RX\n" + f10(7, 2.0, "", 0.5, 0.5, 0.5) + "*LOAD_BODY_RZ\n" + f10(7, 3.0)
+             + "*LOAD_NODE_POINT\n" + f10(5, 5, 7, 3.0) + f10(6, 1, 7, 4.0) + f10(7, 4, 7, 1.0, 0, 1, 2, 3) + f10(8, 8, 7, 2.0, 0, 1, 2, 3)
+             + CURVE7)
+    d, rc, log = R.run("m4_a90pre", {"model.k": R.cube_deck(extra)})
+    t = R.read(d, "model_trans.k")
+    rx, rz = rows_of(t, "*LOAD_BODY_RX"), rows_of(t, "*LOAD_BODY_RZ")
+    check("[A90 중 발견] *LOAD_BODY_RX·_RZ 가 한 번씩(SF 2·3, RX 회전 중심 0.5) — 예전엔 매니저 판과 원문 판이 둘 다 나갔다",
+          rc == 0 and len(rx) == 1 and len(rz) == 1 and close(nums(rx[0][0])[1:6], [2.0, 0.0, 0.5, 0.5, 0.5]) and close(nums(rz[0][0])[1:2], [3.0]),
+          f"rc={rc} rx={rx} rz={rz}")
+    lnp = sorted((int(v[0]), int(v[1]), v[3], tuple(int(x) for x in v[5:8])) for rows in rows_of(t, "*LOAD_NODE_POINT") for v in map(nums, rows)
+                 if None not in v[:4])
+    check("[A90 중 발견] *LOAD_NODE_POINT 네 줄이 모두 남는다 — DOF 5(모멘트)·4·8(팔로워, M1~M3 절점) 줄을 덱 글 그대로",
+          rc == 0 and lnp == [(5, 5, 3.0, (0, 0, 0)), (6, 1, 4.0, (0, 0, 0)), (7, 4, 1.0, (1, 2, 3)), (8, 8, 2.0, (1, 2, 3))], f"rc={rc} {lnp}")
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a105)
-    for f in (a105, a102):
+    for f in (a105, a102, a90pre):
         if only and f.__name__ not in only:
             continue
         try:
