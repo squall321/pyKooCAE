@@ -91,6 +91,7 @@ def remesh_tetra_parts(dynaImporter, option):
     gmsh_path = KooPart._find_linux_gmsh(basePath=_base)
 
     total_remeshed = 0
+    failures = []   # (PID, 까닭) — 리메시를 시도했는데 gmsh 메시를 얻지 못한 파트(미룬 일 A161)
 
     for pid in pids:
         part = partManager.parts.get(pid)
@@ -138,7 +139,9 @@ def remesh_tetra_parts(dynaImporter, option):
 
         max_retries = 3
         current_target_edge = target_edge
+        done_once = False
         for attempt in range(max_retries):
+            why = []
             success, bad_count = _remesh_single_part(
                 part, pid, nodeManager, partManager,
                 E, rho, nu,
@@ -146,8 +149,12 @@ def remesh_tetra_parts(dynaImporter, option):
                 preserve_shared, gmsh_path, objective,
                 initialManager=getattr(dynaImporter, "initialManager", None),
                 eid_floor=max(getattr(dynaImporter, "maxEID", 0) or 0, getattr(dynaImporter, "_raw_max_eid", 0) or 0),
-                nodeSetManager=getattr(dynaImporter, "nodeSetManager", None)
+                nodeSetManager=getattr(dynaImporter, "nodeSetManager", None),
+                failed=why
             )
+            done_once = done_once or success
+            if why and not done_once:
+                failures.append((pid, why[-1]))
 
             if success and bad_count == 0:
                 break
@@ -179,16 +186,30 @@ def remesh_tetra_parts(dynaImporter, option):
     if total_remeshed and raw_nsets:
         print(f"  ⚠️ RemeshTetra: 원문 절점 셋({', '.join('*' + k for k in raw_nsets)})은 KMM 이 읽지 않아 리메시로 지운 옛 절점 번호를 "
               f"그대로 쓴다 — 덱 확인")
+    # 리메시를 시도했는데 메시를 얻지 못한 파트가 있으면 결정적 실패다 — 예전엔 'gmsh 실행 실패' 한 줄을 남기고 옛 메시 그대로 종료 코드 0
+    # 이었다(미룬 일 A161). 출력 .k 를 쓰지 않고 멈춘다(같은 입력은 같은 실패라 러너가 다시 돌리지 않는다)
+    if failures:
+        print(f"🔴 RemeshTetra: 파트 {[p for p, _ in failures]} 을 리메시하지 못했다 — "
+              + "; ".join(f"PID {p}: {w}" for p, w in failures) + f". 출력 .k 를 쓰지 않고 멈춘다 (종료 코드 1)")
+        sys.exit(1)
 
 
 def _remesh_single_part(part, pid, nodeManager, partManager,
                         E, rho, nu,
                         min_dt, target_edge, max_aspect, smooth_iter,
-                        preserve_shared, gmsh_path, objective="quality", initialManager=None, eid_floor=0, nodeSetManager=None):
+                        preserve_shared, gmsh_path, objective="quality", initialManager=None, eid_floor=0, nodeSetManager=None,
+                        failed=None):
     """단일 파트 리메시. MinDt 를 주면 gmsh 후보를 모델에 넣기 전에 재고(못 미치면 최소 크기를 키워 다시, 최대 3번), 어느 후보도
     원래 메시보다 낫지 않으면 원래 메시를 둔다. 파트 요소의 *INITIAL_STRESS_SOLID 는 가장 가까운 옛 요소 값으로 새 요소에 옮긴다
     (미룬 일 A35). 새 요소·절점 번호는 덱 최댓값(eid_floor = 원문 요소 EID 등) 뒤로, 파트 옛 요소를 담은 요소 셋은 새 요소로 바꾸거나
-    (모두 담았을 때) 옛 번호를 빼고 알린다(미룬 일 A106). 지운 옛 절점은 절점 셋에서 빼고 알린다(미룬 일 A141)."""
+    (모두 담았을 때) 옛 번호를 빼고 알린다(미룬 일 A106). 지운 옛 절점은 절점 셋에서 빼고 알린다(미룬 일 A141).
+    공유 절점이 바깥면에 있으면 바깥면 메시를 그대로 두고 속만 다시 메시한다(미룬 일 A161). 메시를 얻지 못하면 🔴 와 함께 까닭을
+    failed(목록)에 넣는다 — 원래 메시를 일부러 두는 MinDt 길은 넣지 않는다."""
+    def _fail(why):
+        print(f"  🔴 PID {pid}: {why} — 리메시하지 못했다")
+        if failed is not None:
+            failed.append(why)
+        return False, 0
     from KooCAEManager.KooElement import (
         compute_element_stable_dt, compute_element_min_edge_length,
         SolidElement
@@ -210,7 +231,7 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
 
     if not edge_lengths:
         print(f"  PID {pid}: edge length 계산 실패")
-        return False, 0
+        return _fail("요소 모서리 길이를 잴 수 없다(요소가 모두 퇴화)")
 
     avg_edge = np.mean(edge_lengths)
     min_edge = np.min(edge_lengths)
@@ -319,7 +340,20 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
     ext_segs = elemMan.GetExternalBoundary(False)
     if not ext_segs:
         print(f"  PID {pid}: 외곽면 추출 실패")
-        return False, 0
+        return _fail("외곽면을 뽑지 못했다")
+
+    # 공유 절점이 이 파트 바깥면에 있으면(다른 파트와 맞닿은 면) gmsh 고정점으로 볼륨 안에 박을 수 없다 — 'Point In Volume' 은 볼륨 속
+    # 점만 받아 HXT 가 실패했고(Delaunay 는 segfault) 리메시 없이 종료 코드 0 이었다(미룬 일 A161). 면 위에 박아도 면을 다시 나누면
+    # 맞닿은 면에 새 절점이 끼어 이웃 파트 요소와 맞지 않는다. 그래서 바깥면 메시를 그대로 두고(면을 다시 나누지 않는다) 속만 다시
+    # 메시한다 — 공유 절점은 번호·좌표 그대로, 맞닿은 면에 새 절점이 없다. 볼륨 속 공유 절점(빔·스프링 절점 등)은 예전처럼 고정점이다
+    surf_nids = {nid for seg in ext_segs for nid in seg}
+    shared_surf = [nid for nid in shared_node_coords if nid in surf_nids] if preserve_shared else []
+    keep_surface = bool(shared_surf)
+    fixed_points = {nid: xyz for nid, xyz in shared_node_coords.items() if nid not in surf_nids} if preserve_shared else {}
+    if keep_surface:
+        print(f"    ⚠️ PID {pid}: 다른 파트와 함께 쓰는 절점 {len(shared_surf)}개가 바깥면에 있다 — 바깥면 메시를 그대로 두고 속만 다시 "
+              f"메시한다(공유 절점 번호·좌표 그대로, 맞닿은 면에 새 절점 없음). 바깥면의 요소 크기·품질은 그대로다 — 면까지 다시 "
+              f"메시하려면 *PreserveSharedNodes,False(이웃 파트와 떨어져 Tied 접촉 등으로 다시 이어야 한다)")
 
     # 노드 좌표 수집
     part_nodes = {}
@@ -340,10 +374,11 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
     # 후보 하나를 그대로 넣고 미달은 ⚠️ 만 냈다(원래보다 작아진 dt 로 바뀌기도 했다 — 미룬 일 A35). MinDt 가 없으면 예전처럼 한 번
     cands = []   # (최소 dt, 노드, 요소)
     cl_min_try, target_try = L_min, target_edge
+    gmsh_why = ""
     for att in range(3 if min_dt > 0 else 1):
         _write_geo(geo_path, stl_path, msh_path,
                    cl_min_try, target_try, smooth_iter,
-                   shared_node_coords if preserve_shared else {})
+                   fixed_points, keep_surface=keep_surface)
         if os.path.exists(msh_path):
             os.remove(msh_path)
         cmd = f'{gmsh_path} -setnumber General.Verbosity 2 -setnumber Mesh.MshFileVersion 2.2 "{geo_path}" -3 -o "{msh_path}" -format msh2'
@@ -351,10 +386,12 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
         ret = os.system(cmd)
         if ret != 0 or not os.path.exists(msh_path):
             print(f"  PID {pid}: gmsh 실행 실패 (exit={ret})")
+            gmsh_why = f"gmsh 가 메시를 만들지 못했다(종료 상태 {ret}{'' if os.path.exists(msh_path) else ', .msh 없음'})"
             break
         nn, ne = _read_msh(msh_path)
         if not nn or not ne:
             print(f"  PID {pid}: gmsh 결과 없음")
+            gmsh_why = "gmsh 결과에 사면체가 없다"
             break
         cdt = _candidate_min_edge(nn, ne) / c
         cands.append((cdt, nn, ne))
@@ -367,7 +404,7 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
 
     if not cands:
         _cleanup(tmpdir)
-        return False, 0
+        return _fail(gmsh_why or "gmsh 후보 메시가 없다")
     best_dt, new_nodes, new_elements = cands[-1] if (min_dt <= 0 or cands[-1][0] >= min_dt) else max(cands, key=lambda x: x[0])
     if min_dt > 0 and best_dt < min_dt and best_dt <= old_min_dt:
         # 어느 후보도 목표에 못 미치고 원래 메시보다도 낫지 않다 — 원래 메시를 둔다(바꾸면 dt 가 더 작아진다)
@@ -736,16 +773,20 @@ def _write_stl(stl_path, segments, node_coords):
 
 
 def _write_geo(geo_path, stl_path, msh_path,
-               cl_min, cl_max, smooth_iter, fixed_points):
-    """gmsh .geo 파일 생성."""
+               cl_min, cl_max, smooth_iter, fixed_points, keep_surface=False):
+    """gmsh .geo 파일 생성. fixed_points 는 볼륨 속 고정점(바깥면 위 점은 'In Volume' 에 박을 수 없다). keep_surface 면 STL 바깥면
+    메시를 그대로 두고 속만 메시한다 — 면 분류·다시 나누기를 하지 않는다(바깥면 공유 절점, 미룬 일 A161)."""
     with open(geo_path, 'w') as f:
         f.write("// Auto-generated by KooTetraRemesher\n")
         f.write(f'Merge "{stl_path}";\n')
         f.write("\n")
 
         # 면 분류 (feature edge 보존)
-        f.write("ClassifySurfaces{40 * Pi/180, 1, 1};\n")
-        f.write("CreateGeometry;\n")
+        if not keep_surface:
+            f.write("ClassifySurfaces{40 * Pi/180, 1, 1};\n")
+            f.write("CreateGeometry;\n")
+        else:
+            f.write("// 바깥면 메시를 그대로 둔다(공유 절점이 바깥면에 있다) — 면을 다시 나누지 않는다\n")
         f.write("\n")
 
         # 볼륨 생성
@@ -756,7 +797,14 @@ def _write_geo(geo_path, stl_path, msh_path,
         # 메시 옵션
         f.write(f"Mesh.CharacteristicLengthMin = {cl_min:.6e};\n")
         f.write(f"Mesh.CharacteristicLengthMax = {cl_max:.6e};\n")
-        f.write("Mesh.Algorithm3D = 10;  // HXT\n")
+        if not keep_surface or fixed_points:
+            # 볼륨 속 고정점을 사면체에 실제로 쓰는 것은 HXT 뿐이다 — Delaunay 는 segfault, Frontal·MMG3D 는 점을 내놓기만 하고
+            # 사면체에 쓰지 않는다(gmsh 4.14.1 실측, 미룬 일 A161)
+            f.write("Mesh.Algorithm3D = 10;  // HXT\n")
+        else:
+            # 바깥면을 그대로 두고 그보다 속을 잘게 하면 HXT 가 segfault 하기도 한다(gmsh 4.14.1 실측) — 주어진 면 메시 안을 채우는
+            # Delaunay 로(고정점이 없을 때)
+            f.write("Mesh.Algorithm3D = 1;  // Delaunay(바깥면 유지)\n")
         f.write("Mesh.OptimizeNetgen = 1;\n")
         f.write("Mesh.Optimize = 1;\n")
         f.write(f"Mesh.Smoothing = {smooth_iter};\n")

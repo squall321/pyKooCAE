@@ -114,6 +114,7 @@ KooMeshModifier step_config.txt
      - `Mesh.QualityType = 2` (SICN), `OptimizeThreshold = 0.3`, `AnisoMax = 3.0` (`line 554-556`)
      - `Mesh.ElementOrder = 1` (선형, TETRA4) (`line 553`)
      - 공유 노드는 `Point{...} In Volume{1}`로 고정점 삽입 (`line 559-567`)
+     - (2026-12-01, 미룬 일 A161) 고정점으로 박는 것은 **볼륨 속** 공유 노드(빔·스프링 절점 등)뿐이다. 공유 노드가 파트 **바깥면**(다른 파트와 맞닿은 면)에 있으면 바깥면 메시를 그대로 두고(`ClassifySurfaces`·`CreateGeometry` 없이 STL 면 그대로) 속만 다시 메시한다 — 공유 노드는 번호·좌표 그대로, 맞닿은 면에 새 절점이 끼지 않아 이웃 파트 요소와 맞는다. 로그에 ⚠️(공유 노드 수, 바깥면 크기·품질은 그대로, 면까지 다시 메시하려면 `*PreserveSharedNodes,False`). 이때 3D 알고리즘은 볼륨 속 고정점이 없으면 Delaunay(그대로 둔 면보다 속을 잘게 하면 HXT 가 segfault — gmsh 4.14.1 실측), 있으면 HXT(고정점을 사면체에 실제로 쓰는 것은 HXT 뿐 — Delaunay 는 segfault, Frontal·MMG3D 는 점을 쓰지 않는다). 예전엔 바깥면 위 점을 볼륨 고정점으로 박아 HXT 가 실패하고(`HXT 3D mesh failed`) 리메시 없이 종료 코드 0 이었다.
 
 5. **결과 교체 + 검증** (`KooTetraRemesher.py:333-467`):
    - `.msh`(v2) 파싱: 노드 + 사면체만 추출 (`_read_msh`, `KooTetraRemesher.py:570`).
@@ -129,7 +130,7 @@ KooMeshModifier step_config.txt
 
 - **대상 한정**: TETRA4/TETRA10 및 퇴화 HEXA8(고유 노드 ≤5)만 처리. 정상 HEXA8/PENTA6 등은 skip (`KooTetraRemesher.py:110-116`).
 - **재료 필요**: 파트에 재료가 없거나 `E<=0` 또는 `rho<=0`이면 skip (음속/dt 계산 불가) (`KooTetraRemesher.py:120-128`). `nu>0.45`는 음속 계산용으로 0.45로 클램프 (`KooTetraRemesher.py:131-133`).
-- **gmsh 의존**: 외부 gmsh 바이너리가 있어야 하며, 없거나 실행 실패(exit≠0 또는 .msh 미생성) 시 해당 파트는 실패 처리 (`KooTetraRemesher.py:328-331`).
+- **gmsh 의존**: 외부 gmsh 바이너리가 있어야 하며, 없거나 실행 실패(exit≠0 또는 .msh 미생성) 시 해당 파트는 실패 처리 (`KooTetraRemesher.py:328-331`). (2026-12-01, 미룬 일 A161) 리메시를 시도했는데 메시를 얻지 못하면(gmsh 실행 실패·결과에 사면체 없음·외곽면이나 모서리 길이를 잴 수 없음) 파트마다 🔴 를 남기고, 모든 PID 를 본 뒤 `🔴 RemeshTetra: 파트 [...] 을 리메시하지 못했다 — … (종료 코드 1)` 로 출력 `.k` 를 쓰지 않고 멈춘다(같은 입력은 같은 실패 — 러너가 다시 돌리지 않는다). 예전엔 `gmsh 실행 실패` 한 줄에 옛 메시 그대로 종료 코드 0 이었다. MinDt 로 원래 메시를 일부러 두는 길(아래)과 대상이 아닌 PID 의 skip 은 예전처럼 종료 코드 0.
 - **초기 상태**: 노드/요소가 완전히 교체된다. (2026-12-01, 미룬 일 A35) 파트 요소의 `*INITIAL_STRESS_SOLID` 는 새 요소마다 무게중심이 가장 가까운 옛 요소의 기록(적분점 응력·변형률·이력 변수·열 카드)을 새 번호로 베껴 옮긴다(근사 — 구간 상수). 예전엔 옛 번호 기록이 남아 덱에 없는 요소를 가리키거나, 새 요소가 옛 번호를 다시 받으면 엉뚱한 요소에 붙었다. `*INITIAL_STRESS_SOLID_SET`·원문 초기 변형률 등은 옮기지 않는다(셋은 ⚠️).
 - **MinDt (2026-12-01)**: 후보 메시의 최소 dt(최소 모서리/음속)를 모델에 넣기 전에 잰다. 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 그대로 둔다(⚠️, 원래 메시도 못 미치면 🔴). 예전엔 첫 후보를 그대로 넣어 dt 가 원래보다 작아지기도 했다. 리메시 뒤 외곽면 넓이·부피를 원래와 견줘 5% 넘게 다르면 ⚠️.
 - **보존 include 충돌**: 대상 PID가 `preserve_includes`에 포함되면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`).
