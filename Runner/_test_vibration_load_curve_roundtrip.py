@@ -154,7 +154,8 @@ def test_designer_doe_vibrations_roundtrip_preserves_load_curve():
 
     base_dir = tempfile.mkdtemp(prefix="vibtest_designer_")
     cfg = _make_scenario_dict(base_dir, source_type="circuit_group")
-    d = CumulativeDesigner(cfg)
+    # template(MinimumModel.k)은 scenario_dir 기준이다 — 주지 않으면 작업 폴더(cwd) 기준이라 그 자리에 빈 파일을 남겼다(A100)
+    d = CumulativeDesigner(cfg, scenario_dir=base_dir)
     rc = d.parse_user_config()
 
     tmp_path = os.path.join(base_dir, "runner_config.json")
@@ -188,7 +189,7 @@ def test_runner_create_step_config_vibration_no_raise():
 
     base_dir = tempfile.mkdtemp(prefix="vibtest_runner_")
     cfg = _make_scenario_dict(base_dir, source_type="circuit_group")
-    d = CumulativeDesigner(cfg)
+    d = CumulativeDesigner(cfg, scenario_dir=base_dir)   # 아래 stub model_file 이 작업 폴더가 아니라 base_dir 에 생긴다(A100)
     rc = d.parse_user_config()
 
     tmp_path = os.path.join(base_dir, "runner_config.json")

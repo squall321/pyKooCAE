@@ -32,6 +32,8 @@
         로더(KooD3plotReader load_all — 없으면 건너뜀)가 런·DOE 각도 이름·파트 이름을 읽는다. 누적 캠페인은 예전 그대로
   [A77] tests/test_result_return.py 를 SIF 모드(KCR_IN_SIF=1 + 컨테이너처럼 PATH 를 바꾸는 KooChainRun 감싸개)로 돌리면 KooChainRun
         postprocess 가 apptainer 를 불러야 하는 판정 12 개(예전 FAIL 10 + 우연히 통과하던 2)가 「건너뜀(까닭)」, 호스트 모드는 그대로
+  [A100] Runner/_test_vibration_load_curve_roundtrip.py 를 아무 작업 폴더에서 돌려도 그 폴더에 빈 MinimumModel.k 를 남기지 않는다
+        (Designer 에 scenario_dir=임시 폴더 — template 이 작업 폴더 기준이었다)
 
       고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
@@ -729,8 +731,19 @@ def test_a77():
           f"rc={rc} {last} {out[-400:]}")
 
 
+# ── [A100] Runner/_test_vibration_load_curve_roundtrip.py 가 작업 폴더에 빈 MinimumModel.k 를 남김 ─────────────────
+def test_a100():
+    print("[A100] _test_vibration_load_curve_roundtrip.py — 작업 폴더에 빈 MinimumModel.k 를 남기지 않는다(임시 폴더에서 돈다)")
+    cwd = Path(tempfile.mkdtemp(prefix="c4_a100_cwd_", dir=WORK))
+    r = subprocess.run([sys.executable, str(CODE / "Runner" / "_test_vibration_load_curve_roundtrip.py")], cwd=str(cwd),
+                       capture_output=True, text=True, timeout=600)
+    left = sorted(p.name for p in cwd.iterdir())
+    check("작업 폴더에서 돌린 뒤 그 폴더가 비어 있다(예전엔 빈 MinimumModel.k) · 시험 셋 모두 통과",
+          r.returncode == 0 and "ALL TESTS PASSED" in r.stdout and not left, f"rc={r.returncode} 남은 것={left} {r.stdout[-300:]}")
+
+
 TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99, "A88": test_a88_finish, "A88V": test_a88_view,
-         "A77": test_a77}
+         "A77": test_a77, "A100": test_a100}
 
 
 def main():
