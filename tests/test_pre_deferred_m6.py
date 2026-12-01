@@ -21,6 +21,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
          2 를 버렸다) → 둘 다 원문 그대로 통과(해석하지 않는다 — 덱 글 그대로, 다른 경계를 덮지 않는다)
   [A146] KooDynaInt 가 정수 칸의 숫자 아닌 글('x1'·'abc')을 조용히 기본값으로 읽었다 → A82(KooDynaFloat, 사용자 결정 B17 「알림」)와
          같은 모음 알림 — 덱을 다 읽은 뒤 키워드별 ⚠️ 한 줄(칸·글·기본값·덱 줄), 덱 밖 글은 한 줄. 읽기·출력은 그대로
+  [A145] 모드가 옵션 값으로 쓰는 제어·DB 칸(DROP tFinal·dt·DTMIN·ControlHourglass.QH 등)이 기록기 꼴(>10.3e·>10.3f)에 깎였다(0.0012345 →
+         1.234e-03) → 덱 글 되살리기(KooDeckEcho)가 모드가 바꾼 칸과 모드가 새로 만든 카드의 칸을 R4 의 _keep10 규칙으로 쓴다 — 예전 꼴이
+         값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기. 안 바뀐 칸은 예전처럼 덱 글
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -379,7 +382,56 @@ print("RESULT " + json.dumps({"v": v, "log": buf.getvalue()}, ensure_ascii=False
           and "{{N}}" not in lg and "2.0" not in lg, f"rc={rcf} {got} " + (logf or "")[-300:])
 
 
-ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144, "a146": a146}
+# ---------------------------------------------------------------- A145
+def first_cells(t, kw, row=0):
+    """출력 덱 kw 첫 블록의 데이터 줄 row → 10칸 글 목록(공백 그대로)."""
+    b = R.kw_blocks(t, kw)
+    if not b or len(b[0][1]) <= row:
+        return []
+    ln = b[0][1][row].rstrip()
+    return [ln[k:k + 10] for k in range(0, len(ln), 10)]
+
+
+def fnum(c):
+    return R.try_(lambda: float(c), None)
+
+
+A145_DB = ("*DATABASE_NODOUT", "*DATABASE_ELOUT", "*DATABASE_BINARY_D3PLOT", "*DATABASE_NCFORC", "*DATABASE_BINARY_INTFOR")
+
+
+def a145():
+    print("[A145] 모드가 옵션 값으로 쓰는 제어·DB 칸이 기록기 꼴(>10.3e·>10.3f)에 깎였다 — DROP tFinal 0.0012345 → ENDTIM 1.234e-03")
+    opt = (R.drop([0], "RunID,101\nDTMIN,1.2345e-5\nControlHourglass.QH,0.12345\n").replace("tFinal,0.001\n", "tFinal,0.0012345\n")
+           .replace("dt,1e-6\n", "dt,1.2345e-6\n"))
+    term = "*CONTROL_TERMINATION\n" + f10(0.01, 0, "1.2345E-7", "", "2.5432E+8") + "*CONTROL_HOURGLASS\n" + f10(4, 0.05)
+    for tag, extra in (("term", term), ("noterm", "")):
+        d, rc, log = R.run("m6_a145_" + tag, {"model.k": R.cube_deck(extra)}, opt)
+        ds = R.dropsets(d)
+        t = ds[0] if ds else ""
+        ct, hg = first_cells(t, "*CONTROL_TERMINATION"), first_cells(t, "*CONTROL_HOURGLASS")
+        dbs = {kw: first_cells(t, kw) for kw in A145_DB}
+        where = "덱에 있던 카드(바뀐 칸)" if tag == "term" else "모드가 새로 만든 카드"
+        check(f"[A145] {where} — ENDTIM 0.0012345·DTMIN 1.2345e-5 를 10칸에 값 그대로(예전 1.234e-03·1.234e-05), 종료 코드 0",
+              rc == 0 and len(ct) >= 3 and fnum(ct[0]) == 0.0012345 and fnum(ct[2]) == 1.2345e-5 and all(len(c) == 10 for c in ct[:3]),
+              f"rc={rc} {ct} " + log[-300:])
+        check(f"[A145] {where} — *DATABASE_* 다섯의 DT 1.2345e-6 이 값 그대로(예전 1.234e-06)",
+              all(c and fnum(c[0]) == 1.2345e-6 and len(c[0]) == 10 for c in dbs.values()), f"{dbs}")
+        check(f"[A145] {where} — *CONTROL_HOURGLASS QH 0.12345(옵션) 가 값 그대로(예전 0.123)", len(hg) >= 2 and fnum(hg[1]) == 0.12345,
+              f"{hg}")
+        if tag == "term":
+            check("[A145] 그대로 — 모드가 안 바꾼 칸은 덱 글(ENDMAS 2.5432E+8 — 되살리기 A1), 칸 폭 10",
+                  len(ct) >= 5 and ct[4] == " 2.5432E+8", f"{ct}")
+    # 예전 꼴이 값을 담는 옵션(대부분)은 바이트 그대로 — tFinal 0.001·dt 1e-6
+    d, rc, log = R.run("m6_a145_plain", {"model.k": R.cube_deck(term)}, R.drop([0], "RunID,101\n"))
+    ds = R.dropsets(d)
+    t = ds[0] if ds else ""
+    ct = first_cells(t, "*CONTROL_TERMINATION")
+    check("[A145] 그대로 — tFinal 0.001·dt 1e-6: ENDTIM ' 1.000e-03'·NODOUT DT ' 1.000e-06'(예전 바이트), DTMIN 덱 글 '1.2345E-7'",
+          rc == 0 and ct[:1] == [" 1.000e-03"] and ct[2:3] == [" 1.2345E-7"] and first_cells(t, "*DATABASE_NODOUT")[:1] == [" 1.000e-06"],
+          f"rc={rc} {ct} {first_cells(t, '*DATABASE_NODOUT')}")
+
+
+ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144, "a146": a146, "a145": a145}
 
 
 def main():

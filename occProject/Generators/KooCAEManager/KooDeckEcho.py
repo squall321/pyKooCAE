@@ -13,14 +13,18 @@ DRLEN·DISEN …)이 rc 0 으로 조용히 빠졌다. 가져온 직후 객체에
   - 바꾼 칸이 없는 줄은 now 줄 그대로 — 덱이 기록기로 다 표현되면 출력이 예전과 바이트까지 같다
 
 모드가 Set*() 으로 새로 만든 객체에는 덱 정보가 없다 → 예전 그대로 쓴다(모드가 카드를 통째로 다시 정한 것).
+
+모드가 바꾼 칸과 모드가 새로 만든 객체의 칸(모두 모드 값 — DROP tFinal·dt 등)은 R4 의 _keep10 규칙으로 쓴다(미룬 일 A145): 기록기 꼴
+(>10.3e·>10.3f)이 값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기, 그래도 안 담기면(셈한 값) 예전 글. 예전엔
+tFinal 0.0012345 가 ENDTIM 1.234e-03 으로 깎였다. 실수 속성을 잠깐 _Keep 으로 바꿔 기록기를 한 번 더 돌린 글에서 그 칸을 가져온다.
 """
 import io
 import re
 
 try:
-    from KooCAEManager.KooDefine import _real10
+    from KooCAEManager.KooDefine import _real10, _keep10_text
 except ImportError:   # KooCAEManager 폴더 안에서 직접 돌릴 때(다른 모듈의 __main__ 갈래)
-    from KooDefine import _real10
+    from KooDefine import _real10, _keep10_text
 
 _FORTRAN_EXP = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+))([+-]\d+)$")
 _W10 = [10] * 8
@@ -50,6 +54,34 @@ def _state(obj):
     return {k: v for k, v in vars(obj).items() if not k.startswith("_deck_")}
 
 
+_SPEC10 = re.compile(r"^[<>=^]?10(\.\d+)?[eEfFgG]?$")   # 기록기의 10칸 실수 꼴('>10.3e'·'>10.3f'·'>10')
+
+
+class _Keep(float):
+    """모드 값 실수 — 기록기의 10칸 꼴(format(v, '>10.3e') 등)을 R4 의 _keep10 규칙으로: 그 꼴이 값을 담으면 그 글, 아니면 10칸에 값이
+    정확히 담기는 표기, 그래도 안 담기면 그 글(미룬 일 A145)."""
+    def __format__(self, spec):
+        s = float.__format__(self, spec)
+        return _keep10_text(float(self), s) if _SPEC10.match(spec) else s
+
+
+def _render_keep(obj):
+    """실수 속성(과 실수 목록)을 잠깐 _Keep 으로 바꿔 쓴 기록 결과 — 쓰고 나면 속성을 되돌린다. 실수 속성이 없거나 못 쓰면 None
+    (예전 글을 쓴다)."""
+    saved = {k: v for k, v in vars(obj).items() if not k.startswith("_deck_") and not isinstance(v, _Keep)
+             and (isinstance(v, float) or (isinstance(v, list) and any(isinstance(x, float) for x in v)))}
+    if not saved:
+        return None
+    try:
+        for k, v in saved.items():
+            obj.__dict__[k] = _Keep(v) if isinstance(v, float) else [_Keep(x) if isinstance(x, float) else x for x in v]
+        return _render(obj)
+    except Exception:
+        return None
+    finally:
+        obj.__dict__.update(saved)
+
+
 def attach(obj, kw, block, fmt=None, widths=None, guard=()):
     """가져온 직후 객체에 덱 원문 블록(리더가 주석을 뺀 데이터 줄)을 붙인다. 무엇이 잘못돼도 붙이지 않을 뿐이다(예전처럼 쓴다).
     기록기의 키워드 줄이 *kw 가 아니면(같은 자리를 다른 키워드가 덮었거나 이름 없는 INTFOR_FILE 을 INTFOR 로 쓰는 경우) 붙이지 않는다.
@@ -72,13 +104,18 @@ def attach(obj, kw, block, fmt=None, widths=None, guard=()):
 
 
 def write(obj, stream):
-    """관리자 기록기가 객체마다 부른다. 덱 정보가 없으면 객체 기록기 그대로."""
+    """관리자 기록기가 객체마다 부른다. 덱 정보가 없으면(모드가 새로 만든 카드 — 칸이 모두 모드 값) 객체 기록기 그대로이되 10칸 꼴이 값을
+    깎는 칸은 값을 지키는 표기로(미룬 일 A145)."""
     if getattr(obj, "_deck_lines", None) is None:
-        obj.WriteStreamDynaKeyword(stream)
+        keep = _render_keep(obj)
+        if keep is None:
+            obj.WriteStreamDynaKeyword(stream)
+        else:
+            stream.write(keep)
         return
     now = _render(obj)
     try:
-        out = _merge(obj, now)
+        out = _merge(obj, now, _render_keep(obj))
     except Exception as e:   # 되살리기가 죽어도 예전 출력은 낸다
         print(f"  Warning: {now.split(chr(10), 1)[0]} 덱 글 되살리기 실패({type(e).__name__}: {e}) — 기록기 출력만 쓴다"
               f"(덱의 끝 칸·끝 카드가 빠졌을 수 있다)")
@@ -126,13 +163,28 @@ def _pick(deck, base, now):
     return None if deck.upper() == n.upper() else deck
 
 
-def _merge(obj, now):
+def _keep_changed(n, b, e, w):
+    """now 줄 n 에서 모드가 바꾼 칸(base 줄 b 와 다른 칸)만 e(값을 지키는 표기로 다시 쓴 줄)의 칸으로(미룬 일 A145). 칸 폭이 어긋나면 n."""
+    if len(e) != len(n):
+        return n
+    nf, bf, ef = _cut(n, w), _cut(b, w), _cut(e, w)
+    cells = list(nf)
+    for f in range(min(len(nf), len(ef))):
+        if ef[f] != nf[f] and len(ef[f]) == len(nf[f]) and (f >= len(bf) or nf[f] != bf[f]):
+            cells[f] = ef[f]
+    return "".join(cells) + n[sum(len(c) for c in nf):]
+
+
+def _merge(obj, now, keep=None):
     deck, base = obj._deck_lines, obj._deck_base
     nl, bl = now.splitlines(), base.splitlines()
     nd = [i for i, l in enumerate(nl) if not l.startswith(("*", "$"))]
     bd = [i for i, l in enumerate(bl) if not l.startswith(("*", "$"))]
     if len(nd) != len(bd):
         return now          # 모드가 카드 짜임을 바꿨다 — 덱 줄과 맞출 수 없다
+    el = keep.splitlines() if keep is not None else None
+    if el is not None and len(el) != len(nl):
+        el = None           # 값을 지키는 표기로 쓴 글이 줄 짜임부터 다르면 쓰지 않는다
     st, snap = _state(obj), obj._deck_snap
     moved = sum(1 for k in set(st) | set(snap) if st.get(k, _MISSING) != snap.get(k, _MISSING))
     rows = [(k, i, nl[i], bl[j], obj._deck_widths.get(k)) for k, (i, j) in enumerate(zip(nd, bd)) if k < len(deck)]
@@ -146,6 +198,12 @@ def _merge(obj, now):
     # 바뀐 속성이 기록에 보이는 바뀐 칸보다 많으면(모드 값의 표기가 가져온 때와 같아진 경우) 덱 글로 모델 칸을 덮지 않는다
     safe = moved <= shown
     out = list(nl)
+    if el is not None:
+        # 모드가 바꾼 칸(base ≠ now)은 값을 지키는 표기로 — 덱 줄이 없는 줄(기록기에만 있는 카드)도(미룬 일 A145)
+        for k, (i, j) in enumerate(zip(nd, bd)):
+            hint = obj._deck_widths.get(k)
+            if el[i] != nl[i] and hint != "text" and not (obj._deck_i10 and hint):
+                out[i] = _keep_changed(nl[i], bl[j], el[i], hint or _W10)
     for k, i, n, b, hint in rows:
         d = deck[k]
         if hint == "text":
@@ -156,7 +214,7 @@ def _merge(obj, now):
             continue
         w = hint or _W10
         nf, bf, df = _cut(n, w), _cut(b, w), _deck_fields(d, w)
-        cells, touched = list(nf), False
+        cells, touched = list(_cut(out[i], w)), False   # 모드가 바꾼 칸은 위에서 값을 지키는 표기로 바꿔 두었다(같은 칸 폭)
         for f, dt in enumerate(df):
             if not dt:
                 continue
