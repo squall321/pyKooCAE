@@ -3005,12 +3005,24 @@ class KooDynaImporter():
                    "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY": "getRigidWallGeometricFlatDisplay",
                    "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID": "getRigidWallGeometricFlatDisplayID"}
         _rw_q = {k: list(getattr(dynaKeyword[k], g)()) for k, g in _rw_get.items() if k in dynaKeyword}
-        for k in getattr(self.dynaManager.dynaKeywordMan, "rigidwall_order", None) or []:
-            if _rw_q.get(k):
-                self.additionalManager.SetAdditionalfromDyna(_rw_q[k].pop(0))
+        # 덱 정의 차례 — 해석한 벽 객체와 원문으로 두는 벽 블록(KMM 이 해석하지 않는 꼴)을 벽 단위 차례로 적어 둔다. 공용 기록기가 이 차례로
+        # 쓴다(_WriteStreamRigidWalls — 미룬 일 A154)
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        self._rw_deck_seq = []
+        for k, bi in getattr(self.dynaManager.dynaKeywordMan, "rigidwall_seq", None) or []:
+            if k not in _rw_get:
+                blocks = raw.get(k) or []
+                if bi < len(blocks):
+                    self._rw_deck_seq.append(("raw", k, blocks[bi]))
+            elif _rw_q.get(k):
+                w = self.additionalManager.SetAdditionalfromDyna(_rw_q[k].pop(0))
+                if w is not None:
+                    self._rw_deck_seq.append(("obj", w))
         for k in _rw_get:
             for additional in _rw_q.get(k, []):
-                self.additionalManager.SetAdditionalfromDyna(additional)
+                w = self.additionalManager.SetAdditionalfromDyna(additional)
+                if w is not None:
+                    self._rw_deck_seq.append(("obj", w))
 
         if "INTERFACE_SPRINGBACK_LSDYNA" in dynaKeyword:
             interfaceSpringbackKeyword : InterfaceSpringbackLSDYNA = dynaKeyword["INTERFACE_SPRINGBACK_LSDYNA"]
@@ -3152,7 +3164,8 @@ class KooDynaImporter():
         self.initialManager.WriteStreamDynaKeyword(stream,0)
         self._PruneRigidBodies()
         self.constrainedManager.WriteStreamDynaKeyword(stream,0)
-        self.additionalManager.WriteStreamDynaKeyword(stream)
+        self._WriteStreamRigidWalls(stream)
+        self.additionalManager.WriteStreamDynaKeyword(stream, walls=False)
 
         # include 처리
         # IGA passthrough: WriteModifiedFile의 WriteIGAIncludes에서 *INCLUDE 출력
@@ -3167,6 +3180,49 @@ class KooDynaImporter():
         self.WriteStreamRawTail(stream)
 
         return stream.getvalue()
+
+    def _WriteStreamRigidWalls(self, stream):
+        """강체벽을 덱 정의 차례로 쓴다 — 해석한 벽(매니저)과 원문으로 두는 벽 블록(KMM 이 해석하지 않는 꼴)을 덱에 나온 차례대로 쓰고,
+        덱에 없던 벽(DROP 바닥 벽·IMPORT_MERGE_K 가 가져온 벽)은 그 뒤에. R16 *DEFORMABLE_TO_RIGID_AUTOMATIC Remark 2 「Rigid wall numbers
+        are the order in which they are defined in the deck」 — 예전엔 해석한 벽을 먼저 쓰고 원문 벽을 원문 꼬리(키워드별)에 써서, 원문 벽이
+        앞이거나 바닥 벽이 끼면 덱 D2R CODE 1·3 ENTNO 가 다른 벽을 가리켰다(미룬 일 A154). 쓴 원문 블록은 원문 꼬리가 같은 글로 보고
+        거른다. 예전 차례와 같으면 예전처럼 쓴다(원문 벽은 원문 꼬리에 — 결함이 닿지 않는 덱은 바이트 그대로)."""
+        walls = list(self.additionalManager.rigidwalls.values())
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        interp = getattr(self, "keywordInterpreted", {}) or {}
+        alive = {id(w) for w in walls}
+        deck = [e for e in getattr(self, "_rw_deck_seq", None) or []
+                if (id(e[1]) in alive if e[0] == "obj" else
+                    not interp.get(e[1], False) and any(b is e[2] for b in raw.get(e[1]) or []))]
+        raw_e = [e for e in deck if e[0] == "raw"]
+        in_deck = {id(e[1]) for e in deck if e[0] == "obj"}
+        new = deck + [("obj", w) for w in walls if id(w) not in in_deck]
+        keys = list(raw)
+        tail = sorted(raw_e, key=lambda e: (keys.index(e[1]), next(i for i, b in enumerate(raw[e[1]]) if b is e[2])))
+        ident = lambda seq: [id(e[1]) if e[0] == "obj" else id(e[2]) for e in seq]
+        if not raw_e or ident([("obj", w) for w in walls] + tail) == ident(new):
+            for w in walls:
+                w.WriteStreamDynaKeyword(stream)
+            return
+        if getattr(self, "_pt_defer", None) is not None and any(self._pt_valid_alt(e[2]) for e in raw_e):
+            # 보존 인클루드 파라미터(&참조)를 쓰는 원문 벽 블록은 그 *INCLUDE 뒤로 가야 한다(미룬 일 A03) — 예전처럼 쓰고 알린다
+            print("  ⚠️ 원문 강체벽 블록이 보존 인클루드의 파라미터(&참조)를 써서 그 *INCLUDE 뒤에 쓴다 — 강체벽 정의 차례가 덱과 다를 수 "
+                  "있다(덱 D2R CODE 1·3 의 ENTNO 확인)")
+            for w in walls:
+                w.WriteStreamDynaKeyword(stream)
+            return
+        from KooCAEManager.KooRawKeywordDedup import raw_keyword_line
+        for e in new:
+            if e[0] == "obj":
+                e[1].WriteStreamDynaKeyword(stream)
+                continue
+            stream.write(raw_keyword_line(self.dynaManager, e[1], e[2]))
+            for line in e[2]:
+                stream.write(line if line.endswith('\n') else line + '\n')
+        if not getattr(self, "_rw_order_noted", False):
+            self._rw_order_noted = True
+            print(f"  강체벽(해석한 벽 {len(walls)}개·원문 벽 블록 {len(raw_e)}개)을 덱 정의 차례로 쓴다 — 원문 벽도 덱 자리에, KMM 이 더한 벽은 "
+                  f"덱 벽 뒤에(R16: 강체벽 번호 = 정의 차례 — 덱 D2R CODE 1·3 ENTNO)")
 
     def WriteStreamRawTail(self, stream, written_before=""):
         """원문 꼬리 — 해석하지 않는 키워드의 원문 블록과 데이터 카드 없는 키워드. 공용 기록기 끝에 쓰고, Fast 기록기(여러 각도
@@ -3366,16 +3422,15 @@ class KooDynaImporter():
         self.initialManager.WriteStreamDynaKeyword(stream, 0)
         self._PruneRigidBodies()
         self.constrainedManager.WriteStreamDynaKeyword(stream, 0)
-        # additionalManager — exclude D2R if requested
+        # additionalManager — exclude D2R if requested. 강체벽은 덱 정의 차례로(원문 벽 블록 포함 — 미룬 일 A154)
+        self._WriteStreamRigidWalls(stream)
         if exclude_d2r:
-            for key in self.additionalManager.rigidwalls:
-                self.additionalManager.rigidwalls[key].WriteStreamDynaKeyword(stream)
             for key in self.additionalManager.hourglasses:
                 self.additionalManager.hourglasses[key].WriteStreamDynaKeyword(stream)
             for key in self.additionalManager.interfaces:
                 self.additionalManager.interfaces[key].WriteStreamDynaKeyword(stream)
         else:
-            self.additionalManager.WriteStreamDynaKeyword(stream)
+            self.additionalManager.WriteStreamDynaKeyword(stream, walls=False)
         self.WriteStreamRawTail(stream)   # 원문 블록 — 각도마다 같다(v131 M3)
         return stream.getvalue()
 
@@ -3470,7 +3525,8 @@ class KooDynaImporter():
         self.initialManager.WriteStreamDynaKeyword(stream, 0)
         self._PruneRigidBodies()
         self.constrainedManager.WriteStreamDynaKeyword(stream, 0)
-        self.additionalManager.WriteStreamDynaKeyword(stream)
+        self._WriteStreamRigidWalls(stream)   # 강체벽은 덱 정의 차례로(원문 벽 블록 포함 — 미룬 일 A154)
+        self.additionalManager.WriteStreamDynaKeyword(stream, walls=False)
         self.WriteStreamRawTail(stream, written_before)   # 원문 블록(v131 M3)
         return stream.getvalue()
 

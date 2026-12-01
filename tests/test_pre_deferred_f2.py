@@ -9,6 +9,8 @@
   [A155] (리뷰 #9 e01·e04b·e18) DROP 원점 이동이 원문 강체벽(PLANAR_FINITE·_MOVING·GEOMETRIC_* …)·*DEFINE_BOX 를 옮기지 않았고(알림 없음,
          BOXID 벽이 꺼짐) 해석한 기하 평면 벽의 모서리 머리(XHEV — 점)도 옮기지 않았다 → 원점 이동을 TRANSFORM 과 같은 함수
          (move_coord_cards)에 평행 이동으로 맡긴다. 원문 강체벽은 평행 이동이면 점 칸을 옮긴다(TRANSFORM Translation 도). 두 번 옮기지 않는다
+  [A154] (리뷰 #8 e04·e05·e01b) 강체벽 정의 차례가 바뀌어 덱 D2R CODE 1·3 ENTNO(= 정의 차례, R16 Remark 2)가 다른 벽을 가리켰다 — 원문 벽이
+         해석한 벽 앞, 여러 벽 블록 뒤 다른 종류, DROP 바닥 벽 자리가 한 각도와 여러 각도에서 다름 → 벽 단위 덱 차례로 쓴다(바닥 벽은 덱 벽 뒤)
 
 실행: venv312/bin/python tests/test_pre_deferred_f2.py [a153 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -219,9 +221,92 @@ def a155():
           rc == 0 and not any("FORCE_TRANSDUCER" in ln and "옮기지 않" in ln for ln in log.splitlines()), log[-300:])
 
 
+# ── A154 강체벽 정의 차례(덱 D2R CODE 1·3 ENTNO = 정의 차례) ──────────────────────────────────────────────────────────
+D2R3 = "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(5, 3, 0.0, 0.0, 0.0, 1, 0, 0) + f10(0, 0, 0, 0.0, 1, 0, 0.0) + f10(1, 0, "PART")
+PLANAR9 = "*RIGIDWALL_PLANAR\n" + PL(-9.0)
+PL2 = "*RIGIDWALL_PLANAR\n" + PL(-1.0) + PL(-2.0)
+PID5 = "*RIGIDWALL_PLANAR_ID\n" + RID(5, "third") + PL(-3.0)
+MF1 = "*RIGIDWALL_PLANAR_MOVING_FORCES\n" + MF(-4.0, 0.0)
+MF2 = "*RIGIDWALL_PLANAR_MOVING_FORCES_ID\n" + RID(1, "m1") + MF(-1.0, 1.0) + RID(2, "m2") + MF(-2.0, 2.0)
+FIN5 = "*RIGIDWALL_PLANAR_FINITE\n" + FIN_C.replace(f10(0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.1, 0.0), f10(0.0, 0.0, -5.0, 0.0, 0.0, -4.0, 0.1, 0.0))
+
+
+def order(t):
+    """출력 강체벽 차례 [(키워드 꼬리, ZT)] — KMM 바닥 벽(제목 없는 MOVING_FORCES_ID)은 ('floor', None)."""
+    out = []
+    for kw, rows in rw_sets(t):
+        off = 1 if "_ID" in kw else 0
+        if kw == "*RIGIDWALL_PLANAR_MOVING_FORCES_ID" and rows and not rows[0][10:].strip():
+            out.append(("floor", None))
+            continue
+        out.append((kw.replace("*RIGIDWALL_", ""), R.try_(lambda: round(R.floats(rows[off + 1], 10)[2], 6))))
+    return out
+
+
+def entno(t):
+    return [R.try_(lambda: int(rows[0][50:60])) for _, rows in R.kw_blocks(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC")]
+
+
+def a154():
+    print("[A154] 강체벽을 덱 정의 차례로 쓴다 — 원문 벽이 해석한 벽 앞, 여러 벽 블록 뒤 다른 종류, DROP 바닥 벽은 한 각도·여러 각도 모두 덱 벽 뒤")
+    trans0 = R.TRANS
+    # (a) 원문 벽(PLANAR_FINITE)이 해석한 벽(PLANAR) 앞 + 덱 D2R CODE 3 ENTNO 1(= 덱의 첫 벽 FINITE)
+    deck = R.cube_deck(FIN + PLANAR9 + D2R3)
+    d, rc, log = R.run("f2_a154_raw_first", {"model.k": deck}, trans0)
+    t = R.read(d, "model_trans.k")
+    check("[A154] TRANSFORM: 원문 PLANAR_FINITE(-2) → 해석한 PLANAR(-9) 차례 그대로, 덱 D2R ENTNO 1 이 여전히 첫 벽(FINITE)",
+          rc == 0 and order(t) == [("PLANAR_FINITE", -2.0), ("PLANAR", -9.0)] and entno(t) == [1], f"rc={rc} {order(t)} {entno(t)} " + log[-300:])
+    for name, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d, rc, log = R.run(f"f2_a154_raw_first_drop{len(rolls)}", {"model.k": deck}, R.drop(rolls, "DropSurface,RigidWall\n"))
+        got = [order(t) for _, t, _ in C.runs_of(d, "DropSet.k")]
+        want = [("PLANAR_FINITE", -2.5), ("PLANAR", -9.5), ("floor", None)]
+        check(f"[A154] DROP {name}: 원문 FINITE → 해석한 PLANAR → KMM 바닥 벽(덱 벽 뒤 — 한 각도·여러 각도 같은 자리)",
+              rc == 0 and len(got) == len(rolls) and all(g == want for g in got), f"rc={rc} {got}")
+    # 앞 단계 덱을 DTI 로 넘겨도 차례가 남는다(바닥 벽은 지운다)
+    d, rc, log = R.run("f2_a154_chain_drop", {"model.k": deck}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    _, rc2, _, t2 = C.dti("f2_a154_chain_dti", "DropSet.k", rs[0][1], rs[0][2], C.dynain_of(deck)) if rs else (None, -1, "", "")
+    check("[A154] DROP → DTI: 바닥 벽을 지우고 원문 FINITE → PLANAR 차례·덱 D2R ENTNO 1 그대로",
+          rc == 0 and rc2 == 0 and order(t2) == [("PLANAR_FINITE", -2.5), ("PLANAR", -9.5)] and entno(t2) == [1],
+          f"rc={rc}/{rc2} {order(t2)} {entno(t2)}")
+    # (b) 여러 벽 블록 뒤 다른 종류 — 블록의 둘째 벽이 맨 뒤로 가지 않는다
+    for name, walls_, want in (("PLANAR 두 벽 + PLANAR_ID", PL2 + PID5, [("PLANAR", -1.0), ("PLANAR", -2.0), ("PLANAR_ID", -3.0)]),
+                               ("PLANAR 두 벽 + MOVING_FORCES + PLANAR_ID", PL2 + MF1 + PID5,
+                                [("PLANAR", -1.0), ("PLANAR", -2.0), ("PLANAR_MOVING_FORCES", -4.0), ("PLANAR_ID", -3.0)]),
+                               ("MOVING_FORCES_ID 두 벽 + PLANAR_ID", MF2 + PID5,
+                                [("PLANAR_MOVING_FORCES_ID", -1.0), ("PLANAR_MOVING_FORCES_ID", -2.0), ("PLANAR_ID", -3.0)])):
+        tag = "".join(c if c.isalnum() else "_" for c in name)
+        d, rc, log = R.run(f"f2_a154_multi_{tag}", {"model.k": R.cube_deck(walls_)}, trans0)
+        got = order(R.read(d, "model_trans.k"))
+        check(f"[A154] {name}: 덱 차례 그대로 {[z for _, z in want]}", rc == 0 and got == want, f"rc={rc} {got}")
+    # 원문·해석·원문 — 번호 있는 꼴, DROP 바닥 벽은 맨 뒤
+    deck = R.cube_deck(FINID + PID7 + CYLID)
+    d, rc, log = R.run("f2_a154_mixed_t0", {"model.k": deck}, trans0)
+    got = order(R.read(d, "model_trans.k"))
+    check("[A154] TRANSFORM: 원문 FINITE_ID 1 → 해석한 PLANAR_ID 7 → 원문 CYLINDER_ID 2 차례 그대로",
+          rc == 0 and got == [("PLANAR_FINITE_ID", -2.0), ("PLANAR_ID", -9.0), ("GEOMETRIC_CYLINDER_ID", -3.0)], f"rc={rc} {got}")
+    for name, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d, rc, log = R.run(f"f2_a154_mixed_drop{len(rolls)}", {"model.k": deck}, R.drop(rolls, "DropSurface,RigidWall\n"))
+        got = [order(t) for _, t, _ in C.runs_of(d, "DropSet.k")]
+        want = [("PLANAR_FINITE_ID", -2.5), ("PLANAR_ID", -9.5), ("GEOMETRIC_CYLINDER_ID", -3.5), ("floor", None)]
+        check(f"[A154] DROP {name}: 덱 벽 셋 차례 그대로, 바닥 벽은 맨 뒤", rc == 0 and len(got) == len(rolls) and all(g == want for g in got),
+              f"rc={rc} {got}")
+    # 원문 벽만 — 종류가 섞이면 원문 꼬리(키워드별)가 차례를 바꿨다
+    d, rc, log = R.run("f2_a154_rawonly_mixed", {"model.k": R.cube_deck(FIN + CYLID + FIN5)}, trans0)
+    got = order(R.read(d, "model_trans.k"))
+    check("[A154] 원문 벽만 FINITE(-2) → CYLINDER_ID(-3) → FINITE(-5): 키워드별로 모이지 않고 덱 차례 그대로",
+          rc == 0 and got == [("PLANAR_FINITE", -2.0), ("GEOMETRIC_CYLINDER_ID", -3.0), ("PLANAR_FINITE", -5.0)], f"rc={rc} {got}")
+    # 예전 차례와 같은 덱(해석한 벽 → 원문 벽)은 예전처럼 쓴다(원문 벽은 원문 꼬리 — 바이트 그대로)
+    d, rc, log = R.run("f2_a154_same", {"model.k": R.cube_deck(PLANAR9 + FIN)}, trans0)
+    t = R.read(d, "model_trans.k")
+    check("[A154] 해석한 PLANAR → 원문 FINITE(예전 차례와 같다): 예전처럼 원문 꼬리에, 차례 알림 없음",
+          rc == 0 and order(t) == [("PLANAR", -9.0), ("PLANAR_FINITE", -2.0)] and "덱 정의 차례로 쓴다" not in log
+          and t.index("*RIGIDWALL_PLANAR_FINITE") > t.index("Uninterpreted keywords"), f"rc={rc} {order(t)}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a153)
-    for f in (a153, a155):
+    for f in (a153, a155, a154):
         if only and f.__name__ not in only:
             continue
         try:

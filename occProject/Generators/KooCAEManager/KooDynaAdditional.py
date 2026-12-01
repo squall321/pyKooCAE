@@ -737,8 +737,10 @@ class KooDynaAdditionalManager:
             keyword += self.d2r_automatics[key].WriteDynaKeyword()
         return keyword
 
-    def WriteStreamDynaKeyword(self, stream):
-        for key in self.rigidwalls:
+    def WriteStreamDynaKeyword(self, stream, *, walls=True):
+        # walls=False — 공용 기록기(KooDynaImporter._WriteStreamRigidWalls)가 강체벽을 덱 정의 차례로 따로 썼다(미룬 일 A154). 키워드
+        # 전용 — DECOMPOSE_K 는 (stream, 0) 으로 먼저 불러 TypeError 면 (stream) 으로 다시 부른다(위치 인자면 0 이 walls 가 된다)
+        for key in self.rigidwalls if walls else ():
             rigidwall = self.rigidwalls[key]
             rigidwall.WriteStreamDynaKeyword(stream)
         for key in self.hourglasses:

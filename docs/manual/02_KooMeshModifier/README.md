@@ -217,6 +217,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 - **강체벽 한 블록 여러 벽(2026-12-01, 미룬 일 A153)**: `*RIGIDWALL_PLANAR(_ID)`·`_MOVING_FORCES(_ID)`·`*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID)` 한
   블록에 벽이 여럿이면 R16 카드 세트(벽마다 ID 카드부터 한 벌, `_DISPLAY` 의 DISPLAY 카드는 끝 세트만 생략 가능)대로 나눠 모두 읽는다(예전엔 둘째 벽부터
   rc 0 으로 빠졌다). 줄 수가 세트로 맞지 않으면 첫 벽만 읽고 🔴 카드 소실(종료 코드 3).
+- **강체벽 정의 차례(2026-12-01, 미룬 일 A154)**: 모든 모드의 출력이 강체벽을 덱 정의 차례로 쓴다 — 해석한 벽과 KMM 이 해석하지 않는 원문 벽
+  블록(`*RIGIDWALL_PLANAR_FINITE`·`*RIGIDWALL_GEOMETRIC_*` 등)을 덱에 나온 차례대로, 한 블록 여러 벽은 그 자리에, KMM 이 더한 벽(DROP 바닥 벽·
+  IMPORT_MERGE_K 가 가져온 벽)은 덱 벽 뒤에(DROP 한 각도·여러 각도 같은 자리). R16 `*DEFORMABLE_TO_RIGID_AUTOMATIC` Remark 2 — 강체벽 번호는
+  정의 차례라, 예전엔 덱 D2R CODE 1·3 의 ENTNO 가 다른 벽을 가리켰다. 예전 차례와 같은 덱은 예전처럼 쓴다(원문 벽은 원문 보존 꼬리에).
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임하므로, 본 카탈로그의 한줄 설명은
   KMM 측 호출부 기준이다. 각 모드의 세부 알고리즘·옵션 키는 해당 모듈 및 예제 .txt에서
   추가 확인이 필요하다 — **확인 필요**.

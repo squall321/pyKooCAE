@@ -15249,14 +15249,17 @@ class DynaManager():
         """한 키워드 블록에 개체가 여럿이면 개체마다 블록으로 나눈다 — 클래스는 블록마다 첫 개체만 읽어 나머지가 rc 0 으로
         빠졌다(남은 결함 A5. KooRemapper 가 *MAT_ELASTIC 두 개체를 한 블록에 쓴다). *RIGIDWALL_PLANAR 는 끝 빈 줄 때문에 세 줄이
         되면 (ID + 카드 둘)로 잘못 읽었다(A6). 나눌 수 없으면 예전처럼 첫 개체만 읽고 🔴 카드 소실(종료 코드 3)로 알린다.
-        블록별 포맷·10칸 절점·출처 목록도 같이 늘린다(블록과 1:1)."""
+        블록별 포맷·10칸 절점·출처 목록도 같이 늘린다(블록과 1:1). 원래 블록마다 나눈 개체 수는 _entity_piece_counts 에 남긴다 —
+        강체벽 정의 차례를 벽 단위로 세는 데 쓴다(미룬 일 A154)."""
         lists = [getattr(self, "_block_formats", {}), getattr(self, "_block_tennodes", {}), getattr(self, "_include_sources", {})]
+        self._entity_piece_counts = {}
         for kw in list(keyword_dict):
             if kw not in _ENTITY_CARDS and kw not in _ENTITY_CARDS_LOUD and kw not in _ENTITY_CARDS_LAST_SHORT:
                 continue
             blocks = keyword_dict[kw]
             metas = [m.get(kw) if isinstance(m.get(kw), list) and len(m.get(kw)) == len(blocks) else None for m in lists]
             out, out_meta = [], [[] for _ in lists]
+            counts = self._entity_piece_counts[kw] = []
             for bi, block in enumerate(blocks):
                 pieces, why = _entity_pieces(kw, block)
                 if pieces is None:
@@ -15268,6 +15271,7 @@ class DynaManager():
                     pieces = [block]
                 elif len(pieces) == 1 and kw != "RIGIDWALL_PLANAR":
                     pieces = [block]          # 한 개체 — 블록 그대로(끝 빈 줄 포함, 예전과 같다)
+                counts.append(len(pieces))
                 for piece in pieces:
                     out.append(piece)   # *MAT_ELASTIC 카드 1.1(E < 0)은 MatElastic(Title) 이 읽고 재질이 쓴다(미룬 일 A07)
                     for k, meta in enumerate(metas):
@@ -17090,8 +17094,21 @@ class DynaManager():
                         lines_with_asterisk.remove(kw)
             print("Part Keywords Read Complete")
             # 강체벽 덱 차례(종류가 섞여도) — 가져오기가 이 차례로 벽을 만든다. 예전엔 종류별로 읽어 덱 차례가 바뀌었다(D2R CODE 1·3 ENTNO·
-            # RWFORC 는 정의 차례 — 누적 체인 묶음 W2)
-            dynaKeywordMan.rigidwall_order = [k for k in lines_with_asterisk if k.startswith("RIGIDWALL_")]
+            # RWFORC 는 정의 차례 — 누적 체인 묶음 W2). 벽 단위로 센다 — 한 블록 여러 벽(나눈 개체)은 그 자리에 벽마다 한 칸이고, 원문으로 두는
+            # 꼴(KMM 이 해석하지 않는 벽)도 블록마다 한 칸이다. 예전엔 키워드 줄마다 한 칸이라 여러 벽 블록의 둘째 벽부터 맨 뒤로 갔다(미룬 일
+            # A154). rigidwall_seq = [(키워드, keyword_dict 안 블록 자리)], *RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니라 뺀다
+            _rw_counts = getattr(self, "_entity_piece_counts", None) or {}
+            _rw_seen = {}
+            dynaKeywordMan.rigidwall_seq = []
+            for _k in lines_with_asterisk:
+                if not _k.startswith("RIGIDWALL_") or _k == "RIGIDWALL_FORCE_TRANSDUCER":
+                    continue
+                _j = _rw_seen.get(_k, 0)
+                _rw_seen[_k] = _j + 1
+                _c = _rw_counts.get(_k)
+                _start, _n = (sum(_c[:_j]), _c[_j]) if _c is not None and _j < len(_c) else (_j, 1)
+                dynaKeywordMan.rigidwall_seq += [(_k, _start + _i) for _i in range(_n)]
+            dynaKeywordMan.rigidwall_order = [k for k, _ in dynaKeywordMan.rigidwall_seq]
             if "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY" in lines_with_asterisk:
                 rigidwall_geometric_flat_display = keyword_dict["RIGIDWALL_GEOMETRIC_FLAT_DISPLAY"]
                 rgeometric_flat_display = RigidWallGeometricFlatDisplay()
