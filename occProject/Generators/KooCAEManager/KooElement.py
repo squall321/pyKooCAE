@@ -58,6 +58,34 @@ def is_tshell(element, element_manager=None):
     return t == "TSHELL8" or (t == "HEXA8" and bool(getattr(element_manager, "TShellMode", False)))
 
 
+# 오면체 꼴(미룬 일 A92) — KMM 의 PENTA6 절점은 삼각형 n1 n2 n3 위에 n4 n5 n6 이다(n4 가 n1 위, 아래 삼각형 법선이 위로). 8칸
+# 자리마다 그 절점 차례: "solid" = R16 *ELEMENT_SOLID 꼴 N1 N2 N3 N4 N5 N5 N6 N6(아래 사각형 1-2-3-4, 위 모서리 — Figure 19-31),
+# "shell" = N1 N2 N3 N3 N4 N5 N6 N6(*ELEMENT_TSHELL Remark 1, 응집 요소 *SECTION_SOLID Remark 8)
+_PENTA_SLOTS = {"solid": (0, 2, 5, 3, 1, 1, 4, 4), "shell": (0, 1, 2, 2, 3, 4, 5, 5)}
+
+
+def penta_shape(n):
+    """*ELEMENT_SOLID 절점 칸 번호(N1~N8 — 2줄 꼴이면 뒤 칸 N9·N10 이 0) → R16 꼴·셸 꼴 오면체면 ("PENTA6", 삼각형 위 삼각형
+    차례 번호, 꼴), 각뿔(N5 = N6 = N7 = N8)이면 ("HEXA8", 8칸 그대로, None), 그 밖은 None(예전 판정을 따른다). 예전엔 두 오면체
+    꼴을 모두 퇴화 육면체로 읽어 넓이 0 면이 접촉 면에 들고 MIRROR 가 LS-DYNA 오면체 꼴을 깼다. 각뿔은 첫 여섯 칸을 오면체로 읽어
+    N1 N2 N3 N3 N4 N5 N5 N5 로 망가뜨려 썼다(rc 0) — KMM 에 5절점 요소가 없어 퇴화 육면체 그대로 둔다."""
+    if len(n) < 8 or 0 in n[:8] or any(n[8:]):
+        return None
+    if n[4] == n[5] and n[6] == n[7] and len({n[0], n[1], n[2], n[3], n[4], n[6]}) == 6:
+        return "PENTA6", [n[0], n[4], n[1], n[3], n[6], n[2]], "solid"
+    if n[2] == n[3] and n[6] == n[7] and len({n[0], n[1], n[2], n[4], n[5], n[6]}) == 6:
+        return "PENTA6", [n[0], n[1], n[2], n[4], n[5], n[6]], "shell"
+    if n[4] == n[5] == n[6] == n[7] and len({n[0], n[1], n[2], n[3], n[4]}) == 5:
+        return "HEXA8", list(n[:8]), None
+    return None
+
+
+def penta_slots(element, tshell=False):
+    """PENTA6 를 쓸 8칸 자리 — *ELEMENT_TSHELL 이면 셸 꼴, 아니면 덱에서 읽은 꼴(penta_form — 응집 요소의 셸 꼴을 지킨다),
+    KMM 이 만든 오면체는 R16 꼴(예전엔 늘 셸 꼴이라 R16 오면체 꼴과 달라 ESORT 가 오면체로 보지 않는다)."""
+    return _PENTA_SLOTS["shell" if tshell else (getattr(element, "penta_form", None) or "solid")]
+
+
 class Element:
     def __init__(self,id=0):
         self.id = id
@@ -1585,9 +1613,9 @@ class SolidElement(Element):
             boundary4 = []
             boundary5 = []
             boundary6 = []
-            boundary1.append(self.nodes[0].id)
-            boundary1.append(self.nodes[1].id)
+            boundary1.append(self.nodes[0].id)   # 아래 삼각형은 (n1, n3, n2) — 바깥을 보게(미룬 일 A92, 예전엔 안쪽)
             boundary1.append(self.nodes[2].id)
+            boundary1.append(self.nodes[1].id)
             boundary2.append(self.nodes[3].id)
             boundary2.append(self.nodes[4].id)
             boundary2.append(self.nodes[5].id)
@@ -4146,7 +4174,8 @@ class ElementManager:
                     formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id+startNID):>{w}}{str(element.nodes[1].id+startNID):>{w}}{str(element.nodes[2].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}\n"
                     dynaString += formatString
                 elif element.type == "PENTA6":
-                    formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id + startNID):>{w}}{str(element.nodes[1].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[3].id + startNID):>{w}}{str(element.nodes[4].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}\n"
+                    formatString = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"   # 읽은 꼴·R16 꼴·TSHELL 셸 꼴(미룬 일 A92)
+                    + "".join(f"{str(element.nodes[k].id + startNID):>{w}}" for k in penta_slots(element, self.TShellMode == True)) + "\n")
                     dynaString += formatString
                 elif element.type == "HEXA8":
                     formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id + startNID):>{w}}{str(element.nodes[1].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[3].id + startNID):>{w}}{str(element.nodes[4].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}{str(element.nodes[6].id + startNID):>{w}}{str(element.nodes[7].id + startNID):>{w}}\n"
@@ -4220,7 +4249,8 @@ class ElementManager:
                         formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id+startNID):>{w}}{str(element.nodes[1].id+startNID):>{w}}{str(element.nodes[2].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}{str(element.nodes[3].id+startNID):>{w}}\n"
                         stream.write(formatString)
                     elif element.type == "PENTA6":
-                        formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id + startNID):>{w}}{str(element.nodes[1].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[3].id + startNID):>{w}}{str(element.nodes[4].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}\n"
+                        formatString = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"   # 읽은 꼴·R16 꼴·TSHELL 셸 꼴(미룬 일 A92)
+                        + "".join(f"{str(element.nodes[k].id + startNID):>{w}}" for k in penta_slots(element, self.TShellMode == True)) + "\n")
                         stream.write(formatString)
                     elif element.type == "HEXA8":
                         formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id + startNID):>{w}}{str(element.nodes[1].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[3].id + startNID):>{w}}{str(element.nodes[4].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}{str(element.nodes[6].id + startNID):>{w}}{str(element.nodes[7].id + startNID):>{w}}\n"

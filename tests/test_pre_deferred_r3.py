@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+# 전처리 미룬 일 묶음 R3(KMM 리더 — 오면체·여러 개체·재질 이름·TSHELL 변형) 항목을 작은 덱으로 판정하는 시험
+"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) R3 — KMM 리더.
+
+  [A92] *ELEMENT_SOLID 오면체 — R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 셸·응집 꼴(N1 N2 N3 N3 N4 N5 N6 N6, *ELEMENT_TSHELL Remark 1·
+        *SECTION_SOLID Remark 8)을 모두 퇴화 육면체로 읽었다(낙하 접촉 면에 넓이 0 면, MIRROR 뒤 LS-DYNA 오면체 꼴이 깨짐). 각뿔
+        (N5 = N6 = N7 = N8)은 오면체 (N1~N5, N5) 로 읽어 N1 N2 N3 N3 N4 N5 N5 N5 로 망가뜨려 썼다(rc 0). KMM 이 만든 오면체는 셸 꼴로
+        썼다 → 두 꼴 모두 오면체로 읽고 읽은 꼴 그대로 쓴다. KMM 이 만든 오면체는 *ELEMENT_SOLID 에 R16 꼴, *ELEMENT_TSHELL 에
+        셸 꼴. 각뿔은 퇴화 육면체 그대로(5절점 요소가 없다). 오면체 아래 삼각형 면이 안쪽을 보던 것(다른 면·육면체는 바깥)도 바깥으로
+
+실행: venv312/bin/python tests/test_pre_deferred_r3.py [a92 …] (KMM 수십 번, 몇 분)
+수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_v131_review as R   # noqa: E402 — 실행·읽기·덱 조각을 같이 쓴다
+
+FAILS = []
+f10 = R.f10
+
+
+def check(name, cond, detail=""):
+    print("  %-104s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, detail))
+
+
+def f8(*v):
+    return "".join(f"{x:>8}" for x in v) + "\n"
+
+
+def rows(text, kw):
+    """정확히 kw 인 블록마다 데이터 줄(주석 뺌, 끝 빈 줄 뗌)."""
+    out, cur = [], None
+    for ln in text.splitlines():
+        if ln.startswith("*"):
+            cur = None
+            if ln.split()[0].upper() == kw:
+                cur = []
+                out.append(cur)
+            continue
+        if cur is not None and not ln.startswith("$"):
+            cur.append(ln.rstrip())
+    for b in out:
+        while b and not b[-1].strip():
+            b.pop()
+    return out
+
+
+def probe(name, files, code):
+    """덱을 작업 폴더에 두고 KMM 리더(GEN 의 소스)로 읽은 뒤 code 를 돌린다 — code 는 g(KooMeshModifier)·imp(dynaImporter)를 쓰고
+    결과를 OUT 사전에 넣는다 → (OUT, 리더 로그). 컴파일본(KMM_BIN)으로 볼 때는 None(함수 단위 판정은 건너뛴다)."""
+    if os.environ.get("KMM_BIN"):
+        return None, ""
+    d = Path(tempfile.mkdtemp(prefix=f"r3p_{name}_", dir=os.environ.get("V131_TMP") or None))
+    for fn, text in files.items():
+        (d / fn).write_text(text)
+    script = (
+        "import contextlib, io, json, os, sys\n"
+        f"sys.path.insert(0, {str(R.GEN)!r})\n"
+        "OUT = {}\n"
+        "buf = io.StringIO()\n"
+        "with contextlib.redirect_stdout(buf):\n"
+        "    import KooMeshModifier as K\n"
+        "    g = K.KooMeshModifier()\n"
+        f"    g.SetCurrentDirectory({str(d)!r})\n"
+        "    g.inputFileName = 'model.k'\n"
+        "    g.ImportBaseFile()\n"
+        "    imp = g.dynaImporter\n"
+        + "".join("    " + ln + "\n" for ln in code.strip("\n").splitlines())
+        + "print('@@LOG@@' + json.dumps(buf.getvalue()))\n"
+        "print('@@OUT@@' + json.dumps(OUT))\n")
+    (d / "_probe.py").write_text(script)
+    r = subprocess.run([R.PY, str(d / "_probe.py")], cwd=d, capture_output=True, text=True, timeout=600, env=R.ENV)
+    out, log = None, r.stdout + r.stderr
+    for ln in r.stdout.splitlines():
+        if ln.startswith("@@OUT@@"):
+            out = json.loads(ln[7:])
+        elif ln.startswith("@@LOG@@"):
+            log = json.loads(ln[7:]) + r.stderr
+    return out, log
+
+
+# ── 부피·면 ────────────────────────────────────────────────────────────────────────────────────────────
+HEX_FACES = ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))   # 바르게 놓인 육면체의 바깥 면
+
+
+def hex_volume(X):
+    """8절점(퇴화 꼴 포함) 부호 붙은 부피 — 바깥 면을 삼각형으로 나눠 발산 정리로(퇴화 면은 0). 양수 = 바르게 놓였다."""
+    v = 0.0
+    for f in HEX_FACES:
+        for a, b, c in ((f[0], f[1], f[2]), (f[0], f[2], f[3])):
+            p, q, r = X[a], X[b], X[c]
+            v += p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])
+    return v / 6.0
+
+
+def solid_rows(text, w=8):
+    """*ELEMENT_SOLID 1줄 꼴 → {EID: (PID, [N1~N8])}."""
+    out = {}
+    for b in rows(text, "*ELEMENT_SOLID"):
+        for r in b:
+            f = R.try_(lambda: R.ints(r, w), [])
+            if len(f) >= 10:
+                out[f[0]] = (f[1], f[2:10])
+    return out
+
+
+# ── A92 오면체 두 꼴·각뿔 ─────────────────────────────────────────────────────────────────────────────
+# 쐐기 넷 — 1: R16 꼴(아래 사각형 1-2-3-4, 위 모서리 5-8: 삼각형 (1,2,5)·(4,3,8)), 2: 셸 꼴(삼각형 11-12-13 위에 14-15-16),
+# 3: 각뿔(사각형 21-24, 꼭짓점 25), 4: 옛 KMM 이 읽던 꼴(첫 여섯 절점 = 삼각형 31-32-33 위 34-35-36, 뒤 칸 되풀이)
+A92_PTS = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0), 5: (0, 0, 1), 8: (0, 1, 1),
+           11: (3, 0, 0), 12: (4, 0, 0), 13: (3, 1, 0), 14: (3, 0, 1), 15: (4, 0, 1), 16: (3, 1, 1),
+           21: (6, 0, 0), 22: (7, 0, 0), 23: (7, 1, 0), 24: (6, 1, 0), 25: (6.5, 0.5, 1),
+           31: (9, 0, 0), 32: (10, 0, 0), 33: (9, 1, 0), 34: (9, 0, 1), 35: (10, 0, 1), 36: (9, 1, 1)}
+A92_EL = {1: (1, 2, 3, 4, 5, 5, 8, 8), 2: (11, 12, 13, 13, 14, 15, 16, 16), 3: (21, 22, 23, 24, 25, 25, 25, 25),
+          4: (31, 32, 33, 34, 35, 36, 36, 36)}
+
+
+def a92_deck(els=(1, 2, 3, 4)):
+    return ("*KEYWORD\n" + R.node_block({k: v for k, v in A92_PTS.items()}) + "*ELEMENT_SOLID\n"
+            + "".join(f8(e, e, *A92_EL[e]) for e in els)
+            + "".join(R.part(e) for e in els) + R.SOLID1 + R.ELASTIC + "*END\n")
+
+
+A92_CODE = """
+OUT['el'] = {}
+OUT['faces_out'] = {}
+for pid, p in imp.partManager.parts.items():
+    for e in p.elementManager.elements.values():
+        OUT['el'][str(e.id)] = [e.type, [n.id for n in e.nodes]]
+        if e.type == 'PENTA6':   # 면마다 법선·(면 중심 − 요소 중심) > 0 이면 바깥
+            c = [sum(getattr(n, a) for n in e.nodes) / 6 for a in 'xyz']
+            e.boundaries = []
+            e.SetBoundaries()
+            ok = []
+            for f in e.boundaries:
+                P = [[getattr(p.nodeManager.nodes[i], a) for a in 'xyz'] for i in f]
+                u = [P[1][k] - P[0][k] for k in range(3)]
+                v = [P[2][k] - P[0][k] for k in range(3)]
+                nrm = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+                fc = [sum(q[k] for q in P) / len(P) for k in range(3)]
+                ok.append(bool(sum(nrm[k] * (fc[k] - c[k]) for k in range(3)) > 0))
+            OUT['faces_out'][str(e.id)] = ok
+"""
+
+A92_WRITE = """
+from KooCAEManager.KooElement import ElementManager
+from KooCAEManager.KooNode import NodeManager, Node
+nm = NodeManager()
+P = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1)]   # 삼각형 1-2-3(법선 +z) 위에 4-5-6
+for i, (x, y, z) in enumerate(P, 1):
+    n = Node(i)
+    n.SetXYZ(x, y, z)
+    nm.AddNode(n)
+em = ElementManager(nm)
+em.AddPentahedronLinearElement(7, *[nm.nodes[i] for i in range(1, 7)])
+OUT['solid'] = em.WritetoDynaKeywordSolid(1, 0, 0)
+s = io.StringIO()
+em.WriteStreamDynaKeywordSolid(s, 1, 0, 0)
+OUT['solid_stream'] = s.getvalue()
+em.SetTShellMode(True)
+OUT['tshell'] = em.WritetoDynaKeywordSolid(1, 0, 0)
+OUT['xyz'] = {str(i): list(p) for i, p in enumerate(P, 1)}
+"""
+
+
+def a92():
+    print("[A92] *ELEMENT_SOLID 오면체 두 꼴은 오면체로, 각뿔은 그대로 — 읽은 꼴로 쓰고 KMM 이 만든 오면체는 R16 꼴로")
+    deck = a92_deck()
+    out, log = probe("a92_read", {"model.k": deck}, A92_CODE)
+    if out is not None:
+        el = out.get("el", {})
+        check("[A92] R16 꼴 오면체(EID 1) → PENTA6, 절점 (1,5,2, 4,8,3) — 삼각형 (1,5,2) 위에 (4,8,3) (예전엔 HEXA8 1 2 3 4 5 5 8 8)",
+              el.get("1") == ["PENTA6", [1, 5, 2, 4, 8, 3]], f"{el.get('1')}")
+        check("[A92] 셸·응집 꼴 오면체(EID 2) → PENTA6, 절점 (11,12,13, 14,15,16) (예전엔 HEXA8 11 12 13 13 …)",
+              el.get("2") == ["PENTA6", [11, 12, 13, 14, 15, 16]], f"{el.get('2')}")
+        check("[A92] 각뿔(EID 3) → 퇴화 육면체 8칸 그대로(예전엔 PENTA6 21 22 23 24 25 25 — 망가뜨려 썼다)",
+              el.get("3") == ["HEXA8", [21, 22, 23, 24, 25, 25, 25, 25]], f"{el.get('3')}")
+        check("[A92] 옛 꼴(첫 여섯 절점 + 뒤 칸 되풀이, EID 4) → 예전처럼 PENTA6 (31…36)",
+              el.get("4") == ["PENTA6", [31, 32, 33, 34, 35, 36]], f"{el.get('4')}")
+        fo = out.get("faces_out", {})
+        check("[A92] 오면체 면 다섯이 모두 바깥을 본다(육면체·사면체와 같다 — 예전엔 아래 삼각형이 안쪽)",
+              len(fo) == 3 and all(len(v) == 5 and all(v) for v in fo.values()), f"{fo}")
+    d, rc, log = R.run("a92_trans", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    sol = solid_rows(t)
+    check("[A92] TRANSFORM 0 — R16 꼴·셸 꼴 오면체·각뿔 줄이 입력 그대로(예전엔 각뿔이 21 22 23 23 24 25 25 25), rc 0",
+          rc == 0 and all(sol.get(e) == (e, list(A92_EL[e])) for e in (1, 2, 3)), f"rc={rc} {sol} " + log[-300:])
+    nd = R.nodes(t)
+    s4 = sol.get(4, (0, []))[1]
+    v4 = R.try_(lambda: hex_volume([nd[n] for n in s4]), None)
+    check("[A92] 옛 꼴(EID 4)은 KMM 이 해석한 오면체라 R16 꼴로 쓴다(N5 = N6·N7 = N8, 부피 양수 — 예전엔 셸 꼴 31 32 33 33 …)",
+          len(s4) == 8 and s4[4] == s4[5] and s4[6] == s4[7] and len(set(s4)) == 6 and v4 is not None and v4 > 0,
+          f"{s4} v={v4}")
+    # MIRROR — 해석한 오면체는 거울 뒤에도 그 꼴(R16·셸)과 양의 부피를 지킨다(예전 퇴화 육면체 뒤집기는 꼴이 깨졌다)
+    for plane in ("XY", "YZ", "XZ"):
+        d, rc, log = R.run("a92_mir" + plane, {"model.k": deck}, R.TRANS.replace("Translation,0,0,0", f"Mirror,{plane}"))
+        t = R.read(d, "model_trans.k")
+        sol, nd = solid_rows(t), R.nodes(t)
+        vol = {e: R.try_(lambda: hex_volume([nd[n] for n in sol[e][1]]), None) for e in sol}
+        s1, s2 = sol.get(1, (0, [0] * 8))[1], sol.get(2, (0, [0] * 8))[1]
+        check(f"[A92] MIRROR {plane}: R16 꼴(EID 1)은 N5 = N6·N7 = N8, 셸 꼴(EID 2)은 N3 = N4·N7 = N8, 넷 모두 부피 양수",
+              rc == 0 and s1[4] == s1[5] and s1[6] == s1[7] and len(set(s1)) == 6 and s2[2] == s2[3] and s2[6] == s2[7]
+              and len(set(s2)) == 6 and len(vol) == 4 and all(v is not None and v > 0 for v in vol.values()),
+              f"rc={rc} {sol} {vol} " + log[-300:])
+    # 기록기 — KMM 이 만든 오면체(삼각형 위에 삼각형)는 *ELEMENT_SOLID 에 R16 꼴, *ELEMENT_TSHELL 에 셸 꼴(TSHELL Remark 1)
+    out, log = probe("a92_write", {"model.k": a92_deck((1,))}, A92_WRITE)
+    if out is not None:
+        xyz = {int(k): v for k, v in out.get("xyz", {}).items()}
+
+        def row(text):
+            ln = [x for x in text.splitlines() if x.strip() and not x.startswith("*")]
+            return R.try_(lambda: R.ints(ln[0], 8)[2:10], []) if ln else []
+        s, ts = row(out.get("solid", "")), row(out.get("tshell", ""))
+        vs = R.try_(lambda: hex_volume([xyz[n] for n in s]), None)
+        check("[A92] 기록기 *ELEMENT_SOLID — R16 꼴 1 3 6 4 2 2 5 5(N5 = N6·N7 = N8), 부피 양수(예전엔 셸 꼴 1 2 3 3 4 5 6 6)",
+              s == [1, 3, 6, 4, 2, 2, 5, 5] and vs is not None and vs > 0, f"{s} v={vs}")
+        check("[A92] 기록기 — 흐름 기록기(WriteStream…)도 같은 줄", out.get("solid_stream") == out.get("solid"),
+              f"{out.get('solid_stream')!r} {out.get('solid')!r}")
+        check("[A92] 기록기 *ELEMENT_TSHELL(TShellMode) — 셸 꼴 1 2 3 3 4 5 6 6 그대로",
+              out.get("tshell", "").startswith("*ELEMENT_TSHELL") and ts == [1, 2, 3, 3, 4, 5, 6, 6], f"{out.get('tshell')!r}")
+
+
+def main():
+    only = set(sys.argv[1:])
+    for name, fn in (("a92", a92),):
+        if not only or name in only:
+            fn()
+    print()
+    if FAILS:
+        print(f"FAIL {len(FAILS)}건")
+        for f in FAILS:
+            print("  -", f)
+        sys.exit(1)
+    print("ALL PASS")
+
+
+if __name__ == "__main__":
+    main()

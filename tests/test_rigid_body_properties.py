@@ -237,7 +237,11 @@ def lumped(part, rho):
     ids, xyz, tet, hexa = {}, [], [], []
     for e in part.elementManager.elements.values():
         rows = []
-        for n in e.nodes[:4 if e.type == "TETRA4" else 8]:
+        ns = e.nodes
+        if e.type == "PENTA6":   # 덱의 8칸 꼴로 — 솔버는 퇴화 육면체 칸마다 m/8 (리더가 오면체로 읽는다, 미룬 일 A92)
+            from KooCAEManager.KooElement import penta_slots
+            ns = [e.nodes[k] for k in penta_slots(e)]
+        for n in ns[:4 if e.type == "TETRA4" else 8]:
             if n.id not in ids:
                 ids[n.id] = len(xyz)
                 xyz.append((n.x, n.y, n.z))

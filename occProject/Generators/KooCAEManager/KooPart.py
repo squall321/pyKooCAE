@@ -19,6 +19,17 @@ def get_nodes(nodeManager, nids):
     return [nodeManager.FindNodefromID(nid) for nid in nids]
 
 
+def _add_shaped_solid(part, eid, shape):
+    """penta_shape 결과대로 솔리드를 넣는다 — 오면체는 읽은 꼴(R16·셸)을 기억해 같은 꼴로 다시 쓴다, 각뿔은 퇴화 육면체(미룬 일 A92)."""
+    kind, ids, form = shape
+    nodes = get_nodes(part.nodeManager, ids)
+    if kind == "PENTA6":
+        part.AddPentahedronLinearElement(eid, *nodes)
+        part.elementManager.elements[eid].penta_form = form
+    else:
+        part.AddHexahedronLinearElement(eid, *nodes)
+
+
 def _undefined_node(nodeManager, nids):
     """요소가 *NODE 에 없는 절점을 가리키는가(0 은 빈 칸). 예전엔 없는 절점을 조용히 빼 절점이 모자란 요소가 남았다 —
     DROP 경계 계산(SetBoundaries)에서 IndexError, TRANSFORM 은 원인 없이 내보내기 소실(2026-11-03)."""
@@ -2589,6 +2600,9 @@ class KooPartManager():
                                 nodes = get_nodes(part.nodeManager, nids[:4])
                                 part.AddTetrahedronLinearElement(eid, *nodes)
                                 _add_total += 1
+                            elif penta_shape(nids):   # R16·셸 꼴 오면체·각뿔(미룬 일 A92 — 예전엔 퇴화 육면체·망가진 오면체)
+                                _add_shaped_solid(part, eid, penta_shape(nids))
+                                _add_total += 1
                             elif len(nids) == 6 or nids[6] == 0 or nids[6] == nids[5]:
                                 nodes = get_nodes(part.nodeManager, nids[:6])
                                 part.AddPentahedronLinearElement(eid, *nodes)
@@ -2641,6 +2655,9 @@ class KooPartManager():
                             if len(nids) == 4 or nids[4] == 0 or nids[4] == nids[3]:
                                 nodes = get_nodes(part.nodeManager, nids[:4])
                                 part.AddTetrahedronLinearElement(eid, *nodes)
+                                _add_total += 1
+                            elif penta_shape(nids):   # R16·셸 꼴 오면체·각뿔(미룬 일 A92 — 예전엔 퇴화 육면체·망가진 오면체)
+                                _add_shaped_solid(part, eid, penta_shape(nids))
                                 _add_total += 1
                             elif len(nids) == 6 or nids[6] == 0 or nids[6] == nids[5]:
                                 nodes = get_nodes(part.nodeManager, nids[:6])
