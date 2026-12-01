@@ -63,7 +63,7 @@ class _Scanner:
     def __init__(self, collect_parts=None):
         self.info = DeckInfo(
             files=[], includes=[], total_lines=0, keywords={}, nodes=0,
-            elements={k: 0 for k in _ELEM_KINDS.values()}, elements_by_part={},
+            elements={k: 0 for k in _ELEM_KINDS.values()}, elements_by_part={}, elements_by_kind_part={},
             parts={}, materials={}, part_sets={}, initial_velocities=[], endtim=None,
             d3plot_dt=None, contacts=[], uncertain=[], i10=False, units=None, gravity=None)
         self.collect_parts = set(collect_parts or [])
@@ -273,6 +273,8 @@ class _Scanner:
                 self.info["elements"][kind] += 1
                 key = str(pid)
                 self.info["elements_by_part"][key] = self.info["elements_by_part"].get(key, 0) + 1
+                by_kind = self.info["elements_by_kind_part"].setdefault(kind, {})
+                by_kind[key] = by_kind.get(key, 0) + 1
                 if want and pid in want:
                     if nodes_line is not None:
                         nf = ([x.strip() for x in nodes_line.split(",")] if "," in nodes_line else
@@ -401,7 +403,8 @@ def scan_deck(path: str, collect_parts=None) -> DeckInfo:
     """덱(과 include)을 훑는다. collect_parts=[pid,…] 를 주면 그 파트 요소의 절점 좌표를 `part_xyz` 로 준다.
 
     결과 칸: files·includes(written·path·exists·relative·parent·lines)·total_lines·keywords·nodes·elements(종류별)·
-    elements_by_part·parts·materials·part_sets·initial_velocities·endtim·d3plot_dt·contacts·uncertain·i10·units·gravity
+    elements_by_part·elements_by_kind_part(종류 → 파트 → 수)·parts·materials·part_sets·initial_velocities·endtim·d3plot_dt·
+    contacts·uncertain·i10·units·gravity
     collect_parts 없이 같은 덱을 다시 부르면 훑은 파일이 그대로일 때 앞 결과의 사본을 준다(A47).
     """
     if collect_parts:
@@ -490,3 +493,30 @@ def part_ids_of_contact_side(info: DeckInfo, sid, styp) -> Optional[List[int]]:
         ex = set(info["part_sets"].get(str(sid)) or [])
         return [p for p in every if p not in ex]
     return None
+
+
+def elements_without_part(info: DeckInfo):
+    """*PART 정의가 없는 파트를 가리키는 요소 → ({pid: 요소 수}, 확실하지 않은 까닭 목록).
+
+    *ELEMENT_MASS 류는 PID 가 둘째 칸이 아니라(EID·NID·MASS·PID) 훑개가 읽은 '파트' 가 절점 번호라 뺀다. 까닭 목록이 비어 있지 않으면
+    빠진 파트가 찾지 못한 *INCLUDE·훑개가 읽지 않는 *PART_ 키워드(COMPOSITE 등)·칸 폭을 모르는 꼴 안에 있을 수 있다(REMAP 출력 검사 — A50)."""
+    defined = set(info["parts"])
+    missing = {}
+    for kind, by_pid in (info.get("elements_by_kind_part") or {}).items():
+        if kind == "mass":
+            continue
+        for pid, n in by_pid.items():
+            if pid not in defined:
+                missing[pid] = missing.get(pid, 0) + n
+    why = []
+    if missing:
+        gone = [i["written"] for i in info["includes"] if not i["exists"]]
+        if gone:
+            why.append(f"찾지 못한 *INCLUDE {gone[:3]}")
+        other = sorted({k.rstrip("%+") for k in info["keywords"]
+                        if k.startswith("*PART_") and k.rstrip("%+") not in ("*PART_CONTACT", "*PART_INERTIA")})
+        if other:
+            why.append(f"훑개가 읽지 않는 파트 키워드 {other[:3]}")
+        why += [u for u in info["uncertain"]
+                if (u.startswith(("*PART", "*ELEMENT_")) and "요소 종류를 모른다" not in u) or "LONG" in u or "긴 형식" in u]
+    return missing, why

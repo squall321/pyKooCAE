@@ -134,6 +134,7 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 - `argv` (선택, `config` 없을 때만): positional 인자. 입력=`input.k`, 출력은 반드시 `*_dti.k` 로 직접 명시해야 다음 스텝이 이어받는다.
 - 예: `["DROP","REMAP","DROP"]` → step1 낙하 → step2 REMAP(dti 재작성) → step3 누적낙하. 입력/출력 dti 핸드오프는 러너의 `*_dti.k` glob 이 담당한다.
 - 러너(2026-11-28 A49): 앞 단계 `*_dti.k` 가 없으면 다른 모드처럼 ⚠️ 경고와 함께 원본 모델로 가고 완료 기록에 `degraded_input` 을 남긴다(예전엔 말없이 원본으로 갔다). `environment.strict_accumulation` 이면 그 REMAP 단계가 실패한다. 끝난 REMAP(완료 기록 + `Output/Remap_dti.k`)은 resume·rerun 이 다시 돌리지 않는다(산출물이 없으면 다시 돈다). 'running' 을 적은 뒤 입력 복사·config 쓰기가 실패하면 failed 로 적는다(예전엔 'running' 에 남았다).
+- 출력 검사(2026-11-28 A50): `Remap_dti.k` 에 `*PART` 정의가 없는 파트를 가리키는 요소(메시 전용 덱 — KooRemapper 의 일부 op 이 낸다)가 있으면, 다음 단계가 KMM 단계(DROP·IMPACT·THERM·VIBRATION)이고 덱을 확실히 읽었을 때 그 REMAP 단계를 실패로 둔다(🔴, 결정적이라 재시도 없음 — 다음 KMM 이 요소 소실로 종료 코드 3 에서 멈추고, v126 전 KMM 은 그 요소를 버린 채 LS-DYNA 까지 갔다). 마지막 단계·다음 단계도 REMAP·찾지 못한 `*INCLUDE`·훑개가 읽지 않는 `*PART_` 키워드(`*PART_COMPOSITE` 등)·칸 폭을 모르는 꼴이면 ⚠️ 경고만 한다. `*ELEMENT_MASS` 는 보지 않는다(PID 칸 자리가 다르다).
 - REMAP-only 시퀀스(예 `["REMAP"]`)는 `angle_source` 가 없으면 DOE 하나(이름 `REMAP`, 각도 0/0/0)로 만들고 `[REMAP]` 안내 한 줄을 찍는다(2026-11-28 A56 — 예전엔 DROP 프로세서의 `angle_source` 기본값(cuboid 26방향)만큼 같은 변환을 하는 DOE 가 생겼다). `angle_source` 를 주면 예전처럼 그 각도 수만큼 만들고, DOE 가 둘 이상이면 ⚠️ 한 줄로 알린다(변환은 각도·자세·파트 이동을 쓰지 않아 모두 같은 일을 한다).
 
 ### 2-4. DROP 모드 필드

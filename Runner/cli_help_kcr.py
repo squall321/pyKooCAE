@@ -516,7 +516,9 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
             '만들고 둘 이상이면 ⚠️ — 변환은 각도를 쓰지 않아 모두 같은 일을 한다.',
             '러너: 앞 단계 *_dti.k 가 없으면 다른 모드처럼 ⚠️ 와 함께 원본 모델로 가고 기록에 degraded_input 을 남긴다 — '
             'environment.strict_accumulation 이면 그 REMAP 단계가 실패한다. 끝난 REMAP(Output/Remap_dti.k 있음)은 resume·rerun 이 '
-            '건너뛴다. 시간 제한은 environment.timeout_kooremapper_seconds(없으면 timeout_koomeshmodifier_seconds).'],
+            '건너뛴다. 시간 제한은 environment.timeout_kooremapper_seconds(없으면 timeout_koomeshmodifier_seconds).',
+            'REMAP 출력에 *PART 없는 요소(메시 전용 덱)가 있으면 다음 단계가 KMM 일 때 그 REMAP 단계가 실패한다(재시도 없음 — 다음 KMM 이 '
+            '요소 소실로 종료 코드 3). 마지막 단계·다음도 REMAP·찾지 못한 *INCLUDE 나 *PART_COMPOSITE 처럼 확실하지 않으면 ⚠️ 만.'],
      related=["DROP"])
 
 PV = _j({"project_name": "PartValidation", "mode": "part_validation", "model_file": "model.k",

@@ -317,7 +317,58 @@ def test_a49():
           f"{ok} {rec} {time.time() - t0:.1f}s")
 
 
-TESTS = {"A49": test_a49}
+MESH_ONLY = "*KEYWORD\n" + NODES + "*ELEMENT_SOLID\n" + "".join(f"{v:>8}" for v in (1, 7, 1, 2, 3, 4, 5, 6, 7, 8)) + "\n*END\n"
+MESH_INC = MESH_ONLY.replace("*END\n", "*INCLUDE\nparts_elsewhere.k\n*END\n")
+MASS_DECK = MODEL.replace("*END\n", "*ELEMENT_MASS\n" + f"{9:>8}{5:>8}{0.1:>16}" + "\n*END\n")
+COMPOSITE = MESH_ONLY.replace("*END\n", "*PART_COMPOSITE\nlam\n" + f"{7:>10}{0:>10}{0.0:>10}{0:>10}" + "\n*END\n")
+
+
+# ── [A50] REMAP 출력의 *PART 없는 요소 ─────────────────────────────────────────
+def test_a50():
+    print("[A50] REMAP 출력에 *PART 없는 요소 — 다음 KMM 단계 전에 멈춘다(확실할 때), 아니면 ⚠️")
+    cases = [  # (이름, 출력 덱, 단계들, 기대: 'fail' | 'warn' | 'quiet', 경고에 들어갈 말)
+        ("메시 전용 덱 + 다음 단계 DROP", MESH_ONLY, [DROP_F1, REMAP_OK, DROP_F1], "fail", ""),
+        ("메시 전용 덱 + 마지막 단계", MESH_ONLY, [REMAP_OK], "warn", "마지막"),
+        ("메시 전용 덱 + 다음 단계도 REMAP", MESH_ONLY, [DROP_F1, REMAP_OK, REMAP_OK], "warn", "다음 단계"),
+        ("찾지 못한 *INCLUDE 가 있음(파트가 거기 있을 수 있다)", MESH_INC, [DROP_F1, REMAP_OK, DROP_F1], "warn", "확실하지 않다"),
+        ("*PART_COMPOSITE 로 정의(훑개가 읽지 않는 파트 키워드)", COMPOSITE, [DROP_F1, REMAP_OK, DROP_F1], "warn", "확실하지 않다"),
+        ("*ELEMENT_MASS(PID 가 둘째 칸이 아니다)는 보지 않는다", MASS_DECK, [DROP_F1, REMAP_OK, DROP_F1], "quiet", ""),
+        ("*PART 를 남기는 op(그대로 복사)", None, [DROP_F1, REMAP_OK, DROP_F1], "quiet", ""),
+    ]
+    for label, deck, steps, want, word in cases:
+        st = 2 if steps[0][0] == "DROP" else 1
+        d, rcp, rc = campaign("a50", steps, index_runs={})
+        if st == 2:
+            idx = json.loads(Path(rc["project"]["index_file"]).read_text())
+            idx["scenarios"][0]["runs"][alias(rc, 1, 1)] = {"run_id": "prev", "status": "completed", "folder": "Run_prev",
+                                                            "mode": "DROP"}
+            Path(rc["project"]["index_file"]).write_text(json.dumps(idx))
+            prev_run(rc, "Run_prev", MODEL)
+        if deck is None:
+            os.environ.pop("FAKE_KR_MODE", None)
+        else:
+            os.environ["FAKE_KR_MODE"], os.environ["C2_DECK"] = "C2_DECK", deck
+        R = runner(rcp)
+        try:
+            with captured() as cap:
+                ok, det = R._run_step_classified(1, step_cfg(rc, st))
+        finally:
+            os.environ.pop("FAKE_KR_MODE", None)
+        rec = runs(rc).get(alias(rc, 1, st), {})
+        warn = cap.text("WARNING")
+        if want == "fail":
+            check(f"{label} → failed·결정적(재시도 없음)·오류에 PID 7·🔴 로그", ok is False and det is True
+                  and rec.get("status") == "failed" and "7" in (rec.get("error") or "") and "*PART" in (rec.get("error") or "")
+                  and "*PART" in cap.text("ERROR"), f"{ok} {det} {rec} {cap.text('ERROR')[-300:]}")
+        elif want == "warn":
+            check(f"{label} → completed + ⚠️ *PART 경고('{word}')", ok is True and rec.get("status") == "completed"
+                  and "*PART" in warn and word in warn, f"{ok} {rec} {warn[-400:]}")
+        else:
+            check(f"{label} → completed, *PART 경고 없음", ok is True and rec.get("status") == "completed"
+                  and "*PART" not in warn, f"{ok} {rec} {warn[-300:]}")
+
+
+TESTS = {"A49": test_a49, "A50": test_a50}
 
 
 def main():

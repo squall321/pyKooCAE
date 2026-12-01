@@ -523,6 +523,10 @@ class HealthInvalidError(RuntimeError):
     """LS-DYNA 가 0 을 돌려줬지만 health 가 invalid(정상 종료 아님·목표 미달·NaN·첫 KE 0 …) — 다시 돌려도 같다."""
 
 
+class RemapOutputError(RuntimeError):
+    """REMAP 출력에 *PART 없는 요소가 있어 다음 KMM 단계가 종료 코드 3 으로 멈출 것이 확실하다 — 다시 돌려도 같다(A50)."""
+
+
 class CumulativeScenarioRunner:
     """누적 시나리오 실행자"""
 
@@ -1222,7 +1226,7 @@ class CumulativeScenarioRunner:
     #: 재시도하면 시간만 태우고 로그에는 "N회 재시도 후 실패" 로 남아
     #: 일시적 자원 문제인 것처럼 보이게 만든다 (오진의 원인).
     DETERMINISTIC_ERRORS = (
-        HealthInvalidError,
+        HealthInvalidError, RemapOutputError,
         UnicodeDecodeError, UnicodeEncodeError, LookupError,
         FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError,
         json.JSONDecodeError,
@@ -2602,6 +2606,32 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                 "run_id": run_id, "status": "failed", "folder": f"Run_{run_id}",
                 "mode": "REMAP", "condition": condition, "error": "output not produced"})
             return False
+
+        # *PART 없는 요소 사전 검사(A50) — op 이 메시 전용 덱(*PART 없이 *NODE·*ELEMENT_*)을 냈으면 다음 KMM 단계가 요소 소실로 종료 코드 3
+        # 에서 멈춘다(v126 부터 — 그 전엔 그 요소를 버린 채 LS-DYNA 까지 갔다). 다음 단계가 KMM 이고 덱을 확실히 읽었을 때만 여기서 멈추고,
+        # 마지막 단계·다음도 REMAP·확실하지 않으면(찾지 못한 include·읽지 않는 파트 키워드) ⚠️ 만
+        try:
+            from Runner.DeckScan import scan_deck, elements_without_part
+            missing, why = elements_without_part(scan_deck(out_path))
+        except Exception as e:
+            missing, why = {}, []
+            logging.warning(f"⚠️ REMAP 출력 *PART 검사 실패({type(e).__name__}: {e}) — 검사 없이 넘긴다: {alias}")
+        if missing:
+            steps = self.config["scenario"]["steps"]
+            nxt = steps[step_num]["mode"] if step_num < len(steps) else None
+            pids = sorted(missing, key=lambda p: (len(p), p))
+            desc = (f"KooRemapper 출력 {out_name} 에 *PART 없는 요소 {sum(missing.values())}개(PID {', '.join(pids[:10])}"
+                    f"{' …' if len(pids) > 10 else ''}) — op '{op}' 이 메시 전용 덱을 냈다")
+            if nxt and nxt != "REMAP" and not why:
+                logging.error(f"🔴 {desc}. 다음 단계({nxt})의 KMM 이 요소 소실(종료 코드 3)로 멈추므로 여기서 멈춘다 — *PART 를 남기는 "
+                              f"op 이나 조립 설정을 쓸 것: {alias}")
+                self._update_index(alias, {
+                    "run_id": run_id, "status": "failed", "folder": f"Run_{run_id}",
+                    "mode": "REMAP", "condition": condition,
+                    "error": f"REMAP output has elements without *PART (PID {', '.join(pids[:10])})"})
+                raise RemapOutputError(f"{alias}: {desc}")
+            logging.warning(f"⚠️ {desc}" + (f" (확실하지 않다: {'; '.join(why)})" if why else "")
+                            + (f" — 다음 단계 {nxt} 가 쓰기 전에 확인할 것" if nxt else " — 마지막 단계라 그대로 둔다") + f": {alias}")
 
         _rec = {
             "run_id": run_id, "status": "completed", "folder": f"Run_{run_id}",
