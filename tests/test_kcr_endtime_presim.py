@@ -55,7 +55,9 @@ MARK = "[ENDTIME_PRESIM_FAILED]"
 GOLDEN = {
     "runner_config": "02d658d4a3d7b676a6848f1034d277e1975fc94f2d99bcd750059bb53c03d343",
     "cumulative": "afb0f463251e32f514c4483514af5bb7399cd37cae28caf5a10d0052371ab8ac",
-    "large_scale": "dffb221e4010772a241f332ae94ddaa93227718dcd3cc8b9c4c743bf41d7cc69",
+    # C7 A159 에서 바뀜(예전 dffb221e…) — step_config 의 RunDirectoryMode True,<단계 폴더>·RunID,1, 2 단계 *Inputfile = 앞 단계
+    # Run_1/Output/DropSet_dti.k, KCR 이 따로 쓰던 Step002/dynaintoinitial.txt 6 개는 없다(배열 작업이 앞 단계 KMM DTI 설정을 쓴다)
+    "large_scale": "beabc0d3d2b0aff1ba04fa809b1bb5ffe7f8aa880748af644b2db8e9cf50ee68",
     "batch": "8941ba5329649f48457f1d0adfb046e579a5beff6830723711ff6d12f13dcd42",
 }
 
@@ -293,7 +295,7 @@ def test_disabled(kcr):
     every = (rc_text + "".join(cum.values()) + "".join(ls.values()) + bat).replace(tmp, "<TMP>")
     check("어디에도 EndTimeTable 줄·endtime_tables·doe_endtim 키 없음",
           "EndTimeTable" not in every and '"endtime_tables"' not in every and '"doe_endtim"' not in every)
-    check(f"누적 {len(cum)}·대규모 {len(ls)} 설정 생성", len(cum) == 12 and len(ls) == 18, f"{len(cum)} {len(ls)}")
+    check(f"누적 {len(cum)}·대규모 {len(ls)} 설정 생성", len(cum) == 12 and len(ls) == 12, f"{len(cum)} {len(ls)}")   # 대규모 18 → 12(A159)
 
     tmp2 = new_tmp("etp_false_")
     rc2, out2, rc_text2, cum2, ls2, bat2 = all_artifacts(

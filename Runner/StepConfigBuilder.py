@@ -101,6 +101,7 @@ def build_drop_attitude_config(
     initial_velocity: Optional[Sequence[float]] = None,
     rigid_angular_velocity: Optional[Sequence[float]] = None,
     height: Optional[float] = None,
+    run_id: Optional[int] = None,
 ) -> str:
     """DROP_ATTITUDE step_config 내용 생성
 
@@ -126,6 +127,8 @@ def build_drop_attitude_config(
                     (KMM 이 *INITIAL_VELOCITY_GENERATION 으로 쓴다). 주면 절점 회전 속도 InitialAngularVelocity* 줄은
                     쓰지 않는다(두 키워드는 함께 못 쓴다). None 이면 예전 줄 그대로.
         height: 낙하 높이 덮어쓰기 (impact_conditions 는 0). None 이면 simulation_params.height.
+        run_id: RunDirectoryMode 폴더 이름을 Run_<run_id> 로 고정하는 KMM RunID 줄 (large-scale 단계 폴더 — A159).
+                    None 이면 줄이 없어 기존 출력과 바이트 동일(KMM 이 시각으로 이름을 만든다).
 
     Returns:
         step_config 파일 내용 문자열
@@ -288,6 +291,8 @@ def build_drop_attitude_config(
 
     # 각도별 종료 시간 표 — 있으면 KMM 이 tFinal 대신 표에서 찾은 이 자세의 값을 쓴다. 없으면 "" (바이트 동일)
     end_time_line = f"\nEndTimeTable,{end_time_table}" if end_time_table else ""
+    # Run 폴더 이름 고정(large-scale — 배열 스크립트가 덱·DTI 설정 자리를 미리 안다). 없으면 "" (바이트 동일)
+    run_id_line = f"\nRunID,{int(run_id)}" if run_id is not None else ""
 
     config_content = f"""*Inputfile
 {model_file}
@@ -310,7 +315,7 @@ YoungsModulus,{youngs_modulus}
 PoissonRatio,{poisson_ratio}
 tFinal,{tFinal}{end_time_line}
 dt,{dt}
-{drop_surface_line}{d2r_line}{dr_line}{contact_opt_line}{drop_contact_line}{tied_opt_line}{control_line}
+{drop_surface_line}{d2r_line}{dr_line}{contact_opt_line}{drop_contact_line}{tied_opt_line}{control_line}{run_id_line}
 **EndDropAttitude
 *End
 """
@@ -576,41 +581,9 @@ def build_vibration_load_config(
     return config_content
 
 
-def build_dynain_to_initial_config(
-    model_file: str,
-    dynain_path: str,
-    drop_part_id: int = None,
-    drop_contact_id: int = None,
-) -> str:
-    """DYNAIN_TO_INITIAL step_config 내용 생성
-
-    Args:
-        model_file: 입력 모델 파일 경로
-        dynain_path: dynain 파일 경로
-        drop_part_id: 제거할 바닥판 part ID (None이면 생략)
-        drop_contact_id: 제거할 바닥판 contact ID (None이면 생략)
-
-    Returns:
-        step_config 파일 내용 문자열
-    """
-    lines = [
-        "*Inputfile",
-        model_file,
-        "*Mode",
-        "DYNAIN_TO_INITIAL,1",
-        "**DynainToInitial,1",
-        f"**DynainPath,{dynain_path}",
-        "*IncludeStress,True",
-        "*RemoveDynamicRelaxation,True",
-        "*MovetoOriginAutomatic,True",
-    ]
-    if drop_part_id is not None:
-        lines.append(f"*RemovePartbyID,{drop_part_id}")
-    if drop_contact_id is not None:
-        lines.append(f"*RemoveContactbyID,{drop_contact_id}")
-    lines.append("**EndDynainToInitial")
-    lines.append("*End")
-    return "\n".join(lines) + "\n"
+# DYNAIN_TO_INITIAL 설정은 KCR 이 따로 만들지 않는다 — DROP·DWI·THERM 이 RunDirectoryMode Run 폴더에 쓰는 KMM 의 dynaintoinitial.txt
+# (바닥판·접촉·강체벽 지우기·원점 이동량·DR 지시 줄)를 누적 러너·large-scale 이 그대로 쓴다. 예전 build_dynain_to_initial_config 는
+# large-scale 만 썼고 그 지시 줄이 없었다(A159)
 
 
 # zero-hardcode 표준 명명 alias (DESIGN.md 채택안 B)

@@ -61,8 +61,10 @@ GOLDEN = {   # 바꾸기 전 나무(c5_base_39eadfc = A135 커밋, Designer·제
     "a101_rerun": "569a15af428bf3e6c3d0e67d0891d16bcf5e1bc7555fce83b3e2aa30fef80226",
     "a101_rerun_missing": "c6d5d4c09a5f812408a85b6401365735953d59ef343e32c9658bfca0d546ba29",
     "a101_rerun_sequential": "e2a87da4a026646262366c6d61a9c1e943f8fc1b27a00388c016f102c11e19de",
-    "a101_large_scale_submit": "490aee745c9b37cc1425e491ff527dd5f3750f2069ce06890422a64f1eeac53a",
-    "a101_large_scale_rerun": "c89e4a47a76fee1ee10f0916782ebe967e575bd64a1c76a5f71e680cdfc14218",
+    # large-scale 두 경로는 C7 A159 에서 바뀌었다 — 배열 스크립트의 KMM 부르기('--input=' → 옵션 파일 이름)·DTI 단계(앞 단계 Run_1 의
+    # KMM DTI 설정)·덱 자리(Run_1/DropSet.k) 줄만. 부른 명령·화면·종료 코드·jobs.json 은 그대로(예전 값 490aee74…·c89e4a47…)
+    "a101_large_scale_submit": "60259d4583ed6203d6f7d1c021095b4cea771f12843678e95e5122eaa9f02ad7",
+    "a101_large_scale_rerun": "d6dbdcf064a81308cc22263c3aeb2f300fa6421229f4e406fd1fc796abd5acf8",
     "a101_sphere_after": "5d7faed89243e360181a3619847f385cced726f70f1fab578381a49c427ce3c3",
     "a101_part_validation": "eb5bea15a32b6b5c944533d68d3f0584219d005d8c25fe8fff380f89e4e9496a",
     "a101_dwi": "08c367553007023bc01b6b0f5f723c4f8b56a5bce033b45d3bb1ce1f1651f80d",

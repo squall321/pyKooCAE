@@ -672,7 +672,8 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
 CMDS = [
     ("prepare", "scenario.json → runner_config.json (진동 DOE 가 max_doe_count 를 넘으면 종료 2 — --yes 로 넘김)",
      "KooChainRun prepare scenario.json [-o runner_config.json] [--yes]"),
-    ("submit", "Slurm 제출 (environment.submit_throttle 이 있으면 큐에 남은 내 잡 수 상한·sbatch 간격을 지켜 낸다)",
+    ("submit", "Slurm 제출 (environment.submit_throttle 이 있으면 큐에 남은 내 잡 수 상한·sbatch 간격을 지켜 낸다. --mode large-scale 은 "
+     "단계 배열 %N — 단계 폴더 Run_1 에 KMM DROP, 2 단계부터 앞 단계 Run_1 의 KMM DTI 설정으로 만든 DropSet_dti.k 를 입력으로 잇는다)",
      "KooChainRun submit runner_config.json --nodes 2 --jobs-per-node 4 [--ncpu-per-job 8] [--partition normal] [--sequential]"),
     ("status", "진행 상황", "KooChainRun status runner_config.json [--watch]"),
     ("collect", "결과 수집 — 정상 종료 + deep 리포트 Run 의 report/ 를 analysis_results/ 에 링크(sphere 입력, 복사 없음)",

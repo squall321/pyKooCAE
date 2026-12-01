@@ -57,8 +57,9 @@ GOLDEN = {
     "drop_remap": "ea6536ba0df0263e56688a2d506aa80d0b7f166152f153636c2a60bba4d320b6",
     "remap_explicit3": "7fd0cc827684310dbd7e53d6616a6081e528bb58fdbcad52d524885b329e32d9",
     "remap_faces": "d96e7a2b4bb984d0ed2f42365b15491ec72f9ef2d9f6341433959ee781086307",
-    # large-scale 배열 스크립트 slurm_*.sh (임시 폴더 → <TMP>, 데이터 루트 → <DATA>)
-    "a45_scripts": "be7554432a864f4a8a6f92e11dfd4d0d444a5e5d917b771b39d9b64448cfda39",
+    # large-scale 배열 스크립트 slurm_*.sh (임시 폴더 → <TMP>, 데이터 루트 → <DATA>) — C7 A159 에서 바뀜(예전 be755443…): KMM 을 옵션
+    # 파일 이름으로 부르기·2 단계 DTI 를 앞 단계 Run_1 의 KMM DTI 설정으로·덱 자리 Run_1/DropSet.k 줄만
+    "a45_scripts": "5a2a4075eb7c9008ccd4dfd3aa294f6b17d1c01d5ce7f972a9bf565f290079a3",
 }
 
 

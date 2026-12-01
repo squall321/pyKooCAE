@@ -28,6 +28,17 @@ from datetime import datetime
 import hashlib
 from Runner._encoding import SHELL_LOCALE_PREAMBLE
 
+# 단계 폴더 안 KMM Run 폴더 — DROP 이 RunDirectoryMode(RunID 고정)로 DropSet.k·DynamicRelaxation/dynaintoinitial.txt(KMM 이 쓴 DTI
+# 설정)를 쓰고, 다음 단계 배열 작업이 그 DTI 설정으로 Output/DropSet_dti.k 를 만든다 — 누적 러너의 Run_<id> 와 같은 꼴 (A159)
+LS_RUN_ID = 1
+LS_RUN_DIR = f"Run_{LS_RUN_ID}"
+
+
+def ls_dti_deck(runid_dir: str, step_number: int) -> str:
+    """step_number 단계의 DTI 결과 덱(다음 단계 DROP 입력) — <runid>/StepNNN/Run_1/Output/DropSet_dti.k (절대 경로).
+    KMM 이 DROP Run 폴더에 쓰는 DTI 설정의 *Inputfile 이 DropSet.k 이고, DTI 는 dynain 이 있는 Output/ 에 <입력>_dti.k 를 쓴다."""
+    return os.path.join(os.path.abspath(runid_dir), f"Step{step_number:03d}", LS_RUN_DIR, "Output", "DropSet_dti.k")
+
 
 class LargeScaleDOEManager:
     """대규모 DOE 관리자"""
@@ -122,9 +133,9 @@ class LargeScaleDOEManager:
             Apptainer로 래핑된 명령어 (SIF 설정 시) 또는 원본 명령어
 
         Example:
-            # KooMeshModifier
-            Input:  "/opt/KooMeshModifier/run.sh --input=input.txt"
-            Output: "apptainer exec --bind /data:/data /path/to/koomesh.sif /opt/KooMeshModifier/run.sh --input=input.txt"
+            # KooMeshModifier (옵션 파일 이름이 첫 인자 — A159)
+            Input:  "/opt/KooMeshModifier/run.sh input.txt"
+            Output: "apptainer exec --bind /data:/data /path/to/koomesh.sif /opt/KooMeshModifier/run.sh input.txt"
 
             # LS-DYNA
             Input:  "mpirun -np 16 /opt/lsdyna/bin/ls-dyna i=input.k"
@@ -210,6 +221,8 @@ class LargeScaleDOEManager:
             /data/{파일이름}/
             ├── runid_00001/
             │   ├── Step001/
+            │   │   ├── step_config.txt  ← DROP 설정(RunDirectoryMode → Run_1, 2 단계부터 입력 = 앞 단계 Run_1/Output/DropSet_dti.k)
+            │   │   ├── Run_1/           ← KMM: DropSet.k · DynamicRelaxation/dynaintoinitial.txt · Output/(다음 단계 DTI 결과)
             │   │   ├── dynain
             │   │   ├── d3plot01
             │   │   └── .lock  ← 완료 표시
@@ -275,9 +288,13 @@ class LargeScaleDOEManager:
             from Runner.StepConfigBuilder import build_drop_attitude_config
             from Runner.EndTimePresim import endtime_table_for_step
             from Runner.ImpactConditions import impact_kwargs
+            # A159 — 누적 러너와 같은 뜻: DROP 은 RunDirectoryMode 로 이 단계 폴더의 Run_1 에 DropSet.k·KMM DTI 설정을 쓰고, 2 단계부터
+            # 입력은 앞 단계 DTI 결과(배열 작업이 앞 단계 Run_1 의 KMM DTI 설정으로 만든다). 예전엔 늘 원래 model_file·RunDirectoryMode
+            # False 라 출력이 모델 옆에 써지고 2 단계부터 DROP 이 앞 단계를 잇지 않았다(KCR 이 따로 만든 DTI 설정도 쓰이지 않았다)
+            step_input = model_file if step_number == 1 else ls_dti_deck(runid_dir, step_number - 1)
             step_config_content = build_drop_attitude_config(
-                model_file=model_file,
-                output_dir=step_dir,
+                model_file=step_input,
+                output_dir=os.path.abspath(step_dir),
                 project=scenario_id,
                 doe_index=doe_index,
                 step_num=step_number,
@@ -285,7 +302,8 @@ class LargeScaleDOEManager:
                 condition=f"DOE{doe_index:03d}",
                 euler=angle,
                 sim_params=sim_params,
-                run_directory_mode=False,
+                run_directory_mode=True,
+                run_id=LS_RUN_ID,
                 # 각도별 종료 시간 표(prepare 의 endtime_presim) — DROP 스텝이고 표가 있을 때만, 없으면 None
                 end_time_table=endtime_table_for_step(self.runner_config, step_number),
                 # 충격 조건 DOE(impact_conditions) — doe_index 는 0-based, 표는 1-based. 없으면 {} 라 예전 그대로
@@ -294,18 +312,6 @@ class LargeScaleDOEManager:
             step_config_path = os.path.join(step_dir, "step_config.txt")
             with open(step_config_path, 'w', encoding='utf-8') as scf:
                 scf.write(step_config_content)
-
-            # Step 2+: dynaintoinitial.txt도 사전 생성
-            if step_number > 1:
-                from Runner.StepConfigBuilder import build_dynain_to_initial_config
-                prev_dynain = f"../Step{step_number-1:03d}/dynain"
-                dti_content = build_dynain_to_initial_config(
-                    model_file=model_file,
-                    dynain_path=prev_dynain,
-                )
-                dti_path = os.path.join(step_dir, "dynaintoinitial.txt")
-                with open(dti_path, 'w', encoding='utf-8') as dtif:
-                    dtif.write(dti_content)
         except Exception as e:
             print(f"  Warning: step_config.txt generation failed for DOE {doe_index}: {e}")
 
@@ -560,7 +566,8 @@ class LargeScaleDOEManager:
 
             f.write("# runid 디렉토리 경로 (NFS 원본)\n")
             f.write(f'RUNID="runid_$(printf %05d $DOE_INDEX)"\n')
-            f.write(f'ORIG_RUNID_DIR="{self.project_dir}/$RUNID"\n')
+            # 절대 경로 — step_config.txt 의 RunDirectoryMode·입력 덱 자리(절대)와 같은 곳을 가리킨다(A159)
+            f.write(f'ORIG_RUNID_DIR="{os.path.abspath(self.project_dir)}/$RUNID"\n')
             f.write(f'ORIG_STEP_DIR="$ORIG_RUNID_DIR/Step{step_number:03d}"\n')
             f.write("\n")
 
@@ -583,25 +590,12 @@ class LargeScaleDOEManager:
                 f.write('# 메타데이터 + config + include 파일 복사\n')
                 f.write('cp $ORIG_STEP_DIR/metadata.json $SCRATCH_DIR/\n')
                 f.write('cp $ORIG_STEP_DIR/step_config.txt $SCRATCH_DIR/ 2>/dev/null || true\n')
-                f.write('cp $ORIG_STEP_DIR/dynaintoinitial.txt $SCRATCH_DIR/ 2>/dev/null || true\n')
                 f.write('cp $ORIG_STEP_DIR/*.k $SCRATCH_DIR/ 2>/dev/null || true\n')
                 f.write(f'cp {self.project_dir}/$RUNID/metadata.json $SCRATCH_DIR/../ 2>/dev/null || true\n')
                 f.write('echo "메타데이터/config/include 복사 완료"\n')
                 f.write("\n")
-
-                if step_number > 1:
-                    f.write(f'# 이전 Step dynain 복사\n')
-                    f.write(f'PREV_STEP_DIR="$ORIG_RUNID_DIR/Step{step_number-1:03d}"\n')
-                    f.write(f'SCRATCH_PREV_DIR={self.scratch_base}/$SLURM_JOB_ID/$RUNID/Step{step_number-1:03d}\n')
-                    f.write('mkdir -p $SCRATCH_PREV_DIR\n')
-                    f.write('if [ -f "$PREV_STEP_DIR/dynain" ]; then\n')
-                    f.write('    cp $PREV_STEP_DIR/dynain $SCRATCH_PREV_DIR/\n')
-                    f.write('    echo "이전 Step dynain 복사 완료"\n')
-                    f.write('else\n')
-                    f.write('    echo "❌ 이전 Step dynain 없음: $PREV_STEP_DIR/dynain"\n')
-                    f.write('    exit 1\n')
-                    f.write('fi\n')
-                    f.write("\n")
+                # A159 — KMM Run 폴더(덱·DTI 설정)는 step_config.txt 의 절대 경로대로 NFS 단계 폴더에 있고, 2 단계부터 DTI 도 NFS 의 앞 단계
+                # Run_1 에서 돈다 — 앞 단계 dynain 을 scratch 로 옮기던 단계는 뺐다(예전 DTI 설정이 쓰던 ../StepNNN/dynain 자리)
 
                 cleanup_flag = 'true' if self.scratch_cleanup else 'false'
                 f.write('# EXIT trap: 결과를 NFS로 복사\n')
@@ -674,38 +668,54 @@ class LargeScaleDOEManager:
 
             # Step 2+ : DYNAIN_TO_INITIAL 먼저 실행
             if step_number > 1:
+                prev = f"Step{step_number-1:03d}"
                 f.write("# ====================================================================\n")
                 f.write("# Step 2+: DYNAIN_TO_INITIAL 실행 (이전 Step dynain → Initial)\n")
+                f.write("#   앞 단계 DROP 이 Run 폴더에 쓴 KMM DTI 설정(바닥판·접촉·강체벽 지우기·원점 이동량·DR)으로 앞 단계 덱 + dynain →\n")
+                f.write(f"#   {prev}/{LS_RUN_DIR}/Output/DropSet_dti.k = 이 단계 DROP 입력(step_config.txt *Inputfile) — 누적 러너와 같은 뜻 (A159)\n")
                 f.write("# ====================================================================\n")
                 f.write("\n")
                 f.write('echo "1/3: DYNAIN_TO_INITIAL 실행 (이전 dynain 변환)..."\n')
                 f.write("\n")
+                f.write(f'PREV_STEP_DIR="$ORIG_RUNID_DIR/{prev}"\n')
+                f.write(f'PREV_RUN_DIR="$PREV_STEP_DIR/{LS_RUN_DIR}"\n')
+                f.write("\n")
 
                 f.write(f"# 이전 Step dynain 확인\n")
-                f.write(f'PREV_DYNAIN="../Step{step_number-1:03d}/dynain"\n')
+                f.write('PREV_DYNAIN="$PREV_STEP_DIR/dynain"\n')
                 f.write('if [ ! -f "$PREV_DYNAIN" ]; then\n')
                 f.write('    echo "❌ 이전 Step dynain 없음: $PREV_DYNAIN"\n')
                 f.write('    exit 1\n')
                 f.write('fi\n')
                 f.write("\n")
 
-                f.write("# dynaintoinitial.txt 확인 (사전 생성됨)\n")
-                f.write('DTI_TXT="$STEP_DIR/dynaintoinitial.txt"\n')
+                f.write("# 앞 단계 DROP 이 Run 폴더에 쓴 DTI 설정 확인\n")
+                f.write('DTI_TXT="$PREV_RUN_DIR/DynamicRelaxation/dynaintoinitial.txt"\n')
                 f.write('if [ ! -f "$DTI_TXT" ]; then\n')
-                f.write('    echo "dynaintoinitial.txt not found: $DTI_TXT"\n')
+                f.write('    echo "❌ 이전 Step DTI 설정 없음(앞 단계 DROP 이 Run 폴더에 쓰는 것): $DTI_TXT"\n')
                 f.write('    exit 1\n')
                 f.write('fi\n')
                 f.write("\n")
 
-                f.write("# DYNAIN_TO_INITIAL 실행\n")
-                km_cmd = self.wrap_with_apptainer(f'{self.koomeshmodifier_path} --input="$DTI_TXT"')
-                f.write(f"{km_cmd}\n")
+                f.write("# KMM DTI 설정은 dynain 을 Run 폴더 Output/ 에서 읽는다 — LS-DYNA 는 단계 폴더에 썼으니 그 자리에 잇는다\n")
+                f.write('ln -sfn ../../dynain "$PREV_RUN_DIR/Output/dynain"\n')
+                f.write('DTI_K="$PREV_RUN_DIR/Output/DropSet_dti.k"\n')
+                f.write('rm -f "$DTI_K"\n')
+                f.write("\n")
+
+                f.write("# DYNAIN_TO_INITIAL 실행 (DTI 설정의 *Inputfile DropSet.k 는 Run 폴더 기준)\n")
+                km_cmd = self.wrap_with_apptainer(f'{self.koomeshmodifier_path} "$DTI_TXT"')
+                f.write(f'(cd "$PREV_RUN_DIR" && {km_cmd})\n')
                 f.write("\n")
 
                 f.write('DTI_EXIT=$?\n')
                 f.write('if [ $DTI_EXIT -ne 0 ]; then\n')
                 f.write('    echo "❌ DYNAIN_TO_INITIAL 실패"\n')
                 f.write('    exit $DTI_EXIT\n')
+                f.write('fi\n')
+                f.write('if [ ! -f "$DTI_K" ]; then\n')
+                f.write('    echo "❌ DYNAIN_TO_INITIAL 결과 덱 없음: $DTI_K — 이 단계 DROP 입력이라 앞 단계를 잇지 못한다"\n')
+                f.write('    exit 1\n')
                 f.write('fi\n')
                 f.write("\n")
 
@@ -724,7 +734,9 @@ class LargeScaleDOEManager:
             f.write("\n")
 
             f.write("# DROP_ATTITUDE 설정 파일 실행\n")
-            km_cmd = self.wrap_with_apptainer(f'{self.koomeshmodifier_path} --input="$INPUT_TXT"')
+            # KMM 은 옵션 파일 이름을 첫 인자로 받는다(누적 러너와 같은 꼴) — 예전 '--input=<옵션>' 은 KMM 이 그 글 자체를 옵션 파일
+            # 이름으로 읽다 rc 1 이라 어느 단계도 돌지 못했다(A159)
+            km_cmd = self.wrap_with_apptainer(f'{self.koomeshmodifier_path} "$INPUT_TXT"')
             # 종료 시간 표·충격 조건 DOE 면 KMM 출력을 남겨 그 줄을 읽었는지([EndTimeTable]·[RigidAngularVelocity] 표식) 본다 —
             # 옛 KMM 은 그 줄을 다른 키로 잘못 읽고도 0 으로 끝난다. 표가 없으면 예전 줄 그대로
             check_tables = self._table_keys_in_use()
@@ -755,14 +767,14 @@ class LargeScaleDOEManager:
             f.write("\n")
 
             f.write("# ====================================================================\n")
-            f.write("# 생성된 .k 파일 찾기 (SimulationAutomation 메타데이터 활용)\n")
+            f.write(f"# 생성된 .k 파일 — KMM RunDirectoryMode Run 폴더({LS_RUN_DIR})의 DropSet.k\n")
             f.write("# ====================================================================\n")
             f.write("\n")
-            f.write("# KooMeshModifier가 생성한 .k 파일 찾기 (가장 최근 파일)\n")
-            f.write('OUTPUT_K=$(find . -maxdepth 1 -name "*.k" -type f -printf "%T@ %p\\n" | sort -rn | head -1 | cut -d" " -f2-)\n')
+            # A159 — 예전엔 단계 폴더의 '가장 최근 .k' 를 찾았는데, KMM 이 원래 모델 옆에 써 찾지 못했다(DOE 가 모두 같은 파일)
+            f.write(f'OUTPUT_K="$ORIG_STEP_DIR/{LS_RUN_DIR}/DropSet.k"\n')
             f.write("\n")
-            f.write('if [ -z "$OUTPUT_K" ] || [ ! -f "$OUTPUT_K" ]; then\n')
-            f.write('    echo "❌ KooMeshModifier 출력 .k 파일을 찾을 수 없음"\n')
+            f.write('if [ ! -f "$OUTPUT_K" ]; then\n')
+            f.write('    echo "❌ KooMeshModifier 출력 .k 파일을 찾을 수 없음: $OUTPUT_K"\n')
             f.write('    exit 1\n')
             f.write('fi\n')
             f.write("\n")
