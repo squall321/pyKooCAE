@@ -59,6 +59,7 @@ cumulative 포맷의 최상위 키:
 | `max_requeue` | int | (없음) | Slurm 재큐 상한(2026-11-28 A52). 잡 스크립트는 `#SBATCH --requeue` 라 노드 장애·선점 뒤 같은 잡이 처음부터 다시 돈다(끝난 단계는 건너뜀). 러너는 재큐 실행(`SLURM_RESTART_COUNT` ≥ 1)을 ⚠️ 로 알리고, 이 값을 주면 `SLURM_RESTART_COUNT` 가 이보다 클 때 돌지 않고 종료 1. 없으면 상한 없음(예전과 같다 — 잡 스크립트는 바뀌지 않는다). 0 이상 정수가 아니면 ⚠️ 뒤 무시 | CumulativeScenarioRunner._requeue_allowed |
 | `squashfuse_cleanup` | string | `user` | 계산 노드 orphan squashfuse 정리 범위(2026-11-28 A48). `user`(기본)는 예전 그대로 그 노드의 같은 사용자 squashfuse 를 모두 죽인다(러너의 LS-DYNA·KMM·KooRemapper 뒤 정리, 잡 스크립트 시작·실패 DOE 뒤 `pkill`, `kill_dyna.sh` 노드 정리) — exclusive 가 아닌 잡이 노드를 나눠 쓰면 이웃 잡 컨테이너도, Slurm 노드이기도 한 헤드 노드에서 잡이 돌면 서비스 컨테이너도 죽는다. `job` 이면 실행 파일 이름이 `squashfuse*` 이고 cgroup 이 이 잡(`/job_<SLURM_JOB_ID>/` — proctrack/cgroup)이거나 명령줄에 이 잡 `APPTAINER_TMPDIR`(`apptainer_job_<id>`)가 있는 것만 죽이고, stale 마운트는 이 잡 `APPTAINER_TMPDIR` 아래만 풀고, 러너의 exec 뒤 고정 sleep(5·3·1 초)은 이 잡 squashfuse 가 끝날 때까지만 기다린다(잡 밖은 기다리지 않음). `kill_dyna.sh` 는 jobs.json 잡 번호의 cgroup 것만. 잡 스크립트·보조 스크립트는 `job` 일 때만 그 줄이 바뀐다(키 없음·`user` 는 바이트 그대로). 계산 노드 실검증 전이라 기본은 `user` 다. apptainer 1.1+ 의 squashfuse_ll 은 세션 폴더(`<prefix>/var/.../mnt/session/rootfs`)에 자기 마운트 이름공간으로 붙어 명령줄에 `APPTAINER_TMPDIR` 가 없다 — 실제로 가리는 것은 cgroup 이다(large-scale 배열 잡의 kill_dyna 는 배열 번호라 가리지 못해 정리하지 않는다) | CumulativeScenarioRunner.ApptainerWrapper · KooChainRun._squashfuse_cleanup_line |
 | `schedule` | bool / object | `true` | v134 — 사전 해석 ENDTIM 표가 있으면 DOE 실행 순서(긴 것부터)·`--sequential` 칸 수를 정한다. 아래 절 | Runner/DoeSchedule.py |
+| `max_doe_count` | int | 500 | 진동(VIBRATION) DOE 폭증 가드 상한(2026-11-28 A83, 사용자 결정 B12). 진동 DOE 수가 이보다 많으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다. 키가 없으면 500 을 쓰고 prepare 가 ⚠️ 한 줄을 낸다(runner_config 는 바이트 그대로). 1 이상 정수(3.0 같은 정수 값 실수 포함)가 아니면 prepare 오류. DROP·IMPACT·THERM 은 가드 밖 | Runner/VibrationSource.resolve_max_doe_count·check_doe_count_guard |
 
 #### `environment.schedule` (v134 — DOE 실행 순서·칸 수)
 
@@ -328,6 +329,8 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 | `explicit_factors` | `explicit_factors`: `[[pid, factor], ...]` 또는 `{"part_factors": {pid: factor}}`, 선택 `case_name`(기본 `VIB_EXPLICIT`) | 1 | VibrationSource.py:324-417 |
 | `per_cap` | `per_cap`: `{"cap_pids": [...], "amplitude": 1.0}` | len(cap_pids) | VibrationSource.py:424-505 |
 | `circuit_group` | `circuit_group.circuits`: `{name: {"parts": [...], "amplitude": v}}` | 회로 수 | VibrationSource.py:507-594 |
+
+DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 500 + prepare ⚠️ 한 줄)를 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다(2026-11-28 A83, 사용자 결정 B12 — DECISIONS_OPEN Q8 의 「명시 강제」를 바꿈).
 
 #### VIBRATION용 `simulation_params.vibration` (CumulativeScenarioRunner.py:1346-1385)
 

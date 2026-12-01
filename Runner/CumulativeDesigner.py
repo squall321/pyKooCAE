@@ -61,12 +61,15 @@ from Runner.PartMoveDOE import (
 # 부재가 표면화됨 (호출 직전 None 체크로 명시적 ImportError 재발생).
 try:
     from Runner.VibrationSource import (
-        VibrationLoadSpec, VibrationContext, parse_vibration_source
+        VibrationLoadSpec, VibrationContext, parse_vibration_source,
+        resolve_max_doe_count, check_doe_count_guard
     )
 except ImportError:
     VibrationLoadSpec = None
     VibrationContext = None
     parse_vibration_source = None
+    resolve_max_doe_count = None
+    check_doe_count_guard = None
 
 
 @dataclass
@@ -619,7 +622,15 @@ class CumulativeDesigner:
         # parse_vibration_source 시그니처: (config: dict, ctx: VibrationContext) -> VibrationLoadSpec
         # ctx 에는 scenario_dir 등 컨텍스트 전달 (P2+ max_doe_count 가드 진입로).
         vibration_source_cfg = scenario_cfg.get("vibration_source", {})
-        ctx = VibrationContext(scenario_dir=self.scenario_dir)
+        # DOE 폭증 가드 상한 (보강 결정 H, 사용자 결정 B12) — environment.max_doe_count, 없으면 기본 500 + ⚠️ 한 줄.
+        # runner_config 는 바뀌지 않는다(environment 는 받은 그대로 복사).
+        max_doe, max_doe_is_default = resolve_max_doe_count(self.user_config.get("environment"))
+        if max_doe_is_default and not getattr(self, "_vib_max_doe_warned", False):
+            self._vib_max_doe_warned = True
+            print(f"⚠️  [VIB] environment.max_doe_count 가 없어 기본값 {max_doe} 을 쓴다 — 진동 DOE 가 이보다 많으면 "
+                  f"prepare 가 멈춘다(바꾸려면 scenario 의 environment.max_doe_count)")
+        ctx = VibrationContext(scenario_dir=self.scenario_dir, max_doe_count=max_doe,
+                               max_doe_count_is_default=max_doe_is_default)
         spec = parse_vibration_source(vibration_source_cfg, ctx)
 
         if spec is None:
@@ -633,6 +644,7 @@ class CumulativeDesigner:
                 "VibrationLoadSpec.doe_factors_list 가 비어 있습니다 "
                 "(P1 explicit_factors 는 최소 1개 케이스를 생성해야 함)"
             )
+        check_doe_count_guard(len(doe_factors_list), ctx)
 
         # 진동 spec 저장 (save_runner_config 에서 doe_vibrations 생성에 사용)
         # IMPACT의 self._impact_positions 와 동일한 상태 저장 패턴

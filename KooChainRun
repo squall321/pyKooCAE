@@ -743,6 +743,7 @@ def cmd_prepare(args):
     """Execute prepare command"""
     import json
     from Runner.CumulativeDesigner import CumulativeDesigner
+    from Runner.VibrationSource import DOEExplosionError
 
     scenario_path = Path(args.scenario).resolve()
 
@@ -817,6 +818,10 @@ def cmd_prepare(args):
         script_dir = scenario_path.parent
         _generate_helper_scripts(script_dir, user_config)
 
+    except DOEExplosionError as e:
+        # 진동 DOE 폭증 가드(보강 결정 H) — 시나리오가 큰 것이지 결함이 아니다. runner_config 를 쓰지 않고 종료 2
+        print(f"❌ {e}")
+        sys.exit(2)
     except Exception as e:
         print(f"❌ Error: {e}")
         import traceback

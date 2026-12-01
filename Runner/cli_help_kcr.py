@@ -89,6 +89,7 @@ TOPICS = [
         "  squashfuse_cleanup        계산 노드 orphan squashfuse 정리 범위 — user(기본·예전 그대로: 그 노드의 같은 사용자 squashfuse 전부)",
         "                            | job(이 잡 cgroup job_<번호>·APPTAINER_TMPDIR 것만 — 러너 정리·잡 스크립트·kill_dyna.sh 노드 정리,",
         "                            러너의 exec 뒤 고정 sleep 5·3·1 초도 이 잡 squashfuse 가 끝날 때까지만). 노드 실검증 전이라 기본은 user",
+        "  max_doe_count             진동(VIBRATION) DOE 상한 — 넘으면 prepare 종료 코드 2(runner_config 안 씀). 없으면 500 + ⚠️ 한 줄",
         "  koochainrun_path          잡 스크립트·deep_report.sh 의 d3plot 삭제 관문이 부를 KooChainRun",
         "  storage_budget            {pilot: 정상 파일럿 Run_*, threshold_pct: 90, concurrency: N, report_backlog: N}",
         "                            — pilot 이 있으면 submit 이 디스크 예산을 보고 통과가 아니면 멈춘다(--ignore-budget)",
@@ -461,6 +462,8 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
          K("vibration_source.explicit_factors", "[[pid, 계수], ...]", "-", "explicit_factors 입력"),
          K("vibration_source.per_cap", "{cap_pids, amplitude}", "-", "per_cap 입력"),
          K("vibration_source.circuit_group.circuits", "{이름: {parts, amplitude}}", "-", "circuit_group 입력"),
+         K("environment.max_doe_count", "정수 ≥ 1", "500", "진동 DOE 상한 — 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2. "
+           "없으면 기본 500 + ⚠️ 한 줄 (DROP·IMPACT·THERM 은 가드 밖)"),
      ],
      examples=[Example("Z 방향 힘 펄스, 파트 1·2 계수 1.0·0.5", VIB,
                        verify={"kind": "cumulative", "doe_count": 1, "modes": ["VIBRATION"], "step": 1,

@@ -124,6 +124,9 @@ DOE explosion 가드(Verify2-Q1: C(50,5)=2.1M 무방어) 기본값.
 
 대안: **softer 추천 = 기본 500 + WARN, scenario override 가능** — 사용자 부담 줄이려면 이쪽.
 
+> **결정 바뀜 (2026-11-28, 사용자 결정 B12)** — 처음엔 「추천안 모두 채택」(IMPLEMENTATION.md 사용자 결정 사항)으로 위의 「scenario 명시 강제」가 채택된 것으로 적혔지만, 코드(`VibrationContext.max_doe_count`)는 기본값 500 을 두고 있어 어긋났다. 사용자가 **기본 500 + 경고, 시나리오 `environment.max_doe_count` 로 바꿈**(위 softer 추천)으로 정했다.
+> 지금 동작: 진동 시나리오에 키가 없으면 500 을 쓰고 prepare 가 ⚠️ 한 줄을 낸다. 진동 DOE 수가 상한을 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다. 1 이상 정수가 아니면 prepare 오류(종료 1). DROP·IMPACT·THERM 은 이 가드 밖이다.
+
 ### Q9. KooMeshModifier 측 변경 — 별도 PR 분리?
 
 | 범위 | 변경 대상 | 위치 |

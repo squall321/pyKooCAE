@@ -191,6 +191,7 @@ Output:   <절대경로>/runner_config.json
    - 추가로 `copy.sh`(로컬 scratch → NFS Output 동기화)를 생성하며, scratch 베이스는 `environment.apptainer_tmpdir`(기본 `/opt/tmp`)에서 가져온다 (KooChainRun:435-451).
 
 8. **예외 처리** — 위 과정에서 예외가 발생하면 에러 메시지와 traceback 을 출력하고 `sys.exit(1)` (KooChainRun:410-414).
+   진동 DOE 폭증 가드(`DOEExplosionError` — 진동 DOE 수 > `environment.max_doe_count`, 없으면 500)는 시나리오가 큰 것이라 traceback 없이 `❌` 한 줄만 찍고 **종료 코드 2** 로 멈춘다(runner_config 를 쓰지 않는다, 2026-11-28 A83). 키가 없으면 진동 시나리오 prepare 가 `⚠️ [VIB] environment.max_doe_count 가 없어 기본값 500 을 쓴다` 한 줄을 낸다.
 
 ---
 

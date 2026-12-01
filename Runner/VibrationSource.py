@@ -28,7 +28,9 @@ P2+ 범위 (본 파일 미구현 — TODO 주석으로 진입로만 표시):
     - per_cap, circuit_group, cap_combination, curve_library resolver
     - csv kind materializer
     - components_ref 외부화
-    - max_doe_count 가드 (보강 결정 H)
+
+DOE 폭증 가드 (보강 결정 H, 사용자 결정 B12): environment.max_doe_count — 없으면 DEFAULT_MAX_DOE_COUNT(500)
+    + prepare ⚠️ 한 줄, 넘으면 DOEExplosionError (prepare 종료 코드 2). resolve_max_doe_count·check_doe_count_guard.
 
 Nuitka 호환:
     - 동적 import (importlib/pkgutil) 사용 0
@@ -37,6 +39,7 @@ Nuitka 호환:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -90,23 +93,58 @@ class VibrationLoadSpec:
         return len(self.doe_factors_list) if self.doe_factors_list else 1
 
 
+# 보강 결정 H — 진동 DOE 폭증 가드의 상한. 사용자 결정 B12(2026-11-28): 기본 500 을 두고(쓰면 ⚠️ 한 줄),
+# 시나리오가 environment.max_doe_count 로 바꾼다 (DECISIONS_OPEN Q8 의 「명시 강제」 채택을 바꿈).
+DEFAULT_MAX_DOE_COUNT = 500
+
+
 @dataclass
 class VibrationContext:
     """parse 시점 컨텍스트.
 
-    Registry 함수에 공통으로 전달되는 호출 환경. 추후 P3 의
-    `max_doe_count` 가드 (보강 결정 H) 와 컴포넌트 외부 registry 경로
-    해석에 사용된다. P1 에서는 components 만 활용.
+    Registry 함수에 공통으로 전달되는 호출 환경 — `max_doe_count` 가드 (보강 결정 H) 와
+    상대 경로 해석에 쓴다.
 
     Attributes:
         components: 컴포넌트 메타 사전 (PID, 회로 그룹 등). v1 은 inline.
         scenario_dir: scenario.json 의 위치 (상대 경로 해석용, 미사용 가능).
-        max_doe_count: DOE 폭증 가드 임계 (P3 도입 예정).
+        max_doe_count: DOE 폭증 가드 상한 (environment.max_doe_count, 없으면 DEFAULT_MAX_DOE_COUNT).
+        max_doe_count_is_default: 상한이 기본값인가 (가드 메시지에 적는다).
     """
 
     components: Dict[str, Any] = field(default_factory=dict)
     scenario_dir: Optional[str] = None
-    max_doe_count: int = 500  # 보강 결정 H — P3 에서 가드 적용 예정
+    max_doe_count: int = DEFAULT_MAX_DOE_COUNT
+    max_doe_count_is_default: bool = True
+
+
+class DOEExplosionError(ValueError):
+    """진동 DOE 수가 max_doe_count 를 넘는다 — `KooChainRun prepare` 는 종료 코드 2 로 멈춘다 (보강 결정 H)."""
+
+
+def resolve_max_doe_count(environment: Optional[dict]) -> Tuple[int, bool]:
+    """environment.max_doe_count → (상한, 기본값을 썼는가).
+
+    키가 없거나 null 이면 (DEFAULT_MAX_DOE_COUNT, True). 1 이상 정수(정수 값 실수 3.0 포함)가 아니면 ValueError.
+    """
+    env = environment or {}
+    v = env.get("max_doe_count")
+    if v is None:
+        return DEFAULT_MAX_DOE_COUNT, True
+    if (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+            or float(v) != int(v) or int(v) < 1):
+        raise ValueError(f"environment.max_doe_count 는 1 이상 정수여야 한다 (받은 값 {v!r})")
+    return int(v), False
+
+
+def check_doe_count_guard(candidate_n: int, ctx: VibrationContext, what: str = "진동 DOE") -> None:
+    """DOE 폭증 가드 — candidate_n 이 ctx.max_doe_count 를 넘으면 DOEExplosionError."""
+    if candidate_n > ctx.max_doe_count:
+        src = " (기본값 — scenario environment.max_doe_count 가 없다)" if ctx.max_doe_count_is_default else ""
+        raise DOEExplosionError(
+            f"{what} {candidate_n:,} 개가 environment.max_doe_count {ctx.max_doe_count}{src} 를 넘는다 — "
+            f"케이스(캡·회로·조합) 수를 줄이거나 environment.max_doe_count 를 올릴 것"
+        )
 
 
 # ---------------------------------------------------------------------------

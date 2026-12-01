@@ -5,6 +5,7 @@
 ## 사용자 결정 사항 (확정)
 
 - **Q1~Q9 + Zero-Hardcode A~G: 추천안 모두 채택** (사용자 회신 "1추천그대로")
+  - 단 **Q8 은 2026-11-28 사용자 결정 B12 로 바뀜** — 「명시 강제」가 아니라 **기본 500 + ⚠️ 경고, 시나리오 `environment.max_doe_count` 로 바꿈**. 넘으면 prepare 종료 코드 2. DECISIONS_OPEN.md Q8 참조.
 
 ## 진행 상태 요약
 
@@ -188,6 +189,7 @@ registered vibration sources: ['explicit_factors']
   ```
 - mode enum 통과 + `vibration_source` 블록 raw config 보존 + Step 1 → `VIBRATION_FIRST` template 라우팅 확인.
 - 부수 관찰: 현재 expanded steps가 26개 (DROP의 26방향 DOE 기본값이 그대로 적용된 결과). VIBRATION의 적정 doe_count 정책은 P2 (per_cap / circuit_group) 도입 시 재검토.
+  → **(해결)** 26 은 `SimulationMode.VIB` 만 보던 분기 결함이었다("VIBRATION" 시나리오가 DROP 프로세서로 가 angle_source 기본 cuboid 26 방향을 받음). 지금은 VIBRATION·VIB 모두 `_process_vibration_scenario` 로 가 DOE 수 = vibration_source 케이스 수다. DOE 상한은 `environment.max_doe_count`(기본 500, 없으면 ⚠️ 한 줄 — 2026-11-28 사용자 결정 B12).
 
 **Test C — DROP 회귀 재확인 (Test_001 26방향, PASS)**
 - 입력: `Examples/HWWarrantyDropTest/Tests/Test_001_Full26_1Step/scenario.json`.
