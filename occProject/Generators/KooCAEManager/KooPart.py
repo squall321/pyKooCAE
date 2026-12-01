@@ -7,6 +7,7 @@ from KooCAEManager.KooElement import *
 from KooCAEManager.KooMaterial import *
 from KooCAEManager.KooSection import *
 from KooCAEManager.KooOperator import *
+from KooCAEManager.KooDefine import _keep10   # 덱 값을 지키는 10칸 실수(미룬 일 A13·A128)
 #from KooCAEManager.KooMeshManagerGMSH import *
 from OCC.Core.BRepTools import breptools_Write
 from scipy.ndimage import binary_dilation
@@ -1739,6 +1740,8 @@ class KooPartComposite(KooPart):
             curString += "_LONG"
         curString += "\n"
         curString += f"{self.name}\n"        
+        if getattr(self, "compositeOptCard", None) is not None:   # 덱의 카드 2(OPTCARD — 미룬 일 A128)
+            curString += self.compositeOptCard + "\n"
         
         if self.tshell == False:
             curString += "$$     PID    ELFORM      SHRF      NLOC     MAREA      HGID    ADPOPT    THSHEL\n"
@@ -1774,6 +1777,8 @@ class KooPartComposite(KooPart):
             stream.write("_LONG")
         stream.write("\n")
         stream.write(f"{self.name}\n")
+        if getattr(self, "compositeOptCard", None) is not None:   # 덱의 카드 2(OPTCARD) — 예전엔 버렸다(미룬 일 A128)
+            stream.write(self.compositeOptCard + "\n")
         if self.tshell == False:
             stream.write("$$     PID    ELFORM      SHRF      NLOC     MAREA      HGID    ADPOPT    THSHEL\n")
             formatString = f"{str(self.id + startPID):>10}{str(self.elform):>10}{str(self.shrf):>10}{str(self.nloc):>10}{str(self.marea):>10}{str(self.hgid):>10}{str(self.adpopt):>10}{str(self.thshel):>10}\n"
@@ -1786,12 +1791,13 @@ class KooPartComposite(KooPart):
         if len(self.plyidi) > 0:
             stream.write("$$    MIDI    THICKI        BI     TMIDI    PLYIDI   SHRFACI\n")
             for i in range(len(self.midi)):
-                formatString = f"{str(self.midi[i]):>10}{self.thicki[i]:>10.3e}{str(self.bi[i]):>10}{str(self.tmidi[i]):>10}{str(self.plyidi[i]):>10}{str(self.shrfaci[i]):>10}\n"                                
+                formatString = f"{str(self.midi[i]):>10}{_keep10(self.thicki[i], '>10.3e')}{str(self.bi[i]):>10}{str(self.tmidi[i]):>10}{str(self.plyidi[i]):>10}{str(self.shrfaci[i]):>10}\n"                                
                 stream.write(formatString)
         else:
             stream.write("$$    MIDi    THICKi        Bi     TMIDi    MIDi+1  THICKi+1      Bi+1   TMIDi+1\n")
             for i in range(len(self.midi)):
-                formatString = f"{str(self.midi[i]):>10}{self.thicki[i]:>10.3e}{str(self.bi[i]):>10}{str(self.tmidi[i]):>10}"                
+                # 층 두께는 덱 값 그대로 — 예전 >10.3e 는 0.123456 을 1.235e-01 로 깎았다(미룬 일 A128, A13 규칙)
+                formatString = f"{str(self.midi[i]):>10}{_keep10(self.thicki[i], '>10.3e')}{str(self.bi[i]):>10}{str(self.tmidi[i]):>10}"                
                 stream.write(formatString)
                 if i % 2 == 1 or i == len(self.midi) - 1:
                     stream.write("\n")

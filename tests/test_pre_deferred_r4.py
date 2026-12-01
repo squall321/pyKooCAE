@@ -13,6 +13,9 @@
   [A82]  (사용자 결정 B17 「알림」) KooDynaFloat 가 숫자 칸의 숫자 아닌 글('abc'·'1.0x')을 말없이 기본값으로 읽었다 → 읽기·출력은
          그대로 두고 덱을 다 읽은 뒤 키워드별로 ⚠️ 한 줄(칸 번호·글·쓴 기본값·덱 줄). 같은 키워드·글은 한 번, 한 줄에 글 셋까지, 키워드
          줄 20 까지. 틀 글({{…}})·빈 칸은 알리지 않는다. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다
+  [A128] 얇은 셸 *PART_COMPOSITE — 흐름 기록기가 층 두께를 >10.3e 로 다시 써 깎고(0.123456 → 1.235e-01), 카드 2(OPTCARD·IRPL —
+         R16 「제목 다음 줄 첫 칸이 OPTCARD 면 카드 2」)는 리더가 카드 3a 로 읽어 int('OPTCARD') traceback → 리더가 카드 2 를 알아보고
+         파트에 원문 줄로 붙여 기록기가 제목 다음에 그대로, 층 두께는 _keep10(A13 규칙)
   [A13]  남은 >10.3f·>10.3e(와 같은 계열 >10.4e·>10.4f·감쇠 _fmt_dyna_float) 실수 칸 — 덱 값이 오는 칸만 KooDefine._keep10 으로:
          예전 꼴이 값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기(덱 값은 늘 담긴다), 그래도 안 담기는 값(KMM 이 셈한
          값)은 예전 꼴 — DROP·DWI·VIB 의 셈한 출력은 바이트 그대로. 칸 표(읽은 길 → 덱 값이 오는가 → 결정):
@@ -36,7 +39,7 @@
              KAM 이 셈한 값만 ........................................................................... 둔다
            KMM 이 만드는 D2R(_d2r_num)·NON_REFLECTING, MATERIAL_EXCHANGE(DOE 값 — 출력 파일 이름에도), Mat*Title.Add*(KMM 출력
              길 아님), KooIGAPart·KooPartValidator(셈한 값) ................................................... 둔다
-           얇은 셸 *PART_COMPOSITE THICKi ........................................................... A128 에서
+           얇은 셸 *PART_COMPOSITE THICKi ............. 덱 + 모드가 만드는 복합재(셈한 값은 예전 꼴) ...... 고침(A128)
          「0.000 잘림에 기대던 코드 상수」: 고친 칸에 들어가는 코드 상수는 모두 예전 꼴이 값을 그대로 담는다(0·0.01·0.06·0.1·1·1.5·
          1e20) — 바뀌는 출력은 덱 값이 예전 꼴로 잘리던 칸뿐이다
 
@@ -365,11 +368,37 @@ def a13_sets():
     check("[A13] 지킴: 0 인 DA 는 예전 글 그대로('0.0000e+00', '     0.000')", ns and ns[0][0][20:30] == "0.0000e+00", f"{ns}")
 
 
+# ── A128 얇은 셸 *PART_COMPOSITE ──────────────────────────────────────────────────────────────────────────────────
+def composite_deck(card2=""):
+    """셸 한 장(PID 7) + 얇은 셸 *PART_COMPOSITE(층 셋 — 두께 0.123456·0.0012345·1.5) — card2 는 제목 다음 카드 2(OPTCARD)."""
+    pts = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0)}
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SHELL\n" + f"{1:8d}{7:8d}{1:8d}{2:8d}{3:8d}{4:8d}\n" + R.ELASTIC
+            + "*PART_COMPOSITE\ncomp\n" + card2 + f10(7, 2, 0.833, "", "", "", "", "")
+            + f10(1, "0.123456", "45.0", "", 1, "0.0012345", "-45.0", "") + f10(1, "1.5", "0.0", "") + "*END\n")
+
+
+def a128():
+    print("[A128] 얇은 셸 *PART_COMPOSITE — 층 두께는 덱 값 그대로, 카드 2(OPTCARD)를 읽고 그대로 쓴다")
+    opt = f10("OPTCARD", 1).rstrip()
+    for tag, c2 in (("plain", ""), ("optcard", opt + "\n")):
+        d, rc, log = R.run("a128_" + tag, {"model.k": composite_deck(c2)})
+        t = R.read(d, "model_trans.k")
+        blk = P5.rows(t, "*PART_COMPOSITE")
+        b = blk[0] if blk else []
+        k = 2 if c2 else 1                       # 제목(·OPTCARD) 다음이 카드 3a
+        card3 = cells(b[k]) if len(b) > k else []
+        thick = [float(c[j]) for c in (cells(l) for l in b[k + 1:]) for j in (1, 5) if len(c) > j and c[j]]
+        ok = (rc == 0 and R.no_tb(log) and card3[:3] == ["7", "2", "0.833"] and thick == [0.123456, 0.0012345, 1.5]
+              and (not c2 or b[1] == opt) and R.elements(t, "*ELEMENT_SHELL").get(1, [(None,)])[0][0] == 7)
+        check(f"[A128] {'OPTCARD 카드 2 가 든 덱 — rc 0(예전 int(OPTCARD) ValueError traceback), 카드 2 원문 그대로, ' if c2 else ''}"
+              f"층 두께 0.123456·0.0012345·1.5 덱 값 그대로(예전 1.235e-01·1.234e-03)", ok, f"rc={rc} {b} " + log[-400:])
+
+
 def main():
     only = set(sys.argv[1:])
     for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping), ("a13c", a13_control),
                      ("a13i", a13_initial), ("a13k", a13_constrained), ("a13h", a13_hourglass),
-                     ("a13s", a13_sets)):
+                     ("a13s", a13_sets), ("a128", a128)):
         if not only or name in only:
             fn()
     print()

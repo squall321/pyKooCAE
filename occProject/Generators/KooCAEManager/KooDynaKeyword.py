@@ -10537,6 +10537,7 @@ class Part(DynaKeyword):
 class PartComposite(DynaKeyword):
     def __init__(self):
         super(PartComposite,self).__init__("PART_COMPOSITE")
+        self.optcards = []   # 블록마다 카드 2(OPTCARD·IRPL) 원문 줄 또는 None — 가져오기가 파트에 붙여 기록기가 그대로 쓴다(미룬 일 A128)
 
     def parse(self, part_keywords):
         for i in range(len(part_keywords)):
@@ -10545,8 +10546,16 @@ class PartComposite(DynaKeyword):
             if "OPTCARD" in parameters[0]:
                 parameters = self.parse_whole(part_keywords[i][0], [10, 10])
             parameterList.append(parameters)
-            for j in range(1,len(part_keywords[i])):
-                parameters = self.parse_whole(part_keywords[i][j], [10, 10, 10, 10, 10, 10, 10, 10])
+            # 카드 2 는 제목 다음 줄 첫 칸이 OPTCARD 일 때만(R16 *PART_COMPOSITE) — 예전엔 카드 3a 로 읽어 PID 칸 int('OPTCARD') 에서
+            # ValueError traceback 이었다(미룬 일 A128)
+            rows = list(part_keywords[i][1:])
+            head = str(rows[0]) if rows else ""
+            opt = None
+            if (head.split(",")[0] if "," in head else head[:10]).strip().upper() == "OPTCARD":
+                opt = str(rows.pop(0)).rstrip("\r\n")
+            self.optcards.append(opt)
+            for row in rows:
+                parameters = self.parse_whole(row, [10, 10, 10, 10, 10, 10, 10, 10])
                 parameterList.append(parameters)
             self.parameters.append(parameterList)
     
@@ -10559,6 +10568,8 @@ class PartComposite(DynaKeyword):
                 stream.write(formatted_elements)
             else:
                 stream.write("{name}\n".format(name=parameters[0][0]))
+            if i < len(self.optcards) and self.optcards[i] is not None:   # 카드 2(OPTCARD) 원문(미룬 일 A128)
+                stream.write(self.optcards[i] + "\n")
             
             for j in range(1,len(parameters)):
                 if j == 1:

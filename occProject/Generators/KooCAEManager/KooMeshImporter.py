@@ -1426,7 +1426,8 @@ class KooDynaImporter():
                 self.elementManager[id] = elementManager
         if modePartComposite == "PART_COMPOSITE":
             parts = partCompositeKeyword.getPartList()
-            for part in parts:
+            opts = getattr(partCompositeKeyword, "optcards", None) or []
+            for pi, part in enumerate(parts):
                 # all string in part is lstrip
                 name = str(part[0]).lstrip()
                 id = int(part[1][0])
@@ -1465,6 +1466,8 @@ class KooDynaImporter():
                 
                 part = self.partManager.CreatePartComposite(id,name,elform, shrf,nloc,marea,hgid,adpopt,thshel,self.nodeManager)
                 part.SetLaminates(midi, thicki, bi, tmidi)
+                # 덱의 카드 2(OPTCARD·IRPL) — 기록기가 제목 다음에 원문 줄 그대로 쓴다(미룬 일 A128, 예전엔 읽다 죽었다)
+                part.compositeOptCard = opts[pi] if pi < len(opts) else None
         # *PART_COMPOSITE_TSHELL(_LONG·_CONTACT)도 파트로(미룬 일 A118) — 예전엔 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남아 낙하
         # 접촉 집합·질량특성·진동 질량에서 빠졌다. 카드 3b 는 칸 값, OPTCARD·접촉·층 카드는 원문 줄 보기로 지니고 파트 기록기가 그 글을 그대로
         # 쓴다. 층 MID·두께는 복합재 파트 질량(층 두께 가중 밀도)·강체화가 쓴다. 덱의 다른 *PART 와 PID 가 겹치면(덱 오류) 예전처럼 원문.
