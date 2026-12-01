@@ -72,7 +72,7 @@ ssh node001 'ls -la $YOUR_BASE_DIR/runner_config.json'
 
 - `per_cap` 은 캡마다 DOE 1 개(`VIB_CAP_<pid>`), 캡 하나면 DOE 1. 같은 꼴의 명시 계수는 `scenario_explicit_factors.json`
   (`"explicit_factors": [[4, 1.0], [5, 0.5]]`, `case_name` — DOE 1).
-- KMM 이 받는 블록(러너가 DOE·스텝마다 만든 step config):
+- 아래는 KMM 이 받는 블록이다(러너가 DOE·스텝마다 만든 step config).
 
 ```
 **VibrationLoad,1
@@ -135,7 +135,7 @@ prepare 가 조합 수를 **먼저 세어** 한 줄을 찍고 상한과 견준�
 ```
 
 - 조합 차례는 `itertools.combinations(cap_pool, k)`, 이름 `VIB_COMB_4-5-6` …(가장 긴 이름이 80 자를 넘으면 모두 `VIB_COMB_<번호>`).
-- `cap_pool` 50 개·`select_k` 5 처럼 C(50,5) = 2,118,760 이면 바로 멈춘다:
+- `cap_pool` 50 개·`select_k` 5 처럼 C(50,5) = 2,118,760 이면 바로 멈춘다(아래 한 줄, 종료 코드 2).
   `❌ cap_combination 조합 C(50, 5) 2,118,760 개가 environment.max_doe_count 200 를 넘는다 — …` (종료 코드 2).
   그래도 낼 것이면 `KooChainRun prepare scenario.json --yes`. `--yes` 없이 터미널이면 한 번 묻고(기본 N), 잡·MCP·파이프면 묻지 않고 멈춘다.
 - 설계 문서 꼴인 최상위 `cap_pool`·`select_k` 도 받는다.
@@ -157,7 +157,7 @@ prepare 가 조합 수를 **먼저 세어** 한 줄을 찍고 상한과 견준�
 }
 ```
 
-KMM 블록은 `PartFactors` 대신 `PartList`(+ `ReferencePart`) 다:
+KMM 블록은 `PartFactors` 대신 `PartList`(+ `ReferencePart`)다.
 
 ```
 RelativeMode,VolumeProportional
@@ -198,7 +198,7 @@ KMM 이 파트 계수를 부피 비(파트 부피 ÷ 기준 파트 부피)로 �
 | `csv` (별칭 `csv_file`) | `{"kind": "csv", "path": "curves/x.csv", "t_col": 0, "v_col": 1, "skiprows": 0}` | path 는 scenario.json 폴더 기준 |
 | `library_lookup` | `{"kind": "library_lookup", "library_path": "vibration_curves", "history_id": "vib_001"}` | `<library_path>/vib_001.csv` (확장자를 주면 그대로) |
 
-**CSV 규약** (`Examples/vibration_source/vibration_curves/vib_001.csv`):
+**CSV 규약** — 예 `Examples/vibration_source/vibration_curves/vib_001.csv`
 
 ```csv
 # vib_001.csv — 반 사인 힘 펄스 1 ms, 최대 500 N (예제용)

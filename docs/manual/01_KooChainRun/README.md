@@ -48,7 +48,7 @@ argparse 정의 출처: 각 `*_parser = subparsers.add_parser(...)` 블록 L63�
 
 전역 옵션: `--version` (출력 `KooChainRun 1.4.0`, L56).
 
-> 위 표 뒤에 생긴 명령은 `KooChainRun --help commands` 가 정본이다. 진동(2026-11-28 A66):
+> 위 표 뒤에 생긴 명령은 `KooChainRun --help commands` 가 정본이다. 진동 명령(2026-11-28 A66·A64)은 아래 셋이다.
 > `KooChainRun list-vibration-sources [--json]` — 등록된 진동 source_type·base_curve kind·relative_mode(컴파일본 등록 확인에도 쓴다).
 > `KooChainRun validate-scenario scenario.json [--yes]` — prepare 의 Designer 처럼 읽어 검사만(runner_config·보조 스크립트 안 씀), 끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 넘음 · 3 보지 않는 형식(part_validation·drop_weight_impact). 진동 vibration_source 의 모르는 키는 ⚠️(prepare 도).
 > `KooChainRun suggest-circuits model.k [-o suggested_circuits.json] [--token]` (2026-11-28 A64, P6) — 파트 이름(include 포함)으로 회로 후보를 JSON 으로 쓴다. 규칙 차례: `그룹\이름`(예 `PKG\PKG 1` → PKG) · `Group A` → Group_A · `CIRCUIT_PWR_1` → CIRCUIT_PWR · `CAP_PWR` → CAP_PWR, `--token` 이면 남은 파트를 이름 첫 토막(`Al_CC_UC00_Shell` → Al, 두 파트 이상만)으로도. 결과의 `circuit_group_draft` 는 `circuit_group.circuits` 꼴이지만 **검토용이다 — KooChainRun 은 이 파일을 읽지 않는다**(고른 회로만 scenario.json 에 옮겨 적는다). 실측: MinimumModel.k 7 그룹(PKG 15 파트), 배터리 stacked_tier-1.k 는 규칙으로 0 · `--token` 으로 7(Pouch·Tab·Al·NMC·PE·Graphite·Cu).
