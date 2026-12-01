@@ -17,6 +17,9 @@
         → PATH 앞에 번들(리포 occProject/Generators/Library, 설치본 <설치>/Library)을 본다. 리포 안 작업 폴더는 예전 경로 글자 그대로.
         PATH 로 떨어지면 한 번 알리고, 메시 파일이 안 나오면 쓴 gmsh·종료 상태·`-version` 진단(못 쓰는 래퍼/돌지만 메시 못 함)을 찍는다.
         시험은 PATH 맨 앞에 망가진 가짜 gmsh 를 둔다(호스트의 ~/.local/bin 에 기대지 않는다)
+  [A110] test_airmesh_regression T1 이 골든 예제 폴더(Examples/automatedmodeller/airmesh_sphere)에 msh·STL 셋·리포트를 남겼다
+        → T1 이 임시 폴더에 예제를 리포와 같은 모양으로 비춰(run.sh·설정·STEP 복사 + occProject·venv312 링크) 그 run.sh 를 돈다.
+        판정 넷은 그대로, 이 시험은 T1 을 돌린 뒤 골든 폴더가 그대로인지 본다
 
 실행: venv312/bin/python tests/test_pre_deferred_k3.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -536,11 +539,45 @@ def a109():
               (log or "")[-1200:])
 
 
+# ---------------------------------------------------------------- A110
+A110_CHILD = r"""
+import json, shutil, sys
+sys.path.insert(0, sys.argv[2])
+import test_airmesh_regression as R
+try:
+    R.t1_golden_runsh()
+    err = None
+except AssertionError as e:
+    err = str(e)
+finally:
+    shutil.rmtree(R.WD, ignore_errors=True)
+print("RESULT " + json.dumps({"err": err, "passed": R.PASS}, ensure_ascii=False))
+"""
+
+
+def a110():
+    print("[A110] test_airmesh_regression T1 — 골든 예제 폴더에 산출을 남기지 않는다(판정은 그대로)")
+    ex = ROOT / "Examples" / "automatedmodeller" / "airmesh_sphere"
+    snap = lambda: {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in ex.iterdir()}   # noqa: E731
+    before = snap()
+    rc, got, log = child(A110_CHILD, ROOT / "tests", timeout=900)
+    after = snap()
+    new = sorted(set(after) - set(before))
+    changed = sorted(k for k in before if k in after and after[k] != before[k])
+    for name in new:                                    # 옛 시험이 남긴 것은 지워 둔다(골든 폴더를 되돌림)
+        (ex / name).unlink()
+    check("T1 자식 rc 0 · T1 판정 넷 그대로 통과(run.sh exit0·Complete·게이트·히스토그램)",
+          rc == 0 and got is not None and got["err"] is None and len(got["passed"]) == 4, (log or "")[-1500:])
+    check(f"골든 예제 폴더({ex.name})에 새 파일·바뀐 파일 없음(예전엔 airmesh_air.msh·STL 셋·리포트를 남겼다)",
+          not new and not changed, f"새 파일 {new} · 바뀐 파일 {changed}")
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a107()
     a108()
     a109()
+    a110()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")

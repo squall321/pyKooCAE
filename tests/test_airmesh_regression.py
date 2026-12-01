@@ -55,7 +55,16 @@ def run_cfg(name, cfg):
 
 # ---- T1: 골든 예제를 run.sh로 (run.sh 경로 수정 검증 포함) --------------------
 def t1_golden_runsh():
-    ex = os.path.join(ROOT, "Examples", "automatedmodeller", "airmesh_sphere")
+    # 골든 예제를 임시 폴더에 리포와 같은 모양으로 비춰(run.sh·설정·STEP 복사 + occProject·venv312 링크) 그 run.sh 를 돈다
+    # — 골든 폴더에 산출을 남기지 않는다(미룬 일 A110). run.sh 는 제 위치에서 세 단계 위를 리포로 본다
+    golden = os.path.join(ROOT, "Examples", "automatedmodeller", "airmesh_sphere")
+    mirror = os.path.join(WD, "golden")
+    ex = os.path.join(mirror, "Examples", "automatedmodeller", "airmesh_sphere")
+    os.makedirs(ex)
+    for f in ("run.sh", "airmesh.json", "sphere_cyl.stp"):
+        shutil.copy2(os.path.join(golden, f), ex)
+    for d in ("occProject", "venv312"):
+        os.symlink(os.path.join(ROOT, d), os.path.join(mirror, d))
     r = subprocess.run(["bash", os.path.join(ex, "run.sh")],
                        capture_output=True, text=True, timeout=600)
     check("T1 run.sh exit0", r.returncode == 0, r.stderr[-300:])
