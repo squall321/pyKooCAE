@@ -100,12 +100,12 @@
 - [ ] A13 남은 >10.3f·>10.3e 실수 칸(약 184곳) 가운데 덱 값이 들어오는 칸만 _e10/_real10 으로 — 0.000 잘림에 기대던 상수 경로를 먼저 찾는다 · M · SPH/cn:45,76 · v131/cn:81 · RDE/cn:86,107 · v136/cn:25
 
 ### T1 열
-- [ ] A38 ThermalSet.json 메타(scenario_mode "%DROP%" 그대로, 온도·CTE 없음) · S · TSD:128
-- [ ] A39 ICPower 열물성이 빠진 파트 → rc 1(지금 무증상 0 카드) · S · TSD:106
-- [ ] A40 THERM 에 DR 배선(준정적, 키 없으면 바이트 동일) · M · TSD:94
-- [ ] A41 ICPower 2-pass 결과를 다음 단계로 이월(T4) · M · 메모리 project_thermal_p2_icpower
-- [ ] A42 러너 비최종 THERM 스텝의 _dti.k 시험 · S · TC/ck:19
-- [ ] A57 thermal_conditions 가 이름뿐 → 조건마다 물리값 · M · TSD:21 · CumulativeDesigner.py:281
+- [x] A38 ThermalSet.json 메타(scenario_mode "%DROP%" 그대로, 온도·CTE 없음) · S · TSD:128 → **e6181c7 — scenario_mode ThermalLoad + thermal 블록(온도·곡선·CTE·ENDTIM·ICPower 값)**
+- [x] A39 ICPower 열물성이 빠진 파트 → rc 1(지금 무증상 0 카드) · S · TSD:106 → **b618056 — 셸·솔리드·TSHELL 파트에 열물성이 없으면 파트·빠진 값을 알리고 rc 1(빔·이산은 R16 TMID 규정대로 예전처럼)**
+- [x] A40 THERM 에 DR 배선(준정적, 키 없으면 바이트 동일) · M · TSD:94 → **4fe4e6c — THERMAL_LOAD 의 DynainDynamicRelaxation* → 이월 덱 *CONTROL_DYNAMIC_RELAXATION, simulation_params.thermal.dynamic_relaxation**
+- [x] A41 ICPower 2-pass 결과를 다음 단계로 이월(T4) · M · 메모리 project_thermal_p2_icpower → **5539840 — 낙하·충격 단계는 *LOAD_THERMAL_D3PLOT 을 지우고 THERM 진입 때 앞 단계 열하중을 지움(THERM→THERM 둘째 덱 열하중 두 장 결함도), 2-pass resume. 온도장 이월은 안 함**
+- [x] A42 러너 비최종 THERM 스텝의 _dti.k 시험 · S · TC/ck:19 → **29f5cd5 — 러너 끝까지 시험(THERM→DROP, DROP→THERM→DROP, 건너뛰기, DR 이월)**
+- [x] A57 thermal_conditions 가 이름뿐 → 조건마다 물리값 · M · TSD:21 · CumulativeDesigner.py:281 → **ae3acb6 — 조건 객체 {name, 열 키…, steps{}} → scenario.doe_thermals, 문자열 조건은 예전 그대로**
 
 ### R5 관성·강체 성질
 - [ ] A01 *PART_INERTIA 를 파트로 읽기(관성 칸 원문 그대로, RDE TM 더하기·32b9368 무게중심 이동과 두 번 세지 않게) · M · RDE/PLAN.md:268
@@ -163,6 +163,12 @@
 - [ ] A109 (K2 발견) 작업 폴더가 리포 밖이면 KooMeshManagerGMSH 가 `which gmsh` → ~/.local/bin/gmsh(모듈 없는 래퍼)로 PKG 메시 실패, 「gmsh 가 PATH 에 없다」 오해 메시지 · S
 - [ ] A110 (K2 발견) test_airmesh_regression T1 이 골든 예제 폴더에 산출을 남김 · S
 
+- [ ] A111 (T1 발견) THERM + part_doe + angle_source 이면 _doe_part_moves 가 조건 단위 번호를 써 실제 DOE(조건×각도) 번호와 어긋남(Designer 기존 결함) · S~M
+- [ ] A112 (T1 발견) VIBRATION 이 THERM 뒤에 와도 넘겨받은 열하중을 정리하지 않음, VibrationSet.json scenario_mode 가 "%DROP%" 그대로 · S
+- [ ] A113 (T1 발견) KMM 파서가 HeatSources·PartCTE 의 잘못된 줄을 말없이 버림 · S
+- [ ] A114 (T1 발견) thermal_carry 가 전역 키만, THERM 끼리 CTE 가 다르면 원문 CTE 카드 겹침, thermal.dynamic_relaxation 이 DTMIN 자동값(0.01)을 안 켬 · S씩
+- [ ] A115 (T1 발견) KMM 이 결정적 오류로 rc 1(예: A39 열물성 없음)을 내도 러너가 재시도 대상으로 봐 두 번 더 돎 · S
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -175,6 +181,7 @@
 - [x] C4 → main
 - [x] M3 → main
 - [x] K2 → main
+- [x] T1 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
