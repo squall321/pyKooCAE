@@ -7,6 +7,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
          종료 코드 0 이었다 → 바깥면에 공유 절점이 있으면 바깥면 메시를 그대로 두고(면을 다시 나누지 않는다) 속만 다시 메시한다 —
          공유 절점은 번호·좌표 그대로, 맞닿은 면에 새 절점이 끼지 않는다 + ⚠️. 볼륨 안 공유 절점(빔 절점 등)은 예전처럼 고정점.
          gmsh 가 그래도 메시를 못 만들면 🔴 + 종료 코드 1(예전엔 'gmsh 실행 실패' 한 줄에 rc 0)
+         (a161f — 이어서) PreserveSharedNodes False 는 다른 파트가 쓰는 절점까지 지워 그 파트 요소가 덱에 없는 절점을 가리켰다(rc 0)
+         → 다른 파트가 쓰는 절점은 지우지 않는다(리메시한 파트는 새 절점 — 두 파트가 떨어진다, ⚠️)
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -152,7 +154,25 @@ def a161():
           and not (w / "model_remesh.k").exists(), f"rc={rcf} red={red} " + (logf or "")[-600:])
 
 
-ITEMS = {"a161": a161}
+def a161f():
+    print("[A161 이어서] REMESH_TETRA PreserveSharedNodes False — 다른 파트가 쓰는 절점까지 지워 그 파트 요소가 덱에 없는 절점을 가리켰다(rc 0)")
+    deck, face = a161_face_deck()
+    d, rc, log = R.run("m6_a161f", {"model.k": deck}, M3.remesh_opt("*PreserveSharedNodes,False\n"))
+    t = R.read(d, "model_remesh.k")
+    els, nd = solid_rows(t), R.try_(lambda: R.nodes(t), {})
+    p1 = {e: ns for e, (p, ns) in els.items() if p == 1}
+    p2 = {e: ns for e, (p, ns) in els.items() if p == 2}
+    n1, n2 = {x for ns in p1.values() for x in ns}, {x for ns in p2.values() for x in ns}
+    check("[A161 이어서] 리메시가 돈다 — 파트 1 은 새 요소·새 절점(옛 면 절점을 쓰지 않는다), 종료 코드 0",
+          rc == 0 and R.no_tb(log) and bool(p1) and not any(e <= 162 for e in p1) and not (n1 & set(face)), f"rc={rc} " + log[-400:])
+    check("[A161 이어서] 파트 2 요소 절점이 모두 *NODE 에 있다 — 면 절점 16개를 지우지 않는다(예전엔 16개가 덱에 없었다)",
+          bool(n2) and all(x in nd for x in n2), f"없는 절점 {sorted(x for x in n2 if x not in nd)}")
+    warn = [ln for ln in log.splitlines() if "⚠️" in ln and "떨어" in ln]
+    check("[A161 이어서]   ⚠️ PID 1 — 다른 파트가 쓰는 절점 16개는 지우지 않고 리메시한 파트는 새 절점을 쓴다(두 파트가 떨어졌다)",
+          any("PID 1" in ln and "16" in ln for ln in warn), str(warn))
+
+
+ITEMS = {"a161": a161, "a161f": a161f}
 
 
 def main():

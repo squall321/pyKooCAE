@@ -313,24 +313,30 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
             if n is not None:
                 part_nids.add(n.id)
 
+    # 다른 파트 요소가 쓰는 이 파트 절점 — 보존하면 gmsh 고정점·번호 그대로 잇고, 보존하지 않아도 지우지는 않는다(그 파트 요소가 쓴다).
+    # 예전엔 PreserveSharedNodes False 면 찾지도 않아 그 절점까지 지워, 이웃 파트 요소가 덱에 없는 절점을 가리킨 채 종료 코드 0 이었다
+    # (미룬 일 A161 이어서)
     shared_nids = set()
+    for other_pid, other_part in partManager.parts.items():
+        if other_pid == pid:
+            continue
+        if not other_part.elementManager.elements:
+            continue
+        for eid, elem in other_part.elementManager.elements.items():
+            for n in elem.nodes:
+                if n is not None and n.id in part_nids:
+                    shared_nids.add(n.id)
     if preserve_shared:
-        for other_pid, other_part in partManager.parts.items():
-            if other_pid == pid:
-                continue
-            if not other_part.elementManager.elements:
-                continue
-            for eid, elem in other_part.elementManager.elements.items():
-                for n in elem.nodes:
-                    if n is not None and n.id in part_nids:
-                        shared_nids.add(n.id)
         print(f"    공유 노드: {len(shared_nids)}개 (보존)")
     else:
         print(f"    공유 노드: 보존 안 함")
+        if shared_nids:
+            print(f"    ⚠️ PID {pid}: 다른 파트가 쓰는 절점 {len(shared_nids)}개는 지우지 않고 리메시한 파트는 새 절점을 쓴다 — 두 파트가 "
+                  f"떨어졌다(Tied 접촉 등으로 다시 이을 것)")
 
-    # 공유 노드 좌표
+    # 공유 노드 좌표(보존할 때만 — gmsh 고정점·번호 잇기)
     shared_node_coords = {}
-    for nid in shared_nids:
+    for nid in (shared_nids if preserve_shared else ()):
         n = nodeManager.GetNode(nid)
         if n:
             shared_node_coords[nid] = (n.x, n.y, n.z)

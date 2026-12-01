@@ -135,7 +135,7 @@ KooMeshModifier step_config.txt
 - **MinDt (2026-12-01)**: 후보 메시의 최소 dt(최소 모서리/음속)를 모델에 넣기 전에 잰다. 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 그대로 둔다(⚠️, 원래 메시도 못 미치면 🔴). 예전엔 첫 후보를 그대로 넣어 dt 가 원래보다 작아지기도 했다. 리메시 뒤 외곽면 넓이·부피를 원래와 견줘 5% 넘게 다르면 ⚠️.
 - **보존 include 충돌**: 대상 PID가 `preserve_includes`에 포함되면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`).
 - **공유 노드 매칭 실패 가능**: KDTree 매칭 tolerance(`1e-4`) 초과 시 경고만 출력하고 해당 공유 노드는 보존되지 않음 → Tied/접촉 재확인 필요 (`KooTetraRemesher.py:355-356`).
-- **실행 순서 권장**: README.txt 기준 `REMESH_TETRA → DROP_ATTITUDE → robust_contact`. `PreserveSharedNodes=False`일 때 Tied 접촉 재매핑 필요. (확인 필요: 순서 강제 로직은 코드에서 확인되지 않음, 운영 가이드 성격.)
+- **실행 순서 권장**: README.txt 기준 `REMESH_TETRA → DROP_ATTITUDE → robust_contact`. `PreserveSharedNodes=False`일 때 Tied 접촉 재매핑 필요. (2026-12-01, 미룬 일 A161 이어서) False 여도 다른 파트 요소가 쓰는 절점은 지우지 않는다 — 리메시한 파트는 새 절점을 써 두 파트가 떨어진다(⚠️ 「다른 파트가 쓰는 절점 N개는 지우지 않고 …」). 예전엔 그 절점까지 지워 이웃 파트 요소가 덱에 없는 절점을 가리킨 채 종료 코드 0 이었다. (확인 필요: 순서 강제 로직은 코드에서 확인되지 않음, 운영 가이드 성격.)
 
 ## 6. 개발 현황
 
