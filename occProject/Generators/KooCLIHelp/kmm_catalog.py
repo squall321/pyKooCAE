@@ -1324,7 +1324,8 @@ mode("RIGID_DROP_ENDTIME", "강체 낙하 사전 해석 — 질량특성·외곽
          K("PresimStrongContact", "실수(v0 배수)", "0.2", "중력 끔(PresimGravity 0)의 ENDTIM 문턱. 사전 해석은 2차 묶음 뒤에도 이어 "
            "돌고, ENDTIM = 접근 속도가 이 값·v0 이상인 마지막 재접촉 묶음의 끝 + MarginMs 다(그런 묶음이 없으면 1차 묶음 끝 + MarginMs). "
            "묶음 세기는 묶음 안 접촉점 접근 속도의 최대 ÷ v0 다. 낮추면 더 약한 재접촉까지 담는다. 기본 0.2 — 0.3 이면 사전 해석 마찰이 FEM 과 어긋날 때(0.5 표·실제 0.2) 1차 충돌만큼 센 재접촉을 놓쳐 0.2 로 낮췄다. "
-           "0 이하·숫자 아님은 rc 1. "
+           "0 이하·숫자 아님은 rc 1. 0.1 밑이면 '[RigidDropEndtime] WARNING PresimStrongContact <값> is below 0.1' 한 줄 — 값은 "
+           "그대로 쓰지만 calm 멈춤 건전성은 0.1·0.3·1.0 에서만 쟀고 약한 스침까지 세어 느려진다. "
            "PresimGravity 1 이면 무시한다(첫 재접촉 규칙 — 직접 주면 '[RigidDropEndtime] WARNING PresimStrongContact ignored with "
            "PresimGravity 1' 한 줄)"),
          K("MarginMs", "실수", "1.0", "tFinal = (중력 끔은 PresimStrongContact 문턱을 넘는 마지막 재접촉 묶음 끝, 중력 켬은 2차 충격 끝 — "
@@ -1371,7 +1372,9 @@ Workers,4
             "<모델>_endtime.csv: 각도마다 class·t1_end·t2_start·t2_end·tfinal_ms·endtim(덱 시간 단위, 0.1 ms 올림)·reach(덱 길이 — 첫 "
             "충돌의 바닥 위 접촉점에서 센 접촉들까지 가장 먼 거리)·n_unresolved·strong_end_ms(ENDTIM 을 정한 마지막 강한 재접촉 묶음의 "
             "끝, ms — 그런 묶음이 없거나 중력 켬이면 빈칸)·strong_vn_max(재접촉 묶음 세기의 최대, v0 배수 — 재접촉이 없거나 중력 켬이면 "
-            "빈칸)·governing_e(ENDTIM 을 정한 e — e 별 칸이 없는 위 칸들은 이 e 의 값)·e 별 세부(strong_end_ms_e<e> 포함). 메타에 v0(√(2gh), 덱 단위)·t_sep_ms(1.0)·endtime_rule(중력 끔 last_strong, "
+            "빈칸)·governing_e(ENDTIM 을 정한 e — e 별 칸이 없는 위 칸들은 이 e 의 값)·e 별 세부(strong_end_ms_e<e> 포함). 중력 끔이면 "
+            "last_contact_ms(e 들 가운데 가장 늦은 마지막 접촉 끝, 첫 충돌 기준 ms — n_unresolved 각도가 그 뒤 얼마나 조용히 돌았는지)와 "
+            "e 별 strong_vn_max_e<e>·last_contact_ms_e<e> 도 있다(중력 켬 표에는 없다). 메타에 v0(√(2gh), 덱 단위)·t_sep_ms(1.0)·endtime_rule(중력 끔 last_strong, "
             "켬 first_recontact)·strong_contact(중력 끔만) 가 있다. DROP_ATTITUDE 의 EndTimeTable 이 그대로 읽고 v0 를 자기 높이·g 와, "
             "reach 를 메시 바닥판 크기와 대조한다.",
             "2차 충격(class·t2_* 칸): 1차 충돌 묶음 뒤 1 ms 이상 떨어졌다 다시 닿은 첫 묶음. 묶음은 모두 1 ms(t_sep_ms) 간격으로 끊는다. "

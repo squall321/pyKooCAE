@@ -15,6 +15,10 @@
         RO·PR·작은 변형 E 로 잰다(곡선 맞춤이면 ⚠️ 건너뜀)
   [A43] DROP_ATTITUDE EndTimeTable — DR 끝 시간(DynainDynamicRelaxationTerm) 기본값이 모든 각도에 옵션 tFinal 이었다 → 그 각도
         ENDTIM. DropSurface RigidWall 이면 표 reach 를 말없이 건너뛰었다 → 까닭 한 줄(무한 평면이라 판 크기와 무관)
+  [A43] RIGID_DROP_ENDTIME — PresimStrongContact 하한이 없었다 → calm 건전성을 잰 가장 낮은 문턱 0.1 밑이면 KMM·KCR 이 경고(값은
+        그대로). strong_vn_max 가 지배 e 값뿐 → e 별 strong_vn_max_e<e>, 마지막 접촉 시각 칸 → last_contact_ms(_e<e>)(중력 끔 표만 —
+        중력 켬 표는 바이트 그대로). 기본 문턱 0.2 의 기준 csv 가 없었다 → tests/data/rigid_drop_endtime_rule_check_thr0.2.csv
+        (test_rigid_drop_presim [15] 이 방향마다 대조)
 
 실행: venv312/bin/python tests/test_pre_deferred_r5.py [a01 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r5base)
@@ -400,9 +404,53 @@ def a43_drop():
           rc == 0 and re.search(r"reach 최대 5\b.*RigidWall", log) is not None, f"rc={rc} " + log[-300:])
 
 
+def a43_rde():
+    print("[A43] RIGID_DROP_ENDTIME 쪽 — PresimStrongContact 하한·e 별 strong_vn_max·마지막 접촉 시각 칸·0.2 기준 csv")
+    # (2) PresimStrongContact 하한 — calm 건전성을 잰 가장 낮은 문턱(0.1) 밑이면 ⚠️(동작은 그대로)
+    pyb = importlib.util.find_spec("pybullet") is not None or os.environ.get("KMM_BIN")
+    if not pyb:
+        print("  (pybullet 없음 — RIGID_DROP_ENDTIME 판정 건너뜀)")
+    else:
+        d, rc, log = R.run("a43_lowthr", {"model.k": R.cube_deck()}, RDE_OPT.format(extra="PresimStrongContact,0.05\n"))
+        check("[A43] RIGID_DROP_ENDTIME PresimStrongContact 0.05 — rc 0, WARNING(0.1 밑은 calm 건전성 미검증·느림)",
+              rc == 0 and "WARNING PresimStrongContact 0.05" in log, f"rc={rc} " + log[-400:])
+        d2, rc2, log2 = R.run("a43_thr02", {"model.k": R.cube_deck()}, RDE_OPT.format(extra=""))
+        check("[A43] 기본 문턱 0.2 는 그 경고가 없다", rc2 == 0 and "WARNING PresimStrongContact" not in log2, f"rc={rc2}")
+        # (3)(4) e 별 strong_vn_max · 마지막 접촉 시각 칸 (중력 끔 v133 규칙만)
+        head, tab = read_table(R.read(d2, "model_endtime.csv"))
+        new_cols = ["last_contact_ms"] + [f"{c}_e{e}" for e in ("0.1", "0.3") for c in ("strong_vn_max", "last_contact_ms")]
+        ok_rows = all(c in head for c in new_cols) and all(
+            (math.isnan(num(r["strong_vn_max"])) and math.isnan(num(r[f"strong_vn_max_e{r['governing_e']}"])))
+            or num(r["strong_vn_max"]) == num(r[f"strong_vn_max_e{r['governing_e']}"])
+            for r in tab) and all(
+            num(r["last_contact_ms"]) == max(num(r["last_contact_ms_e0.1"]), num(r["last_contact_ms_e0.3"]))
+            and all(num(r[f"last_contact_ms_e{e}"]) >= num(r[f"t1_end_ms_e{e}"]) - 1e-9
+                    and (math.isnan(num(r[f"strong_end_ms_e{e}"])) or num(r[f"last_contact_ms_e{e}"]) >= num(r[f"strong_end_ms_e{e}"]) - 1e-9)
+                    for e in ("0.1", "0.3"))
+            for r in tab)
+        check("[A43] 표 칸 strong_vn_max_e<e>·last_contact_ms(_e<e>) — 지배 e 값 = strong_vn_max, 마지막 접촉 ≥ 1차 끝·강한 재접촉 끝",
+              all(c in head for c in new_cols) and len(tab) == 2 and ok_rows, f"{head} {tab}")
+        d3, rc3, log3 = R.run("a43_grav", {"model.k": R.cube_deck()}, RDE_OPT.format(extra="PresimGravity,1\n"))
+        head3, _ = read_table(R.read(d3, "model_endtime.csv"))
+        check("[A43] 중력 켬(v132 규칙) 표에는 새 칸이 없다(예전 바이트 그대로)",
+              rc3 == 0 and head3 and not any(c.startswith(("last_contact_ms", "strong_vn_max_e")) for c in head3), f"rc={rc3} {head3}")
+    kcr = subprocess.run([R.PY, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import Runner.EndTimePresim as EP; "
+                          "EP.presim_options({'endtime_presim': {'enabled': True, 'strong_contact': 0.05}}); "
+                          "EP.presim_options({'endtime_presim': {'enabled': True, 'strong_contact': 0.05, 'gravity': True}})",
+                          str(KCR_ROOT)], capture_output=True, text=True, timeout=120, env=R.ENV)
+    check("[A43] KCR endtime_presim.strong_contact 0.05 — prepare 가 ⚠️ 한 줄(중력 켬이면 쓰지 않는 값이라 이 경고는 없다)",
+          kcr.returncode == 0 and kcr.stdout.count("strong_contact 0.05") == 1, kcr.stdout + kcr.stderr[-300:])
+
+    # (6) 기본 문턱 0.2 의 기준 csv(멈춤 없이 끝까지 돌린 같은 엔진 세기 — test_rigid_drop_presim [15] 이 방향마다 대조)
+    ref = R.try_(lambda: read_table(REF_THR02.read_text())[1], []) if REF_THR02.exists() else []
+    tf = [num(r.get("last>=0.2")) for r in ref] if ref else []
+    check("[A43] 0.2 기준 csv — 피보나치 1000 방향, 합 25.27656 s·최대 169.74 ms(상자 1000×3, 사용자 결정 11-08 측정과 같다)",
+          len(tf) == 1000 and abs(sum(tf) - 25276.56) < 1e-6 and abs(max(tf) - 169.74) < 1e-9, f"{len(tf)} {sum(tf) if tf else '-'}")
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a01", a01), ("a24", a24), ("a43", a43_drop)):
+    for name, fn in (("a01", a01), ("a24", a24), ("a43", a43_drop), ("a43", a43_rde)):
         if not only or name in only:
             fn()
     print()

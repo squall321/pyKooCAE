@@ -40,6 +40,7 @@ DEFAULTS = {"enabled": False, "table": None, "restitution": [0.1, 0.3, 0.5], "fr
             "gravity": False, "strong_contact": 0.2, "margin_ms": 1.0, "exclude_parts": [], "workers": 8,
             "presim_timeout_seconds": PRESIM_TIMEOUT}
 STRONG_CONTACT_TOL = 1e-9   # 표 메타 strong_contact 와 옵션의 상대 차가 이보다 크면 멈춘다 (메타는 유효 10자리 — 상대 5e-10 안)
+STRONG_CONTACT_CHECKED_MIN = 0.1   # KMM KooRigidDropPresim 과 같은 값 — calm 건전성을 잰 가장 낮은 문턱, 더 낮으면 경고만
 
 
 class EndTimePresimError(RuntimeError):
@@ -92,6 +93,11 @@ def presim_options(sim_params):
     if opts["gravity"] and "strong_contact" in raw:   # 중력 켬은 v132 규칙 — KMM 에 넘기지 않는다(build_option_text)
         print("⚠️  simulation_params.endtime_presim.strong_contact: gravity=true 면 쓰지 않는다 — 중력 켬 표는 첫 재접촉 "
               "묶음 끝 + 여유(v132 규칙)다 (ignored with gravity)")
+    elif not opts["gravity"] and opts["strong_contact"] < STRONG_CONTACT_CHECKED_MIN:   # 값은 그대로 쓴다(미룬 일 A43)
+        print(f"⚠️  simulation_params.endtime_presim.strong_contact {opts['strong_contact']:g} — calm 멈춤 건전성은 "
+              f"{STRONG_CONTACT_CHECKED_MIN:g}·0.3·1.0 에서만 쟀다. 이보다 낮으면 약한 스침(0.03~0.06·v0)까지 강한 재접촉으로 세어 "
+              f"calm 이 거의 서지 않고 시간 상한까지 돌아 느리고 n_unresolved 가 늘 수 있다 — {STRONG_CONTACT_CHECKED_MIN:g} 이상을 권한다 "
+              f"(threshold below validated range)")
     w = opts["workers"]
     if isinstance(w, bool) or not isinstance(w, int) or w < 1:
         raise EndTimePresimError(f"simulation_params.endtime_presim.workers 는 1 이상 정수여야 한다: {w!r} (bad value)")

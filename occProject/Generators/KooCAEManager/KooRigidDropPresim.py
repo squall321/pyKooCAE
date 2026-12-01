@@ -91,6 +91,8 @@ T_SEP_MS = T_SEP_MAX * 1e3  # 2차 충격 이격 기준 (ms) = 종료 규칙 —
 MAX_EVENTS = 30
 STRONG_CONTACT = 0.2   # 중력 끔 ENDTIM 문턱: 묶음 안 최대 접근 속도가 이 값·v0 이상인 마지막 재접촉 묶음 끝까지 담는다 (v133).
                        # 0.3 이면 사전 해석 마찰이 FEM 과 어긋날 때(0.5 표·실제 0.2) 1차 충돌만큼 센 재접촉을 놓쳐 0.2 로 낮췄다(사용자 결정 11-08)
+STRONG_CONTACT_CHECKED_MIN = 0.1   # calm 멈춤 건전성을 잰 가장 낮은 문턱(R6: 0.1·0.3·1.0 — 놓친 강한 묶음 0). 더 낮으면
+                                   # RIGID_DROP_ENDTIME·KCR 이 경고만 한다 — 약한 스침(0.03~0.06·v0)까지 세어 calm 이 거의 서지 않는다
 MAX_EVENTS_FULL = 200  # 중력 끔 v133 규칙(2차 묶음 뒤에도 이어 돌림)의 이벤트 수 상한
 CALM_SAFETY = 1.25     # calm 한계의 에너지 항 √(2·K)·rot_vn_k 에 곱하는 여유 — K 쪽은 측정에 기댄 가정이다(모듈 설명)
 CALM_EVERY = 10        # calm 판정 간격(스텝) — 판정은 상태를 읽기만 하므로 결과(이벤트)는 그대로다
@@ -531,7 +533,8 @@ def _job(args):
         st = strong_from_events(r["events"], r["v0"], strong_vn, t_sep_ms)
         end_ms = st[0] if math.isnan(st[1]) else st[1]
     reach = max((ev["reach_m"] for ev in r["events"] if ev["t_end_ms"] <= end_ms + 1e-9), default=0.0)
-    return i, k, si, r["stop"], rows, reach, st
+    last = r["events"][-1]["t_end_ms"] if r["events"] else math.nan   # 마지막 접촉 끝(첫 충돌 시작 기준 ms) — v133 표 칸 last_contact_ms
+    return i, k, si, r["stop"], rows, reach, st, last
 
 
 def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.5, gravity_on=True, margin_ms=1.0,
@@ -555,7 +558,10 @@ def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.
         v132 규칙에서는 2차 충격도 바닥 벗어남도 없이 그렇게 끝난 e 다(tFinal 은 그때까지 본 것 그대로).
       - reach_m: tFinal 안 접촉점이 첫 접촉점에서 바닥 위로 떨어진 최대 거리(m, e 들 최대)다.
       - strong_end_ms·strong_vn_max: 지배 e 의 마지막 강한 재접촉 묶음 끝·재접촉 묶음 세기 최대(÷ v0)다. v132 규칙이면 nan 이다.
-      - 그다음 e 마다 class·t1_end_ms·t2_start_ms·t2_end_ms·strong_end_ms 다.
+      - last_contact_ms(v133 규칙만): e 들 가운데 가장 늦은 마지막 접촉 끝(첫 충돌 시작 기준 ms) — n_unresolved 각도가 마지막 접촉
+        뒤 얼마나 조용히 돌았는지 본다(미룬 일 A43).
+      - 그다음 e 마다 class·t1_end_ms·t2_start_ms·t2_end_ms·strong_end_ms 다. v133 규칙이면 그 e 의 strong_vn_max·last_contact_ms
+        도 더한다(strong_vn_max_e<e>·last_contact_ms_e<e> — 미룬 일 A43). v132 규칙 표는 칸을 더하지 않는다.
     return_impacts=True 면 (rows, impacts) — impacts 는 (각도, e, 충돌 묶음 k) 마다 impact_rows 한 줄이다.
     """
     angles = [(str(n), float(r), float(pt), float(y)) for n, r, pt, y in angles]
@@ -583,7 +589,7 @@ def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.
         f"마찰 {friction:g}, 중력 {'켬' if gravity_on else '끔'}, dt {dt:g} s, 최대 {t_max:g} s, 프로세스 {nw}, "
         f"ENDTIM 규칙 {rule}")
     t_start = time.time()
-    res, stops, imps, stop_ik, reach_ik, strong_ik = {}, {}, {}, {}, {}, {}
+    res, stops, imps, stop_ik, reach_ik, strong_ik, last_ik = {}, {}, {}, {}, {}, {}, {}
     every = max(1, len(jobs) // 10)
     # fork 프로세스 풀 — 작업자마다 자기 p.DIRECT 를 연다. 작업자가 죽으면(OOM 등) BrokenProcessPool 로 멈춘다(무한 대기 없음).
     # 작업자가 멈춘 채 남으면(네이티브 스레드가 많은 프로세스의 fork) NO_PROGRESS_S 동안 끝나는 경우가 없을 때 작업자를 죽이고 멈춘다.
@@ -611,9 +617,9 @@ def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.
                                    f"({n}/{len(jobs)} done) — a worker may be hung")
             for fut in done:
                 n += 1
-                i, k, si, stop, rows_k, reach, st = fut.result()
+                i, k, si, stop, rows_k, reach, st, last = fut.result()
                 res[(i, k)], imps[(i, k)], stop_ik[(i, k)], reach_ik[(i, k)] = si, rows_k, stop, reach
-                strong_ik[(i, k)] = st
+                strong_ik[(i, k)], last_ik[(i, k)] = st, last
                 stops[stop] = stops.get(stop, 0) + 1
                 if n % every == 0 or n == len(jobs):
                     log(f"[presim] {n}/{len(jobs)} 경우 완료 ({time.time() - t_start:.0f} s)")
@@ -638,7 +644,7 @@ def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.
                 tf_k = tfinal_ms(t2e, cls, t1e, margin_ms, count_rebound=not gravity_on)
             else:  # v133 중력 끔 규칙
                 tf_k = (s_t1 if math.isnan(s_end) else s_end) + margin_ms
-            per.append((e, cls, t1e, t2s, t2e, tf_k, s_end, s_vmax))
+            per.append((e, cls, t1e, t2s, t2e, tf_k, s_end, s_vmax, last_ik[(i, k)]))
         g = max(range(len(per)), key=lambda j: (per[j][5], -j))  # 최대 tFinal, 같으면 앞의 e
         classes = [x[1] for x in per]
         if strong_vn is None:
@@ -655,9 +661,13 @@ def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.
                "endtim": endtim_from_ms(per[g][5], time_to_s), "governing_e": per[g][0],
                "n_unresolved": unresolved, "reach_m": max(reach_ik[(i, k)] for k in range(len(es))),
                "strong_end_ms": per[g][6], "strong_vn_max": per[g][7]}
-        for e, cls, t1e, t2s, t2e, _, s_end, _ in per:
+        if strong_vn is not None:   # v133 — 마지막 접촉 시각(e 들 최대): 미해결 각도가 마지막 접촉 뒤 얼마나 조용히 돌았는지 본다
+            row["last_contact_ms"] = max((x[8] for x in per if not math.isnan(x[8])), default=math.nan)
+        for e, cls, t1e, t2s, t2e, _, s_end, s_vmax, last in per:
             row.update({f"class_e{e}": cls, f"t1_end_ms_e{e}": t1e, f"t2_start_ms_e{e}": t2s, f"t2_end_ms_e{e}": t2e,
                         f"strong_end_ms_e{e}": s_end})
+            if strong_vn is not None:   # v132 규칙 표는 칸을 더하지 않는다(바이트 그대로)
+                row.update({f"strong_vn_max_e{e}": s_vmax, f"last_contact_ms_e{e}": last})
         rows.append(row)
 
     tf = np.array([r["tfinal_ms"] for r in rows])
@@ -678,10 +688,12 @@ def run_presim(body, angles, height_m, restitutions=(0.1, 0.3, 0.5), friction=0.
                 f"or leaving the floor; tfinal kept as t1_end + margin (column n_unresolved): "
                 f"{', '.join(unres[:20])}{more}")
         else:
+            last = max((r["last_contact_ms"] for r in rows if r["n_unresolved"] and not math.isnan(r["last_contact_ms"])),
+                       default=math.nan)
             log(f"[presim] WARNING: {len(unres)} angle(s) hit t_max={t_max:g} s or {MAX_EVENTS_FULL} events "
                 f"(gravity off) before leaving the floor or calming below {strong_vn:g}*v0; a later strong re-contact "
-                f"may be missed, tfinal = last strong re-contact so far (column n_unresolved): "
-                f"{', '.join(unres[:20])}{more}")
+                f"may be missed, tfinal = last strong re-contact so far (column n_unresolved; their last contact ends at "
+                f"most {last:.2f} ms after the first impact, column last_contact_ms): {', '.join(unres[:20])}{more}")
     if return_impacts:
         return rows, [r for i in range(len(angles)) for k in range(len(es)) for r in imps[(i, k)]]
     return rows

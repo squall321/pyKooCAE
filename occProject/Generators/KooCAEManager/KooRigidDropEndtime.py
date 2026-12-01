@@ -8,8 +8,8 @@
   5. <base>_endtime.csv(KooEndTimeTable.write_endtime_table) · <base>_impacts.csv(덱 단위, PLAN §5)
      메타: deck·units·time_unit·height·v0(√(2gh), 덱 단위)·restitution·friction·gravity·endtime_rule·strong_contact(중력 끔만)·
      margin_ms·t_sep_ms·n_angles.
-     표 칸에 엔진이 주는 reach(덱 길이)·n_unresolved 를 더한다. 엔진의 나머지 칸(strong_end_ms·strong_vn_max·e 별 칸)은 그대로
-     옮긴다(*_ms 칸은 ms 그대로). rigidbody.json 에 사전 해석 요약("presim")을 더해 다시 쓴다.
+     표 칸에 엔진이 주는 reach(덱 길이)·n_unresolved 를 더한다. 엔진의 나머지 칸(strong_end_ms·strong_vn_max·last_contact_ms·
+     e 별 칸)은 그대로 옮긴다(*_ms 칸은 ms 그대로). rigidbody.json 에 사전 해석 요약("presim")을 더해 다시 쓴다.
   산출은 모두 out_dir(= KMM 작업 폴더)에 쓴다. KCR 은 *Inputfile 로 템플릿 절대 경로를, 둘째 인자로 작업 폴더를 주므로
   덱 옆에 쓰면 안 된다. base = 덱 파일 이름에서 확장자를 뺀 것.
 
@@ -226,7 +226,7 @@ def run_rigid_drop_endtime(options, dyna_importer, deck_path, out_dir, log=print
     틀린 입력·사전 해석 실패는 ValueError·RuntimeError(KMM 이 rc 1 로 바꾼다), pybullet 이 없으면 ImportError."""
     from KooCAEManager import KooEndTimeTable as T
     from KooCAEManager.KooRigidBodyProperties import compute_rigid_body, write_obj, write_rigid_body_json
-    from KooCAEManager.KooRigidDropPresim import G, MAX_HULL_VERTICES, make_body, run_presim
+    from KooCAEManager.KooRigidDropPresim import G, MAX_HULL_VERTICES, STRONG_CONTACT_CHECKED_MIN, make_body, run_presim
 
     t0 = time.time()
     base = os.path.splitext(os.path.basename(deck_path))[0]
@@ -250,6 +250,10 @@ def run_rigid_drop_endtime(options, dyna_importer, deck_path, out_dir, log=print
         f"margin_ms={opt['MarginMs']:g} workers={opt['Workers']}")
     if gravity_on and "PresimStrongContact" in opt["GivenKeys"]:
         log(f"{_TAG} WARNING PresimStrongContact ignored with PresimGravity 1 (first re-contact rule)")
+    elif not gravity_on and opt["PresimStrongContact"] < STRONG_CONTACT_CHECKED_MIN:   # 값은 그대로 쓴다(미룬 일 A43)
+        log(f"{_TAG} WARNING PresimStrongContact {opt['PresimStrongContact']:g} is below {STRONG_CONTACT_CHECKED_MIN:g} — calm "
+            f"stopping was validated only at 0.1·0.3·1.0; weak grazes (0.03~0.06·v0) count as strong, so cases rarely calm "
+            f"and run to PresimTMax (slow, more n_unresolved). 문턱이 너무 낮다 — 0.1 이상을 권한다")
 
     rb = compute_rigid_body(dyna_importer, exclude_pids=opt["ExcludePart"], units=opt["Units"], log=log)
     u = rb["units"]

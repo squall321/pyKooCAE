@@ -8,7 +8,8 @@
 v133 중력 끔 규칙(마지막 강한 재접촉, strong_contact 기본 0.2 — 상자 수용 대조는 기준 csv 가 있는 0.3)은 [15] 에서 본다. v132 규칙을 보는 [7]·[11]·[12] 는
 strong_contact=None 으로 v132 규칙을 고정하고, v133 기대값을 옆에 둔다.
 [15] 의 v132 비트 동일 대조는 git 의 v132 엔진(V132_COMMIT)과 하고, 수용 대조 기준은 멈춤 없이 끝까지 돌린
-endtime_rule_check.csv(REF_V133, 칸 last>=0.3)다. 둘 다 없으면 그 대조만 SKIP 한다.
+endtime_rule_check.csv(REF_V133, 칸 last>=0.3)다. 둘 다 없으면 그 대조만 SKIP 한다. 기본 문턱 0.2 는 calm 을 끈 같은 엔진으로 만든
+tests/data/rigid_drop_endtime_rule_check_thr0.2.csv(REF_THR02, `--make-ref-thr02` 로 다시 만든다)와 방향마다 대조한다(미룬 일 A43).
 """
 import csv
 import importlib.util
@@ -59,6 +60,9 @@ PROTO_45 = {0.1: (17.44, 1.1718), 0.3: (16.76, 1.1708), 0.5: (16.17, 1.1334)}
 # v133: v132 엔진의 마지막 커밋(비트 동일 대조 기준), 멈춤 없이 끝까지 돌린 방향별 기준 tFinal(피보나치 1000, 중력 끔, μ 0.5)
 V132_COMMIT = "6504b11"
 REF_V133 = "/home/koopark/kooOmniDropAnalyzer/fullangle_mbd/results_v132_mu0.5/endtime_rule_check.csv"
+# 기본 문턱 0.2 의 기준(미룬 일 A43) — 같은 엔진 세기(approach_max_mps)로 calm 을 끄고(CALM_SAFETY=inf) 바닥을 벗어나거나 t_max 까지 돌린
+# 방향별 tFinal(피보나치 1000 × e 3, μ 0.5). 이 파일을 `--make-ref-thr02` 로 돌리면 다시 만든다
+REF_THR02 = ROOT / "tests" / "data" / "rigid_drop_endtime_rule_check_thr0.2.csv"
 NEW_KEYS = ["strong_end_ms", "strong_vn_max"]
 # calm 건전성 표본(피보나치 1000 번호) — 상자는 440·457 의 e 0.5(clear)만 빼고 calm 으로 멈춘다(0·1·440·457 은 강한 재접촉 없음).
 # 여기에 e 0.9(강한 재접촉 뒤 calm — 상자·막대·치우친 폰)와, 옛 한계(ω_max·r_max)로는 t_max 까지 가던 긴 막대 e 0.1 을 더한다.
@@ -751,6 +755,21 @@ def main():
               len(ref) == 1000 and len(mism) == 0, f"{len(mism)} mismatches, first {mism[:10]}")
     else:
         print(f"  SKIP per-direction acceptance: {REF_V133} not found")
+    # (f) 기본 문턱 0.2 수용 대조(미룬 일 A43) — calm 을 끈 같은 엔진 기준(REF_THR02)과 방향마다 같다. 합·최대는 사용자 결정(11-08) 측정값
+    t = time.time()
+    acc2 = P.run_presim(BOX, ang_p, H, ES, friction=MU, gravity_on=False, workers=4, log=lambda s: None)   # strong_contact 기본 0.2
+    tf2 = np.array([r_["tfinal_ms"] for r_ in acc2])
+    print(f"      default 0.2: 1000 x 3 cases {time.time() - t:.1f} s (4 workers): total {tf2.sum() / 1e3:.5f} s, max {tf2.max():.2f} ms")
+    check("acceptance (default 0.2): total 25.27656 s, max 169.74 ms (= no-stop reference)",
+          abs(tf2.sum() - 25276.56) < 1e-6 and abs(tf2.max() - 169.74) < 1e-9, f"{tf2.sum()} {tf2.max()}")
+    if REF_THR02.exists():
+        with open(REF_THR02, newline="") as f:
+            ref2 = np.array([float(x["last>=0.2"]) for x in csv.DictReader(f)])
+        mism = np.nonzero(tf2 != ref2)[0] if len(ref2) == len(tf2) else np.arange(len(tf2))
+        check("acceptance (default 0.2): tfinal per direction == no-stop reference (REF_THR02, calm off), 0 mismatches",
+              len(ref2) == 1000 and len(mism) == 0, f"{len(mism)} mismatches, first {mism[:10]}")
+    else:
+        print(f"  SKIP per-direction acceptance (0.2): {REF_THR02} not found — --make-ref-thr02 로 만든다")
 
     print(f"\n{'PASS' if not FAILS else 'FAIL'} ({time.time() - t_all:.0f} s)")
     for f in FAILS:
@@ -758,5 +777,25 @@ def main():
     sys.exit(1 if FAILS else 0)
 
 
+def make_ref_thr02():
+    """REF_THR02 를 만든다 — calm 을 끄고(CALM_SAFETY=inf 면 calm 판정식이 늘 거짓) 이벤트 상한 400(endtime_rule_check.py 와 같다)으로
+    피보나치 1000(프로토타입 위상) × e 3, μ 0.5, 문턱 0.2 를 바닥을 벗어나거나 t_max(1 s) 까지 돌린 방향별 tFinal(ms)."""
+    ang_p = [(f"P{i + 1:04d}", *euler_from_direction(d_, ndigits=10)) for i, d_ in enumerate(proto_fibonacci(1000))]
+    P.CALM_SAFETY, P.MAX_EVENTS_FULL = math.inf, 400   # fork 작업자가 이 값을 물려받는다
+    rows = P.run_presim(BOX, ang_p, H, ES, friction=MU, gravity_on=False, strong_contact=0.2, workers=8, log=print)
+    REF_THR02.parent.mkdir(parents=True, exist_ok=True)
+    with open(REF_THR02, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["idx", "last>=0.2"])
+        for i, r_ in enumerate(rows):
+            w.writerow([i, repr(float(r_["tfinal_ms"]))])
+    tf = np.array([r_["tfinal_ms"] for r_ in rows])
+    print(f"wrote {REF_THR02}: total {tf.sum() / 1e3:.5f} s, max {tf.max():.2f} ms, unresolved angles "
+          f"{sum(1 for r_ in rows if r_['n_unresolved'])}")
+
+
 if __name__ == "__main__":
-    main()
+    if "--make-ref-thr02" in sys.argv:
+        make_ref_thr02()
+    else:
+        main()

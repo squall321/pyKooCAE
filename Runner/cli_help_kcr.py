@@ -307,7 +307,8 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
            "중력 끔 종료 시간 규칙의 문턱(접근 속도 ÷ v0, 0 보다 큰 실수). 각도마다 ENDTIM = 1차 묶음 뒤 접근 속도가 strong_contact·v0 "
            "이상인 마지막 재접촉 묶음의 끝 + margin_ms 이고, 그런 묶음이 없으면 1차 충돌 끝 + margin_ms 다(묶음은 1 ms 간격, 세기는 "
            "묶음 안 최대 접근 속도). 낮추면 약한 늦은 스침까지 기다려 길어지고 높이면 짧아진다. 기본 0.2 — 0.3 이면 사전 해석 마찰이 FEM 과 어긋날 때(0.5 표·실제 0.2) 1차 충돌만큼 센 재접촉을 놓쳐 0.2 로 낮췄다. KMM 옵션 파일에 "
-           "PresimStrongContact,<값> 줄로 넘긴다(v133 이상 KMM). gravity=true 면 쓰지 않는다(경고). 표(사전 해석·table 지름길 모두)의 "
+           "PresimStrongContact,<값> 줄로 넘긴다(v133 이상 KMM). gravity=true 면 쓰지 않는다(경고). 0.1 밑이면 prepare 가 ⚠️ 한 줄(값은 "
+           "그대로 — calm 멈춤 건전성은 0.1·0.3·1.0 에서만 쟀다). 표(사전 해석·table 지름길 모두)의 "
            "메타 strong_contact 가 이 값과 상대 1e-9 넘게 다르면 멈춘다. KCR v133 이상에서만 읽는다 — v132 KCR 은 모르는 키로 "
            "무시하고 KMM 기본값(v133 0.2)을 쓴다"),
          K("simulation_params.endtime_presim.exclude_parts / workers", "정수 목록 / 정수", "[] / 8",
