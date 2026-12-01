@@ -317,6 +317,15 @@ class LargeScaleDOEManager:
             # 입력은 앞 단계 DTI 결과(배열 작업이 앞 단계 Run_1 의 KMM DTI 설정으로 만든다). 예전엔 늘 원래 model_file·RunDirectoryMode
             # False 라 출력이 모델 옆에 써지고 2 단계부터 DROP 이 앞 단계를 잇지 않았다(KCR 이 따로 만든 DTI 설정도 쓰이지 않았다)
             step_input = model_file if step_number == 1 else ls_dti_deck(runid_dir, step_number - 1)
+            # A185 — 누적 러너(CumulativeScenarioRunner._create_step_config 의 DROP)와 같은 키: runner_config scenario 블록(러너가 보는
+            # 첫 시나리오 것)의 그 스텝 params.thermal_carry·DOE 파트 이동 doe_part_moves[DOE(1부터)][스텝](apply_step 스텝에만 있다),
+            # runner_config preserve_includes. 예전엔 셋 다 빠져 part_doe DOE 들이 이동 없이 같은 덱으로 돌았다. 없으면 줄이 없어 그대로
+            sc = self.runner_config.get("scenario") or {}
+            mine = (sc.get("id") or scenario_id) == scenario_id
+            params = next((s.get("params") or {} for s in sc.get("steps") or [] if s.get("step") == step_number), {}) if mine else {}
+            if "thermal_carry" in params:
+                sim_params = dict(sim_params, thermal_carry=params["thermal_carry"])
+            part_moves = ((sc.get("doe_part_moves") or {}).get(str(doe_index + 1)) or {}).get(str(step_number)) if mine else None
             step_config_content = build_drop_attitude_config(
                 model_file=step_input,
                 output_dir=os.path.abspath(step_dir),
@@ -329,6 +338,8 @@ class LargeScaleDOEManager:
                 sim_params=sim_params,
                 run_directory_mode=True,
                 run_id=LS_RUN_ID,
+                preserve_includes=self.runner_config.get("preserve_includes", []),
+                part_moves=part_moves,
                 # 각도별 종료 시간 표(prepare 의 endtime_presim) — DROP 스텝이고 표가 있을 때만, 없으면 None
                 end_time_table=endtime_table_for_step(self.runner_config, step_number),
                 # 충격 조건 DOE(impact_conditions) — doe_index 는 0-based, 표는 1-based. 없으면 {} 라 예전 그대로

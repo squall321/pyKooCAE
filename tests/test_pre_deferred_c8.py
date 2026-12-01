@@ -18,6 +18,11 @@
          기본 출력이 하위 폴더 인클루드를 모델 폴더에 베끼던 것(sub/parts.k → parts.k)도 함께. 판정: large-scale 배열 작업·누적 러너
          동시 실행에 부산물 없음·덱 같음, 읽기 전용 모델 폴더에서 1 단계가 돈다, 인클루드 모델의 모델 폴더가 그대로(덱은 인클루드를
          풀어 담는다), RunDirectoryMode 없는 KMM(·Run 폴더에 쓰지 않는 TRANSFORM)은 예전처럼 입력 옆에 쓴다
+  [A185] large-scale 단계 설정이 누적 러너가 같은 runner_config 로 넘기는 키 셋을 빠뜨렸다 — part_doe 이동(scenario.doe_part_moves
+         [DOE][apply_step])·runner_config preserve_includes·cumulative.step_params 의 thermal_carry. part_doe DOE 들이 이동 없이 같은
+         덱으로 돌았다(조용한 중복) → 같은 키를 넘긴다. 판정: DOE·스텝마다 step_config.txt = 누적 러너 단계 설정(경로·RunDirectoryMode·
+         *Info·*Description·RunID 줄 빼고), 배열 작업(실제 KMM)의 덱·DTI 설정 = 누적 러너 것, DOE 둘 덱이 다르다(이동이 실렸다).
+         상대 *INCLUDE 는 KMM 이 덱에 풀어 담아(Run_1/DropSet.k 에 *INCLUDE 줄이 없다 — [A186] (4)) 옮길 것이 없다
 """
 import json
 import os
@@ -324,7 +329,109 @@ def test_a186():
           f"{r1.returncode} {r2.returncode} {side_files(d)}")
 
 
-TESTS = {"A184": test_a184, "A186": test_a186}
+# ── [A185] large-scale 단계 설정 = 누적 러너 단계 설정 — part_doe 이동·preserve_includes·스텝 thermal_carry ─────────────────────────
+PD_CASES = {"sampling": {"method": "explicit"},
+            "cases": [{"name": "MA", "moves": [{"pid": 2, "dx": 2.0}]}, {"name": "MB", "moves": [{"pid": 2, "dx": -2.0, "dy": 1.0}]}]}
+
+
+def move_campaign(tag):
+    """보드·칩 모델 · 각도 하나 × part_doe 이동 둘(칩 PID 2 — DOE 둘) · DROP × 2 · 스텝 2 thermal_carry · runner_config preserve_includes
+    (누적 러너가 runner_config 에서 읽는 키 — Designer 는 쓰지 않아 손으로 넣는다. 모델에 맞는 인클루드는 없다) → (폴더, rc 경로, dict)."""
+    b = c7.fake_bin()
+    tmp = new_tmp(f"c8_{tag}_")
+    user = {"project_name": "C8Move", "base_dir": tmp,
+            "simulation_params": {"height": 50, "tFinal": 0.001, "dt": 0.0001, "density": 1.9e-09, "youngs_modulus": 24000.0,
+                                  "poisson_ratio": 0.15, "drop_surface": {"type": "Plane", "size": [60, 60, 5], "mesh": [6, 6, 1]}},
+            "scenarios": [{"scenario_name": "Move", "template": "model.k",
+                           "angle_source": {"source_type": "explicit",
+                                            "explicit": {"angles": [{"name": "A", "roll": 15, "pitch": 10, "yaw": 0}]}},
+                           "part_doe": json.loads(json.dumps(PD_CASES)),
+                           "cumulative": {"num_steps": 2, "mode_sequence": ["DROP", "DROP"],
+                                          "step_params": {"2": {"thermal_carry": "hold_temperature"}}}}]}
+    tmp, rcp, rc = t1.kcr_campaign(tag, user)
+    rc["environment"].update(koomeshmodifier_path=b["kmm"], mpi_path=b["mpi"])
+    rc["preserve_includes"] = ["nothing_*.k"]
+    Path(rcp).write_text(json.dumps(rc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return tmp, rcp, rc
+
+
+def norm_cfg(text):
+    """단계 설정 비교용 — 자리마다 다른 줄(*Inputfile 경로·*RunDirectoryMode·*Info·*Description 메타·RunID)을 뺀 줄들."""
+    out, lines = [], text.splitlines()
+    for i, ln in enumerate(lines):
+        if (i > 0 and lines[i - 1] == "*Inputfile") or ln.startswith(("*RunDirectoryMode", "*Info,", "*Description,", "RunID,")):
+            continue
+        out.append(ln)
+    return out
+
+
+def test_a185():
+    print("[A185] large-scale 단계 설정이 누적 러너 단계 설정과 같은 키를 받는다 — part_doe 이동·preserve_includes·스텝 thermal_carry")
+    tmp, rcp, rc = move_campaign("a185")
+    data = new_tmp("c8_a185_data_")
+    rec = c5.Rec(C1.FakeSlurmLS(1001))
+    out, code = ls_submit(rcp, data, rec)
+    proj = Path(data, "C8Move")
+    n_doe = int(rc["scenario"]["doe_count"])
+    check(f"(0) prepare — DOE {n_doe}(각도 1 × 이동 2) · submit --mode large-scale 종료 0",
+          n_doe == 2 and code == 0, f"{n_doe} code={code} {out[-300:]}")
+    R = t1.bare_runner(rc)
+    same, cfgs = [], {}
+    with t1.quiet():
+        for doe in range(1, n_doe + 1):
+            for st in rc["scenario"]["steps"]:
+                p = R._create_step_config(doe, st)
+                runner_txt = Path(p).read_text(encoding="utf-8")
+                os.unlink(p)
+                ls_txt = c7.read(c7.step_dir(proj, st["step"], doe - 1) / "step_config.txt")
+                cfgs[(doe, st["step"])] = ls_txt
+                same.append((doe, st["step"], bool(ls_txt) and norm_cfg(ls_txt) == norm_cfg(runner_txt)))
+    check("(1) DOE·스텝마다 large-scale step_config.txt = 누적 러너 단계 설정(경로·RunDirectoryMode·*Info·*Description·RunID 빼고)",
+          all(s for _, _, s in same), str([x for x in same if not x[2]]))
+    moves = {d: [ln for ln in cfgs[(d, 1)].splitlines() if ln.startswith("Translate,")] for d in (1, 2)}
+    check("  (1) Step 1 은 DOE 마다 제 이동(PART_TRANSLATE — MA: 칩 dx 2 · MB: dx -2·dy 1), Step 2 는 이동 없음(앞 단계 형상을 잇는다)",
+          sorted(moves.values()) == [["Translate,2,-2.0,1.0,0.0"], ["Translate,2,2.0,0.0,0.0"]]
+          and all("PART_TRANSLATE" not in cfgs[(d, 2)] for d in (1, 2)), str(moves))
+    check("  (1) 모든 단계 설정에 *PreserveIncludes(runner_config preserve_includes) · Step 2 에 ThermalCarry,hold_temperature",
+          all("*PreserveIncludes\nnothing_*.k\n" in t for t in cfgs.values())
+          and all(("ThermalCarry,hold_temperature" in cfgs[(d, s)]) == (s == 2) for d in (1, 2) for s in (1, 2)),
+          str({k: [ln for ln in v.splitlines() if ln.startswith(("ThermalCarry", "*Preserve"))] for k, v in cfgs.items()}))
+
+    # (2) 끝까지 — 배열 작업(실제 KMM·가짜 LS-DYNA)과 같은 runner_config 의 누적 러너가 만든 단계 덱·DTI 설정이 같다
+    c7.reset_calls()
+    rcs = []
+    for s, sh in enumerate(c7.ls_scripts(tmp), 1):
+        for t in range(n_doe):
+            r = c7.run_array_task(sh, t)
+            rcs.append((s, t, r.returncode, r.stdout[-300:] if r.returncode else ""))
+    check("(2) 배열 작업 Step 1·2 × DOE 둘 모두 종료 0", all(x[2] == 0 for x in rcs), str([x for x in rcs if x[2]]))
+    Rn = t1.new_runner(rcp)
+    norm = {}
+    with t1.captured():
+        for doe in range(1, n_doe + 1):
+            for st in rc["scenario"]["steps"]:
+                ok = Rn.run_single_step(doe, st)
+                rr = t1.runs_of(rc).get(t1.alias_of(rc, doe, st["step"]), {})
+                run = t1.run_folder(rc, rr)
+                norm[(doe, st["step"])] = (rr.get("status"), c7.read(run / "DropSet.k"),
+                                           c7.read(run / "DynamicRelaxation" / "dynaintoinitial.txt"))
+    check("  (2) 누적 러너(대조) — DOE 둘 × 스텝 둘 completed", [v[0] for v in norm.values()] == ["completed"] * 4,
+          str({k: v[0] for k, v in norm.items()}))
+    eq = []
+    for (doe, s), (_st, n_deck, n_dti) in sorted(norm.items()):
+        sd = c7.step_dir(proj, s, doe - 1) / "Run_1"
+        ls_deck, ls_dti = c7.read(sd / "DropSet.k"), c7.read(sd / "DynamicRelaxation" / "dynaintoinitial.txt")
+        eq.append((doe, s, bool(ls_deck) and c7.deck_body(ls_deck) == c7.deck_body(n_deck),
+                   bool(ls_dti) and c7.dti_body(ls_dti) == c7.dti_body(n_dti)))
+    check("  (2) DOE·스텝마다 large-scale 덱(Run_1/DropSet.k)·KMM DTI 설정 = 누적 러너 것(주석·DynainPath 경로 빼고)",
+          all(a and b for _, _, a, b in eq), str([x for x in eq if not (x[2] and x[3])]))
+    d1 = c7.deck_body(c7.read(c7.step_dir(proj, 1, 0) / "Run_1" / "DropSet.k"))
+    d2 = c7.deck_body(c7.read(c7.step_dir(proj, 1, 1) / "Run_1" / "DropSet.k"))
+    check("  (2) DOE 1·2 의 Step 1 덱이 서로 다르다 — 이동이 덱에 실렸다(예전엔 이동 없이 같은 덱 둘)", bool(d1) and d1 != d2,
+          f"{len(d1)} {len(d2)}")
+
+
+TESTS = {"A184": test_a184, "A186": test_a186, "A185": test_a185}
 
 
 def main():
