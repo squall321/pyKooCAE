@@ -6657,9 +6657,16 @@ class KooDynaAdvancedModification:
         DropAttitude 패턴 답습 — runDirectoryMode 일 때 Run_<id>/ 폴더 + Output/ + .done 생성.
         KooMeshModifier 측 공용 폴백을 우회하기 위해 본 메서드가 직접 write 수행.
         """
+        # ⓪ 앞 열 단계(THERM)에서 넘겨받은 열하중 정리 — 예전엔 그대로 두어 진동 단계 t=0 부터 온도 램프가 다시 돌고, ICPower 뒤면
+        #    실행 줄에 없는 온도 파일(T=)을 읽는 *LOAD_THERMAL_D3PLOT 이 남았다(미룬 일 A112). 낙하의 stress_only 처럼 잔류응력만 넘긴다.
+        #    KMM 램프 곡선을 쓰는 열하중·그 곡선·D3PLOT 만 지우고 사용자 원문 열하중은 THERM 진입처럼 그대로 두고 알린다. 없으면 무동작
+        self._RemoveCarriedThermalLoads("VIBRATION_LOAD", purpose="잔류응력만 넘긴다(진동 단계는 온도를 정하지 않는다)",
+                                        kept_note="진동 단계에도 그 온도 하중이 그대로 걸린다")
         # ① 진동 카드 적용 (메모리 모델 수정)
         from KooCAEManager.KooVibrationLoad import apply_vibration_load
         apply_vibration_load(self.dynaImporter, option)
+        # 산출 메타(<Set>.json) — 예전엔 scenario_mode 가 자리표시 "%DROP%" 그대로였다(미룬 일 A112, ThermalLoad 의 A38 과 같은 꼴)
+        self.dynaImporter.metaData["scenario_mode"] = "VibrationLoad"
 
         # ② RunDirectoryMode 처리 (DropAttitude line 2976~3056 답습)
         fileName = os.path.basename(filePath)
@@ -6817,8 +6824,10 @@ class KooDynaAdvancedModification:
             n += 1
         return n
 
-    def _RemoveCarriedThermalLoads(self, context):
-        """앞 열 단계에서 이월된 열하중을 지운다 (열 스텝 진입 시 — 이 단계가 온도를 새로 정한다, 미룬 일 A41).
+    def _RemoveCarriedThermalLoads(self, context, purpose="이 단계가 온도를 새로 정한다",
+                                   kept_note="새 열하중과 같은 절점에 겹치면 온도가 두 번 정의된다"):
+        """앞 열 단계에서 이월된 열하중을 지운다 (열 스텝 진입 시 — 이 단계가 온도를 새로 정한다, 미룬 일 A41. 진동 스텝 진입도 —
+        잔류응력만 넘긴다, 미룬 일 A112. purpose·kept_note 는 알림 글).
 
         앞 THERM 의 _dti.k 는 그 단계 *LOAD_THERMAL_VARIABLE(원문 블록)과 램프 곡선(ThermLoad_temp_curve), ICPower pass2 의
         *LOAD_THERMAL_D3PLOT(데이터 카드 없는 키워드)을 그대로 들고 온다. 예전엔 열 스텝이 초기속도만 지워 새 열하중과 겹쳤다 —
@@ -6851,10 +6860,10 @@ class KooDynaAdvancedModification:
                 pass
         if d3 or removed or removedCurves:
             print(f"  → {context}: 앞 열 단계에서 이월된 열하중 제거 (*LOAD_THERMAL_VARIABLE {removed}개·램프 곡선 {removedCurves}개·"
-                  f"*LOAD_THERMAL_D3PLOT {d3}개) — 이 단계가 온도를 새로 정한다")
+                  f"*LOAD_THERMAL_D3PLOT {d3}개) — {purpose}")
         if kept:
             print(f"  ⚠️ {context}: 입력 덱의 *LOAD_THERMAL_VARIABLE {len(kept)}개는 KMM 램프 곡선({CURVE_NAME})을 쓰지 않아(사용자 원문) "
-                  f"그대로 둔다 — 새 열하중과 같은 절점에 겹치면 온도가 두 번 정의된다. 덱을 확인할 것")
+                  f"그대로 둔다 — {kept_note}. 덱을 확인할 것")
 
     def _RemoveCarriedDynamicLoads(self, option, context):
         """이전 낙하·충격 스텝에서 이월된 동적 하중을 제거한다 (열 스텝 진입 시).

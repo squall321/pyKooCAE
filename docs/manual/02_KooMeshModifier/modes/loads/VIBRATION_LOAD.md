@@ -168,7 +168,8 @@ EndPartList
 4. **Generate 위임**: `GenerateVibrationLoad`는 입력 파일 경로(확장자 제거)와 옵션을 `self.advancedModification.VibrationLoad(curOption, filePath)`로 전달 — `KooMeshModifier.py:2447-2451`.
 
 5. **카드 적용 + 출력 (KooDynaAdvancedModification.VibrationLoad)** — `KooDynaAdvancedModification.py:5072-5122`:
-   - ① `from KooCAEManager.KooVibrationLoad import apply_vibration_load` → 메모리 모델에 진동 카드 적용 (`:5079-5080`).
+   - ⓪ 입력이 열 단계(THERM)의 `_dti.k` 면 넘겨받은 열하중을 지운다 — KMM 램프 곡선(`ThermLoad_temp_curve`)을 쓰는 `*LOAD_THERMAL_VARIABLE`·그 곡선·ICPower pass2 의 `*LOAD_THERMAL_D3PLOT`. 잔류응력만 넘긴다(낙하 `ThermalCarry` stress_only 와 같은 뜻, THERM 진입과 같은 `_RemoveCarriedThermalLoads`). 사용자 원문 열하중(다른 곡선)은 그대로 두고 ⚠️. 예전엔 그대로 남아 진동 단계 t=0 부터 온도 램프가 다시 돌았다(2026-12-01 A112). 열하중이 없으면 덱은 예전과 바이트 같다.
+   - ① `from KooCAEManager.KooVibrationLoad import apply_vibration_load` → 메모리 모델에 진동 카드 적용 (`:5079-5080`). 산출 메타 `<Set>.json` 의 `scenario_mode` 는 `VibrationLoad`(예전 자리표시 `%DROP%`, A112).
    - ② `runDirectoryMode == True` 이면 `GenerateRunID()`로 `Run_<id>/` 폴더 + `Output/` 생성, `VibrationSet` 파일로 write, `.done` 파일 생성 (KooChainRun polling용) — `:5087-5119` (DropAttitude 패턴 답습).
    - ② 비활성(standalone) 이면 입력 파일 옆에 `_vib.k`로 write — `:5120-5122`.
 

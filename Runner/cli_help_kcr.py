@@ -571,7 +571,9 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
             "THERM 이 아닌 steps 스텝·배열이 아닌 thermal_conditions 는 prepare·validate-scenario 가 멈춘다.",
             "조건 공통 키가 cumulative.step_params 와 겹치면 prepare 가 ⚠️ — 조건 값을 쓴다. 조건별 thermal_type ICPower 면 그 DOE 만 2-pass.",
             "ICPower 2-pass 비최종 단계는 pass2 결과(잔류응력·변형 좌표)를 다음 단계로 넘긴다 — 온도장은 넘어가지 않는다. 끝난 ICPower 단계"
-            "(pass2 dynain, 비최종이면 _dti.k 까지)는 resume·rerun 이 건너뛴다(예전엔 pass2 를 다시 돌렸다)."],
+            "(pass2 dynain, 비최종이면 _dti.k 까지)는 resume·rerun 이 건너뛴다(예전엔 pass2 를 다시 돌렸다).",
+            "THERM 뒤 VIBRATION 단계는 넘겨받은 열하중(KMM 램프 *LOAD_THERMAL_VARIABLE·곡선·*LOAD_THERMAL_D3PLOT)을 지우고 잔류응력만 받는다"
+            "(thermal_carry 와 무관 — 예전엔 열하중이 남아 진동 단계에서 온도 램프가 다시 돌았다)."],
      related=["VIBRATION"])
 
 REMAP = _scenario("Drop_Remap_Drop", DROP_SIM, {

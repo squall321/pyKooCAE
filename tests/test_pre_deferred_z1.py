@@ -13,9 +13,13 @@
   [A111] THERM + part_doe + angle_source — Designer 가 파트 이동 표(doe_part_moves)를 늘린 조건(조건__이동) 번호로 써, DOE =
          조건 × 이동 × 각도일 때 DOE 1~(조건×이동)에만 엇갈린 이동이 들어가고 나머지는 이동이 없었다 → 실제 DOE 번호로. 각도축이
          없으면 runner_config 바이트 그대로(GOLDEN)
+  [A112] VIBRATION 이 THERM 뒤 — 넘겨받은 열하중(KMM 램프 *LOAD_THERMAL_VARIABLE·곡선·ICPower *LOAD_THERMAL_D3PLOT)이 진동 덱에
+         남았다 → THERM 진입(A41)과 같은 규칙으로 지움(잔류응력만), 사용자 원문 열하중은 그대로 + ⚠️. VibrationSet.json scenario_mode
+         가 '%DROP%' 그대로 → VibrationLoad. 열하중 없는 VIB 덱은 바이트 그대로(GOLDEN)
 """
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,6 +39,7 @@ FAILS = []
 PRINT_GOLDEN = "--print-golden" in sys.argv
 GOLDEN = {   # 바꾸기 전 나무(cb52a60)에서 --print-golden 으로 뽑은 sha256
     "a111_no_angles_rc": "da78dea5432657683c853201163165cdeba4597ac9cfee8e5400a26bd25dfb16",
+    "a112_vib_plain": "e9c7a1758fd12edbc3d5bec532069cb9299dbea2f955e9f8292ec30892f7e549",
 }
 
 
@@ -248,7 +253,74 @@ def test_a111():
           all(tr[d] == f"2,{dx[want[d]]},0.0,0.0" for d in want), str(tr))
 
 
-TESTS = {"A115": test_a115, "A111": test_a111}
+# ── [A112] VIBRATION 이 THERM 뒤 — 넘겨받은 열하중 정리·VibrationSet.json scenario_mode ──────────
+VIB_BODY = ("Direction,Z\nLoadType,Force\nRelativeMode,Explicit\nLoadCurve\n0.0,0.0\n0.0005,500.0\n0.001,0.0\nEndLoadCurve\n"
+            "PartFactors\n1,1.0\n2,0.5\nEndPartFactors\n")
+UNI = "ThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,-40\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+
+
+def vib_opt(model, header=""):
+    return f"*Inputfile\n{model}\n{header}*Mode\nVIBRATION_LOAD,1\n**VibrationLoad,1\n{VIB_BODY}**EndVibrationLoad\n*End\n"
+
+
+def kmm_again(d, opt, name="opt2.txt"):
+    """같은 작업 폴더에서 KMM 을 한 번 더(앞 단계 출력 덱을 입력으로) → (종료 코드, 로그)."""
+    (Path(d) / name).write_text(opt)
+    r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), name], cwd=d, capture_output=True, text=True, timeout=900)
+    return r.returncode, r.stdout + r.stderr
+
+
+def read(p):
+    p = Path(p)
+    return p.read_text(errors="replace") if p.exists() else ""
+
+
+def test_a112():
+    print("[A112] VIBRATION 이 THERM 뒤 — 넘겨받은 열하중(*LOAD_THERMAL_*·램프 곡선)을 정리, VibrationSet.json scenario_mode VibrationLoad")
+    # GOLDEN — 열하중이 없는 덱의 VIB 덱은 바꾸기 전과 같다
+    d, rc, log = t1.kmm("z1_a112g", vib_opt("model.k"), model=t1.model_stack())
+    golden("a112_vib_plain", read(Path(d) / "model_vib.k"), "열하중 없는 덱 → VIB 덱 = 바꾸기 전과 바이트 같음")
+    if PRINT_GOLDEN:
+        return
+
+    # (1) THERM(UniformChamber) 덱 → VIB
+    d, rc0, _ = t1.kmm("z1_a112_u", t1.therm_opt(UNI), model=t1.model_stack())
+    rc, log = kmm_again(d, vib_opt("model_therm.k"))
+    t = read(Path(d) / "model_therm_vib.k")
+    c = t1.cards(t)
+    check("(1) THERM(UniformChamber) 덱 → VIB: *LOAD_THERMAL_VARIABLE 0(예전 1 — 진동 단계 t=0 부터 온도 램프가 다시 돌았다)·램프 곡선 "
+          "없음·CTE 카드 그대로·정리 한 줄",
+          rc0 == 0 and rc == 0 and c.get("LOAD_THERMAL_VARIABLE", 0) == 0 and "ThermLoad_temp_curve" not in t
+          and "VibLoad_Z_curve" in t and c.get("MAT_ADD_THERMAL_EXPANSION", 0) == 2 and "VIBRATION_LOAD" in log
+          and "열하중 제거" in log, f"rc={rc0}/{rc} {c} " + log[-500:])
+
+    # (2) ICPower pass2(구조) 덱 → VIB — 온도 파일 하중 *LOAD_THERMAL_D3PLOT(데이터 카드 없음)
+    p2 = "ThermalType,ICPower\nPhase,structural\nUnitSystem,SI\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+    d, rc0, _ = t1.kmm("z1_a112_p2", t1.therm_opt(p2), model=t1.model_stack())
+    c0 = t1.cards(read(Path(d) / "model_therm.k"))
+    rc, log = kmm_again(d, vib_opt("model_therm.k"))
+    c = t1.cards(read(Path(d) / "model_therm_vib.k"))
+    check("(2) ICPower pass2 덱(*LOAD_THERMAL_D3PLOT 1) → VIB: 0 (예전 1 — 진동 실행 줄엔 온도 파일 T= 가 없다)",
+          rc0 == 0 and rc == 0 and c0.get("LOAD_THERMAL_D3PLOT") == 1 and c.get("LOAD_THERMAL_D3PLOT", 0) == 0,
+          f"{c0.get('LOAD_THERMAL_D3PLOT')} → {c.get('LOAD_THERMAL_D3PLOT')} " + log[-300:])
+
+    # (3) 입력 덱의 사용자 *LOAD_THERMAL_VARIABLE(KMM 램프 곡선 아님)은 그대로 두고 알린다
+    user_lt = t1.model_stack().replace("*END\n", "*DEFINE_CURVE\n" + t1.f10(77) + f"{0.0:>20}{1.0:>20}\n{1.0:>20}{1.0:>20}\n"
+                                       + "*LOAD_THERMAL_VARIABLE\n" + t1.f10(0, 0, 0) + t1.f10("1.0", "20.0", 77) + "*END\n")
+    d, rc, log = t1.kmm("z1_a112_user", vib_opt("model.k"), model=user_lt)
+    c = t1.cards(read(Path(d) / "model_vib.k"))
+    check("(3) 사용자 *LOAD_THERMAL_VARIABLE(곡선 77)은 지우지 않는다(예전처럼 1) + ⚠️ 한 줄(진동에도 그 온도 하중이 걸린다)",
+          rc == 0 and c.get("LOAD_THERMAL_VARIABLE") == 1 and "⚠️" in log and "LOAD_THERMAL_VARIABLE" in log, f"rc={rc} {c} " + log[-400:])
+
+    # (4) RunDirectoryMode 산출 메타 VibrationSet.json — scenario_mode
+    d, rc, log = t1.kmm("z1_a112_meta", vib_opt("model.k", "*RunDirectoryMode,True,out\n"), model=t1.model_stack())
+    js = sorted(Path(d).glob("out/Run_*/VibrationSet.json"))
+    m = json.loads(js[0].read_text()) if js else {}
+    check("(4) VibrationSet.json scenario_mode = VibrationLoad (예전 자리표시 '%DROP%')",
+          rc == 0 and m.get("scenario_mode") == "VibrationLoad", f"rc={rc} {m.get('scenario_mode')} {[p.name for p in js]}")
+
+
+TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112}
 
 
 def main():
