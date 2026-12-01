@@ -483,6 +483,19 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     gate_parser.add_argument('--canary', default=None, help='카나리아 DOE 목록(예 1,5,10) — 이미 돈 런을 본다')
     gate_parser.add_argument('--json', default=None, help='보고 JSON 경로 (기본 <output_dir>/gate_report.json)')
 
+    # ========================================================================
+    # 진동(VIBRATION) — 등록 소스 목록·시나리오 검사 (docs/vibration_massive/PHASES.md 빌드 점검 명령, A66)
+    # ========================================================================
+    lvs_parser = subparsers.add_parser(
+        'list-vibration-sources', help='진동 vibration_source 에 쓸 수 있는 source_type·base_curve kind·relative_mode 목록')
+    lvs_parser.add_argument('--json', action='store_true', help='JSON 한 줄로 {sources, curve_kinds, relative_modes}')
+    vs_parser = subparsers.add_parser(
+        'validate-scenario', help='scenario.json 을 prepare 처럼 읽어 검사만 한다 — runner_config 를 쓰지 않는다 '
+                                  '(끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 넘음 · 3 보지 않는 형식)')
+    vs_parser.add_argument('scenario', help='scenario.json 경로')
+    vs_parser.add_argument('--yes', action='store_true',
+                           help='진동 DOE 가 environment.max_doe_count 를 넘어도 통과로 본다 (prepare --yes 와 같다)')
+
     args = parser.parse_args()
 
     # Execute command
@@ -526,6 +539,10 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
         cmd_sites(args)
     elif args.command == 'gate':
         cmd_gate(args)
+    elif args.command == 'list-vibration-sources':
+        cmd_list_vibration_sources(args)
+    elif args.command == 'validate-scenario':
+        cmd_validate_scenario(args)
     else:
         parser.print_help()
         sys.exit(1)
@@ -4360,6 +4377,66 @@ def cmd_gate(args):
     if R.get("tied"):
         print(f"  TIED 결속 {len(R['tied'])}개(사람 점검) — {out} 의 tied")
     sys.exit(1 if R["verdict"] == "reject" else 0)
+
+
+def cmd_list_vibration_sources(args):
+    """진동 vibration_source 에 쓸 수 있는 것 — 등록표(VibrationSource)에서 읽는다(A66, 컴파일본 등록 확인에도 쓴다)."""
+    import json
+    from Runner.VibrationSource import list_curve_kinds, list_registered_sources, list_relative_modes
+    data = {"sources": list_registered_sources(), "curve_kinds": list_curve_kinds(),
+            "relative_modes": list_relative_modes()}
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False))
+        return
+    print(f"진동 source_type {len(data['sources'])}개: " + ", ".join(data["sources"]))
+    print(f"base_curve kind: " + ", ".join(data["curve_kinds"]))
+    print(f"relative_mode: " + ", ".join(data["relative_modes"]))
+    print("키·사례: KooChainRun --help VIBRATION")
+
+
+def cmd_validate_scenario(args):
+    """scenario.json 을 prepare 의 Designer 처럼 읽어 검사만 한다 — runner_config·보조 스크립트를 쓰지 않는다(A66).
+
+    끝 코드 0 통과 · 1 오류(파일·JSON·시나리오 값) · 2 진동 DOE 가 environment.max_doe_count 를 넘음 ·
+    3 보지 않는 형식(최상위 mode part_validation·drop_weight_impact). 사전 해석(endtime_presim)·충격 조건 대표 고르기처럼
+    runner_config 를 쓸 때 하는 일은 하지 않는다 — prepare 에서 한다.
+    """
+    import json
+    from Runner.CumulativeDesigner import CumulativeDesigner
+    from Runner.VibrationSource import DOEExplosionError
+    path = Path(args.scenario).resolve()
+    if not path.exists():
+        print(f"❌ 시나리오 파일이 없다: {path}")
+        sys.exit(1)
+    try:
+        user_config = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as e:
+        print(f"❌ JSON 으로 읽지 못했다: {path} — {e}")
+        sys.exit(1)
+    if not isinstance(user_config, dict):
+        print(f"❌ scenario.json 맨 위가 객체가 아니다: {path}")
+        sys.exit(1)
+    top_mode = user_config.get("mode")
+    if top_mode in ("part_validation", "drop_weight_impact"):
+        print(f"⚠️  최상위 mode {top_mode} 형식은 validate-scenario 가 보지 않는다 — KooChainRun prepare 로 확인할 것")
+        sys.exit(3)
+    print(f"시나리오: {path}")
+    try:
+        designer = CumulativeDesigner(user_config, scenario_dir=str(path.parent), assume_yes=bool(args.yes))
+        runner_config = designer.parse_user_config()
+    except DOEExplosionError as e:
+        print(f"❌ {e}")
+        sys.exit(2)
+    except Exception as e:  # 시나리오 값 오류 — prepare 와 같은 까닭을 traceback 없이
+        print(f"❌ {type(e).__name__}: {e}")
+        sys.exit(1)
+    for sc in runner_config.scenarios:
+        modes = list(dict.fromkeys(s.mode for s in sc.steps))
+        n_doe = len({s.doe_index for s in sc.steps})
+        doe_txt = f"DOE {n_doe}" if sc.steps else "DOE 는 prepare 가 정한다(impact_conditions 대표 고르기)"
+        print(f"  · {sc.scenario_name}: 스텝 {sc.total_steps} · 모드 {modes} · {doe_txt}")
+    print(f"✅ 시나리오 검사 통과 — 시나리오 {len(runner_config.scenarios)}개 (runner_config 는 쓰지 않았다)")
+
 
 if __name__ == '__main__':
     main()

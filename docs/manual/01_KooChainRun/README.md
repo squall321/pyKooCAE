@@ -48,6 +48,10 @@ argparse 정의 출처: 각 `*_parser = subparsers.add_parser(...)` 블록 L63�
 
 전역 옵션: `--version` (출력 `KooChainRun 1.4.0`, L56).
 
+> 위 표 뒤에 생긴 명령은 `KooChainRun --help commands` 가 정본이다. 진동(2026-11-28 A66):
+> `KooChainRun list-vibration-sources [--json]` — 등록된 진동 source_type·base_curve kind·relative_mode(컴파일본 등록 확인에도 쓴다).
+> `KooChainRun validate-scenario scenario.json [--yes]` — prepare 의 Designer 처럼 읽어 검사만(runner_config·보조 스크립트 안 씀), 끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 넘음 · 3 보지 않는 형식(part_validation·drop_weight_impact). 진동 vibration_source 의 모르는 키는 ⚠️(prepare 도).
+
 ### 커맨드별 한 줄 요약 (parser `help` 문구 발췌)
 
 | 커맨드 | `help` (코드 근거) |

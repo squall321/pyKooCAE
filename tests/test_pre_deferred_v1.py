@@ -787,6 +787,80 @@ def test_a65():
     check("등록 목록에 curve_library", "curve_library" in list_registered_sources(), str(list_registered_sources()))
 
 
+# ── [A66] list-vibration-sources·validate-scenario ──────────────
+def test_a66():
+    print("[A66] KooChainRun list-vibration-sources · validate-scenario (runner_config 를 쓰지 않는 검사)")
+    from Runner.VibrationSource import list_registered_sources
+    tmp = new_tmp("v1_a66_list_")
+    code, out = cli(["list-vibration-sources"], tmp)
+    regs = list_registered_sources()
+    check("list-vibration-sources → 종료 0 · 등록 소스 전부 · kind · relative_mode",
+          code == 0 and all(s in out for s in regs) and len(regs) >= 5 and "library_lookup" in out
+          and "VolumeProportional" in out, f"{code} {out[-400:]}")
+    code, out = cli(["list-vibration-sources", "--json"], tmp)
+    try:
+        js = json.loads(out)
+        good = code == 0 and js["sources"] == regs and "csv" in js["curve_kinds"] and js["relative_modes"] == [
+            "Explicit", "VolumeProportional"]
+    except Exception as e:  # noqa: BLE001
+        good = False
+    check("list-vibration-sources --json → {sources, curve_kinds, relative_modes}", good, out[-300:])
+    # validate-scenario
+    cases = {}
+    tmp = new_tmp("v1_a66_ok_")
+    write_scenario(tmp, vib_user(tmp, SOURCES["per_cap"], env={"max_doe_count": 10}))
+    cases["ok"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    tmp = new_tmp("v1_a66_unknown_")
+    write_scenario(tmp, vib_user(tmp, dict(SOURCES["per_cap"], distribution="mass_proportional", _comment="x"),
+                                 env={"max_doe_count": 10}))
+    cases["unknown"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    tmp = new_tmp("v1_a66_resolver_")
+    write_scenario(tmp, vib_user(tmp, {"resolver": "per_cap", "cap_part_id": 101, "direction": "Z", "base_curve": CURVE}))
+    cases["resolver"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    tmp = new_tmp("v1_a66_guard_")
+    write_scenario(tmp, vib_user(tmp, SOURCES["per_cap"], env={"max_doe_count": 2}))
+    cases["guard"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    cases["guard_yes"] = (tmp, cli(["validate-scenario", "scenario.json", "--yes"], tmp))
+    tmp = new_tmp("v1_a66_badjson_")
+    Path(tmp, "scenario.json").write_text("{bad json", encoding="utf-8")
+    cases["badjson"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    cases["missing"] = (tmp, cli(["validate-scenario", "nope.json"], tmp))
+    tmp = new_tmp("v1_a66_pv_")
+    write_scenario(tmp, {"project_name": "PV", "mode": "part_validation", "model_file": "model.k"})
+    cases["pv"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    tmp = new_tmp("v1_a66_drop_")
+    write_scenario(tmp, drop_test005(tmp))
+    cases["drop"] = (tmp, cli(["validate-scenario", "scenario.json"], tmp))
+    no_rc = all(not os.path.exists(os.path.join(t, "runner_config.json")) for t, _ in cases.values())
+    (c, o) = cases["ok"][1]
+    check("올바른 진동 시나리오 → 종료 0 · '통과' · DOE 3 · runner_config 안 씀",
+          c == 0 and "통과" in o and "DOE 3" in o and no_rc, f"{c} {o[-400:]}")
+    (c, o) = cases["unknown"][1]
+    check("모르는 키 distribution → 종료 0 · ⚠️ 모르는 키 ['distribution'] (_comment 는 조용히)",
+          c == 0 and "모르는 키" in o and "distribution" in o and "_comment" not in o, f"{c} {o[-400:]}")
+    (c, o) = cases["resolver"][1]
+    check("resolver·cap_part_id(설계 문서 꼴) → 종료 1 · ⚠️ 모르는 키 · ❌ source_type 필요 · traceback 없음",
+          c == 1 and "resolver" in o and "source_type" in o and "❌" in o and "Traceback" not in o, f"{c} {o[-400:]}")
+    (c, o) = cases["guard"][1]
+    (c2, o2) = cases["guard_yes"][1]
+    check("가드 넘음 → 종료 2 · --yes 면 종료 0", c == 2 and "max_doe_count" in o and c2 == 0, f"{c} {o[-200:]} | {c2} {o2[-200:]}")
+    (c, o) = cases["badjson"][1]
+    (c2, o2) = cases["missing"][1]
+    check("깨진 JSON → 종료 1 · 없는 파일 → 종료 1", c == 1 and "JSON" in o and c2 == 1, f"{c} {o[-200:]} | {c2} {o2[-200:]}")
+    (c, o) = cases["pv"][1]
+    check("mode part_validation → 종료 3(보지 않음 — prepare 로)", c == 3 and "part_validation" in o, f"{c} {o[-300:]}")
+    (c, o) = cases["drop"][1]
+    check("DROP Test_005 → 종료 0 · DOE 100", c == 0 and "DOE 100" in o, f"{c} {o[-300:]}")
+    # prepare 도 모르는 키를 알린다 — runner_config 는 그대로
+    tmp = new_tmp("v1_a66_prep_")
+    rc, out, text = designer_prepare(tmp, vib_user(tmp, dict(SOURCES["per_cap"], distribution="equal")))
+    check("prepare 도 ⚠️ 모르는 키 distribution · runner_config == 바꾸기 전",
+          "모르는 키" in out and "distribution" in out and digest(tmp, {"rc": text}) == GOLDEN["vib_per_cap.rc"], out[-300:])
+    tmp = new_tmp("v1_a66_ex_")
+    rc, out, text = designer_prepare(tmp, example_vibration(tmp))
+    check("vibration_example.json(_comment 키들) → 모르는 키 알림 없음", "모르는 키" not in out, out[-300:])
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -797,7 +871,7 @@ def print_golden():
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65}
+TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65, "A66": test_a66}
 
 
 def main():

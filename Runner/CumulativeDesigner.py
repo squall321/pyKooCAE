@@ -62,7 +62,7 @@ from Runner.PartMoveDOE import (
 try:
     from Runner.VibrationSource import (
         VibrationLoadSpec, VibrationContext, parse_vibration_source,
-        resolve_max_doe_count, check_doe_count_guard
+        resolve_max_doe_count, check_doe_count_guard, unknown_vibration_keys
     )
 except ImportError:
     VibrationLoadSpec = None
@@ -70,6 +70,7 @@ except ImportError:
     parse_vibration_source = None
     resolve_max_doe_count = None
     check_doe_count_guard = None
+    unknown_vibration_keys = None
 
 
 @dataclass
@@ -641,6 +642,11 @@ class CumulativeDesigner:
         # parse_vibration_source 시그니처: (config: dict, ctx: VibrationContext) -> VibrationLoadSpec
         # ctx 에는 scenario_dir 등 컨텍스트 전달 (P2+ max_doe_count 가드 진입로).
         vibration_source_cfg = scenario_cfg.get("vibration_source", {})
+        # 파서가 읽지 않는 키는 말없이 빠진다 — 알린다(A66, runner_config 는 그대로). '_' 로 시작하는 주석 키는 뺀다
+        _unknown = unknown_vibration_keys(vibration_source_cfg)
+        if _unknown:
+            print(f"⚠️  [VIB] vibration_source 의 모르는 키 {_unknown} — 쓰지 않는다 "
+                  f"(source_type {vibration_source_cfg.get('source_type')!r} 가 읽는 키는 KooChainRun --help VIBRATION)")
         # DOE 폭증 가드 상한 (보강 결정 H, 사용자 결정 B12) — environment.max_doe_count, 없으면 기본 500 + ⚠️ 한 줄.
         # runner_config 는 바뀌지 않는다(environment 는 받은 그대로 복사).
         max_doe, max_doe_is_default = resolve_max_doe_count(self.user_config.get("environment"))

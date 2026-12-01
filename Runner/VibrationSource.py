@@ -170,17 +170,22 @@ def check_doe_count_guard(candidate_n: int, ctx: VibrationContext, what: str = "
 # 모듈 전역 registry — 데코레이터가 import 시점에 정적으로 채움.
 # Nuitka 컴파일 산출물에서도 동일하게 동작 (Verify1-Q2 확인).
 _VIBRATION_PARSERS: Dict[str, Callable[[dict, VibrationContext], VibrationLoadSpec]] = {}
+# 소스마다 vibration_source 최상위에서 읽는 키 (등록할 때 같이 적는다 — 모르는 키 알림용, A66)
+_SOURCE_KEYS: Dict[str, frozenset] = {}
+# 모든 소스가 읽는 최상위 키. '_' 로 시작하는 키(_comment 등)는 주석으로 본다
+_COMMON_KEYS = frozenset({"source_type", "direction", "load_type", "relative_mode", "base_curve", "reference_part"})
 
 
-def register_vibration_source(name: str) -> Callable:
+def register_vibration_source(name: str, keys=()) -> Callable:
     """진동 source resolver 등록 데코레이터.
 
     사용:
-        @register_vibration_source("explicit_factors")
+        @register_vibration_source("explicit_factors", keys=("explicit_factors", "case_name"))
         def _parse_explicit_factors(config, ctx): ...
 
     Args:
         name: scenario.json `source_type` 값과 일치하는 registry 키.
+        keys: 이 소스가 vibration_source 최상위에서 더 읽는 키 (_COMMON_KEYS 밖). 모르는 키 알림에 쓴다.
 
     Returns:
         decorator — 원본 함수를 그대로 반환 (래핑 없음).
@@ -193,9 +198,21 @@ def register_vibration_source(name: str) -> Callable:
         if name in _VIBRATION_PARSERS:
             raise RuntimeError(f"Duplicate vibration source: {name}")
         _VIBRATION_PARSERS[name] = fn
+        _SOURCE_KEYS[name] = frozenset(keys)
         return fn
 
     return deco
+
+
+def unknown_vibration_keys(config: dict) -> List[str]:
+    """vibration_source 최상위의 모르는 키 (그 source_type 이 읽지 않는 키). source_type 을 모르면 모든 소스의 키를 안다고 본다.
+    '_' 로 시작하는 키는 주석이라 뺀다. 파서는 모르는 키를 읽지 않으므로 말없이 빠진다 — prepare·validate-scenario 가 알린다."""
+    if not isinstance(config, dict):
+        return []
+    src = config.get("source_type")
+    known = set(_COMMON_KEYS) | (set(_SOURCE_KEYS[src]) if src in _SOURCE_KEYS
+                                 else set().union(*_SOURCE_KEYS.values()) if _SOURCE_KEYS else set())
+    return sorted(k for k in config if not str(k).startswith("_") and k not in known)
 
 
 def parse_vibration_source(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
@@ -214,8 +231,9 @@ def parse_vibration_source(config: dict, ctx: VibrationContext) -> VibrationLoad
     """
     src = config.get("source_type")
     if src is None:
+        hint = " (설계 문서의 'resolver' 는 'source_type' 이다)" if "resolver" in config else ""
         raise ValueError(
-            f"vibration_source.source_type is required. "
+            f"vibration_source.source_type is required{hint}. "
             f"Registered: {sorted(_VIBRATION_PARSERS)}"
         )
     if src not in _VIBRATION_PARSERS:
@@ -229,6 +247,16 @@ def parse_vibration_source(config: dict, ctx: VibrationContext) -> VibrationLoad
 def list_registered_sources() -> List[str]:
     """등록된 source_type 목록 반환 (smoke test / CLI 조회용)."""
     return sorted(_VIBRATION_PARSERS)
+
+
+def list_curve_kinds() -> List[str]:
+    """등록된 base_curve kind 목록 (KooChainRun list-vibration-sources)."""
+    return sorted(_CURVE_MATERIALIZERS)
+
+
+def list_relative_modes() -> List[str]:
+    """받는 relative_mode (정규화한 이름, KMM 이 아는 것)."""
+    return list(dict.fromkeys(_RELATIVE_MODE_ALIASES.values()))
 
 
 # ---------------------------------------------------------------------------
@@ -532,7 +560,7 @@ def resolve_components(config: dict, ctx: VibrationContext) -> Dict[str, Any]:
 # 4. P1 등록 — explicit_factors
 # ---------------------------------------------------------------------------
 
-@register_vibration_source("explicit_factors")
+@register_vibration_source("explicit_factors", keys=("explicit_factors", "case_name"))
 def _parse_explicit_factors(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
     """`explicit_factors` resolver — 사용자 명시 [(pid, factor), ...] 그대로 사용.
 
@@ -638,7 +666,7 @@ def _parse_explicit_factors(config: dict, ctx: VibrationContext) -> VibrationLoa
 # 5. P2+ 진입로 (TODO — 본 PR 미구현)
 # ---------------------------------------------------------------------------
 
-@register_vibration_source("per_cap")
+@register_vibration_source("per_cap", keys=("per_cap",))
 def _parse_per_cap(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
     """`per_cap` resolver — cap PID 리스트 → 각 캡 1 DOE (N=len(cap_pids)).
 
@@ -727,7 +755,7 @@ def _parse_per_cap(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
         doe_reference_parts=doe_refs,
     )
 
-@register_vibration_source("circuit_group")
+@register_vibration_source("circuit_group", keys=("circuit_group",))
 def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
     """`circuit_group` resolver — 회로별 일괄 amplitude → 각 회로 1 DOE.
 
@@ -826,7 +854,7 @@ def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSp
 _COMB_NAME_MAX = 80   # VIB_COMB_<pid>-<pid>-… 이 이보다 길면 VIB_COMB_<번호> (Run 폴더·alias 이름 길이)
 
 
-@register_vibration_source("cap_combination")
+@register_vibration_source("cap_combination", keys=("cap_combination", "cap_pool", "select_k", "amplitude"))
 def _parse_cap_combination(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
     """`cap_combination` resolver — cap_pool 에서 select_k 개를 고르는 조합 C(N, k) 마다 DOE 1 개 (P3).
 
@@ -932,7 +960,7 @@ def _library_part_factors(block: dict) -> List[Tuple[int, float]]:
     return [(_as_pid(p, "curve_library.parts 원소"), amplitude) for p in parts]
 
 
-@register_vibration_source("curve_library")
+@register_vibration_source("curve_library", keys=("curve_library",))
 def _parse_curve_library(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
     """`curve_library` resolver — 곡선 사전(폴더)의 시간 이력마다 DOE 1 개, 파트는 모든 DOE 가 같다 (DECISIONS Q6).
 

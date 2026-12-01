@@ -152,6 +152,8 @@ KooChainRun validate-scenario Examples/vibration_source/scenario_A_single_cap.js
 
 실패 시 fallback: `build_KooChainRun_python312.sh`에 `--include-package=jsonschema_specifications --include-package-data=jsonschema_specifications` 추가 (Verify1-Q5 대응).
 
+> **구현 상태 (2026-11-28 A66)** — `KooChainRun list-vibration-sources [--json]`(등록표에서 source_type·base_curve kind·relative_mode) 와 `KooChainRun validate-scenario <scenario.json> [--yes]`(prepare 의 Designer 처럼 읽어 검사만, runner_config 안 씀 — 끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 · 3 보지 않는 형식)가 있다. **jsonschema 를 쓰지 않는다** — 검사는 실제 파서(등록표·곡선·가드)를 돌리는 의미 검사라 위 fallback 이 필요 없다. vibration_source 의 모르는 키는 prepare·validate-scenario 가 ⚠️ 로 알린다(등록할 때 `register_vibration_source(name, keys=…)` 로 소스가 읽는 키를 적는다).
+
 ---
 
 ## 회귀 검증 체크리스트 (기존 DROP/IMPACT E2E 회귀 X)

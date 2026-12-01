@@ -44,6 +44,8 @@ TOPICS = [
     Topic("commands", "명령 목록과 순서 — prepare → submit → status → collect/postprocess", aliases=["명령", "command", "workflow", "순서"], body=[
         "  KooChainRun prepare scenario.json [-o runner_config.json]   시나리오 → runner_config.json (+ 모드별 준비물)",
         "  KooChainRun prepare scenario.json --yes                     진동 DOE 가 environment.max_doe_count 를 넘어도 계속",
+        "  KooChainRun validate-scenario scenario.json [--yes]         prepare 처럼 읽어 검사만 (runner_config 안 씀, 끝 코드 0/1/2/3)",
+        "  KooChainRun list-vibration-sources [--json]                 진동 source_type·base_curve kind·relative_mode 목록",
         "  KooChainRun submit runner_config.json [--nodes 2 --jobs-per-node 4 --ncpu-per-job N --partition P --sequential]",
         "                                                              Slurm 제출. jobs.json 에 잡 기록",
         "  KooChainRun status runner_config.json [--watch]             진행 상황",
@@ -497,8 +499,10 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
                        verify={"kind": "cumulative", "doe_count": 2, "modes": ["VIBRATION"], "step": 1,
                                "step_expect": {"Direction": "X", "LoadType": "Acceleration",
                                                "RelativeMode": "VolumeProportional"}})],
-     notes=["진동 모드에는 dtmin 이 배선돼 있지 않다."],
-     related=["THERM"])
+     notes=["진동 모드에는 dtmin 이 배선돼 있지 않다.",
+            "vibration_source 의 모르는 키(설계 문서의 resolver·distribution 등)는 파서가 읽지 않는다 — prepare·validate-scenario 가 ⚠️ 로 알린다"
+            "('_' 로 시작하는 키는 주석). 쓸 수 있는 소스·kind 는 KooChainRun list-vibration-sources."],
+     related=["THERM", "validate-scenario", "list-vibration-sources"])
 
 THERM = _scenario("Therm_85C", {
     "thermal": {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": 85,
@@ -638,6 +642,10 @@ CMDS = [
     ("keeper", "후처리 지킴이 — 리포트 없는 끝난 런만 deep 배열 잡 하나로", "KooChainRun keeper runner_config.json… [--interval 30] [--dry-run] [--mem 400G]"),
     ("sites", "IMPACT 자리 표(sites.csv)", "KooChainRun sites runner_config.json [--csv 경로] [--face TOP]"),
     ("gate", "제출 전 덱 관문 — 거절이면 끝 코드 1", "KooChainRun gate runner_config.json [--canary 1,5,10]"),
+    ("list-vibration-sources", "진동 source_type·base_curve kind·relative_mode 목록 (등록표에서)",
+     "KooChainRun list-vibration-sources [--json]"),
+    ("validate-scenario", "scenario.json 검사만 — runner_config 를 쓰지 않는다. 끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 넘음 · "
+     "3 보지 않는 형식(part_validation·drop_weight_impact)", "KooChainRun validate-scenario scenario.json [--yes]"),
 ]
 for name, summary, usage in CMDS:
     mode(name, summary, category="명령", syntax=[usage, f"전체 옵션: KooChainRun {name} --help"])
