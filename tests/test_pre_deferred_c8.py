@@ -23,6 +23,9 @@
          덱으로 돌았다(조용한 중복) → 같은 키를 넘긴다. 판정: DOE·스텝마다 step_config.txt = 누적 러너 단계 설정(경로·RunDirectoryMode·
          *Info·*Description·RunID 줄 빼고), 배열 작업(실제 KMM)의 덱·DTI 설정 = 누적 러너 것, DOE 둘 덱이 다르다(이동이 실렸다).
          상대 *INCLUDE 는 KMM 이 덱에 풀어 담아(Run_1/DropSet.k 에 *INCLUDE 줄이 없다 — [A186] (4)) 옮길 것이 없다
+  [A188] KooChainRun health 가 large-scale 단계 폴더의 덱을 단계 마무리(finish-step)가 남긴 provenance.json 에서만 찾아, 그 기록이 없는
+         캠페인(health 블록·postprocess.enabled 없음)은 덱 없이 판정했다(목표 시각 d3hsp·단위 모름) → provenance 덱, 없으면 Run_1/DropSet.k.
+         health <runner_config>·health <단계 폴더> 둘 다. 판정 규칙(invalid 종료 1 · 그 밖 0)은 그대로, provenance 덱이 있으면 그것이 먼저
 """
 import json
 import os
@@ -431,7 +434,91 @@ def test_a185():
           f"{len(d1)} {len(d2)}")
 
 
-TESTS = {"A184": test_a184, "A186": test_a186, "A185": test_a185}
+# ── [A188] large-scale health — finish-step 기록이 없어도 Run_1/DropSet.k 로 덱을 잡는다 ─────────────────────────
+REAL_RUN = Path("/data/koopark/Test_005_Fibonacci_100/output/Run_20260602_200105_01cc5f")   # 실제 정상 런(C4 A88 시험과 같은 것)
+
+
+def ls_step(proj, t, normal=True):
+    """C7 뒤 large-scale 단계 폴더 하나(runid_XXXXX/Step001) — 실제 정상 런의 d3hsp·mes0000·glstat·step_config 를 단계 폴더에 바로,
+    덱은 KMM Run 폴더 Run_1/DropSet.k(링크 — 배열 작업이 LS-DYNA 에 넘기는 자리), provenance.json 없음(health 블록·postprocess 가
+    없어 finish-step 이 돌지 않은 캠페인). normal=False 면 정상 종료 문구를 지운다."""
+    step = Path(proj) / f"runid_{t:05d}" / "Step001"
+    (step / "Run_1").mkdir(parents=True)
+    for n in ("d3hsp", "mes0000", "glstat"):
+        text = (REAL_RUN / "Output" / n).read_text(encoding="utf-8", errors="replace")
+        if not normal:
+            text = text.replace("N o r m a l    t e r m i n a t i o n", " " * 36)
+        (step / n).write_text(text, encoding="utf-8")
+    (step / "step_config.txt").write_text((REAL_RUN / "step_config.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    os.symlink(REAL_RUN / "DropSet.k", step / "Run_1" / "DropSet.k")
+    return step
+
+
+def health_call(kcr, target):
+    """KooChainRun health <target> (binout 없이) → (화면, 종료 코드)."""
+    import argparse
+    import contextlib
+    import io
+    args = argparse.Namespace(target=str(target), thresholds=None, no_binout=True, no_write=False, json=False, config=None, deck=None)
+    buf, code = io.StringIO(), 0
+    try:
+        with contextlib.redirect_stdout(buf):
+            kcr.cmd_health(args)
+    except SystemExit as e:
+        code = e.code
+    return buf.getvalue(), code
+
+
+def hjson(step):
+    p = Path(step, "health.json")
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+
+
+def test_a188():
+    print("[A188] large-scale 캠페인 health — finish-step 기록(provenance.json)이 없으면 Run_1/DropSet.k 로 덱을 잡는다(판정 규칙은 그대로)")
+    kcr = c5.load_kcr()
+    root = Path(new_tmp("c8_a188_"))
+    proj = root / "data" / "LsC8"
+    s_ok, s_bad = ls_step(proj, 0), ls_step(proj, 1, normal=False)
+    (root / "output").mkdir()
+    rcp = root / "runner_config.json"
+    rcp.write_text(json.dumps({"project": {"name": "LsC8", "output_dir": str(root / "output"),
+                                           "model_file": str(REAL_RUN / "DropSet.k")},
+                               "environment": {"ncpu": 1}, "health": {"binout": False}}, indent=1), encoding="utf-8")
+    (root / "jobs.json").write_text(json.dumps({"mode": "large-scale", "project_dir": str(proj), "jobs": {}}), encoding="utf-8")
+    out, code = health_call(kcr, rcp)
+    h_ok, h_bad = hjson(s_ok), hjson(s_bad)
+    table = (root / "output" / "health_table.csv")
+    check("(1) health <runner_config>(large-scale, provenance 없음) — 단계 폴더 둘을 덱 ENDTIM 기준으로(예전엔 '생성 덱 없음'·d3hsp 기준)",
+          [h.get("target_end_time_source") for h in (h_ok, h_bad)] == ["덱 ENDTIM", "덱 ENDTIM"]
+          and not any("생성 덱 없음" in (h.get("missing") or []) for h in (h_ok, h_bad))
+          and table.is_file() and str(s_ok) in table.read_text(encoding="utf-8"),
+          f"{[(h.get('target_end_time_source'), h.get('missing')) for h in (h_ok, h_bad)]} {out[-300:]}")
+    check("  (1) 판정 규칙은 그대로 — 정상 종료 문구 없는 단계는 invalid, 정상은 invalid 아님 · 단위(덱)를 안다",
+          h_bad.get("verdict") == "invalid" and h_ok.get("verdict") in ("valid", "warn") and h_ok.get("units"),
+          f"{h_ok.get('verdict')} {h_bad.get('verdict')} {h_ok.get('units')} {h_ok.get('reasons')}")
+
+    # (2) 단계 폴더 하나(health runid_XXXXX/StepYYY) — 같은 덱, 끝 코드 규칙(invalid 1 · 그 밖 0) 그대로
+    for p in (s_ok, s_bad):
+        Path(p, "health.json").unlink()
+    o1, c1 = health_call(kcr, s_ok)
+    o2, c2 = health_call(kcr, s_bad)
+    check("(2) health <단계 폴더> — 덱 ENDTIM 기준 · 정상 단계 종료 0 · 정상 종료 문구 없는 단계 invalid 종료 1",
+          hjson(s_ok).get("target_end_time_source") == "덱 ENDTIM" and hjson(s_bad).get("target_end_time_source") == "덱 ENDTIM"
+          and c1 == 0 and c2 == 1, f"{c1} {c2} {o1[-200:]} {o2[-200:]}")
+
+    # (3) finish-step 기록이 있으면 그 덱이 먼저(예전 그대로) — ENDTIM 을 바꾼 사본을 provenance.json 의 덱으로
+    alt = root / "alt_DA.k"
+    alt.write_text((REAL_RUN / "DropSet.k").read_text(encoding="utf-8").replace(" 5.000e-03  10000000", " 2.500e-03  10000000", 1),
+                   encoding="utf-8")
+    Path(s_ok, "provenance.json").write_text(json.dumps({"deck": {"path": str(alt)}}), encoding="utf-8")
+    Path(s_ok, "health.json").unlink()
+    health_call(kcr, rcp)
+    check("(3) provenance.json 의 덱이 있으면 그것(ENDTIM 0.0025)이 먼저 — Run_1/DropSet.k(0.005)가 아니다",
+          abs((hjson(s_ok).get("target_end_time") or 0) - 0.0025) < 1e-12, str(hjson(s_ok).get("target_end_time")))
+
+
+TESTS = {"A184": test_a184, "A186": test_a186, "A185": test_a185, "A188": test_a188}
 
 
 def main():

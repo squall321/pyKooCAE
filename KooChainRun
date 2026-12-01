@@ -4349,6 +4349,27 @@ def _health_line(H):
     return f"{H.get('verdict'):8s} {os.path.basename(H['run_dir'])}  {r}"
 
 
+def _ls_step_deck(step_dir):
+    """A188 — large-scale 단계 폴더(<project_dir>/runid_XXXXX/StepYYY)의 생성 덱: 단계 마무리(finish-step)가 남긴 provenance.json 의
+    덱, 그 파일이 없으면 KMM Run 폴더의 Run_1/DropSet.k(배열 작업이 LS-DYNA 에 넘기는 자리 — A159). 둘 다 없으면 provenance 에 적힌 덱
+    (없으면 None — evaluate_run 이 고정 이름을 찾는다, 예전 그대로). 예전엔 finish-step 기록(health 블록·postprocess.enabled 가 있을 때만
+    생긴다)이 없으면 덱 없이 판정했다(목표 시각을 d3hsp 로·단위 모름)."""
+    from Runner.RunProvenance import read_json
+    from Runner.LargeScaleDOEManager import LS_RUN_DIR
+    deck = ((read_json(os.path.join(step_dir, "provenance.json")) or {}).get("deck") or {}).get("path")
+    run_deck = os.path.join(step_dir, LS_RUN_DIR, "DropSet.k")
+    if (not deck or not os.path.isfile(deck)) and os.path.isfile(run_deck):
+        return run_deck
+    return deck
+
+
+def _is_ls_step_dir(path):
+    """large-scale 단계 폴더 꼴(…/runid_XXXXX/StepYYY)인가 — 누적 Run_* 폴더는 아니다."""
+    import re
+    p = os.path.abspath(path)
+    return bool(re.fullmatch(r"Step\d+", os.path.basename(p)) and re.fullmatch(r"runid_\d+", os.path.basename(os.path.dirname(p))))
+
+
 def cmd_health(args):
     import csv
     import glob
@@ -4361,7 +4382,7 @@ def cmd_health(args):
         pp, hc = rc.get("postprocess") or {}, rc.get("health") or {}
         H = evaluate_run(target, thresholds=th, use_binout=not args.no_binout,
                          post_sif=hc.get("post_sif") or pp.get("sif_path") or "/opt/apptainers/SmartTwinPostprocessor.sif",
-                         deck=getattr(args, "deck", None))
+                         deck=getattr(args, "deck", None) or (_ls_step_deck(target) if _is_ls_step_dir(target) else None))   # A188
         if not args.no_write:
             write_health(target, H)
         if args.json:
@@ -4385,16 +4406,14 @@ def cmd_health(args):
         Hs.append(evaluate_run(rd, thresholds=th, use_binout=not args.no_binout, post_sif=post_sif,
                                mode=modes.get(os.path.basename(rd))))
     # A88 — large-scale 캠페인(jobs.json mode large-scale)은 <project_dir>/runid_XXXXX/StepYYY 단계 폴더(산출물이 그 폴더에 바로 있다).
-    # 덱은 단계 마무리(finish-step)가 남긴 provenance.json 의 덱(고정 이름이 아니다)
+    # 덱은 단계 마무리(finish-step)가 남긴 provenance.json 의 덱(고정 이름이 아니다), 그 기록이 없으면 Run_1/DropSet.k(A188)
     from Runner.LargeScaleJobs import load_jobs as _ls_jobs
     _ls = _ls_jobs(os.path.dirname(os.path.abspath(target)))
     if _ls is not None:
-        from Runner.RunProvenance import read_json as _rj
         for rd in sorted(glob.glob(os.path.join(_ls.get("project_dir") or "", "runid_*", "Step*"))):
             if not os.path.isfile(os.path.join(rd, "d3hsp")):
                 continue
-            deck = ((_rj(os.path.join(rd, "provenance.json")) or {}).get("deck") or {}).get("path")
-            Hs.append(evaluate_run(rd, thresholds=th, use_binout=not args.no_binout, post_sif=post_sif, deck=deck))
+            Hs.append(evaluate_run(rd, thresholds=th, use_binout=not args.no_binout, post_sif=post_sif, deck=_ls_step_deck(rd)))
     flags = campaign_outliers(Hs, th)
     for H in Hs:
         extra = flags.get(H["run_dir"])

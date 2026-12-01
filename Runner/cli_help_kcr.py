@@ -700,7 +700,8 @@ CMDS = [
      "KooChainRun harvest [테스트폴더] [--top 20] [--hot-only] [--yield 350] [--impact-map] [--from-scenario scenario.json]"),
     ("provenance", "런 출처 기록 보기(provenance.json — 없으면 지금 파일로 다시 만든다)", "KooChainRun provenance Run_* [--config runner_config.json]"),
     ("manifest", "끝난 런 귀환 매니페스트(return_manifest.jsonl)", "KooChainRun manifest runner_config.json [--since 2026-11-17T00:00] [-o 경로]"),
-    ("health", "정상 종료·건강 판정(health.json · health_table.csv — large-scale 캠페인이면 runid_*/Step* 단계 폴더)",
+    ("health", "정상 종료·건강 판정(health.json · health_table.csv — large-scale 캠페인이면 runid_*/Step* 단계 폴더, 덱은 finish-step "
+     "기록·없으면 Run_1/DropSet.k)",
      "KooChainRun health Run_* | runner_config.json [--thresholds 문턱.json] [--no-binout] [--json] [--config rc.json] [--deck 덱.k]"),
     ("finish-step", "large-scale 단계 하나를 LS-DYNA 뒤에 마무리 — 출처·건강 판정·deep 후처리(배열 스크립트가 부른다, health 블록·"
      "postprocess.enabled 가 있을 때). 끝 코드 0 · 1 health invalid(적용 — .lock 안 씀) · 3 deep 만 실패 · 2 인자 오류. health 블록이 "
