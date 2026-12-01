@@ -128,6 +128,17 @@ T1 골든예제 run.sh e2e / T2 밀폐 보이드 orientation / T3 다중 솔리�
 - 구 r5·h 1: 육면체 5340·피라미드 1228·사면체 10723, 0.2초. h 0.25: 45.5만·1만·11만, 6초·RSS 668 MB(tetra 추정 406만).
 - 체적 폐합 상대 오차 0~3e-16, 면 해시 정합, air.stl 수밀 — 구·속 빈 상자(보이드)·두 솔리드·판 구멍·세 솔리드·U 자 주머니·모서리 맞닿은 상자·미터 단위 모두.
 
+- 실제 ECAD STEP(`Examples/ODB/…multiscale_CU*.stp`, size_guard 끔): CU_14(솔리드 1, h 0.05) 육면체 10.9만·피라미드 2.4만·사면체 23.7만
+  5초 · CU_2(3, h 0.05) 23.7만 사면체 6초 · CU(273 → 공동 셸 75, h 0.15) 사면체 13.6만 43초(tetra 40초) — 모두 체적 폐합 ~1e-14·정합.
+  CU 는 트레이스가 얇아 버퍼 minSICN 0.0002(tetra 도 0.0002).
+
+### 찾은 기존 결함(고치지 않음 — 보고만)
+- **air.stl 방향 보정이 rtree 없이 bbox 근사로 떨어진다.** `_fix_air_stl_orientation._depth` 의 `trimesh.contains` 가 venv312(rtree 없음)에서
+  늘 ModuleNotFoundError → `inside = True`(bbox 포함). bbox 가 겹치는 공동 셸(ECAD 트레이스)은 깊이가 짝수로 세여 뒤집히지 않는다 —
+  CU.stp 에서 공동 셸 75 중 20 이 공기-외향이 아니고 air.stl signed volume 이 +0.167(+0.29%, faceting 오차로 잘못 보고), tetra·hex_core 같음.
+  헥사 코어의 요소 체적 합(박스 − 이산 솔리드 58.0553)이 참값. 고치려면 감김수(AirMeshHexCore._winding)로 포함을 본다 — bbox 가
+  맞던 입력은 산출이 그대로.
+
 ### 남은 것
-- 실제(비합성) STEP 헥사 코어 실증, 코어 국부 세분(지금은 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 지금은 폴백).
+- 코어 국부 세분(지금은 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 지금은 폴백), 컴파일 KAM(Nuitka) 스모크(scipy.sparse.csgraph 등 — 다음 빌드).
 - 매뉴얼 html(airmesh.html)은 표·§10 만 손봤다 — 새 §4 하위 절은 md 에만.

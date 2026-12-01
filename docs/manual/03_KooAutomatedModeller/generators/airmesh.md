@@ -370,4 +370,5 @@ cd /home/koopark/serviceApptainers/appt313/opt/pyKooCAE
 
 ## 10. 범위 밖 (v1 미구현)
 
-- `mesh.mode: "hex_core"` 는 2026-12-01 구현했다([E10](#e10-헥사-코어--피라미드-전이-meshmode-hex_core)·[§4](#meshmode-hex_core-헥사-코어)). 남은 범위 밖: 코어의 국부 세분(코어는 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 폴백), 실제(비합성) STEP 에서의 헥사 코어 실증.
+- `mesh.mode: "hex_core"` 는 2026-12-01 구현했다([E10](#e10-헥사-코어--피라미드-전이-meshmode-hex_core)·[§4](#meshmode-hex_core-헥사-코어)). 남은 범위 밖: 코어의 국부 세분(코어는 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 폴백).
+- ⚠ air.stl 방향 보정은 rtree 가 없으면 셸 포함을 bbox 로 근사한다 — bbox 가 겹치는 공동 셸(ECAD 트레이스 등)은 법선이 틀릴 수 있다(tetra·hex_core 같음, 체적 검증의 signed volume 이 틀어진다).

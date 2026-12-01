@@ -56,4 +56,6 @@
 - [x] discrete sandwich 버퍼(좌표-정확 재매핑, 스킨 삼각형 수 불변) — 영역(스킨 덩어리 안 − 솔리드, 보이드)마다 볼륨
 - [x] 게이트: 체적 폐합 + assert_conformal + watertight — 체적 상대 1e-9(실측 ~1e-16), 면 해시, air.stl 수밀(기존 검증)
 - [x] fallback_to_tetra 자동 폴백 + 패딩 하한 (buffer_layers+2)·h — 하한 미달은 박스를 키우지 않고 폴백(산출 = tetra 바이트 같음), 시험 tests/test_pre_deferred_k2.py [A71b]
-- [ ] 실제(비합성) STEP 헥사 코어 실증 · 코어 국부 세분(지금은 균일 칸)
+- [x] 실제(비합성) STEP 헥사 코어 실증 — ECAD CU_14·CU_2·CU(273 솔리드) 모두 체적 폐합·정합(시험 밖 실측, AirMesh_context-notes 2026-12-01)
+- [ ] 코어 국부 세분(지금은 균일 칸) · 컴파일 KAM 헥사 코어 스모크(다음 빌드)
+- [ ] (발견) air.stl 방향 보정이 rtree 없이 bbox 근사 — bbox 겹치는 공동 셸 방향 틀림(ECAD CU.stp 20/75, tetra 도 같음)
