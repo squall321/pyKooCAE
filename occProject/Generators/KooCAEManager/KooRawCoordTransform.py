@@ -197,7 +197,7 @@ def inertia_bodies(dk):
         if tok[0] == "PART" and "INERTIA" in tok[1:]:
             extra = sum(o in tok for o in ("REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "FIELD"))
             for lines, fmt, block, pos in dk.blocks(kw, keep_blank=True, where=True):
-                # 끝 빈 줄도 마지막 개체의 빈 카드(초기 속도 등)로 센다 — 리더가 파트로 읽을 때와 같은 자리(미룬 일 A01, part_inertia_groups)
+                # 끝 빈 줄도 마지막 개체의 빈 카드(초기 속도 등)로 센다 — 리더가 파트로 읽을 때와 같은 자리(미룬 일 A01, part_option_groups)
                 core, tail = len(lines), list(range(pos[-1] + 1 if pos else 0, len(block)))
                 lines, pos = lines + [str(block[i]) for i in tail], pos + tail
                 k = 0

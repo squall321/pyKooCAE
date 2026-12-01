@@ -1305,11 +1305,12 @@ class KooDynaImporter():
                     created.dynaPartKeyword = "*PART_CONTACT"
                     created.dynaPartExtraCards = [part[9]]
                 self.elementManager[id] = elementManager
-        # *PART_…INERTIA… 도 *PART 처럼 파트로 — 예전엔 원문으로만 지나가 그 파트의 요소가 사라졌다(rc 3, 미룬 일 A01). 관성·옵션 카드는
-        # 원문 블록 줄 보기(InertiaCards)로 지니고 파트 기록기가 그 글을 그대로 쓴다(TRANSFORM·DROP 원점 이동이 고친 원문 줄도 따라간다).
-        # 몸체 질량은 카드 TM 이다 — 질량특성(KooRigidBodyProperties)·진동 질량은 이 파트 요소의 밀도 질량을 세지 않는다(R16 *PART Remark 3)
+        # *PART_{OPTION…}(*PART_INERTIA·_PRINT 등)도 *PART 처럼 파트로 — 예전엔 원문으로만 지나가 그 파트의 요소가 사라졌다(rc 3, 미룬
+        # 일 A01·A118). 관성·옵션 카드는 원문 블록 줄 보기(PartOptionCards)로 지니고 파트 기록기가 그 글을 그대로 쓴다(TRANSFORM·DROP 원점
+        # 이동이 고친 원문 줄도 따라간다). INERTIA 면 몸체 질량은 카드 TM 이다 — 질량특성(KooRigidBodyProperties)·진동 질량은 이 파트 요소의
+        # 밀도 질량을 세지 않는다(R16 *PART Remark 3). INERTIA 없는 변형은 보통 파트처럼 요소 밀도로 센다(inertiaCards 없음)
         for kw, piKeyword in list(dynaKeywords.items()):
-            if not isinstance(piKeyword, PartInertia) or not piKeyword.ok:
+            if not isinstance(piKeyword, PartOptions) or not piKeyword.ok:
                 continue
             self.keywordInterpreted[kw] = True
             for part in piKeyword.getPartList():
@@ -1327,7 +1328,9 @@ class KooDynaImporter():
                 created = newPart if newPart is not None else self.partManager.parts.get(id)
                 if created is not None:
                     created.dynaPartKeyword = "*" + kw
-                    created.dynaPartExtraCards = created.inertiaCards = part[9]
+                    created.dynaPartExtraCards = part[9]
+                    if piKeyword.inertia:
+                        created.inertiaCards = part[9]
                 self.elementManager[id] = elementManager
         if modePartComposite == "PART_COMPOSITE":
             parts = partCompositeKeyword.getPartList()

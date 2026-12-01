@@ -232,12 +232,13 @@ def a04():
     t = R.read(d, "model_trans.k")
     check("[A04] *PART 의 이름 SECID 에 맞는 단면이 없다 — 🔴 알림(이름), SECID 는 예전처럼 0",
           rc == 0 and "🔴" in log and "'skinsec'" in log and R.part_cards(t).get(2, (None,))[0] == 0, f"rc={rc} " + log[-400:])
-    # 원문으로 지나가는 *PART_PRINT 도 그 이름을 쓴다 — 글을 바꿀 수 없어 번호를 매기지 않는다(예전처럼 단면 버림) + 🔴
-    # (*PART_INERTIA 는 미룬 일 A01 부터 파트로 읽어 이름도 번호로 바꾼다 — tests/test_pre_deferred_r5.py)
-    inert = "*PART_PRINT\nprinted\n" + f10(9, "skinsec", 1) + f10(0)
+    # 원문으로 지나가는 *PART 변형도 그 이름을 쓴다 — 글을 바꿀 수 없어 번호를 매기지 않는다(예전처럼 단면 버림) + 🔴
+    # (*PART_INERTIA·*PART_PRINT 등은 미룬 일 A01·A118 부터 파트로 읽어 이름도 번호로 바꾼다 — tests/test_pre_deferred_r5.py·r6.py.
+    #  원문으로 남는 꼴은 나눌 수 없는 블록 — 여기서는 PRINT 카드가 빠진 *PART_PRINT)
+    inert = "*PART_PRINT\nprinted\n" + f10(9, "skinsec", 1)
     d, rc, log = R.run("a04_inertia", {"model.k": a04_deck(extra=inert)})
     t = R.read(d, "model_trans.k")
-    check("[A04] 원문 *PART_PRINT 도 쓰는 이름 — 번호를 매기지 않고 🔴(그 까닭), *PART_PRINT 원문 그대로",
+    check("[A04] 원문으로 남는 *PART_PRINT(PRINT 카드 빠짐)도 쓰는 이름 — 번호를 매기지 않고 🔴(그 까닭), *PART_PRINT 원문 그대로",
           "🔴" in log and "*PART_PRINT" in log and "skinsec" in t and 2 not in sections(t), f"rc={rc} {sections(t)} " + log[-400:])
     # 어느 *PART 도 쓰지 않는 이름 단면 — 예전처럼 읽지 않고 알림(유령 단면 막기, 리뷰 X)
     d, rc, log = R.run("a04_unref", {"model.k": a04_deck(part2="*PART\nskin\n" + f10(2, 1, 1), sec="*SECTION_SHELL\n" + f10("abc", 2)
