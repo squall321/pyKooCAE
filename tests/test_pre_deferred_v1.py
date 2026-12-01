@@ -593,7 +593,7 @@ def test_a61():
     try:
         rc, out, _ = designer_prepare(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 120}))
         good = rc["scenario"]["doe_count"] == 120
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         good = False
     check("C(10,3)=120 == max_doe_count 120 → 통과", good)
     tmp = new_tmp("v1_a61_over_")
@@ -645,7 +645,7 @@ def test_a61():
     try:
         rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
         good = rc["scenario"]["doe_count"] == 3
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         good = False
     check("최상위 cap_pool·select_k(설계 문서 꼴) → C(3,2) = 3", good)
     # CLI — --yes 없이 넘으면 종료 2, --yes 면 0
@@ -731,7 +731,7 @@ def test_a65():
             "kind": "library_lookup", "library_path": "./vibration_curves", "history_id": "vib_001"}),
             env={"max_doe_count": 10}))
         good = rc["scenario"]["doe_vibrations"]["1"]["1"]["load_curve"] == want
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         good = False
     check("kind library_lookup(./vibration_curves + vib_001) → 같은 4점", good)
     # ⑤ curve_library — 곡선 파일마다 DOE, 곡선은 DOE 마다 다르다
@@ -764,7 +764,7 @@ def test_a65():
         good = (rc["scenario"]["doe_count"] == 2 and vib["1"]["1"]["case_name"] == "VIB_c_step"
                 and vib["2"]["1"]["load_curve"] == [[0.0, 0.0], [0.5, 5.0], [1.0, 0.0]]
                 and vib["1"]["1"]["factors"] == {"4": 1.0, "9": 2.0})
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         good = False
     check("curve_library histories 차례 그대로(.csv 붙여도 됨) · part_factors", good)
     # 가드는 파일을 읽기 전에 — 셋째 파일이 깨져 있어도 수(3 > 2)로 먼저 멈춘다
@@ -802,7 +802,7 @@ def test_a66():
         js = json.loads(out)
         good = code == 0 and js["sources"] == regs and "csv" in js["curve_kinds"] and js["relative_modes"] == [
             "Explicit", "VolumeProportional"]
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         good = False
     check("list-vibration-sources --json → {sources, curve_kinds, relative_modes}", good, out[-300:])
     # validate-scenario

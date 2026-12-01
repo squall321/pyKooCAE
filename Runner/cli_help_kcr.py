@@ -466,7 +466,7 @@ VIB_VOL = _scenario("Vib_Volume", {}, {
                                        "BOTH": {"parts": [1, 2], "reference_part": 1}}}},
     "cumulative": {"num_steps": 1, "mode_sequence": ["VIBRATION"]}})
 
-mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명시·캡별·회로별 DOE)",
+mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트(또는 절점·세그먼트 셋) 계수 (명시·캡별·회로별·조합·곡선 사전·셋 DOE)",
      category="시나리오 모드", aliases=["vib", "진동", "vibration", "가진"],
      when=["부품별 가진 하중 케이스를 만들 때"],
      syntax=['cumulative.mode_sequence: ["VIBRATION"] (또는 "VIB")', "scenarios[].vibration_source"],
