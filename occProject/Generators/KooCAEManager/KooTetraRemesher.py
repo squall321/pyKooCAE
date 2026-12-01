@@ -144,7 +144,8 @@ def remesh_tetra_parts(dynaImporter, option):
                 E, rho, nu,
                 min_dt, current_target_edge, max_aspect, smooth_iter,
                 preserve_shared, gmsh_path, objective,
-                initialManager=getattr(dynaImporter, "initialManager", None)
+                initialManager=getattr(dynaImporter, "initialManager", None),
+                eid_floor=max(getattr(dynaImporter, "maxEID", 0) or 0, getattr(dynaImporter, "_raw_max_eid", 0) or 0)
             )
 
             if success and bad_count == 0:
@@ -164,15 +165,23 @@ def remesh_tetra_parts(dynaImporter, option):
             total_remeshed += 1
 
     print(f"\nRemeshTetra: {total_remeshed}/{len(pids)} 파트 리메시 완료")
+    # KMM 이 읽지 않는 원문 솔리드 셋(*SET_SOLID_GENERATE·_ADD 등)은 옛 요소 번호 그대로 나간다 — 알린다(미룬 일 A106)
+    interp = getattr(dynaImporter, "keywordInterpreted", {}) or {}
+    raw_sets = sorted(k for k in (getattr(dynaImporter.dynaManager, "_raw_keyword_dict", None) or {})
+                      if k.startswith("SET_SOLID") and not interp.get(k, False))
+    if total_remeshed and raw_sets:
+        print(f"  ⚠️ RemeshTetra: 원문 솔리드 셋({', '.join('*' + k for k in raw_sets)})은 KMM 이 읽지 않아 리메시한 파트의 옛 요소 번호를 "
+              f"그대로 쓴다 — 덱 확인")
 
 
 def _remesh_single_part(part, pid, nodeManager, partManager,
                         E, rho, nu,
                         min_dt, target_edge, max_aspect, smooth_iter,
-                        preserve_shared, gmsh_path, objective="quality", initialManager=None):
+                        preserve_shared, gmsh_path, objective="quality", initialManager=None, eid_floor=0):
     """단일 파트 리메시. MinDt 를 주면 gmsh 후보를 모델에 넣기 전에 재고(못 미치면 최소 크기를 키워 다시, 최대 3번), 어느 후보도
     원래 메시보다 낫지 않으면 원래 메시를 둔다. 파트 요소의 *INITIAL_STRESS_SOLID 는 가장 가까운 옛 요소 값으로 새 요소에 옮긴다
-    (미룬 일 A35)."""
+    (미룬 일 A35). 새 요소·절점 번호는 덱 최댓값(eid_floor = 원문 요소 EID 등) 뒤로, 파트 옛 요소를 담은 요소 셋은 새 요소로 바꾸거나
+    (모두 담았을 때) 옛 번호를 빼고 알린다(미룬 일 A106)."""
     from KooCAEManager.KooElement import (
         compute_element_stable_dt, compute_element_min_edge_length,
         SolidElement
@@ -390,6 +399,15 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
             else:
                 print(f"    ⚠️ 공유 노드 N{orig_nid} 매칭 실패 (dist={dist:.6f})")
 
+    # 새 요소·절점 번호는 지우기 전 덱 최댓값(이 파트 옛 번호·뿌리 요소·원문 요소 EID·절점 매니저 maxID) 뒤로 매긴다 — 예전엔 지운 뒤
+    # 남은 최댓값부터라 파트 옛 번호를 다시 받아, 옛 번호를 가리키던 카드(요소 셋·초기 조건·이력 출력 등)가 엉뚱한 새 요소·절점에
+    # 붙었다(미룬 일 A106)
+    root = getattr(partManager, "elementManager", None)
+    max_eid = max([eid_floor or 0] + list((getattr(root, "elements", None) or {}).keys())
+                  + [eid for p in list(partManager.parts.values()) + list(getattr(partManager, "partsRigid", {}).values())
+                     for eid in p.elementManager.elements])
+    max_nid = max([getattr(nodeManager, "maxID", 0) or 0] + list(nodeManager.nodes.keys()))
+
     # 기존 노드/요소 제거
     old_eids = list(elemMan.elements.keys())
     for eid in old_eids:
@@ -400,13 +418,6 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
                     del nodeManager.nodes[n.id]
         del elemMan.elements[eid]
     elemMan.maxID = 0
-
-    # 새 노드 추가
-    max_nid = max(nodeManager.nodes.keys()) if nodeManager.nodes else 0
-    max_eid = 0
-    for p in partManager.parts.values():
-        for eid in p.elementManager.elements:
-            max_eid = max(max_eid, eid)
 
     gmsh_to_real_nid = {}
     for gmsh_nid in sorted(new_nodes.keys()):
@@ -439,6 +450,7 @@ def _remesh_single_part(part, pid, nodeManager, partManager,
 
     print(f"    노드: {len(part_nids)} → {len(gmsh_to_real_nid)} (공유 {len(nid_map)}개 보존)")
     print(f"    요소: {old_num_elems} → {new_elem_count}")
+    _remap_solid_sets(partManager, set(old_eids), sorted(elemMan.elements), pid)
     if initialManager is not None:
         _remap_initial_stress(initialManager, old_cent, elemMan.elements, pid)
 
@@ -550,6 +562,41 @@ def _surface_area(segments, coord_of):
         for k in range(1, len(P) - 1):
             area += 0.5 * float(np.linalg.norm(np.cross(P[k] - P[0], P[k + 1] - P[0])))
     return area
+
+
+def _remap_solid_sets(partManager, old_eids, new_eids, pid):
+    """리메시한 파트의 옛 요소를 담은 요소 셋(*SET_SOLID — KMM 이 읽은 것)을 새 요소에 맞춘다. 파트 옛 요소를 모두 담은 셋은 그 자리를
+    새 요소 모두로 바꾸고, 일부만 담은 셋은 어느 새 요소에 맞는지 정할 수 없어 옛 번호를 빼고 알린다(비면 셋도 출력에서 빠진다 —
+    RemoveSetElements 가 알린다). 예전엔 옛 번호가 그대로 남아 덱에 없는 요소나 같은 번호를 받은 새 요소를 가리켰다(미룬 일 A106).
+    셸·빔 셋은 요소 종류가 달라 같은 번호라도 다른 요소다(R16 — 종류마다 번호)."""
+    from KooCAEManager.KooElement import SolidSet
+    root = getattr(partManager, "elementManager", None)
+    managers = [root] + [p.elementManager for p in partManager.parts.values()]
+    partial, emptied = [], []
+    for em in [m for i, m in enumerate(managers) if m is not None and all(m is not x for x in managers[:i])]:
+        sets = getattr(em, "sets", None) or {}
+        for key, s in list(sets.items()):
+            lst = getattr(s, "elemList", None)
+            if not isinstance(s, SolidSet) or not lst:
+                continue
+            hit = {e for e in lst if e in old_eids}
+            if not hit:
+                continue
+            rest = [e for e in lst if e not in old_eids]
+            if hit == old_eids:
+                s.elemList = rest + list(new_eids)
+                print(f"    요소 셋 *SET_SOLID {s.sid}: 파트 {pid} 옛 요소 {len(hit)}개 자리를 새 요소 {len(new_eids)}개로 바꿨다")
+                continue
+            partial.append(s.sid)
+            if rest:
+                s.elemList = rest
+            else:
+                del sets[key]
+                emptied.append(s.sid)
+    if partial:
+        print(f"    ⚠️ 요소 셋 *SET_SOLID {sorted(set(partial))[:10]} 은 파트 {pid} 옛 요소 일부만 담아 어느 새 요소에 맞는지 정할 수 없다 — "
+              f"옛 번호를 뺐다" + (f", 요소가 남지 않은 셋 {sorted(set(emptied))[:10]} 은 출력에서 뺐다" if emptied else "")
+              + "(셋을 가리키는 카드는 덱 확인)")
 
 
 def _remap_initial_stress(initialManager, old_cent, new_elements, pid):

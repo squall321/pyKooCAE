@@ -118,7 +118,8 @@ KooMeshModifier step_config.txt
 5. **결과 교체 + 검증** (`KooTetraRemesher.py:333-467`):
    - `.msh`(v2) 파싱: 노드 + 사면체만 추출 (`_read_msh`, `KooTetraRemesher.py:570`).
    - 공유 노드는 KDTree로 좌표 매칭(tolerance `1e-4`)하여 원본 NID로 유지 (`KooTetraRemesher.py:344-356`).
-   - 기존 노드/요소 삭제(공유 노드 제외) → 새 노드/요소를 max NID/EID 이후 번호로 추가 (`KooTetraRemesher.py:358-403`). 재료/섹션/PID는 그대로 유지(파트 컨테이너 자체는 보존).
+   - 기존 노드/요소 삭제(공유 노드 제외) → 새 노드/요소를 max NID/EID 이후 번호로 추가 (`KooTetraRemesher.py:358-403`). 재료/섹션/PID는 그대로 유지(파트 컨테이너 자체는 보존). (2026-12-01, 미룬 일 A106) 최댓값은 **지우기 전** 덱 값(이 파트 옛 번호·뿌리 요소·원문 요소 EID·절점 매니저 maxID)이다 — 예전엔 지운 뒤 남은 최댓값부터라 새 요소·절점이 파트 옛 번호를 다시 받아, 옛 번호를 가리키던 카드가 엉뚱한 새 요소·절점에 붙었다(같은 메시도 번호가 옛 최댓값 뒤로 밀린다).
+   - 요소 셋(KMM 이 읽은 `*SET_SOLID`): 파트 옛 요소를 모두 담은 셋은 그 자리를 새 요소 모두로 바꾸고, 일부만 담은 셋은 어느 새 요소에 맞는지 정할 수 없어 옛 번호를 빼고 ⚠️(비면 셋도 출력에서 빠진다). 원문 솔리드 셋(`*SET_SOLID_GENERATE`·`_ADD` 등)은 옛 번호 그대로라 ⚠️. 예전엔 옛 번호가 그대로 남았다.
    - 검증: 새 min dt / edge / aspect ratio 출력, 전후 비교 표 출력. `min_dt` 미달 또는 AR 초과 요소가 있으면 경고 (`KooTetraRemesher.py:408-462`).
 
 디스패치 시 출력 파일명에는 접미사 `_remesh`가 붙는다 (`KooMeshModifier.py:2803`).

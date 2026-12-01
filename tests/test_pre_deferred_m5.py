@@ -11,8 +11,10 @@
          거울의 재질 각·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, long 블록, 몸체 기준이 아닌 방향 곡선)은 그대로 + ⚠️
   [A106c] PART_VALIDATION_SPLIT 검증 덱의 접촉이 키워드 뒤 빈 '제목' 줄(옵션 없는 *CONTACT 는 카드 1 로 읽는다)과 SURFATYP 4(절점 셋 — 면 대
          면 접촉은 받지 않는다)였고 절점 좌표가 16.6f 라 자릿수를 잃었다 → 빈 줄 없이 SURFATYP 3(파트), 좌표는 KMM 절점 기록기와 같은 16.8e
+  [A106d] REMESH_TETRA 의 새 요소·절점이 지운 뒤 남은 최댓값부터 번호를 받아 파트 옛 번호를 다시 썼고, 옛 요소를 가리키던 요소 셋이 그대로
+         남았다 → 번호는 지우기 전 덱 최댓값 뒤로, 파트 옛 요소를 모두 담은 *SET_SOLID 는 새 요소로·일부만 담은 셋은 옛 번호를 빼고 ⚠️
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -249,7 +251,56 @@ def a106c():
           f"{cb[:3]}")
 
 
-TESTS = {"a134": a134, "a125": a125, "a106c": a106c}
+def solid_sets(t):
+    """*SET_SOLID(_TITLE) → {SID: [EID…]}(10칸)."""
+    out, lines = {}, t.splitlines()
+    i = 0
+    while i < len(lines):
+        h = lines[i].split()[0].upper() if lines[i].split() else ""
+        if h in ("*SET_SOLID", "*SET_SOLID_TITLE"):
+            rows = []
+            j = i + 1
+            while j < len(lines) and not lines[j].startswith("*"):
+                if lines[j].strip() and not lines[j].startswith("$"):
+                    rows.append(lines[j])
+                j += 1
+            if h.endswith("_TITLE") and rows:
+                rows = rows[1:]
+            if rows:
+                sid = R.try_(lambda: int(rows[0][:10]), None)
+                out[sid] = [x for r in rows[1:] for x in R.try_(lambda r=r: R.ints(r, 10), []) if x]
+            i = j
+            continue
+        i += 1
+    return out
+
+
+def a106d():
+    print("[A106] REMESH_TETRA — 새 요소·절점이 옛 번호를 다시 받던 것, 옛 요소를 가리키던 요소 셋")
+    import test_pre_deferred_m3 as M3
+    deck, tets, pts = M3.tet_cube(stress=False)
+    n_old = len(tets)
+    sets = ("*SET_SOLID\n" + f10(5) + "".join(f10(*list(range(1, n_old + 1))[k:k + 8]) for k in range(0, n_old, 8))
+            + "*SET_SOLID\n" + f10(6) + f10(1, 2, 3))
+    deck = deck.replace("*END\n", sets + "*END\n")
+    d, rc, log = R.run("m5_a106d", {"model.k": deck}, M3.remesh_opt())
+    t = R.read(d, "model_remesh.k")
+    el = R.try_(lambda: R.elements(t), {})
+    nd = R.try_(lambda: R.nodes(t), {})
+    ss = solid_sets(t)
+    check(f"[A106] 새 요소 번호가 옛 번호(1~{n_old})를 다시 받지 않는다 — 덱 최댓값 뒤로(예전엔 1 부터라 옛 번호를 가리키던 카드가 새 요소에 붙었다)",
+          rc == 0 and R.no_tb(log) and el and min(el) > n_old, f"rc={rc} 요소 {min(el) if el else '-'}~{max(el) if el else '-'} " + log[-300:])
+    old_n = max(pts)
+    # 파트가 하나라 옛 절점 1~64 는 모두 지워진다 — 남은 절점에 그 번호가 있으면 새 절점이 지운 번호를 다시 받은 것이다
+    check(f"[A106] 새 절점 번호도 옛 최댓값({old_n}) 뒤로 — 지운 절점 번호(1~{old_n})를 다시 받지 않는다",
+          nd and min(nd) > old_n, f"절점 {min(nd) if nd else '-'}~{max(nd) if nd else '-'}")
+    check("[A106] 파트 옛 요소를 모두 담은 요소 셋 5 는 새 요소 모두로 바뀐다",
+          sorted(ss.get(5, [])) == sorted(el), f"셋 5 {len(ss.get(5, []))}개 · 요소 {len(el)}개 {sorted(ss.get(5, []))[:5]}")
+    check("[A106] 옛 요소 일부(1·2·3)만 담은 요소 셋 6 은 새 요소로 옮길 수 없어 출력에서 빠지고 ⚠️",
+          6 not in ss and any("⚠️" in l and "셋" in l and "6" in l for l in log.splitlines()), f"{ss.get(6)} " + log[-400:])
+
+
+TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d}
 
 
 def main():
