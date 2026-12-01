@@ -189,6 +189,8 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 - 실패한 DOE는 `sys.exit(1)`로 종료되며, 시나리오 status 집계도 함께 갱신됩니다
   (`CumulativeScenarioRunner.py:827-829`).
 
+- (2026-12-01 A186) 1 단계 KMM 은 원래 모델(`project.model_file`)을 읽고 결과를 `Run_<id>/` 에 쓴다. 예전엔 KMM 이 모델 옆에도 리더 덤프 `<모델>_dump.k`·기본 출력 `<모델>_drop.k`(IMPACT 는 `_dwit.k`)를 써서 — 읽는 곳은 없다(strace 확인) — DOE 가 같은 두 파일을 함께 썼고, 모델 폴더가 읽기 전용이면 그 쓰기에서 KMM 이 멈춰 모든 DOE 가 1 단계에서 실패했다(`KooMeshModifier failed`). 이제 RunDirectoryMode 로 Run 폴더에 덱을 쓰는 단계(DROP·IMPACT·THERM·VIBRATION)는 모델 옆에 아무것도 쓰지 않는다 — Run 폴더 산출물은 바이트 그대로다.
+
 ---
 
 ## 6. 개발 현황

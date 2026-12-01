@@ -595,7 +595,8 @@ class KooDynaImporter():
         fileNamewithoutext = os.path.splitext(os.path.basename(filePath))[0]
         ext = os.path.splitext(os.path.basename(filePath))[1]
         self.dynaManager.SetInputPath(filePath)
-        outFilePath = os.path.join(folderPath, fileNamewithoutext + "_dump.k")
+        # 리더 덤프 자리 — dumpPath 를 주면 그곳(KMM RunDirectoryMode 는 os.devnull — 미룬 일 A186), 아니면 예전처럼 입력 옆
+        outFilePath = getattr(self, "dumpPath", None) or os.path.join(folderPath, fileNamewithoutext + "_dump.k")
         try:
             self.dynaManager.ReadInputFile(outFilePath,writeLog)
         except Exception as e:

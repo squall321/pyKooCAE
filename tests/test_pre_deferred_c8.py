@@ -11,6 +11,13 @@
          THERM·IMPACT·VIBRATION·REMAP 스텝도 말없이 그 DROP 설정으로 냈다(종료 0) → submit --mode large-scale·LargeScaleDOEManager 홀로
          ·validate-scenario --mode large-scale 이 🔴 한 줄(어느 스텝·일반 submit --mode cumulative 로)·종료 1, sbatch·스크립트·
          runid 폴더·jobs.json 없음. DROP 만 든 large-scale·누적 submit·--mode 없는 validate-scenario 는 그대로
+  [A186] 1 단계 KMM(RunDirectoryMode)이 원래 모델 옆에 <모델>_dump.k(리더 덤프)·<모델>_drop.k(기본 출력)를 썼다 — 읽는 곳은 없다(strace:
+         KMM·DTI·LS-DYNA 모두 Run 폴더 덱을 읽는다). DOE 들이 같은 두 파일을 함께 썼고(덱은 흐트러지지 않았다 — 동시·차례 덱 같음),
+         모델 폴더가 읽기 전용이면 그 쓰기에서 PermissionError 로 1 단계 KMM 이 종료 1(DOE 모두 실패) → KMM 은 RunDirectoryMode 로 Run
+         폴더에 덱을 쓰는 모드(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·VIBRATION_LOAD)가 마지막이면 둘 다 쓰지 않는다.
+         기본 출력이 하위 폴더 인클루드를 모델 폴더에 베끼던 것(sub/parts.k → parts.k)도 함께. 판정: large-scale 배열 작업·누적 러너
+         동시 실행에 부산물 없음·덱 같음, 읽기 전용 모델 폴더에서 1 단계가 돈다, 인클루드 모델의 모델 폴더가 그대로(덱은 인클루드를
+         풀어 담는다), RunDirectoryMode 없는 KMM(·Run 폴더에 쓰지 않는 TRANSFORM)은 예전처럼 입력 옆에 쓴다
 """
 import json
 import os
@@ -163,7 +170,161 @@ def test_a184():
           codea == 0 and codeb == 0 and outa == outb and "✅" in outa, f"{codea} {codeb} {outa[-300:]} | {outb[-300:]}")
 
 
-TESTS = {"A184": test_a184}
+# ── [A186] 1 단계 KMM DROP 이 원래 모델 옆에 <모델>_dump.k·_drop.k 를 쓰던 것 ─────────────────────────
+ANG2 = [{"name": "A", "roll": 15, "pitch": 10, "yaw": 0}, {"name": "B", "roll": 40, "pitch": 5, "yaw": 0}]
+DROP_SIM = {"height": 50, "tFinal": 0.001, "dt": 0.0001, "density": 1.9e-09, "youngs_modulus": 24000.0, "poisson_ratio": 0.15,
+            "drop_surface": {"type": "Plane", "size": [60, 60, 5], "mesh": [6, 6, 1]}}
+
+
+def two_doe_campaign(tag, steps=1):
+    """보드·칩 모델 · 각도 둘(DOE 둘) · DROP × steps — KMM·mpirun 은 C7 가짜 실행 파일 → (폴더, rc 경로, dict)."""
+    b = c7.fake_bin()
+    tmp = new_tmp(f"c8_{tag}_")
+    user = {"project_name": "C8Two", "base_dir": tmp, "simulation_params": json.loads(json.dumps(DROP_SIM)),
+            "scenarios": [{"scenario_name": "Two", "template": "model.k",
+                           "angle_source": {"source_type": "explicit", "explicit": {"angles": ANG2}},
+                           "cumulative": {"num_steps": steps, "mode_sequence": ["DROP"] * steps}}]}
+    tmp, rcp, rc = t1.kcr_campaign(tag, user)
+    rc["environment"].update(koomeshmodifier_path=b["kmm"], mpi_path=b["mpi"])
+    Path(rcp).write_text(json.dumps(rc, indent=2, ensure_ascii=False), encoding="utf-8")
+    return tmp, rcp, rc
+
+
+def side_files(tmp):
+    """모델 폴더에 KMM 이 쓴 부산물(<모델>_*.k — model_dump.k·model_drop.k 등) 이름들."""
+    return sorted(p.name for p in Path(tmp).glob("model_*.k"))
+
+
+def split_model(tmp):
+    """보드·칩 모델을 본 파일(노드·요소) + 하위 폴더 인클루드 sub/parts.k(*PART·*SECTION·*MAT) 로 — 본 파일이 상대 *INCLUDE sub/parts.k."""
+    head, rest = t1.model_stack().split("*NODE", 1)
+    Path(tmp, "sub").mkdir(exist_ok=True)
+    Path(tmp, "sub", "parts.k").write_text("*KEYWORD\n" + head.replace("*KEYWORD\n", "") + "*END\n")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*INCLUDE\nsub/parts.k\n*NODE" + rest)
+
+
+def array_env():
+    b = c7.fake_bin()
+    env = dict(os.environ, PATH=f"{b['safe']}:{os.environ['PATH']}", SLURM_ARRAY_JOB_ID="1001", PYTHONDONTWRITEBYTECODE="1",
+               MPLBACKEND="Agg")
+    env.pop("SLURM_JOB_ID", None)
+    return env
+
+
+def at_once(cmds):
+    """명령 여럿을 동시에 → [종료 코드]. 출력은 파이프가 아니라 파일로(파이프가 차면 앞 프로세스를 기다리느라 차례로 돌게 된다)."""
+    logs = Path(new_tmp("c8_logs_"))
+    procs = []
+    for i, (cmd, cwd, env) in enumerate(cmds):
+        with open(logs / f"{i}.out", "w") as f:
+            procs.append(subprocess.Popen(cmd, cwd=str(cwd), stdout=f, stderr=subprocess.STDOUT, env=env))
+    return [p.wait(timeout=1800) for p in procs]
+
+
+def run_tasks_at_once(script, tasks):
+    """배열 작업 여럿을 동시에 bash 로 → [종료 코드]."""
+    return at_once([(["bash", str(script)], Path(script).parent, dict(array_env(), SLURM_ARRAY_TASK_ID=str(t))) for t in tasks])
+
+
+def kcr_run_at_once(rcp, does, cwd):
+    """누적 러너(KooChainRun run <rc> --doe N)를 DOE 여럿 동시에 → [종료 코드]."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg")
+    env.pop("SLURM_JOB_ID", None)
+    return at_once([([PY, str(CODE / "KooChainRun"), "run", str(rcp), "--doe", str(d)], cwd, env) for d in does])
+
+
+def statuses(rc):
+    try:
+        return sorted(v.get("status") for v in t1.runs_of(rc).values())
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def test_a186():
+    print("[A186] 1 단계 KMM DROP(RunDirectoryMode) 이 원래 모델 옆에 <모델>_dump.k·_drop.k 를 쓰지 않는다 — DOE 동시 쓰기·읽기 전용 모델 폴더")
+    # (1) large-scale — Step 1 배열 작업 둘을 동시에. 덱은 차례로 돈 것과 같다
+    tmp, rcp, rc = two_doe_campaign("a186_ls")
+    data = new_tmp("c8_a186_ls_data_")
+    out, code = ls_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001)))
+    proj, sh = Path(data, "C8Two"), c7.ls_scripts(tmp)[0]
+    rcs = run_tasks_at_once(sh, (0, 1))
+    conc = {t: c7.deck_body(c7.read(c7.step_dir(proj, 1, t) / "Run_1" / "DropSet.k")) for t in (0, 1)}
+    check("(1) large-scale Step 1 배열 작업 둘 동시 → 둘 다 종료 0 · .lock · 모델 폴더에 KMM 부산물(<모델>_*.k) 없음"
+          "(예전 model_dump.k·model_drop.k 를 DOE 가 함께 썼다)",
+          rcs == [0, 0] and all((c7.step_dir(proj, 1, t) / ".lock").is_file() for t in (0, 1)) and side_files(tmp) == [],
+          f"rc={rcs} 부산물={side_files(tmp)}")
+    data2 = new_tmp("c8_a186_ls2_data_")
+    ls_submit(rcp, data2, c5.Rec(C1.FakeSlurmLS(2001)))
+    seq = {t: (c7.run_array_task(sh, t).returncode, c7.deck_body(c7.read(c7.step_dir(Path(data2, "C8Two"), 1, t) / "Run_1"
+                                                                           / "DropSet.k"))) for t in (0, 1)}
+    check("  (1) 동시에 돈 덱(Run_1/DropSet.k) = 차례로 돈 덱 · DOE 둘 덱은 서로 다르다(각도)",
+          all(seq[t][0] == 0 and conc[t] and conc[t] == seq[t][1] for t in (0, 1)) and conc[0] != conc[1],
+          f"{[seq[t][0] for t in (0, 1)]} {[len(conc[t]) for t in (0, 1)]}")
+
+    # (2) 누적 러너 — KooChainRun run --doe 1·2 동시
+    tmp, rcp, rc = two_doe_campaign("a186_cum")
+    rcs = kcr_run_at_once(rcp, (1, 2), tmp)
+    check("(2) 누적 러너 run --doe 1·2 동시 → 둘 다 종료 0·completed · 모델 폴더에 KMM 부산물 없음",
+          rcs == [0, 0] and statuses(rc) == ["completed", "completed"] and side_files(tmp) == [],
+          f"rc={rcs} {statuses(rc)} 부산물={side_files(tmp)}")
+
+    # (3) 모델 폴더 읽기 전용(0555 — 모델 파일 0444) — 예전엔 부산물을 못 써 1 단계 KMM 이 종료 1(DOE 모두 실패)
+    tmp, rcp, rc = two_doe_campaign("a186_ro")
+    data = new_tmp("c8_a186_ro_data_")
+    ls_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001)))
+    proj, sh = Path(data, "C8Two"), c7.ls_scripts(tmp)[0]
+    os.makedirs(rc["project"]["output_dir"], exist_ok=True)          # 누적 러너 결과·로컬 실행 폴더는 쓸 수 있게(모델 폴더만 읽기 전용)
+    os.makedirs(rc["environment"]["apptainer_tmpdir"], exist_ok=True)
+    os.chmod(Path(tmp, "model.k"), 0o444)
+    os.chmod(tmp, 0o555)
+    try:
+        r = c7.run_array_task(sh, 0)
+        rcs = kcr_run_at_once(rcp, (1,), rc["project"]["output_dir"])
+        why = [ln for ln in r.stdout.splitlines() if "Permission" in ln or "❌" in ln][-2:]
+    finally:
+        os.chmod(tmp, 0o755)
+    check("(3) 읽기 전용 모델 폴더 — large-scale Step 1 배열 작업 종료 0·.lock · 누적 러너 run --doe 1 종료 0·completed",
+          r.returncode == 0 and (c7.step_dir(proj, 1, 0) / ".lock").is_file() and rcs == [0] and statuses(rc) == ["completed"],
+          f"배열 rc={r.returncode} {why} · 누적 rc={rcs} {statuses(rc)}")
+
+    # (4) 상대 *INCLUDE(하위 폴더)가 든 모델 — 예전엔 기본 출력이 인클루드를 모델 폴더에 베꼈다(sub/parts.k → parts.k). 이제 모델 폴더에
+    #     아무것도 쓰지 않는다. 덱은 인클루드를 풀어 담는다(*INCLUDE 줄 없음 — Run 폴더 덱만으로 돈다)
+    tmp, rcp, rc = two_doe_campaign("a186_inc")
+    split_model(tmp)
+    data = new_tmp("c8_a186_inc_data_")
+    ls_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001)))
+    before = sorted(p.name for p in Path(tmp).iterdir())
+    r = c7.run_array_task(c7.ls_scripts(tmp)[0], 0)
+    # 시험 캠페인은 apptainer_tmpdir 을 모델 폴더 안 apptmp 로 둔다(배열 스크립트가 만드는 잡 임시 폴더) — 그것은 빼고 본다
+    new = sorted({p.name for p in Path(tmp).iterdir()} - set(before) - {"apptmp"})
+    deck = c7.read(c7.step_dir(Path(data, "C8Two"), 1, 0) / "Run_1" / "DropSet.k")
+    check("(4) 하위 폴더 인클루드 모델 — 배열 작업 종료 0 · 모델 폴더에 새 파일 없음(예전 parts.k·model_dump.k·model_drop.k) · 덱에 "
+          "*INCLUDE 없이 두 파트",
+          r.returncode == 0 and not new and "*INCLUDE" not in deck.upper() and "Board_FR4" in deck and "Chip_Si" in deck,
+          f"rc={r.returncode} 새 파일={new}")
+
+    # (5) 대조 — 결과를 Run 폴더에 쓰지 않는 KMM 은 예전 그대로 입력 옆에 쓴다
+    d = Path(new_tmp("c8_a186_plain_"))
+    (d / "model.k").write_text(t1.model_stack())
+    drop_opt = ("*Inputfile\nmodel.k\n*Mode\nDROP_ATTITUDE,1\n**DropAttitude,1\nEulerRolling,15\nEulerPitching,10\nEulerYawing,0\n"
+                "Height,50\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nInitialAngularVelocityX,0\n"
+                "InitialAngularVelocityY,0\nInitialAngularVelocityZ,0\nOffsetDistance,0.05\nDensity,1.9e-09\n"
+                "YoungsModulus,24000.0\nPoissonRatio,0.15\ntFinal,0.001\ndt,0.0001\nDropSurface,Plane,60,60,5,6,6,1\n"
+                "**EndDropAttitude\n*End\n")
+    (d / "opt.txt").write_text(drop_opt)
+    r1 = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "opt.txt"], cwd=str(d), capture_output=True, text=True,
+                        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg"))
+    (d / "opt2.txt").write_text("*Inputfile\nmodel.k\n*RunDirectoryMode,True,runs\n*Mode\nTRANSFORM,1\n**Transform,1\n"
+                                "Translation,1,0,0\n**EndTransform\n*End\n")
+    r2 = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "opt2.txt"], cwd=str(d), capture_output=True, text=True,
+                        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg"))
+    check("(5) RunDirectoryMode 없는 DROP_ATTITUDE → 예전처럼 model_drop.k·model_dump.k · RunDirectoryMode 라도 Run 폴더에 쓰지 않는 "
+          "TRANSFORM → model_trans.k",
+          r1.returncode == 0 and r2.returncode == 0 and {"model_drop.k", "model_dump.k", "model_trans.k"} <= set(side_files(d)),
+          f"{r1.returncode} {r2.returncode} {side_files(d)}")
+
+
+TESTS = {"A184": test_a184, "A186": test_a186}
 
 
 def main():

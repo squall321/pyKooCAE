@@ -54,7 +54,7 @@ TOPICS = [
         "  종료 코드: 0 정상 · 1 오류(예외·입력) · 3 출력 .k 는 썼지만 요소가 빠졌다(로그 '🔴 요소 소실' — 그 .k 는 쓰지 말 것)",
         "",
         "출력 (입력 모델은 바꾸지 않는다)",
-        "  - <모델>_dump.k 는 읽은 모델을 다시 쓴 확인용 사본이다 (항상 생긴다).",
+        "  - <모델>_dump.k 는 읽은 모델을 다시 쓴 확인용 사본이다 (RunDirectoryMode 예외는 아래 줄 — 그 밖엔 늘 생긴다).",
         "  - 기본 결과: <모델><접미사>.k — 모드 여러 개면 접미사가 순서대로 붙는다 (model_pt_drop.k).",
         "    접미사  ELASTIC_TO_RIGID _etor · MATERIAL_EXCHANGE _mex · PART_LOCATION_DOE _pld · ERODING_MIN_DT _emdt",
         "            RIGIDIFY_SMALL_DT _rsdt · REMESH_TETRA _remesh · PART_VALIDATION_SPLIT _pvsplit · PART_EXCHANGE _pex",
@@ -68,6 +68,9 @@ TOPICS = [
         "    THERMAL_LOAD → Run_<시각>/ThermalSet.k · TRANSLATION_DOE → <모델>_TranslationDOE_<i>.k + .json",
         "    RIGID_DROP_ENDTIME → 작업 폴더에 <모델>_rigidbody.json · _surface.obj · _hull.obj · _endtime.csv · _impacts.csv",
         "  - *RunDirectoryMode,True,<폴더> 면 DROP_ATTITUDE 는 <폴더>/Run_<시각>_<해시>/DropSet.k 로 쓴다.",
+        "    마지막 모드가 Run 폴더에 덱을 쓰는 DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·VIBRATION_LOAD 면 입력 옆",
+        "    <모델>_dump.k·<모델><접미사>.k 는 쓰지 않는다(2026-12-01 — 여러 작업이 같은 모델을 함께 읽어도 같은 파일을 함께",
+        "    쓰지 않고, 모델 폴더가 읽기 전용이어도 돈다). 그 뒤에 다른 모드가 있으면 예전 그대로 둘 다 쓴다.",
     ]),
     Topic("chain", "한 옵션 파일에 여러 모드를 순서대로 적용", aliases=["여러모드", "연쇄", "multi", "순서"], body=[
         "*Mode 목록 순서대로 같은 모델에 차례로 적용하고 마지막에 한 번 저장한다.",
