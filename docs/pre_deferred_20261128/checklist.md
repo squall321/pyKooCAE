@@ -156,7 +156,7 @@
 - [ ] (R3 남김) 무니-리블린 읽기 전용 값을 RIGIDIFY_SMALL_DT·VIBRATION_LOAD 질량이 아직 안 읽음 — R5(A24) 와 같이
 
 - [x] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4 → **M4 46fa8cc·d140549 — 읽은 이름 그대로 읽고 씀(PIDL·PIDC·IFLAG, _SET 은 파트 셋), MERGE_K 오프셋, 지운 파트·비강체 파트 줄은 빼고 경고. 번호 없는 *CONSTRAINED_NODE_SET 자동 번호 겹침으로 빠지던 구속도. 🔴 KMM ELASTIC_TO_RIGID 가 쓰는 *CONSTRAINED_RIGID_BODY(단수)는 R16 에 없는 이름(C-1 확인 필요)**
-- [ ] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩
+- [x] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩 → **M5 6e094b6·a931c4f·ad7dcbf·ee9db13·821721d — PVS 접촉 SURFATYP 3·좌표 16.8e, REMESH 번호를 옛 최댓값 뒤로·셋 고침, Fast 되돌림 절점 경계, MERGE_K DISPLAY PID 오프셋, MERGE_K 하중·초기 조건·비반사·스프링백 경계 번호 밀기(IRIGID 0/1 플래그는 안 밂)**
 
 - [x] A107 (K2 발견) AIRMESH air.stl 방향 보정 — trimesh.contains 가 rtree 없어 늘 bbox 근사, ECAD CU.stp 공동 셸 75 중 20 이 안 뒤집힘(signed volume +0.29%). 감김수(AirMeshHexCore._winding)로 · S~M → **K3 ec7e8e9 — 감김수(_winding 을 AirMeshCore 로 옮김), ECAD CU.stp 공동 75 모두 뒤집힘(air.stl ↔ .msh 상대 2e-7)**
 - [x] A108 (K2 발견) PackageGenerator *Define 등 절 안 빈 줄 → IndexError traceback · S → **K3 ae864cd — 절 루프 9곳 빈 줄 건너뜀, **EndScript 뒤 빈 줄에서 뒤 절을 조용히 버리던 것도. 공백만 있는 줄은 예전 그대로(B38)**
@@ -181,11 +181,11 @@
 - [x] A124 (K3 발견) PKG Defined 층 Tetra Cylinder 메시 실패 — 관리자에 SetPath·SetName 이 없어 Windows 기본 경로 `.\` (PackageLayer.py:455) · S → **K4 03fe12e — Tetra 원통에도 SetPath·SetName(실제 bga103f 원통 103 덱 생성)**
 
 - [x] (M4 발견·고침) *LOAD_BODY_RX/RY/RZ 두 번 출력, *LOAD_NODE_POINT DOF 4~8 소실 → 02e27c5. long('+') *LOAD_BODY_RX 덱은 이제 X·Y·Z 처럼 rc 1
-- [ ] A125 (M4 남김) TRANSFORM 회전·거울이 *MAT AOPT 전역 벡터, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID·*BOUNDARY_SPC_SYMMETRY_PLANE(알림도 없음)을 안 옮김, long 블록 방향 칸은 경고만 · M
+- [x] A125 (M4 남김) TRANSFORM 회전·거울이 *MAT AOPT 전역 벡터, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID·*BOUNDARY_SPC_SYMMETRY_PLANE(알림도 없음)을 안 옮김, long 블록 방향 칸은 경고만 · M → **M5 d818b68 — *MAT 재질 방향(AOPT 점 P·벡터 a·v·d — 원문 MAT_002·T02·086·033_96·122·226·036·133, 해석 MAT_022·054)·*BOUNDARY_SPC_SYMMETRY_PLANE, 처방 방향 곡선·거울 재질 각·AOPT 0 축은 ⚠️**
 
 - [x] (R6 발견·고침) 얇은 셸 *PART_COMPOSITE 카드 3a — 실수 SHRF traceback, 짧은 정수 HGID·ADPOPT·THSHEL 이 비던 것 → dabfa3b
 - [ ] A126 (R6 발견) *PART 계열 밖 long('+') 블록(*SET_NODE_LIST + 등)이 🔴 알림 전에 ValueError traceback · S · R4
-- [ ] A127 (R6 남김) *PART_COMPOSITE_LONG·_CONTACT·_IGA_SHELL, *PART_TITLE(R16 아님) 은 원문 그대로 · S~M
+- [x] A127 (R6 남김) *PART_COMPOSITE_LONG·_CONTACT·_IGA_SHELL, *PART_TITLE(R16 아님) 은 원문 그대로 · S~M → **M5 165a8bd — 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT 를 파트로, _IGA_SHELL 원문 그대로, *PART_TITLE 은 까닭 ⚠️(B45)**
 - [ ] A128 (R6 발견) 얇은 *PART_COMPOSITE 기록기가 층 두께를 10.3e 로 다시 쓰고 OPTCARD 를 버림 · S · R4
 
 - [x] (메인 — R6·M4 통합 결함) R6 뒤 복합재 TSHELL 요소가 해석 길로 와 MIRROR 가 육면체 차례로 뒤집어 셸 꼴 오면체가 XY·XZ 에서 깨짐 → SolidElement._mirror_penta8(원문 줄과 같은 오면체 차례) 281d221
@@ -195,11 +195,17 @@
 - [x] A132 (K4 발견) PKG 다각형(OE) 블록이 파일 끝에 닿으면 IndexError traceback · S → **K5 27310c0 — 루프 일곱을 _read_pkg_outline 하나로(파일 끝·빈 줄·삼킨 줄 🔴 rc 1)**
 
 - [ ] A133 (Z1 발견) part_doe 의 apply_step(기본 1)이 THERM 스텝을 가리키면 이동이 어느 스텝 설정에도 안 들어가고 prepare 알림도 없음 · S · C5
-- [ ] A134 (Z1 발견) THERMAL_LOAD Ambient TempCurve 숫자 아닌 줄 → ValueError traceback · S · M5
+- [x] A134 (Z1 발견) THERMAL_LOAD Ambient TempCurve 숫자 아닌 줄 → ValueError traceback · S · M5 → **M5 5c8a7b5 — 숫자 아닌 Ambient 값은 줄 번호와 함께 🔴 rc 1, 칸 모자란 곡선 줄은 ⚠️(rc 0 그대로)**
 - [ ] A135 (Z1 발견) KMM 판 어긋남 검사(_unread_table_keys) 실패는 결정적인데 여전히 재시도 · S · C5
 
 - [x] (K5 발견·고침, 범위 밖) RectangleFilletCut Hexa 판에 자름이 빠진 채 rc 0(자름 면이 판 면보다 0.5 아래) → 프리즘으로 세워 자름 1178fe1(부피 0.4 → 0.3536, 맞는 값 0.3534)
 - [ ] A136 (K5 발견) PKG Composite 층 줄이 파일 끝에 없으면 int('') ValueError traceback(Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Polynomial(Cut) Composite 꼴) · S
+
+- [ ] A137 (M5 발견) *MAT_ADD_PZELECTRIC 가져오기 UnboundLocalError 'mat'(기록기도 addPZElectric 을 안 씀) · S · R4 뒤
+- [ ] A138 (M5 발견) VIBRATION_LOAD 가 복합재 MAREA 를 float() 로 — Fortran 지수 꼴이면 traceback · S · Z2
+- [ ] A139 (M5 발견) 옵션 파일의 남은 float()·int() traceback(THERMAL_LOAD 최상위 키 등) · S~M · Z2
+- [ ] A140 (M5 발견) TRANSFORM 거울에서 요소·단면·복합재 층 각(BETA·B)을 안 옮김 · M · Z2
+- [ ] A141 (M5 발견) REMESH_TETRA 뒤 지운 절점을 가리키는 절점 셋을 정리 안 함 · S · Z2
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -221,6 +227,7 @@
 - [x] K4 → main(1a0daa2)
 - [x] Z1 → main
 - [x] K5 → main
+- [x] M5 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -270,6 +277,7 @@
 | B42 | (R6) DWI 충격체·REMESH 사면체 메시가 gmsh 실패로 0개여도 rc 0(지금은 🔴 진단만) | rc 1 / rc 3 / 그대로 | rc 1 권함(덱이 망가진 채 나감) |
 | B43 | (K4) PKG 층 본체 <층>_PackageMesh 가 MaterialID 를 안 받아 MID 0(옛 코드·실제 COIL 덱도 같음) — 의도인지 | 그대로(의도) / MaterialID 받기 | 사용자 확인 |
 | B44 | (K5) 솔리드 RectangleTube 벽 두께가 1.5t(바깥 L+t, 안 L−2t — 셸 꼴은 가운데 선 L) — 고치면 STEP 출력이 바뀜 | t 로 고침 / 그대로 | 사용자 판단 |
+| B45 | (M5) *PART_TITLE(R16 에 없음 — 실제 덱 3개, 예제 생성 도구) 을 *PART 별칭으로 받을지 — 지금은 원문 그대로라 그 PID 요소 rc 3 + 까닭 ⚠️ | 별칭으로 받음 / 그대로 | 사용자 판단(LS-DYNA 확인 C-1) |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
