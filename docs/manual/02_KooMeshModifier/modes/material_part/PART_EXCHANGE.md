@@ -139,7 +139,7 @@ part_exchange,1
 - **카드 본문은 10폭×8 고정폭 필드**로 파싱된다 (line 2079, 2112). `*MAT`/`*EOS`/`*HGID` 및 layup 토큰 치환은 토큰 문자열 일치에 의존하므로, 토큰 이름이 카드 필드와 정확히 매칭되도록 작성해야 한다. **확인 필요** (폭/공백 정렬은 사용자 입력 책임).
 - **`*desiredlengthratiostatistics` 필드 수가 6 미만이면 `exit()`** 로 프로그램이 종료된다 (line 2003-2005). 입력 오류 시 즉시 중단됨.
 - `converthexato` 의 `Type` 이 `solid` 면 변환이 일어나지 않는다(pass) (KooDynaAdvancedModification.py:999-1000).
-- `ConvertSolidtoStructuredSolidwithZSlack` 본체는 격자 인덱싱/전치까지만 수행하고 후속 처리가 보이지 않는다 (KooDynaAdvancedModification.py:1010-1035) — **이 Type 의 완결성은 확인 필요**.
+- `ConvertSolidtoStructuredSolidwithZSlack` (2026-12-01 구현, 미룬 일 A27 — 예전엔 격자 인덱싱까지만 있어 종료 코드 1): 8절점 육면체 파트를 방향 벡터(`Vector`)에 수직인 가장 긴 축(절점 좌표 주축 = 길이 축)을 따라 방향 벡터 쪽으로 휜다. 양 끝 단면은 그대로(기울기 0), 단면마다 h(s) = A·(1 − cos 2π(s−s0)/L)/2 만큼 옮겨 곡선 길이 = 곧은 길이 L × 길이 비(`*DesiredLengthRatioSamples`·`Statistics`, SolidwithSlack 과 같은 옵션). 요소 연결은 그대로(정형 격자 유지), 단면은 옮기기만 한다(방향 벡터 쪽 두께 그대로). 길이 비마다 `<입력>_SolidStructuredZSlack_<k>_<실제 비>.k`, 주 출력은 마지막 길이 비 판(SolidwithSlack 과 같다). `ToleranceAngle` 은 쓰지 않는다. 종료 코드 1: 8절점 육면체가 아닌 요소, 길이 비 < 1, 길이 비 없음. 다른 파트 요소도 쓰는 가운데 절점은 ⚠️(그 요소도 끌려간다). **사양 문서가 없어 원래 미완성 코드(정형 격자 가장 긴 축)와 이름(Z 방향 슬랙)으로 뜻을 정했다 — 다른 뜻이면 알려 달라.**
 - 본 문서의 입력 형식 예시는 코드 역산이며 **실모델 검증 예제가 없으므로**, 실제 적용 전 소규모 모델로 동작 확인 권장.
 
 ## 6. 개발 현황
@@ -148,4 +148,4 @@ part_exchange,1
 
 근거: `*mode` 등록부(KooMeshModifier.py:264-266), 옵션 블록 파서(1907-2123), 디스패치 분기(2807-2809), 핸들러 본체(2626-2761), 위임 변환 메서드들(KooDynaAdvancedModification.py:550, 801, 988-1008, 1862; KooMaterial.py:1112, 1156; KooSection.py:407)이 모두 존재하며 호출 경로가 연결되어 있다.
 
-다만 (1) `SolidStructuredZSlack` 변환 경로는 인덱싱 후 후속 처리가 미확인이고, (2) **전용 예제/시나리오 파일이 저장소에 없어 실사용 검증 근거가 미확인**이다. 본문 "확인 필요" 표기 항목 참조.
+다만 (1) `SolidStructuredZSlack` 은 2026-12-01 에 위 뜻으로 구현했고(사양 문서 없음), (2) **전용 예제/시나리오 파일이 저장소에 없어 실사용 검증 근거가 미확인**이다. 본문 "확인 필요" 표기 항목 참조.

@@ -1059,38 +1059,96 @@ class KooDynaAdvancedModification:
             self.ConvertSolidtoStructuredSolidwithZSlack(part, dirVector, toleranceAngle, curOption, filePath)
     
     def ConvertSolidtoStructuredSolidwithZSlack(self, part, dirVector, toleranceAngle, curOption, filePath):
-        # 이 변환은 격자 인덱싱까지만 있고 결과를 모델에 반영하는 부분이 없다.
-        # 조용히 원본을 그대로 내보내면 변환된 것으로 오인하므로 여기서 멈춘다.
-        print("SolidStructuredZSlack 는 미구현이다 (격자 인덱싱까지만 있고 모델에 반영되지 않는다). "
-              "SolidComp 또는 SolidwithSlack 을 쓸 것")
-        sys.exit(1)
-        # --- 아래는 미완성 구현을 그대로 남겨 둔 것 (위에서 멈추므로 실행되지 않는다) ---
-        print("Convert Solid to Structured Solid with Z Slack")
-        print("Direction Vector: ", dirVector)
-        print("Tolerance Angle: ", toleranceAngle)
-        print("PID: ", part.id)
-        
-        nodeMan : NodeManager = part.nodeManager
-        elemMan : ElementManager = part.elementManager
-        
-        id_array, shifted_dict, offset = elemMan.AssignStructuredGridIndices()
-        # 1. 현재 축 크기
-        shape = id_array.shape  # (xSize, ySize, zSize)
-        print("Structured Grid Size:", shape)
+        """정형(8절점 육면체) 솔리드 파트에 방향 벡터(Z) 쪽 슬랙을 준다 — 방향 벡터에 수직인 가장 긴 축(길이 축, 절점 좌표의 주축)을 따라
+        단면마다 방향 벡터로 h(s) = A·(1 − cos 2π(s − s0)/L)/2 만큼 옮긴다. 양 끝 단면은 그대로(기울기도 0), 곡선 길이 = 곧은 길이 L 의
+        길이 비(*DesiredLengthRatioSamples·Statistics — SolidwithSlack 과 같은 옵션)배. 길이 비마다 덱 하나
+        (<입력>_SolidStructuredZSlack_<k>_<실제 비>.k). 요소 연결은 그대로(정형 격자 유지)이고 단면은 옮기기만 한다(돌리지 않는다 — 방향
+        벡터 쪽 두께가 그대로). 허용각은 쓰지 않는다. 예전엔 격자 인덱싱까지만 있어 종료 코드 1 이었다(미룬 일 A27)."""
+        print(f"Convert Solid to Structured Solid with Z Slack — PID {part.id}, 방향 벡터 {dirVector}")
+        option = curOption or {}
+        dlr = option.get("DesiredLengthRatio") or {}
+        nstat = int(dlr.get("NumberofSamples") or 0)
+        ratios = list(dlr.get("Samples") or [])
+        if not ratios and nstat <= 0:
+            print("🔴 SolidStructuredZSlack: *DesiredLengthRatioSamples 도 *DesiredLengthRatioStatistics 도 없다 — 만들 길이 비가 없다 (종료 코드 1)")
+            sys.exit(1)
+        elems = part.elementManager.elements
+        notHex = [eid for eid, e in elems.items() if len({n.id for n in (getattr(e, "nodes", None) or []) if n is not None}) != 8]
+        if not elems or notHex:
+            print(f"🔴 SolidStructuredZSlack: 파트 {part.id} 는 8절점 육면체 정형 솔리드가 아니다(요소 {len(elems)}개, 8절점 육면체 아닌 요소 "
+                  f"{sorted(notHex)[:10]}{' …' if len(notHex) > 10 else ''}) (종료 코드 1)")
+            sys.exit(1)
+        if option.get("Constraints"):
+            print("  ⚠️ SolidStructuredZSlack: *ConstraintPIDs 는 쓰지 않는다(SolidwithSlack 만 이웃 파트로 곡선을 막는다)")
+        if nstat > 0:   # 통계 표본 — SolidwithSlack 과 같은 규칙([최소, 최대] 안, 앞 값과 겹치지 않게, 시도 상한)
+            avg, std, lo, hi = dlr["Average"], dlr["StandardDeviation"], dlr["Minimum"], dlr["Maximum"]
+            need, tries = nstat, 0
+            while need > 0 and tries < max(10000, 1000 * nstat):
+                tries += 1
+                r = np.random.normal(avg, std)
+                if r < lo or r > hi or any(math.isclose(v, r, rel_tol=1e-9) for v in ratios):
+                    continue
+                ratios.append(r)
+                need -= 1
+            if need > 0:
+                print(f"🔴 SolidStructuredZSlack: 통계 표본 {nstat}개 가운데 {need}개를 [{lo}, {hi}] 안에서 겹치지 않게 뽑지 못했다 (종료 코드 1)")
+                sys.exit(1)
+        if any(r < 1.0 for r in ratios):
+            print(f"🔴 SolidStructuredZSlack: 길이 비 {[r for r in ratios if r < 1.0]} 가 1 보다 작다 — 곡선은 곧은 길이보다 짧을 수 없다 (종료 코드 1)")
+            sys.exit(1)
+        zdir = np.asarray(dirVector, float)
+        zdir = zdir / np.linalg.norm(zdir)
+        nodes = {}
+        for e in elems.values():
+            for n in e.nodes:
+                nodes[n.id] = n
+        nids = list(nodes)
+        P = np.array([[nodes[i].x, nodes[i].y, nodes[i].z] for i in nids], float)
+        Q = P - np.outer(P @ zdir, zdir)   # 방향 벡터에 수직인 면에 내린 좌표
+        w, V = np.linalg.eigh(np.cov((Q - Q.mean(axis=0)).T))
+        axis = V[:, int(np.argmax(w))]
+        s = P @ axis
+        s0, L = float(s.min()), float(s.max() - s.min())
+        if L <= 0.0:
+            print(f"🔴 SolidStructuredZSlack: 파트 {part.id} 의 길이 축 길이가 0 이다 (종료 코드 1)")
+            sys.exit(1)
+        print(f"  SolidStructuredZSlack: 길이 축 ({axis[0]:.4g}, {axis[1]:.4g}, {axis[2]:.4g}), 곧은 길이 {L:.6g} — 단면을 방향 벡터 쪽으로 옮긴다")
+        t = np.linspace(0.0, 1.0, 20001)
 
-        # 2. 어떤 축이 가장 긴지 확인
-        longest_axis = np.argmax(shape)
+        def ratio_of(c):   # c = πA/L 일 때 곡선 길이 / L — 사다리꼴 적분
+            f = np.sqrt(1.0 + (c * np.sin(2.0 * np.pi * t)) ** 2)
+            return float((f[:-1] + f[1:]).sum() * 0.5 * (t[1] - t[0]))
+        u = (s - s0) / L
+        shared = set()
+        for pid_o, p_o in self.dynaImporter.partManager.parts.items():   # 다른 파트 요소도 쓰는 절점 — 옮기면 그 요소도 끌려간다
+            if p_o is not part:
+                for e in p_o.elementManager.elements.values():
+                    shared.update(n.id for n in (getattr(e, "nodes", None) or []) if n is not None and n.id in nodes)
+        inner = [nid for k, nid in enumerate(nids) if nid in shared and 1e-9 < u[k] < 1.0 - 1e-9]
+        if inner:
+            print(f"  ⚠️ SolidStructuredZSlack: 파트 {part.id} 의 절점 {len(inner)}개(양 끝 단면 밖)를 다른 파트 요소도 쓴다 — 옮기면 그 요소도 "
+                  f"끌려간다(덱 확인)")
+        for k, r in enumerate(ratios):
+            lo_c, hi_c = 0.0, 1.0
+            while ratio_of(hi_c) < r:
+                hi_c *= 2.0
+            for _ in range(200):
+                mid_c = 0.5 * (lo_c + hi_c)
+                if ratio_of(mid_c) < r:
+                    lo_c = mid_c
+                else:
+                    hi_c = mid_c
+            c = 0.5 * (lo_c + hi_c) if r > 1.0 else 0.0
+            amp = c * L / np.pi
+            h = amp * (1.0 - np.cos(2.0 * np.pi * u)) / 2.0
+            for j, nid in enumerate(nids):
+                nodes[nid].SetXYZ(*(P[j] + h[j] * zdir))
+            real = ratio_of(c)
+            print(f"  SolidStructuredZSlack {k}: 길이 비 {r:.6g} → 높이 {amp:.6g}(실제 비 {real:.6g})")
+            if filePath is not None:
+                self.WriteModifiedFile(filePath, "_SolidStructuredZSlack_" + str(k) + "_" + "{:.5e}".format(real))
+        print("Solid Structured Z Slack Conversion Completed")
 
-        # 3. 가장 긴 축이 0번째(x)가 되도록 순서 변경
-        if longest_axis != 0:
-            # 나머지 축 순서를 보존하기 위해 기존 축 순서를 회전시킴
-            # 예: longest_axis==1이면 (1,2,0), longest_axis==2이면 (2,0,1)
-            new_order = [(longest_axis + i) % 3 for i in range(3)]
-            id_array = np.transpose(id_array, new_order)
-            print("Transposed to:", new_order)
-            
-            
-        
 
     def ConvertSolidtoSolidwithSlack(self, part, dirVector, toleranceAngle, layupList, option, filePath):
         print("Convert Solid to Solid with Slack")

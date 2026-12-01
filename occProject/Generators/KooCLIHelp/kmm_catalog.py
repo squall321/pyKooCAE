@@ -671,7 +671,9 @@ mode("PART_EXCHANGE", "파트의 재료·단면·요소 형식 교체 (솔리드
      keys=[K("*PID / *PIDS", "정수 | ALL", "-", "대상 파트 — 단면·재료 교체는 둘 다(합친 파트), 정렬 격자 변환은 *PIDS, "
              "*ConvertHexato·*PART_COMPOSITE·*Layup 은 *PID 하나"),
            K("*SECTION_... / *MAT_... / *EOS / *HOURGLASS", "카드 원문", "-", "교체할 카드. ID 칸에 SID/MID 등 문자를 쓰면 새 ID 로 채운다"),
-           K("*ConvertHexato", "TShell,(방향),각도", "-", "헥사 솔리드 → 두께 방향 TShell"),
+           K("*ConvertHexato", "TShell,(방향),각도", "-", "헥사 솔리드 → 두께 방향 TShell. SolidStructuredZSlack,(방향),각도 — 8절점 육면체 파트를 방향 벡터에 수직인 가장 긴 축(길이 축)을 따라 방향 벡터 쪽으로 휜다: 양 끝 단면은 그대로(기울기 0), 단면마다 h = A·(1 − cos 2πs/L)/2 만큼 옮겨 곡선 길이 = 곧은 길이 × 길이 비. 요소 연결 그대로, 각도는 쓰지 않는다. 길이 비마다 <입력>_SolidStructuredZSlack_<k>_<실제 비>.k (종료 코드 1: 8절점 육면체 아닌 요소·길이 비 < 1·길이 비 없음)"),
+           K("*DesiredLengthRatioSamples / *DesiredLengthRatioStatistics", "실수들 / 개수,평균,표준편차,최소,최대", "-",
+             "SolidwithSlack·SolidStructuredZSlack 의 길이 비(곡선 길이/곧은 길이) — 표본 목록, 정규분포 표본(범위 안·겹치지 않게)"),
            K("*UnstructuredtoStructured", "(NX,NY,NZ)", "-", "비정렬 → 정렬 격자"),
            K("*LayerThickness … *EndLayerThickness", "실수 줄들", "-", "정렬 격자 Z 층 두께"),
            K("*NumberofElements / *InplaneRotation / *Layup", "-", "-", "정렬 격자·적층 세부")],

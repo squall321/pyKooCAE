@@ -348,9 +348,68 @@ def a23():
           rc == 0 and mids == [1] and rigid_of(t, 1) is not None and "keep.k" in t, f"rc={rc} mids={mids} " + log[-300:])
 
 
+# ── A27 SolidStructuredZSlack ───────────────────────────────────────────────────────────────────────────────────
+def strip_deck(nx=40, ny=2, nz=2, lx=10.0, ly=1.0, lz=0.5, tet=False):
+    """x 로 긴 육면체 띠(PID 1) — 절점 번호 = 1 + i + (nx+1)(j + (ny+1)k). tet 이면 첫 요소를 사면체 꼴(N4=N3, N5~N8=N5)로."""
+    nid = lambda i, j, k: 1 + i + (nx + 1) * (j + (ny + 1) * k)
+    pts = {nid(i, j, k): (lx * i / nx, ly * j / ny, lz * k / nz) for k in range(nz + 1) for j in range(ny + 1) for i in range(nx + 1)}
+    rows, eid = [], 0
+    for k in range(nz):
+        for j in range(ny):
+            for i in range(nx):
+                eid += 1
+                c = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                     nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                if tet and eid == 1:
+                    c = c[:3] + [c[2]] + [c[4]] * 4
+                rows.append(f"{eid:8d}{1:8d}" + "".join(f"{n:8d}" for n in c) + "\n")
+    return "*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + "".join(rows) + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n", pts
+
+
+def zslack_opt(ratios="*DesiredLengthRatioSamples,1.01,1.05\n", vec="(0,0,1)"):
+    return ("*Inputfile\nmodel.k\n*Mode\nPART_EXCHANGE,1\n**PartExchange,1\n*PID,1\n"
+            f"*ConvertHexato,SolidStructuredZSlack,{vec},5.0\n" + ratios + "**EndPartExchange\n*End\n")
+
+
+def a27():
+    print("[A27] PART_EXCHANGE SolidStructuredZSlack — 정형 육면체 띠를 길이 축 따라 방향 벡터 쪽으로 휜다 (예전엔 rc 1)")
+    deck, pts = strip_deck()
+    d, rc, log = R.run("m3_a27", {"model.k": deck}, zslack_opt())
+    outs = sorted(Path(d).glob("model_SolidStructuredZSlack_*.k"))
+    check("[A27] rc 0·Traceback 없음, 길이 비 둘 → 덱 둘(model_SolidStructuredZSlack_<k>_<비>.k)", rc == 0 and R.no_tb(log) and len(outs) == 2,
+          f"rc={rc} {[o.name for o in outs]} " + log[-400:])
+    e0 = R.elements(deck)
+    for o, want in zip(outs, (1.01, 1.05)):
+        t = o.read_text()
+        nd = R.nodes(t)
+        real = R.try_(lambda: float(o.stem.split("_")[-1]), 0.0)
+        dz = {n: nd[n][2] - p[2] for n, p in pts.items() if n in nd}
+        fixed_xy = all(n in nd and abs(nd[n][0] - p[0]) < 1e-6 and abs(nd[n][1] - p[1]) < 1e-6 for n, p in pts.items())
+        by_x = {}
+        for n, p in pts.items():
+            by_x.setdefault(round(p[0], 9), []).append(dz.get(n, 0.0))
+        same_station = all(max(v) - min(v) < 1e-6 for v in by_x.values())   # 출력 좌표 유효숫자(약 9자리)
+        ends = max(map(abs, by_x[0.0])) < 1e-6 and max(map(abs, by_x[10.0])) < 1e-6
+        line = sorted((p[0], p[2] + dz[n]) for n, p in pts.items() if p[1] == 0.0 and p[2] == 0.0)
+        plen = sum(((x2 - x1) ** 2 + (z2 - z1) ** 2) ** 0.5 for (x1, z1), (x2, z2) in zip(line, line[1:]))
+        peak = max(by_x.items(), key=lambda kv: kv[1][0])[0] if by_x else None
+        check(f"[A27] 길이 비 {want}: 요소 연결 그대로, x·y 그대로, 같은 x 단면은 같이 옮기고(양 끝 0, 가운데 x=5 가 가장 높다), "
+              f"아래 모서리 길이 ≈ {want}·10, 파일 이름 비 ≈ {want}",
+              R.elements(t) == e0 and fixed_xy and same_station and ends and peak == 5.0 and abs(plen / 10.0 - want) < 0.003
+              and abs(real - want) < 1e-6, f"same={same_station} ends={ends} peak={peak} ratio={plen / 10.0:.5f} real={real}")
+    check("[A27] 길이 축·곧은 길이를 알린다", "길이 축" in log and "곧은 길이 10" in log, log[-400:])
+    # 8절점 육면체가 아닌 요소가 있으면 🔴 rc 1, 1 보다 작은 길이 비도 🔴 rc 1
+    d, rc, log = R.run("m3_a27_tet", {"model.k": strip_deck(tet=True)[0]}, zslack_opt())
+    check("[A27] 퇴화(사면체 꼴) 요소가 든 파트: 🔴 종료 코드 1(8절점 육면체 정형 솔리드가 아니다)",
+          rc == 1 and R.no_tb(log) and "🔴" in log and "8절점 육면체" in log, f"rc={rc} " + log[-300:])
+    d, rc, log = R.run("m3_a27_short", {"model.k": deck}, zslack_opt("*DesiredLengthRatioSamples,0.98\n"))
+    check("[A27] 길이 비 0.98: 🔴 종료 코드 1(곧은 길이보다 짧을 수 없다), 덱 없음",
+          rc == 1 and R.no_tb(log) and "🔴" in log and not list(Path(d).glob("model_SolidStructuredZSlack_*.k")), f"rc={rc} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86, a23):
+    for f in (a85, a86, a23, a27):
         if only and f.__name__ not in only:
             continue
         try:
