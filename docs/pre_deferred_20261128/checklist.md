@@ -114,7 +114,7 @@
 
 ### R6·K2·리뷰
 - [ ] A18 long('+') 블록 해석 확대(지금 rc 1) · L · v130/cn:22
-- [ ] A71 AIRMESH Phase 5(헥사코어+오면체, KooElement 5절점 선행) · L · AirMesh_checklist.md:53
+- [x] A71 AIRMESH Phase 5(헥사코어+오면체, KooElement 5절점 선행) · L · AirMesh_checklist.md:53 → **K2 c5ac130·3a2820b·79f1d8b — KooElement PYRAMID5(KMM 리더는 각뿔을 퇴화 육면체 그대로), AIRMESH mesh.mode hex_core(헥사 코어 + 피라미드 + 사면체 버퍼, 못 하면 tetra 폴백 — 바이트 같음). 🔴 컴파일 KAM 의 scipy.sparse.csgraph·ndimage 묶음을 빌드 dist 스모크(hex_core 설정)로 확인**
 - [ ] A37 v135 적대 리뷰 다시(체인·DTI, 강체벽) · M · v135/ck:18
 
 ### 메인 — SIF·빌드·문서
@@ -142,7 +142,7 @@
 - [x] A95 (C2 발견) 잡 스크립트 시작의 `find … -name "*.lock" -mmin +10 -delete` 가 10분 넘게 쥔 simulation_index.json.lock 을 지울 수 있음(flock 은 mtime 을 안 바꿈) · S → **cb0f345 — 잡 스크립트 넷에서 stale lock find 줄을 뺌(러너 쪽은 a878852 에서 이미 걷음, NFSv4.1 임대로 풀림)**
 - [x] A97 (C2 발견) DeckScan 이 *ELEMENT_MASS 의 PID 를 엉뚱한 칸에서 읽음 · S → **566775b — EID·ID·MASS(16칸)·PID R16 꼴, _NODE_SET 같음, _MATRIX 4줄 한 요소**
 
-- [ ] A98 (K1 발견) PackageGenerator 의 *Define 읽기 — 점 곡선(Curve) 블록이 뒤 블록 머리 줄을 삼킴(뒤 블록이 빠지고 rc 0), 빠지는 CurveFunction 블록이 `*` 줄에서 continue 로 breakMode 검사를 건너뛰어 다음 절(*Material)을 삼킴(지금은 ⚠️ 만) · S~M
+- [x] A98 (K1 발견) PackageGenerator 의 *Define 읽기 — 점 곡선(Curve) 블록이 뒤 블록 머리 줄을 삼킴(뒤 블록이 빠지고 rc 0), 빠지는 CurveFunction 블록이 `*` 줄에서 continue 로 breakMode 검사를 건너뛰어 다음 절(*Material)을 삼킴(지금은 ⚠️ 만) · S~M → **K2 433a018 — 머리 줄을 만나면 블록을 끝내고 다시 읽음(pendingLine), `*` 줄에서 끝난 빠지는 CurveFunction 은 ⚠️ 뒤 *Define 를 끝냄**
 
 - [x] A99 (V1 발견) prepare 캠페인 훑기(D3plotGate.delete_consistency)가 TMPDIR 형제 폴더 수천 개를 읽음 · S · C4 → **4635aec — 부모가 TMPDIR·/tmp·/var/tmp 인 캠페인은 그 폴더 안만(시험 80 s → 8 s), /data/<사용자> 형제 비교는 그대로**
 - [x] A100 (V1 발견) Runner/_test_vibration_load_curve_roundtrip.py 가 작업 폴더에 빈 MinimumModel.k 를 남김 · S · C4 → **9bbac78**
@@ -158,6 +158,11 @@
 - [ ] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4
 - [ ] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩
 
+- [ ] A107 (K2 발견) AIRMESH air.stl 방향 보정 — trimesh.contains 가 rtree 없어 늘 bbox 근사, ECAD CU.stp 공동 셸 75 중 20 이 안 뒤집힘(signed volume +0.29%). 감김수(AirMeshHexCore._winding)로 · S~M
+- [ ] A108 (K2 발견) PackageGenerator *Define 등 절 안 빈 줄 → IndexError traceback · S
+- [ ] A109 (K2 발견) 작업 폴더가 리포 밖이면 KooMeshManagerGMSH 가 `which gmsh` → ~/.local/bin/gmsh(모듈 없는 래퍼)로 PKG 메시 실패, 「gmsh 가 PATH 에 없다」 오해 메시지 · S
+- [ ] A110 (K2 발견) test_airmesh_regression T1 이 골든 예제 폴더에 산출을 남김 · S
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -169,6 +174,7 @@
 - [x] R3 → main(8c3e7b4)
 - [x] C4 → main
 - [x] M3 → main
+- [x] K2 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
