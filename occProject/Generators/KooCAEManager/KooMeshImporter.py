@@ -1415,20 +1415,25 @@ class KooDynaImporter():
             os.chdir(cwd)
             shutil.rmtree(d, ignore_errors=True)
 
-    def _pt_main_elem_pids(self):
-        """본 파일 요소 카드가 쓸 수 있는 PID 후보 — 칸 폭(8·10·20)·쉼표·띄어 쓴 꼴을 모두 넉넉히 본다(더 많아도 등록 뒤 빼면 되고,
-        빠지면 안 된다). 통과 인클루드를 따로 읽을지만 정한다."""
+    def _pt_main_elem_pids(self, targets):
+        """targets(통과 인클루드 *PART 의 PID) 가운데 본 파일 요소 카드가 쓸 수 있는 것 — 칸 폭(8·10·20)·쉼표·띄어 쓴 꼴을 모두
+        넉넉히 본다(더 찾아도 등록 뒤 빼면 되고, 빠뜨리면 안 된다). 다 찾으면 멈춘다(큰 메시에서 요소 줄을 다 훑지 않게)."""
         from KooCAEManager.KooDynaKeyword import _whole_int
-        out = set()
+        found = set()
         for kw, blocks in (getattr(self.dynaManager, "_raw_keyword_dict", None) or {}).items():
             if not isinstance(kw, str) or not kw.startswith("ELEMENT_"):
                 continue
             for block in blocks:
                 for ln in block if isinstance(block, list) else ():
                     s = str(ln).replace("\n", "")
-                    cands = [s[8:16], s[10:20], s[20:40]] + s.split()[1:2] + s.split(",")[1:2]
-                    out.update(v for v in (_whole_int(c) for c in cands) if v)
-        return out
+                    for c in [s[8:16], s[10:20], s[20:40]] + s.split()[1:2] + s.split(",")[1:2]:
+                        c = c.strip()
+                        v = int(c) if c.isdigit() else (_whole_int(c) if c else None)
+                        if v in targets:
+                            found.add(v)
+                    if found >= targets:
+                        return found
+        return found
 
     def _pt_defs_pids(self, entry):
         """통과 인클루드 *PART 블록의 PID(그 자리 파라미터 값으로)."""
@@ -1444,18 +1449,22 @@ class KooDynaImporter():
         PID 를 쓸 수 없으면 따로 읽지도 않는다(IGA 예제 등 — 예전과 같은 길)."""
         self._pt_ext, self._pt_kept = [], []
         self._pt_maxid_snap = self.partManager.maxID
-        need, main_pids = None, set(self.partManager.parts)
+        main_pids, cheaps = set(self.partManager.parts), []
         for entry in getattr(self.dynaManager, "_include_passthrough_data", None) or []:
             if not (entry.get("defs") or {}).get("PART"):
                 continue
             try:
-                cheap = self._pt_defs_pids(entry)
-                if need is None:
-                    need = self._pt_main_elem_pids()
+                cheaps.append((entry, self._pt_defs_pids(entry)))
             except Exception as e:   # 미리 보기를 못 하면 예전처럼(등록 안 함)
                 print(f"  Warning: 통과 인클루드 {os.path.basename(entry.get('file', ''))} 의 *PART 를 미리 보지 못했다 — 읽기 전용 등록을 "
                       f"건너뛴다: {e}")
-                continue
+        targets = set().union(*[c for _, c in cheaps]) - main_pids
+        try:
+            need = self._pt_main_elem_pids(targets) if targets else set()
+        except Exception as e:
+            print(f"  Warning: 본 파일 요소의 PID 를 미리 보지 못했다 — 통과 인클루드 읽기 전용 등록을 건너뛴다: {e}")
+            need, cheaps = set(), [(e2, c) for e2, c in cheaps if c & main_pids]   # 같은 PID 알림만 남긴다
+        for entry, cheap in cheaps:
             dups = sorted(cheap & main_pids)
             if not (cheap - set(self.partManager.parts)) & need:
                 if dups:
