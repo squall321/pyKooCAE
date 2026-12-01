@@ -10742,12 +10742,13 @@ class PartOptions(DynaKeyword):
 
 
 def part_composite_tshell_options(kw):
-    """*PART_COMPOSITE_TSHELL(_LONG·_CONTACT) 키워드 이름 → (LONG 인가, CONTACT 인가)(미룬 일 A118). 그 밖의 이름(TSHELL 없는
-    *PART_COMPOSITE 꼴 — _LONG·_CONTACT·_IGA_SHELL 등)이면 None(예전처럼 원문)."""
+    """*PART_COMPOSITE_TSHELL(_LONG·_CONTACT)(미룬 일 A118)과 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT(A127) 키워드 이름 →
+    (LONG 인가, CONTACT 인가). 이름에 TSHELL 이 있으면 카드 3b, 없으면 카드 3a 다(R16). 옵션 없는 *PART_COMPOSITE(PartComposite 가
+    읽는다)·_IGA_SHELL(그 요소 *IGA_SHELL 을 KMM 이 읽지 않는다)·모르는 이름이면 None(예전처럼 원문)."""
     if not isinstance(kw, str) or not kw.startswith("PART_COMPOSITE_"):
         return None
     toks = kw[len("PART_COMPOSITE_"):].split("_")
-    if "TSHELL" not in toks or len(set(toks)) != len(toks) or any(t not in ("TSHELL", "LONG", "CONTACT") for t in toks):
+    if len(set(toks)) != len(toks) or any(t not in ("TSHELL", "LONG", "CONTACT") for t in toks):
         return None
     return "LONG" in toks, "CONTACT" in toks
 
@@ -10759,11 +10760,13 @@ class PartCompositeTShell(DynaKeyword):
     쓴다) OPTCARD·접촉·층 카드는 원문 줄 보기(PartOptionCards)로 지녀 파트 기록기가 그 글을 그대로 쓴다. 층 MID·THICK 은 질량(진동·
     질량특성)·강체화가 쓰게 읽는다. 예전엔 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남아 낙하 접촉 집합·질량특성에서 빠졌다(미룬
     일 A118). 나눌 수 없는 블록(PID 가 아닌 카드 3b·빠진 접촉 카드·층 카드 없음)·long('+') 블록이 하나라도 있으면 ok=False — 임포터가
-    예전처럼 원문 그대로 둔다."""
+    예전처럼 원문 그대로 둔다. 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT 도 같은 차례로 읽는다 — 카드 3b 대신 카드 3a(PID ELFORM
+    SHRF NLOC MAREA HGID ADPOPT THSHEL)다(tshell 이 거짓, 미룬 일 A127 — 예전엔 원문으로만 지나가 그 셸이 *PART 없는 PID 로 빠졌다)."""
 
     def __init__(self, keyword="PART_COMPOSITE_TSHELL"):
         super(PartCompositeTShell, self).__init__(keyword)
         self.ok = True
+        self.tshell = "TSHELL" in keyword.split("_")
 
     def parse(self, blocks, fmts=None):
         opt = part_composite_tshell_options(self.name)
@@ -10800,14 +10803,16 @@ class PartCompositeTShell(DynaKeyword):
                                     layers])
         if why:
             self.ok, self.parameters = False, []
-            print(f"  ⚠️ *{self.name}: {why} — 파트로 읽지 않고 예전처럼 원문 그대로 둔다(그 파트의 TSHELL 은 원문으로 남는다)")
+            print(f"  ⚠️ *{self.name}: {why} — 파트로 읽지 않고 예전처럼 원문 그대로 둔다("
+                  + ("그 파트의 TSHELL 은 원문으로 남는다)" if self.tshell else "그 파트의 셸은 KMM 이 읽지 못한다)"))
 
     def write(self, stream):
         for name, card3, optcard, cards, _ in self.parameters:
             stream.write(f"*{self.name}\n{name}\n")
             if optcard is not None:
                 stream.write(optcard + "\n")
-            stream.write("$$     PID    ELFORM      SHRF                          HGID              TSHEAR\n")
+            stream.write("$$     PID    ELFORM      SHRF                          HGID              TSHEAR\n" if self.tshell else
+                         "$$     PID    ELFORM      SHRF      NLOC     MAREA      HGID    ADPOPT    THSHEL\n")
             stream.write("".join(f"{x:>10}" for x in card3) + "\n")
             for card in cards:
                 stream.write(card + "\n")

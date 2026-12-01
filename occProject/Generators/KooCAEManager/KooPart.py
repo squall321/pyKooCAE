@@ -1714,18 +1714,23 @@ class KooPartComposite(KooPart):
     def _raw_composite_text(self, startPID = 0):
         """덱에서 읽은 *PART_COMPOSITE_TSHELL(_LONG·_CONTACT) 파트(미룬 일 A118) — 키워드 이름·제목·OPTCARD 는 읽은 그대로, 카드 3b 는
         칸 값(PID 는 지금 번호 — IMPORT_MERGE_K 오프셋도 따라간다)으로, 접촉·층 카드는 원문 줄 그대로 쓴다(이 클래스의 예전 기록기는
-        층 두께를 10.3e 로 다시 써 자릿수를 잃고 접촉 카드·OPTCARD 를 몰랐다)."""
+        층 두께를 10.3e 로 다시 써 자릿수를 잃고 접촉 카드·OPTCARD 를 몰랐다). 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT(미룬 일 A127)는
+        카드 3a 다 — NLOC·MAREA·ADPOPT 도 칸 값."""
         text = f"{self.dynaPartKeyword}\n{self.name}\n"
         if self.compositeOptCard is not None:
             text += self.compositeOptCard + "\n"
-        card3 = list(self.compositeCard3)   # 쓰지 않는 칸(4·5·7)은 읽은 글 그대로
+        card3 = list(self.compositeCard3)   # 쓰지 않는 칸(카드 3b 의 4·5·7)은 읽은 글 그대로
         card3[0], card3[1], card3[2], card3[5], card3[7] = self.id + startPID, self.elform, self.shrf, self.hgid, self.thshel
-        text += "$$     PID    ELFORM      SHRF                          HGID              TSHEAR\n"
+        if self.tshell:
+            text += "$$     PID    ELFORM      SHRF                          HGID              TSHEAR\n"
+        else:
+            card3[3], card3[4], card3[6] = self.nloc, self.marea, self.adpopt
+            text += "$$     PID    ELFORM      SHRF      NLOC     MAREA      HGID    ADPOPT    THSHEL\n"
         text += "".join(f"{str(x):>10}" for x in card3) + "\n"
         return text + "".join(card + "\n" for card in self.compositeRawCards)
 
     def WritetoDynaPart(self, startPID = 0):
-        if getattr(self, "compositeRawCards", None) is not None:   # 덱에서 읽은 *PART_COMPOSITE_TSHELL(미룬 일 A118)
+        if getattr(self, "compositeRawCards", None) is not None:   # 덱에서 읽은 *PART_COMPOSITE_TSHELL·_LONG·_CONTACT(미룬 일 A118·A127)
             return self._raw_composite_text(startPID)
         curString = "*PART_COMPOSITE"
         if self.tshell == True:
@@ -1759,7 +1764,7 @@ class KooPartComposite(KooPart):
         return curString
     
     def WriteStreamDynaPart(self, stream, startPID = 0):
-        if getattr(self, "compositeRawCards", None) is not None:   # 덱에서 읽은 *PART_COMPOSITE_TSHELL(미룬 일 A118)
+        if getattr(self, "compositeRawCards", None) is not None:   # 덱에서 읽은 *PART_COMPOSITE_TSHELL·_LONG·_CONTACT(미룬 일 A118·A127)
             stream.write(self._raw_composite_text(startPID))
             return
         stream.write("*PART_COMPOSITE")

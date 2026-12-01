@@ -1375,26 +1375,34 @@ class KooDynaImporter():
                 part.SetLaminates(midi, thicki, bi, tmidi)
         # *PART_COMPOSITE_TSHELL(_LONG·_CONTACT)도 파트로(미룬 일 A118) — 예전엔 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남아 낙하
         # 접촉 집합·질량특성·진동 질량에서 빠졌다. 카드 3b 는 칸 값, OPTCARD·접촉·층 카드는 원문 줄 보기로 지니고 파트 기록기가 그 글을 그대로
-        # 쓴다. 층 MID·두께는 복합재 파트 질량(층 두께 가중 밀도)·강체화가 쓴다. 덱의 다른 *PART 와 PID 가 겹치면(덱 오류) 예전처럼 원문
+        # 쓴다. 층 MID·두께는 복합재 파트 질량(층 두께 가중 밀도)·강체화가 쓴다. 덱의 다른 *PART 와 PID 가 겹치면(덱 오류) 예전처럼 원문.
+        # 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT 도 같다(카드 3a — 미룬 일 A127, 예전엔 그 셸이 *PART 없는 PID 로 빠졌다)
         for kw, ctKeyword in list(dynaKeywords.items()):
             if not isinstance(ctKeyword, PartCompositeTShell) or not ctKeyword.ok:
                 continue
             pids = [_part_int_or_blank(p[1][0], 0) for p in ctKeyword.parameters]
             dups = sorted({p for p in pids if p in self.partManager.parts or pids.count(p) > 1})
             if dups:
-                print(f"  ⚠️ *{kw}: PID {dups} 가 덱의 다른 *PART 와 겹친다 — 파트로 읽지 않고 예전처럼 원문 그대로 둔다(그 파트의 TSHELL 은 "
-                      f"원문으로 남는다)")
+                print(f"  ⚠️ *{kw}: PID {dups} 가 덱의 다른 *PART 와 겹친다 — 파트로 읽지 않고 예전처럼 원문 그대로 둔다("
+                      + ("그 파트의 TSHELL 은 원문으로 남는다)" if ctKeyword.tshell else "그 파트의 셸은 KMM 이 읽지 못한다)"))
                 continue
             self.keywordInterpreted[kw] = True
             for (name, card3, optcard, cards, layers), id in zip(ctKeyword.parameters, pids):
                 maxID = max(maxID, id)
                 elementManager = ElementManager(self.nodeManager, id)
-                part = self.partManager.CreatePartComposite(id, str(name).lstrip(), card3[1], card3[2], "", "", card3[5], "", card3[7],
-                                                            self.nodeManager, elementManager)
-                part.SetTShellMode(True)
+                # 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT(미룬 일 A127)는 카드 3a — NLOC·MAREA·ADPOPT 도 칸 값(옵션 없는 *PART_COMPOSITE 와 같다)
+                nloc, marea, adpopt = ("", "", "") if ctKeyword.tshell else (card3[3], card3[4], card3[6])
+                part = self.partManager.CreatePartComposite(id, str(name).lstrip(), card3[1], card3[2], nloc, marea, card3[5], adpopt,
+                                                            card3[7], self.nodeManager, elementManager)
+                part.SetTShellMode(ctKeyword.tshell)
                 part.SetLaminates([l[0] for l in layers], [l[1] for l in layers], [l[2] for l in layers], [l[3] for l in layers])
                 part.dynaPartKeyword, part.compositeOptCard, part.compositeCard3, part.compositeRawCards = "*" + kw, optcard, card3, cards
                 self.elementManager[id] = elementManager
+        # *PART_TITLE 은 R16 에 없는 키워드다(*PART 카드 1 이 이미 제목) — 사양이 없어 예전처럼 원문으로 두되(그 PID 요소는 요소 소실 🔴)
+        # 까닭을 알린다(미룬 일 A127)
+        if (getattr(self.dynaManager, "_raw_keyword_dict", None) or {}).get("PART_TITLE"):
+            print("  ⚠️ *PART_TITLE: R16 에 없는 키워드다(*PART 의 카드 1 이 이미 제목이다) — 파트로 읽지 않고 예전처럼 원문 그대로 둔다(그 "
+                  "PID 의 요소는 KMM 이 읽지 못한다). 키워드 줄을 *PART 로 고치면 파트로 읽는다")
 
         self._pt_register_parts()   # 통과 인클루드의 *PART 를 읽기 전용 파트로 — 본 파일 요소가 그 PID 를 쓴다(미룬 일 A02)
         if elementMassKeyword is not None:

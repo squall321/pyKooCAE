@@ -20,8 +20,11 @@
   [A106b] IMPORT_MERGE_K 가 가져온 덱의 하중·초기 조건·원문 비반사 경계·스프링백 경계를 옮기지 않고 🔴 종료 코드 3 이었다 → 절점·요소·셋·
          파트 번호를 밀어 옮긴다. 모든 절점(NSID 0)·상자·모든 강체에 거는 초기 속도와 기준 덱과 다른 몸체 하중은 예전처럼 🔴(같은 값의 몸체
          하중은 기준 덱 것을 쓰고 알린다)
+  [A127] 얇은 셸 *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT 를 원문으로만 넘겨 그 셸이 *PART 없는 PID 로 빠졌다(🔴 rc 3) → R6 A118 의
+         *PART_COMPOSITE_TSHELL 처럼 파트로 읽는다(카드 3a 는 칸 값, 접촉·층 카드는 원문 줄 그대로). _IGA_SHELL 은 그대로(요소 *IGA_SHELL 을
+         KMM 이 읽지 않는다). *PART_TITLE 은 R16 에 없는 키워드라 예전처럼 원문(그 PID 요소는 🔴)이되 까닭과 *PART 로 고치라는 ⚠️
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e a106a a106b …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e a106a a106b a127 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -428,7 +431,102 @@ def a106b():
           and any("🔴" in l and "LOAD_BODY_Z" in l for l in log.splitlines()), f"rc={rc} " + log[-500:])
 
 
-TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e, "a106a": a106a, "a106b": a106b}
+COMP_C3A = lambda pid: f10(pid, 2, 0.8333, 1.0, 0.002, 0, 1, 1)   # 카드 3a — NLOC 1.0·MAREA 0.002·ADPOPT 1·THSHEL 1(읽은 글 그대로 나가야 한다)
+COMP_LAY2 = f10(1, 0.5, 0.0, "", 1, 0.5, 90.0, "")                # 카드 5a — 한 장에 층 둘
+COMP_LONG = f10(1, 0.25, 0.0, "", 1, 1.0) + f10(1, 0.75, 90.0, "", 2, 1.0)   # 카드 5b — 한 장에 층 하나(PLYID·SHRFAC)
+COMP_CONT = f10(0.2, 0.1, 0.0, 0.0, 0, 1.0, 1.0)                   # 카드 4 — FS FD DC VC OPTT SFT SSF
+COMP_WANT = {"*PART_COMPOSITE_LONG": ["lam11", COMP_C3A(11)] + COMP_LONG.splitlines(),
+             "*PART_COMPOSITE_CONTACT": ["lam12", COMP_C3A(12), COMP_CONT] + COMP_LAY2.splitlines(),
+             "*PART_COMPOSITE_LONG_CONTACT": ["lam13", COMP_C3A(13), COMP_CONT] + COMP_LONG.splitlines()}
+COMP_WANT = {k: [x.rstrip() for x in v] for k, v in COMP_WANT.items()}
+
+
+def comp_deck(title_part=False):
+    """셸 사각형 넷(파트 11~14) — 11 *PART_COMPOSITE_LONG·12 _CONTACT·13 _LONG_CONTACT·14 *PART_COMPOSITE(옵션 없음 — 예전부터 읽었다).
+    title_part 면 *PART_TITLE 솔리드 파트 15 도."""
+    pts = {}
+    for k in range(4):
+        for j, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+            pts[10 * k + j + 1] = (2.0 * k + x, float(y), 0.0)
+    shells = "*ELEMENT_SHELL\n" + "".join(f"{k + 1:8d}{11 + k:8d}" + "".join(f"{10 * k + j + 1:8d}" for j in range(4)) + "\n"
+                                          for k in range(4))
+    parts = ("*PART_COMPOSITE_LONG\nlam11\n" + COMP_C3A(11) + COMP_LONG
+             + "*PART_COMPOSITE_CONTACT\nlam12\n" + COMP_C3A(12) + COMP_CONT + COMP_LAY2
+             + "*PART_COMPOSITE_LONG_CONTACT\nlam13\n" + COMP_C3A(13) + COMP_CONT + COMP_LONG
+             + "*PART_COMPOSITE\nlam14\n" + COMP_C3A(14) + COMP_LAY2)
+    extra = ""
+    if title_part:
+        pts.update({100 + j: (10.0 + x, float(y), float(z)) for j, (x, y, z) in enumerate(R.CUBE)})
+        extra = ("*ELEMENT_SOLID\n" + f"{5:8d}{15:8d}" + "".join(f"{100 + j:8d}" for j in range(8)) + "\n"
+                 + "*PART_TITLE\npart15\n" + f10(15, 1, 1) + R.SOLID1)
+    return "*KEYWORD\n" + R.node_block(pts) + shells + parts + extra + R.ELASTIC + "*END\n"
+
+
+def comp_rows(t, kw):
+    """정확히 kw 인 블록마다 데이터 줄(주석 뺌, 끝 빈칸 뺌)."""
+    return [[r.rstrip() for r in rows] for h, rows in R.kw_blocks(t, kw)]
+
+
+def shells_of(t):
+    """{EID: PID} — *ELEMENT_SHELL."""
+    return {e: v[0][0] for e, v in R.try_(lambda: R.elements(t, "*ELEMENT_SHELL"), {}).items()}
+
+
+def outer_parts(t):
+    """DropSet 의 DropContact_OuterParts 파트 셋 PID 목록."""
+    lines = t.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.strip() == "DropContact_OuterParts" and i + 2 < len(lines):
+            return R.try_(lambda: R.ints(lines[i + 2], 10), [])
+    return []
+
+
+def a127():
+    print("[A127] *PART_COMPOSITE_LONG·_CONTACT·_LONG_CONTACT 를 파트로 읽는다(그 셸이 *PART 없는 PID 로 빠지던 것), *PART_TITLE(R16 에 없는 "
+          "키워드)은 까닭을 알린다")
+    d, rc, log = R.run("m5_a127", {"model.k": comp_deck()}, trans("Translation,0,0,0"))
+    t = R.read(d, "model_trans.k")
+    sh = shells_of(t)
+    check("[A127] TRANSFORM 0: 복합재 파트 11·12·13 의 셸 1·2·3 이 그 PID 로 남는다 — 요소 소실 없이 rc 0(예전엔 *PART 없는 PID 로 버려 🔴 rc 3)",
+          rc == 0 and R.no_tb(log) and sh == {1: 11, 2: 12, 3: 13, 4: 14} and "요소 소실" not in log, f"rc={rc} 셸 {sh} " + log[-400:])
+    got = {k: comp_rows(t, k) for k in COMP_WANT}
+    check("[A127] 블록마다 한 번 — 제목·카드 3a(NLOC 1.0·MAREA 0.002·ADPOPT 1·THSHEL 1 도 읽은 글 그대로)·접촉 카드·층 카드 글 그대로",
+          all(got[k] == [COMP_WANT[k]] for k in COMP_WANT), f"{got}")
+    d2, rc2, _ = R.run("m5_a127_rt", {"model.k": t}, trans("Translation,0,0,0"))
+    t2 = R.read(d2, "model_trans.k")
+    check("[A127] 출력 덱을 다시 읽어 써도 같은 블록·셸(왕복)",
+          rc2 == 0 and all(comp_rows(t2, k) == got[k] for k in COMP_WANT) and shells_of(t2) == sh, f"rc={rc2} {shells_of(t2)}")
+    # DROP 한 각도 — 복합재 파트가 낙하 접촉 파트 집합에(예전엔 그 셸이 빠졌다)
+    d, rc, log = R.run("m5_a127_drop", {"model.k": comp_deck()}, R.drop([0]))
+    ds = R.dropsets(d)
+    outer = outer_parts(ds[0]) if ds else []
+    check("[A127] DROP 한 각도: rc 0, 셸 넷이 각도 덱에 남고 DropContact_OuterParts 에 복합재 파트 11·12·13",
+          rc == 0 and ds and shells_of(ds[0]) == {1: 11, 2: 12, 3: 13, 4: 14} and {11, 12, 13} <= set(outer),
+          f"rc={rc} outer={outer} " + log[-400:])
+    # IMPORT_MERGE_K — 가져온 복합재 파트의 카드 3a PID 를 민다(셸도 그 PID 로)
+    d, rc, log = R.run("m5_a127_merge", {"base.k": R.cube_deck(), "imp.k": comp_deck()}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    pid3 = {k: [b[1][:10].strip() for b in comp_rows(t, k) if len(b) > 1] for k in COMP_WANT}
+    check("[A127] IMPORT_MERGE_K: 가져온 복합재 카드 3a PID 11·12·13 → 12·13·14(PID 오프셋 1), 층 카드 그대로, 셸도 PID 12~15, rc 0",
+          rc == 0 and pid3 == {"*PART_COMPOSITE_LONG": ["12"], "*PART_COMPOSITE_CONTACT": ["13"], "*PART_COMPOSITE_LONG_CONTACT": ["14"]}
+          and comp_rows(t, "*PART_COMPOSITE_LONG")[0][2:] == COMP_WANT["*PART_COMPOSITE_LONG"][2:]
+          and sorted(set(shells_of(t).values())) == [12, 13, 14, 15], f"rc={rc} {pid3} {shells_of(t)} " + log[-400:])
+    # 층 카드가 없는 블록 — 나눌 수 없다: 예전처럼 원문 + ⚠️ (그 셸은 예전처럼 🔴 요소 소실)
+    d, rc, log = R.run("m5_a127_bad", {"model.k": comp_deck().replace(COMP_LONG, "", 1)}, trans("Translation,0,0,0"))
+    t = R.read(d, "model_trans.k")
+    sh = shells_of(t)
+    check("[A127] 층 카드가 없는 *PART_COMPOSITE_LONG — ⚠️ 까닭과 함께 예전처럼 원문 그대로, 그 셸 1 은 예전처럼 🔴 요소 소실(rc 3), 나머지는 남는다",
+          rc == 3 and "⚠️ *PART_COMPOSITE_LONG" in log and "*PART_COMPOSITE_LONG" in t and 1 not in sh and sh.get(2) == 12,
+          f"rc={rc} 셸 {sh} " + log[-400:])
+    # *PART_TITLE — R16 에 없는 키워드: 예전처럼 파트로 읽지 않되(그 PID 요소는 🔴 요소 소실, 종료 코드 3) 까닭을 알린다
+    d, rc, log = R.run("m5_a127_title", {"model.k": comp_deck(title_part=True)}, trans("Translation,0,0,0"))
+    t = R.read(d, "model_trans.k")
+    check("[A127] *PART_TITLE: 예전처럼 원문 그대로·그 PID 솔리드는 🔴 요소 소실(rc 3)이되, R16 키워드가 아니라 *PART 로 바꾸라는 ⚠️",
+          rc == 3 and "*PART_TITLE" in t and any("⚠️" in l and "*PART_TITLE" in l and "R16" in l for l in log.splitlines()),
+          f"rc={rc} " + log[-500:])
+
+
+TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e, "a106a": a106a, "a106b": a106b, "a127": a127}
 
 
 def main():
