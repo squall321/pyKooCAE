@@ -231,12 +231,12 @@
 - [x] A156 (#10 e12·e13) 열 이월 정책 구멍 — 한 단계 DROP·DWI DampingSpring 이 사용자 원래 *LOAD_THERMAL_VARIABLE 을 지움, DWI OutsideRigidElement·Part 는 정책을 안 탐 · F1 → **F1 3d88ae1 — 낙하·충격은 KMM 램프 곡선 열하중만 지우고 사용자 원문은 두고 ⚠️, DWI 모든 생성 방식이 정책을 탐**
 - [x] A157 (#11 e01b·e21) 번호 겹침 — 바닥 벽 RWID = 원문 강체벽 RWID, 바닥판 PID = FLAT_DISPLAY 의 DISPLAY PID · F2 → **F2 eedd3b9 — 원문 벽 RWID·표시 파트 PID 를 읽을 때 예약. IMPORT_MERGE_K 는 기준 덱 표시 파트가 있으면 가져온 파트 오프셋이 그 번호도 넘음(그런 덱은 파트 번호가 바뀜)**
 - [x] A158 (#13 e10) IMPORT_MERGE_K 가 NSID 0 벽을 알림 없이 옮김(합친 모델 모든 절점 추적) · F2 → **F2 7334394 — 가져온 벽·기준 덱 벽 가운데 NSID 0(·BOXID 0) 을 ⚠️ 한 줄로, 출력·종료 코드는 그대로**
-- [ ] A163 (F1 발견, 🔴) DWI OutsideRigidElement·Part 가 절점이 모두 경계 밖이면 「밖」 — BoundaryDistance 가 요소 크기보다 작으면 충격 바로 아래 요소까지 강체(S2 덱 판 전체 9요소) · S~M · F3
-- [ ] A164 (F1 발견) DampingSpring 이 지운 것이 없어도 빈 *SET_NODE_LIST 둘과 그것을 가리키는 *BOUNDARY_SPC_SET 을 씀 · S · F3
-- [ ] A165 (F1 발견) DTI 가 바닥판 파트를 지워도 *MAT·*SECTION 이 남아 단계마다 RigidWall 재질이 쌓임 · S · F3
-- [ ] A166 (F1 발견) 1단계 AllNodes *SET_NODE_LIST 가 _dti.k 로 넘어가 단계마다 쌓임 · S · F3
-- [ ] A167 (M6 발견, 🔴 조용한 소실) *BOUNDARY_SPC_SET_ID(·PRESCRIBED_MOTION_NODE_ID·_RIGID_ID)가 덱 ID 를 경계 매니저 키로 — 같은 번호의 *BOUNDARY_SPC_NODE 가 rc 0 으로 사라짐 · S~M · F3
-- [ ] A168 (M6 발견) 얇은 셸 *PART_COMPOSITE 층 카드 B·TMID 일부 층만 적으면 목록 어긋남·기록기 IndexError · S · F3
+- [x] A163 (F1 발견, 🔴) DWI OutsideRigidElement·Part 가 절점이 모두 경계 밖이면 「밖」 — BoundaryDistance 가 요소 크기보다 작으면 충격 바로 아래 요소까지 강체(S2 덱 판 전체 9요소) · S~M · F3 → **F3 3b8cba3 — 꼭짓점 대신 요소 꼴(볼록 껍질)과 충격점의 가장 가까운 거리로 판정(KooElement.element_touches_ball), DampingSpring 바깥 잘라 내기도 같은 판정. S2 덱은 구석 4요소만, 한 파트 판 OutsideRigidPart 는 그대로라 A152 대로 이어 감(test_cumulative_chain S2 는 멀리 둘째 파트 덱으로)**
+- [x] A164 (F1 발견) DampingSpring 이 지운 것이 없어도 빈 *SET_NODE_LIST 둘과 그것을 가리키는 *BOUNDARY_SPC_SET 을 씀 · S · F3 → **F3 788ef97 — 댐퍼가 하나도 없으면 빈 셋 둘과 SPC 를 쓰지 않음(번호는 그대로)**
+- [x] A165 (F1 발견) DTI 가 바닥판 파트를 지워도 *MAT·*SECTION 이 남아 단계마다 RigidWall 재질이 쌓임 · S · F3 → **F3 379f392 — DROP 이 dynaintoinitial.txt 에 *RemoveMaterialbyID·*RemoveSectionbyID 를 적고 DTI 는 남은 파트가 안 쓸 때만 지움(쓰면 ⚠). 같은 꼴 DWI(충격체·벽·댐퍼 재질, OutsideRigidElement MAT_RIGID 6→21→54)도 d5f8928 — 이제 단계마다 그대로**
+- [x] A166 (F1 발견) 1단계 AllNodes *SET_NODE_LIST 가 _dti.k 로 넘어가 단계마다 쌓임 · S · F3 → **F3 7d2b89f — DROP 이 *RemoveNodeSetbyID·*RemovePartSetbyID 를 적고 DTI 가 가리키는 카드가 없으면 지움(AllNodes 는 제목이 없어 이름 기준은 못 함). 바닥 접촉 파트 셋 DropContact_OuterParts 도 함께**
+- [x] A167 (M6 발견, 🔴 조용한 소실) *BOUNDARY_SPC_SET_ID(·PRESCRIBED_MOTION_NODE_ID·_RIGID_ID)가 덱 ID 를 경계 매니저 키로 — 같은 번호의 *BOUNDARY_SPC_NODE 가 rc 0 으로 사라짐 · S~M · F3 → **F3 669e834 — 겹치면 자동 번호 쪽을 새 번호로 옮기고 덱 번호·차례는 그대로, 덱 번호끼리는 새 키에 담음. DTI 가 dynain 경계를 합칠 때 덮던 길·IMPORT_MERGE_K 도. 겹친 덱의 DROP 은 뒤 SPC_BottomFix 번호가 하나 밀림**
+- [x] A168 (M6 발견) 얇은 셸 *PART_COMPOSITE 층 카드 B·TMID 일부 층만 적으면 목록 어긋남·기록기 IndexError · S · F3 → **F3 b55e600 — 빈 칸은 B 0.0·TMID 빈 칸·THICK 0.0 으로 자리를 지킴(모두 비거나 모두 적힌 덱은 바이트 그대로), MID 만 빈 층은 🔴 rc 1**
 - [ ] A169 (M6 발견) KooDynaInt 가 정수 아닌 실수를 말없이 반올림('1.5' → 2, 은행가 반올림) · S
 - [ ] A170 (M6 발견) REMESH 가 대상 아닌 PID(없음·사면체 아님·재질 없음)를 건너뛸 때 🔴 없이 rc 0 · S
 - [ ] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR
@@ -246,6 +246,11 @@
 - [ ] A174 (F2 발견) IMPORT_MERGE_K M3 규칙(기준 덱에 원문 벽이 있으면 가져온 벽 🔴) 까닭 문구가 A154 뒤로 안 맞음 — 풀려면 _merge_raw_d2r 가 원문 벽 수까지 ENTNO 를 밀어야. _raw_blocks(…, "RIGIDWALL_") 가 FORCE_TRANSDUCER 도 원문 벽으로 셈 · S
 - [ ] A175 (F2 발견) DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 씀(원문 벽 끼워 쓰기 없음) — 원문 벽이 앞인 덱은 D2R ENTNO 차례가 다름 · S
 - [ ] A178 (F2 발견, 예전과 같은 한계) *INCLUDE 안의 강체벽은 덱 차례에서 본 파일 벽 뒤로 감 · S
+- [ ] A179 (F3 발견) DWI 공 중심 z 가 모델 전체 zMax — 판보다 높은 다른 파트가 있으면 BoundaryDistance 가 그 틈보다 작을 때 충격 자리 요소가 여전히 강체(덱으로 재현) · S~M
+- [ ] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S
+- [ ] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S
+- [ ] A182 (F3 발견) DTI 가 dynain 의 경계를 합침(예전부터) — 전체 덱을 dynain 으로 주면 A167 뒤로 같은 경계가 두 벌(예전엔 같은 번호면 덮어 한 벌) · S
+- [ ] A183 (F3 발견) KCR StepConfigBuilder 가 따로 만드는 DTI 설정은 F3 의 *Remove…byID 지시 줄을 안 적음(누적 러너는 KMM 이 쓴 파일이라 괜찮음 — large-scale 은 C7 A159 와 같이), 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움 · S
 - [ ] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S
 - [ ] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M
 
@@ -277,6 +282,7 @@
 - [x] M6 → main(fc99745)
 - [x] F2 → main(7334394 — KooRawCoordTransform 요약 줄이 M6 A162 와 겹쳐 손으로 합침, 합친 뒤 f2·m1·m6·m5 통과)
 - [x] C6 → main(fc350a8, F2 와 다른 파일)
+- [x] F3 → main(d5f8928 — KooDynaAdvancedModification·KooMeshImporter·kmm_catalog 가 F2 와 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 f3·f2·f1·cumulative_chain 등 통과)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -330,6 +336,7 @@
 | B46 | (R4) 셈하거나 돌린 값(TRANSFORM 이 돌린 *INITIAL_VELOCITY·IVG, RIGID_DROP_ENDTIME OMEGA)이 유효숫자 4자리 — 늘리면 DROP·DWI 출력이 바뀜 | 늘림 / 그대로 | 사용자 판단 |
 | B47 | (A37 #6 e08·e16) DTI 원복이 경우마다 다르게 틀림 — Plane 바닥은 기준점이 모두 바닥판이라 원복 안 됨, RigidWall 은 절점만 돌리고 응력은 안 돌림, DWI 는 기준점이 섞여 기울어짐. 원복을 할지·어떻게 할지 | 원복 끔 / 시편 절점 기준 + 응력도 돌림 / 그대로 | 사용자 판단 |
 | B48 | (Z2) REMESH_TETRA 뒤 파트 절점을 모두 담은 *SET_NODE 를 새 절점으로 바꿀지(요소 셋은 그렇게 함) — 지금은 지운 절점만 뺌 | 새 절점으로 / 빼기만(현행) | 사용자 판단 |
+| B49 | (F3) DWI DampingSpring 이 아무것도 자르지 않아도 경계 요소의 바깥 절점(판 둘레)에 댐퍼·SPC 를 닮, 같은 절점에 댐퍼가 경계 요소 수만큼 겹침 | 잘라 낸 경계에만·절점마다 하나 / 그대로 | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
