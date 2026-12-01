@@ -214,6 +214,9 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   (`import_merge_k`를 먼저 검사, L330–L336) — 신규 모드명 추가 시 충돌 주의.
 - `DECOMPOSE_K`/`MERGE_K`는 기본 .k write를 생략하므로 출력 경로/형식이 다른 모드와 다르다
   (L2864–L2869, `_skip_default_write`).
+- **강체벽 한 블록 여러 벽(2026-12-01, 미룬 일 A153)**: `*RIGIDWALL_PLANAR(_ID)`·`_MOVING_FORCES(_ID)`·`*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID)` 한
+  블록에 벽이 여럿이면 R16 카드 세트(벽마다 ID 카드부터 한 벌, `_DISPLAY` 의 DISPLAY 카드는 끝 세트만 생략 가능)대로 나눠 모두 읽는다(예전엔 둘째 벽부터
+  rc 0 으로 빠졌다). 줄 수가 세트로 맞지 않으면 첫 벽만 읽고 🔴 카드 소실(종료 코드 3).
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임하므로, 본 카탈로그의 한줄 설명은
   KMM 측 호출부 기준이다. 각 모드의 세부 알고리즘·옵션 키는 해당 모듈 및 예제 .txt에서
   추가 확인이 필요하다 — **확인 필요**.

@@ -48,14 +48,22 @@ _ENTITY_CARDS = {
     "MAT_SOIL_AND_FOAM": 6, "MAT_SOIL_AND_FOAM_FAILURE": 6,
     "MAT_COHESIVE_MIXED_MODE": 2, "MAT_COMPOSITE_DAMAGE": 5,   # *MAT_138 카드 1·2, *MAT_022 카드 1~5(한 개체 가져오기를 고친 뒤)
     "MAT_LOW_DENSITY_FOAM": 2,   # *MAT_057 카드 1·2(한 개체 가져오기를 고친 뒤 — 미룬 일 A103)
+    # 미룬 일 A153 — 강체벽은 벽마다 카드 세트 하나(R16 *RIGIDWALL_PLANAR·_GEOMETRIC Card Sets: 「For each rigid wall … include one
+    # set of the following data cards. This input ends at the next keyword」), ID 카드도 세트의 첫 카드다. _ID = ID + 카드 1·2,
+    # _MOVING_FORCES = 카드 1·2 + MOVING(MASS V0) + FORCES(SOFT SSID N1~N4). 예전엔 둘째 벽부터 rc 0 으로 빠졌다(_ID 는 rc 3)
+    "RIGIDWALL_PLANAR_ID": 3, "RIGIDWALL_PLANAR_MOVING_FORCES": 4, "RIGIDWALL_PLANAR_MOVING_FORCES_ID": 5,
 }
+# 끝 세트만 마지막 카드를 생략할 수 있는 꼴 — 세트 크기(마지막 카드 포함). *RIGIDWALL_GEOMETRIC_…_DISPLAY 의 Card 5(PID RO E PR)는
+# 「optional and may be omitted unless more than one card set is being read in; … at least a blank line must be included for all,
+# but the last card set」(R16) — 세트가 여럿이면 끝 세트만 DISPLAY 카드 없이 한 줄 짧다(미룬 일 A153)
+_ENTITY_CARDS_LAST_SHORT = {"RIGIDWALL_GEOMETRIC_FLAT_DISPLAY": 4, "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID": 5}
 # _ID·_TITLE 꼴 — (ID·제목 카드 + 카드) 짝이 되풀이되는지 ID 하나 아래 카드가 여럿인지 매뉴얼이 밝히지 않는다 → 나누지 않고
 # 한 개체보다 길면 알린다. 함수면 제목 다음 줄(카드 1)로 정한다. *LOAD_SEGMENT_SET_ID 는 매뉴얼이 밝힌다(ID 카드 하나 + 카드
 # 여럿, "as many segment set cards as necessary") — _entity_pieces 가 (ID 카드 + 카드 i) 로 나눈다(적대 리뷰 F4)
 _ENTITY_CARDS_LOUD = {
     "BOUNDARY_SPC_NODE_ID": 2, "BOUNDARY_SPC_SET_ID": 2, "CONSTRAINED_NODE_SET_ID": 2, "CONSTRAINED_JOINT_SPHERICAL_ID": 2,
     "CONSTRAINED_NODAL_RIGID_BODY_TITLE": 2, "LOAD_SEGMENT_SET_ID": 2, "DEFINE_COORDINATE_SYSTEM_TITLE": 3,
-    "MAT_ELASTIC_TITLE": lambda c: 3 if _card_num(c, 2) < 0 else 2, "MAT_RIGID_TITLE": 4, "RIGIDWALL_PLANAR_ID": 3,
+    "MAT_ELASTIC_TITLE": lambda c: 3 if _card_num(c, 2) < 0 else 2, "MAT_RIGID_TITLE": 4,
     # 미룬 일 A08 — 위 재질 꼴의 _TITLE 과 한 개체를 읽는 *MAT_057·*MAT_022 _TITLE(예전엔 둘째 개체가 rc 0 으로 빠졌다)
     "MAT_VISCOELASTIC_TITLE": 2, "MAT_PLASTIC_KINEMATIC_TITLE": 3, "MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE": 5,
     "MAT_LOW_DENSITY_FOAM_TITLE": 3, "MAT_COMPOSITE_DAMAGE_TITLE": 6, "MAT_COHESIVE_MIXED_MODE_TITLE": 3,
@@ -81,6 +89,18 @@ def _entity_pieces(kw, lines):
         if any(not l.strip() for l in body[1:]):
             return None, "가운데 빈 줄(SSID 없는 카드)이 있어"
         return [[body[0], c] for c in body[1:]], ""
+    if kw in _ENTITY_CARDS_LAST_SHORT:   # 끝 세트만 DISPLAY 카드 없이 한 줄 짧을 수 있다(미룬 일 A153)
+        size = _ENTITY_CARDS_LAST_SHORT[kw]
+        if len(body) <= size:
+            return [body], ""
+        ok = lambda rows: len(rows) % size in (0, size - 1)
+        rows = body if ok(body) else full if ok(full) else None   # 끝 세트의 빈 카드(카드 3 등)는 끝 빈 줄을 떼기 전 줄로 센다
+        if rows is None:
+            return None, (f"DISPLAY 카드(PID RO E PR)는 끝 세트에서만 생략할 수 있는데(R16 — 「at least a blank line must be included "
+                          f"for all, but the last card set」) 줄 수가 세트 크기({size}줄, 끝 세트만 {size - 1}줄)로 맞지 않아")
+        if any(not rows[i].strip() for i in range(0, len(rows), size)):
+            return None, "개체 첫 줄 자리에 빈 줄이 있어 개체 경계를 알 수 없어"
+        return [rows[i:i + size] for i in range(0, len(rows), size)], ""
     loud = kw in _ENTITY_CARDS_LOUD
     size = _ENTITY_CARDS_LOUD[kw] if loud else _ENTITY_CARDS[kw]
     first = (body[1] if loud and len(body) > 1 else body[0]) if body else ""
@@ -15157,7 +15177,7 @@ class DynaManager():
         블록별 포맷·10칸 절점·출처 목록도 같이 늘린다(블록과 1:1)."""
         lists = [getattr(self, "_block_formats", {}), getattr(self, "_block_tennodes", {}), getattr(self, "_include_sources", {})]
         for kw in list(keyword_dict):
-            if kw not in _ENTITY_CARDS and kw not in _ENTITY_CARDS_LOUD:
+            if kw not in _ENTITY_CARDS and kw not in _ENTITY_CARDS_LOUD and kw not in _ENTITY_CARDS_LAST_SHORT:
                 continue
             blocks = keyword_dict[kw]
             metas = [m.get(kw) if isinstance(m.get(kw), list) and len(m.get(kw)) == len(blocks) else None for m in lists]
