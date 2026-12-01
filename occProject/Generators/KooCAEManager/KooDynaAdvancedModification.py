@@ -107,6 +107,41 @@ def _shift_inertia_centres(imp, d):
     return n
 
 
+def _point_face_distance(p, pts):
+    """점 p 와 다각형 면(꼭짓점 pts — 셋·넷, 부채꼴 삼각형으로 나눔) 사이 가장 짧은 거리 — 삼각형 위 가장 가까운 점(Ericson,
+    Real-Time Collision Detection 5.1.5). RobustContact 가 맞물리지 않은 Tied 면을 찾는 데 쓴다(미룬 일 A36)."""
+    p = np.asarray(p, float)
+    P = [np.asarray(x, float) for x in pts]
+    best = float("inf")
+    for k in range(1, len(P) - 1):
+        a, b, c = P[0], P[k], P[k + 1]
+        ab, ac, ap = b - a, c - a, p - a
+        d1, d2 = ab @ ap, ac @ ap
+        if d1 <= 0 and d2 <= 0:
+            q = a
+        else:
+            bp = p - b
+            d3, d4 = ab @ bp, ac @ bp
+            cp = p - c
+            d5, d6 = ab @ cp, ac @ cp
+            vc, vb, va = d1 * d4 - d3 * d2, d5 * d2 - d1 * d6, d3 * d6 - d5 * d4
+            if d3 >= 0 and d4 <= d3:
+                q = b
+            elif vc <= 0 and d1 >= 0 and d3 <= 0:
+                q = a + d1 / (d1 - d3) * ab
+            elif d6 >= 0 and d5 <= d6:
+                q = c
+            elif vb <= 0 and d2 >= 0 and d6 <= 0:
+                q = a + d2 / (d2 - d6) * ac
+            elif va <= 0 and d4 - d3 >= 0 and d5 - d6 >= 0:
+                q = b + (d4 - d3) / ((d4 - d3) + (d5 - d6)) * (c - b)
+            else:
+                s = va + vb + vc
+                q = a + ab * (vb / s) + ac * (vc / s) if s else a
+        best = min(best, float(np.linalg.norm(p - q)))
+    return best
+
+
 class KooDynaAdvancedModification:
     def __init__(self, dynaImporter : KooDynaImporter):
         self.dynaImporter : KooDynaImporter = dynaImporter    
@@ -3030,6 +3065,10 @@ class KooDynaAdvancedModification:
                     cx += n.x; cy += n.y; cz += n.z; nn += 1
                 return (cx/nn, cy/nn, cz/nn) if nn > 0 else None
 
+            def _xyz_of(nid):
+                n = nodeMan.GetNode(nid)
+                return (n.x, n.y, n.z)
+
             # 파트별 외부 면 + KD-tree + 법선 캐시
             _bound_cache = {}   # pid → (segments, centers, normals, tree)
             def _get_part_surface(pid):
@@ -3108,6 +3147,21 @@ class KooDynaAdvancedModification:
                                 if are_segments_facing(normalsB[si], normalsA[j], rc_normal_angle):
                                     tied_interface_segments.add(frozenset(seg))
                                     tied_interface_segments.add(frozenset(segsA[j]))
+
+                    # 맞물리지 않은 메시(큰 면 하나 ↔ 작은 면 여럿) — 면 중심끼리는 멀어도 한쪽 면 중심이 다른 쪽 면 위(거리 허용치 안)에
+                    # 놓이고 법선이 마주 보면 Tied 면이다. 위 감지는 가장 가까운 면 중심만 봐 이런 짝이 0 이었다(미룬 일 A36, v130 노트).
+                    # 맞물린 메시는 면 중심이 겹쳐 위에서 이미 다 찾는다 — 더하기만 한다
+                    for (sP, cP, nP), (sQ, cQ, nQ, tQ) in (((segsA, centersA, normalsA), (segsB, centersB, normalsB, treeB)),
+                                                         ((segsB, centersB, normalsB), (segsA, centersA, normalsA, treeA))):
+                        if tQ is None or not sP:
+                            continue
+                        rQ = max(max(math.dist(cQ[j], _xyz_of(n)) for n in set(s)) for j, s in enumerate(sQ))
+                        for si, seg in enumerate(sP):
+                            for j in tQ.query_ball_point(cP[si], rc_tolerance + rQ):
+                                if (are_segments_facing(nP[si], nQ[j], rc_normal_angle)
+                                        and _point_face_distance(cP[si], [_xyz_of(n) for n in dict.fromkeys(sQ[j])]) < rc_tolerance):
+                                    tied_interface_segments.add(frozenset(seg))
+                                    tied_interface_segments.add(frozenset(sQ[j]))
 
                 elif contact.SSTYP == 0 and contact.MSTYP == 3:
                     # 혼합: SS=Segment Set, MS=Part

@@ -622,9 +622,44 @@ def a35():
           rc == 0 and R.no_tb(log) and mdt >= 5e-8 * (1 - 1e-6) and len(R.try_(lambda: R.elements(t), {})) != 162, f"rc={rc} " + log[-300:])
 
 
+# ── A36 RobustContact Tied 감지 — 맞물리지 않은 메시 ─────────────────────────────────────────────────────────────────
+def a36():
+    print("[A36] RobustContact — 맞물리지 않은 TIED 면(큰 면 하나 ↔ 작은 면 넷)도 Tied 면으로 감지해 세그먼트 묶음에서 뺀다")
+    # 파트 1: 정육면체 하나(z 0~1, 윗면 절점 5·6·7·8). 파트 2: 그 위 0.5×0.5 육면체 넷(z 1~1.5, 절점 따로) — TIED 1→2(파트 대 파트)
+    pts = dict(R.cubes(1))
+    q, nid = {}, 100
+    for j in range(3):
+        for i in range(3):
+            for k, z in enumerate((1.0, 1.5)):
+                nid += 1
+                q[(i, j, k)] = nid
+                pts[nid] = (0.5 * i, 0.5 * j, z)
+    hexes2 = []
+    for j in range(2):
+        for i in range(2):
+            c = [q[(i, j, 0)], q[(i + 1, j, 0)], q[(i + 1, j + 1, 0)], q[(i, j + 1, 0)],
+                 q[(i, j, 1)], q[(i + 1, j, 1)], q[(i + 1, j + 1, 1)], q[(i, j + 1, 1)]]
+            hexes2.append(c)
+    rows = R.hex_row(1, 1, 1) + "".join(f"{10 + k:8d}{2:8d}" + "".join(f"{n:8d}" for n in c) + "\n" for k, c in enumerate(hexes2))
+    deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + rows + R.part(1) + R.part(2) + R.SOLID1 + R.ELASTIC + TIED + GEN12
+            + "*END\n")
+    d, rc, log = R.run("m3_a36", {"model.k": deck}, R.drop([0], "RobustContact,True\nRunID,101\n"))
+    t = run_deck(d, 101)
+    sets = seg_sets(t)
+    refs = ss_refs(t)
+    segs = sets.get(refs[0][1], []) if refs else []
+    top1 = frozenset({5, 6, 7, 8})
+    bottom2 = [frozenset(c[:4]) for c in hexes2]
+    left = [s for s in segs if s == top1 or s in bottom2]
+    check("[A36] TIED 맞물리지 않은 면: 파트 1 윗면·파트 2 아랫면 넷이 RobustContact 세그먼트 묶음에 없다(예전엔 Tied 면 0 — 다 들었다)",
+          rc == 0 and R.no_tb(log) and bool(segs) and not left, f"rc={rc} 남은 Tied 면 {len(left)} 묶음 면 {len(segs)} " + log[-300:])
+    # 바깥면은 그대로 — 파트 1 의 나머지 5 면 + 파트 2 의 바깥면(윗면 넷·옆면 여덟) = 17
+    check("[A36] 나머지 바깥면 17개(파트 1 의 다섯 + 파트 2 윗면 넷·옆면 여덟)는 그대로 든다", len(segs) == 17, f"묶음 면 {len(segs)}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86, a23, a27, a11, a93, a35):
+    for f in (a85, a86, a23, a27, a11, a93, a35, a36):
         if only and f.__name__ not in only:
             continue
         try:

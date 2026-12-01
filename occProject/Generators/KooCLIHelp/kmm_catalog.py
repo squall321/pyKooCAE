@@ -276,7 +276,7 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
          K("DecomposeContactMargin", "실수", "1.5", "분해 시 bbox 여유 배율"),
          K("DecomposeContactAbsoluteMarginX/Y/Z", "실수", "5.0/5.0/0.5", "분해 시 bbox 절대 여유"),
          K("RobustContact", "True/False", "False", "Tied 면 제외 Segment Set 으로 SINGLE_SURFACE 재구성 (SOFT=2, DEPTH=3 강제)"),
-         K("RobustContactTolerance", "실수", "0.1", "Tied 면 판정 거리"),
+         K("RobustContactTolerance", "실수", "0.1", "Tied 면 판정 거리 — 파트 대 파트 Tied 는 면 중심끼리 가깝거나, 맞물리지 않은 메시면 한쪽 면 중심이 다른 쪽 면 위(이 거리 안)에 놓이고 법선이 마주 보면 Tied 면"),
          K("RigidifySmallDtThreshold", "실수", "0 (끔)", "이 값보다 stable dt 가 작은 요소를 강체 파트로 분리"),
          K("RigidifyMaxAspectRatio", "실수", "0 (끔)", "종횡비가 이 값보다 큰 요소도 강체화"),
          K("RigidifyElementIDs", "정수 리스트", "없음", "지정 요소를 강체화"),

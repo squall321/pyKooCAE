@@ -54,7 +54,7 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `RigidifyMaxAspectRatio` | float | `0.0` | 종횡비 초과 요소 강체화 | 1519-1521 / 2257 |
 | `RigidifyElementIDs` | int 리스트 | `None` | 수동 지정 요소 강체화 | 1522-1525 / 2258 |
 | `RobustContact` | bool | `False` | 외부 segment에서 Tied 면 제외한 Segment Set 기반 SS로 교체(SOFT=2, DEPTH=3 강제) | 1529-1531 / 2334,2412-2415 |
-| `RobustContactTolerance` | float | `0.1` | RobustContact Tied 면 판정 허용오차(mm) | 1526-1528 / 2443 |
+| `RobustContactTolerance` | float | `0.1` | RobustContact Tied 면 판정 허용오차(mm). 파트 대 파트 Tied 는 면 중심끼리 이 거리 안이거나, 맞물리지 않은 메시(큰 면 하나 ↔ 작은 면 여럿)면 한쪽 면 중심이 다른 쪽 면 위 이 거리 안에 놓이고 법선이 마주 보면 Tied 면(2026-12-01, 미룬 일 A36 — 예전엔 맞물린 메시만 감지). 세그먼트 묶음 섞인 Tied 는 예전처럼 면 중심 | 1526-1528 / 2443 |
 | `EnsureSingleSurface` | bool | `False` | GENERAL/SS 모두 없을 때 전체 파트로 SINGLE_SURFACE 자동 생성 | 1532-1534 / 2388-2407 |
 | `ConvertGeneralToSingleSurface` | bool | `True`(get 기본값) | GENERAL → SINGLE_SURFACE(SOFT=2) 변환 | 1535-1537 / 2271,2336 |
 | `DecomposeGeneralContact` | bool | `False` | GENERAL → 개별 S2S pair로 분해 | 1538-1540 / 2272,2374 |
