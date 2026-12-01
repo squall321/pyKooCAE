@@ -211,6 +211,7 @@ class CumulativeDesigner:
         cumulative_cfg = scenario_cfg.get("cumulative", {})
         num_steps = cumulative_cfg.get("num_steps", 1)
         mode_sequence = self._parse_mode_sequence(cumulative_cfg, num_steps)
+        self._warn_step_thermal_carry(cumulative_cfg.get("step_params") or {}, mode_sequence)
 
         # 충격 조건 DOE(angle_source impact_conditions) — 사전 해석·대표 고르기는 output_dir 를 아는 save_runner_config 가 한다.
         # 여기서는 쓸 수 있는 시나리오인지 보고 요청만 남긴다(스텝은 거기서 채운다)
@@ -479,6 +480,18 @@ class CumulativeDesigner:
             names.append(name)
             values.append({"common": common, "steps": steps} if (common or any(steps.values())) else None)
         return names, values
+
+    @staticmethod
+    def _warn_step_thermal_carry(step_params: Dict[str, Any], mode_sequence: List[SimulationMode]):
+        """cumulative.step_params.<n>.thermal_carry 는 낙하·충격 단계 스텝 설정만 읽는다(미룬 일 A114) — 다른 스텝에 주면 알린다."""
+        for sn, sp in step_params.items():
+            try:
+                mode = mode_sequence[int(sn) - 1]
+            except (ValueError, TypeError, IndexError):
+                continue
+            if isinstance(sp, dict) and "thermal_carry" in sp and mode not in (SimulationMode.DROP, SimulationMode.IMPACT):
+                print(f"  ⚠️  cumulative.step_params 스텝 {sn}({mode.value}) 의 thermal_carry 는 쓰지 않는다 — 넘겨받은 열하중 정책은 "
+                      f"낙하(DROP)·충격(IMPACT) 단계 스텝에만 준다")
 
     def _warn_global_dr_not_on_therm(self, mode_sequence: List[SimulationMode], step_params: Dict[str, Any], cond_values):
         """전역 simulation_params.dynamic_relaxation 은 예전처럼 THERM 단계에 걸리지 않는다 — 다음 단계로 넘기는 THERM 이 있는데

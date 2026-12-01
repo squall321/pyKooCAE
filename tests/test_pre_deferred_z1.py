@@ -18,6 +18,10 @@
          가 '%DROP%' 그대로 → VibrationLoad. 열하중 없는 VIB 덱은 바이트 그대로(GOLDEN)
   [A113] THERMAL_LOAD 하위 블록 HeatSources·PartCTE·TempCurve 의 칸 모자람·숫자 아닌 줄을 말없이 버렸다 → 옵션 파일 이름·줄 번호와
          함께 ⚠️(T1 Materials 알림 꼴 — Materials 에도 줄 번호), 그 줄만 뺀다
+  [A114] 열 키 작은 셋 — (a) thermal_carry 가 전역 키만이고 IMPACT 스텝 설정엔 줄이 없었다(도움말과 달리) → step_params.<n>.thermal_carry
+         가 앞서고 IMPACT 도 받는다, 다른 모드 스텝이면 prepare ⚠️ (b) THERM 뒤 THERM 의 CTE 가 다르면 앞 단계 CTE 카드(원문으로 넘어온
+         KMM 꼴 카드)와 새 카드가 PID 마다 두 장 → 앞 카드를 지운다, 사용자 원문 카드는 그대로 + ⚠️ (c) thermal.dynamic_relaxation 이
+         THERM DTMIN 자동값 0.01 을 켜지 않았다 → DROP 의 DR 게이팅처럼 켠다(명시 dtmin·ICPower pass1 규칙은 그대로)
 """
 import json
 import os
@@ -365,7 +369,116 @@ def test_a113():
           and th.get("temp_curve") == [[0.0, 0.0], [0.002, 1.0], [0.004, 1.0]], f"{th.get('temp_curve')} " + log[-600:])
 
 
-TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113}
+# ── [A114] 열 키 작은 셋 ───────────────────────────────────────────────────────
+def therm_steps(tag, seq, thermal=None, sim_extra=None, step_params=None, conds=("C",)):
+    """시나리오 → prepare → 러너 스텝 설정 글(ICPower 는 pass2 판 .p2 도) → (스텝 설정 사전, prepare 화면 출력)."""
+    tmp = new_tmp(f"{tag}_")
+    Path(tmp, "model.k").write_text(t1.model_stack())
+    user = t1.therm_user(tmp, list(conds), seq=seq, thermal=thermal, step_params=step_params)
+    user["simulation_params"].update(dict(t1.DROP_SIM, **(sim_extra or {})))
+    rc, out, _ = t1.designer_prepare(tmp, user)
+    return t1.runner_step_configs(rc), out
+
+
+def test_a114a():
+    print("[A114a] thermal_carry 를 스텝마다 — cumulative.step_params.<n>.thermal_carry > simulation_params.thermal_carry, 충격 단계에도")
+    st, out = therm_steps("z1_a114a1", ("THERM", "DROP", "DROP"), sim_extra={"thermal_carry": "hold_temperature"},
+                          step_params={"3": {"thermal_carry": "stress_only"}})
+    got = [t1.kv(st[f"DOE001_S00{s}"], "ThermalCarry") for s in (2, 3)]
+    check("(1) 전역 hold_temperature + 스텝 3 stress_only → 스텝 2 hold_temperature·스텝 3 stress_only (예전엔 둘 다 전역 값)",
+          got == ["hold_temperature", "stress_only"], str(got))
+    st, out = therm_steps("z1_a114a2", ("THERM", "DROP", "DROP"), step_params={"2": {"thermal_carry": "hold_temperature"}})
+    got = [t1.kv(st[f"DOE001_S00{s}"], "ThermalCarry") for s in (2, 3)]
+    check("(2) 스텝 2 만 hold_temperature(전역 없음) → 스텝 2 줄·스텝 3 줄 없음(KMM 기본 stress_only)", got == ["hold_temperature", None],
+          str(got))
+    st, out = therm_steps("z1_a114a3", ("THERM", "IMPACT"), sim_extra={"thermal_carry": "hold_temperature"})
+    check("(3) THERM 뒤 충격(IMPACT) 단계도 thermal_carry 를 받는다 — 도움말·매뉴얼대로(예전엔 IMPACT 스텝 설정에 줄이 없어 늘 stress_only)",
+          t1.kv(st["DOE001_S002"], "ThermalCarry") == "hold_temperature", st["DOE001_S002"][-400:])
+    st, out = therm_steps("z1_a114a4", ("THERM", "IMPACT"))
+    check("  thermal_carry 가 없으면 IMPACT 스텝 설정에 줄이 없다(예전 그대로)", "ThermalCarry" not in st["DOE001_S002"],
+          st["DOE001_S002"][-300:])
+    st, out = therm_steps("z1_a114a5", ("THERM", "DROP"), step_params={"1": {"thermal_carry": "hold_temperature"}})
+    check("(4) 낙하·충격이 아닌 스텝(THERM)의 thermal_carry → prepare ⚠️(쓰지 않는다), 스텝 설정은 그대로",
+          "⚠️" in out and "thermal_carry" in out and "ThermalCarry" not in st["DOE001_S001"] + st["DOE001_S002"], out[-500:])
+
+
+def cte_rows(text):
+    """*MAT_ADD_THERMAL_EXPANSION 블록마다 (PID, MULT)."""
+    out, cur = [], False
+    for ln in text.splitlines():
+        if ln.startswith("*"):
+            cur = ln.strip().upper() == "*MAT_ADD_THERMAL_EXPANSION"
+            continue
+        if cur and ln.strip() and not ln.startswith("$"):
+            f = ln.split(",") if "," in ln else [ln[i:i + 10] for i in range(0, 30, 10)]
+            out.append((int(float(f[0])), float(f[2])))
+            cur = False
+    return out
+
+
+def test_a114b():
+    print("[A114b] THERM 뒤 THERM 의 CTE 가 다르면 — 앞 단계 CTE 카드(원문으로 넘어온 KMM 카드)를 이 단계 값으로 바꾼다(예전엔 PID 마다 두 장)")
+    uni1 = UNI   # DefaultCTE 1.8e-05
+    uni_same = UNI
+    # GOLDEN — CTE 가 같은 THERM→THERM 덱은 바꾸기 전과 같다(같은 카드는 예전에도 하나로 썼다)
+    d, rc0, _ = t1.kmm("z1_a114bg", t1.therm_opt(uni1), model=t1.model_stack())
+    rc, log = kmm_again(d, t1.therm_opt(uni_same).replace("model.k", "model_therm.k"))
+    golden("a114b_same_cte", read(Path(d) / "model_therm_therm.k"), "CTE 같은 THERM→THERM 덱 = 바꾸기 전과 바이트 같음")
+    if PRINT_GOLDEN:
+        return
+    uni2 = UNI.replace("DefaultCTE,1.8e-05", "DefaultCTE,2.3e-05") + "PartCTE\n1,3.0e-05\nEndPartCTE\n"
+    d, rc0, _ = t1.kmm("z1_a114b", t1.therm_opt(uni1), model=t1.model_stack())
+    rc, log = kmm_again(d, t1.therm_opt(uni2).replace("model.k", "model_therm.k"))
+    rows = cte_rows(read(Path(d) / "model_therm_therm.k"))
+    check("(1) THERM(CTE 1.8e-5)→THERM(파트 1 3.0e-5·기본 2.3e-5): PID 마다 CTE 카드 한 장·새 값(예전엔 앞 단계 카드와 두 장)",
+          rc0 == 0 and rc == 0 and sorted(rows) == [(1, 3.0e-05), (2, 2.3e-05)] and "CTE" in log, f"{rows} " + log[-400:])
+    # THERM → DROP → THERM — 낙하 덱을 지나온(원문 그대로) 앞 THERM 카드도
+    drop = ("*Inputfile\nmodel_therm.k\n*Mode\nDROP_ATTITUDE,1\n**DropAttitude,1\nEulerRolling,0\nEulerPitching,0\nEulerYawing,0\n"
+            "Height,50\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nInitialAngularVelocityX,0\n"
+            "InitialAngularVelocityY,0\nInitialAngularVelocityZ,0\nOffsetDistance,0.05\nDensity,1.9e-09\nYoungsModulus,24000.0\n"
+            "PoissonRatio,0.15\ntFinal,0.001\ndt,0.0001\n**EndDropAttitude\n*End\n")
+    d, rc0, _ = t1.kmm("z1_a114b_d", t1.therm_opt(uni1), model=t1.model_stack())
+    rc1, _ = kmm_again(d, drop)
+    rc2, log = kmm_again(d, t1.therm_opt(uni2).replace("model.k", "model_therm_drop.k"), name="opt3.txt")
+    rows = cte_rows(read(Path(d) / "model_therm_drop_therm.k"))
+    check("(2) THERM→DROP→THERM(다른 CTE): 낙하 덱을 지나온 앞 CTE 카드도 바꾼다 — PID 마다 한 장",
+          (rc0, rc1, rc2) == (0, 0, 0) and sorted(rows) == [(1, 3.0e-05), (2, 2.3e-05)], f"rc={rc0}/{rc1}/{rc2} {rows} " + log[-300:])
+    # 사용자 원문 CTE 카드(KMM 꼴이 아닌 3 칸) — 예전처럼 두고 알린다
+    user = t1.model_stack().replace("*END\n", "*MAT_ADD_THERMAL_EXPANSION\n" + t1.f10(1, 0, "1.1e-05") + "*END\n")
+    d, rc, log = t1.kmm("z1_a114b_u", t1.therm_opt(uni2), model=user)
+    rows = cte_rows(read(Path(d) / "model_therm.k"))
+    check("(3) 입력 덱의 사용자 CTE 카드(PID 1, KMM 꼴 아님)는 예전처럼 그대로(두 장) + ⚠️(겹친다 — 덱 확인)",
+          rc == 0 and sorted(rows) == [(1, 1.1e-05), (1, 3.0e-05), (2, 2.3e-05)] and "⚠️" in log
+          and "MAT_ADD_THERMAL_EXPANSION" in log, f"{rows} " + log[-400:])
+
+
+def test_a114c():
+    print("[A114c] thermal.dynamic_relaxation 이 THERM 스텝 DTMIN 자동값 0.01 을 켠다 — DROP 의 DR 게이팅과 같게(명시 dtmin 이 앞선다)")
+    base = {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": 85, "ramp_time_s": 0.002}
+    st, _ = therm_steps("z1_a114c1", ("THERM", "DROP"), thermal=dict(base, dynamic_relaxation=True))
+    check("(1) thermal.dynamic_relaxation true → THERM 스텝 설정 DTMIN,0.01 (예전엔 없음 — 전역 dynamic_relaxation 만 켰다)",
+          t1.kv(st["DOE001_S001"], "DTMIN") == "0.01" and t1.kv(st["DOE001_S001"], "DynainDynamicRelaxation") == "True",
+          st["DOE001_S001"][-400:])
+    st, _ = therm_steps("z1_a114c2", ("THERM", "DROP"), thermal=dict(base, dynamic_relaxation=True, dtmin=0.05))
+    check("  명시 thermal.dtmin 0.05 가 앞선다", t1.kv(st["DOE001_S001"], "DTMIN") == "0.05", st["DOE001_S001"][-300:])
+    st, _ = therm_steps("z1_a114c3", ("THERM", "DROP"), thermal=dict(base))
+    check("  DR 이 없으면 DTMIN 줄 없음(예전 그대로)", t1.kv(st["DOE001_S001"], "DTMIN") is None, st["DOE001_S001"][-300:])
+    st, _ = therm_steps("z1_a114c4", ("THERM", "DROP"), thermal=dict(base), sim_extra={"dynamic_relaxation": True})
+    check("  전역 dynamic_relaxation 만 → 예전처럼 THERM DTMIN 0.01·DR 줄 없음", t1.kv(st["DOE001_S001"], "DTMIN") == "0.01"
+          and "DynainDynamicRelaxation" not in st["DOE001_S001"], st["DOE001_S001"][-300:])
+    ic = dict(t1.IC_TH, dynamic_relaxation=True)
+    st, _ = therm_steps("z1_a114c5", ("THERM", "DROP"), thermal=ic)
+    check("(2) ICPower: 열해석 pass1 은 DTMIN 없음(예전 규칙), 구조 pass2 판은 DTMIN 0.01",
+          t1.kv(st["DOE001_S001"], "DTMIN") is None and t1.kv(st["DOE001_S001.p2"], "DTMIN") == "0.01",
+          str({k: t1.kv(v, "DTMIN") for k, v in st.items()}))
+    st, _ = therm_steps("z1_a114c6", ("THERM", "DROP"), thermal=dict(base),
+                        step_params={"1": {"dynamic_relaxation": True}})
+    check("  스텝(step_params)마다 준 dynamic_relaxation 도 그 스텝 DTMIN 을 켠다", t1.kv(st["DOE001_S001"], "DTMIN") == "0.01",
+          st["DOE001_S001"][-300:])
+
+
+TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113,
+         "A114A": test_a114a}   # A114B·A114C 는 고친 커밋에서 잇는다
 
 
 def main():

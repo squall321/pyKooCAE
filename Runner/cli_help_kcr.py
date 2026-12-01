@@ -555,7 +555,8 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
            "THERM 에 걸리지 않는다(prepare 가 알린다)"),
          K("simulation_params.thermal_carry", "stress_only | hold_temperature", "stress_only",
            "THERM 뒤 낙하·충격 단계가 넘겨받은 열하중을 — 지우고 잔류응력만(stress_only) / UniformChamber 램프를 마지막 값으로 평탄화해 "
-           "온도 유지(hold_temperature). ICPower 온도장(*LOAD_THERMAL_D3PLOT)은 어느 쪽이든 지운다(유지할 수 없다)"),
+           "온도 유지(hold_temperature). ICPower 온도장(*LOAD_THERMAL_D3PLOT)은 어느 쪽이든 지운다(유지할 수 없다). 스텝마다는 "
+           "cumulative.step_params.<낙하·충격 스텝>.thermal_carry (전역 값보다 앞선다, 다른 모드 스텝이면 prepare ⚠️)"),
      ],
      examples=[Example("25→85 ℃ 챔버, 파트 1 CTE 지정", THERM,
                        explain=["열해석은 배정밀 LS-DYNA SIF(_mpp_d) 가 필요하다."],

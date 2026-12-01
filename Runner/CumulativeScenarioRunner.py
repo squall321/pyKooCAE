@@ -2041,6 +2041,8 @@ class CumulativeScenarioRunner:
             from Runner.ImpactConditions import impact_kwargs
             euler = self._get_doe_euler(doe_index, step_num, condition)
             sim_params = self.config.get("simulation_params", {})
+            if "thermal_carry" in params:   # 스텝마다 열하중 이월 정책 — step_params > simulation_params.thermal_carry(A114)
+                sim_params = dict(sim_params, thermal_carry=params["thermal_carry"])
 
             preserve_includes = self.config.get("preserve_includes", [])
             config_content = build_drop_attitude_config(
@@ -2078,6 +2080,10 @@ class CumulativeScenarioRunner:
             # 자유낙하 g (모델 단위). 없으면 KMM 이 모델 재질 밀도로 단위계를 판정한다
             _g = impact_params.get("gravity", sim_params.get("gravity"))
             gravity_block = f"\nGravity,{_g}" if _g else ""
+            # 이월된 열하중 정책(THERM→IMPACT) — DROP 과 같은 키(step_params > simulation_params.thermal_carry). 예전엔 IMPACT 에 줄이
+            # 없어 도움말과 달리 늘 KMM 기본 stress_only 였다(A114). 없으면 줄이 없다(예전 그대로)
+            _tc = params.get("thermal_carry", sim_params.get("thermal_carry"))
+            thermal_carry_block = f"\nThermalCarry,{_tc}" if _tc else ""
 
             # 댐퍼 치수·메시 크기는 시나리오에 있을 때만 넘긴다. 없으면 KMM 이 모델 단위계(재질 밀도)에 맞춰
             # 정한다 — 예전 기본값 0.001 은 SI 라 mm 덱에서 0.001 mm 댐퍼·0.001 mm 메시(폭주)가 됐다.
@@ -2200,7 +2206,7 @@ WallNumY,{wall_params.get('num_y', 10)}
 WallNumZ,{wall_params.get('num_z', 10)}
 tFinal,{impact_params.get('tFinal', 0.001)}
 dt,{impact_params.get('dt', 1e-6)}
-OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{dr_block}{dtmin_block}
+OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{thermal_carry_block}{dr_block}{dtmin_block}
 **EndDropWeightImpactTest
 *End
 """
