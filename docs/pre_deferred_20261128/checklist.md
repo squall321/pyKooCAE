@@ -134,7 +134,7 @@
 - [x] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M → **5ef2524·5ed9f9f·aac4362 — finish-step(provenance·health·inline deep, 0/1/3), large-scale .report_root(DropSet.json·sphere_report.sh). health 블록 없으면 판정 기록만**
 
 - [x] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M → **M4 ca83e92·b49c76e — 벡터 칸(초기 속도·하중 방향·ORTHO·빔 방향/오프셋) 돌림, DOF 꼴 칸은 축이 전역 축으로 갈 때만, PM _SET_BOX/LINE/SEGMENT·원문 SET 카드 3 이 TRANSFORM·파트 이동·DROP 원점 이동을 따라감. 🔴 회전이 *LOAD_BODY(중력)도 돌림(B40)**
-- [ ] A91 (M1 발견) *RIGIDWALL_GEOMETRIC_FLAT XHEV — TRANSFORM 은 R16 문구대로 점, DROP 원점 이동(20b769d)은 방향으로 봐 어긋남. LS-DYNA 확인 필요(C-1) · S
+- [x] A91 (M1 발견) *RIGIDWALL_GEOMETRIC_FLAT XHEV — TRANSFORM 은 R16 문구대로 점, DROP 원점 이동(20b769d)은 방향으로 봐 어긋남. LS-DYNA 확인 필요(C-1) · S → **F2 49cc420(A155) — DROP 도 move_coord_cards 로 XHEV 를 점으로 옮겨 TRANSFORM 과 같아짐. 점인지 LS-DYNA 확인은 C-1 에 남음**
 - [x] A92 (M1 발견) KMM 기록기의 오면체 꼴(N1 N2 N3 N3 N4 N5 N6 N6)이 R16 꼴(N1 N2 N3 N4 N5 N5 N6 N6)과 다르고 리더가 육면체로 다시 읽는 듯 — 확인 · S~M → **R3 — 두 꼴을 PENTA6 으로 읽고 읽은 꼴로 씀, 각뿔은 퇴화 육면체 그대로(실제 덱 각뿔 1216개가 망가지던 것 해결), PENTA6 아래 면 법선 바깥. 🔴 오면체 덱의 RobustContact 세그먼트에서 맞댄 안쪽 면이 빠짐(의도)**
 - [x] A93 (M1 발견) PART_EXCHANGE 가 단면 제목을 덱 제목 대신 NewSolidSection 으로 씀 · S → **754665b — SID 단면 카드가 덱 제목, 빔 단면이 파트에 안 붙던 결함도**
 
@@ -153,7 +153,7 @@
 - [x] A102 (R3 발견) M1 의 _mirror_raw_solid_shell 이 원문 블록의 셸·응집 꼴 오면체를 육면체 차례로 뒤집음(응집 꼴이 깨짐) · S → **M4 2aa310a — penta_shape 로 셸·응집 꼴 그대로 뒤집음(XY·XZ 거울에서 깨지던 것)**
 - [x] A103 (R3 발견) 제목 없는 *MAT_LOW_DENSITY_FOAM 가져오기 traceback · S → **R4 ac6b1c6 — 제목 없는 *MAT_057 가져오기·생략 카드 2 IndexError, 한 블록 여러 개체 표, 빈 TC·HU·DAMP·SHAPE 는 0 그대로 + ⚠️(B36)**
 - [x] A104 (R3 발견) R2 의 external_include 재질이 materials 에 있어 ELASTIC_TO_RIGID 가 같은 MID 의 강체 재질을 하나 더 만들 수 있음(잠재) · S · M3 에 넘김 → **3c5f851 — 통과 인클루드 재질의 강체 사본을 만들지 않음**
-- [ ] (R3 남김) 무니-리블린 읽기 전용 값을 RIGIDIFY_SMALL_DT·VIBRATION_LOAD 질량이 아직 안 읽음 — R5(A24) 와 같이
+- [x] (R3 남김) 무니-리블린 읽기 전용 값을 RIGIDIFY_SMALL_DT·VIBRATION_LOAD 질량이 아직 안 읽음 — R5(A24) 와 같이 → **R5(A24) 에서 해결 — VIBRATION_LOAD 밀도 0 재질(원문 RO·무니-리블린)·RIGIDIFY_SMALL_DT 무니-리블린**
 
 - [x] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4 → **M4 46fa8cc·d140549 — 읽은 이름 그대로 읽고 씀(PIDL·PIDC·IFLAG, _SET 은 파트 셋), MERGE_K 오프셋, 지운 파트·비강체 파트 줄은 빼고 경고. 번호 없는 *CONSTRAINED_NODE_SET 자동 번호 겹침으로 빠지던 구속도. 🔴 KMM ELASTIC_TO_RIGID 가 쓰는 *CONSTRAINED_RIGID_BODY(단수)는 R16 에 없는 이름(C-1 확인 필요)**
 - [x] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩 → **M5 6e094b6·a931c4f·ad7dcbf·ee9db13·821721d — PVS 접촉 SURFATYP 3·좌표 16.8e, REMESH 번호를 옛 최댓값 뒤로·셋 고침, Fast 되돌림 절점 경계, MERGE_K DISPLAY PID 오프셋, MERGE_K 하중·초기 조건·비반사·스프링백 경계 번호 밀기(IRIGID 0/1 플래그는 안 밂)**
@@ -246,10 +246,10 @@
 - [ ] A174 (F2 발견) IMPORT_MERGE_K M3 규칙(기준 덱에 원문 벽이 있으면 가져온 벽 🔴) 까닭 문구가 A154 뒤로 안 맞음 — 풀려면 _merge_raw_d2r 가 원문 벽 수까지 ENTNO 를 밀어야. _raw_blocks(…, "RIGIDWALL_") 가 FORCE_TRANSDUCER 도 원문 벽으로 셈 · S
 - [ ] A175 (F2 발견) DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 씀(원문 벽 끼워 쓰기 없음) — 원문 벽이 앞인 덱은 D2R ENTNO 차례가 다름 · S
 - [ ] A178 (F2 발견, 예전과 같은 한계) *INCLUDE 안의 강체벽은 덱 차례에서 본 파일 벽 뒤로 감 · S
-- [ ] A179 (F3 발견) DWI 공 중심 z 가 모델 전체 zMax — 판보다 높은 다른 파트가 있으면 BoundaryDistance 가 그 틈보다 작을 때 충격 자리 요소가 여전히 강체(덱으로 재현) · S~M
-- [ ] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S
-- [ ] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S
-- [ ] A182 (F3 발견) DTI 가 dynain 의 경계를 합침(예전부터) — 전체 덱을 dynain 으로 주면 A167 뒤로 같은 경계가 두 벌(예전엔 같은 번호면 덮어 한 벌) · S
+- [ ] A179 (F3 발견) DWI 공 중심 z 가 모델 전체 zMax — 판보다 높은 다른 파트가 있으면 BoundaryDistance 가 그 틈보다 작을 때 충격 자리 요소가 여전히 강체(덱으로 재현) · S~M · F4
+- [ ] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S · F4
+- [ ] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S · F4
+- [ ] A182 (F3 발견) DTI 가 dynain 의 경계를 합침(예전부터) — 전체 덱을 dynain 으로 주면 A167 뒤로 같은 경계가 두 벌(예전엔 같은 번호면 덮어 한 벌) · S · F4
 - [ ] A183 (F3 발견) KCR StepConfigBuilder 가 따로 만드는 DTI 설정은 F3 의 *Remove…byID 지시 줄을 안 적음(누적 러너는 KMM 이 쓴 파일이라 괜찮음 — large-scale 은 C7 A159 와 같이), 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움 · S
 - [ ] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S
 - [ ] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M
