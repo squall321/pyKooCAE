@@ -216,6 +216,7 @@ InitialVelocityZ,0,0,0,0
 
 9. **출력 (방향별)**
    - `RunDirectoryMode=True`: `Run_<id>/DropSet.k` + `Output/`, `DynamicRelaxation/dynaintoinitial.txt`(다음 누적 단계용 DYNAIN_TO_INITIAL 설정) + `.done` 마커 생성 (`:2976-3055`)
+   - `dynaintoinitial.txt` 의 `*OriginShift,dx,dy,dz` — 이 덱 좌표 = 원래 모델 좌표 + (dx, dy, dz)(앞 단계에서 이어 온 이동 + 이번 원점 이동, 0 이면 줄 없음). DTI 가 다음 덱에 `*COMMENT KMM_ORIGIN_SHIFT` 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 맞춘다. 입력 덱의 표지는 DropSet.k 에서 뺀다(그 덱 좌표와 맞지 않는다 — 미룬 일 A148)
    - 비-RunDirectory + 다수 케이스: 각도/속도/높이가 인코딩된 접미사(`_NNN_DA_EX_..._H_..._VX_...`)로 별도 .k 저장 (`:3058-3077`)
    - `metaDirectoryPath` 지정 시 `outputPathList.txt` 에 생성 경로 누적 기록 (`:2137-2154`, `:3047-3055`)
 

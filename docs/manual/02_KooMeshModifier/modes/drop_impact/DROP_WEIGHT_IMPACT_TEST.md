@@ -34,7 +34,7 @@ KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid
 | `Dimension` | 형상 치수. Sphere=`[radius]`. Cylinder 2단=`[r,outerR,hFront,hBack,backR]`(5값), 3단=`[r,outerR,hFront,midR,hMid,backR,hBack]`(7값) | `[0.008]` | KooMeshModifier.py:1225-1241 / AdvMod:4069-4096 |
 | `DimensionDamper` | 댐퍼(beam) 단면 `[width, height, offset]` | 모델 단위계(재질 밀도 판정)별 — ton-mm-s `[1,1,1]` mm, 그 밖 `[0.001,0.001,0.001]` m | KooMeshModifier.py:1218-1224 / AdvMod `_DwiFallbacks` |
 | `MeshSize` | 충격추 테트라 메시 크기 | `0.001` | KooMeshModifier.py:1248-1251 / AdvMod:3715-3718 |
-| `LocationX` / `LocationY` | 충격 위치 X/Y 좌표 리스트(DOE) | `[0.0]` | KooMeshModifier.py:1164-1177 / AdvMod:3610-3617 |
+| `LocationX` / `LocationY` | 충격 위치 X/Y 좌표 리스트(DOE, 원래 모델 좌표). 입력 덱에 원점 이동 표지(`*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` — 앞 단계 DROP 이 모델을 원점 가운데로 옮긴 양, DTI 가 적는다)가 있으면 그만큼 옮겨 친다(미룬 일 A148 — 예전엔 DROP → IMPACT 체인에서 KCR 이 원래 model_file bbox 로 만든 위치가 다른 자리·시편 밖을 쳤다). 옮긴 양만 맞추고 DTI 원복(MovetoOriginAutomatic) 회전은 보정하지 않는다 | `[0.0]` | KooMeshModifier.py:1164-1177 / AdvMod:3610-3617 |
 | `Height` | 낙하 높이 리스트(위치와 1:1) | `[0.5]` | KooMeshModifier.py:1178-1184 / AdvMod:3743-3746 |
 | `InitialVelocityX/Y/Z` | 추가 초기 속도 리스트 | `[0.0]` | KooMeshModifier.py:1185-1205 / AdvMod:3728-3741 |
 | `tFinal` | 해석 종료 시간(CONTROL_TERMINATION) | `0.0` | KooMeshModifier.py:1206-1209 / AdvMod:3598-3601 |

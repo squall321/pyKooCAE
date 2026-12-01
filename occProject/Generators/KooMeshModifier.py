@@ -553,6 +553,7 @@ class KooMeshModifier(KooSimulationGenerator):
                     curOptions["RemoveContactIDList"] = []
                     curOptions["RemoveRigidWallIDList"] = []   # 앞 단계 DROP 이 만든 바닥 강체벽(누적 체인)
                     curOptions["SpecimenModified"] = ""        # 앞 단계 충격이 시편을 바꿨으면 그 까닭 — DTI 가 멈춘다
+                    curOptions["OriginShift"] = None           # 앞 단계 DROP 이 옮긴 양(누적) — 다음 덱에 원점 이동 표지로(미룬 일 A148)
 
                     while True:
                         line = f.readline().strip()
@@ -622,6 +623,8 @@ class KooMeshModifier(KooSimulationGenerator):
                             curOptions["RemoveRigidWallIDList"] = [int(x) for x in svector[1:] if x.strip()]
                         elif "specimenmodified" in line.lower():
                             curOptions["SpecimenModified"] = (line.split(",", 1)[1].strip() if "," in line else "") or "시편이 바뀌었다"
+                        elif "originshift" in line.lower():
+                            curOptions["OriginShift"] = tuple(float(x) for x in line.split(",")[1:4])
 
                     self.modeIDOption[curModeID] = curOptions
 

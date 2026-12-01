@@ -155,6 +155,63 @@ def _thermal_variable_lcid(block):
         return None
 
 
+# 원점 이동 표지 — *COMMENT 블록 한 줄 「KMM_ORIGIN_SHIFT dx dy dz」: 이 덱 좌표 = 원래 모델 좌표 + (dx, dy, dz). DROP 이 모델을 원점
+# 가운데로 옮긴 양(누적)을 DTI 가 다음 단계 덱에 적고, 충격(DWI)이 원래 모델 좌표로 받은 LocationX·Y 를 그만큼 옮겨 친다(미룬 일 A148).
+# LS-DYNA 는 *COMMENT 뒤 글을 읽지 않는다(R16 *COMMENT — "is not acted on by LS-DYNA"). KMM 은 원문 블록으로 그대로 넘긴다
+_ORIGIN_MARK = "KMM_ORIGIN_SHIFT"
+
+
+def _origin_shift_block_ids(dm):
+    raw = getattr(dm, "_raw_keyword_dict", None) or {}
+    return [bi for bi, b in enumerate(raw.get("COMMENT", []) or [])
+            if any(str(l).split()[:1] == [_ORIGIN_MARK] for l in b)]
+
+
+def get_origin_shift(dm):
+    """덱의 원점 이동 표지 → (dx, dy, dz), 없거나 읽지 못하면 None."""
+    raw = getattr(dm, "_raw_keyword_dict", None) or {}
+    for bi in _origin_shift_block_ids(dm):
+        for l in raw["COMMENT"][bi]:
+            f = str(l).split()
+            if f[:1] == [_ORIGIN_MARK] and len(f) >= 4:
+                try:
+                    return tuple(float(x) for x in f[1:4])
+                except ValueError:
+                    return None
+    return None
+
+
+def drop_origin_shift(dm):
+    """덱의 원점 이동 표지 블록을 뺀다(다른 *COMMENT 는 그대로)."""
+    raw = getattr(dm, "_raw_keyword_dict", None) or {}
+    ids = set(_origin_shift_block_ids(dm))
+    if not ids:
+        return
+    fmts_all = getattr(dm, "_block_formats", None)
+    fmts = fmts_all.get("COMMENT") if fmts_all is not None else None
+    keep = [b for bi, b in enumerate(raw["COMMENT"]) if bi not in ids]
+    if keep:
+        raw["COMMENT"] = keep
+        if fmts is not None:
+            fmts_all["COMMENT"] = [f for bi, f in enumerate(fmts) if bi not in ids]
+    else:
+        raw.pop("COMMENT", None)
+        if fmts_all is not None:
+            fmts_all.pop("COMMENT", None)
+
+
+def set_origin_shift(dm, vec):
+    """덱의 원점 이동 표지를 vec 로 — 있던 표지는 바꾸고 없으면 *COMMENT 블록을 더한다."""
+    drop_origin_shift(dm)
+    raw = getattr(dm, "_raw_keyword_dict", None)
+    if raw is None:
+        raw = dm._raw_keyword_dict = {}
+    raw.setdefault("COMMENT", []).append([f"{_ORIGIN_MARK} {' '.join(repr(float(v)) for v in vec)}"])
+    fmts_all = getattr(dm, "_block_formats", None)
+    if fmts_all is not None and "COMMENT" in fmts_all:
+        fmts_all["COMMENT"].append(None)
+
+
 class KooDynaAdvancedModification:
     def __init__(self, dynaImporter : KooDynaImporter):
         self.dynaImporter : KooDynaImporter = dynaImporter    
@@ -2732,6 +2789,12 @@ class KooDynaAdvancedModification:
 
         _shift = (-boundingBox[0]-xLength/2.0, -boundingBox[1]-yLength/2.0, -boundingBox[2]-zLength/2.0)
         self.dynaImporter.nodeManager.MoveNodes(*_shift)
+        # 원점 이동량을 남긴다 — 이 덱 좌표 = 원래 모델 좌표 + (앞 단계에서 이어 온 이동 + 이번 이동). dynaintoinitial.txt 의 *OriginShift 로
+        # DTI 가 다음 단계 덱에 표지를 적고 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(미룬 일 A148, A37 리뷰 #2). 이어 온 표지는
+        # 이 덱 좌표와 맞지 않아 이 단계 덱에서 뺀다(값은 dynaintoinitial.txt 로 간다)
+        _prevShift = get_origin_shift(self.dynaImporter.dynaManager) or (0.0, 0.0, 0.0)
+        drop_origin_shift(self.dynaImporter.dynaManager)
+        originShift = tuple(float(a) + float(b) for a, b in zip(_prevShift, _shift))
         for _c3 in self._PMAxisCards() + self._RawPMAxisCards():   # DOF 9·10·11 처방 운동 회전축 점(카드 3 — 원문 SET 꼴도, 미룬 일 A90)도
             _c3.Translate(_shift)                                     # 같이 — 모델은 돌리지 않는다(바닥판·속도를 돌린다)
         _ni = _shift_inertia_centres(self.dynaImporter, _shift)   # 원문 *_INERTIA 무게중심(NODEID 없는 것)도 같이(남은 결함 43⑤)
@@ -4033,6 +4096,8 @@ class KooDynaAdvancedModification:
                                 f.write(str(drTerm))
                                 f.write("\n")
                         f.write("*MovetoOriginAutomatic,True\n")
+                        if any(originShift):   # 이 덱 좌표 = 원래 모델 좌표 + 이 값(미룬 일 A148)
+                            f.write("*OriginShift," + ",".join(repr(v) for v in originShift) + "\n")
                         if part is not None:
                             f.write("*RemovePartbyID,")
                             f.write(str(part.id))
@@ -4620,6 +4685,7 @@ class KooDynaAdvancedModification:
             matIDWall = 0
         
             
+        locX, locY = self._DwiDeckLocations(locX, locY, mode=option.get("Mode", "OutsideRigidElement"))   # 원래 좌표 → 덱 좌표(A148)
         _unit, _fb = self._DwiFallbacks("DropWeightImpactTestwithPartialRigid", option)
         # 앞부분 재질을 주지 않으면 충격체 본체 재질을 물려받는다(Mid 와 같은 규칙). 그것도 없으면 단위계 폴백
         # MaterialIDImpactor 로 덱 재질을 쓰면 그 재질의 E·ρ·ν 를 물려받는다 — 예전엔 단위계 표 값이 됐다(남은 결함 820)
@@ -5022,6 +5088,20 @@ class KooDynaAdvancedModification:
                 self.WriteModifiedFile(filePath, modifiedKeyword)                
     
             
+    def _DwiDeckLocations(self, locX, locY, mode=""):
+        """충격점 LocationX·Y(원래 모델 좌표)를 덱 좌표로 — 덱에 원점 이동 표지가 있으면(앞 단계 DROP 이 모델을 옮긴 양) 그만큼 더한다.
+        KCR·사용자는 원래 모델 좌표(model_file bbox)로 주므로 예전엔 DROP → IMPACT 체인에서 다른 자리나 시편 밖을 쳤다(미룬 일 A148,
+        A37 리뷰 #2). DTI 원복(MovetoOriginAutomatic)의 회전은 보정하지 않는다 — 옮긴 양만. 표지가 없으면 그대로다(새 목록)."""
+        sh = get_origin_shift(self.dynaImporter.dynaManager)
+        if not sh or (sh[0] == 0.0 and sh[1] == 0.0):
+            return locX, locY
+        nx = [float(x) + sh[0] for x in locX]
+        ny = [float(y) + sh[1] for y in locY]
+        pairs = ", ".join(f"({float(a):g}, {float(b):g}) → ({c:g}, {d:g})" for a, b, c, d in zip(locX, locY, nx, ny))
+        print(f"DROP_WEIGHT_IMPACT_TEST {mode}: 덱이 원래 모델 좌표에서 ({sh[0]:g}, {sh[1]:g}, {sh[2]:g}) 옮겨져 있다(앞 단계 DROP 원점 이동 — "
+              f"*COMMENT {_ORIGIN_MARK}) — 충격점 LocationX·Y(원래 좌표)를 그만큼 옮겨 친다: {pairs}")
+        return nx, ny
+
     def _DwiRigidifiedReason(self, mode, distance):
         """OutsideRigid* 가 이 충격점에서 강체로 바꾼 시편(시편 파트의 강체 짝 파트에 든 요소)을 세어 *SpecimenModified 까닭 글을 —
         바꾼 것이 없으면 "" 와 알림(미룬 일 A152). 쉼표는 쓰지 않는다(dynaintoinitial.txt 한 줄 값)."""
@@ -5191,6 +5271,7 @@ class KooDynaAdvancedModification:
             matIDWall = 0
         
             
+        locX, locY = self._DwiDeckLocations(locX, locY, mode="DampingSpring")   # 원래 좌표 → 덱 좌표(A148)
         _unit, _fb = self._DwiFallbacks("DropWeightImpactTest", option)
         # 앞부분 재질을 주지 않으면 충격체 본체 재질을 물려받는다(Mid 와 같은 규칙). 그것도 없으면 단위계 폴백
         # MaterialIDImpactor 로 덱 재질을 쓰면 그 재질의 E·ρ·ν 를 물려받는다 — 예전엔 단위계 표 값이 됐다(남은 결함 820)
@@ -8168,6 +8249,7 @@ class KooDynaAdvancedModification:
         removePartNameList = option["RemovePartNameList"]
         removePartIDList = option["RemovePartIDList"]
         removeContactIDList = option["RemoveContactIDList"]
+        originShift = option.get("OriginShift")   # 앞 단계 DROP 이 옮긴 양(누적) — 다음 단계 덱에 표지로(미룬 일 A148)
 
 
         if removeDynamicRelaxation is True and self.dynaImporter.controlManager.controlDynamicRelaxation is not None:
@@ -8295,6 +8377,10 @@ class KooDynaAdvancedModification:
                 print(f"  ⚠ DTI: *RemoveRigidWallbyID {left} — 덱에 그 번호의 강체벽이 없다")
         # dynain 에 없는 요소 — 앞 단계에서 침식된 요소가 되살아났다(미룬 일 A151). 지울 파트(바닥판·충격 장치)를 지운 뒤에 본다
         self._DropElementsMissingInDynain(dynainImporter)
+        if originShift is not None:
+            set_origin_shift(self.dynaImporter.dynaManager, originShift)
+            print(f"  DTI: 이 덱 좌표 = 원래 모델 좌표 + ({originShift[0]:g}, {originShift[1]:g}, {originShift[2]:g}) — 앞 단계 DROP 원점 이동을 "
+                  f"*COMMENT {_ORIGIN_MARK} 로 적는다(다음 충격이 원래 좌표 LocationX·Y 를 맞춘다)")
 
     def _DropElementsMissingInDynain(self, dynainImporter):
         """dynain 에 없는 요소를 앞 단계에서 침식(삭제)된 것으로 보고 뺀다. LS-DYNA 는 끝날 때의 상태를 dynain 에 쓰고(R16

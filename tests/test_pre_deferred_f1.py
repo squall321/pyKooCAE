@@ -15,6 +15,9 @@
          두 벌이었다 → 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(SS_from_GENERAL)에 바닥판을 넣고, 그것도 없을 때만 새 GENERAL
   [A152] (리뷰 #12 e03) BoundaryDistance 가 시편보다 커서 아무것도 자르거나 강체로 바꾸지 않아도 *SpecimenModified 를 적어 다음
          DTI 가 rc 1 이었다 → 충격점마다 실제로 바꿨을 때만 적고 문구에 바꾼 개수를 적는다
+  [A148] (리뷰 #2 e22) DROP 이 모델을 원점 가운데로 옮긴 좌표가 다음 단계에 남아, KCR 이 원래 model_file bbox 로 만든 IMPACT
+         LocationX·Y 가 판 밖을 쳤다 → DROP 이 옮긴 양(누적)을 dynaintoinitial.txt *OriginShift 로 남기고 DTI 가 다음 덱에
+         *COMMENT 표지로 적어, DWI 가 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(DTI 원복과 무관하게 이동량만 — B47 대기)
 
 실행: venv312/bin/python tests/test_pre_deferred_f1.py [a147 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -382,9 +385,105 @@ def a152():
           f"rc={rc} {sm} " + log[-300:])
 
 
+# ── A148 DROP → IMPACT 체인 충격 위치 ────────────────────────────────────────────────────────────────────────────
+MARK = "KMM_ORIGIN_SHIFT"
+THERM_UNI = ("*Inputfile\nmodel.k\n*RunDirectoryMode,True,runs\n*Mode\nTHERMAL_LOAD,1\n**ThermalLoad,1\nThermalType,UniformChamber\n"
+             "BaseTempC,25\nTargetTempC,-40\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n**EndThermalLoad\n*End\n")
+
+
+def marker(t):
+    """덱의 *COMMENT 원점 이동 표지 → (dx, dy, dz) (없으면 None, 여럿이면 'N개')."""
+    hits = [ln for _, rows in R.kw_blocks(t, "*COMMENT") for ln in rows if ln.split()[:1] == [MARK]]
+    if len(hits) != 1:
+        return None if not hits else f"{len(hits)}개"
+    return tuple(float(x) for x in hits[0].split()[1:4])
+
+
+def shift_of(txt):
+    """dynaintoinitial.txt 의 *OriginShift → (dx, dy, dz) 또는 None."""
+    v = C.directive(txt, "OriginShift")
+    return tuple(float(x) for x in v) if v else None
+
+
+def impactor_xy(t, spec_nodes):
+    """충격체(시편 절점 밖·시편 위) 절점 x·y 평균."""
+    nd = R.nodes(t)
+    top = max(nd[k][2] for k in spec_nodes if k in nd)
+    imp = [v for k, v in nd.items() if k not in spec_nodes and v[2] > top + 1e-6]
+    return (sum(v[0] for v in imp) / len(imp), sum(v[1] for v in imp) / len(imp)) if imp else None
+
+
+def plate_min(t):
+    nd = R.nodes(t)
+    return (min(nd[k][0] for k in range(1, 17)), min(nd[k][1] for k in range(1, 17)))
+
+
+def near3(a, b, tol=1e-6):
+    return a is not None and b is not None and len(a) == len(b) and all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def a148():
+    print("[A148] DROP → IMPACT 체인 — DROP 원점 이동량을 dynaintoinitial.txt 에 남기고 DTI 가 덱에 적어, IMPACT 가 원래 좌표 LocationX·Y 를 맞춘다")
+    spec = set(range(1, 17))   # C.PLATE 절점(3×3 셸, x·y 0..3, z 0)
+    loc = "LocationX,1.5\nLocationY,1.5\n"
+    at = lambda opt, x, y: opt.replace(loc, f"LocationX,{x}\nLocationY,{y}\n")
+    d0, rc0, _ = R.run("f1_a148_ref", {"model.k": C.PLATE}, at(C.dwi_opt("DampingSpring", C.IMPS[0][1]), 2.5, 2.5))
+    rs0 = C.runs_of(d0, "DropWeightImpactTestSet.k")
+    t0 = rs0[0][1] if rs0 else ""
+    ref = impactor_xy(t0, spec)
+    rel0 = (ref[0] - plate_min(t0)[0], ref[1] - plate_min(t0)[1]) if ref else None
+    check("[A148] 한 단계 IMPACT(원래 모델, (2.5, 2.5)): 표지 없음 — 충격체가 판 왼쪽 아래 구석에서 (2.5, 2.5)", rc0 == 0 and marker(t0) is None
+          and rel0 is not None and near3(rel0, (2.5, 2.5), 0.05), f"rc={rc0} {rel0}")
+    d1, rc1, log1 = R.run("f1_a148_s1", {"model.k": C.PLATE}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d1, "DropSet.k")
+    deck1, txt1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    check("[A148] DROP: dynaintoinitial.txt 에 *OriginShift = 옮긴 양(판 가운데 (1.5, 1.5, 0) → 원점: −1.5, −1.5, 0), DropSet.k 에는 표지 없음",
+          rc1 == 0 and near3(shift_of(txt1), (-1.5, -1.5, 0.0)) and marker(deck1) is None, f"rc={rc1} {shift_of(txt1)} {marker(deck1)}")
+    _, rc2, log2, t2 = C.dti("f1_a148_dti", "DropSet.k", deck1, txt1, C.dynain_of(C.PLATE, "shell"))
+    check("[A148] DTI: _dti.k 에 원점 이동 표지(*COMMENT KMM_ORIGIN_SHIFT −1.5 −1.5 0) 한 개", rc2 == 0 and near3(marker(t2), (-1.5, -1.5, 0.0)),
+          f"rc={rc2} {marker(t2)} " + log2[-300:])
+    for mode in ("DampingSpring", "OutsideRigidElement"):
+        d3, rc3, log3 = R.run("f1_a148_s2", {"model.k": t2}, at(C.dwi_opt(mode, C.IMPS[0][1]), 2.5, 2.5))
+        rs3 = C.runs_of(d3, "DropWeightImpactTestSet.k")
+        t3, txt3 = (rs3[0][1], rs3[0][2]) if rs3 else ("", "")
+        xy = impactor_xy(t3, spec)
+        rel = (xy[0] - plate_min(t3)[0], xy[1] - plate_min(t3)[1]) if xy else None
+        check(f"[A148] 체인 IMPACT {mode} (원래 좌표 2.5, 2.5): 덱 좌표 (1.0, 1.0) 을 쳐 판 구석에서 한 단계와 같은 (2.5, 2.5) 자리(예전엔 판 밖)",
+              rc3 == 0 and xy is not None and near3(xy, (1.0, 1.0), 0.05) and near3(rel, rel0, 0.05), f"rc={rc3} xy={xy} rel={rel} " + log3[-300:])
+        check(f"[A148] 체인 IMPACT {mode}: 옮겨 친 것을 알리고, 덱 표지는 그대로·dynaintoinitial.txt 에 *OriginShift 없음(충격은 모델을 옮기지 않는다)",
+              "원점 이동" in log3 and near3(marker(t3), (-1.5, -1.5, 0.0)) and shift_of(txt3) is None,
+              f"{marker(t3)} {shift_of(txt3)} " + log3[-400:])
+    # IMPACT → DTI → IMPACT — 충격 단계 DTI 는 표지를 그대로 넘긴다
+    d3, rc3, _ = R.run("f1_a148_s2b", {"model.k": t2}, at(C.dwi_opt("DampingSpring", C.IMPS[0][1]), 2.5, 2.5))
+    rs3 = C.runs_of(d3, "DropWeightImpactTestSet.k")
+    _, rc4, _, t4 = C.dti("f1_a148_dti2", "DropWeightImpactTestSet.k", rs3[0][1], rs3[0][2], C.dynain_of(C.PLATE, "shell")) if rs3 else (0, 1, "", "")
+    check("[A148] IMPACT 다음 DTI: 표지 그대로 한 개(−1.5, −1.5, 0)", rc4 == 0 and near3(marker(t4), (-1.5, -1.5, 0.0)), f"rc={rc4} {marker(t4)}")
+    # THERM 을 사이에 둬도 표지가 이어진다 — DROP → DTI → THERM → DTI → IMPACT
+    d5, rc5, log5 = R.run("f1_a148_therm", {"model.k": t2}, THERM_UNI)
+    rs5 = C.runs_of(d5, "ThermalSet.k")
+    _, rc6, _, t6 = C.dti("f1_a148_dti3", "ThermalSet.k", rs5[0][1], rs5[0][2], C.dynain_of(C.PLATE, "shell")) if rs5 else (0, 1, "", "")
+    d7, rc7, _ = R.run("f1_a148_s3", {"model.k": t6}, at(C.dwi_opt("DampingSpring", C.IMPS[0][1]), 2.5, 2.5))
+    rs7 = C.runs_of(d7, "DropWeightImpactTestSet.k")
+    xy7 = impactor_xy(rs7[0][1], spec) if rs7 else None
+    check("[A148] DROP → THERM → IMPACT: 열 단계 덱·DTI 를 지나도 표지가 이어지고 IMPACT 가 덱 좌표 (1.0, 1.0) 을 친다",
+          rc5 == 0 and rc6 == 0 and rc7 == 0 and near3(marker(t6), (-1.5, -1.5, 0.0)) and near3(xy7, (1.0, 1.0), 0.05),
+          f"rc={rc5}/{rc6}/{rc7} {marker(t6)} {xy7} " + log5[-300:])
+    # DROP 두 번 — 둘째 DROP 은 이어 온 표지에 자기 이동을 더해 적는다
+    d8, rc8, _ = R.run("f1_a148_drop2", {"model.k": t2}, R.drop([30], "DropSurface,RigidWall\n"))
+    rs8 = C.runs_of(d8, "DropSet.k")
+    deck8, txt8 = (rs8[0][1], rs8[0][2]) if rs8 else ("", "")
+    nd2 = R.nodes(t2)
+    c2 = [(min(v[k] for v in nd2.values()) + max(v[k] for v in nd2.values())) / 2.0 for k in range(3)]
+    want = tuple(-1.5 * (k < 2) + 0.0 - c2[k] for k in range(3))
+    _, rc9, _, t9 = C.dti("f1_a148_dti4", "DropSet.k", deck8, txt8, C.dynain_of(t2, "shell")) if rs8 else (0, 1, "", "")
+    check("[A148] DROP 두 번: 둘째 *OriginShift = 이어 온 (−1.5, −1.5, 0) + 둘째 이동(−가운데), DropSet.k 표지 없음, DTI 표지 = 그 값",
+          rc8 == 0 and rc9 == 0 and near3(shift_of(txt8), want, 1e-6) and marker(deck8) is None and near3(marker(t9), want, 1e-6),
+          f"rc={rc8}/{rc9} {shift_of(txt8)} want={want} {marker(deck8)} {marker(t9)}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a147)
-    for f in (a147, a149, a151, a150, a152):
+    for f in (a147, a149, a151, a150, a152, a148):
         if only and f.__name__ not in only:
             continue
         try:

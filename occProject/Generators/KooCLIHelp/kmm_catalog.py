@@ -425,7 +425,7 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
            "파트 표면 격자점(3X3 등)에 자동 배치해 여러 케이스를 만들 때 (GenerationMode,Part)"],
      syntax=["**DropWeightImpactTest,<ID>", "Key,Value", "**EndDropWeightImpactTest"],
      keys=[
-         K("LocationX / LocationY", "실수 리스트", "-", "충격 지점 (케이스별). GenerationMode,Part 면 생략"),
+         K("LocationX / LocationY", "실수 리스트", "-", "충격 지점 (케이스별, 원래 모델 좌표). GenerationMode,Part 면 생략. 입력 덱에 원점 이동 표지(*COMMENT KMM_ORIGIN_SHIFT — 앞 단계 DROP 이 모델을 옮긴 양)가 있으면 그만큼 옮겨 친다(누적 DROP → IMPACT 체인, DTI 원복 회전은 보정 안 함)"),
          K("Height", "실수 리스트", "0.5", "충격추 낙하 높이 → 초기 속도 √(2gh) 가 InitialVelocity 에 더해진다 (모델은 OffsetDistance 간격에 놓임). g 는 Gravity 키, 없으면 모델 재질 밀도로 단위계 판정 (ton-mm-s → 9810, kg-m-s → 9.81)"),
          K("Gravity", "실수", "모델 재질 밀도로 판정", "자유낙하 g (모델 단위). 재질 밀도 중앙값 < 1e-7 → 9810, 100~1e5 → 9.81. 그 밖(kg-mm-ms·g-cm-s·g-mm-ms 등)은 WARNING 후 옛 추정 → 반드시 지정"),
          K("InitialVelocityX/Y/Z", "실수 리스트", "0", "추가 초기 속도 (케이스별). Height 속도와 합산되므로 둘 다 주면 이중 가산"),
@@ -1301,6 +1301,7 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
              "(CODE 2·4)도 짝 스위치와 함께 지운다. KMM 이 해석하지 않는 원문 접촉은 지우지 못하고 ⚠ 로 알린다(그 D2R 도 남는다)"),
            K("*RemoveRigidWallbyID", "정수 리스트", "[]", "강체벽 제거 — 앞 단계 DROP 이 만든 바닥 벽(DROP 이 dynaintoinitial.txt 에 번호를 적는다). "
              "덱에 그 번호의 벽이 없으면 ⚠"),
+           K("*OriginShift", "dx,dy,dz", "없음", "앞 단계 DROP 이 모델을 옮긴 양(누적 — 그 덱 좌표 = 원래 모델 좌표 + 이 값, DROP 이 dynaintoinitial.txt 에 적는다). 있으면 출력 덱에 *COMMENT KMM_ORIGIN_SHIFT 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다 — 옮긴 양만, MovetoOriginAutomatic 원복 회전은 보정하지 않는다. 없으면 기준 덱의 표지를 그대로 넘긴다"),
            K("*SpecimenModified", "까닭(문자열)", "없음", "앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 시편을 잘라 냈거나 강체로 바꿨다는 표시 — "
              "그 충격이 충격점마다 실제로 바꿨을 때만(지운·강체로 바꾼 개수와 함께) dynaintoinitial.txt 에 적는다. 있으면 DTI 가 까닭을 "
              "알리고 rc 1 로 멈춘다(바뀐 시편은 다음 단계로 이어 갈 수 없다)")],

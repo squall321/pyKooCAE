@@ -33,6 +33,7 @@
 | `*MovetoOriginAutomatic,True\|False` | `False` | True면 바운딩 박스 코너에 가장 가까운 노드 3개를 자동 선정해 원점 정렬 | `KooMeshModifier.py:455,496-501`; `KooDynaAdvancedModification.py:6245-6253` |
 | `*RemovePartbyName,<name1>,<name2>,...` | `[]` | 지정한 이름의 파트를 제거(접촉 포함) | `KooMeshModifier.py:456,502-504`; `KooDynaAdvancedModification.py:6307-6309` |
 | `*RemovePartbyID,<id1>,<id2>,...` | `[]` | 지정한 파트 ID를 제거(접촉 포함). 지운 파트·비게 된 파트 셋을 가리키는 `*CONSTRAINED_RIGID_BODIES(_SET)` 줄도 빼고 ⚠️ 로 알린다(미룬 일 A105 — 다른 모드도 같다. 강체가 아닌 파트를 묶는 줄도 뺀다). 지운 파트의 절점을 쓰는 세그먼트(앞 단계 RobustContact 셋에 넣은 바닥판 면·NonReflectingBoundary 바닥 셋)는 `*SET_SEGMENT` 에서 빼고, 세그먼트가 남지 않은 셋과 그 셋을 가리키는 `*BOUNDARY_NON_REFLECTING`·접촉(SSTYP·MSTYP 0)도 지운다(⚠️, 미룬 일 A149 — 예전엔 다음 단계 덱이 없는 절점이나 새 바닥판의 같은 번호를 가리켰다) | `KooMeshModifier.py:457,505-507`; `KooDynaAdvancedModification.py:6310-6312` |
+| `*OriginShift,<dx>,<dy>,<dz>` | 없음 | 앞 단계 DROP 이 모델을 옮긴 양(누적, DROP 이 적는다). 있으면 출력 덱에 `*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` 표지를 적어(있던 표지는 바꾼다) 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(미룬 일 A148). 옮긴 양만 — MovetoOriginAutomatic 원복 회전은 보정하지 않는다. 없으면 기준 덱의 표지를 그대로 넘긴다(충격·열 단계 뒤 DTI) | `KooMeshModifier.py`(originshift); `KooDynaAdvancedModification.py`(set_origin_shift) |
 | `*RemovecontactbyID,<id1>,<id2>,...` | `[]` | 지정한 접촉 ID를 제거 | `KooMeshModifier.py:459,508-510`; `KooDynaAdvancedModification.py:6314-6316` |
 
 참고(원점 정렬 우선순위): `MovetoOriginAutomatic == True` 이거나 `MovetoOriginbyNode`가
