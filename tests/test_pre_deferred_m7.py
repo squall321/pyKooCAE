@@ -11,6 +11,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
          벡터, 원점 (0,0,0) — R16)는 그대로, _IGES(축이 파일 곡선)는 덱 그대로 + ⚠️(TRANSFORM 회전도 — 예전엔 알림 없음)
   [A175] DECOMPOSE_K(globals.k)가 해석한 벽 뒤 원문 꼬리에 원문 벽을 써서, 원문 벽이 앞인 덱은 덱 D2R CODE 1·3 ENTNO(= 벽 정의 차례,
          R16 Remark 2)가 다른 벽을 가리켰다 → 공용 기록기(A154)의 덱 차례 기록기를 같이 쓴다. globals_after.k 로 가는 원문 벽은 ⚠️
+  [A178] *INCLUDE 안 강체벽이 덱 차례에서 본 파일 벽 뒤로 갔다(리더가 인클루드를 본 파일 뒤에 읽는다 — LS-DYNA 는 그 자리에서 읽는다)
+         → 블록마다 덱 읽는 자리를 적어 인라인 인클루드 벽을 *INCLUDE 자리 차례로(겹친 인클루드도). 보존 인클루드는 *INCLUDE 줄이 출력
+         끝이라 고칠 수 없어, 그 *INCLUDE 가 KMM 이 쓰는 벽보다 앞이고 덱에 D2R CODE 1·3 이 있으면 ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -228,7 +231,57 @@ def a175():
           f"rc={rc} {F2.order(g)}")
 
 
-ITEMS = {"a170": a170, "a171": a171, "a175": a175}
+# ---------------------------------------------------------------- A178
+def a178():
+    print("[A178] *INCLUDE 안 강체벽이 덱 차례에서 본 파일 벽 뒤로 갔다 — LS-DYNA 는 *INCLUDE 를 그 자리에서 읽는다(D2R CODE 1·3 ENTNO = 정의 차례)")
+    import test_pre_deferred_f2 as F2
+    inc = lambda w: "*KEYWORD\n" + w + "*END\n"
+    top = lambda deck, name="walls.k": deck.replace("*KEYWORD\n", f"*KEYWORD\n*INCLUDE\n{name}\n", 1)
+    # 인라인 인클루드(본 파일 첫머리) — 인클루드 벽 PLANAR_ID 5(-3) 가 본 파일 PLANAR_ID 7(-9) 보다 먼저
+    deck = top(R.cube_deck(F2.PID7 + F2.D2R3))
+    d, rc, log = R.run("m7_a178_inline", {"model.k": deck, "walls.k": inc(F2.PID5)}, R.TRANS)
+    got = F2.order(R.read(d, "model_trans.k"))
+    check("[A178] 인라인 인클루드 벽(PLANAR_ID 5, -3) → 본 파일 벽(PLANAR_ID 7, -9) 덱 차례 그대로(예전엔 7 → 5), 덱 D2R ENTNO 1 이 인클루드 벽",
+          rc == 0 and got == [("PLANAR_ID", -3.0), ("PLANAR_ID", -9.0)], f"rc={rc} {got} " + log[-300:])
+    for name, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d, rc, log = R.run(f"m7_a178_inline_drop{len(rolls)}", {"model.k": deck, "walls.k": inc(F2.PID5)},
+                           R.drop(rolls, "DropSurface,RigidWall\n"))
+        got = [F2.order(t) for t in R.dropsets(d)]
+        want = [("PLANAR_ID", -3.5), ("PLANAR_ID", -9.5), ("floor", None)]
+        check(f"[A178] DROP {name}: 인클루드 벽 → 본 파일 벽 → KMM 바닥 벽", rc == 0 and len(got) == len(rolls) and all(g == want for g in got),
+              f"rc={rc} {got}")
+    # 인클루드 안 원문 벽(PLANAR_FINITE, -2) → 본 파일 해석한 벽(PLANAR, -9)
+    d, rc, log = R.run("m7_a178_inline_raw", {"model.k": top(R.cube_deck(F2.PLANAR9 + F2.D2R3)), "walls.k": inc(F2.FIN)}, R.TRANS)
+    got = F2.order(R.read(d, "model_trans.k"))
+    check("[A178] 인클루드 안 원문 PLANAR_FINITE(-2) → 본 파일 PLANAR(-9) 덱 차례 그대로(예전엔 PLANAR → FINITE)",
+          rc == 0 and got == [("PLANAR_FINITE", -2.0), ("PLANAR", -9.0)], f"rc={rc} {got}")
+    # 겹친 인클루드 — 본 파일 *INCLUDE a.k(그 안 *INCLUDE b.k 의 PLANAR_ID 5 → a.k 의 PLANAR -1) → 본 파일 PLANAR_ID 7
+    a_k = "*KEYWORD\n*INCLUDE\nb.k\n" + "*RIGIDWALL_PLANAR\n" + F2.PL(-1.0) + "*END\n"
+    d, rc, log = R.run("m7_a178_nested", {"model.k": top(R.cube_deck(F2.PID7), "a.k"), "a.k": a_k, "b.k": inc(F2.PID5)}, R.TRANS)
+    got = F2.order(R.read(d, "model_trans.k"))
+    check("[A178] 겹친 인클루드 b.k(PLANAR_ID 5) → a.k(PLANAR -1) → 본 파일(PLANAR_ID 7) 덱 차례",
+          rc == 0 and got == [("PLANAR_ID", -3.0), ("PLANAR", -1.0), ("PLANAR_ID", -9.0)], f"rc={rc} {got}")
+    # 그대로 — 인클루드가 본 파일 벽 뒤면 예전과 같은 차례
+    late = R.cube_deck(F2.PID7).replace("*END\n", "*INCLUDE\nwalls.k\n*END\n")
+    d, rc, log = R.run("m7_a178_late", {"model.k": late, "walls.k": inc(F2.PID5)}, R.TRANS)
+    got = F2.order(R.read(d, "model_trans.k"))
+    check("[A178] 그대로 — 인클루드가 본 파일 벽 뒤: PLANAR_ID 7 → 5", rc == 0 and got == [("PLANAR_ID", -9.0), ("PLANAR_ID", -3.0)], f"rc={rc} {got}")
+    # 보존 인클루드 — 그 *INCLUDE 줄은 출력 끝(KMM 이 쓰는 벽 뒤)이라 차례를 지킬 수 없다: 덱 D2R CODE 1·3 이 있으면 ⚠️, 출력은 그대로
+    pres = R.TRANS.replace("*Mode", "*PreserveIncludes\nwalls.k\n*Mode")
+    warn = lambda log: [ln for ln in log.splitlines() if "⚠️" in ln and "보존 인클루드 walls.k" in ln and "ENTNO" in ln]
+    d, rc, log = R.run("m7_a178_pres", {"model.k": deck, "walls.k": inc(F2.PID5)}, pres)
+    t = R.read(d, "model_trans.k")
+    check("[A178] 보존 인클루드(벽 PLANAR_ID 5)가 본 파일 벽 앞 + 덱 D2R CODE 3 — ⚠️ 한 줄(출력은 그대로: 본 파일 벽 → *INCLUDE 줄)",
+          rc == 0 and len(warn(log)) == 1 and F2.order(t) == [("PLANAR_ID", -9.0)] and "walls.k" in t[t.index("*RIGIDWALL"):],
+          f"rc={rc} {warn(log)} {F2.order(t)} " + log[-300:])
+    d, rc, log = R.run("m7_a178_pres_nod2r", {"model.k": top(R.cube_deck(F2.PID7)), "walls.k": inc(F2.PID5)}, pres)
+    check("[A178]   D2R 가 없으면 알리지 않는다", rc == 0 and not warn(log), f"rc={rc} {warn(log)}")
+    d, rc, log = R.run("m7_a178_pres_late", {"model.k": R.cube_deck(F2.PID7 + F2.D2R3).replace("*END\n", "*INCLUDE\nwalls.k\n*END\n"),
+                                              "walls.k": inc(F2.PID5)}, pres)
+    check("[A178]   보존 인클루드가 본 파일 벽 뒤면 차례가 같아 알리지 않는다", rc == 0 and not warn(log), f"rc={rc} {warn(log)}")
+
+
+ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178}
 
 
 def main():

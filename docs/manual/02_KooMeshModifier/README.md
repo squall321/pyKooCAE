@@ -221,6 +221,11 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   블록(`*RIGIDWALL_PLANAR_FINITE`·`*RIGIDWALL_GEOMETRIC_*` 등)을 덱에 나온 차례대로, 한 블록 여러 벽은 그 자리에, KMM 이 더한 벽(DROP 바닥 벽·
   IMPORT_MERGE_K 가 가져온 벽)은 덱 벽 뒤에(DROP 한 각도·여러 각도 같은 자리). R16 `*DEFORMABLE_TO_RIGID_AUTOMATIC` Remark 2 — 강체벽 번호는
   정의 차례라, 예전엔 덱 D2R CODE 1·3 의 ENTNO 가 다른 벽을 가리켰다. 예전 차례와 같은 덱은 예전처럼 쓴다(원문 벽은 원문 보존 꼬리에).
+- **인클루드 안 강체벽 차례(2026-12-01, 미룬 일 A178)**: 리더는 *INCLUDE 파일을 본 파일을 다 읽은 뒤에 읽지만 LS-DYNA 는 *INCLUDE 를 그 자리에서
+  읽는다(R16 *INCLUDE). 블록마다 덱 읽는 자리(그 *INCLUDE 자리 아래 — 겹친 인클루드도)를 적어, 인라인으로 읽은 인클루드 안 강체벽도 덱 정의 차례로
+  쓴다(예전엔 본 파일 벽 뒤로 갔다). 보존 인클루드(사용자 지정·IGA·*PARAMETER_LOCAL)는 KMM 이 읽지 않고 *INCLUDE 줄을 출력 끝에 써서 그 안 벽이
+  KMM 이 쓰는 벽 뒤로 간다 — 고칠 수 없어, 덱에서 그 *INCLUDE 가 KMM 이 쓰는 벽보다 앞이고 덱(본 파일·인클루드)에 강체벽을 가리키는 D2R
+  (CODE 1·3)이 있으면 ⚠️ 한 줄(출력·종료 코드 그대로).
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임하므로, 본 카탈로그의 한줄 설명은
   KMM 측 호출부 기준이다. 각 모드의 세부 알고리즘·옵션 키는 해당 모듈 및 예제 .txt에서
   추가 확인이 필요하다 — **확인 필요**.

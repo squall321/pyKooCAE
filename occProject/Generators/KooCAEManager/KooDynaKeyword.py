@@ -13403,14 +13403,23 @@ class DynaManager():
         latest_fmt = default_fmt or ('i10' if getattr(self, '_global_i10', False) else None)
         latest_tennodes = False
         seen_end = False  # 이 파일을 *END 에서 멈췄나 — 멈췄으면 마지막 블록은 이미 마감됐다
+        # 덱 읽는 차례 자리 — LS-DYNA 는 *INCLUDE 를 그 자리에서 읽는데(R16 *INCLUDE) 이 리더는 인클루드를 본 파일 뒤에 읽는다. 블록마다
+        # (이 파일을 읽어 들인 *INCLUDE 자리…, 이 파일 키워드 줄 차례) 튜플을 적어 덱 차례를 되살린다 — 강체벽 정의 차례(미룬 일 A178)
+        if getattr(self, '_block_deckpos', None) is None:
+            self._block_deckpos = {}
+        _deck_prefix = tuple(getattr(self, '_deck_prefix', ()) or ())
+        _kw_no = -1
+        latest_pos = None
+        includedAt = []   # includedList 와 1:1 — 그 파일 이름 줄이 든 *INCLUDE 블록의 자리
 
-        def _store_block(kw, block, fmt, tennodes, alt=None):
+        def _store_block(kw, block, fmt, tennodes, alt=None, pos=None):
             if kw not in keyword_dict:
                 keyword_dict[kw] = []
             keyword_dict[kw].append(block)
             # 블록별 포맷 태깅 (keyword_dict 블록과 1:1 정렬)
             self._block_formats.setdefault(kw, []).append(fmt)
             self._block_tennodes.setdefault(kw, []).append(tennodes)
+            self._block_deckpos.setdefault(kw, []).append(pos)   # 덱 읽는 차례 자리(미룬 일 A178)
             # source_file 태깅
             if kw not in self._include_sources:
                 self._include_sources[kw] = []
@@ -13424,6 +13433,7 @@ class DynaManager():
                 if line.startswith('*'):
                     if latest_keyword == 'INCLUDE':
                         includedList.extend((l, latest_fmt) for l in curLines)  # 덮어쓰기가 아닌 추가 — *INCLUDE 의 +·- 표시도 함께
+                        includedAt.extend(latest_pos for l in curLines)
                     raw_kwline = line.rstrip()  # 포맷 마커(' %'=I10, '+'=long) 캡처용 원문
                     # 키워드명 = '*' + [A-Za-z0-9_] 최장 프리픽스. 뒤에 붙는 설명/마커/주석
                     # ('(ten nodes format)', '%', '#', 탭, '$주석') 은 전부 무시 — 접미어 때문에
@@ -13436,7 +13446,7 @@ class DynaManager():
                         line = line.split(' ')[0].strip().rstrip('%+-')
                     lines_with_asterisk.append(line[1:])
                     if len(curLines) > 0:
-                        _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes, curAlt)
+                        _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes, curAlt, latest_pos)
                     elif latest_keyword == "CONTROL_MPP_IO_NODUMP":
                         self._empty_keyword_names.append(latest_keyword)
                     elif latest_keyword == "":
@@ -13453,6 +13463,8 @@ class DynaManager():
                     curAlt = {}
 
                     latest_keyword = line[1:].strip()
+                    _kw_no += 1
+                    latest_pos = _deck_prefix + (_kw_no,)
                     if latest_keyword == 'END':
                         # *END 는 이 파일의 끝이다 — R16 *END "Data in a keyword file beyond a *END command are
                         # not read", *INCLUDE "*END terminates the include file". 옛 판은 뒤 블록을 읽어 출력의
@@ -13505,8 +13517,9 @@ class DynaManager():
         if not seen_end and latest_keyword:
             if latest_keyword == 'INCLUDE':
                 includedList.extend((l, latest_fmt) for l in curLines)
+                includedAt.extend(latest_pos for l in curLines)
             if curLines:
-                _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes, curAlt)
+                _store_block(latest_keyword, curLines, latest_fmt, latest_tennodes, curAlt, latest_pos)
             elif latest_keyword == 'CONTROL_MPP_IO_NODUMP':
                 self._empty_keyword_names.append(latest_keyword)
             elif latest_keyword != 'KEYWORD':
@@ -13515,7 +13528,9 @@ class DynaManager():
                 self._empty_keyword_names.append(latest_keyword)
 
         # include 파일 처리
-        for curFile, inc_fmt in includedList:
+        for _inc_k, (curFile, inc_fmt) in enumerate(includedList):
+            _inc_at = includedAt[_inc_k] if _inc_k < len(includedAt) and includedAt[_inc_k] is not None else _deck_prefix + (_kw_no + 1,)
+            _inc_pos = _inc_at + (_inc_k,)   # 그 *INCLUDE 자리 아래 — 다음 키워드 줄보다 앞(미룬 일 A178)
             include_path = curFile.strip()
             if not include_path:
                 continue  # *INCLUDE 블록의 빈 줄은 파일 이름이 아니다(빈 이름이 폴더로 열려 죽었다)
@@ -13540,7 +13555,7 @@ class DynaManager():
                         # passthrough → *INCLUDE 참조로 보존
                         if "_INCLUDE_PASSTHROUGH" not in keyword_dict:
                             keyword_dict["_INCLUDE_PASSTHROUGH"] = []
-                        entry = {"file": include_path, "content": inc_content}
+                        entry = {"file": include_path, "content": inc_content, "deckpos": _inc_pos}
                         keyword_dict["_INCLUDE_PASSTHROUGH"].append(entry)
                         self._include_passthrough_data.append(entry)
                         lines_with_asterisk.append("_INCLUDE_PASSTHROUGH")
@@ -13554,14 +13569,18 @@ class DynaManager():
                             print(f"  Warning: 순환 인클루드 — {os.path.basename(include_path)} 는 이미 읽는 중이라 "
                                   f"건너뛴다({' → '.join(chain)})")
                             continue
-                        self.ReadKeywordsfromFile(include_path, lines_with_asterisk, keyword_dict,
-                                                  default_fmt=inc_fmt if inc_fmt in ('long', 'std') else None)
+                        self._deck_prefix = _inc_pos
+                        try:
+                            self.ReadKeywordsfromFile(include_path, lines_with_asterisk, keyword_dict,
+                                                      default_fmt=inc_fmt if inc_fmt in ('long', 'std') else None)
+                        finally:
+                            self._deck_prefix = _deck_prefix
             else:
                 # 없는 인클루드 — 그 카드는 읽지 못했다. 예전엔 경고 한 줄 뒤 *INCLUDE 줄까지 출력에서 사라졌다(남은 결함 A15).
                 # 주 출력에는 *INCLUDE 줄을 원문대로 남긴다(LS-DYNA 가 그 자리에서 찾는다)
                 print(f"🔴 *INCLUDE 파일이 없다: {include_path} — 그 안의 카드는 읽지 못했다(모드가 보지 못한다). 주 출력에는 "
                       f"*INCLUDE 줄을 원문대로 남기고, 다른 모드의 출력(낙하 덱 등)에는 없다 — 해석 전에 파일을 함께 둘 것")
-                entry = {"file": include_path, "content": "", "missing": True, "line": curFile.strip()}
+                entry = {"file": include_path, "content": "", "missing": True, "line": curFile.strip(), "deckpos": _inc_pos}
                 keyword_dict.setdefault("_INCLUDE_PASSTHROUGH", []).append(entry)
                 self._include_passthrough_data.append(entry)
                 lines_with_asterisk.append("_INCLUDE_PASSTHROUGH")
@@ -15251,7 +15270,8 @@ class DynaManager():
         되면 (ID + 카드 둘)로 잘못 읽었다(A6). 나눌 수 없으면 예전처럼 첫 개체만 읽고 🔴 카드 소실(종료 코드 3)로 알린다.
         블록별 포맷·10칸 절점·출처 목록도 같이 늘린다(블록과 1:1). 원래 블록마다 나눈 개체 수는 _entity_piece_counts 에 남긴다 —
         강체벽 정의 차례를 벽 단위로 세는 데 쓴다(미룬 일 A154)."""
-        lists = [getattr(self, "_block_formats", {}), getattr(self, "_block_tennodes", {}), getattr(self, "_include_sources", {})]
+        lists = [getattr(self, "_block_formats", {}), getattr(self, "_block_tennodes", {}), getattr(self, "_include_sources", {}),
+                 getattr(self, "_block_deckpos", None) or {}]
         self._entity_piece_counts = {}
         for kw in list(keyword_dict):
             if kw not in _ENTITY_CARDS and kw not in _ENTITY_CARDS_LOUD and kw not in _ENTITY_CARDS_LAST_SHORT:
@@ -15294,6 +15314,8 @@ class DynaManager():
         # 모델 파일 단위 포맷 테이블 리셋 — 같은 매니저 재사용(IMPORT_MERGE 등) 시 stale 오염 방지
         self._block_formats = {}
         self._block_tennodes = {}
+        self._block_deckpos = {}         # 블록별 덱 읽는 차례 자리(미룬 일 A178)
+        self._deck_prefix = ()
         self._global_i10 = False
         self._keyword_line = ''
         self._empty_keyword_names = []   # 지난 덱의 빈 키워드가 다음 출력에 되살아나지 않게
@@ -17108,6 +17130,14 @@ class DynaManager():
                 _c = _rw_counts.get(_k)
                 _start, _n = (sum(_c[:_j]), _c[_j]) if _c is not None and _j < len(_c) else (_j, 1)
                 dynaKeywordMan.rigidwall_seq += [(_k, _start + _i) for _i in range(_n)]
+            # *INCLUDE 안 벽은 리더가 본 파일 뒤에 읽어 위 차례에서 본 파일 벽 뒤로 갔다 — LS-DYNA 는 *INCLUDE 를 그 자리에서 읽는다(R16
+            # *INCLUDE). 블록마다 적은 덱 자리(_block_deckpos)로 다시 맞춘다(미룬 일 A178). 인클루드에서 읽은 벽이 없으면 그대로(같은 차례)
+            _dp = getattr(self, "_block_deckpos", None) or {}
+            _seq = dynaKeywordMan.rigidwall_seq
+            if _seq and all(len(_dp.get(_k) or []) == len(keyword_dict.get(_k) or []) for _k, _ in _seq):
+                _keys = [_dp[_k][_bi] for _k, _bi in _seq]
+                if all(_p is not None for _p in _keys) and any(len(_p) > 1 for _p in _keys):
+                    dynaKeywordMan.rigidwall_seq = [_seq[_i] for _i in sorted(range(len(_seq)), key=lambda _i: (_keys[_i], _i))]
             dynaKeywordMan.rigidwall_order = [k for k, _ in dynaKeywordMan.rigidwall_seq]
             if "RIGIDWALL_GEOMETRIC_FLAT_DISPLAY" in lines_with_asterisk:
                 rigidwall_geometric_flat_display = keyword_dict["RIGIDWALL_GEOMETRIC_FLAT_DISPLAY"]

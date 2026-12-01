@@ -3040,20 +3040,26 @@ class KooDynaImporter():
         # 쓴다(_WriteStreamRigidWalls — 미룬 일 A154)
         raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
         self._rw_deck_seq = []
+        _rw_left = {k: list(range(len(v))) for k, v in _rw_q.items()}   # 아직 만들지 않은 벽 객체 자리
         for k, bi in getattr(self.dynaManager.dynaKeywordMan, "rigidwall_seq", None) or []:
             if k not in _rw_get:
                 blocks = raw.get(k) or []
                 if bi < len(blocks):
                     self._rw_deck_seq.append(("raw", k, blocks[bi]))
-            elif _rw_q.get(k):
-                w = self.additionalManager.SetAdditionalfromDyna(_rw_q[k].pop(0))
+            elif _rw_left.get(k):
+                # 그 블록 자리의 벽 — 클래스는 블록마다 벽 하나를 읽어 목록이 블록과 1:1 이다. 같은 키워드 벽이 *INCLUDE 안팎에 있으면 덱
+                # 차례가 블록 차례와 다르다(미룬 일 A178). 1:1 이 아니면 예전처럼 앞에서부터
+                j = bi if len(_rw_q[k]) == len(raw.get(k) or []) and bi in _rw_left[k] else _rw_left[k][0]
+                _rw_left[k].remove(j)
+                w = self.additionalManager.SetAdditionalfromDyna(_rw_q[k][j])
                 if w is not None:
                     self._rw_deck_seq.append(("obj", w))
         for k in _rw_get:
-            for additional in _rw_q.get(k, []):
-                w = self.additionalManager.SetAdditionalfromDyna(additional)
+            for j in _rw_left.get(k, []):
+                w = self.additionalManager.SetAdditionalfromDyna(_rw_q[k][j])
                 if w is not None:
                     self._rw_deck_seq.append(("obj", w))
+        self._warn_passthrough_wall_order()
 
         if "INTERFACE_SPRINGBACK_LSDYNA" in dynaKeyword:
             interfaceSpringbackKeyword : InterfaceSpringbackLSDYNA = dynaKeyword["INTERFACE_SPRINGBACK_LSDYNA"]
@@ -3211,6 +3217,64 @@ class KooDynaImporter():
         self.WriteStreamRawTail(stream)
 
         return stream.getvalue()
+
+    def _warn_passthrough_wall_order(self):
+        """보존 인클루드(통과 *INCLUDE — 사용자 지정·IGA·*PARAMETER_LOCAL) 안 강체벽은 KMM 이 읽지 않고 그 *INCLUDE 줄로 남는데, 그 줄은
+        출력 끝(KMM 이 쓰는 강체벽 뒤)에 쓴다. 덱에서 그 *INCLUDE 가 KMM 이 쓰는 벽보다 앞이었으면 강체벽 정의 차례가 바뀐다 — R16
+        *DEFORMABLE_TO_RIGID_AUTOMATIC Remark 2 「Rigid wall numbers are the order in which they are defined in the deck」. 그 *INCLUDE 줄을 덱
+        자리에 쓸 수 없어 고치지 못한다 — 덱(본 파일·인클루드)에 강체벽을 가리키는 D2R(CODE 1·3)이 있을 때만 ⚠️ 한 줄(미룬 일 A178).
+        출력·종료 코드는 그대로."""
+        import re as _re
+        dm = self.dynaManager
+        raw = getattr(dm, "_raw_keyword_dict", None) or {}
+        pts = [e for e in raw.get("_INCLUDE_PASSTHROUGH") or []
+               if isinstance(e, dict) and e.get("deckpos") is not None and not e.get("missing") and e.get("content")]
+        if not pts:
+            return
+        kwline = _re.compile(r"^\*([A-Za-z0-9_]+)")
+
+        def blocks_of(text):
+            out, cur = [], None
+            for ln in str(text).splitlines():
+                m = kwline.match(ln)
+                if m:
+                    cur = [m.group(1).upper(), ln.rstrip().endswith("+"), []]
+                    out.append(cur)
+                elif cur is not None and ln.strip() and not ln.lstrip().startswith("$"):
+                    cur[2].append(ln)
+            return out
+
+        def rw_code(lines, w):
+            body = [str(l).rstrip("\r\n") for l in lines if str(l).strip() and not str(l).lstrip().startswith("$")]
+            if not body:
+                return None
+            c = [x.strip() for x in (body[0].split(",") if "," in body[0] else [body[0][k:k + w] for k in range(0, 2 * w, w)])]
+            try:
+                return int(float(c[1])) if len(c) > 1 and c[1] else 0
+            except ValueError:
+                return None
+
+        fmts = (getattr(dm, "_block_formats", None) or {}).get("DEFORMABLE_TO_RIGID_AUTOMATIC") or []
+        codes = [rw_code(b, 20 if bi < len(fmts) and fmts[bi] == "long" else 10)
+                 for bi, b in enumerate(raw.get("DEFORMABLE_TO_RIGID_AUTOMATIC") or [])]
+        walls_in = []
+        for e in pts:
+            bl = blocks_of(e["content"])
+            codes += [rw_code(b, 20 if long_ else 10) for k, long_, b in bl if k == "DEFORMABLE_TO_RIGID_AUTOMATIC"]
+            n = sum(1 for k, _, _ in bl if k.startswith("RIGIDWALL_") and k != "RIGIDWALL_FORCE_TRANSDUCER")
+            if n:
+                walls_in.append((e, n))
+        if not walls_in or not any(c in (1, 3) for c in codes):
+            return
+        dp = getattr(dm, "_block_deckpos", None) or {}
+        mine = [dp[k][bi] for k, bi in getattr(dm.dynaKeywordMan, "rigidwall_seq", None) or []
+                if bi < len(dp.get(k) or []) and dp[k][bi] is not None]
+        for e, n in walls_in:
+            after = sum(1 for p in mine if p > e["deckpos"])
+            if after:
+                print(f"  ⚠️ 보존 인클루드 {os.path.basename(str(e['file']))} 안 강체벽 블록 {n}개는 출력에서 그 *INCLUDE 줄 자리(KMM 이 쓰는 강체벽 "
+                      f"뒤 — 출력 끝)로 간다. 덱에서는 그 *INCLUDE 가 KMM 이 쓰는 강체벽 {after}개보다 앞이라 강체벽 정의 차례가 바뀐다 — 강체벽 "
+                      f"번호 = 정의 차례(R16 *DEFORMABLE_TO_RIGID_AUTOMATIC Remark 2)라 덱 D2R CODE 1·3 의 ENTNO 가 다른 벽을 가리킬 수 있다(덱 확인)")
 
     def _WriteStreamRigidWalls(self, stream, held=()):
         """강체벽을 덱 정의 차례로 쓴다 — 해석한 벽(매니저)과 원문으로 두는 벽 블록(KMM 이 해석하지 않는 꼴)을 덱에 나온 차례대로 쓰고,
