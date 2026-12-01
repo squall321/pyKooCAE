@@ -972,7 +972,8 @@ class PackageLayerDefined(PackageLayer):
                 rectangleTube_inner_face = BRepBuilderAPI_MakeFace(rectangleTube_inner_wire.Wire()).Face()
                 rectangleTube_face = BRepAlgoAPI_Cut(rectangleTube_face,rectangleTube_inner_face).Shape()
                 if self.meshGenerationMode:
-                    meshManager = KooMeshManagerGMSH(sectionMan=self.sectionManager,materialMan=self.materialManage, nodeSetMan=self.nodesetManagerr)
+                    # 관리자 이름 오타(materialManage·nodesetManagerr)로 솔리드 RectangleTube 메시 모드가 AttributeError 였다(미룬 일 A131)
+                    meshManager = KooMeshManagerGMSH(sectionMan=self.sectionManager,materialMan=self.materialManager, nodeSetMan=self.nodesetManager)
                     meshManager.SetPath(self.meshPath)
                     meshManager.SetName("{0}_RectangleTubeMesh{1}".format(self.name,self.ith))
                     self.ith += 1

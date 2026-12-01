@@ -8,6 +8,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K5 — KooAutomatedM
         블록 안이 RFCFillet·RFCChamfer·빈 줄·주석뿐이면 ⚠️ 와 함께 읽은 자름으로 만들고, 그 밖의 줄(뒤 도형·절을 삼킴)이 있었으면
         그 줄을 짚고 🔴 종료 코드 1(K4 A121 꼴). 마지막 줄 "EndRectangleFilletCut"(줄바꿈 없음)·"EndRectangleFilletCut," 옛 꼴은 그대로
         시험은 자식 프로세스 + 시간 제한으로 돈다
+  [A131] PackageLayer.GenerateRectangleTubeShape 솔리드 갈래의 메시 관리자 인자가 self.materialManage·self.nodesetManagerr(오타)라
+        솔리드 RectangleTube 메시 모드(Hexa·Tetra)가 AttributeError 로 죽었다 → materialManager·nodesetManager. 판정은 시험이 덱을 직접
+        읽어 — 관 파트 하나·요소 꼴·MID, 관 부피 = 바깥 − 안 × 층 두께(평면 형상이라 상대 1e-9)
 
 실행: venv312/bin/python tests/test_pre_deferred_k5.py [항목…]   (항목 없으면 모두 — 예: a130 a131)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -171,7 +174,84 @@ def a130():
                   f"{vols} vs {want} " + (vlog or "")[-300:])
 
 
-ITEMS = {"a130": a130}
+def deck_parts(path):
+    """KAM 덱의 파트별 {제목: {mid, n, kinds(서로 다른 절점 수 → 요소 수), vol, neg}} — 시험이 직접 센다. 부피는 8칸 요소를 사면체
+    여섯으로(겹친 절점은 부피 0 사면체가 되어 사면체 n1 n2 n3 n4 n4…·오면체 n1…n4 n5 n5 n6 n6 꼴도 같은 식)."""
+    import numpy as np
+
+    def tet(a, b, c, d):
+        return float(np.dot(np.cross(b - a, c - a), d - a) / 6.0)
+
+    nodes, parts, elems, key, pend = {}, {}, [], None, []
+    for ln in open(path, errors="replace"):
+        if ln.startswith("*"):
+            key, pend = ln.strip().upper(), []
+            continue
+        if ln.startswith("$") or not ln.strip():
+            continue
+        if key == "*NODE":
+            nodes[int(ln[:8])] = np.array((float(ln[8:24]), float(ln[24:40]), float(ln[40:56])))
+        elif key == "*PART":
+            pend.append(ln.rstrip("\n"))
+            if len(pend) == 2:
+                f = pend[1].split()
+                parts[int(f[0])] = [pend[0].strip(), int(f[2])]
+        elif key == "*ELEMENT_SOLID":
+            elems.append([int(v) for v in ln.split()])
+    out = {}
+    for pid, (title, mid) in parts.items():
+        n, vol, neg, kinds = 0, 0.0, 0, {}
+        for e in elems:
+            if e[1] != pid:
+                continue
+            n += 1
+            u = len(set(e[2:10]))
+            kinds[u] = kinds.get(u, 0) + 1
+            p = [nodes[i] for i in e[2:10]]
+            v = sum(tet(p[a], p[b], p[c], p[d]) for a, b, c, d in
+                    ((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)))
+            vol += v
+            neg += v <= 0
+        out[title] = {"mid": mid, "n": n, "kinds": kinds, "vol": vol, "neg": neg}
+    return out
+
+
+# ---------------------------------------------------------------- A131
+# 솔리드 RectangleTube 메시 — 바깥 (L+t)×(W+t), 안 (L−2t)×(W−2t)(옛 형상 그대로 — 벽 1.5t, 새로 찾은 것으로 보고), 층 두께 0.2
+A131_PKG = ("*Layer,Frame\nLocation,0,0,0.0\nThickness,0.2\nMeshGenerationType,Solid,{mt}\nMeshPath,PackageMesh\n"
+            "MeshSizeInPlane,0.05\nNumberofElementinThickness,2\nMaterialID,1\nRectangleTube,0.0,0.0,1.0,0.6,0.1\n*Material\nmat.txt\n*End\n")
+A131_VOL = ((1.0 + 0.1) * (0.6 + 0.1) - (1.0 - 0.2) * (0.6 - 0.2)) * 0.2
+
+
+def a131():
+    print("[A131] PackageLayer RectangleTube 솔리드 메시 — self.materialManage·self.nodesetManagerr 오타로 AttributeError")
+    d = BASE / "a131"
+    d.mkdir()
+    for mt, kind in (("Hexa", (8, 6)), ("Tetra", (4,))):     # Hexa = 4각 위주 2D 메시를 두께로 밀어 — 3각에서 오면체가 섞인다
+        w = d / mt
+        w.mkdir()
+        (w / "mat.txt").write_text(MAT)
+        (w / "tube.txt").write_text(A131_PKG.format(mt=mt))
+        prc, out = kam(["PKG", "tube.txt", w, "false"], w, timeout=600)
+        ok = prc == 0 and "Complete Exporting DynaMesh" in out and (w / "tube.k").exists()
+        check(f"솔리드 {mt}: KAM PKG rc 0 · 'Complete Exporting DynaMesh'(예전엔 AttributeError 'materialManage' — 종료 코드 1)",
+              ok, f"rc={prc} " + out[-1000:])
+        if not ok:
+            continue
+        parts = deck_parts(w / "tube.k")
+        tube = {k: v for k, v in parts.items() if k.startswith("Frame_RectangleTubeMesh")}
+        v = next(iter(tube.values()), {})
+        check(f"  {mt}: 파트 Frame_RectangleTubeMesh<번호> 하나 · 요소 {'·'.join(map(str, kind))}절점 · 부피 양수 · MID = 층 MaterialID 1",
+              len(tube) == 1 and v.get("n", 0) > 0 and set(v.get("kinds", {})) <= set(kind) and kind[0] in v.get("kinds", {})
+              and v.get("neg") == 0 and v.get("mid") == 1, json.dumps(parts)[:800])
+        check(f"  {mt}: 관 부피 = 바깥 1.1×0.7 − 안 0.8×0.4, × 두께 0.2 = {A131_VOL:.6g}(상대 1e-9 — 평면 형상이라 이산값 = 해석값)",
+              tube and abs(v["vol"] - A131_VOL) <= 1e-9 * A131_VOL, f"{v.get('vol')!r} vs {A131_VOL!r}")
+        check(f"  {mt}: 판정기가 아는 불량(안 구멍이 빠진 판 1.1×0.7×0.2)을 부피로 잡는다", abs(1.1 * 0.7 * 0.2 - A131_VOL) > 1e-9 * A131_VOL)
+        names = sorted(p.name for p in (w / "PackageMesh").iterdir()) if (w / "PackageMesh").is_dir() else []
+        check(f"  {mt}: 메시 파일이 PackageMesh/ 에 그 파트 이름으로", all(k + ".msh" in names for k in tube), str(names[:6]))
+
+
+ITEMS = {"a130": a130, "a131": a131}
 
 
 def main():
