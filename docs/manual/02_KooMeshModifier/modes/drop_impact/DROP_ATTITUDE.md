@@ -49,7 +49,7 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `DropSurface` | 복합 | `Plane,0,0,0,10,10,10` | 바닥 종류. 아래 표 참조 | 1464-1506 / 2056,2100 |
 | `DeformableToRigid` | bool | `False` | 충돌 후 모델 파트 D2R 전환 스위치(`*DEFORMABLE_TO_RIGID_AUTOMATIC` 쌍) 생성 | 1507-1509 / 2952-2963 |
 | `NonReflectingBoundary` | bool | `False` | 바닥판 하면에 `*BOUNDARY_NON_REFLECTING` + 꼭짓점 최소 SPC | 1510-1512 / 2742-2756 |
-| `IncludeWallInGeneral` | bool | `False` | 바닥판을 기존 `AUTOMATIC_GENERAL` 접촉에 포함(별도 접촉 미생성) | 1513-1515 / 2773-2800 |
+| `IncludeWallInGeneral` | bool | `False` | 바닥판을 기존 `AUTOMATIC_GENERAL` 접촉에 포함(별도 접촉 미생성). 덱에 GENERAL 이 없으면 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(`SS_from_GENERAL_CID…` — 누적 체인 둘째 낙하 덱)에 넣고, 그것도 없을 때만 바닥판까지 든 GENERAL 을 새로 만든다(미룬 일 A150 — 예전엔 둘째 낙하가 GENERAL 을 새로 만들어 모델 자기 접촉이 두 벌이었다) | 1513-1515 / 2773-2800 |
 | `RigidifySmallDtThreshold` | float | `0.0` | 임계 dt 이하 요소를 MAT_RIGID로 강체화 | 1516-1518 / 2256-2268 |
 | `RigidifyMaxAspectRatio` | float | `0.0` | 종횡비 초과 요소 강체화 | 1519-1521 / 2257 |
 | `RigidifyElementIDs` | int 리스트 | `None` | 수동 지정 요소 강체화. 세 강체화 키 모두 만든 강체 파트를 dynain 요청 묶음(*INTERFACE_SPRINGBACK_LSDYNA PSID)에 넣는다 — 이어 온 springback 묶음이면 원래 파트가 든 묶음에(미룬 일 A151 — 예전엔 묶음을 강체화보다 먼저 만들어 빠졌고, 다음 단계 DTI 에서 그 요소 절점이 앞 단계 자리였다) | 1522-1525 / 2258 |

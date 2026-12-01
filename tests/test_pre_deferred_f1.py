@@ -11,6 +11,8 @@
   [A151] (리뷰 #7 e11·e24) dynain 에 없는 요소(앞 단계에서 침식)를 DTI 가 되살렸다 → dynain 에 요소가 있는 파트의 빠진 요소는
          빼고 알린다(요소가 하나도 없는 파트는 두고 알림). DROP 강체화 파트가 springback 묶음(PSID)보다 늦게 만들어져 빠졌다 →
          묶음에 넣는다(이어 온 묶음이면 원래 파트가 든 묶음에)
+  [A150] (리뷰 #5 e07) IncludeWallInGeneral 2단계에서 GENERAL 이 없다며 「모든 파트」 GENERAL 을 새로 만들어 모델 자기 접촉이
+         두 벌이었다 → 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(SS_from_GENERAL)에 바닥판을 넣고, 그것도 없을 때만 새 GENERAL
 
 실행: venv312/bin/python tests/test_pre_deferred_f1.py [a147 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -275,9 +277,59 @@ def a151():
           f"rc={rc5} {sorted(R.elements(t5))} " + log5[-500:])
 
 
+# ── A150 IncludeWallInGeneral 2단계 모델 자기 접촉 두 벌 ─────────────────────────────────────────────────────────────
+def self_contacts(t):
+    """모델 자기 접촉 [(종류, CID, SSID, SSTYP)] — AUTOMATIC_GENERAL·SINGLE_SURFACE(_ID)."""
+    return [c for c in contact_ss(t) if c[0].startswith(("AUTOMATIC_GENERAL", "AUTOMATIC_SINGLE_SURFACE"))]
+
+
+def plate_pid(t, model_pids=(1,)):
+    """바닥판 PID — 모델 파트가 아닌 솔리드 파트(낙하 덱은 하나)."""
+    extra = sorted(set(R.part_cards(t)) - set(model_pids))
+    return extra[0] if len(extra) == 1 else None
+
+
+def a150():
+    print("[A150] IncludeWallInGeneral 2단계 — 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(SS_from_GENERAL)에 바닥판을 넣고 새 GENERAL 을 만들지 않는다")
+    model = R.cube_deck(GEN9)
+    for tag, extra in (("IWG", "IncludeWallInGeneral,True\n"), ("IWG+RobustContact", "IncludeWallInGeneral,True\nRobustContact,True\n")):
+        d1, rc1, _ = R.run("f1_a150_s1", {"model.k": model}, R.drop([0], extra))
+        rs = C.runs_of(d1, "DropSet.k")
+        deck1, txt1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+        _, rc2, log2, t2 = C.dti("f1_a150_dti", "DropSet.k", deck1, txt1, C.dynain_of(model))
+        for rolls in ([30], [30, 60]):
+            d3, rc3, log3 = R.run("f1_a150_s2", {"model.k": t2}, R.drop(rolls, extra))
+            rs3 = C.runs_of(d3, "DropSet.k")
+            for i, (_, deck3, _) in enumerate(rs3):
+                sc = self_contacts(deck3)
+                pp = plate_pid(deck3)
+                if "Robust" in tag:
+                    ss = segsets(deck3)
+                    ok = (len(sc) == 1 and sc[0][0].startswith("AUTOMATIC_SINGLE_SURFACE") and sc[0][3] == 0
+                          and len(ss.get(sc[0][2], [])) > 6 and dangling(deck3) == {})
+                    what = f"셋 {sc[0][2] if sc else None} 세그먼트 {len(ss.get(sc[0][2], [])) if sc else 0}"
+                else:
+                    sets = C.set_parts(deck3)
+                    ok = (len(sc) == 1 and sc[0][0].startswith("AUTOMATIC_SINGLE_SURFACE") and sc[0][3] == 2
+                          and pp is not None and sorted(sets.get(sc[0][2], [])) == [1, pp])
+                    what = f"묶음 {sets.get(sc[0][2]) if sc else None} 바닥판 {pp}"
+                check(f"[A150] {tag} 2단계 {len(rolls)}각도 덱 {i + 1}: 모델 자기 접촉 한 벌(SS_from_GENERAL) — 바닥판이 그 범위에 들고 GENERAL 없음",
+                      rc1 == 0 and rc2 == 0 and rc3 == 0 and len(rs3) == len(rolls) and ok, f"rc={rc1}/{rc2}/{rc3} {sc} {what} " + log3[-300:])
+            check(f"[A150] {tag} 2단계 {len(rolls)}각도: 앞 단계 SINGLE_SURFACE 에 바닥판을 넣었다고 알린다",
+                  "IncludeWallInGeneral" in log3 and "SS_from_GENERAL" in log3 and "GENERAL 없음" not in log3, log3[-500:])
+    # 앞 단계가 모델 GENERAL 없이 만든 AllParts_GENERAL_withWall 이면(SS_from_GENERAL 없음) 예전처럼 — 이어 온 GENERAL 이 바뀐 SS 에 바닥판
+    d1, rc1, _ = R.run("f1_a150_nogen_s1", {"model.k": R.cube_deck()}, R.drop([0], "IncludeWallInGeneral,True\n"))
+    rs = C.runs_of(d1, "DropSet.k")
+    _, rc2, _, t2 = C.dti("f1_a150_nogen_dti", "DropSet.k", rs[0][1], rs[0][2], C.dynain_of(R.cube_deck())) if rs else (0, 1, "", "")
+    d3, rc3, log3 = R.run("f1_a150_nogen_s2", {"model.k": t2}, R.drop([30], "IncludeWallInGeneral,True\n"))
+    rs3 = C.runs_of(d3, "DropSet.k")
+    sc = self_contacts(rs3[0][1]) if rs3 else []
+    check("[A150] 앞 단계 모델 GENERAL 없음(AllParts_GENERAL_withWall): 2단계도 자기 접촉 한 벌", rc3 == 0 and len(sc) == 1, f"rc={rc3} {sc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a147)
-    for f in (a147, a149, a151):
+    for f in (a147, a149, a151, a150):
         if only and f.__name__ not in only:
             continue
         try:

@@ -3350,8 +3350,19 @@ class KooDynaAdvancedModification:
             return cm_.contacts.get(cid_g) or next(
                 (x for x in cm_.contacts.values() if getattr(x, "name", "") == "SS_from_GENERAL_CID{0}".format(cid_g)), None)
         iwgPartSets, iwgSegSets = set(), set()
+        # 바닥판을 넣을 모델 자기 접촉 — 이 덱의 GENERAL(바뀐 SINGLE_SURFACE 포함). GENERAL 이 없으면 앞 단계 KMM 이 바꾼 SINGLE_SURFACE
+        # (SS_from_GENERAL_CID…) — 누적 체인 둘째 낙하 덱에는 GENERAL 이 없고 이 접촉이 모델 자기 접촉이다. 예전엔 「GENERAL 없음」 으로
+        # 「모든 파트」 GENERAL 을 새로 만들어 모델 자기 접촉이 두 벌이었다(미룬 일 A150, A37 리뷰 #5). 그것도 없을 때만 새 GENERAL
+        iwg_cids = list(general_cids)
+        if includeWallInGeneral and dropSurface[0] != "RigidWall" and not general_cids:
+            iwg_cids = sorted(cid for cid, c in self.dynaImporter.contactManager.contacts.items()
+                              if type(c).__name__ == "KooContactAutomaticSingleSurface"
+                              and str(getattr(c, "name", "")).strip().startswith("SS_from_GENERAL_CID"))
+            if iwg_cids:
+                print(f"DROP_ATTITUDE: IncludeWallInGeneral — 덱에 GENERAL 이 없어 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(SS_from_GENERAL) "
+                      f"CID {iwg_cids} 에 바닥판을 넣는다(새 GENERAL 을 만들면 모델 자기 접촉이 두 벌이 된다)")
         if includeWallInGeneral and dropSurface[0] != "RigidWall":
-            for cid_g in general_cids:
+            for cid_g in iwg_cids:
                 c_g = _iwg_contact(cid_g)
                 if c_g is None:
                     continue
@@ -3628,15 +3639,15 @@ class KooDynaAdvancedModification:
 
             if part is not None and includeWallInGeneral:
                 # 바닥판 파트를 기존 AUTOMATIC_GENERAL에 포함 — 별도 접촉 생성하지 않음
-                # GENERAL이 없으면 전체 파트(모델+바닥판)로 GENERAL 생성
-                if general_cids:
+                # GENERAL이 없으면 전체 파트(모델+바닥판)로 GENERAL 생성 — 앞 단계 KMM 이 바꾼 SINGLE_SURFACE 가 있으면 그것에(iwg_cids, A150)
+                if iwg_cids:
                     # 바닥판을 실제로 넣는다 — 예전엔 「자동 포함」 이라고만 찍었는데, ConvertGeneralToSingleSurface(기본)가 GENERAL 을 이미
                     # 「모델 파트만」 SINGLE_SURFACE 로 바꿔 바닥판은 어느 접촉에도 없었다(한 단계 낙하와 누적 체인 둘째 낙하, 2026-11-08).
                     # 여러 각도는 이 묶음들을 캐시 글에서 빼고 차분에 쓰며 각도마다 원래 내용으로 되돌린다(각도 루프 앞 iwgPartSets·iwgSegSets)
                     _i = _iwgInt
                     pm_ = self.dynaImporter.partManager
                     scopes = []
-                    for cid_g in general_cids:
+                    for cid_g in iwg_cids:
                         c_g = _iwg_contact(cid_g)
                         if c_g is None:
                             continue
@@ -3656,7 +3667,7 @@ class KooDynaAdvancedModification:
                                 ss_seg_set.AddSegments(plateSegs)
                             scopes.append(f"CID {c_g.cid}(RobustContact 세그먼트 묶음 {sid}, 바닥판 면 {len(plateSegs)}개)")
                     if not scopes:
-                        print(f"🔴 DROP_ATTITUDE: IncludeWallInGeneral — 바닥판(PID={part.id})을 넣을 GENERAL 이 없다(GENERAL {general_cids} 이 "
+                        print(f"🔴 DROP_ATTITUDE: IncludeWallInGeneral — 바닥판(PID={part.id})을 넣을 GENERAL 이 없다(GENERAL {iwg_cids} 이 "
                               f"분해됐거나 파트 묶음·모든 파트가 아닌 범위다). DecomposeGeneralContact 를 끄거나 IncludeWallInGeneral 없이 "
                               f"바닥판 접촉을 따로 만들 것 (종료 코드 1)")
                         sys.exit(1)
