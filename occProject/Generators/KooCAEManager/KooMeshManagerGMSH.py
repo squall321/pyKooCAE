@@ -423,12 +423,12 @@ class KooMeshManagerGMSH(KooMeshManager):
         sys.exit(1)
 
     def _report_gmsh_failure(self, mshPath, status):
-        """gmsh 가 메시 파일을 만들지 못했을 때 — 어떤 gmsh 를 왜 못 썼는지 알린다(미룬 일 A109 — 예전엔 늘 「gmsh 가 PATH 에 없다」).
-        종료 코드 1 은 부르는 쪽이 낸다."""
+        """gmsh 메시가 실패했을 때(메시 파일이 없거나 gmsh 가 오류로 끝남) — 어떤 gmsh 를 왜 못 썼는지 알린다(미룬 일 A109 — 예전엔
+        늘 「gmsh 가 PATH 에 없다」). 종료 코드 1 은 부르는 쪽이 낸다."""
         code = os.waitstatus_to_exitcode(status) if os.name == "posix" and status >= 0 else status
-        print("🔴 gmsh 가 메시 파일을 만들지 못했다 — 메시 생성 모드는 쓸 수 있는 gmsh 가 있어야 한다 (종료 코드 1)")
+        print("🔴 gmsh 가 메시를 만들지 못했다 — 메시 생성 모드는 쓸 수 있는 gmsh 가 있어야 한다 (종료 코드 1)")
         print("   gmsh: {g} (종료 상태 {c})".format(g=self.gmshPath, c=code))
-        print("   메시 파일: {m}".format(m=mshPath))
+        print("   메시 파일: {m} ({s})".format(m=mshPath, s="있지만 gmsh 가 오류로 끝났다" if os.path.isfile(mshPath) else "없음"))
         print("   " + _gmsh_probe(self.gmshPath))
 
     def SetPath(self, path):

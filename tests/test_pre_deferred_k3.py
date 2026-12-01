@@ -534,8 +534,8 @@ def a109():
         rc, got, log = child(A109_FAIL, wd, cwd=wd, env=dict(os.environ, PATH=f"{b}:/usr/bin:/bin"))
         check(f"번들 없음 + PATH {why}: 종료 코드 1 · PATH 의 gmsh 를 쓴다고 알림",
               got is not None and got["exit"] == 1 and "PATH 의 gmsh 를 쓴다" in log, (log or "")[-1200:])
-        check(f"  {why}: 「PATH 에 없다」 대신 어떤 gmsh 인지·메시 파일·까닭({want[0]})",
-              "PATH 에 없다" not in log and str(b / "gmsh") in log and all(x in log for x in want) and "box.msh" in log,
+        check(f"  {why}: 「PATH 에 없다」 대신 어떤 gmsh 인지·메시 파일(없음)·까닭({want[0]})",
+              "PATH 에 없다" not in log and str(b / "gmsh") in log and all(x in log for x in want) and "box.msh (없음)" in log,
               (log or "")[-1200:])
 
 
