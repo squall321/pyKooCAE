@@ -97,6 +97,10 @@ TOPICS = [
         "                            | job(이 잡 cgroup job_<번호>·APPTAINER_TMPDIR 것만 — 러너 정리·잡 스크립트·kill_dyna.sh 노드 정리,",
         "                            러너의 exec 뒤 고정 sleep 5·3·1 초도 이 잡 squashfuse 가 끝날 때까지만). 노드 실검증 전이라 기본은 user",
         "  max_doe_count             진동(VIBRATION) DOE 상한 — 넘으면 prepare 종료 코드 2(runner_config 안 씀). 없으면 500 + ⚠️ 한 줄",
+        "  submit_throttle           제출 조절 {max_queued: N, interval_seconds: S, poll_seconds: 60} — submit·rerun(누적·--sequential·",
+        "                            large-scale·part_validation·drop_weight_impact)·종합 리포트 잡이 sbatch 전에 내 잡(squeue -r — 배열은",
+        "                            작업마다)이 N 개 아래가 될 때까지 poll_seconds 마다 보며 기다리고, sbatch 사이를 S 초 띄운다. 없으면",
+        "                            예전 그대로. 기다리다 Ctrl-C 면 남은 잡은 내지 않고 종료 1(rerun 으로). 잡 안 deep 잡·keeper 는 조절 안 함",
         "  koochainrun_path          잡 스크립트·deep_report.sh 의 d3plot 삭제 관문이 부를 KooChainRun",
         "  storage_budget            {pilot: 정상 파일럿 Run_*, threshold_pct: 90, concurrency: N, report_backlog: N}",
         "                            — pilot 이 있으면 submit 이 디스크 예산을 보고 통과가 아니면 멈춘다(--ignore-budget)",
@@ -667,7 +671,8 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
 CMDS = [
     ("prepare", "scenario.json → runner_config.json (진동 DOE 가 max_doe_count 를 넘으면 종료 2 — --yes 로 넘김)",
      "KooChainRun prepare scenario.json [-o runner_config.json] [--yes]"),
-    ("submit", "Slurm 제출", "KooChainRun submit runner_config.json --nodes 2 --jobs-per-node 4 [--ncpu-per-job 8] [--partition normal] [--sequential]"),
+    ("submit", "Slurm 제출 (environment.submit_throttle 이 있으면 큐에 남은 내 잡 수 상한·sbatch 간격을 지켜 낸다)",
+     "KooChainRun submit runner_config.json --nodes 2 --jobs-per-node 4 [--ncpu-per-job 8] [--partition normal] [--sequential]"),
     ("status", "진행 상황", "KooChainRun status runner_config.json [--watch]"),
     ("collect", "결과 수집 — 정상 종료 + deep 리포트 Run 의 report/ 를 analysis_results/ 에 링크(sphere 입력, 복사 없음)",
      "KooChainRun collect runner_config.json [링크폴더]"),
@@ -675,7 +680,8 @@ CMDS = [
      "KooChainRun postprocess runner_config.json"),
     ("diagnose", "실패 원인 진단 (조회만 — scratch DOE 별 index 병합은 메모리로, simulation_index.json 을 쓰지 않는다)",
      "KooChainRun diagnose [테스트폴더]"),
-    ("rerun", "실패·미완료 재실행 (submit --mode large-scale 캠페인은 끝나지 않은 첫 단계부터 단계 배열 %N 로)",
+    ("rerun", "실패·미완료 재실행 (submit --mode large-scale 캠페인은 끝나지 않은 첫 단계부터 단계 배열 %N 로, "
+     "environment.submit_throttle 은 submit 과 같다)",
      "KooChainRun rerun [테스트폴더] [--dry-run] [--does 3,7] [--exclude-nodes node002]"),
     ("stop", "잡 전부 취소 (large-scale 캠페인은 단계 배열째)", "KooChainRun stop [테스트폴더]"),
     ("run", "계산 노드에서 DOE 하나 실행 (submit 이 부른다). 실패한 단계는 두 번 더 돈다 — KMM 이 입력·모델 오류로 일부러 멈춘 것"

@@ -886,6 +886,19 @@ def _prepare_kcr_checks(rc, scenario_path, output_path, args):
         write_prepare_record(str(output_path), str(scenario_path))
     except Exception as e:
         print(f"⚠ prepare 기록(.kcr_prepare.json)을 쓰지 못했다(출처 기록의 scenario 해시만 빈다): {e}")
+    # A101 — environment.submit_throttle: 켰으면 한 줄, 틀리면 ❌(prepare 는 마친다 — submit·rerun 이 sbatch 전에 멈춘다). 키가
+    # 없으면 아무것도 찍지 않는다
+    if (rc.get("environment") or {}).get("submit_throttle") is not None:
+        from Runner.SlurmSubmit import SubmitThrottleError, describe, throttle_settings
+        try:
+            _st, _notes = throttle_settings(rc.get("environment"))
+        except SubmitThrottleError as e:
+            print(f"❌ {e} — prepare 는 마치지만 submit·rerun 은 sbatch 전에 멈춘다. 값을 고친 뒤 다시 prepare 할 것")
+        else:
+            for _n in _notes:
+                print(_n)
+            if _st:
+                print(f"{describe(_st)} — submit·rerun 이 sbatch 전에 지킨다")
     steps = (rc.get("scenario") or {}).get("steps") or []
     sim = rc.get("simulation_params") or {}
     pp = rc.get("postprocess") or {}
@@ -940,6 +953,20 @@ def _warn_delete_consistency(config_path):
         print("⚠ 캠페인 안 runner_config 들의 postprocess.delete_d3plot_after_deep 이 다르다:")
         for v, ps in dc["values"].items():
             print(f"    {v}: {len(ps)}개 — " + ", ".join(os.path.relpath(p) for p in ps[:5]) + (" …" if len(ps) > 5 else ""))
+
+
+def _submit_throttle_ok(rc, where):
+    """A101 environment.submit_throttle — 틀리면 ❌ 한 줄 뒤 False(sbatch 전에 멈춘다), 모르는 키 등은 ⚠️ 한 줄. 키가 없으면 아무것도
+    찍지 않는다(예전 바이트). 켠 설정 줄은 첫 sbatch 앞에 Runner/SlurmSubmit.py 가 찍는다."""
+    from Runner.SlurmSubmit import SubmitThrottleError, throttle_settings
+    try:
+        _settings, notes = throttle_settings((rc or {}).get("environment"))
+    except SubmitThrottleError as e:
+        print(f"❌ {e} — sbatch 전에 멈춘다({where}). 값을 고친 뒤 다시 prepare 할 것")
+        return False
+    for n in notes:
+        print(n)
+    return True
 
 
 def _presubmit_checks(rc, config_path, args):
@@ -1710,6 +1737,8 @@ def cmd_submit(args):
     # part_validation 모드 분기
     with open(config_path, 'r', encoding='utf-8') as f:
         rc = json.load(f)
+    if not _submit_throttle_ok(rc, "submit"):   # A101 — part_validation·drop_weight_impact·large-scale 도 같은 키
+        sys.exit(1)
     if rc.get("mode") == "part_validation":
         from Runner.PartValidationWorkflow import submit_part_validation
         submit_part_validation(str(config_path), args)
@@ -3774,6 +3803,13 @@ def cmd_rerun(args):
         manager.load_runner_config(), "rerun", lanes=_seq, does=target_does,
         nodes=min(args.nodes, len(target_does)) if _seq and args.nodes is not None else None,
         quiet=_seq and args.nodes is None and not args.dry_run)
+    # A101 environment.submit_throttle — 틀린 값이면 확인 묻기·--cleanup-stale 지우기 전에 멈춘다(--dry-run 도)
+    try:
+        _rc_throttle = manager.load_runner_config()
+    except (OSError, ValueError):
+        _rc_throttle = None
+    if not _submit_throttle_ok(_rc_throttle, "rerun"):
+        sys.exit(1)
 
     # 실패 노드 제외 처리
     exclude_nodes_arg = getattr(args, 'exclude_nodes', None)

@@ -286,7 +286,7 @@ grep -c '^\*LOAD_BODY_GENERALIZED_SET_PART' output/Run_*/VibrationSet.k   # DOE 
 | kind `sine` | 없음 | |
 | `prepare --dry-run` | 없음(prepare 는 제출하지 않는다) — 검사는 `validate-scenario` | |
 | DOE > 100 이면 `doe_index.jsonl` | 진동 DOE > 1000 이면 `doe_index.jsonl` + `vibration_common` (A68) | doe_angles 는 runner_config 에 남는다 |
-| `concurrency.max_concurrent_jobs`·`sbatch_throttle_sleep` | 없음 — `SlurmSubmit.submit_with_throttle` 은 구현하지 않았다 | |
+| `concurrency.max_concurrent_jobs`·`sbatch_throttle_sleep` | `environment.submit_throttle.max_queued`·`interval_seconds` (2026-12-01 A101 — 큐에 남은 내 잡 수 상한·sbatch 간격, `Runner/SlurmSubmit.py`) | 동시 실행 수가 아니라 큐 길이 상한이다 |
 | `components_file`·`components_ref` | 없음(YAGNI, B14) | |
 
 **최종 노트.** 새 resolver 는 `Runner/VibrationSource.py` 의 `@register_vibration_source(name, keys=…)` 한 곳에 등록하고,

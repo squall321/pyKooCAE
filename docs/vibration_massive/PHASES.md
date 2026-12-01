@@ -57,7 +57,7 @@
 
 **Goal-Driven 통과 기준:** Example C dry-run 120 DOE 생성 + max_doe_count abort 동작, 기존 DROP submit throttle 회귀 0.
 
-> **구현 상태 (2026-11-28 A61·A83)** — `cap_combination` 등록(블록 `cap_combination: {cap_pool, select_k, amplitude}`, 최상위 꼴도 받음). 조합 수 `math.comb` 를 먼저 세어 `[VIB] cap_combination: C(n, k) = N 조합 (상한 M)` 한 줄 → `check_doe_count_guard` — 넘으면 조합을 만들지 않는다. 상한은 `environment.max_doe_count`(기본 500 + ⚠️ — 사용자 결정 B12). 넘을 때: `prepare --yes` 면 계속, stdin 이 터미널이면 한 번 묻기(기본 N), 아니면 `DOEExplosionError` → **종료 코드 2**. 가드는 모든 진동 소스에 걸린다. **빼 둔 것**: `Runner/SlurmSubmit.py` `submit_with_throttle`(sbatch 7곳 통합 — 크기 L·위험 높음, 별도). `prepare --dry-run` 은 두지 않았다(prepare 는 제출하지 않는다).
+> **구현 상태 (2026-11-28 A61·A83)** — `cap_combination` 등록(블록 `cap_combination: {cap_pool, select_k, amplitude}`, 최상위 꼴도 받음). 조합 수 `math.comb` 를 먼저 세어 `[VIB] cap_combination: C(n, k) = N 조합 (상한 M)` 한 줄 → `check_doe_count_guard` — 넘으면 조합을 만들지 않는다. 상한은 `environment.max_doe_count`(기본 500 + ⚠️ — 사용자 결정 B12). 넘을 때: `prepare --yes` 면 계속, stdin 이 터미널이면 한 번 묻기(기본 N), 아니면 `DOEExplosionError` → **종료 코드 2**. 가드는 모든 진동 소스에 걸린다. **빼 둔 것**: `Runner/SlurmSubmit.py` `submit_with_throttle`(sbatch 7곳 통합 — 크기 L·위험 높음, 별도) → 2026-12-01 A101 에서 `submit_sbatch` + `environment.submit_throttle`(큐 상한 `max_queued`·간격 `interval_seconds`)로 넣음 — token-file semaphore 대신 squeue 로 내 잡 수를 본다(매뉴얼 commands/submit.md 4-6). `prepare --dry-run` 은 두지 않았다(prepare 는 제출하지 않는다).
 
 ---
 

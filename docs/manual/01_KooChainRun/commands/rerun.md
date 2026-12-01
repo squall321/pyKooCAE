@@ -180,6 +180,10 @@ KooChainRun - DOE 상태 확인
    - **다시 내기.** DOE 를 끝나지 않은 첫 단계부터(다 끝난 DOE 를 `--does` 로 주면 1 단계부터) 마지막 단계까지, 단계마다 배열 작업 하나로 낸다. 처음 낸 단계 스크립트의 사본 `rerun_rNNN_<원래 이름>` 에서 `#SBATCH --array=<목록>%N`(N = 처음 낸 동시 수)만 바꾸고, 다음 단계는 앞에 다시 낸 배열에 `afterok`(첫 단계는 의존 줄을 뺀다). `sbatch --parsable [--exclude …]`. `jobs.json` 의 `arrays` 에 `rerun: true`·`rerun_round` 로 붙이고, DOE 마다 단계별 작업 번호·`job_id`(예전 것은 `prev_job_id`)·`status: resubmitted` 를 고친다. 어느 단계든 못 내면 그 뒤 단계는 내지 않고 🔴 종료 코드 1.
    - `--sequential`·`--nodes`·순서 계획(`environment.schedule`)·`--cleanup-stale` 은 쓰지 않는다(`--sequential`·`--cleanup-stale` 은 한 줄로 알린다). `--dry-run`·`--force`·`--exclude-nodes` 는 그대로다.
 
+11. **(2026-12-01 A101) 제출 조절 `environment.submit_throttle`** — 기본·`--sequential`·large-scale 다시 내기의 sbatch 도 submit 과 같은 한 함수(`Runner/SlurmSubmit.py`)를 지나, 키가 있으면 내 잡이 큐에 `max_queued` 개 아래일 때만·`interval_seconds` 를 띄워 낸다(`commands/submit.md` 4-6). 키가 없으면 예전 그대로다.
+   - 틀린 값이면 대상이 정해진 바로 뒤, 확인 묻기·`--cleanup-stale` 삭제 전에 `❌` 후 종료 1(`--dry-run` 도). 모르는 키는 ⚠️ 한 줄.
+   - 기다리다 Ctrl-C 면 그 DOE·칸부터 내지 않는다 — 낸 것만 `jobs.json` 에 `resubmitted` 로 적고(기본 모드는 끝에 한 번에 쓰므로 Ctrl-C 를 실패로 바꿔 끝까지 간다) 🔴 종료 코드 1. 다시 rerun 하면 나머지를 낸다.
+
 ---
 
 ## 5. 주의사항 · 한계

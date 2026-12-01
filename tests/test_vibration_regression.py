@@ -10,7 +10,8 @@
   R4  Designer 모드 분기 — THERM·REMAP 만 시나리오 runner_config 가 바꾸기 전과 같고, 진동(VIBRATION·VIB)은
       test_pre_deferred_v1 의 GOLDEN 과 같다
   R5  Nuitka 산출물 smoke — 건너뜀(이 시험은 빌드하지 않는다. 빌드 뒤 KooChainRun list-vibration-sources 로 등록 확인)
-  R6  sbatch throttle — 건너뜀(SlurmSubmit.submit_with_throttle 은 구현하지 않았다 — 기존 제출 경로는 R9 가 본다)
+  R6  sbatch throttle — 건너뜀(token-file semaphore 는 쓰지 않았다 — 제출 조절 environment.submit_throttle 은
+      tests/test_pre_deferred_c5.py [A101T], 기존 제출 경로는 R9 가 본다)
   R7  Examples/vibration_source 예제 — prepare(DOE 수·모르는 키 없음)·validate-scenario 0·러너 step config 를
       KMM 이 모르는 줄 없이 파싱
   R8  KMM VIBRATION_LOAD 덱(파트 대상 — Explicit·VolumeProportional) 이 바꾸기 전과 바이트 동일
@@ -182,7 +183,8 @@ def test_r5(kcr):
 
 def test_r6(kcr):
     print("[R6] sbatch throttle")
-    skip("submit_with_throttle 의 token-file semaphore", "구현하지 않았다(A61 에서 뺌) — 기존 제출 경로는 R9")
+    skip("submit_with_throttle 의 token-file semaphore", "쓰지 않았다 — 제출 조절은 environment.submit_throttle"
+         "(Runner/SlurmSubmit.py, tests/test_pre_deferred_c5.py [A101T]), 기존 제출 경로는 R9")
 
 
 def test_r7(kcr):

@@ -140,6 +140,7 @@
 | `environment.scratch_run.cleanup_on_success` | `True` | 성공 시 scratch 정리 | `KooChainRun:1232,1534` |
 | `environment.additional_files` | `[]` | 제출 시 안내 출력 | `KooChainRun:1356-1358` |
 | `environment.schedule` | `true` | v134 — ENDTIM 표가 있으면 긴 것부터 제출·`--sequential` 칸 수(무릎)·칸 배정. `false` 면 예전 동작. 키는 시나리오 문서 2-1 | `Runner/DoeSchedule.py` |
+| `environment.submit_throttle` | 없음 | 제출 조절 `{max_queued, interval_seconds, poll_seconds}` — 내 잡이 큐에 `max_queued` 개 아래일 때만, sbatch 사이 `interval_seconds` 초를 띄워 낸다(4-6). 없으면 예전 그대로 | `Runner/SlurmSubmit.py` |
 
 ---
 
@@ -191,6 +192,27 @@
 - `report_mode_from_runner_config`로 시나리오 모드 판별: `IMPACT`이면 `impact_report.sbatch`(`auto_impact`), 그 외면 `sphere_report.sbatch`(`auto_sphere`) (`KooChainRun:849-862`).
 - `jobs.json`에서 모든 `job_id`를 모아 `afterany:` dependency로 sbatch 생성 후 제출 (`KooChainRun:871-916`).
 - (2026-12-01 A88) large-scale 캠페인은 결과 자리가 `<project_dir>/runid_*/Step*` 라, 누적 꼴로 보는 `<project_dir>/.report_root/output` 을 만들어 그 `sphere_report.sh`·`sphere_report.sbatch` 를 쓴다(`commands/postprocess.md` 의 output_dir 결정). 예전엔 비어 있는 `project.output_dir` 을 봐 런 0 개였다.
+
+### 4-6. sbatch 한 곳·제출 조절 (2026-12-01 A101, `environment.submit_throttle`)
+KooChainRun 이 sbatch 를 부르는 곳은 모두 `Runner/SlurmSubmit.py` 의 `submit_sbatch` 를 지난다 — 누적 submit(기본·batch·`--sequential`), rerun(기본·`--sequential`·large-scale), large-scale submit, 종합 리포트 잡(4-4), part_validation·drop_weight_impact submit, 러너의 `separate_job` deep 잡, keeper. 키가 없으면 예전과 같은 명령·인자·차례다(squeue·기다림·글 없음).
+
+```json
+"environment": {"submit_throttle": {"max_queued": 200, "interval_seconds": 1, "poll_seconds": 60}}
+```
+
+| 키 | 기본 | 뜻 |
+|---|---|---|
+| `max_queued` | 없음 | 내 잡(`squeue -h -r -u <나>` — 대기·실행, 배열은 작업마다 센다)이 이 수 이상이면 `poll_seconds` 마다 다시 보며 줄 때까지 기다렸다 낸다(정수 ≥ 1) |
+| `interval_seconds` | `0` | 이 명령 안 sbatch 와 sbatch 사이 최소 간격(초) |
+| `poll_seconds` | `60` | 기다릴 때 squeue 를 다시 보는 간격(초, > 0) |
+| `enabled` | `true` | `false` 면 끈다 |
+
+- `max_queued`·`interval_seconds` 가 둘 다 없으면 조절할 것이 없어 꺼진 것과 같다(⚠️). 모르는 키는 ⚠️ 한 줄. 틀린 값(정수 아닌 `max_queued`·음수 간격·0 이하 `poll_seconds`·객체 아님)은 submit 이 sbatch·`jobs.json` 전에 `❌` 후 종료 1, `prepare` 는 `❌` 한 줄 뒤 마친다. 켜면 `prepare` 와 첫 sbatch 앞에 설정 한 줄을 찍는다.
+- 기다릴 때마다 `[submit_throttle] 큐 N/M — …초마다 다시 보고 줄면 낸다 (스크립트)` 한 줄, 오래 기다리면 squeue 10 번마다 한 줄. 차례·스크립트·`jobs.json` 은 끈 것과 같다 — 늦게 낼 뿐이다. 그래서 `max_queued` 를 켜면 submit 이 DOE 를 다 낼 때까지 끝나지 않는다(긴 캠페인은 tmux·nohup 으로).
+- 기다리는 동안 **Ctrl-C** 를 누르면 그 잡과 이 명령의 남은 잡은 내지 않는다 — `⏹` 한 줄 뒤 실패한 sbatch 로 돌려줘 예전 실패 길을 탄다(일반·`--sequential` 은 `FAILED - submit_throttle: 기다리다 멈췄다(Ctrl-C) — 내지 않았다` 줄, 낸 잡만 `jobs.json`, 🔴 종료 코드 1 → 나머지는 `rerun`). 첫 DOE 에서 멈추면 예전처럼 `sbatch 실행 불가. 중단합니다.` batch 모드와 large-scale 은 sbatch 실패를 예전처럼 다룬다 — batch 는 자체 집계(남은 DOE 는 FAILED 줄, 종료 코드 0), large-scale 은 못 낸 단계 뒤 단계도 의존 `FAILED` 로 시도하고 `✅ 모든 Array Job 제출 완료` 로 끝난다(예전부터의 결함 — 조절과 무관).
+- squeue 를 읽지 못하면 ⚠️ 한 번 뒤 그런 sbatch 는 상한을 보지 않고 낸다(간격은 지킨다).
+- 배열 작업 하나(large-scale 단계 배열·keeper)는 나누지 않는다 — 큐가 상한 아래일 때 통째로 낸다. 계산 노드 잡 안의 `separate_job` deep 잡과 keeper 는 조절하지 않는다(기다리면 노드를 붙잡거나 `.keeper.lock` 을 쥔 채 멈춘다).
+- 진동 설계 문서(`docs/vibration_massive` P3)의 token-file semaphore(`submit_with_throttle(cmd, token_dir, max_concurrent)`)는 쓰지 않았다 — 그것은 동시에 도는 sbatch 수를 막을 뿐 큐 길이(Slurm `MaxSubmitJobs` 류 상한)를 지키지 못한다.
 
 ---
 

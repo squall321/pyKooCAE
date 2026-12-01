@@ -19,6 +19,12 @@
          sinfo·scontrol·sacct·squeue 까지)·파일·화면·종료 코드가 바꾸기 전과 바이트 같다(GOLDEN), sbatch 가 모두 그 함수를 지난다
          (스택), 소스에 subprocess 로 sbatch 를 바로 부르는 곳이 없다(옛 단독 도구 SlurmSubmitter·DOEParallelOptimizer·
          DirectInputWorkflow 는 KooChainRun 이 부르지 않아 뺀다)
+  [A101T] environment.submit_throttle {max_queued, interval_seconds, poll_seconds} — 가짜 큐·시계(squeue 는 내 잡 수, 잠마다 하나
+         끝남)로: 끔(enabled false·{}·null)은 15 경로 GOLDEN 그대로, 켜면 sbatch 마다 바로 앞에 squeue·낸 순간 큐 < 상한·차례·인자·
+         파일·종료 코드는 끔과 같다(잡 안 deep 잡은 조절 안 함), 간격만이면 squeue 없이 sbatch 사이 잠, 기다리다 Ctrl-C 면 그 잡부터
+         FAILED(짧은 까닭)·낸 것만 jobs.json·🔴 종료 1(submit·rerun·rerun --sequential, 리포트 잡은 내지 않음), squeue 실패는 ⚠️ 한
+         번 뒤 상한 없이, 틀린 값은 submit·rerun(확인 묻기 전)·part_validation 이 sbatch 전에 ❌ 종료 1, 모르는 키 ⚠️, prepare 는
+         켠 설정 한 줄·틀린 값 ❌ 뒤 종료 0, 함수(throttle=False·check=True·bytes)·설정 읽기
 
       --print-golden : GOLDEN 값을 뽑는다(바꾸기 전 나무 C5_ROOT=/data/koopark/Test_pre_deferred_20261128/c5_base_39eadfc 에서만
       뜻이 있다)
@@ -55,8 +61,8 @@ GOLDEN = {   # 바꾸기 전 나무(c5_base_39eadfc = A135 커밋, Designer·제
     "a101_rerun": "569a15af428bf3e6c3d0e67d0891d16bcf5e1bc7555fce83b3e2aa30fef80226",
     "a101_rerun_missing": "c6d5d4c09a5f812408a85b6401365735953d59ef343e32c9658bfca0d546ba29",
     "a101_rerun_sequential": "e2a87da4a026646262366c6d61a9c1e943f8fc1b27a00388c016f102c11e19de",
-    "a101_large_scale_submit": "026b22c28ef142a7f0503d43084976785792cff756e330141d1258a6335cce35",
-    "a101_large_scale_rerun": "a2ecceccd077e083e7b2399b1d6d82bcb7f4653b6bd9c6dec00c76b084b17113",
+    "a101_large_scale_submit": "490aee745c9b37cc1425e491ff527dd5f3750f2069ce06890422a64f1eeac53a",
+    "a101_large_scale_rerun": "c89e4a47a76fee1ee10f0916782ebe967e575bd64a1c76a5f71e680cdfc14218",
     "a101_sphere_after": "5d7faed89243e360181a3619847f385cced726f70f1fab578381a49c427ce3c3",
     "a101_part_validation": "eb5bea15a32b6b5c944533d68d3f0584219d005d8c25fe8fff380f89e4e9496a",
     "a101_dwi": "08c367553007023bc01b6b0f5f723c4f8b56a5bce033b45d3bb1ce1f1651f80d",
@@ -463,7 +469,7 @@ def submit_paths(env=None, fake_factory=None, only=None):
 
     if want("large_scale_submit", "large_scale_rerun"):
         tmp, rc, data = ls_campaign("g_ls", env)
-        rec = Rec(fake(1001))
+        rec = Rec(fake(1001, {}))   # large-scale 가짜 — sbatch --parsable 이면 번호만
         out, code = kcall(kcr.cmd_submit, submit_args(rc, mode="large-scale", nodes=2, jobs_per_node=3, data_root=data), rec)
         record("large_scale_submit", tmp, out, code, rec, ls_files(tmp), [(data, "<DATA>")])
         for t in (0, 1, 3, 4):
@@ -577,7 +583,243 @@ def test_a101():
           "sbatch 는 찾는다)", not direct and all(legacy.values()), f"바로 부름 {direct} · 옛 도구 {legacy}")
 
 
-TESTS = {"A135": test_a135, "A133": test_a133, "A101": test_a101}
+# ── [A101T] environment.submit_throttle ─────────────────────────────
+class QueueModel:
+    """가짜 큐·시계 — sbatch 가 성공하면 내 잡 n 이 하나 늘고, poll_seconds 만큼 자면 drain 개가 끝난다. 시계(_now)는 잔 만큼만
+    간다. 조절 squeue(-h -r -u <나> -o %i)는 n 줄. interrupt_at 번째 잠에서 KeyboardInterrupt(Ctrl-C), squeue_rc 면 squeue 실패."""
+
+    def __init__(self, poll, drain=1, interrupt_at=None, squeue_rc=0, drain_after=0):
+        self.n, self.t, self.poll, self.drain = 0, 0.0, float(poll), drain
+        self.interrupt_at, self.squeue_rc, self.drain_after = interrupt_at, squeue_rc, drain_after
+        self.sleeps, self.at_sbatch, self.squeues = [], [], 0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.sleeps.append(round(float(s), 6))
+        if self.interrupt_at is not None and len(self.sleeps) == self.interrupt_at:
+            raise KeyboardInterrupt
+        self.t += float(s)
+        if float(s) == self.poll and self.sleeps.count(self.poll) > self.drain_after:   # 처음 drain_after 번은 끝나는 잡이 없다
+            self.n = max(0, self.n - self.drain)
+
+    def wrap(self, fake):
+        def call(cmd, *a, **k):
+            name = os.path.basename(str(cmd[0]))
+            if name == "squeue" and "-r" in cmd and cmd[-1] == "%i":
+                self.squeues += 1
+                if self.squeue_rc:
+                    return subprocess.CompletedProcess(cmd, self.squeue_rc, stdout="", stderr="slurm_load_jobs error: 가짜")
+                return subprocess.CompletedProcess(cmd, 0, stdout="".join(f"{9000 + i}\n" for i in range(self.n)), stderr="")
+            r = fake(cmd, *a, **k)
+            if name == "sbatch" and r.returncode == 0:
+                self.at_sbatch.append(self.n)
+                self.n += 1
+            return r
+        call.q = self
+        return call
+
+
+def throttle_paths(throttle, only=None, **qkw):
+    """submit_paths 를 environment.submit_throttle = throttle 로 — 명령마다 새 가짜 큐, 잠·시계는 Runner.SlurmSubmit 에 끼운다."""
+    import Runner.SlurmSubmit as SS
+    import test_pre_deferred_c1 as C1
+    T = sched()
+    real = (getattr(SS, "_sleep", None), getattr(SS, "_now", None))
+    poll = throttle.get("poll_seconds", 60) if isinstance(throttle, dict) else 60
+
+    def factory(first, states=None):
+        q = QueueModel(poll, **qkw)
+        SS._sleep, SS._now = q.sleep, q.now
+        return q.wrap(C1.FakeSlurmLS(first, states) if states is not None else T.FakeSlurm(first))
+    try:
+        return submit_paths({"submit_throttle": throttle}, fake_factory=factory, only=only)
+    finally:
+        SS._sleep, SS._now = real
+
+
+def sbatch_kwargs(rec):
+    return [c[2] for c in rec.calls if c[0] == "run" and os.path.basename(c[1][0]) == "sbatch"]
+
+
+def is_throttle_squeue(c):
+    return c[0] == "run" and os.path.basename(c[1][0]) == "squeue" and "-r" in c[1] and c[1][-1] == "%i"
+
+
+def squeue_before_each_sbatch(rec):
+    """sbatch 마다 바로 앞 부름이 조절 squeue 인가."""
+    cs = rec.calls
+    idx = [i for i, c in enumerate(cs) if c[0] == "run" and os.path.basename(c[1][0]) == "sbatch"]
+    return bool(idx) and all(i > 0 and is_throttle_squeue(cs[i - 1]) for i in idx)
+
+
+def test_a101_throttle():
+    print("[A101T] environment.submit_throttle — 큐 상한·간격·Ctrl-C·squeue 실패·틀린 값·끔")
+    import Runner.SlurmSubmit as SS
+    off = submit_paths()
+
+    # (1) 끔 — enabled false·{}·null 은 키 없음과 바이트 같다(경로 15 곳의 GOLDEN)
+    for label, val in (("enabled false", {"enabled": False, "max_queued": 1}), ("빈 객체", {}), ("null", None)):
+        got = submit_paths({"submit_throttle": val})
+        bad = [k for k in A101_GOLDEN_KEYS if got[k]["h"] != GOLDEN.get(f"a101_{k}")]
+        check(f"(1) submit_throttle {label} → 경로 15 곳 부른 명령·파일·화면·종료 코드가 키 없음 GOLDEN 과 같다", not bad, str(bad))
+
+    # (2) 큐 상한 2·간격 1.5 초·squeue 7 초마다 — 큐가 상한 아래일 때만 낸다, 차례·인자·파일·종료 코드는 끔과 같다
+    on = throttle_paths({"max_queued": 2, "interval_seconds": 1.5, "poll_seconds": 7})
+    for k in A101_GOLDEN_KEYS:
+        r, r0 = on[k], off[k]
+        q = r["rec"].fake.q
+        if k == "runner_deep":
+            check("(2) runner_deep: 계산 노드 잡 안 deep 잡은 조절하지 않는다 — squeue·잠 없음, 키 없음과 같은 부름(명령·인자)",
+                  q.squeues == 0 and not q.sleeps and len(r["rec"].calls) == len(r0["rec"].calls) and r["sb"] == r0["sb"]
+                  and sbatch_kwargs(r["rec"]) == sbatch_kwargs(r0["rec"]), f"{q.squeues} {q.sleeps} {r['sb']} {r0['sb']}")
+            continue
+        check(f"(2) {k}: sbatch 차례·인자·이름 붙은 인자 = 끔 · 파일 = 끔 · 종료 코드 = 끔({r0['code']})",
+              r["sb"] == r0["sb"] and sbatch_kwargs(r["rec"]) == sbatch_kwargs(r0["rec"]) and r["files_h"] == r0["files_h"]
+              and r["code"] == r0["code"], f"{r['code']} {r['sb'][:2]} vs {r0['sb'][:2]} {r['out'][-300:]}")
+        if r["rec"].sbatches():
+            check(f"    {k}: sbatch 마다 바로 앞에 squeue -h -r -u <나> -o %i · 낸 순간 큐 < 2",
+                  squeue_before_each_sbatch(r["rec"]) and all(n < 2 for n in q.at_sbatch), f"{q.at_sbatch}")
+    q, out = on["submit"]["rec"].fake.q, on["submit"]["out"]
+    check("(2) submit 10 DOE — 셋째부터 한 번씩 기다림(7 초 잠 8 번)·간격 잠 1.5 초 한 번(둘째 앞)·squeue 18 번",
+          q.sleeps.count(7.0) == 8 and q.sleeps.count(1.5) == 1 and len(q.sleeps) == 9 and q.squeues == 18,
+          f"{q.sleeps} {q.squeues}")
+    check("    알림 — 켠 설정 한 줄(명령마다 한 번)·기다림마다 한 줄(큐 2/2·스크립트 이름)",
+          out.count("[submit_throttle] 큐 상한 2개") == 1 and out.count("큐 2/2") == 8 and "(run_doe_003.sh)" in out,
+          out[-1500:])
+    check("(2) --sequential 칸 3 — 셋째 칸 앞에서 한 번 기다림", on["sequential"]["rec"].fake.q.sleeps.count(7.0) == 1,
+          str(on["sequential"]["rec"].fake.q.sleeps))
+    check("(2) 종합 리포트 잡도 같은 상한 — 10 DOE 뒤 리포트 잡 앞에서 한 번 더 기다림(7 초 잠 9 번)",
+          on["sphere_after"]["rec"].fake.q.sleeps.count(7.0) == 9, str(on["sphere_after"]["rec"].fake.q.sleeps))
+    check("(2) large-scale 단계 배열 둘 — 큐가 상한 아래라 기다림 없음(배열 하나는 나누지 않는다)",
+          on["large_scale_submit"]["rec"].fake.q.sleeps.count(7.0) == 0, str(on["large_scale_submit"]["rec"].fake.q.sleeps))
+
+    lw = throttle_paths({"max_queued": 1, "poll_seconds": 7}, only={"submit"}, drain_after=25)
+    r, q = lw["submit"], lw["submit"]["rec"].fake.q
+    check("(2) 오래 기다림 — 둘째 DOE 앞 squeue 26 번(처음 25 번은 끝나는 잡 없음) 동안 10 번마다 한 줄(아직 큐 1/1) 둘·다 냄",
+          r["out"].count("아직 큐 1/1") == 2 and len(r["rec"].sbatches()) == 10 and r["code"] == 0
+          and q.sleeps.count(7.0) == 26 + 8, f"{r['out'].count('아직 큐')} {q.sleeps.count(7.0)} {r['out'][-600:]}")
+
+    # (3) 간격만 — squeue 를 부르지 않고 sbatch 사이 1.5 초
+    iv = throttle_paths({"interval_seconds": 1.5}, only={"submit"})
+    q = iv["submit"]["rec"].fake.q
+    check("(3) interval_seconds 1.5 만 — squeue 없음 · 잠 1.5 초 9 번(sbatch 10 번 사이) · 차례 = 끔",
+          q.squeues == 0 and q.sleeps == [1.5] * 9 and iv["submit"]["sb"] == off["submit"]["sb"], f"{q.squeues} {q.sleeps}")
+    iv = throttle_paths({"interval_seconds": 1.5}, only={"submit"}, interrupt_at=1)
+    r = iv["submit"]
+    check("    간격 잠에서 Ctrl-C — DOE 1 만 냄·DOE 2~10 FAILED(까닭)·🔴 종료 1", len(r["rec"].sbatches()) == 1 and r["code"] == 1
+          and r["out"].count("FAILED - submit_throttle: 기다리다 멈췄다") == 9, f"{r['code']} {r['out'][-400:]}")
+
+    # (4) 기다리다 Ctrl-C — 그 잡부터 내지 않고 예전 실패 길(FAILED 줄·jobs.json·🔴 종료 1)
+    st = throttle_paths({"max_queued": 2, "poll_seconds": 7}, only={"submit", "rerun", "rerun_sequential", "sphere_after"},
+                        interrupt_at=1)
+    r, q = st["submit"], st["submit"]["rec"].fake.q
+    jobs = json.loads(Path(r["tmp"], "jobs.json").read_text(encoding="utf-8"))["jobs"]
+    check("(4) submit — DOE 1·2 만 냄(sbatch 2 번)·⏹ 한 줄·DOE 3~10 FAILED(까닭)·jobs.json DOE 1·2·🔴 종료 1·그 뒤 squeue 없음",
+          len(r["rec"].sbatches()) == 2 and r["out"].count("⏹ submit_throttle: 기다리다 멈췄다") == 1
+          and r["out"].count("FAILED - submit_throttle: 기다리다 멈췄다") == 8 and sorted(jobs, key=int) == ["1", "2"]
+          and r["code"] == 1 and "가운데 8개를 내지 못했다" in r["out"] and q.squeues == 3,
+          f"{r['code']} {len(r['rec'].sbatches())} {sorted(jobs)} {q.squeues} {r['out'][-700:]}")
+    r = st["rerun"]
+    jobs = json.loads(Path(r["tmp"], "jobs.json").read_text(encoding="utf-8"))["jobs"]
+    check("(4) rerun — DOE 1·2 만 다시 냄·jobs.json 에 낸 둘만 resubmitted 로 적힘(끝에 한 번 쓰기 — Ctrl-C 를 실패로 바꿔 끝까지)"
+          "·🔴 종료 1", len(r["rec"].sbatches()) == 2 and r["code"] == 1
+          and sorted(k for k, v in jobs.items() if v.get("status") == "resubmitted") == ["1", "2"]
+          and r["out"].count("재제출 실패 - submit_throttle: 기다리다 멈췄다") == 8, f"{r['code']} {jobs} {r['out'][-500:]}")
+    r = st["rerun_sequential"]
+    jobs = json.loads(Path(r["tmp"], "jobs.json").read_text(encoding="utf-8"))["jobs"]
+    check("(4) rerun --sequential 칸 3 — 칸 0·1 만 냄·칸 2 FAILED(까닭)·jobs.json 에 칸 0·1 DOE(1·4·7·10·2·5·8)만 resubmitted·🔴 종료 1",
+          len(r["rec"].sbatches()) == 2 and r["code"] == 1 and "Slot  2: FAILED - submit_throttle: 기다리다 멈췄다" in r["out"]
+          and sorted((k for k, v in jobs.items() if v.get("status") == "resubmitted"), key=int) == ["1", "2", "4", "5", "7", "8", "10"],
+          f"{r['code']} {jobs} {r['out'][-500:]}")
+    r = st["sphere_after"]
+    check("(4) 종합 리포트 — DOE 를 내다 멈췄으면 submit 이 종료 1 로 끝나 리포트 잡은 내지 않는다",
+          r["code"] == 1 and not any("sphere_report.sbatch" in " ".join(c) for c in r["rec"].sbatches()), r["out"][-300:])
+
+    # (5) squeue 실패 — ⚠️ 한 번 뒤 상한 없이 낸다
+    sf = throttle_paths({"max_queued": 2, "poll_seconds": 7}, only={"submit"}, squeue_rc=1)
+    r, q = sf["submit"], sf["submit"]["rec"].fake.q
+    check("(5) squeue 실패 → ⚠️ 한 줄·10 DOE 모두 냄·기다림 없음·종료 0", r["out"].count("squeue 로 큐를 읽지 못했다") == 1
+          and len(r["rec"].sbatches()) == 10 and not q.sleeps and r["code"] == 0, r["out"][-500:])
+
+    # (6) 틀린 값 — submit·rerun·part_validation 은 sbatch 전에 ❌ 종료 1
+    kcr = load_kcr()
+    for label, val, why in (("max_queued 0", {"max_queued": 0}, "max_queued"), ("max_queued 글", {"max_queued": "10"}, "max_queued"),
+                            ("interval 음수", {"interval_seconds": -1}, "interval_seconds"),
+                            ("poll 0", {"max_queued": 5, "poll_seconds": 0}, "poll_seconds"),
+                            ("객체 아님", 200, "객체"), ("enabled 글", {"enabled": "yes"}, "enabled")):
+        tmp, rc = cum_campaign("bad", {"submit_throttle": val})
+        rec = Rec(sched().FakeSlurm(1001))
+        out, code = kcall(kcr.cmd_submit, submit_args(rc), rec)
+        check(f"(6) submit {label} → ❌({why}) 종료 1·sbatch 없음·jobs.json 안 씀", code == 1 and "❌ environment.submit_throttle" in out
+              and why in out and not rec.sbatches() and not Path(tmp, "jobs.json").exists(), f"{code} {out[-400:]}")
+    tmp, rc = cum_campaign("bad_rr")
+    kcall(kcr.cmd_submit, submit_args(rc), Rec(sched().FakeSlurm(1001)))
+    set_env(rc, {"submit_throttle": {"max_queued": -3}})
+    rec = Rec(sched().FakeSlurm(2001))
+    out, code = kcall(kcr.cmd_rerun, rerun_args(tmp, force=False), rec)
+    check("(6) rerun max_queued -3 → ❌ 종료 1 — 확인 묻기 전·sbatch 없음", code == 1 and "❌ environment.submit_throttle" in out
+          and not rec.inputs and not rec.sbatches(), f"{code} {rec.inputs} {out[-400:]}")
+    tmp = os.path.realpath(sched().EPT.new_tmp("c5_bad_pv_"))
+    Path(tmp, "run.sh").write_text("#!/bin/bash\n", encoding="utf-8")
+    Path(tmp, "runner_config.json").write_text(json.dumps({"mode": "part_validation", "run_sh": str(Path(tmp, "run.sh")),
+                                                           "environment": {"submit_throttle": {"max_queued": 0}}}), encoding="utf-8")
+    rec = Rec(sched().FakeSlurm(5001))
+    out, code = kcall(kcr.cmd_submit, submit_args(str(Path(tmp, "runner_config.json"))), rec)
+    check("(6) part_validation submit 틀린 값 → ❌ 종료 1·sbatch 없음", code == 1 and not rec.sbatches(), f"{code} {out[-300:]}")
+
+    # (7) 모르는 키 → ⚠️ 한 줄 뒤 그대로 낸다
+    tmp, rc = cum_campaign("unk", {"submit_throttle": {"max_queued": 50, "max_concurent": 3}})
+    rec = Rec(sched().FakeSlurm(1001))
+    out, code = kcall(kcr.cmd_submit, submit_args(rc), rec)
+    check("(7) 모르는 키 max_concurent → ⚠️ 한 줄(키 이름)·10 DOE 냄·종료 0", out.count("모르는 키 ['max_concurent']") == 1
+          and len(rec.sbatches()) == 10 and code == 0, out[-500:])
+
+    # (8) prepare 명령 — 켠 설정 한 줄, 틀린 값은 ❌ 뒤 마친다(종료 0), 키 없으면 아무 글도 없다
+    for label, val, want in (("켬", {"max_queued": 200, "interval_seconds": 1}, "[submit_throttle] 큐 상한 200개"),
+                             ("틀림", {"max_queued": 0}, "❌ environment.submit_throttle.max_queued"), ("없음", None, None)):
+        tmp = os.path.realpath(sched().EPT.new_tmp("c5_prep_"))
+        user = sched().scen10(tmp)
+        if val is not None:
+            user["environment"]["submit_throttle"] = val
+        Path(tmp, "scenario.json").write_text(json.dumps(user, ensure_ascii=False), encoding="utf-8")
+        code, out = t1.cli(["prepare", str(Path(tmp, "scenario.json"))], cwd=tmp)
+        ok = code == 0 and Path(tmp, "runner_config.json").exists() and (want in out if want else "submit_throttle" not in out)
+        check(f"(8) prepare submit_throttle {label} → 종료 0" + (f" · '{want}'" if want else " · 알림 없음"), ok, f"{code} {out[-500:]}")
+
+    # (9) 함수 — 끈 곳(throttle=False)은 키가 있어도 그대로, 멈춘 뒤 check=True 는 CalledProcessError, text 없으면 bytes
+    SS.reset()
+    rec = Rec(sched().FakeSlurm(7001))
+    real = subprocess.run
+    subprocess.run = rec.run
+    try:
+        SS.submit_sbatch(["sbatch", "x.sh"], {"submit_throttle": {"max_queued": 1}}, throttle=False, capture_output=True,
+                         text=True, encoding="utf-8", errors="replace")
+        no_q = not any(is_throttle_squeue(c) for c in rec.calls)
+        SS._STATE["stopped"] = "submit_throttle: 시험 멈춤"
+        try:
+            SS.submit_sbatch(["sbatch", "y.sh"], {"submit_throttle": {"max_queued": 1}}, capture_output=True, text=True,
+                             check=True, encoding="utf-8", errors="replace")
+            cpe = None
+        except subprocess.CalledProcessError as e:
+            cpe = e
+        b = SS.submit_sbatch(["sbatch", "z.sh"], {"submit_throttle": {"max_queued": 1}}, capture_output=True)
+    finally:
+        subprocess.run = real
+        SS.reset()
+    check("(9) throttle=False 는 키가 있어도 squeue 없이 그대로 · 멈춘 뒤 check=True → CalledProcessError(까닭) · text 없으면 bytes",
+          no_q and cpe is not None and "시험 멈춤" in str(cpe.stderr) and b.returncode == 1 and isinstance(b.stderr, bytes)
+          and len(rec.sbatches()) == 1, f"{no_q} {cpe!r} {b!r}")
+    ts = SS.throttle_settings
+    check("(9) throttle_settings — 없음·false·{}·enabled false → None · 둘 다 없으면 None + ⚠️ · max_queued 만이면 간격 0·squeue 60 초",
+          ts({})[0] is None and ts({"submit_throttle": False})[0] is None and ts({"submit_throttle": {}})[0] is None
+          and ts({"submit_throttle": {"enabled": False, "max_queued": 3}})[0] is None
+          and ts({"submit_throttle": {"poll_seconds": 5}})[0] is None and len(ts({"submit_throttle": {"poll_seconds": 5}})[1]) == 1
+          and ts({"submit_throttle": {"max_queued": 3}})[0] == {"max_queued": 3, "interval_seconds": 0.0, "poll_seconds": 60.0})
+
+
+TESTS = {"A135": test_a135, "A133": test_a133, "A101": test_a101, "A101T": test_a101_throttle}
 
 
 def main():
