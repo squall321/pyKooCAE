@@ -554,6 +554,8 @@ class KooMeshModifier(KooSimulationGenerator):
                     curOptions["RemoveRigidWallIDList"] = []   # 앞 단계 DROP 이 만든 바닥 강체벽(누적 체인)
                     curOptions["SpecimenModified"] = ""        # 앞 단계 충격이 시편을 바꿨으면 그 까닭 — DTI 가 멈춘다
                     curOptions["OriginShift"] = None           # 앞 단계 DROP 이 옮긴 양(누적) — 다음 덱에 원점 이동 표지로(미룬 일 A148)
+                    curOptions["RemoveMaterialIDList"] = []    # 앞 단계 KMM 이 만든 재질(DROP 바닥판) — 남은 파트가 안 쓰면 지운다(미룬 일 A165)
+                    curOptions["RemoveSectionIDList"] = []     # 앞 단계 KMM 이 만든 단면(DROP 바닥판) — 남은 파트가 안 쓰면 지운다(미룬 일 A165)
 
                     while True:
                         line = f.readline().strip()
@@ -609,6 +611,10 @@ class KooMeshModifier(KooSimulationGenerator):
                                 curOptions["MovetoOriginAutomatic"] = True
                             else:
                                 curOptions["MovetoOriginAutomatic"] = False
+                        elif "removematerialbyid" in line.lower():
+                            curOptions["RemoveMaterialIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removesectionbyid" in line.lower():
+                            curOptions["RemoveSectionIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removepartbyname" in line.lower():
                             svector = line.split(",")
                             curOptions["RemovePartNameList"] = svector[1:]

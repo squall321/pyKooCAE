@@ -14,6 +14,8 @@
          빈 셋을 가리키는 *BOUNDARY_SPC_SET 을 썼다 → 비면 쓰지 않는다(번호는 그대로)
   [A168] (M6 발견) 얇은 셸 *PART_COMPOSITE 층 카드에서 B·TMID 를 일부 층에만 적으면 빈 칸을 목록에서 건너뛰어 층 목록이 어긋나고(다른 층
          각) 기록기가 IndexError traceback → 층 한 자리의 빈 칸은 R16 기본값으로 자리를 지킨다(B 0.0·TMID 없음·THICK 0.0), MID 없는 층은 🔴
+  [A165] (F1 발견) DTI 가 바닥판 파트를 지워도 DROP 이 만든 바닥판 *MAT·*SECTION 이 남아 단계마다 RigidWall 재질·단면이 쌓였다 → DROP 이
+         dynaintoinitial.txt 에 *RemoveMaterialbyID·*RemoveSectionbyID 로 번호를 적고 DTI 가 남은 파트가 쓰지 않을 때만 지운다
 
 실행: venv312/bin/python tests/test_pre_deferred_f3.py [항목…]   (항목 없으면 모두 — 예: a167)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -345,9 +347,61 @@ def a168():
           rc == 1 and R.no_tb(log) and any("PID 7 층 2 MID" in ln and "(종료 코드 1)" in ln for ln in red), f"rc={rc} red={red} " + log[-400:])
 
 
+# ── A165 DTI 찌꺼기 — 바닥판 재질·단면(아래 도우미는 A166 도 쓴다) ─────────────────────────────────────────────────
+def kw_count(t, prefix):
+    return sum(1 for ln in t.splitlines() if ln.split()[:1] and ln.split()[0].upper().startswith(prefix))
+
+
+def titled(t, kw_prefix):
+    """kw_prefix 로 시작하는 _TITLE 블록의 제목 목록."""
+    lines = t.splitlines()
+    return [lines[i + 1].strip() for i, ln in enumerate(lines[:-1])
+            if ln.split()[:1] and ln.split()[0].upper().startswith(kw_prefix) and ln.split()[0].upper().endswith("_TITLE")]
+
+
+def chain(tag, model, extra, n=3, dti_edit=None):
+    """DROP → DTI 를 n 번 — [(rc, rc_dti, dynaintoinitial.txt, _dti.k, DTI 로그)]."""
+    out = []
+    for s in range(1, n + 1):
+        d, rc, _ = R.run(f"f3_{tag}_s{s}", {"model.k": model}, R.drop([30 * (s - 1)], extra + f"RunID,{100 * s + 1}\n"))
+        rs = C.runs_of(d, "DropSet.k")
+        deck, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+        _, rc2, log2, t2 = C.dti(f"f3_{tag}_dti{s}", "DropSet.k", deck, dti_edit(txt) if dti_edit else txt, C.dynain_of(model))
+        out.append((rc, rc2, txt, t2, log2))
+        model = t2
+    return out
+
+
+SPARE = "*MAT_ELASTIC_TITLE\nspare\n" + f10(7, "7.85E-09", 1000.0, 0.3) + "*SET_NODE_LIST_TITLE\nuser_nodes\n" + f10(20) + f10(1, 2, 3, 4)
+
+
+def a165():
+    print("[A165] DTI 가 바닥판을 지우면 DROP 이 만든 바닥판 재질·단면도 지운다(남은 파트가 쓰지 않을 때만) — 단계마다 쌓이지 않는다")
+    st = chain("a165", R.cube_deck(SPARE), "")
+    ok = all(rc == 0 and rc2 == 0 for rc, rc2, _, _, _ in st)
+    mats = [kw_count(t, "*MAT_") for _, _, _, t, _ in st]
+    secs = [kw_count(t, "*SECTION_") for _, _, _, t, _ in st]
+    check("[A165] DROP(Plane) → DTI 세 번: _dti.k 의 *MAT_·*SECTION_ 수가 단계마다 그대로(모델 재질 1 + 사용자 남는 재질 7 / 단면 1 — 예전엔 RigidWall 이 단계마다 하나씩)",
+          ok and mats == [2, 2, 2] and secs == [1, 1, 1] and all("RigidWall" not in titled(t, "*MAT_") for _, _, _, t, _ in st),
+          f"rc={[(a, b) for a, b, _, _, _ in st]} MAT={mats} SECTION={secs}")
+    txt1 = st[0][2] if st else ""
+    check("[A165] DROP(Plane) dynaintoinitial.txt 에 *RemoveMaterialbyID·*RemoveSectionbyID(바닥판 재질·단면 번호) — DTI 가 지웠다고 알린다",
+          bool(C.directive(txt1, "RemoveMaterialbyID")) and bool(C.directive(txt1, "RemoveSectionbyID")) and "앞 단계 KMM 이 만든 재질" in st[0][4],
+          f"{C.directive(txt1, 'RemoveMaterialbyID')} {C.directive(txt1, 'RemoveSectionbyID')} " + st[0][4][-300:])
+    check("[A165] 덱에 원래 있던 쓰이지 않는 재질 7(spare)은 그대로 남는다(번호를 적지 않은 재질은 건드리지 않는다)",
+          all("spare" in titled(t, "*MAT_") for _, _, _, t, _ in st), f"{[titled(t, '*MAT_') for _, _, _, t, _ in st]}")
+    rw = chain("a165_rw", R.cube_deck(), "DropSurface,RigidWall\n", n=1)
+    check("[A165] DROP(RigidWall) — 바닥판이 없어 재질·단면 번호를 적지 않는다", rw[0][0] == 0 and C.directive(rw[0][2], "RemoveMaterialbyID") is None
+          and C.directive(rw[0][2], "RemoveSectionbyID") is None, rw[0][2])
+    # 남은 파트가 쓰는 번호(모델 재질 1)를 적어도 지우지 않고 알린다
+    keep = chain("a165_keep", R.cube_deck(), "", n=1, dti_edit=lambda t: t.replace("**EndDynainToInitial", "*RemoveMaterialbyID,1\n**EndDynainToInitial"))
+    check("[A165] 남은 파트가 쓰는 재질 1 을 적으면 지우지 않고 ⚠ — 모델 재질이 남는다",
+          keep[0][1] == 0 and "Elastic1" in titled(keep[0][3], "*MAT_") and "재질 1 는 남은 파트가 아직 써" in keep[0][4], keep[0][4][-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a167)
-    for f in (a167, a163, a164, a168):
+    for f in (a167, a163, a164, a168, a165):
         if only and f.__name__ not in only:
             continue
         try:

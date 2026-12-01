@@ -4060,6 +4060,12 @@ class KooDynaAdvancedModification:
                             f.write("*RemovePartbyID,")
                             f.write(str(part.id))
                             f.write("\n")
+                            # 바닥판 재질·단면 — DTI 가 바닥판과 함께 지운다(남은 파트가 쓰지 않을 때만). 예전엔 남아 다음 낙하가 또 만들어
+                            # 단계마다 RigidWall 재질·단면이 쌓였다(미룬 일 A165)
+                            if material is not None:
+                                f.write("*RemoveMaterialbyID," + str(material.id) + "\n")
+                            if section is not None:
+                                f.write("*RemoveSectionbyID," + str(section.id) + "\n")
                         if dropContactCID is not None:
                             f.write("*RemoveContactbyID,")
                             f.write(str(dropContactCID))
@@ -8367,12 +8373,40 @@ class KooDynaAdvancedModification:
                 print(f"  DTI: 앞 단계 바닥 강체벽 {gone} 을 지운다")
             if left:
                 print(f"  ⚠ DTI: *RemoveRigidWallbyID {left} — 덱에 그 번호의 강체벽이 없다")
+        # 앞 단계 KMM 이 만들어 적은 재질·단면(DROP 바닥판) — 그것을 쓰던 바닥판은 위에서 지웠다(미룬 일 A165)
+        self._DropCarriedKmmCards(option)
         # dynain 에 없는 요소 — 앞 단계에서 침식된 요소가 되살아났다(미룬 일 A151). 지울 파트(바닥판·충격 장치)를 지운 뒤에 본다
         self._DropElementsMissingInDynain(dynainImporter)
         if originShift is not None:
             set_origin_shift(self.dynaImporter.dynaManager, originShift)
             print(f"  DTI: 이 덱 좌표 = 원래 모델 좌표 + ({originShift[0]:g}, {originShift[1]:g}, {originShift[2]:g}) — 앞 단계 DROP 원점 이동을 "
                   f"*COMMENT {_ORIGIN_MARK} 로 적는다(다음 충격이 원래 좌표 LocationX·Y 를 맞춘다)")
+
+    def _DropCarriedKmmCards(self, option):
+        """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판)을
+        지운다. 그것을 쓰던 바닥판은 *RemovePartbyID 가 지웠다. 예전엔 남아 다음 낙하가 새 바닥판 재질·단면을 또 만들어 단계마다
+        RigidWall 재질·단면이 쌓였다(미룬 일 A165, F1 발견). 남은 파트(강체 짝 파트·복합재 층 포함)가 아직 쓰는 번호는 지우지 않고
+        알린다. 번호가 없는(사용자 덱이 적지 않은) 재질·단면은 건드리지 않는다."""
+        imp = self.dynaImporter
+        pm = imp.partManager
+        parts = list(pm.parts.values()) + list((getattr(pm, "partsRigid", None) or {}).values())
+        used_mid, used_sec = set(), set()
+        for p in parts:
+            used_mid.add(getattr(p, "mid", None))
+            used_mid.update(getattr(p, "midi", None) or [])
+            used_sec.add(getattr(p, "secid", None))
+        gone, kept = [], []
+        for what, ids, used, table in (("재질", option.get("RemoveMaterialIDList", []), used_mid, imp.matManager.materials),
+                                       ("단면", option.get("RemoveSectionIDList", []), used_sec, imp.sectionManager.sections)):
+            for i in ids:
+                if i in used:
+                    kept.append(f"{what} {i}")
+                elif table.pop(i, None) is not None:
+                    gone.append(f"{what} {i}")
+        if gone:
+            print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 를 지운다(그것을 쓰던 바닥판은 지웠다)")
+        if kept:
+            print(f"  ⚠ DTI: {'·'.join(kept)} 는 남은 파트가 아직 써 지우지 않는다")
 
     def _DropElementsMissingInDynain(self, dynainImporter):
         """dynain 에 없는 요소를 앞 단계에서 침식(삭제)된 것으로 보고 뺀다. LS-DYNA 는 끝날 때의 상태를 dynain 에 쓰고(R16
