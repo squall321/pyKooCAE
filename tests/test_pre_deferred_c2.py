@@ -476,11 +476,12 @@ INC_DECK = "*KEYWORD\n*INCLUDE\nparts_inc.k\n*END\n"
 def test_a51():
     print("[A51] 누적 러너 — include 를 못 옮김 · rsync --size-only · 충격 위치·자세 기본값 → ⚠️ (멈추지 않는다)")
     # (1) include — 운영 바이너리엔 KooCAEManager 가 없어 include 복사가 늘 debug 한 줄로 삼켜졌다
+    # A94(C4) 뒤로는 생성 덱 폴더의 include 를 DeckScan 목록으로 옮긴다 — 경고 판정은 생성 덱 폴더에도 없는 include 로 본다
     with no_include_manager():
-        ok, det, rec, cap, rc = full_step("a51_inc", [DROP_F1], deck=INC_DECK, files={"parts_inc.k": "*KEYWORD\n*END\n"})
+        ok, det, rec, cap, rc = full_step("a51_inc", [DROP_F1], deck=INC_DECK)
     w = cap.text("WARNING")
-    check("(1) 생성 덱 *INCLUDE 가 로컬 실행 폴더에 없음(include 복사 실패) → ⚠️ 이름·복사 실패 까닭, 단계는 그대로 completed",
-          ok and rec.get("status") == "completed" and "parts_inc.k" in w and "⚠️" in w and "KooCAEManager" in w, f"{ok} {rec} {w[-500:]}")
+    check("(1) 생성 덱 *INCLUDE 가 로컬 실행 폴더에 없음(생성 덱 폴더에도 없다) → ⚠️ 이름, 단계는 그대로 completed",
+          ok and rec.get("status") == "completed" and "parts_inc.k" in w and "⚠️" in w, f"{ok} {rec} {w[-500:]}")
     with no_include_manager():
         d0 = Path(tempfile.mkdtemp(prefix="c2_a51_af_", dir=WORK))
         (d0 / "parts_inc.k").write_text("*KEYWORD\n*END\n")

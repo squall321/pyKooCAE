@@ -1303,27 +1303,52 @@ class CumulativeScenarioRunner:
                     glob.glob(os.path.join(run_path, "DynamicRelaxation", "*_dti.k")))
 
     @staticmethod
-    def _warn_unstaged_includes(deck: str, work_dir: str, copy_error: Optional[str] = None):
-        """stage-in 뒤 생성 덱의 *INCLUDE 가 로컬 실행 폴더에서 풀리는지 — 못 풀면 ⚠️ (A51).
-
-        include 복사(KooIncludeManager)는 실패해도 debug 한 줄이었다. 운영 KooChainRun 바이너리엔 KooCAEManager 가 묶여 있지 않아
-        늘 실패한다 — additional_files 로 옮기지 않은 상대 경로 include 는 LS-DYNA 가 못 찾고서야 드러났다. 멈추지는 않는다."""
+    def _stage_includes(deck: str, work_dir: str) -> Optional[str]:
+        """stage-in — 생성 덱이 쓰는 상대 경로 include 를 로컬 실행 폴더의 같은 상대 자리로 복사한다(A94, 자리는 DeckScan.stage_targets).
+        예전엔 KooIncludeManager(KooCAEManager)로 했는데 운영 KooChainRun 바이너리엔 그 모듈이 묶여 있지 않아 늘 실패했다(debug 한 줄 →
+        A51 ⚠️). DeckScan 은 Runner 패키지라 컴파일본에도 있다. 이미 있는 파일은 덮지 않는다. 실패 까닭은 글로 돌려준다(_warn_unstaged_
+        includes 가 알린다)."""
         try:
-            from Runner.DeckScan import scan_deck
-            incs = scan_deck(deck)["includes"]
+            from Runner.DeckScan import stage_targets
+            targets = stage_targets(deck, work_dir)
+        except Exception as e:
+            return f"include 훑기 실패 {type(e).__name__}: {e}"
+        n, errs = 0, []
+        for inc, dst, move in targets:
+            if not move or not inc["exists"] or os.path.exists(dst):
+                continue
+            try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(inc["path"], dst)
+                n += 1
+            except OSError as e:
+                errs.append(f"{inc['written']}: {e}")
+        if n:
+            logging.info(f"Stage-in include {n}개 → {work_dir}")
+        return "; ".join(errs[:3]) or None
+
+    @staticmethod
+    def _warn_unstaged_includes(deck: str, work_dir: str, copy_error: Optional[str] = None):
+        """stage-in 뒤 생성 덱의 *INCLUDE 가 로컬 실행 폴더에서 풀리는지 — 못 풀면 ⚠️ (A51, A94 — 자리는 DeckScan.stage_targets).
+
+        예전 include 복사(KooIncludeManager)는 실패해도 debug 한 줄이라, additional_files 로 옮기지 않은 상대 경로 include 는 LS-DYNA
+        가 못 찾고서야 드러났다. 멈추지는 않는다."""
+        try:
+            from Runner.DeckScan import stage_targets
+            targets = stage_targets(deck, work_dir)
         except Exception as e:
             logging.warning(f"⚠️ 생성 덱 *INCLUDE 확인 실패({type(e).__name__}: {e}) — stage-in 이 include 를 옮겼는지 모른다: {deck}")
             return
-        miss = []
-        for inc in incs:
-            w = inc["written"]
-            found = inc["exists"] if os.path.isabs(w) else os.path.exists(os.path.join(work_dir, w))
-            if not found:
-                miss.append(w)
+        miss = [inc["written"] for inc, dst, _ in targets if dst is not None and not os.path.exists(dst)]
+        out = [inc["written"] for inc, dst, _ in targets if dst is None]
         if miss:
             logging.warning(f"⚠️ 생성 덱의 *INCLUDE {len(miss)}개를 로컬 실행 폴더({work_dir})에서 찾지 못한다: {', '.join(miss[:5])}"
-                            f"{' …' if len(miss) > 5 else ''} — LS-DYNA 가 못 찾을 수 있다. environment.additional_files 에 넣을 것"
-                            + (f" (include 복사 실패: {copy_error})" if copy_error else ""))
+                            f"{' …' if len(miss) > 5 else ''} — LS-DYNA 가 못 찾을 수 있다. 생성 덱 폴더에 두거나 "
+                            f"environment.additional_files 에 넣을 것" + (f" (include 복사 실패: {copy_error})" if copy_error else ""))
+        if out:
+            logging.warning(f"⚠️ 생성 덱의 *INCLUDE {len(out)}개가 '../' 로 로컬 실행 폴더 밖을 가리켜 stage-in 이 옮기지 않았다: "
+                            f"{', '.join(out[:5])}{' …' if len(out) > 5 else ''} — LS-DYNA 가 못 찾을 수 있다. 절대 경로로 적거나 "
+                            f"environment.use_local_scratch: false")
 
     @staticmethod
     def _size_only_skips(src_root: str, dst_root: str) -> List[str]:
@@ -1558,15 +1583,8 @@ class CumulativeScenarioRunner:
             # Stage-in: 입력 파일 + include 파일을 로컬로 복사
             local_input = os.path.join(local_work_dir, os.path.basename(input_file))
             shutil.copy2(input_file, local_input)
-            # include 파일 복사
-            inc_err = None
-            try:
-                from KooCAEManager.KooIncludeManager import KooIncludeManager
-                inc_mgr = KooIncludeManager(input_file)
-                inc_mgr.CopyTo(local_work_dir)
-            except Exception as e:
-                inc_err = f"{type(e).__name__}: {e}"
-                logging.debug(f"Include scan skipped: {e}")
+            # include 파일 복사 — DeckScan include 목록의 상대 경로 include 를 같은 상대 자리로(A94 — KooCAEManager 없이)
+            inc_err = self._stage_includes(input_file, local_work_dir)
             # additional_files 복사
             additional_files = self.config.get("environment", {}).get("additional_files", [])
             additional_dirs = self.config.get("environment", {}).get("additional_dirs", [])

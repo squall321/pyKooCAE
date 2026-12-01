@@ -81,6 +81,24 @@ class _Scanner:
             return [x.strip() for x in line.rstrip("\n").split(",")]
         return [line[i * width:(i + 1) * width] for i in range(n)]
 
+    @staticmethod
+    def _names(rows):
+        """*INCLUDE·*INCLUDE_PATH 이름 카드 → 이름 목록. 줄 끝 ' +'(빈칸 + 더하기)는 다음 줄에 이어 쓴 이름이다(R16 *INCLUDE Remark 2 —
+        236 자까지 세 줄)."""
+        out, cur = [], ""
+        for l in rows:
+            s = l.rstrip("\r\n").rstrip()
+            if not s.strip():
+                continue
+            if s.endswith(" +"):
+                cur += s[:-2].strip()
+                continue
+            out.append(cur + s.strip())
+            cur = ""
+        if cur:
+            out.append(cur)
+        return out
+
     def warn(self, msg):
         if msg not in self.info["uncertain"]:
             self.info["uncertain"].append(msg)
@@ -144,9 +162,10 @@ class _Scanner:
         if kw.endswith("+"):
             self.warn(f"{kw}: 긴 형식(+) — 칸 폭을 모른다")
         if base_kw in ("*INCLUDE", "*INCLUDE_TRANSFORM"):
-            rows = [l for l in data if l.strip()]
-            if rows:
-                written = rows[0].strip()
+            # R16 *INCLUDE 는 한 블록에 파일 이름을 여러 줄(차례대로 읽는다), _TRANSFORM 은 하나 + 변환 카드 — 예전엔 첫 줄만 읽어
+            # 둘째 이름부터 훑지 않았다(stage-in 이 옮기지도 않았다 — A94)
+            names = self._names(data)
+            for written in (names if base_kw == "*INCLUDE" else names[:1]):
                 tgt = written if os.path.isabs(written) else os.path.join(base_dir, written)
                 if not os.path.isfile(tgt) and not os.path.isabs(written):
                     for d in self._include_paths:
@@ -157,10 +176,8 @@ class _Scanner:
                 self.scan_file(tgt, written=written, parent=src)
             return
         if base_kw.startswith("*INCLUDE_PATH"):
-            for l in data:
-                d = l.strip()
-                if d:
-                    self._include_paths.append(d if os.path.isabs(d) else os.path.join(base_dir, d))
+            for d in self._names(data):
+                self._include_paths.append(d if os.path.isabs(d) else os.path.join(base_dir, d))
             return
         if base_kw == "*NODE":
             self._nodes(data, wide)
@@ -520,3 +537,29 @@ def elements_without_part(info: DeckInfo):
         why += [u for u in info["uncertain"]
                 if (u.startswith(("*PART", "*ELEMENT_")) and "요소 종류를 모른다" not in u) or "LONG" in u or "긴 형식" in u]
     return missing, why
+
+
+def stage_targets(deck: str, work_dir: str) -> List[tuple]:
+    """덱을 work_dir 로 옮겨 돌릴 때(러너 stage-in) *INCLUDE 마다 (include 기록, LS-DYNA 가 볼 자리, 옮길지) — A94.
+
+    상대 경로 include 는 그것을 적은 파일의 옮긴 자리 기준(훑개와 같은 뜻)으로 work_dir 안에 둔다 — 하위 폴더는 그대로, *INCLUDE_PATH
+    로 찾은 이름은 work_dir 에(LS-DYNA 는 실행 폴더를 먼저 본다). 절대 경로 include 와 그 안의 include 는 제자리를 본다(옮기지 않는다).
+    '../' 로 work_dir 밖을 가리키면 자리는 None(work_dir 밖에는 쓰지 않는다) — 그 안의 include 도 None. 파일은 건드리지 않는다."""
+    root = os.path.abspath(work_dir)
+    rp = os.path.realpath           # 열쇠 — 캐시(A47)가 같은 덱을 다른 경로 꼴로 훑었어도 맞게
+    where = {rp(deck): os.path.join(root, os.path.basename(deck))}
+    out = []
+    for inc in scan_deck(deck)["includes"]:
+        w, src = inc["written"], inc["path"]
+        parent = where.get(rp(inc["parent"])) if inc.get("parent") else None
+        if parent is None:                                   # 옮기지 못한 파일 안의 include
+            dst, move = None, False
+        elif os.path.isabs(w) or not parent.startswith(root + os.sep):
+            dst, move = src, False                           # 절대 경로 — 또는 제자리 파일 안의 include — 그대로
+        else:
+            dst, move = os.path.normpath(os.path.join(os.path.dirname(parent), w)), True
+            if not dst.startswith(root + os.sep):            # '../' 로 work_dir 밖
+                dst, move = None, False
+        where.setdefault(rp(src), dst)
+        out.append((inc, dst, move))
+    return out

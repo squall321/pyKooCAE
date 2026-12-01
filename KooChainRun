@@ -2368,20 +2368,19 @@ def _submit_cumulative(args, config_path):
         print(f"\n  Excluding {len(dead_nodes)} SLURM down/drain nodes: {exclude_str}")
         exclude_line = f"#SBATCH --exclude={exclude_str}"
 
-    # include 파일 검증
+    # include 파일 검증 — DeckScan(Runner 패키지라 컴파일본에도 있다). 예전 KooIncludeManager(KooCAEManager)는 운영 바이너리에 묶여
+    # 있지 않아 늘 조용히 건너뛰었고, 못 찾은 include 는 Validate 가 늘 빈 목록이라 알리지 못했다(A94)
     try:
-        sys.path.insert(0, str(Path(__file__).parent / "occProject" / "Generators"))
-        sys.path.insert(0, str(Path(__file__).parent / "occProject" / "Generators" / "KooCAEManager"))
-        from KooIncludeManager import KooIncludeManager
-        inc_mgr = KooIncludeManager(model_file)
-        inc_files = inc_mgr.Scan()
-        if inc_files:
-            print(f"Include files: {len(inc_files)}")
-            for f in inc_files:
-                print(f"  {Path(f).name}")
-        missing = inc_mgr.Validate()
+        from Runner.DeckScan import scan_deck
+        incs = scan_deck(model_file)["includes"]
+        found = [i for i in incs if i["exists"]]
+        if found:
+            print(f"Include files: {len(found)}")
+            for i in found:
+                print(f"  {Path(i['path']).name}")
+        missing = [i["written"] for i in incs if not i["exists"]]
         if missing:
-            print(f"  WARNING: Missing include files: {[Path(f).name for f in missing]}")
+            print(f"  ⚠️ 모델 덱의 *INCLUDE 를 찾지 못했다: {missing} — 상대 경로 include 는 그것을 적은 파일의 폴더 기준이다")
     except Exception:
         pass  # include 검증 실패해도 제출은 계속
 

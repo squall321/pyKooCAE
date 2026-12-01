@@ -141,9 +141,12 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 
 - **REMAP** — 앞 단계 `*_dti.k` 가 없으면 ⚠️ + 완료 기록 `degraded_input`(`strict_accumulation` 이면 실패), 끝난 REMAP 은 resume·rerun 이 건너뛴다,
   시간 제한 `timeout_kooremapper_seconds`, 출력에 `*PART` 없는 요소가 있으면 다음 KMM 단계 전에 멈추거나 ⚠️ (자세히는 scenario_reference 의 REMAP 절, A49·A50).
-- **stage-in include** — 로컬 실행 폴더(`use_local_scratch`)로 옮긴 뒤 생성 덱의 `*INCLUDE` 가 거기서 풀리지 않으면 ⚠️ 와 이름을 적는다
-  (`environment.additional_files` 로 옮길 것). include 복사(KooIncludeManager)는 운영 KooChainRun 바이너리에 그 모듈이 묶여 있지 않아 늘 실패하고,
-  예전엔 debug 한 줄이라 LS-DYNA 가 include 를 못 찾고서야 드러났다(A51).
+- **stage-in include** — 로컬 실행 폴더(`use_local_scratch`)로 옮길 때 생성 덱이 쓰는 상대 경로 `*INCLUDE` 를 같은 상대 자리로 복사한다
+  (2026-12-01 A94 — 하위 폴더는 그대로, include 안의 include 는 그것을 적은 파일 기준, 한 `*INCLUDE` 블록의 여러 이름·` +` 로 이어 쓴 이름까지).
+  절대 경로 include 는 옮기지 않는다(제자리를 본다). `../` 로 실행 폴더 밖을 가리키는 include 는 옮기지 않고 ⚠️(절대 경로로 적거나
+  `use_local_scratch: false`). 옮긴 뒤에도 풀리지 않는 include(생성 덱 폴더에도 없음)는 ⚠️ 와 이름을 적는다(`environment.additional_files` 로
+  옮길 것 — A51). 예전 복사(KooIncludeManager)는 운영 KooChainRun 바이너리에 그 모듈이 묶여 있지 않아 늘 실패했다 — 이제 Runner 꾸러미의 덱 훑개
+  (DeckScan)만 쓴다. `submit` 의 모델 덱 include 점검(찾은 이름·못 찾은 것 ⚠️)도 같은 훑개로 바뀌어 운영 바이너리에서도 찍힌다.
 - **stage-out rsync `--size-only`** — 결과 폴더에 크기가 같고 시각이 다른 기존 파일이 있으면 ⚠️. `--size-only` 는 그 파일의 내용을 덮지 않고 시각만
   새로 맞춘다(앞 실행 내용이 새 산출물처럼 남는다). 복사 방식은 예전 그대로다(A51).
 - **rsync 실패 대체 복사** — 하위 폴더까지 복사한다. 예전엔 이미 있던 하위 폴더 안의 폴더에서 `IsADirectoryError` 로 단계가 결정적 실패하고

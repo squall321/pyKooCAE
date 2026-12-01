@@ -10,6 +10,13 @@
         lock 을 지우는 줄이 없고, 쥔 lock(20 분 묵음)이 그대로 남아 새로 여는 쪽이 배타 잠금을 얻지 못한다. 줄을 지운 것 말고는
         바꾸기 전 코드와 바이트 같다(test_kcr_doe_schedule [0]·test_pre_deferred_c2 [A48]·test_vibration_regression [R9] 의 GOLDEN 은
         그 줄을 norm 이 빼고 다시 뽑았다)
+  [A94] stage-in include — 운영 바이너리엔 KooCAEManager(KooIncludeManager)가 묶여 있지 않아 복사가 늘 실패했다(C2 의 ⚠️ 만).
+        KCR 코드에 그 import 가 없고, 바이너리처럼 그 모듈을 막아도 DeckScan include 목록으로 상대 경로 include 를 같은 상대 자리로 옮긴다
+        (하위 폴더·include 안의 include·한 블록 여러 이름·' +' 이어 쓴 이름 — DeckScan 이 둘째 이름부터 못 읽던 것도), 절대 경로는
+        그대로, '../' 는 옮기지 않고 ⚠️, 생성 덱 폴더에도 없으면 ⚠️(A51). 관문의 '납작하게 복사' 경고는 '../' 경고로, submit 의 include
+        점검도 DeckScan 으로(바이너리에서도 찍힌다)
+
+      고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
 import contextlib
 import fcntl
@@ -25,8 +32,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+# 고치기 전 코드로 볼 때: C4_CODE=<옛 트리(git archive <rev> Runner KooChainRun | tar -x)> — Runner·KooChainRun 을 그 트리에서 읽는다
+CODE = Path(os.environ.get("C4_CODE") or ROOT).resolve()
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(CODE))
+import Runner  # noqa: E402 — 다른 시험 도우미가 ROOT 를 앞에 넣기 전에 CODE 의 Runner 꾸러미를 먼저 잡는다
+Runner.__path__ = [str(CODE / "Runner")]   # __init__.py 없는 이름공간 꾸러미 — sys.path 차례로 다시 정해지지 않게 묶는다
 
 FAILS = []
 SKIPS = []
@@ -60,9 +71,15 @@ def n_lines(p):
 
 
 def load_kcr():
-    import test_kcr_endtime_presim as EPT
+    """CODE 의 KooChainRun 스크립트를 모듈로."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("kcr_c4", str(CODE / "KooChainRun"))
+    spec = importlib.util.spec_from_loader("kcr_c4", loader)
+    mod = importlib.util.module_from_spec(spec)
     with contextlib.redirect_stdout(io.StringIO()):
-        return EPT.load_kcr()
+        loader.exec_module(mod)
+    return mod
 
 
 def sched_mod():
@@ -144,7 +161,139 @@ def test_a95():
         check(f"{path}: bash -n 통과", not bad, bad)
 
 
-TESTS = {"A95": test_a95}
+# ── [A94] stage-in include — KooCAEManager 없이 DeckScan include 목록으로 ───────────────────────────────
+FAKE_DYNA_TREE = r'''#!{py}
+# 가짜 LS-DYNA — 실행 폴더의 파일(상대 경로 → 글)을 staged.json 에 적고 d3hsp·dynain 을 쓴다
+import json, os
+tree = {{}}
+for dp, dn, fn in os.walk("."):
+    for f in fn:
+        p = os.path.relpath(os.path.join(dp, f), ".")
+        tree[p] = open(p, encoding="utf-8", errors="replace").read()
+open("d3hsp", "w").write("NEW d3hsp\n")
+open("dynain", "w").write("*KEYWORD\n*END\n")
+json.dump(tree, open("staged.json", "w"))
+'''
+
+
+def write_exe(path, text):
+    Path(path).write_text(text.format(py=sys.executable), encoding="utf-8")
+    os.chmod(path, 0o755)
+    return str(path)
+
+
+@contextlib.contextmanager
+def binary_like():
+    """운영 바이너리처럼 KooCAEManager·KooIncludeManager 를 못 부르게 — Nuitka 묶음에 없다(/data 바이너리에 KooIncludeManager 안의
+    글 'Circular include detected' 가 없다)."""
+    old = {k: sys.modules.get(k, "absent") for k in ("KooCAEManager", "KooIncludeManager")}
+    for k in old:
+        sys.modules[k] = None
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v == "absent":
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+
+INC_DECK = ("*KEYWORD\n*INCLUDE\nparts_inc.k\n*INCLUDE\nsub/geo.k\n*INCLUDE\nmulti_1.k\nmulti_2.k\n"
+            "*INCLUDE\nlong_na +\nme.k\n*END\n")
+INC_FILES = {"parts_inc.k": "*KEYWORD\n$ parts\n*END\n", "sub/geo.k": "*KEYWORD\n*INCLUDE\ndeep.k\n*END\n",
+             "sub/deep.k": "*KEYWORD\n$ deep\n*END\n", "multi_1.k": "*KEYWORD\n$ m1\n*END\n",
+             "multi_2.k": "*KEYWORD\n$ m2\n*END\n", "long_name.k": "*KEYWORD\n$ long\n*END\n"}
+
+
+def a94_step(C2, tag, deck, files=None):
+    """가짜 KMM(생성 덱 + Run 폴더 덤 파일)·가짜 LS-DYNA(실행 폴더 목록)로 단계 1 을 stage-in·out 까지 → (기록, 경고 글, 실행 폴더 목록)."""
+    dyna = write_exe(WORK / "fake_lsdyna_tree.py", FAKE_DYNA_TREE)
+    with binary_like():
+        ok, det, rec, cap, rc = C2.full_step(tag, [C2.DROP_F1], deck=deck, files=files, environment={"lsdyna_path": dyna})
+    p = Path(rc["project"]["output_dir"], rec.get("folder", "x"), "Output", "staged.json")
+    tree = json.loads(p.read_text()) if p.is_file() else {}
+    return ok, rec, cap.text("WARNING"), tree
+
+
+def test_a94():
+    print("[A94] stage-in include — KooCAEManager 없이(운영 바이너리처럼) DeckScan include 목록의 상대 경로 include 를 실행 폴더로")
+    import ast
+    import test_pre_deferred_c2 as C2
+    # (1) 정적 — KCR 코드(KooChainRun·Runner)에 Nuitka 가 묶지 않는 KooCAEManager·KooIncludeManager import 가 없다
+    bad = []
+    for f in [CODE / "KooChainRun"] + sorted((CODE / "Runner").glob("*.py")):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            mods = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                    else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            bad += [f"{f.name}:{node.lineno} {m}" for m in mods if m.split(".")[0] in ("KooCAEManager", "KooIncludeManager")]
+    check("(1) KooChainRun·Runner/*.py 에 KooCAEManager·KooIncludeManager import 없음(컴파일본 = Runner 꾸러미 + 표준 라이브러리)",
+          not bad, bad)
+
+    # (2) DeckScan — *INCLUDE 한 블록의 여러 이름, ' +' 이어 쓴 이름, _TRANSFORM 은 이름 하나(변환 카드는 이름이 아니다)
+    from Runner.DeckScan import scan_deck
+    d = Path(tempfile.mkdtemp(prefix="c4_a94_scan_", dir=WORK))
+    for n in ("a.k", "b.k", "long_name.k", "t.k"):
+        (d / n).write_text("*KEYWORD\n*END\n")
+    (d / "main.k").write_text("*KEYWORD\n*INCLUDE\na.k\nb.k\n*INCLUDE\nlong_na +\nme.k\n*INCLUDE_TRANSFORM\nt.k\n"
+                              + "".join(f"{0:>10}" for _ in range(7)) + "\n" + f"{0:>10}" + "\n*END\n")
+    got = [i["written"] for i in scan_deck(str(d / "main.k"))["includes"]]
+    check("(2) DeckScan include = a.k·b.k(한 블록 두 이름)·long_name.k(' +' 이음)·t.k(_TRANSFORM 이름 하나)",
+          got == ["a.k", "b.k", "long_name.k", "t.k"], got)
+
+    # (3) 상대 경로 include 를 같은 상대 자리로 — 하위 폴더·그 안의 include(그 파일 기준)·여러 이름·이어 쓴 이름
+    ok, rec, w, tree = a94_step(C2, "a94_rel", INC_DECK, INC_FILES)
+    want = {k: v for k, v in INC_FILES.items()}
+    check("(3) LS-DYNA 가 뜰 때 실행 폴더에 include 여섯(parts_inc·sub/geo·sub/deep·multi_1·multi_2·long_name)이 같은 글로 있다",
+          ok and rec.get("status") == "completed" and all(tree.get(k) == v for k, v in want.items()) and "DropSet.k" in tree,
+          f"{ok} {rec.get('status')} {sorted(tree)}")
+    check("(3) include 경고 없음(예전 운영 바이너리는 모두 못 옮기고 ⚠️)", "*INCLUDE" not in w, w[-400:])
+
+    # (4) 절대 경로 include 는 그대로(옮기지 않음, 경고 없음)
+    absf = Path(tempfile.mkdtemp(prefix="c4_a94_abs_", dir=WORK)) / "abs_inc.k"
+    absf.write_text("*KEYWORD\n*END\n")
+    ok, rec, w, tree = a94_step(C2, "a94_abs", f"*KEYWORD\n*INCLUDE\n{absf}\n*END\n")
+    check("(4) 절대 경로 include → 실행 폴더에 복사하지 않음·경고 없음·completed",
+          ok and not any(k.endswith("abs_inc.k") for k in tree) and "*INCLUDE" not in w, f"{ok} {sorted(tree)} {w[-300:]}")
+
+    # (5) '../' 로 실행 폴더 밖 — 옮기지 않고 ⚠️(이름·까닭), (6) 생성 덱 폴더에도 없음 — ⚠️(A51 그대로)
+    ok, rec, w, tree = a94_step(C2, "a94_up", "*KEYWORD\n*INCLUDE\n../outside.k\n*END\n", {"../outside.k": "*KEYWORD\n*END\n"})
+    check("(5) '../outside.k' → 실행 폴더 밖에 쓰지 않음·⚠️ '../'·이름·completed",
+          ok and not any("outside" in k for k in tree) and "'../'" in w and "outside.k" in w and "⚠️" in w, f"{ok} {sorted(tree)} {w[-300:]}")
+    ok, rec, w, tree = a94_step(C2, "a94_miss", "*KEYWORD\n*INCLUDE\nnot_here.k\n*END\n")
+    check("(6) 생성 덱 폴더에도 없는 include → ⚠️ 찾지 못한다·이름(A51), completed",
+          ok and "not_here.k" in w and "찾지 못한다" in w, f"{ok} {w[-300:]}")
+
+    # (7) 카나리아 관문 — 하위 폴더 include 는 이제 옮기므로 '납작하게' 경고가 없고, '../' include 는 경고
+    from Runner.DeckGate import deck_gate
+    g = Path(tempfile.mkdtemp(prefix="c4_a94_gate_", dir=WORK))
+    (g / "model.k").write_text("*KEYWORD\n*END\n")
+    run = g / "output" / "Run_x"
+    (run / "sub").mkdir(parents=True)
+    (run / "sub" / "geo.k").write_text("*KEYWORD\n*END\n")
+    (g / "output" / "outside.k").write_text("*KEYWORD\n*END\n")
+    (run / "DropSet.k").write_text("*KEYWORD\n*INCLUDE\nsub/geo.k\n*INCLUDE\n../outside.k\n*END\n")
+    res = deck_gate({"project": {"model_file": str(g / "model.k")}, "environment": {}}, [str(run)])
+    warn = " | ".join(res.get("warn") or [])
+    check("(7) 관문: 'sub/geo.k' 에 '납작하게' 경고 없음 · '../outside.k' 는 '../' 경고",
+          "납작" not in warn and "'../outside.k'" in warn and "'../'" in warn, warn[-400:])
+
+    # (8) submit 의 include 점검 — 운영 바이너리처럼(KooIncludeManager 없음)도 찾은 include 이름과 못 찾은 include ⚠️
+    T = sched_mod()
+    kcr = load_kcr()
+    tmp, rcp = prepared_env("a94_sub")
+    model = Path(json.loads(Path(rcp).read_text(encoding="utf-8"))["project"]["model_file"])
+    model.write_text("*KEYWORD\n*INCLUDE\ninc_ok.k\n*INCLUDE\ninc_missing.k\n*END\n")
+    (model.parent / "inc_ok.k").write_text("*KEYWORD\n*END\n")
+    with binary_like():
+        res = T.run_submit(kcr, rcp)
+    out = res["out"]
+    check("(8) submit: 'Include files: 1'·inc_ok.k · 못 찾은 inc_missing.k ⚠️ (예전 운영 바이너리는 아무것도 안 찍었다)",
+          "Include files: 1" in out and "inc_ok.k" in out and "⚠️" in out and "inc_missing.k" in out and not res["code"],
+          out[:600])
+
+
+TESTS = {"A95": test_a95, "A94": test_a94}
 
 
 def main():

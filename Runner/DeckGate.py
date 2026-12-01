@@ -17,7 +17,7 @@ import os
 import struct
 from typing import Any, Dict, List, Optional
 
-from Runner.DeckScan import scan_deck, part_ids_of_contact_side
+from Runner.DeckScan import scan_deck, part_ids_of_contact_side, stage_targets
 
 _WORDS = {"NDIM": 15, "NUMNP": 16, "NEL8": 23, "NEL2": 28, "NEL4": 31, "NELT": 40}
 
@@ -105,9 +105,13 @@ def deck_gate(config: Dict[str, Any], canary_run_dirs: Optional[List[str]] = Non
                 msg = (f"카나리아 {os.path.basename(rd)}: 생성 덱의 *INCLUDE '{inc['written']}' 를 실행 폴더에서 찾지 못한다 — "
                        f"environment.additional_files 에 넣을 것" + (" (stage-in 이 생성 덱 폴더 기준으로 찾는다)" if use_local else ""))
                 reject.append(msg)
-            elif inc["exists"] and inc["relative"] and os.sep in inc["written"] and use_local:
-                warn.append(f"카나리아 {os.path.basename(rd)}: 생성 덱 *INCLUDE '{inc['written']}' 는 하위 폴더 상대 경로 — "
-                            f"stage-in 은 include 를 한 폴더에 납작하게 복사해 LS-DYNA 가 못 찾을 수 있다")
+        if use_local:
+            # A94 — stage-in 은 상대 경로 include 를 같은 상대 자리로 옮긴다(하위 폴더 그대로). '../' 로 생성 덱 폴더 밖이면 옮기지 않는다
+            for inc, dst, _ in stage_targets(deck, os.path.join(os.path.dirname(deck), ".stage_probe")):
+                if dst is None and inc["exists"]:
+                    warn.append(f"카나리아 {os.path.basename(rd)}: 생성 덱 *INCLUDE '{inc['written']}' 는 '../' 로 생성 덱 폴더 밖 — "
+                                f"stage-in 은 실행 폴더 밖으로 옮기지 않아 LS-DYNA 가 못 찾을 수 있다(절대 경로로 적거나 "
+                                f"use_local_scratch: false)")
         # 원 덱 파트별 요소 수 대 생성 덱
         lost = []
         for pid, n in M["elements_by_part"].items():
