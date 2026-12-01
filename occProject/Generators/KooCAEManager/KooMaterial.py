@@ -29,6 +29,16 @@ def _f10_3(v):
         return s
 
 
+def _ldf_blank_note(kw, mid, card1, card2):
+    """*MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE — KMM 기록기는 0 으로 쓰고 R16 기본값은 1e20·1.0·0.05·1.0 이다.
+    값은 그대로 두고(사용자 결정 B36 전까지 _TITLE 꼴과 같다) 빈 칸이 있으면 재질마다 ⚠️ 한 줄(미룬 일 A103)."""
+    cells = [("TC", card1, 4, "1e20"), ("HU", card1, 5, "1.0"), ("DAMP", card1, 7, "0.05"), ("SHAPE", card2, 0, "1.0")]
+    blank = [f"{n}(R16 기본값 {d})" for n, c, j, d in cells if j >= len(c) or not str(c[j]).strip()]
+    if blank:
+        print(f"  ⚠️ {kw} MID {mid}: 빈 {'·'.join(blank)} 를 0 으로 쓴다 — R16 기본값으로 바꿀지는 사용자 결정(B36). "
+              f"뜻이 다르면 덱에 값을 적을 것")
+
+
 def _elastic_tail(mat, card1, card11):
     """*MAT_ELASTIC 카드 1 의 DA·DB·K 와 카드 1.1(E < 0 — EFUNC·CNVT·ITERLM 덱 글 칸)을 재질에 싣는다(미룬 일 A07).
     예전엔 RO·E·PR 만 옮겨 DA·DB·K 는 rc 0 으로, 카드 1.1 은 🔴 rc 3 으로 빠졌다. 읽지 못하는 칸은 예전처럼 쓰지 않는다(0)."""
@@ -1803,6 +1813,7 @@ class KooMaterialManager():
                 firstLine = self.parse_whole(firstLine, [10,10,10,10,10,10,10,10])
                 secondLine = self.parse_whole(secondLine, [10,10,10,10,10,10,10])
             id = KooDynaInt(firstLine[0])
+            _ldf_blank_note("*MAT_LOW_DENSITY_FOAM_TITLE", id, firstLine, secondLine)
             rho = KooDynaFloat(firstLine[1])
             E = KooDynaFloat(firstLine[2])
             LCID = KooDynaInt(firstLine[3])
@@ -1828,9 +1839,11 @@ class KooMaterialManager():
         elif dynaMaterial[0] == "*MAT_LOW_DENSITY_FOAM":
             firstLine = dynaMaterial[1]
             secondLine = dynaMaterial[2]
-            firstLine = self.parse_whole(firstLine, [10,10,10,10,10,10,10,10])
-            secondLine = self.parse_whole(secondLine, [10,10,10,10,10,10,10])
+            if type(firstLine) != list:   # 리더는 칸으로 나눈 목록을 준다 — 예전엔 목록을 다시 나눠 AttributeError(미룬 일 A103)
+                firstLine = self.parse_whole(firstLine, [10,10,10,10,10,10,10,10])
+                secondLine = self.parse_whole(secondLine, [10,10,10,10,10,10,10])
             id = KooDynaInt(firstLine[0])
+            _ldf_blank_note("*MAT_LOW_DENSITY_FOAM", id, firstLine, secondLine)
             name = "LowDensityFoam{0}".format(id)
             rho = KooDynaFloat(firstLine[1])
             E = KooDynaFloat(firstLine[2])

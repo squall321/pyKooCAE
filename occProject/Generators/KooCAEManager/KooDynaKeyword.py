@@ -47,6 +47,7 @@ _ENTITY_CARDS = {
     "MAT_VISCOELASTIC": 1, "MAT_NULL": 1, "MAT_PLASTIC_KINEMATIC": 2, "MAT_PIECEWISE_LINEAR_PLASTICITY": 4,
     "MAT_SOIL_AND_FOAM": 6, "MAT_SOIL_AND_FOAM_FAILURE": 6,
     "MAT_COHESIVE_MIXED_MODE": 2, "MAT_COMPOSITE_DAMAGE": 5,   # *MAT_138 카드 1·2, *MAT_022 카드 1~5(한 개체 가져오기를 고친 뒤)
+    "MAT_LOW_DENSITY_FOAM": 2,   # *MAT_057 카드 1·2(한 개체 가져오기를 고친 뒤 — 미룬 일 A103)
 }
 # _ID·_TITLE 꼴 — (ID·제목 카드 + 카드) 짝이 되풀이되는지 ID 하나 아래 카드가 여럿인지 매뉴얼이 밝히지 않는다 → 나누지 않고
 # 한 개체보다 길면 알린다. 함수면 제목 다음 줄(카드 1)로 정한다. *LOAD_SEGMENT_SET_ID 는 매뉴얼이 밝힌다(ID 카드 하나 + 카드
@@ -9887,7 +9888,8 @@ class MatLowDensityFoam(DynaKeyword):
             parameterList = []
             parameters = self.parse_whole(curLowDensityFoam[0], [10, 10, 10, 10, 10, 10, 10, 10])
             parameterList.append(parameters)
-            parameters = self.parse_whole(curLowDensityFoam[1], [10, 10, 10, 10, 10, 10, 10])
+            # 카드 2 는 칸이 모두 기본값을 가져 블록 끝에서 생략할 수 있다(R16 부록 V) — 예전엔 IndexError(미룬 일 A103)
+            parameters = self.parse_whole(curLowDensityFoam[1] if len(curLowDensityFoam) > 1 else "", [10, 10, 10, 10, 10, 10, 10])
             parameterList.append(parameters)
             self.parameters.append(parameterList)   
 
@@ -9922,7 +9924,8 @@ class MatLowDensityFoamTitle(DynaKeyword):
             parameterList.append(parameters)
             parameters = self.parse_whole(curLowDensityFoam[1], [10, 10, 10, 10, 10, 10, 10, 10])
             parameterList.append(parameters)
-            parameters = self.parse_whole(curLowDensityFoam[2], [10, 10, 10, 10, 10, 10, 10])
+            # 카드 2 생략(R16 부록 V — 칸이 모두 기본값) — 예전엔 IndexError(미룬 일 A103)
+            parameters = self.parse_whole(curLowDensityFoam[2] if len(curLowDensityFoam) > 2 else "", [10, 10, 10, 10, 10, 10, 10])
             parameterList.append(parameters)
             self.parameters.append(parameterList)
 
