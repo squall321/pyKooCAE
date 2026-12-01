@@ -140,6 +140,8 @@ TOPICS = [
         "                    — 러너는 단계를 completed 로 두고 잡 끝 코드만 3 (rerun 은 해석을 다시 돌리지 않는다)",
         "  delete_d3plot_after_deep  true 여도 관문(리포트 JSON 완결·필수 추출·삭제 허가·health invalid 아님)을 지난 런만 지운다",
         "                    — 결정·까닭·지운 크기는 Run_*/extraction.json. result.json·analysis_result.json·step_config.txt 는 그대로",
+        "                    prepare·submit 은 캠페인 폴더의 runner_config*.json·묶음 폴더 형제 */runner_config*.json 의 이 값이",
+        "                    다르면 ⚠ (캠페인 폴더가 임시 폴더 뿌리 바로 아래면 형제는 보지 않는다)",
         "  required_extractions  [{name, command(선택, {run_dir}·{output_dir}·{report_dir}), outputs:[파일…], kind, timeout_seconds}]",
         "  deletion_clearance    {file: 허가 JSON} 또는 {url: \"…{run_key}…\"} — {cleared:true} · {allowed:true} · {runs:[…]}",
         "  viz               keeper 의 deep 잡 자원 {cpus:40, mem:\"400G\", exclude:[…](기본 slurmctld 호스트), partition, time,",

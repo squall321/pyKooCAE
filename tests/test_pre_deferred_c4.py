@@ -18,6 +18,9 @@
   [A97] DeckScan *ELEMENT_MASS — 둘째 칸(절점·절점 셋 번호)을 PID 로 읽어 파트 표에 절점 번호가 섞였다. R16 칸(EID·ID·MASS 16칸·PID,
         I10 은 10·10·16·10, 쉼표 꼴)대로 PID, 빈 PID 는 파트 없음, _NODE_SET 같은 꼴, _MATRIX 는 4 줄 한 요소·PID 없음, _PART 는 요소
         아님, 모르는 꼬리는 세지 않고 꼴 경고. '*PART 없는 요소' 표(A50)는 질량을 예전처럼 보지 않는다
+  [A99] prepare·submit 의 캠페인 훑기(D3plotGate.delete_consistency)가 캠페인 폴더의 부모를 묶음 폴더로 보고 형제 */runner_config*.json
+        을 모두 읽었다 — 캠페인이 TMPDIR 바로 아래면 남의 캠페인 수천 개를 읽고 남의 값으로 ⚠. 임시 폴더 뿌리(TMPDIR·/tmp·/var/tmp)
+        바로 아래면 그 캠페인 폴더 안만, 묶음 폴더(stcx R1·R2·R3 꼴)의 형제 비교는 그대로
 
       고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
@@ -339,7 +342,46 @@ def test_a97():
           info["elements"]["mass"] == 0 and any("MASS_SOMETHING" in u for u in info["uncertain"]), f"{info['elements']} {info['uncertain']}")
 
 
-TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97}
+# ── [A99] prepare·submit 의 캠페인 훑기(D3plotGate.delete_consistency) 범위 ──────────────────────────────
+def test_a99():
+    print("[A99] delete_consistency — 캠페인 폴더가 임시 폴더 뿌리 바로 아래면 형제 폴더를 읽지 않는다(묶음 폴더의 형제 비교는 그대로)")
+    from Runner.D3plotGate import delete_consistency
+
+    def camp(parent, name=None, value=True, extra=None):
+        d = Path(tempfile.mkdtemp(prefix="c4_a99_", dir=parent)) if name is None else Path(parent) / name
+        d.mkdir(exist_ok=True)
+        (d / "runner_config.json").write_text(json.dumps({"postprocess": {"delete_d3plot_after_deep": value}}))
+        for n, v in (extra or {}).items():
+            (d / n).write_text(json.dumps({"postprocess": {"delete_d3plot_after_deep": v}}))
+        return d
+    tmp_root = tempfile.gettempdir()
+    mine, other = camp(tmp_root, value=True), camp(tmp_root, value=False)    # 임시 폴더 뿌리 바로 아래 — 서로 남이다
+    n_sib = len([p for p in Path(tmp_root).glob("*/runner_config*.json")])
+    t0 = time.time()
+    dc = delete_consistency(str(mine / "runner_config.json"))
+    took = time.time() - t0
+    seen = sum(len(v) for v in dc["values"].values())
+    check(f"임시 폴더 뿌리({n_sib} 개 형제 runner_config) 바로 아래 캠페인 — 제 것 하나만 읽고 consistent(남의 false 를 보지 않음)",
+          dc["consistent"] and seen == 1 and dc["mine"] == "true", f"seen={seen} {took:.1f}s {list(dc['values'])}")
+    dc = delete_consistency(str(camp(tmp_root, value=True, extra={"runner_config_b.json": False}) / "runner_config.json"))
+    check("임시 폴더 뿌리여도 캠페인 폴더 안 runner_config*.json 끼리는 비교한다(true·false → inconsistent)",
+          not dc["consistent"] and sum(len(v) for v in dc["values"].values()) == 2, f"{dc['values']}")
+    fam = Path(tempfile.mkdtemp(prefix="c4_a99_family_", dir=WORK))
+    for name, v in (("R1", True), ("R2", True), ("R3", False)):
+        camp(fam, name, v)
+    dc = delete_consistency(str(fam / "R1" / "runner_config.json"))
+    check("묶음 폴더(임시 폴더 뿌리 아님)의 형제 R1·R2·R3 은 예전처럼 비교 — R3 만 false 면 inconsistent(stcx 사례)",
+          not dc["consistent"] and len(dc["values"].get("false", [])) == 1 and len(dc["values"].get("true", [])) == 2, f"{dc['values']}")
+    kcr = load_kcr()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        kcr._warn_delete_consistency(str(mine / "runner_config.json"))
+    check("prepare·submit 알림(_warn_delete_consistency) — 임시 폴더 뿌리의 남의 캠페인 때문에 ⚠ 줄을 찍지 않는다",
+          "delete_d3plot_after_deep" not in buf.getvalue(), buf.getvalue()[-300:])
+    other.joinpath("runner_config.json").unlink()
+
+
+TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99}
 
 
 def main():

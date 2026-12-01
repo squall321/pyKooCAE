@@ -238,14 +238,23 @@ def gate_and_delete(run_dir: str, config: Optional[Dict[str, Any]] = None, run_k
     return X
 
 
+def _temp_roots() -> set:
+    import tempfile
+    return {os.path.realpath(p) for p in (tempfile.gettempdir(), "/tmp", "/var/tmp")}
+
+
 def delete_consistency(config_path: str) -> Dict[str, Any]:
     """캠페인 안 runner_config 들(같은 폴더 runner_config*.json·형제 폴더 */runner_config*.json)의 delete_d3plot_after_deep 비교.
 
     한 runner_config 만 false 로 남아 있던 요청서 사례 — 제출 전 `grep delete_d3plot */runner_config.json` 을 대신한다.
+    캠페인 폴더가 임시 폴더 뿌리(TMPDIR·/tmp·/var/tmp) 바로 아래면 형제는 보지 않는다(A99) — 임시 폴더 뿌리는 캠페인 묶음 폴더가
+    아니다(시험·일회용 캠페인 수천 개를 형제로 읽고 남의 값으로 경고했다). 그때는 그 캠페인 폴더 안만 본다.
     """
     me = os.path.abspath(config_path)
     d = os.path.dirname(me)
-    cands = set(glob.glob(os.path.join(d, "runner_config*.json"))) | set(glob.glob(os.path.join(os.path.dirname(d), "*", "runner_config*.json")))
+    cands = set(glob.glob(os.path.join(d, "runner_config*.json")))
+    if os.path.realpath(os.path.dirname(d)) not in _temp_roots():
+        cands |= set(glob.glob(os.path.join(os.path.dirname(d), "*", "runner_config*.json")))
     vals: Dict[str, List[str]] = {}
     for p in sorted(cands):
         try:
