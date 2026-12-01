@@ -42,6 +42,10 @@ _ENTITY_CARDS = {
     "DEFINE_COORDINATE_SYSTEM": 2, "INITIAL_VELOCITY_GENERATION": 2,
     "LOAD_SEGMENT_SET": 1, "DATABASE_NODAL_FORCE_GROUP": 1,
     "RIGIDWALL_PLANAR": 2,   # 꼭 세 줄이면 예전처럼 (ID + 카드 둘)로 읽는다 — KMM 옛 기록기가 그렇게 썼다
+    # 미룬 일 A08 — 카드 수가 R16 으로 정해지고 가져오기가 한 개체씩 읽는 재질 꼴: *MAT_006 카드 1, *MAT_009 카드 1, *MAT_003
+    # 카드 1·2, *MAT_024 카드 1~4, *MAT_005·*MAT_014(입력이 *MAT_005 와 같다) 카드 1~6. 예전엔 둘째 개체부터 rc 0 으로 빠졌다
+    "MAT_VISCOELASTIC": 1, "MAT_NULL": 1, "MAT_PLASTIC_KINEMATIC": 2, "MAT_PIECEWISE_LINEAR_PLASTICITY": 4,
+    "MAT_SOIL_AND_FOAM": 6, "MAT_SOIL_AND_FOAM_FAILURE": 6,
 }
 # _ID·_TITLE 꼴 — (ID·제목 카드 + 카드) 짝이 되풀이되는지 ID 하나 아래 카드가 여럿인지 매뉴얼이 밝히지 않는다 → 나누지 않고
 # 한 개체보다 길면 알린다. 함수면 제목 다음 줄(카드 1)로 정한다. *LOAD_SEGMENT_SET_ID 는 매뉴얼이 밝힌다(ID 카드 하나 + 카드
@@ -50,6 +54,9 @@ _ENTITY_CARDS_LOUD = {
     "BOUNDARY_SPC_NODE_ID": 2, "BOUNDARY_SPC_SET_ID": 2, "CONSTRAINED_NODE_SET_ID": 2, "CONSTRAINED_JOINT_SPHERICAL_ID": 2,
     "CONSTRAINED_NODAL_RIGID_BODY_TITLE": 2, "LOAD_SEGMENT_SET_ID": 2, "DEFINE_COORDINATE_SYSTEM_TITLE": 3,
     "MAT_ELASTIC_TITLE": lambda c: 3 if _card_num(c, 2) < 0 else 2, "MAT_RIGID_TITLE": 4, "RIGIDWALL_PLANAR_ID": 3,
+    # 미룬 일 A08 — 위 재질 꼴의 _TITLE 과 한 개체를 읽는 *MAT_057·*MAT_022 _TITLE(예전엔 둘째 개체가 rc 0 으로 빠졌다)
+    "MAT_VISCOELASTIC_TITLE": 2, "MAT_PLASTIC_KINEMATIC_TITLE": 3, "MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE": 5,
+    "MAT_LOW_DENSITY_FOAM_TITLE": 3, "MAT_COMPOSITE_DAMAGE_TITLE": 6,
 }
 
 

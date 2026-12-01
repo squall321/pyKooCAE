@@ -10,6 +10,9 @@
   [A87] 필수 카드 2 가 없는 *MAT_ADD_EROSION 을 리더 덤프 기록기가 쓸 때 IndexError(rc 1) → 있는 카드만 쓰고 ⚠️(출력은 덱 글
         그대로). *INITIAL_STRESS_SOLID_SET 이 LARGE=0 꼴만 읽어 LARGE=1 덱이 ValueError traceback → *INITIAL_STRESS_SOLID 와 같은
         카드 꼴(16칸 카드 2·3·HISV4~ 덧 카드·열 카드)로 읽고 그대로 쓴다
+  [A08] 개체 표에 없던 재질 꼴(*MAT_VISCOELASTIC·*MAT_NULL·*MAT_PLASTIC_KINEMATIC·*MAT_PIECEWISE_LINEAR_PLASTICITY·
+        *MAT_SOIL_AND_FOAM(_FAILURE))의 한 블록 여러 개체가 첫 개체만 읽히고 rc 0 이었다 → R16 카드 수로 나눈다(한 블록 출력 =
+        키워드 둘 출력). 그 _TITLE 꼴과 *MAT_LOW_DENSITY_FOAM·*MAT_COMPOSITE_DAMAGE _TITLE 은 나누지 않고 🔴 rc 3(남은 결함 결정)
 
 실행: venv312/bin/python tests/test_pre_deferred_r3.py [a92 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
@@ -288,9 +291,73 @@ def a87():
           "(예전엔 LARGE=0 꼴로 읽어 ValueError traceback)", ok, f"rc={rc} {blk} " + log[-300:])
 
 
+# ── A08 표에 없던 재질 꼴의 한 블록 여러 개체 ────────────────────────────────────────────────────────────────
+z8 = f10(*([0.0] * 8))
+# 이름: (키워드, [개체 1 줄들], [개체 2 줄들]) — 개체 카드 수는 R16 매뉴얼(재질 번호 7·8, 곡선 10 은 바탕 덱에 있다)
+A08_LINES = {
+    "MAT_VISCOELASTIC": ("*MAT_VISCOELASTIC", [f10(7, "1.10E-09", 2000.0, 300.0, 30.0, 10.0)],
+                         [f10(8, "1.20E-09", 2500.0, 400.0, 40.0, 20.0)]),
+    "MAT_NULL": ("*MAT_NULL", [f10(7, "1.00E-09", -1.0, 0.0, 0.0, 0.0, 1000.0, 0.3)],
+                 [f10(8, "1.10E-09", -2.0, 0.0, 0.0, 0.0, 2000.0, 0.25)]),
+    "MAT_PLASTIC_KINEMATIC": ("*MAT_PLASTIC_KINEMATIC", [f10(7, "7.85E-09", 210000.0, 0.3, 250.0, 1000.0, 0.0), f10(40.0, 5.0, 0.0, 0.0)],
+                              [f10(8, "2.70E-09", 70000.0, 0.33, 150.0, 500.0, 1.0), f10(0.0, 0.0, 0.0, 0.0)]),
+    "MAT_LOW_DENSITY_FOAM": ("*MAT_LOW_DENSITY_FOAM", [f10(7, "3.00E-11", 10.0, 10, 1.0E20, 1.0, 0.0, 0.05), f10(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)],
+                             [f10(8, "4.00E-11", 20.0, 10, 1.0E20, 0.5, 0.0, 0.1), f10(2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)]),
+    "MAT_PIECEWISE_LINEAR_PLASTICITY": ("*MAT_PIECEWISE_LINEAR_PLASTICITY",
+                                        [f10(7, "7.85E-09", 210000.0, 0.3, 250.0, 1000.0, 0.0, 0.0), f10(0.0, 0.0, 10, 0, 0.0), z8, z8],
+                                        [f10(8, "2.70E-09", 70000.0, 0.33, 150.0, 500.0, 0.0, 0.0), f10(0.0, 0.0, 0, 0, 0.0), z8, z8]),
+    "MAT_COMPOSITE_DAMAGE": ("*MAT_COMPOSITE_DAMAGE",
+                             [f10(7, "1.60E-09", 130000.0, 10000.0, 10000.0, 0.28, 0.28, 0.4), f10(5000.0, 3500.0, 5000.0, 0.0, 0.0, 0.0),
+                              f10(0.0, 0.0, 0.0, 1.0, 0.0, 0.0), f10(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0), f10(70.0, 2000.0, 50.0, 200.0, 0.0, 0.0, 0.0, 0.0)],
+                             [f10(8, "1.50E-09", 120000.0, 9000.0, 9000.0, 0.3, 0.3, 0.45), f10(4000.0, 3000.0, 4000.0, 0.0, 0.0, 0.0),
+                              f10(0.0, 0.0, 0.0, 1.0, 0.0, 0.0), f10(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0), f10(60.0, 1800.0, 45.0, 180.0, 0.0, 0.0, 0.0, 0.0)]),
+    "MAT_SOIL_AND_FOAM": ("*MAT_SOIL_AND_FOAM",
+                          [f10(7, "1.60E-09", 10.0, 100.0, 0.0, 0.0, 0.0, -1.0), f10(0.0, 0.0, 0), f10(0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7),
+                           f10(-0.8, -0.9), f10(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0), f10(8.0, 9.0)],
+                          [f10(8, "1.70E-09", 12.0, 120.0, 0.0, 0.0, 0.0, -2.0), f10(0.0, 0.0, 0), f10(0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7),
+                           f10(-0.8, -0.9), f10(0.0, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5), f10(8.5, 9.5)]),
+}
+A08_LINES["MAT_SOIL_AND_FOAM_FAILURE"] = ("*MAT_SOIL_AND_FOAM_FAILURE",) + A08_LINES["MAT_SOIL_AND_FOAM"][1:]
+# 나누는 꼴 — 가져오기가 한 개체씩 읽는 재질(제목 없는 *MAT_057·*MAT_022 는 한 개체부터 깨져 있어 빼 두었다 — 보고)
+A08_SPLIT = {k: A08_LINES[k] for k in ("MAT_VISCOELASTIC", "MAT_NULL", "MAT_PLASTIC_KINEMATIC", "MAT_PIECEWISE_LINEAR_PLASTICITY",
+                                       "MAT_SOIL_AND_FOAM", "MAT_SOIL_AND_FOAM_FAILURE")}
+# _TITLE 꼴 — 나누지 않고 🔴 카드 소실 + 종료 코드 3(남은 결함 결정 그대로). 예전엔 둘째 개체가 rc 0 으로 빠졌다
+A08_LOUD = {k + "_TITLE": (A08_LINES[k][0] + "_TITLE", ["first\n"] + A08_LINES[k][1], ["second\n"] + A08_LINES[k][2])
+            for k in ("MAT_VISCOELASTIC", "MAT_PLASTIC_KINEMATIC", "MAT_PIECEWISE_LINEAR_PLASTICITY", "MAT_LOW_DENSITY_FOAM",
+                      "MAT_COMPOSITE_DAMAGE")}
+
+
+def a08():
+    import test_remaining_multi_entity as ME   # 바탕 덱·데이터 줄 모음을 같이 쓴다(남은 결함 A5 시험과 같은 판정)
+    print("[A08] 표에 없던 재질 꼴의 한 블록 여러 개체 — 한 블록 개체 둘 = 키워드 둘, _TITLE 꼴은 🔴 rc 3")
+    d0, rc0, _ = R.run("a08_base", {"model.k": ME.deck_m("")})
+    base = ME.body_lines(R.read(d0, "model_trans.k"))
+    for name, (kw, e1, e2) in A08_SPLIT.items():
+        a = kw + "\n" + "".join(e1) + "".join(e2)
+        b = kw + "\n" + "".join(e1) + kw + "\n" + "".join(e2)
+        da, rca, la = R.run("a08_a_" + name, {"model.k": ME.deck_m(a)})
+        db, rcb, lb = R.run("a08_b_" + name, {"model.k": ME.deck_m(b)})
+        A, B = ME.body_lines(R.read(da, "model_trans.k")), ME.body_lines(R.read(db, "model_trans.k"))
+        extra = sum((B - base).values())
+        check(f"[A08] {name}: rc 0·0, 🔴 없음, 개체 둘 블록 출력 = 키워드 둘 출력(B 의 더한 줄 {extra} ≥ 2 — 예전엔 둘째 개체가 rc 0 으로 빠짐)",
+              rca == 0 and rcb == 0 and "🔴" not in la and A == B and extra >= 2,
+              f"rc={rca}/{rcb} A에없음={list((B - A).elements())[:3]} A에만={list((A - B).elements())[:3]} " + la[-300:])
+    for name, (kw, e1, e2) in A08_LOUD.items():
+        d, rc, log = R.run("a08_loud_" + name, {"model.k": ME.deck_m(kw + "\n" + "".join(e1) + "".join(e2))})
+        check(f"[A08] {name} 개체 둘: 종료 코드 3·🔴 카드 소실 알림(키워드 이름)", rc == 3 and "🔴" in log and kw[1:] in log and R.no_tb(log),
+              f"rc={rc} " + log[-300:])
+    # 한 개체 블록(끝 빈 줄·생략한 끝 카드)은 예전 그대로 — 알림 없음
+    for name, (kw, lines) in {"MAT_PIECEWISE_LINEAR_PLASTICITY 카드 2장(끝 카드 생략)": (A08_SPLIT["MAT_PIECEWISE_LINEAR_PLASTICITY"][0],
+                                                                                      A08_SPLIT["MAT_PIECEWISE_LINEAR_PLASTICITY"][1][:2]),
+                              "MAT_VISCOELASTIC + 끝 빈 줄": ("*MAT_VISCOELASTIC", A08_SPLIT["MAT_VISCOELASTIC"][1] + ["\n", "\n"]),
+                              **{f"{k} 한 개체": (A08_LOUD[k][0], A08_LOUD[k][1]) for k in A08_LOUD}}.items():
+        d, rc, log = R.run("a08_one_" + "".join(c if c.isalnum() else "_" for c in name), {"model.k": ME.deck_m(kw + "\n" + "".join(lines))})
+        check(f"[A08] {name}: rc 0·🔴 없음", rc == 0 and "🔴" not in log, f"rc={rc} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a92", a92), ("a87", a87)):
+    for name, fn in (("a92", a92), ("a87", a87), ("a08", a08)):
         if not only or name in only:
             fn()
     print()
