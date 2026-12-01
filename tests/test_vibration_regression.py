@@ -36,6 +36,7 @@ FAILS = []
 SKIPS = []
 EXAMPLES = ROOT / "Examples" / "vibration_source"
 # 바꾸기 전 코드(a4714f9)로 뽑은 sha256 — 이 파일의 대상(진동·DROP Test_005·KMM 덱은 test_pre_deferred_v1.GOLDEN)
+# A95(2026-12-01): r9_* 는 norm(test_kcr_doe_schedule)이 stale lock find 줄을 빼게 된 뒤 그 줄을 지우기 전 코드(c474105)로 다시 뽑았다
 _JOB_KEYS = [["batch_koomeshmodifier", "config_path", "doe_count", "jobs", "project_name", "scratch_run", "submitted_at"],
              ["job_id", "job_name", "script_path", "status", "submitted_at"]]
 GOLDEN = {
@@ -46,9 +47,9 @@ GOLDEN = {
     "r4_therm.steps": "a0b5e54e8c7326e45ae977befc60d1622099afe3510db77e9d552e9ad44c53e9",
     "r4_remap.rc": "d5bdee26472120d753b908c7493fdb81b9f4bdaa199d441c3c45420a7ce9554e",
     "r4_remap.steps": "b2ca6fdf05beb4ba6769847837f4f67f0bea7741426bc679b762a598d4def2b5",
-    "r9_vib": "b96bd97dacaa05643bdbfb4412ec5e814043141d5e560f4f002f2ff968ee8621",
+    "r9_vib": "18a45561a8f2b98335967b7387a91380b04fd3c375ca5ee9f819bc6ee74f0432",
     "r9_vib_keys": _JOB_KEYS,
-    "r9_drop": "c769977da6364240f7d102c802f8e143c3dd2f957d65bcf265f29420bee0b036",
+    "r9_drop": "2d7fd275656123a030f109f8df6dd5ad71b982ce27cfce79a2b4d8a916b7eaf9",
     "r9_drop_keys": _JOB_KEYS,
 }
 

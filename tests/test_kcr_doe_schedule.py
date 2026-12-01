@@ -47,18 +47,19 @@ LPT = sorted(ENDTIM, key=lambda d: (-ENDTIM[d], d))
 COSTS = {d: 300.0 + 20.0 * e * 1000 for d, e in ENDTIM.items()}   # 기본 가정 — 고정비 300 s + 1 ms 당 20 s
 TOL = S.DEFAULTS["knee_tolerance"]   # 기본 0 — 완료 시각이 더 줄지 않는 가장 작은 칸 수
 
-# 바꾸기 전 코드(ddd1a4c)로 뽑은 정답 — [0] 꺼짐 바이트 동일
+# 바꾸기 전 코드(ddd1a4c)로 뽑은 정답 — [0] 꺼짐 바이트 동일. A95(2026-12-01): norm 이 stale lock find 줄을 빼게 된 뒤
+# 그 줄을 지우기 전 코드(c474105)에서 --print-golden 으로 다시 뽑았다
 GOLDEN = {
-    "submit_off": "43431646486015440f22e8a6c70996b61aa2af3e225689f22045fbc538cc86c4",
-    "sequential_off": "a688b7c6285429f0f3aa1b0a19b047273cf156a54572e618588c7df3a3a5dcee",
-    "batch_off": "077ecd6bf891acf574d3cac580fc60ab7507b55f10090e08b453b12104bb204e",
-    "rerun_off": "64a42bef4402f45ff43a69295ffa70ba9ee5ec22dd66396d390d507915d3c20d",
-    "rerun_sequential_off": "926ec2c86e86874330344bc3bb64b21426bd4dcb8ffc5b2c6136a7a10519d0b2",
-    "submit_notable": "c82ab24f90f9f0b8679b836eeb0a9a43ed5ca07b4b9fb143cb38f87ef49eaa40",
-    "sequential_notable": "09551b0910e4f75332a04df68619a6dfe4deb2d0b5086ffd8503f16da7798f14",
-    "batch_notable": "8c8ed93087f03fca63c271ef8c06fbf40caef68ac1ba55cd569f2f221f0e9f84",
-    "rerun_notable": "f0de6a5b3b9956dfbb1392af97d07818783c541af45f0286bb18c25ac0dffc37",
-    "rerun_sequential_notable": "bdcfa26a5fa32ce54772339b37e9e9f932f206e6a97b85fcbbd4a3dcbfeae77c",
+    "submit_off": "17f6413ce82230aecd1a1dfa352a091f1458bff29bcc01392c1ef5ebe9f54160",
+    "sequential_off": "f9a205f74698332a826ad066daa4fb2ffd58f8c6d8dbeb53cd16bd262dd8a7a3",
+    "batch_off": "173f90af4052d4bb83df78dd6a2da45531240c637b437f4d8b1fcd1deb7a83db",
+    "rerun_off": "16dae2c8daeb1ae2d4f98f997dfe219757ce15764b79c9f5ef5227d0e5d575f3",
+    "rerun_sequential_off": "28f94b7e16a40b47347d8c5ea6135625f54ea78ba4eb6e5d991b34d5ed5101cf",
+    "submit_notable": "c3e16e701c9cf8b1d1a5afa21a8830e17d08cd7827cc6ee55bebaf9512c618b4",
+    "sequential_notable": "0d8e8113e679fcb30483aab1b97566f5f0a78e98f15b2881c5f45cfe90a3e8fb",
+    "batch_notable": "b36d015afea257d5d3d2d8cb43ffe75e542d44ac18bce73053c245053e39449c",
+    "rerun_notable": "e2e58952221c21a1d6999393843e7c9d508b870f54ebfd8610a7856c8af2b45b",
+    "rerun_sequential_notable": "2b27c1a11685d7e8f2c2aacc29d3f3c164312312c32b337915b2442b9b213fd9",
 }
 
 
@@ -194,6 +195,9 @@ def norm(text, tmp, kcr):
     t = re.sub(r'"submitted_at": "[^"]*"', '"submitted_at": "<TS>"', t)
     # KC-01(2026-11-17, stcx 요청서) 출처 기록 세 줄은 잡 스크립트에 일부러 더했다 — 바꾸기 전 코드와 견줄 때만 뺀다
     t = re.sub(r"# 출처 기록\(KC-01\)[^\n]*\nexport KCR_JOB_SCRIPT=[^\n]*\nexport KCR_RUNNER_CONFIG_ORIG=[^\n]*\n", "", t)
+    # A95(2026-12-01) 잡 스크립트 첫머리의 stale lock find 줄(쥔 index lock 도 지웠다)은 일부러 뺐다 — 바꾸기 전 글에서도 빼고 견준다
+    t = re.sub(r"# ---- stale lock[^\n]*\nfind [^\n]*-mmin \+10 -delete[^\n]*\n\n", "", t)
+    t = re.sub(r"find [^\n]*-mmin \+10 -delete[^\n]*\n", "", t)
     return re.sub(r"rerun_seq_\d+_", "rerun_seq_<T>_", t)
 
 

@@ -159,7 +159,7 @@
 5. include 파일 검증(`KooIncludeManager`)은 실패해도 제출 계속 (`KooChainRun:1338-1353`).
 6. `output_dir/slurm_scripts/` 생성 + NFS 캐시 동기화 (`KooChainRun:1362-1369`).
 7. 기존 `jobs.json` 백업 후 빈 `jobs.json` 즉시 생성(crash 대비) (`KooChainRun:1371-1388`).
-8. DOE별 sbatch 스크립트(`run_doe_NNN.sh`) 생성: 노드 쓰기 점검, orphan Apptainer 정리, stale lock 정리, NFS 가용성 확인, stagger sleep 후 `kcr_path run <config> --doe N` 호출 (`KooChainRun:1412-1619`).
+8. DOE별 sbatch 스크립트(`run_doe_NNN.sh`) 생성: 노드 쓰기 점검, orphan Apptainer 정리, NFS 가용성 확인(lock 파일은 지우지 않는다 — A95), stagger sleep 후 `kcr_path run <config> --doe N` 호출 (`KooChainRun:1412-1619`).
 9. 제출 방식 3분기:
    - **batch 모드**(`batch_koomeshmodifier` + pregenerated): KooMeshModifier를 `Popen`으로 백그라운드 실행하고, DOE별 `.done` 파일을 polling하여 준비된 DOE부터 즉시 `sbatch` (`KooChainRun:1653-1717`).
    - **sequential 모드**(`--sequential`): DOE를 `--nodes`개 슬롯에 round-robin 분배(v134: ENDTIM 표가 있으면 칸 수 = 무릎, 긴 것부터 가장 덜 찬 칸 — 4-5), 슬롯당 `run_seq_NNN.sh` 1잡 생성. `time_limit`을 슬롯 최대 DOE 수만큼 곱해 확장 후 파티션 최대로 cap (`KooChainRun:1719-1901`).

@@ -695,7 +695,8 @@ def a48_default_digests(kcr, **env):
 
 
 # 바꾸기 전 코드(ccbf9bb — KooChainRun 잡 스크립트·보조 스크립트는 1974222 와 같다)로 --print-golden 으로 뽑았다
-GOLDEN_A48 = {"scratch_submit": "a6c5989cd57c2c67a19aade85faa92589d8bd8163ae59c6fdfffc3b0a884e573",
+# A95(2026-12-01): scratch_submit 은 norm(test_kcr_doe_schedule)이 stale lock find 줄을 빼게 된 뒤 그 줄을 지우기 전 코드(c474105)로 다시 뽑았다
+GOLDEN_A48 = {"scratch_submit": "2e17fdc24cb3468632bfca3484ebbd1ddfd8d67260f41e2a5e6503f23365b8ab",
               "helpers": "9df322ec3b46a2220158b72865c18eaf6d686cd75a814868291876997928c74a"}
 
 

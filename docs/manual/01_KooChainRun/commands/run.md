@@ -77,11 +77,13 @@ description = 'Execute a single DOE cumulative pipeline (MeshModifier → LS-DYN
 
 ### 3.3 Slurm 잡 스크립트 내부 맥락
 
-`run`은 Slurm 스크립트 안에서 NFS 가용성 점검 / orphan Apptainer 정리 / stale lock 정리 등을
-거친 뒤 마지막에 호출됩니다 (`run_doe_002.sh` 발췌):
+`run`은 Slurm 스크립트 안에서 NFS 가용성 점검 / orphan Apptainer 정리 등을
+거친 뒤 마지막에 호출됩니다 (`run_doe_002.sh` 발췌). 잡 스크립트는 `*.lock` 파일을 지우지 않습니다(2026-12-01 A95 —
+예전의 `find … -name "*.lock" -mmin +10 -delete` 는 flock 이 mtime 을 바꾸지 않아 다른 잡이 쥔 `simulation_index.json.lock`
+까지 지웠고, 지운 뒤 여는 쪽은 새 inode 에 잠가 상호배제가 깨졌다. flock 은 쥔 프로세스가 죽으면 저절로 풀린다).
 
 ```bash
-# ... (노드 health check, NFS 대기, lock 정리 생략) ...
+# ... (노드 health check, NFS 대기 생략) ...
 /data/SmartTwinPreprocessor/bin/KooChainRun run \
   .../runner_config.json --doe 2
 

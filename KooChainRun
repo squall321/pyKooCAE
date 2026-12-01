@@ -2428,6 +2428,8 @@ def _submit_cumulative(args, config_path):
     # ====================================================================
     apptainer_tmpdir_line = f"export APPTAINER_TMPDIR={apptainer_tmpdir}" if apptainer_tmpdir else "# APPTAINER_TMPDIR not configured"
     sq_line = _squashfuse_cleanup_line(env)   # A48 — 기본은 예전 pkill 줄 그대로
+    # A95 — 잡 스크립트는 *.lock 을 지우지 않는다(예전 'find -mmin +10 -delete' 는 flock 이 mtime 을 안 바꿔 쥔 index lock 도
+    # 지웠다). flock 은 쥔 프로세스가 죽으면 풀리고, 지우면 새로 여는 쪽이 새 inode 에 잠가 상호배제가 깨진다(러너 _open_lock)
 
     # batch 모드: config 준비
     pregenerated_dir = None
@@ -2512,9 +2514,6 @@ rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 # ---- orphan Apptainer 프로세스 정리 ----
 {sq_line}
-
-# ---- stale lock 파일 정리 (10분 이상) ----
-find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
 
 {stagger_block}# ---- Scratch 설정 ----
 SCRATCH_DIR={scratch_base}/$SLURM_JOB_ID/DOE_{doe_idx:03d}
@@ -2625,9 +2624,6 @@ rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 # ---- orphan Apptainer 프로세스 정리 ----
 {sq_line}
-
-# ---- stale lock 파일 정리 (생성 후 10분 이상 된 lock) ----
-find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
 
 {stagger_block}# ---- NFS 가용성 확인 ----
 NFS_CHECK_RETRIES=10
@@ -2935,9 +2931,6 @@ rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 # ---- orphan Apptainer cleanup ----
 {sq_line}
-
-# ---- stale lock cleanup (>10min) ----
-find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
 
 {doe_run_cmds}
 
@@ -3518,7 +3511,6 @@ fi
 rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 {sq_line}
-find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
 
 # 시작 지연: 슬롯별 분산 (NFS burst 방지)
 STAGGER=$((RANDOM % 60 + {node_idx * 10}))
