@@ -28,7 +28,7 @@
 | `*DynainPath,<경로>` | `dynain` | 적용할 dynain 파일 경로. `dynain`이면 현재 디렉터리의 `dynain` 사용, 그 외에는 `folderPath` 기준 상대경로로 결합 | `KooMeshModifier.py:451,472-474`; `KooDynaAdvancedModification.py:6222-6226` |
 | `*IncludeStress,True\|False` | `True` | True면 dynain의 초기 응력을 유지하고 원본 모델의 기존 초기조건을 제거; False면 dynain의 초기조건을 제거(형상만 적용). KMM 이 해석하지 않는 *INITIAL_STRESS_SHELL·TSHELL·BEAM·*INITIAL_STRAIN_* 는 dynain 원문 그대로 옮기고 앞 단계의 같은 원문은 지운다(v131 — 예전엔 솔리드 응력만 남고 사라졌다) | `KooMeshModifier.py:452,475-480`; `KooDynaAdvancedModification.py:6287-6290` |
 | `*RemoveDynamicRelaxation,True\|False` | `True` | True면 기존 `*CONTROL_DYNAMIC_RELAXATION` 카드를 제거 | `KooMeshModifier.py:453,481-486`; `KooDynaAdvancedModification.py:6241-6242` |
-| `*DynamicRelaxation,True\|False` | `False` | True면 control/database 초기화 후 동적 이완 카드를 신규 설정(`SetControlDynamicRelaxation(250,1e-5,0.35,1e99,0.3,0,1e-4,-1)`) | `KooMeshModifier.py:458,487-492`; `KooDynaAdvancedModification.py:6302-6305` |
+| `*DynamicRelaxation,True\|False` | `False` | True면 동적 이완 카드 한 장을 넣는다(IDRFLG 1, NRCYCK 250·DRTOL 0.001·DRFCTR 0.995·DRTERM 1e99 기본 — `*DynamicRelaxationNrcyck·Tol·Fctr·Term` 으로 바꾼다). 다른 `*CONTROL_*`·`*DATABASE_*` 는 DR 없는 DTI 와 같게 그대로 둔다(미룬 일 A147 — 예전엔 모두 지워 다음 단계 질량 스케일링·HOURGLASS·출력이 기본값으로 바뀌었다) | `KooMeshModifier.py:458,487-492`; `KooDynaAdvancedModification.py:6302-6305` |
 | `*MovetoOriginbyNode,<n1>,<n2>,<n3>` | `[]` | 원점 정렬 기준이 될 세 노드 ID. 정확히 3개여야 사용됨 | `KooMeshModifier.py:454,493-495`; `KooDynaAdvancedModification.py:6255-6270` |
 | `*MovetoOriginAutomatic,True\|False` | `False` | True면 바운딩 박스 코너에 가장 가까운 노드 3개를 자동 선정해 원점 정렬 | `KooMeshModifier.py:455,496-501`; `KooDynaAdvancedModification.py:6245-6253` |
 | `*RemovePartbyName,<name1>,<name2>,...` | `[]` | 지정한 이름의 파트를 제거(접촉 포함) | `KooMeshModifier.py:456,502-504`; `KooDynaAdvancedModification.py:6307-6309` |
@@ -114,8 +114,7 @@ DYNAIN_TO_INITIAL,1
    - 회전이 활성화되면 덮어쓴 뒤의 노드 좌표 `Q`를 구해
      `ApplyTransformfromThreePoints(P, Q, None, True)`로 원점/축 정렬
      (`6294-6300`).
-   - `DynamicRelaxation`이 True면 control/database를 clear 후 동적이완 카드 신규 설정
-     (`6302-6305`).
+   - `DynamicRelaxation`이 True면 동적이완 카드만 넣는다 — 다른 control/database 카드는 그대로(미룬 일 A147).
    - `RemovePartNameList` / `RemovePartIDList` / `RemoveContactIDList`에 따라
      파트·접촉 제거(`6307-6316`).
 6. 출력 쓰기: `_skip_default_write` 플래그를 세우지 않으므로

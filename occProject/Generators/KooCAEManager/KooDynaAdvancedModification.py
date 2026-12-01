@@ -8188,8 +8188,8 @@ class KooDynaAdvancedModification:
             self.dynaImporter.nodeManager.ApplyTransformfromThreePoints(P,Q,None,True)
 
         if dynamicRelaxation == True:
-            self.dynaImporter.controlManager.clear()
-            self.dynaImporter.databaseManager.clear()
+            # DR 카드만 넣는다 — 예전엔 *CONTROL_*·*DATABASE_* 를 모두 지워 사용자 질량 스케일링(DT2MS)·HOURGLASS·접촉 제어·출력이
+            # 다음 단계에서 기본값으로 바뀌었다(미룬 일 A147, A37 리뷰 #1). 나머지는 DR 없는 DTI 와 같다
             # bounded DR: 잔류응력 릴리즈 진동은 수렴비(distortional KE ratio)를 못 낮춰
             # DR 이 무한히 돌 수 있음(실측: 735k cycle/56min 미수렴). DRTERM 으로 pseudo-time
             # 예산을 걸어 미수렴이어도 transient 로 진입시킨다. 파라미터는 config 로 조절

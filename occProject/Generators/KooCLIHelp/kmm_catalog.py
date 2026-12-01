@@ -1289,7 +1289,8 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
      keys=[K("*DynainPath", "경로", "dynain", "dynain 파일"),
            K("*IncludeStress", "True/False", "True", "응력도 이어받기"),
            K("*RemoveDynamicRelaxation", "True/False", "True", "기존 DR 카드 제거"),
-           K("*DynamicRelaxation", "True/False", "False", "새 DR 추가 (Nrcyck/Tol/Fctr/Term 접미 키)"),
+           K("*DynamicRelaxation", "True/False", "False", "새 DR 카드 한 장 추가 (Nrcyck/Tol/Fctr/Term 접미 키) — 다른 *CONTROL_*·*DATABASE_* 는 "
+             "DR 없는 DTI 와 같게 그대로 둔다(예전엔 모두 지워 질량 스케일링·HOURGLASS·출력이 기본값으로 바뀌었다)"),
            K("*MovetoOriginAutomatic", "True/False", "False", "모델을 원점으로"),
            K("*MovetoOriginbyNode", "정수", "[]", "지정 절점 기준 원점 이동"),
            K("*RemovePartbyID / *RemovePartbyName", "리스트", "[]", "파트 제거 (바닥판 등) — 그 파트를 종·주 면 파트(SSTYP·MSTYP 3)로 쓰는 접촉, "
