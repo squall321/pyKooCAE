@@ -21,6 +21,11 @@
          시나리오가 '파트를 찾지 못했습니다' 로 멈췄다 → prepare(PartMoveDOE·Designer, C6 A142)와 같은 차례로 읽는다 — 상대 경로는
          scenario.json 기준, 파일 내용이 이동 설정, enabled 는 블록 값 → 파일 값 → true. 없는 파일·깨진 JSON 은 경로를 짚는 글, 명령은
          🔴 한 줄·종료 1(traceback 없음). file 을 쓰지 않는 시나리오는 그대로
+  [A177] large-scale submit 이 단계 k 배열을 못 내면(A143) 그 단계 스크립트가 jobs.json arrays 에 없어 rerun 이 그 단계부터 낼 수
+         없었다 → submit 이 실패 기록에 다시 낼 자리(unsubmitted — 처음 단계·노드 수·노드당 수·ncpu·data_root·runner_config sha256)를
+         남기고, 앞 단계 배열이 끝난 뒤 rerun 이 같은 설정으로 그 단계부터 스크립트·runid 단계 폴더를 만들어 afterok 사슬로 낸다. 만든
+         스크립트 = 다 낸 캠페인의 그 단계 스크립트(의존 줄 빼고), runner_config 가 바뀌었으면 만들지 않는다, 자리가 없는 옛 기록은 예전
+         그대로, 앞 단계 실패 DOE 와 섞여도 한 사슬
 """
 import json
 import os
@@ -407,7 +412,131 @@ def test_a176():
           f"code={code} {out[-500:]}")
 
 
-TESTS = {"A159": test_a159, "A176": test_a176}
+# ── [A177] rerun 이 처음 submit 에서 못 낸 large-scale 단계를 낸다 ─────────────────────────────────
+LS3_ID = "Faces3_S003"   # 시나리오 이름 Faces3 · 스텝 3
+
+
+def ls3_campaign(tag):
+    """육면 6 자세 × DROP 3 스텝(large-scale, C6 A143 시험과 같은 꼴) → (폴더, runner_config 경로, 데이터 루트)."""
+    T = c5.sched()
+    tmp, data = new_tmp(f"c7_{tag}_"), new_tmp(f"c7_{tag}_data_")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*END\n", encoding="utf-8")
+    user = T.EPT.scen_faces2(tmp)
+    sc = user["scenarios"][0]
+    sc["scenario_name"] = "Faces3"
+    sc["cumulative"].update(num_steps=3, mode_sequence=["DROP", "DROP", "DROP"])
+    T.EPT.designer_prepare(tmp, user)
+    return tmp, os.path.join(tmp, "runner_config.json"), data
+
+
+def ls3_submit(rcp, data, rec):
+    """submit --mode large-scale(노드 2 × 노드당 3 → %6) → (화면, 종료 코드)."""
+    return c5.kcall(c5.load_kcr().cmd_submit, c5.submit_args(rcp, mode="large-scale", nodes=2, jobs_per_node=3, data_root=data), rec)
+
+
+def ls3_rerun(tmp, rec, **kw):
+    return c5.kcall(c5.load_kcr().cmd_rerun, c5.rerun_args(tmp, nodes=None, **kw), rec)
+
+
+def jobs_json(tmp):
+    p = Path(tmp, "jobs.json")
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def no_dep(text, tmp, data):
+    """비교용 — 의존 줄을 빼고 임시 경로를 자리표로."""
+    return "".join(ln for ln in text.replace(data, "<DATA>").replace(tmp, "<TMP>").splitlines(True)
+                   if not ln.startswith("#SBATCH --dependency="))
+
+
+def test_a177():
+    print("[A177] rerun 이 처음 submit 에서 못 낸 large-scale 단계를 낸다 — 앞 단계가 끝난 뒤, 같은 설정으로 스크립트·단계 폴더를 만들어 afterok 사슬로")
+    import test_pre_deferred_c1 as C1
+    # 대조 — 다 낸 캠페인의 단계 스크립트(같은 설정)
+    tmp0, rcp0, data0 = ls3_campaign("a177_ok")
+    out0, code0 = ls3_submit(rcp0, data0, c5.Rec(C1.FakeSlurmLS(1001)))
+    ok_scripts = {s: no_dep(read(Path(tmp0, f"slurm_{LS3_ID}_S{s:03d}_Array.sh")), tmp0, data0) for s in (1, 2, 3)}
+
+    # (1) Step 2 sbatch 실패 — jobs.json 에 다시 낼 자리(unsubmitted)가 남고 🔴 줄이 rerun 길을 알린다
+    tmp, rcp, data = ls3_campaign("a177")
+    out, code = ls3_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001), fail={2}))
+    j = jobs_json(tmp)
+    un = j.get("unsubmitted") or {}
+    reds = [ln for ln in out.splitlines() if ln.startswith("🔴")]
+    check("(1) Step 2 sbatch 실패 → 종료 1 · jobs.json arrays = Step 1 만 · unsubmitted{from_step 2·steps_total 3·노드 2·노드당 3·"
+          "ncpu·data_root·runner_config sha256} · 🔴 줄이 'rerun' 으로 Step 2~3 을 낸다고 알린다",
+          code == 1 and [a["step"] for a in j.get("arrays", [])] == [1]
+          and (un.get("scenario_id"), un.get("from_step"), un.get("steps_total"), un.get("nodes"), un.get("jobs_per_node"))
+          == (LS3_ID, 2, 3, 2, 3) and un.get("data_root") == data and len(un.get("config_sha256", "")) == 64
+          and isinstance(un.get("ncpu_per_job"), int) and len(reds) == 1 and "Step 2~3" in reds[0] and "rerun" in reds[0],
+          f"code={code} {j.get('arrays')} {un} {reds}")
+
+    # (2) Step 1 이 다 끝난 뒤 rerun — Step 2·3 스크립트·단계 폴더를 만들어 Step 2(의존 없음) → Step 3(afterok Step 2) 로 낸다
+    for t in range(6):
+        C1.lock(data, t, 1)   # C1.lock 은 프로젝트 이름 EtpReg 를 쓴다
+    rec = c5.Rec(C1.FakeSlurmLS(2001, {f"1001_{t}": "COMPLETED" for t in range(6)}))
+    out2, code2 = ls3_rerun(tmp, rec)
+    sb = rec.sbatches()
+    j2 = jobs_json(tmp)
+    arr = [(a["step"], a["job_id"], a["tasks"], a.get("dependency"), a.get("rerun")) for a in j2.get("arrays", [])]
+    check("(2) 그 뒤 rerun → 종료 0 · sbatch 2번(rerun_r001 Step 2·3) · Step 3 은 afterok:<Step 2 배열> · jobs.json arrays 에 다시 낸 둘",
+          code2 == 0 and [os.path.basename(c[-1]) for c in sb] == [f"rerun_r001_slurm_{LS3_ID}_S002_Array.sh",
+                                                                   f"rerun_r001_slurm_{LS3_ID}_S003_Array.sh"]
+          and arr == [(1, "1001", "0-5", None, None), (2, "2001", "0-5", None, True), (3, "2002", "0-5", "2001", True)],
+          f"code={code2} {[c[-1] for c in sb]} {arr} {out2[-600:]}")
+    regen = {s: no_dep(read(Path(tmp, f"slurm_{LS3_ID}_S{s:03d}_Array.sh")), tmp, data) for s in (2, 3)}
+    check("  (2) 만든 Step 2·3 스크립트 = 다 낸 캠페인의 그 단계 스크립트(의존 줄·임시 경로 빼고 바이트 같다) · 단계 폴더 step_config",
+          all(regen[s] == ok_scripts[s] and regen[s] for s in (2, 3))
+          and all(Path(data, "EtpReg", f"runid_{t:05d}", f"Step{s:03d}", "step_config.txt").is_file() for t in range(6) for s in (2, 3)),
+          {s: (len(regen[s]), len(ok_scripts[s])) for s in (2, 3)})
+    jj = j2.get("jobs") or {}
+    check("  (2) DOE 기록 — 단계별 작업 번호 1001·2001·2002, job_id 는 마지막 단계(2002_<번호>)·resubmitted",
+          all(jj[str(d)].get("step_job_ids") == {"1": f"1001_{d - 1}", "2": f"2001_{d - 1}", "3": f"2002_{d - 1}"}
+              and jj[str(d)].get("job_id") == f"2002_{d - 1}" and jj[str(d)].get("status") == "resubmitted" for d in range(1, 7)),
+          str(jj)[:400])
+
+    # (3) runner_config 를 바꾼 뒤 rerun — 섞인 설정으로 내지 않는다(🔴·sbatch 없음·종료 1)
+    tmp, rcp, data = ls3_campaign("a177_cfg")
+    ls3_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001), fail={2}))
+    for t in range(6):
+        C1.lock(data, t, 1)
+    rc = json.loads(Path(rcp).read_text(encoding="utf-8"))
+    rc["environment"]["partition"] = "other"
+    Path(rcp).write_text(json.dumps(rc, indent=1), encoding="utf-8")
+    rec = c5.Rec(C1.FakeSlurmLS(2001, {f"1001_{t}": "COMPLETED" for t in range(6)}))
+    out3, code3 = ls3_rerun(tmp, rec)
+    check("(3) 처음 submit 뒤 runner_config 가 바뀌었으면 → 못 낸 단계를 만들지 않는다 · 까닭 줄·🔴 종료 1 · sbatch 없음",
+          code3 == 1 and not rec.sbatches() and "runner_config" in out3 and "submit --mode large-scale" in out3
+          and not Path(tmp, f"slurm_{LS3_ID}_S003_Array.sh").exists(), f"code={code3} {out3[-500:]}")
+
+    # (4) unsubmitted 자리가 없는 jobs.json(예전 판이 쓴 실패 기록) — 예전 그대로 '처음 낸 배열 스크립트가 없다'·종료 1
+    tmp, rcp, data = ls3_campaign("a177_old")
+    ls3_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001), fail={2}))
+    j = jobs_json(tmp)
+    j.pop("unsubmitted", None)
+    Path(tmp, "jobs.json").write_text(json.dumps(j, indent=2, ensure_ascii=False), encoding="utf-8")
+    for t in range(6):
+        C1.lock(data, t, 1)
+    rec = c5.Rec(C1.FakeSlurmLS(2001, {f"1001_{t}": "COMPLETED" for t in range(6)}))
+    out4, code4 = ls3_rerun(tmp, rec)
+    check("(4) unsubmitted 없는 jobs.json → 예전 그대로 — '처음 낸 배열 스크립트가 없다'·sbatch 없음·종료 1",
+          code4 == 1 and "처음 낸 배열 스크립트가 없다" in out4 and not rec.sbatches(), f"code={code4} {out4[-400:]}")
+
+    # (5) Step 1 에 실패 DOE 가 있으면 — 실패 DOE 는 Step 1(처음 스크립트)부터, 나머지는 Step 2(만든 스크립트)부터 한 사슬로
+    tmp, rcp, data = ls3_campaign("a177_mix")
+    ls3_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001), fail={2}))
+    for t in (0, 1, 2, 4, 5):
+        C1.lock(data, t, 1)
+    st = {f"1001_{t}": ("FAILED" if t == 3 else "COMPLETED") for t in range(6)}
+    rec = c5.Rec(C1.FakeSlurmLS(2001, st))
+    out5, code5 = ls3_rerun(tmp, rec)
+    arr = [(a["step"], a["job_id"], a["tasks"], a.get("dependency")) for a in jobs_json(tmp).get("arrays", []) if a.get("rerun")]
+    check("(5) Step 1 실패 DOE 4 + 끝난 DOE 다섯 → Step 1(배열 3) → Step 2(0-5, afterok) → Step 3(0-5, afterok) · 종료 0",
+          code5 == 0 and arr == [(1, "2001", "3", None), (2, "2002", "0-5", "2001"), (3, "2003", "0-5", "2002")],
+          f"code={code5} {arr} {out5[-500:]}")
+
+
+TESTS = {"A159": test_a159, "A176": test_a176, "A177": test_a177}
 
 
 def main():

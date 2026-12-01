@@ -146,19 +146,22 @@ def test_a143():
                   and jj[str(d)].get("status") == "submitted" for d in range(1, 7)),
           json.dumps(j, ensure_ascii=False)[:600])
     reds = red_lines(out)
-    check("  (1) 🔴 줄 — 시나리오·Step 2~3 을 안 냈다·낸 배열은 돈다(jobs.json)·복구는 stop 뒤 submit 다시(rerun 은 못 낸 단계를 "
-          "모른다)", bool(reds) and LS_ID in reds[0] and "Step 2~3" in reds[0] and "jobs.json" in reds[0]
+    check("  (1) 🔴 줄 — 시나리오·Step 2~3 을 안 냈다·낸 배열은 돈다(jobs.json)·복구 길(배열이 끝난 뒤 rerun — C7 A177, 설정을 "
+          "고치면 stop 뒤 submit 다시)", bool(reds) and LS_ID in reds[0] and "Step 2~3" in reds[0] and "jobs.json" in reds[0]
           and "KooChainRun stop" in reds[0] and "submit --mode large-scale" in reds[0] and "rerun" in reds[0], str(reds))
     check("  (1) 못 낸 단계 줄(❌ 제출 실패: …)이 🔴 줄 앞에 있다", "❌ 제출 실패: sbatch: error: 가짜 실패" in out
           and "🔴" in out and out.index("❌ 제출 실패") < out.index("🔴"), out[-700:])
-    # 🔴 줄의 복구 길(stop 뒤 submit 다시)이 맞는지 — Step 1 이 다 끝난 뒤 rerun 은 처음에 못 낸 Step 2 의 스크립트를 몰라 내지 못한다
+    # 🔴 줄의 복구 길(배열이 끝난 뒤 rerun)이 맞는지 — Step 1 이 다 끝난 뒤 rerun 이 처음에 못 낸 Step 2·3 을 같은 설정으로 만들어
+    # 낸다(C7 A177 — 예전엔 '처음 낸 배열 스크립트가 없다'·sbatch 없음·🔴 종료 1 이라 🔴 줄이 stop 뒤 submit 다시를 알렸다)
     for t in range(6):
         C1.lock(data, t, 1)
     rec2 = c5.Rec(C1.FakeSlurmLS(2001, {f"1001_{t}": "COMPLETED" for t in range(6)}))
     out2, code2 = c5.kcall(c5.load_kcr().cmd_rerun, c5.rerun_args(tmp, nodes=None), rec2)
-    check("  (1) 그 뒤 rerun — DOE 6 개를 Step 2 부터 내려다 '처음 낸 배열 스크립트가 없다'·sbatch 없음·🔴 종료 1(그래서 🔴 줄은 "
-          "stop 뒤 submit 다시를 알린다)", code2 == 1 and "재실행 대상: 6개" in out2 and "처음 낸 배열 스크립트가 없다" in out2
-          and not rec2.sbatches(), f"code={code2} {out2[-500:]}")
+    check("  (1) 그 뒤 rerun — DOE 6 개를 Step 2 부터 — 처음 submit 에서 못 낸 Step 2·3 을 같은 설정으로 만들어 sbatch 2번·종료 0 "
+          "(C7 A177)", code2 == 0 and "재실행 대상: 6개" in out2 and "처음 submit 에서 못 낸 단계" in out2
+          and [os.path.basename(c[-1]) for c in rec2.sbatches()] == [f"rerun_r001_slurm_{LS_ID}_S002_Array.sh",
+                                                                    f"rerun_r001_slurm_{LS_ID}_S003_Array.sh"],
+          f"code={code2} {out2[-500:]}")
 
     # (2) Step 1 sbatch 실패 — 낸 배열이 없다: jobs.json 을 쓰지 않는다(있던 것 그대로, .bak 없음)
     tmp, rcp, data = ls3_campaign("fail1")

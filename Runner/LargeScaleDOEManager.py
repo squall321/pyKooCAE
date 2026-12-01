@@ -465,7 +465,8 @@ class LargeScaleDOEManager:
         step_number: int,
         doe_start: int,
         doe_end: int,
-        dependency_job_id: Optional[str] = None
+        dependency_job_id: Optional[str] = None,
+        write_only: bool = False
     ) -> str:
         """
         Step Array Job 제출
@@ -476,9 +477,11 @@ class LargeScaleDOEManager:
             doe_start: DOE 시작 인덱스 (1-based)
             doe_end: DOE 종료 인덱스 (1-based)
             dependency_job_id: 의존 Job ID
+            write_only: True 면 스크립트만 쓰고(제출 안내 줄·sbatch 없이) 그 경로를 돌려준다 — rerun 이 처음 submit 에서 못 낸
+                        단계를 낼 때(A177)
 
         Returns:
-            Job ID
+            Job ID (write_only 면 스크립트 경로)
 
         디렉토리 구조:
             /data/{파일이름}/
@@ -510,20 +513,21 @@ class LargeScaleDOEManager:
         total_jobs = doe_end - doe_start + 1
         concurrent_limit = self.total_concurrent_jobs
 
-        print(f"\n{'─'*100}")
-        print(f"🚀 Array Job 제출: {job_name}")
-        print(f"  DOE 범위: {doe_start}-{doe_end} ({total_jobs}개)")
-        print(f"  자원 설정:")
-        print(f"    - 노드: {self.nodes}개")
-        print(f"    - 노드당 Job: {self.jobs_per_node}개")
-        print(f"    - Job당 CPU: {self.ncpu_per_job}개")
-        print(f"    - 동시 실행 제한: {concurrent_limit}개")
-        print(f"    - 예상 Rounds: {(total_jobs + concurrent_limit - 1) // concurrent_limit}회")
-        if self.scratch_enabled:
-            print(f"    - Scratch Run: 활성 (base: {self.scratch_base})")
-        if dependency_job_id:
-            print(f"  의존성: {dependency_job_id}")
-        print(f"{'─'*100}")
+        if not write_only:
+            print(f"\n{'─'*100}")
+            print(f"🚀 Array Job 제출: {job_name}")
+            print(f"  DOE 범위: {doe_start}-{doe_end} ({total_jobs}개)")
+            print(f"  자원 설정:")
+            print(f"    - 노드: {self.nodes}개")
+            print(f"    - 노드당 Job: {self.jobs_per_node}개")
+            print(f"    - Job당 CPU: {self.ncpu_per_job}개")
+            print(f"    - 동시 실행 제한: {concurrent_limit}개")
+            print(f"    - 예상 Rounds: {(total_jobs + concurrent_limit - 1) // concurrent_limit}회")
+            if self.scratch_enabled:
+                print(f"    - Scratch Run: 활성 (base: {self.scratch_base})")
+            if dependency_job_id:
+                print(f"  의존성: {dependency_job_id}")
+            print(f"{'─'*100}")
 
         # Slurm 스크립트 생성
         script_path = os.path.join(self.base_dir, f"slurm_{job_name}.sh")
@@ -924,6 +928,8 @@ class LargeScaleDOEManager:
             f.write("exit $EXIT_CODE\n")
 
         os.chmod(script_path, 0o755)
+        if write_only:
+            return script_path
 
         # sbatch 제출 (A101 — sbatch 는 한 곳에서)
         from Runner.SlurmSubmit import submit_sbatch
@@ -1007,17 +1013,7 @@ class LargeScaleDOEManager:
 
             # 1. runid 디렉토리 생성
             print(f"\n1️⃣  runid 디렉토리 생성 중...")
-            for step_cfg in steps:
-                if step_cfg.get("step_number") == step_num:
-                    step_dir = self.create_runid_directory(
-                        scenario_id,
-                        step_num,
-                        step_cfg.get("doe_index"),
-                        {
-                            "angle": step_cfg.get("angle"),
-                            "template": step_cfg.get("template")
-                        }
-                    )
+            self._create_step_dirs(scenario, step_num)
 
             print(f"✅ runid 디렉토리 생성 완료: {doe_count}개")
 
@@ -1058,6 +1054,20 @@ class LargeScaleDOEManager:
         print(f"  squeue -u $USER")
         print(f"  find {self.project_dir} -name '.lock' | wc -l")
         return True
+
+    def _create_step_dirs(self, scenario: Dict[str, Any], step_num: int) -> None:
+        """한 단계의 runid 단계 폴더 — DOE 마다 metadata.json·step_config.txt(create_runid_directory)."""
+        for step_cfg in scenario.get("steps", []):
+            if step_cfg.get("step_number") == step_num:
+                self.create_runid_directory(scenario.get("scenario_id"), step_num, step_cfg.get("doe_index"),
+                                            {"angle": step_cfg.get("angle"), "template": step_cfg.get("template")})
+
+    def prepare_step_script(self, scenario: Dict[str, Any], step_number: int) -> str:
+        """처음 submit 에서 못 낸 단계를 rerun 이 낼 수 있게 — submit 이 그 단계에서 만드는 것과 같은 runid 단계 폴더(DOE 모두)와 배열
+        스크립트를 만든다. sbatch 는 하지 않고 의존 줄도 없다(rerun 이 사본에 afterok 를 다시 쓴다) → 스크립트 경로 (A177)."""
+        doe_indices = sorted(set(s.get("doe_index") for s in scenario.get("steps", [])))
+        self._create_step_dirs(scenario, step_number)
+        return self.submit_step_array_job(scenario, step_number, min(doe_indices), max(doe_indices), None, write_only=True)
 
     # ========================================================================
     # 유틸리티

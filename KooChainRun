@@ -1953,7 +1953,8 @@ def _large_scale_submit_failed(manager, config_path):
     """A143 — 단계 배열 sbatch 가 실패했다(submit_throttle 조절 중 Ctrl-C 포함). LargeScaleDOEManager 는 그 단계부터(뒤 시나리오도)
     내지 않았다 — afterok 로 이을 앞 단계 배열이 없다. 예전엔 다음 단계를 '--dependency=afterok:FAILED' 로 내려 했고 '✅ 모든 Array
     Job 제출 완료'·종료 코드 0 이었다. 누적 submit 의 실패 길처럼 낸 배열만 jobs.json 에 적고(낸 것이 없으면 쓰지 않는다 — 예외 길과
-    같다) 🔴 종료 코드 1. rerun 은 처음에 못 낸 단계의 배열 스크립트를 몰라(jobs.json arrays 에 없다) 복구는 stop 뒤 submit 다시."""
+    같다) 🔴 종료 코드 1. A177 — 못 낸 단계가 첫 시나리오(jobs.json DOE 기록·rerun 이 보는 것)면 jobs.json 에 다시 낼 자리
+    (unsubmitted)를 남겨, 앞 단계 배열이 끝난 뒤 rerun 이 같은 설정으로 그 단계부터 낸다. 아니면 예전처럼 stop 뒤 submit 다시."""
     f = manager.submit_failure
     k, n = f["step"], f["steps_total"]
     steps = f"Step {k}" if k == n else f"Step {k}~{n}"
@@ -1963,18 +1964,25 @@ def _large_scale_submit_failed(manager, config_path):
             + (f"·뒤 시나리오 {left}개" if left else "") + " 배열은 내지 않았다(afterok 로 이을 앞 단계 배열이 없다). ")
     print()
     if manager.submitted_arrays:
-        jobs_file = _write_large_scale_jobs(manager, config_path)
-        print(head + f"낸 배열 {len(manager.submitted_arrays)}개는 그대로 돈다({jobs_file}) — 원인을 고친 뒤 "
-              f"`KooChainRun stop {config_path.parent}` 로 멈추고 submit --mode large-scale 을 다시 할 것(rerun 은 처음에 못 낸 "
-              f"단계를 내지 못한다) (종료 코드 1)")
+        unsub = _ls_unsubmitted_record(manager, config_path)
+        jobs_file = _write_large_scale_jobs(manager, config_path, unsubmitted=unsub)
+        if unsub:
+            print(head + f"낸 배열 {len(manager.submitted_arrays)}개는 그대로 돈다({jobs_file}) — 그 배열이 끝난 뒤 "
+                  f"`KooChainRun rerun {config_path.parent}` 가 {steps} 을 같은 설정으로 낸다(runner_config 를 고쳐야 하면 "
+                  f"`KooChainRun stop {config_path.parent}` 로 멈추고 submit --mode large-scale 을 다시) (종료 코드 1)")
+        else:
+            print(head + f"낸 배열 {len(manager.submitted_arrays)}개는 그대로 돈다({jobs_file}) — 원인을 고친 뒤 "
+                  f"`KooChainRun stop {config_path.parent}` 로 멈추고 submit --mode large-scale 을 다시 할 것(rerun 은 처음에 못 낸 "
+                  f"단계를 내지 못한다) (종료 코드 1)")
     else:
         print(head + "낸 배열이 없어 jobs.json 은 쓰지 않았다 — 원인을 고친 뒤 submit --mode large-scale 을 다시 할 것 (종료 코드 1)")
     sys.exit(1)
 
 
-def _write_large_scale_jobs(manager, config_path):
+def _write_large_scale_jobs(manager, config_path, unsubmitted=None):
     """A45 — large-scale 로 낸 단계 배열 작업을 jobs.json(mode large-scale)에 적는다(있던 것은 jobs.json.bak). stop·rerun·harvest
-    가 이것으로 캠페인을 찾는다. 형식은 Runner/LargeScaleJobs.py."""
+    가 이것으로 캠페인을 찾는다. 형식은 Runner/LargeScaleJobs.py. unsubmitted 는 못 낸 단계를 rerun 이 다시 낼 자리(A177 — 실패
+    길에서만, 없으면 키도 없다)."""
     import json
     import shutil
     from Runner.LargeScaleJobs import build_jobs
@@ -1984,9 +1992,53 @@ def _write_large_scale_jobs(manager, config_path):
     if len(manager.scenarios or []) > 1:
         print(f"⚠️  시나리오가 {len(manager.scenarios)} 개다 — large-scale 은 runid 폴더(배열 번호)를 같이 써 결과가 겹친다(예전부터). "
               f"jobs.json 의 DOE 기록·rerun 은 첫 시나리오만 본다")
+    doc = build_jobs(manager, config_path)
+    if unsubmitted:
+        doc["unsubmitted"] = unsubmitted
     with open(jobs_file, 'w', encoding='utf-8') as jf:
-        json.dump(build_jobs(manager, config_path), jf, indent=2, ensure_ascii=False)
+        json.dump(doc, jf, indent=2, ensure_ascii=False)
     return jobs_file
+
+
+def _ls_unsubmitted_record(manager, config_path):
+    """A177 — 못 낸 단계를 rerun 이 처음 submit 과 같은 설정으로 다시 만들 자리: 처음 못 낸 단계·단계 수·노드 수·노드당 수·ncpu·
+    data_root(절대)·runner_config sha256. 못 낸 단계가 첫 시나리오가 아니면 None(rerun 은 첫 시나리오만 본다 — 예전 그대로)."""
+    import hashlib
+    f = manager.submit_failure or {}
+    first = (manager.scenarios or [{}])[0].get("scenario_id")
+    if not f or f.get("scenario_id") != first:
+        return None
+    try:
+        sha = hashlib.sha256(Path(config_path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+    return {"scenario_id": first, "from_step": f["step"], "steps_total": f["steps_total"], "nodes": manager.nodes,
+            "jobs_per_node": manager.jobs_per_node, "ncpu_per_job": manager.ncpu_per_job,
+            "data_root": os.path.abspath(manager.data_root), "config_sha256": sha}
+
+
+def _ls_prepare_unsubmitted(jobs, unsub, step, cache):
+    """A177 — submit 이 처음에 못 낸 단계(unsubmitted.from_step 부터)의 배열 스크립트·runid 단계 폴더를 처음 submit 과 같은 설정
+    (노드 수·노드당 수·ncpu·data_root·runner_config)으로 만든다 → (스크립트 경로, 알림 글). runner_config 가 처음 submit 뒤
+    바뀌었으면 만들지 않는다 — 앞 단계와 다른 설정이 섞인다 → (None, 🔴 까닭). cache 는 LargeScaleDOEManager 를 한 번만 만든다."""
+    import hashlib
+    cfg = jobs.get("config_path") or ""
+    try:
+        sha = hashlib.sha256(Path(cfg).read_bytes()).hexdigest()
+    except OSError as e:
+        return None, f"🔴 runner_config 를 읽지 못해({e}) 처음 submit 에서 못 낸 단계를 만들 수 없다"
+    if sha != unsub.get("config_sha256"):
+        return None, (f"🔴 runner_config({cfg})가 처음 submit 뒤 바뀌었다 — 못 낸 단계를 지금 설정으로 만들면 앞 단계와 설정이 섞인다. "
+                      f"`KooChainRun stop` 으로 멈추고 submit --mode large-scale 을 다시 할 것")
+    if "manager" not in cache:
+        from Runner.LargeScaleDOEManager import LargeScaleDOEManager
+        m = LargeScaleDOEManager(cfg, data_root=unsub["data_root"], nodes=int(unsub["nodes"]),
+                                 jobs_per_node=int(unsub["jobs_per_node"]), ncpu_per_job=int(unsub["ncpu_per_job"]))
+        cache.update(manager=m, scenario=next((s for s in m.scenarios if s.get("scenario_id") == unsub.get("scenario_id")), None))
+    if cache["scenario"] is None:
+        return None, f"🔴 runner_config 에 시나리오 {unsub.get('scenario_id')} 가 없어 처음 submit 에서 못 낸 단계를 만들 수 없다"
+    path = cache["manager"].prepare_step_script(cache["scenario"], step)
+    return path, f"처음 submit 에서 못 낸 단계 — 같은 설정으로 배열 스크립트·runid 단계 폴더를 만들었다({path})"
 
 
 def _prepare_batch_koomeshmodifier(runner_config, output_dir, env):
@@ -3672,7 +3724,8 @@ def _rerun_large_scale(manager, jobs, status_map, target_does, exclude_list):
     """A45 — large-scale 캠페인 다시 내기. 대상 DOE 를 끝나지 않은 첫 단계부터(다 끝난 DOE 는 1 단계부터) 마지막 단계까지
     단계마다 배열 작업 하나로 낸다 — 원래 단계 스크립트의 사본(rerun_rNNN_<원래 이름>)에서 '--array=<목록>%N' 만 바꾸고, 다음
     단계는 앞에 다시 낸 배열에 afterok(첫 단계는 의존 없음). jobs.json 의 arrays·DOE 기록을 고친다. 어느 단계든 못 내면 그 뒤
-    단계는 내지 않고(의존할 작업이 없다) 🔴 종료 코드 1."""
+    단계는 내지 않고(의존할 작업이 없다) 🔴 종료 코드 1. submit 이 처음에 못 낸 단계(jobs.json unsubmitted — A177)는 원래
+    스크립트가 없어 처음 submit 과 같은 설정으로 스크립트·runid 단계 폴더를 만들어 낸다(runner_config 가 바뀌었으면 만들지 않는다)."""
     import subprocess
     from datetime import datetime
     from Runner import LargeScaleJobs as LS
@@ -3685,8 +3738,15 @@ def _rerun_large_scale(manager, jobs, status_map, target_does, exclude_list):
     sources = LS.original_scripts(jobs)
     rnd, limit, now = LS.next_round(jobs), jobs.get("concurrent_limit"), datetime.now().isoformat()
     prev, new_ids, failed = None, {}, None
+    unsub, regen = jobs.get("unsubmitted") or {}, {}   # A177 — submit 이 처음에 못 낸 단계(그 실패 기록이 있을 때만)
     for step, tasks in plan.items():
         src = sources.get(step)
+        if (not src or not os.path.isfile(src)) and unsub and step >= int(unsub.get("from_step") or 0):
+            src, why = _ls_prepare_unsubmitted(jobs, unsub, step, regen)
+            print(f"  단계 {step}: {why}")
+            if src is None:
+                failed = step
+                break
         if not src or not os.path.isfile(src):
             print(f"  단계 {step}: 처음 낸 배열 스크립트가 없다({src}) — 이 단계부터 내지 않는다")
             failed = step
