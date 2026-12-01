@@ -10,6 +10,11 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 Z2.
          traceback 이었다 → 리포 공용 Fortran 꼴 읽기(R1 A10 의 _curve_num 과 같은 _fortran_float·_FORTRAN_D). 수가 아니면 PID·칸 글과
          함께 🔴 종료 코드 1(*ELEMENT_MASS_PART_SET 몫을 나누려고 알림을 숨기고 잴 때도 삼키지 않는다). 판정은 질량 = 층 밀도 질량 + MAREA ×
          넓이, 진동 덱의 MAREA 칸은 덱 글 그대로
+  [A139] KMM 옵션 파일의 남은 int()·float()·칸 모자람 — THERMAL_LOAD 최상위 키(BaseTempC·DT·DefaultCTE …), *Mode 의 모드 ID, 블록
+         머리 ID, DROP RunID·REMESH_TETRA *SmoothingIterations·CONTACT_AUTO_DECOMPOSITION SearchMargin·ELASTIC_TO_RIGID *PIDExcept·
+         PART_TRANSLATE 꼴 검사(ValueError) 가 traceback 이었다 → ImportOption 이 옵션 읽기 하나를 감싸 옵션 파일 이름·줄 번호(Z1 A113 의
+         _CountedLines)·블록 머리·그 줄·원인을 짚고 🔴 종료 코드 1. 지금 종료 코드 0 인 입력(KooDynaFloat 기본값 칸·모르는 줄·하위 블록
+         ⚠️)은 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_z2.py [항목…]   (항목 없으면 모두 — 예: a136)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> KMM_GEN=<옛 occProject/Generators> …
@@ -232,7 +237,69 @@ def a138():
           rc == 1 and R.no_tb(log) and "PID 2" in red and "MAREA" in red, f"rc={rc} red={red!r} " + log[-600:])
 
 
-ITEMS = {"a136": a136, "a138": a138}
+# ---------------------------------------------------------------- A139
+A139_UNI = ["ThermalType,UniformChamber", "BaseTempC,25", "TargetTempC,85", "RampTimeS,0.001", "DT,1e-6"]
+
+
+def a139_therm(lines, mode="THERMAL_LOAD,1", head="**ThermalLoad,1"):
+    return "*Inputfile\nmodel.k\n*Mode\n" + mode + "\n" + head + "\n" + "".join(l + "\n" for l in lines) + "**EndThermalLoad\n*End\n"
+
+
+def a139_red(opt, bad, rc, log, block=None):
+    """🔴 줄 = 'opt.txt <그 줄 번호>번째 줄' · 그 줄 글 · (블록) · '(종료 코드 1)', 종료 코드 1, traceback 없음."""
+    n = opt.splitlines().index(bad) + 1
+    red = next((ln for ln in log.splitlines() if "🔴" in ln), "")
+    ok = rc == 1 and R.no_tb(log) and f"opt.txt {n}번째 줄" in red and repr(bad) in red and "(종료 코드 1)" in red
+    return ok and (block is None or f"(블록 {block})" in red), n, red
+
+
+def a139():
+    print("[A139] 옵션 파일의 남은 int()·float()·칸 모자람 — traceback 대신 옵션 파일 이름·줄 번호·그 줄과 함께 🔴 종료 코드 1")
+    cube = {"model.k": R.cube_deck()}
+    # THERMAL_LOAD 최상위 키(숫자 칸) — 예전엔 ValueError traceback
+    for bad in ("BaseTempC,abc", "TargetTempC,", "DT,1e-6x", "DefaultCTE,1.7e-5,", "InitialTemperatureC,abc", "TimestepIts,x",
+                "DynainDynamicRelaxationNrcyck,abc"):
+        key = bad.split(",")[0]
+        lines = [l for l in A139_UNI if not l.startswith(key + ",")] + [bad]
+        opt = a139_therm(lines)
+        d, rc, log = R.run("z2_a139_" + key.lower(), cube, opt)
+        ok, n, red = a139_red(opt, bad, rc, log, "**ThermalLoad,1")
+        check(f"[A139] THERMAL_LOAD '{bad}': 🔴 'opt.txt {n}번째 줄'·(블록 **ThermalLoad,1)·그 줄, 종료 코드 1, 열 덱 없음",
+              ok and not R.read(d, "model_therm.k"), f"rc={rc} red={red!r} " + log[-400:])
+    # *Mode 의 모드 ID·블록 머리 ID
+    for bad, opt, block, why in (
+            ("THERMAL_LOAD,x", a139_therm(A139_UNI, mode="THERMAL_LOAD,x"), "*Mode", "*Mode 모드 ID 가 수가 아님(int)"),
+            ("THERMAL_LOAD", a139_therm(A139_UNI, mode="THERMAL_LOAD"), "*Mode", "*Mode 모드 ID 가 없음(칸 모자람 — IndexError)"),
+            ("**ThermalLoad,x", a139_therm(A139_UNI, head="**ThermalLoad,x"), None, "블록 머리 ID 가 수가 아님")):
+        d, rc, log = R.run("z2_a139_mode", cube, opt)
+        ok, n, red = a139_red(opt, bad, rc, log, block)
+        check(f"[A139] {why} '{bad}': 🔴 'opt.txt {n}번째 줄'" + (f"·(블록 {block})" if block else "") + "·그 줄, 종료 코드 1",
+              ok, f"rc={rc} red={red!r} " + log[-400:])
+    # 다른 모드의 숫자 칸 — DROP RunID·REMESH_TETRA 하위 키·CONTACT_AUTO_DECOMPOSITION·ELASTIC_TO_RIGID·PART_TRANSLATE 꼴 검사
+    remesh = "*Inputfile\nmodel.k\n*Mode\nREMESH_TETRA,1\n**RemeshTetra,1\n*PID,1\n*SmoothingIterations,2.5\n**EndRemeshTetra\n*End\n"
+    cad = ("*Inputfile\nmodel.k\n*Mode\nCONTACT_AUTO_DECOMPOSITION,1\n**ContactAutoDecomposition,1\nSearchMarginX,abc\n"
+           "**EndContactAutoDecomposition\n*End\n")
+    e2r = "*Inputfile\nmodel.k\n*Mode\nELASTIC_TO_RIGID,1\n**ElasticToRigid,1\n*PIDExcept,2,a\n**End\n*End\n"
+    ptr = "*Inputfile\nmodel.k\n*Mode\nPART_TRANSLATE,1\n**PartTranslate,1\nTranslate,1,2\n**EndPartTranslate\n*End\n"
+    for name, opt, bad, block, extra in (
+            ("drop", R.drop([0], "RunID,101,x\n"), "RunID,101,x", "**DropAttitude,1", None),
+            ("remesh", remesh, "*SmoothingIterations,2.5", "**RemeshTetra,1", None),
+            ("cad", cad, "SearchMarginX,abc", "**ContactAutoDecomposition,1", None),
+            ("e2r", e2r, "*PIDExcept,2,a", "**ElasticToRigid,1", None),
+            ("ptr", ptr, "Translate,1,2", "**PartTranslate,1", "형식이어야 합니다")):
+        d, rc, log = R.run("z2_a139_" + name, cube, opt)
+        ok, n, red = a139_red(opt, bad, rc, log, block)
+        check(f"[A139] {block} '{bad}': 🔴 'opt.txt {n}번째 줄'·(블록 {block})·그 줄" + (f"·'{extra}'" if extra else "") + ", 종료 코드 1",
+              ok and (extra is None or extra in red), f"rc={rc} red={red!r} " + log[-400:])
+    # 지금 종료 코드 0 인 입력은 그대로 — KooDynaFloat 기본값 칸·모르는 줄·하위 블록의 못 읽은 줄(A113 ⚠️)
+    for bad, why in (("DynainDynamicRelaxationTol,abc", "KooDynaFloat 칸(기본값 0)"), ("BaseTempC", "쉼표 없는 줄(모르는 줄 Warning)"),
+                     ("PartCTE\n1,x\nEndPartCTE", "하위 블록의 못 읽은 줄(A113 ⚠️)")):
+        d, rc, log = R.run("z2_a139_keep", cube, a139_therm(A139_UNI + [bad]))
+        check(f"[A139] 그대로 — {why} '{bad.splitlines()[0]}': 종료 코드 0 · '🔴 옵션 파일' 없음 · 열 덱을 쓴다",
+              rc == 0 and "🔴 옵션 파일" not in log and bool(R.read(d, "model_therm.k")), f"rc={rc} " + log[-400:])
+
+
+ITEMS = {"a136": a136, "a138": a138, "a139": a139}
 
 
 def main():

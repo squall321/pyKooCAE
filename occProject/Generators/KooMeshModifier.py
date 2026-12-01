@@ -81,14 +81,23 @@ class _OptionBlocks(dict):
 
 
 class _CountedLines:
-    """옵션 파일 읽기 — readline 마다 줄 번호(lineno, 1 부터)를 센다. 읽지 못한 줄 알림에 줄 번호를 붙인다(미룬 일 A113)."""
+    """옵션 파일 읽기 — readline 마다 줄 번호(lineno, 1 부터)를 센다. 읽지 못한 줄 알림에 줄 번호를 붙인다(미룬 일 A113). last 는 마지막으로
+    읽은 줄, block 은 열린 '**' 블록 머리 줄(**End… 에서 닫힌다 — 그 안의 '*PID' 같은 하위 키는 바꾸지 않는다), 열린 블록이 없으면 마지막
+    '*' 줄(*Mode 등) — 옵션 줄을 읽다 멈추면 ImportOption 이 짚는다(미룬 일 A139)."""
     def __init__(self, f):
-        self._f, self.lineno = f, 0
+        self._f, self.lineno, self.last, self.block = f, 0, "", ""
+        self.name = os.path.basename(getattr(f, "name", "") or "")
 
     def readline(self):
         line = self._f.readline()
         if line:
             self.lineno += 1
+            self.last = line
+            s = line.strip()
+            if s.lower().startswith("**end"):
+                self.block = ""
+            elif s.startswith("**") or (s.startswith("*") and not self.block.startswith("**")):
+                self.block = s
         return line
 
 
@@ -189,6 +198,24 @@ class KooMeshModifier(KooSimulationGenerator):
         return scenarios
 
     def ImportOption(self, fileName):
+        """옵션 파일을 읽는다(_ImportOptionFile). 옵션 줄의 숫자 칸(int·float)·칸 모자람으로 죽던 남은 자리 — THERMAL_LOAD 최상위 키,
+        *Mode 의 모드 ID, 블록 머리 ID, 모드마다 숫자 키 — 는 traceback 대신 옵션 파일 이름·줄 번호·그 줄·원인을 짚고 🔴 종료 코드 1(미룬 일
+        A139 — A113·A134 의 _CountedLines 줄 번호). 칸마다 감싸는 대신 옵션 읽기 하나를 감싼다: 예전에 traceback 이던 입력만 여기 닿고, 지금
+        종료 코드 0 인 입력(블록 안 try·KooDynaFloat 의 기본값 등)은 그대로다."""
+        self._optLines = None
+        try:
+            return self._ImportOptionFile(fileName)
+        except (ValueError, IndexError) as e:
+            f = self._optLines
+            if f is None or not f.lineno:   # 옵션 파일을 읽기 전(레시피 펼치기 등) — 예전 그대로
+                raise
+            line = f.last.strip()
+            why = "칸이 모자란다(쉼표 뒤 값이 빠졌는지 볼 것)" if isinstance(e, IndexError) else "숫자 칸에 수가 아닌 값이나 맞지 않는 꼴이 있다"
+            block = f"(블록 {f.block})" if f.block and f.block != line else ""
+            print(f"🔴 옵션 파일 {f.name} {f.lineno}번째 줄을 읽지 못했다{block} — {why}: {line!r} ({e}) (종료 코드 1)")
+            sys.exit(1)
+
+    def _ImportOptionFile(self, fileName):
         filePath = os.path.join(self.curDir, fileName)
         # *Recipe,<이름>[,<판>] 이 있으면 MCP 레시피 등록소의 판을 펼친 옵션 글(<옵션>_recipe.txt)을 읽는다 — 없으면 그대로
         from KooRecipeOption import RecipeError, expand_option_file
@@ -200,6 +227,7 @@ class KooMeshModifier(KooSimulationGenerator):
 
         with open(filePath, "r") as optFile:
             f = _CountedLines(optFile)   # f.lineno = 마지막으로 읽은 줄 번호(읽지 못한 줄 알림 — A113)
+            self._optLines = f           # 숫자 칸에서 멈추면 ImportOption 이 그 줄을 짚는다(A139)
             line = f.readline().strip()
             line = line.replace('\n','')
             while True:

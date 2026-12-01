@@ -352,7 +352,8 @@ KooMeshModifier drop_attitude.txt
 - **잘못된 모드**: `*Mode` 블록에서 알 수 없는 키워드를 만나면 `print("Invalid mode"); exit()` 로 프로세스가 즉시 종료된다 (KooMeshModifier.py:337-339).
 - **빈 줄/주석 처리 비일관성**: 구형 블록(`**DropAttitude`, `**Transform`)은 빈 줄에서 블록을 닫고, 신형 블록(`**VibrationLoad`, `**ThermalLoad`, `**MergeK`)은 빈 줄을 skip 한다 (KooMeshModifier.py:1359-1360 vs 2254). 멀티라인 LoadCurve 등에 빈 줄을 넣을 때 구형/신형 구분 필요. 항상 `**End<...>` 마커를 명시할 것.
 - **DropAttitude 헤더 매칭의 단일 `*`**: 다른 블록과 달리 `*dropattitude` 로 검사되므로 (KooMeshModifier.py:1347), 헤더 철자에 다른 `*<something>` 키워드 substring 이 섞이지 않도록 주의.
-- **modeID 무결성**: `svector[1]` 을 `int()` 로 강제 변환하므로 modeID 누락/비정수 시 예외 발생 (KooMeshModifier.py:245 등).
+- **modeID 무결성**: `svector[1]` 을 `int()` 로 강제 변환하므로 modeID 누락/비정수면 읽지 못한다 (KooMeshModifier.py:245 등).
+- **숫자 칸을 읽지 못하면**: 정수·실수 칸(*Mode 의 모드 ID, 블록 머리 ID, `**ThermalLoad` 의 `BaseTempC`·`DT` 같은 숫자 키, 모드마다 `int()`·`float()` 로 읽는 칸)에 수가 아닌 값이 있거나 쉼표 뒤 값이 빠지면 `🔴 옵션 파일 opt.txt 9번째 줄을 읽지 못했다(블록 **ThermalLoad,1) — 숫자 칸에 수가 아닌 값이나 맞지 않는 꼴이 있다: 'BaseTempC,abc' (…) (종료 코드 1)` 로 옵션 파일 이름·줄 번호·블록·그 줄을 짚고 멈춘다(`ImportOption` 이 옵션 읽기 하나를 감싼다 — 2026-12-01 A139, 예전엔 ValueError·IndexError traceback). 블록이 따로 받는 줄(VIBRATION_LOAD·THERMAL_LOAD 하위 블록의 ⚠️ 등)과 기본값으로 읽던 칸(KooDynaFloat — 높이·속도 등)은 예전 그대로다.
 - **옵션 파일과 .k 동일 디렉토리 가정**: `ImportOption()` 이 `os.path.join(self.curDir, fileName)` 으로 경로를 구성한다 (KooMeshModifier.py:155).
 
 ---
