@@ -25,6 +25,7 @@
 | **P4** | VolumeProportional 노출 | ✅ 2026-11-28 A62 — `relative_mode` Explicit·VolumeProportional(별칭 volume_proportional) 세 소스 모두, VolumeProportional 은 PartList(+ ReferencePart, 회로별 가능)·계수 1.0 만. MassProportional 은 KMM 미지원이라 prepare 에서 멈춤 |
 | **P5** | (옵션) node/segment — KooMeshModifier 확장 | 대기 |
 | **P6** | 회로 자동 제안 helper | ✅ 2026-11-28 A64 — `Runner/CircuitSuggester.py` + `KooChainRun suggest-circuits` (검토용 JSON, 자동 적용 없음, `--token` 은 첫 토막 묶기) |
+| **회귀·예제** | R1~R10 + Examples/vibration_source | ✅ 2026-11-28 A67 — `tests/test_vibration_regression.py`(R1·R2·R3·R4·R7·R8·R9 바꾸기 전 a4714f9 와 바이트 대조, R5·R6·R10 은 건너뜀 — 빌드·throttle 없음), 예제 6 개(`Examples/vibration_source/*.json` + `vibration_curves/*.csv`, MinimumModel.k PID), EXAMPLES.md 를 구현 기준으로 다시 씀 |
 | **R5 곡선** | CSV 곡선·곡선 사전 | ✅ 2026-11-28 A65 — base_curve kind `csv`(별칭 `csv_file`)·`library_lookup`, source_type `curve_library`(곡선마다 DOE, DOE 마다 곡선). prepare 에서 읽어 runner_config 에 점으로 |
 
 ---
