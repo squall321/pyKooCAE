@@ -19,6 +19,7 @@ from OCC.Core.gp import gp_Pnt, gp_Trsf, gp_Dir, gp_Ax1, gp_Vec
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
 from scipy.spatial import KDTree
 from KooCAEManager.KooOperator import *
+from KooCAEManager.KooDefine import _keep10   # 덱 값을 지키는 10칸 실수(미룬 일 A13)
 class Node:
     __slots__ = ('id','x','y','z','tc','rc','elems',
                 'coordinate','displacement','velocity','acceleration',
@@ -613,10 +614,10 @@ class NodeSetListGenerate:
         keyword = "*SET_NODE_LIST_GENERATE\n"
         keyword += "$$     NID       da1       da2       da3       da4    SOLVER       ITS\n"
         sid = format(self.sid+startID,">10")
-        da1 = format(self.da1,">10.4e")
-        da2 = format(self.da2,">10.4e")
-        da3 = format(self.da3,">10.4e")
-        da4 = format(self.da4,">10.4e")
+        da1 = _keep10(self.da1, ">10.4e")
+        da2 = _keep10(self.da2, ">10.4e")
+        da3 = _keep10(self.da3, ">10.4e")
+        da4 = _keep10(self.da4, ">10.4e")
         solver = format(self.solver,">10")  
         its = format(self.its,">10")
         keyword += f"{sid}{da1}{da2}{da3}{da4}{solver}{its}\n"
@@ -685,10 +686,10 @@ class NodeSet:
             keyword = "*{setKeyword}\n".format(setKeyword=self.setKeyword)
         keyword += "$$     NID       da1       da2       da3       da4    SOLVER       ITS\n"
         sid = format(self.sid+startID,">10")
-        da1 = format(self.da1,">10.4e")
-        da2 = format(self.da2,">10.4e")
-        da3 = format(self.da3,">10.4e")
-        da4 = format(self.da4,">10.4e")
+        da1 = _keep10(self.da1, ">10.4e")
+        da2 = _keep10(self.da2, ">10.4e")
+        da3 = _keep10(self.da3, ">10.4e")
+        da4 = _keep10(self.da4, ">10.4e")
         solver = format(self.solver,">10")
         its = format(self.its,">10")
         keyword += f"{sid}{da1}{da2}{da3}{da4}{solver}{its}\n"                    
@@ -719,10 +720,10 @@ class NodeSet:
             stream.write("*{setKeyword}\n".format(setKeyword=self.setKeyword))
         stream.write("$$     NID       da1       da2       da3       da4    SOLVER       ITS\n")
         sid = format(self.sid+startID,">10")
-        da1 = format(self.da1,">10.4e")
-        da2 = format(self.da2,">10.4e")
-        da3 = format(self.da3,">10.4e")
-        da4 = format(self.da4,">10.4e")
+        da1 = _keep10(self.da1, ">10.4e")
+        da2 = _keep10(self.da2, ">10.4e")
+        da3 = _keep10(self.da3, ">10.4e")
+        da4 = _keep10(self.da4, ">10.4e")
         solver = format(self.solver,">10")
         its = format(self.its,">10")
         stream.write(f"{sid}{da1}{da2}{da3}{da4}{solver}{its}\n")

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from KooCAEManager.KooDefine import _keep10   # 덱 값을 지키는 10칸 실수(미룬 일 A13)
 
 _EMPTY_WARNED = set()   # 빈 세그먼트 셋 알림은 셋마다 한 번(같은 모델을 여러 번 쓰는 Fast DOE 등)
 
@@ -85,10 +86,10 @@ class KooSegmentSet:
         keyword += "*SET_SEGMENT_TITLE\n"
         keyword += format(self.name, ">80") + "\n"
         keyword += format(self.sid + startID, ">10")
-        keyword += format(self.da1, ">10.3f")
-        keyword += format(self.da2, ">10.3f")
-        keyword += format(self.da3, ">10.3f")
-        keyword += format(self.da4, ">10.3f")
+        keyword += _keep10(self.da1, ">10.3f")
+        keyword += _keep10(self.da2, ">10.3f")
+        keyword += _keep10(self.da3, ">10.3f")
+        keyword += _keep10(self.da4, ">10.3f")
         keyword += format(self.solver, ">10")
         keyword += format(self.its, ">10")
         keyword += "\n"
@@ -99,10 +100,10 @@ class KooSegmentSet:
             n2 = format(segment[1], ">10")
             n3 = format(segment[2], ">10")
             n4 = format(segment[3], ">10")
-            da1 = format(attribute[0], ">10.3f")
-            da2 = format(attribute[1], ">10.3f")
-            da3 = format(attribute[2], ">10.3f")
-            da4 = format(attribute[3], ">10.3f")
+            da1 = _keep10(attribute[0], ">10.3f")
+            da2 = _keep10(attribute[1], ">10.3f")
+            da3 = _keep10(attribute[2], ">10.3f")
+            da4 = _keep10(attribute[3], ">10.3f")
             keyword += n1 + n2 + n3 + n4 + da1 + da2 + da3 + da4 + "\n"
         return keyword
     
@@ -113,10 +114,10 @@ class KooSegmentSet:
         stream.write("*SET_SEGMENT_TITLE\n")
         stream.write(format(self.name, ">80") + "\n")
         stream.write(format(self.sid + startID, ">10"))
-        stream.write(format(self.da1, ">10.3f"))
-        stream.write(format(self.da2, ">10.3f"))
-        stream.write(format(self.da3, ">10.3f"))
-        stream.write(format(self.da4, ">10.3f"))
+        stream.write(_keep10(self.da1, ">10.3f"))
+        stream.write(_keep10(self.da2, ">10.3f"))
+        stream.write(_keep10(self.da3, ">10.3f"))
+        stream.write(_keep10(self.da4, ">10.3f"))
         stream.write(format(self.solver, ">10"))
         stream.write(format(self.its, ">10"))
         stream.write("\n")
@@ -127,10 +128,10 @@ class KooSegmentSet:
             n2 = format(segment[1], ">10")
             n3 = format(segment[2], ">10")
             n4 = format(segment[3], ">10")
-            da1 = format(attribute[0], ">10.3f")
-            da2 = format(attribute[1], ">10.3f")
-            da3 = format(attribute[2], ">10.3f")
-            da4 = format(attribute[3], ">10.3f")
+            da1 = _keep10(attribute[0], ">10.3f")
+            da2 = _keep10(attribute[1], ">10.3f")
+            da3 = _keep10(attribute[2], ">10.3f")
+            da4 = _keep10(attribute[3], ">10.3f")
             stream.write(n1 + n2 + n3 + n4 + da1 + da2 + da3 + da4 + "\n")
               
 class KooSegmentSetManager:

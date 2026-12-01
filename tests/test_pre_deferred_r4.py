@@ -30,7 +30,8 @@
            접촉 ADD_WEAR P1~P6·*BOUNDARY_PZEPOT SF ..... 덱에서 읽고 해석 표시를 세우지만 출력에 쓰지 않는다(rc 0 소실 — 새로
              찾은 것, 실제 덱 3450 개에 없음) — 칸 꼴은 손대지 않았다 ................................... 둔다
            셋 *SET_NODE DA1~4(>10.4e) · *SET_SEGMENT DA1~4·A1~A4 ... 덱(KMM 이 만드는 셋은 0) ................... 고침
-           하중 LOAD_SEGMENT(_SET) 문자열 길 SF·AT ....... 덱 + 진동(스트림 길은 이미 _e10) ..................... 고침(_e10)
+           하중 LOAD_SEGMENT(_SET) SF·AT ...... 흐름 기록기는 이미 _e10(남은 결함 A9). 문자열 기록기는 KMM 출력에 쓰이지 않는다
+             (옛 ExportDynaString — 카드 짜임도 옛 꼴) ........................................................ 둔다
            경계 CONVECTION_SET·TEMPERATURE_SET, 하중 BODY_PARTS·THERMAL_VARIABLE·HEAT_GENERATION·LoadNodes ... VIB·THERMAL·
              KAM 이 셈한 값만 ........................................................................... 둔다
            KMM 이 만드는 D2R(_d2r_num)·NON_REFLECTING, MATERIAL_EXCHANGE(DOE 값 — 출력 파일 이름에도), Mat*Title.Add*(KMM 출력
@@ -352,10 +353,23 @@ def a13_hourglass():
           rc == 0 and h2 and h2[0][0][20:30] == "     0.100" and h2[0][0][40:60] == "     1.500     0.060", f"{h2}")
 
 
+def a13_sets():
+    print("[A13] 셋 — *SET_NODE_LIST DA1~4·*SET_SEGMENT DA1~4·세그먼트 A1~A4 가 덱 값 그대로")
+    extra = ("*SET_NODE_LIST\n" + f10(11, "1.234567", "0.0", "0.0", "0.0") + f10(1, 2, 3, 4)
+             + "*SET_SEGMENT\n" + f10(21, "0.12345", "0.0", "0.0", "0.0") + f10(1, 2, 3, 4, "0.0005", "0.0", "0.0", "0.0"))
+    expect = [("*SET_NODE_LIST", 0, 0, 1, 1.234567, 10), ("*SET_SEGMENT_TITLE", 0, 0, 1, 0.12345, 10),
+              ("*SET_SEGMENT_TITLE", 0, 1, 4, 0.0005, 10)]
+    bad, t, log = a13_run("a13_sets", extra, expect)
+    check("[A13] 셋 칸 — 덱 값 그대로(예전 1.2346e+00·0.123·0.001)", not bad, f"{bad}")
+    ns = P5.rows(t, "*SET_NODE_LIST")
+    check("[A13] 지킴: 0 인 DA 는 예전 글 그대로('0.0000e+00', '     0.000')", ns and ns[0][0][20:30] == "0.0000e+00", f"{ns}")
+
+
 def main():
     only = set(sys.argv[1:])
     for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping), ("a13c", a13_control),
-                     ("a13i", a13_initial), ("a13k", a13_constrained), ("a13h", a13_hourglass)):
+                     ("a13i", a13_initial), ("a13k", a13_constrained), ("a13h", a13_hourglass),
+                     ("a13s", a13_sets)):
         if not only or name in only:
             fn()
     print()
