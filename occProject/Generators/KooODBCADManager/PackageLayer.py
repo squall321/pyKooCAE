@@ -1263,7 +1263,9 @@ class PackageLayerDefined(PackageLayer):
                         L1.Append(rectangle_face)
                         L2 = TopTools_ListOfShape()
                         for cutFace in cutFaceList:
-                            L2.Append(cutFace)
+                            # 자름 면은 z−offset 에 있어 판 면(z)과 겹치지 않는다 — 셸 갈래처럼 z 를 지나는 프리즘으로 세워 자른다(예전엔
+                            # 자름 없는 판을 밀었다, 미룬 일 A130 이어서)
+                            L2.Append(BRepPrimAPI_MakePrism(cutFace,gp_Vec(0,0,offset*2.0)).Shape())
                         cut = BRepAlgoAPI_Cut()
                         cut.SetArguments(L1)
                         cut.SetTools(L2)

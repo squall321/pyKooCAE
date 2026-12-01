@@ -8,6 +8,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K5 — KooAutomatedM
         블록 안이 RFCFillet·RFCChamfer·빈 줄·주석뿐이면 ⚠️ 와 함께 읽은 자름으로 만들고, 그 밖의 줄(뒤 도형·절을 삼킴)이 있었으면
         그 줄을 짚고 🔴 종료 코드 1(K4 A121 꼴). 마지막 줄 "EndRectangleFilletCut"(줄바꿈 없음)·"EndRectangleFilletCut," 옛 꼴은 그대로
         시험은 자식 프로세스 + 시간 제한으로 돈다
+        (이어서 — a130m) 그렇게 닿게 된 RectangleFilletCut 솔리드 Hexa 메시가 판 면(z)을 z−0.5 의 자름 면으로 잘라(겹치지 않음) 자름
+        없는 판을 밀었다 → 셸 갈래처럼 자름 면을 프리즘으로 세워 자른다. 판정은 덱 부피 = 자름 둘을 뺀 판(상대 0.5%, 자름이 빠지면 +13%)
   [A131] PackageLayer.GenerateRectangleTubeShape 솔리드 갈래의 메시 관리자 인자가 self.materialManage·self.nodesetManagerr(오타)라
         솔리드 RectangleTube 메시 모드(Hexa·Tetra)가 AttributeError 로 죽었다 → materialManager·nodesetManager. 판정은 시험이 덱을 직접
         읽어 — 관 파트 하나·요소 꼴·MID, 관 부피 = 바깥 − 안 × 층 두께(평면 형상이라 상대 1e-9)
@@ -538,7 +540,40 @@ def a129():
               and [r["stage"] for r in g["restarts"]] == ["hex_core"] and closed(g), json.dumps(g, ensure_ascii=False)[:900])
 
 
-ITEMS = {"a130": a130, "a131": a131, "a132": a132, "a129": a129}
+# ---------------------------------------------------------------- A130 이어서(새로 찾은 것)
+# RectangleFilletCut 메시 — Hexa 갈래가 판 면(z)을 z−0.5 의 자름 면으로 잘라(겹치지 않음) 자름 없는 판을 밀었다(덱 부피 0.4).
+# A130 전에는 블록이 끝나지 않아 닿지 않던 길. Tetra·STEP·셸 갈래는 자름 면을 프리즘으로 세워 자른다
+A130M_PKG = ("*Layer,Board\nLocation,0,0,0\nThickness,0.2\nMeshGenerationType,Solid,{mt}\nMeshPath,PackageMesh\nMeshSizeInPlane,0.05\n"
+             "NumberofElementinThickness,2\nMaterialID,1\nRectangleFilletCut,0.0,0.0,2.0,1.0\nRFCFillet,-0.5,0.0,0.4,0.3,0.05\n"
+             "RFCChamfer,0.5,0.0,0.4,0.3,0.05\nEndRectangleFilletCut\n*Material\nmat.txt\n*End\n")
+
+
+def a130m():
+    print("[A130 이어서] RectangleFilletCut 메시 — Hexa 가 자름을 빼지 않은 판을 밀었다(자름 면이 판 면과 다른 높이)")
+    d = BASE / "a130m"
+    d.mkdir()
+    plate = 0.2 * (2.0 - (0.12 - (4.0 - 3.141592653589793) * 0.0025) - (0.12 - 2 * 0.0025))
+    for mt, kind in (("Hexa", (8, 6)), ("Tetra", (4,))):
+        w = d / mt
+        w.mkdir()
+        (w / "mat.txt").write_text(MAT)
+        (w / "rfc.txt").write_text(A130M_PKG.format(mt=mt))
+        prc, out = kam(["PKG", "rfc.txt", w, "false"], w, timeout=600)
+        ok = prc == 0 and "Complete Exporting DynaMesh" in out and (w / "rfc.k").exists()
+        check(f"{mt}: KAM PKG rc 0 · 'Complete Exporting DynaMesh'", ok, f"rc={prc} " + out[-800:])
+        if not ok:
+            continue
+        parts = deck_parts(w / "rfc.k")
+        rfc = {k: v for k, v in parts.items() if k.startswith("Board_RectangleFilletCutMesh")}
+        v = next(iter(rfc.values()), {})
+        check(f"  {mt}: 파트 Board_RectangleFilletCutMesh<번호> 하나 · 요소 {'·'.join(map(str, kind))}절점 · 부피 양수 · MID 1",
+              len(rfc) == 1 and v.get("n", 0) > 0 and set(v.get("kinds", {})) <= set(kind) and kind[0] in v.get("kinds", {})
+              and v.get("neg") == 0 and v.get("mid") == 1, json.dumps(parts)[:600])
+        check(f"  {mt}: 판 부피 = 자름 둘을 뺀 판 {plate:.6g}(상대 0.5% — 모깎기 호를 선분으로; 자름이 빠지면 0.4, +13%)",
+              rfc and abs(v["vol"] - plate) <= 5e-3 * plate, f"{v.get('vol')!r} vs {plate!r}")
+
+
+ITEMS = {"a130": a130, "a131": a131, "a132": a132, "a129": a129, "a130m": a130m}
 
 
 def main():
