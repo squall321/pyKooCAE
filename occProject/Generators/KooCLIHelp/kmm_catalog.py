@@ -1390,8 +1390,9 @@ Workers,4
             "않으므로 다른 모드 결과가 사라지고, DROP_ATTITUDE 뒤면 그 바닥판까지 기기 질량으로 센다. KooChainRun 도 혼자 돌린다.",
             "덱을 읽은 뒤 rc 1: 요소가 있는데 밀도가 없는 파트, 없는 ExcludePart PID, KMM 이 읽지 않고 남긴 *INCLUDE(*PreserveIncludes·IGA) "
             "에 요소가 있음(PASSTHROUGH_INCLUDE_PARTS). 시작할 때 작업 폴더의 지난 <모델>_* 산출 다섯 개를 지운다.",
-            "리더가 요소를 버리면(예: *PART_INERTIA 파트) 표는 써도 rc 3 이다 — '[RIGID_DROP_ENDTIME] tables were written, but the "
-            "reader dropped elements' 줄: 질량특성·껍질·종료 시간에 그 파트가 빠졌을 수 있다.",
+            "리더가 요소를 버리면(예: *PART_PRINT 파트) 표는 써도 rc 3 이다 — '[RIGID_DROP_ENDTIME] tables were written, but the "
+            "reader dropped elements' 줄: 질량특성·껍질·종료 시간에 그 파트가 빠졌을 수 있다. *PART_INERTIA(옵션 차례 무관)는 파트로 "
+            "읽는다 — 질량·무게중심·관성은 카드 그대로 한 번(요소 밀도 질량은 세지 않음), 요소는 껍질·외곽면에 들어간다.",
             "로그 표지: [RigidDropEndtime] START·REMOVED·WROTE·DONE(rule=…)·WARNING PresimStrongContact ignored …, [RigidBody] "
             "UNITS·EXCLUDE·WARNING(EXCLUDED_PART·SPC_ON_DEVICE_PART …), "
             "[presim] 진행. 사전 해석 실패는 'RIGID_DROP_ENDTIME failed' (rc 1)."],

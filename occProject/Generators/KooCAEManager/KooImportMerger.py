@@ -359,6 +359,7 @@ def _merge_managers(target_importer, new_importer, off=None):
     _merge_dampings(target_importer, new_importer, off, handled)
     walls, wall_pids = _merge_rigidwalls(target_importer, new_importer, off, handled)
     _merge_raw_d2r(target_importer, new_importer, off, walls, handled)
+    _merge_part_inertia(target_importer, new_importer, off, handled)   # *PART_INERTIA 원문 줄의 번호(미룬 일 A01)
     pm = target_importer.partManager
     pm.maxID = max([pm.maxID or 0] + pids + wall_pids)   # 옮긴 CNRB·DISPLAY 벽 PID 뒤에서 다음 모드가 새 파트 번호를 받게
     return handled
@@ -767,6 +768,58 @@ def _merge_raw_d2r(target_importer, new_importer, off, walls, handled):
         _lost("D2R 세트", sorted({r[0] for r in bad}), len(bad),
               "; ".join(f"*{r[0]}" + (f" SWSET {r[4]}" if r[4] is not None else f" 블록 {r[1] + 1}") + f": {r[3]}" for r in bad[:4])
               + (" …" if len(bad) > 4 else ""))
+
+
+def _merge_part_inertia(target_importer, new_importer, off, handled):
+    """가져온 덱의 *PART_…INERTIA… 파트(미룬 일 A01 — 리더가 파트로 읽고 관성·옵션 카드는 원문 줄 보기 inertiaCards 로 지닌다)는 다른
+    파트처럼 번호를 밀어 합쳤다. 그 원문 줄의 번호도 같이 민다 — 카드 2 PID, 관성 카드 1 NODEID(절점), ATTACHMENT_NODES 카드 ANSID(절점
+    셋). 좌표계 CID 는 병합이 번호를 보존한다(_merge_defines). 민 블록을 기준 덱 원문에 더하고 해석 표시를 세운다 — TRANSFORM·DROP 원점
+    이동(inertia_bodies)이 기준 덱 원문에서 몸체를 찾는다. 칸에 들지 않는 번호는 🔴 카드 소실(종료 코드 3)."""
+    from KooCAEManager.KooDynaKeyword import _card_fields, _whole_int
+    sraw = getattr(new_importer.dynaManager, "_raw_keyword_dict", None) or {}
+    traw = getattr(target_importer.dynaManager, "_raw_keyword_dict", None) or {}
+    tinterp = target_importer.keywordInterpreted
+    blocks, bad = {}, []
+    for part in list(new_importer.partManager.parts.values()):
+        cards = getattr(part, "inertiaCards", None)
+        if cards is None:
+            continue
+        kw, b, fmt = str(getattr(part, "dynaPartKeyword", "*PART_INERTIA")).lstrip("*"), cards.block, cards.fmt
+        c3 = _card_fields(str(b[cards.positions[0]]), fmt, 6)
+        edits = []
+        if cards.card2 is not None and _whole_int(_card_fields(str(b[cards.card2]), fmt, 1)[0]) != part.id:
+            edits.append((cards.card2, 0, part.id, "PID"))
+        nodeid = _whole_int(c3[5])
+        if nodeid is not None and nodeid > 0 and off.get('nid'):
+            edits.append((cards.positions[0], 5, nodeid + off['nid'], "NODEID"))
+        toks = kw.split("_")
+        if "ATTACHMENT" in toks:   # 카드 10 — 관성 카드(IRCS=1 이면 넷) 뒤 REPOSITION·CONTACT·PRINT 다음(R16 카드 차례)
+            j = 3 + (_whole_int(c3[4]) == 1) + sum(o in toks for o in ("REPOSITION", "CONTACT", "PRINT"))
+            ansid = _whole_int(_card_fields(str(b[cards.positions[j]]), fmt, 1)[0]) if j < len(cards.positions) else None
+            if ansid is not None and ansid > 0 and off.get('nsid'):
+                edits.append((cards.positions[j], 0, ansid + off['nsid'], "ANSID"))
+        for p, k, v, what in edits:
+            line = _put_field(b[p], k, 10, v)
+            if line is None:
+                bad.append(f"*{kw} PID {part.id} {what} {v}")
+                continue
+            b[p] = line
+        blocks.setdefault(kw, {})[id(b)] = b
+    for kw, bs in blocks.items():
+        if traw.get(kw) and not tinterp.get(kw, False):   # 기준 덱의 같은 키워드가 원문(long 등)이면 더하면 그 원문이 빠진다
+            print(f"  ⚠️ [IMPORT_MERGE_K] 기준 덱의 *{kw} 가 원문이라 가져온 *{kw} 블록을 기준 덱 원문에 더하지 않는다 — 가져온 파트는 "
+                  f"그대로 쓰지만, 같은 실행의 TRANSFORM·DROP 원점 이동이 그 몸체 무게중심을 옮기지 않는다")
+            continue
+        for b in bs.values():
+            src_bi = next((i for i, x in enumerate(sraw.get(kw) or []) if x is b), 0)
+            _append_raw_block(target_importer, kw, b, new_importer, src_bi)
+        tinterp[kw] = True
+        handled.add(kw)
+    if bad:
+        from KooCAEManager.KooElement import note_content_loss
+        print(f"  🔴 [IMPORT_MERGE_K] 가져온 *PART_INERTIA 카드 번호 {len(bad)}개를 밀지 못했다(민 번호가 10칸에 들지 않는다 — 원래 번호 "
+              f"그대로 남아 기준 덱 절점·셋을 가리킨다): {'; '.join(bad[:4])}{' …' if len(bad) > 4 else ''}")
+        note_content_loss("IMPORT_MERGE_K — 가져온 *PART_INERTIA 카드 번호", len(bad))
 
 
 # 기준 덱 설정을 쓰므로 옮기지 않아도 되는 것(알리기만 한다). *PARAMETER 는 읽을 때 값을 이미 넣었다

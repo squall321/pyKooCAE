@@ -439,9 +439,9 @@ def test_rde_rc3(tmp):
     w.mkdir()
     box_model(w / "box.k")
     f10 = lambda *v: "".join(f"{str(x):>10s}" for x in v)  # noqa: E731
-    text = (w / "box.k").read_text().replace("*NODE", "\n".join(   # *PART_INERTIA 파트 — 리더가 그 파트의 요소를 버린다
-        ["*PART_INERTIA", "INERTIA_BLOCK", f10(3, 1, 1), f10("6.25", "6.25", "1.5", "1.0e-6", 0, 0),
-         f10("1.0e-6", "0.0", "0.0", "1.0e-6", "0.0", "1.0e-6"), f10("0.0", "0.0", "0.0", "0.0", "0.0", "0.0")]) + "\n*NODE", 1)
+    # *PART_PRINT 파트 — 리더가 그 파트의 요소를 버린다(*PART_INERTIA 는 미룬 일 A01 부터 파트로 읽어 이 갈래를 타지 않는다)
+    text = (w / "box.k").read_text().replace("*NODE", "\n".join(
+        ["*PART_PRINT", "PRINT_BLOCK", f10(3, 1, 1), f10(0)]) + "\n*NODE", 1)
     lines = text.splitlines()
     i = lines.index("*ELEMENT_SOLID") + 1
     lines[i] = lines[i][:8] + f"{3:8d}" + lines[i][16:]

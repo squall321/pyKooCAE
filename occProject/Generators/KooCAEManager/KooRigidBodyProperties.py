@@ -18,7 +18,10 @@
   - 원문만 있는 키워드
       *ELEMENT_MASS_PART(_SET): ADDMASS(또는 FINMASS − 파트 질량)를 면적·부피 비례로 나눈다(_SET 의 MWD=1 은 질량 비례).
         _SET 은 여러 줄을 더하고, 파트 하나 짜리는 마지막 줄만 쓴다(R16).
-      *PART_INERTIA: TM·무게중심·관성을 카드 그대로 더한다. 리더가 그 파트의 요소를 버리므로 형상(껍질·외곽면)에는 없다 — 경고.
+      *PART_INERTIA: TM·무게중심·관성을 카드 그대로 한 번 더한다. 리더가 파트로 읽은 것(미룬 일 A01 — 카드는 파트가 지닌 원문 줄)은
+        요소를 형상(껍질·외곽면)에만 넣고 밀도 질량은 세지 않는다(R16 *PART Remark 3 — 카드가 몸체 질량 전부다). 그 파트 PID 의
+        *ELEMENT_MASS 는 예전처럼 파트 밖 절점 질량으로 센다. 리더가 원문으로 둔 것(long('+')·나눌 수 없는 블록)은 그 파트 요소를
+        버리므로 형상에 없다 — 경고.
       *CONSTRAINED_NODAL_RIGID_BODY_INERTIA: TM·무게중심·관성을 더한다(이론 매뉴얼 29.1: 강체 질량은 물리 질량 + 절점 질량).
     관성 카드의 비대각 항은 텐서 성분이다(R16 *PART 비고 4: 관성곱과 부호가 반대).
     그 밖에 리더가 해석하지 않는 질량 요소 키워드(*ELEMENT_INERTIA·*ELEMENT_SEATBELT 등)는 세지 않고 경고한다.
@@ -370,11 +373,13 @@ def _inertia_cards(dk, c3, c4, c6, where, warn):
 
 
 def _part_inertia(dk, warn):
-    """원문 *PART_INERTIA(옵션 차례 무관, 한 블록에 여러 파트) → [(PID, 이름, MID, TM, 무게중심, 관성)]."""
+    """*PART_INERTIA(옵션 차례 무관, 한 블록에 여러 파트) → [(PID, 이름, MID, TM, 무게중심, 관성)]. KMM 리더가 파트로 읽은 것(미룬 일
+    A01)은 파트가 지닌 원문 줄 보기(inertiaCards)에서, 리더가 원문으로 둔 것(long('+')·나눌 수 없는 블록)은 원문 블록에서 읽는다."""
     out = []
+    interp = getattr(dk.imp, "keywordInterpreted", {}) or {}
     for kw in list(dk.raw):
         tok = kw.split("_")
-        if tok[0] != "PART" or "INERTIA" not in tok[1:]:
+        if tok[0] != "PART" or "INERTIA" not in tok[1:] or interp.get(kw, False):
             continue
         extra = sum(o in tok for o in ("REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "FIELD"))
         for lines, fmt in dk.blocks(kw, keep_blank=True):
@@ -388,6 +393,16 @@ def _part_inertia(dk, warn):
                     tm, c, inertia = _inertia_cards(dk, c3, dk.fields(lines[k + 3], fmt, 6), c6, f"*{kw} PID {pid}", warn)
                     out.append((pid, lines[k].strip(), dk.int(c2[2], 0), tm, c, inertia))
                 k += 5 + (ircs == 1) + extra
+    for pid, part in dk.imp.partManager.parts.items():
+        cards = getattr(part, "inertiaCards", None)
+        if cards is None:
+            continue
+        lines, fmt = list(cards), cards.fmt
+        c3 = dk.fields(lines[0], fmt, 6)
+        c6 = dk.fields(lines[3], fmt, 7) if dk.int(c3[4], 0) == 1 and len(lines) > 3 else None
+        where = f"{getattr(part, 'dynaPartKeyword', '*PART_INERTIA')} PID {pid}"
+        tm, c, inertia = _inertia_cards(dk, c3, dk.fields(lines[1], fmt, 6), c6, where, warn)
+        out.append((pid, str(getattr(part, "name", "")).strip(), getattr(part, "mid", 0), tm, c, inertia))
     return out
 
 
@@ -476,8 +491,9 @@ def _shell_section_t(part, sec):
     return [x if x > 0 else t[0] for x in t]
 
 
-def _collect(imp, dk, warn):
-    """파트마다 요소를 모은다 → (전역 절점 좌표, 절점 번호→행, {PID: _PartData}, 파트 밖 질량 요소)."""
+def _collect(imp, dk, warn, pin_pids=frozenset()):
+    """파트마다 요소를 모은다 → (전역 절점 좌표, 절점 번호→행, {PID: _PartData}, 파트 밖 질량 요소). pin_pids(*PART_…INERTIA… 파트)의
+    *ELEMENT_MASS 는 파트 밖 질량 요소로 둔다 — 그 파트를 리더가 읽지 않던 때(미룬 일 A01 전)처럼 따로 센다."""
     xyz, row = [], {}
 
     def ix(n):
@@ -503,12 +519,16 @@ def _collect(imp, dk, warn):
                                   f"질량 {mass:g} 을 세지 않는다")
 
     parts, unknown = {}, {}
+    root = _PartData()
     for pid, part in imp.partManager.parts.items():
         d = parts[pid] = _PartData()
         st = None
         for e in part.elementManager.elements.values():
             t, ns = e.type, e.nodes
             if t in ("POINT", "POINT_NSET"):
+                if pid in pin_pids:
+                    add_point(root, e)
+                    continue
                 add_point(d, e)
                 d.n_elem += 1
                 continue
@@ -540,7 +560,7 @@ def _collect(imp, dk, warn):
             d.nodes.update(n.id for n in ns)
     if unknown:
         warn("ELEMENT_TYPE", f"질량을 셀 줄 모르는 요소 형식 {unknown} — 세지 않는다")
-    root, pm = _PartData(), imp.partManager
+    pm = imp.partManager
     holders = [pm.elementManager] + [getattr(p, "elementManager", None) for p in
                                      list(getattr(pm, "partsRigid", {}).values()) + list(getattr(pm, "constrainedParts", {}).values())]
     for em in holders:
@@ -698,7 +718,10 @@ def compute_rigid_body(dyna_importer, exclude_pids=(), units=None, log=print):
                            " (passthrough include carries elements)")
     for f, _ in hidden:
         warn("PASSTHROUGH_INCLUDE_PARTS", f"{f} 는 KMM 이 읽지 않고 *INCLUDE 로 남겼다 — 요소·질량 키워드가 없어 질량에는 영향이 없다")
-    xyz, row, pdata, root = _collect(imp, dk, warn)
+    # *PART_…INERTIA… 파트(리더가 파트로 읽은 것 — 미룬 일 A01): 질량·무게중심·관성은 카드 그대로 한 번만 더한다(아래). 요소의 밀도 질량은
+    # 세지 않고(R16 *PART Remark 3 — 카드가 몸체 질량 전부다) 형상(껍질·외곽면)에만 넣는다
+    pin_parts = {pid for pid, p in imp.partManager.parts.items() if getattr(p, "inertiaCards", None) is not None}
+    xyz, row, pdata, root = _collect(imp, dk, warn, pin_parts)
     if len(xyz) == 0:
         raise ValueError(f"{_TAG} no element nodes — 요소가 있는 파트가 없다")
     x0 = (xyz.min(0) + xyz.max(0)) / 2.0   # 모멘트 기준점(좌표가 커도 자릿수를 잃지 않게)
@@ -762,6 +785,11 @@ def compute_rigid_body(dyna_importer, exclude_pids=(), units=None, log=print):
     noted, recs, sg, no_rho = set(), {}, {}, []
     for pid, d in pdata.items():
         part, w_ = parts_obj[pid], (quiet if pid in out_pids else warn)
+        if pid in pin_parts:   # 외곽면 방향(부호)만 — 질량은 카드 TM(아래 PART_INERTIA)
+            sg[pid] = (_tet_mom(xs[np.asarray(d.tet4, int).reshape(-1, 4)])[1],
+                       _tet_mom(xs[np.asarray(d.tet10, int)[:, :4]])[1] if d.tet10 else np.ones(0),
+                       _hex_mom(xs[np.asarray(d.hex, int).reshape(-1, 8)])[1])
+            continue
         rho, rsrc = _rho_of(part, imp, raw_ro, w_, noted)
         tet, sgt = _tet_mom(xs[np.asarray(d.tet4, int).reshape(-1, 4)])
         t10, sg10 = _Mom(), np.ones(0)
@@ -811,7 +839,8 @@ def compute_rigid_body(dyna_importer, exclude_pids=(), units=None, log=print):
     for pid, (add, fin) in sorted(single.items()):
         r = recs.get(pid)
         if r is None:
-            warn("MASS_PART", f"*ELEMENT_MASS_PART PID {pid}: 읽은 파트가 없다 — 무시")
+            warn("MASS_PART", f"*ELEMENT_MASS_PART PID {pid}: " + ("*PART_INERTIA 파트다 — 몸체 질량은 카드 TM 이라" if pid in pin_parts
+                                                                  else "읽은 파트가 없다 —") + " 무시")
             continue
         add = fin - r["elem"].m if fin > 0 else add
         if add <= 0 or r["geo"].m <= 0:
@@ -865,10 +894,15 @@ def compute_rigid_body(dyna_importer, exclude_pids=(), units=None, log=print):
             excl_by_pid[pid]["mass"] = tm
             continue
         total.add(_body_mom(tm, c - x0, inertia))
-        part_list.append({"pid": pid, "name": nm, "n_elements": 0, "mass": tm, "com": c, "volume": 0.0,
+        n_el = pdata[pid].n_elem if pid in pin_parts else 0
+        part_list.append({"pid": pid, "name": nm, "n_elements": n_el, "mass": tm, "com": c, "volume": 0.0,
                           "rho": raw_ro.get(mid, (0.0, None))[0], "inertia_com": inertia, "mass_source": "PART_INERTIA"})
-        warn("PART_INERTIA", f"PID {pid} ({nm}): 질량 TM={tm:g}·무게중심·관성은 카드 그대로 더했다. KMM 리더는 이 파트의 "
-                             f"요소를 버리므로 껍질·외곽면에 형상이 없다")
+        if pid in pin_parts:
+            warn("PART_INERTIA", f"PID {pid} ({nm}): 질량 TM={tm:g}·무게중심·관성은 카드 그대로 더했다. 요소 {n_el}개의 밀도 질량은 "
+                                 f"세지 않고(R16 *PART Remark 3 — 카드가 몸체 질량 전부다) 껍질·외곽면 형상에만 넣었다")
+        else:
+            warn("PART_INERTIA", f"PID {pid} ({nm}): 질량 TM={tm:g}·무게중심·관성은 카드 그대로 더했다. KMM 리더는 이 파트의 "
+                                 f"요소를 버리므로 껍질·외곽면에 형상이 없다")
     for pid, tm, c, inertia in cnrb:
         if pid in out_pids:
             excl_by_pid[pid]["mass"] = tm

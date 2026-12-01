@@ -10623,6 +10623,112 @@ class PartContact(DynaKeyword):
                 stream.write("$$      FS        FD        DC        VC      OPTT       SFT       SSF    CPARM8\n")
                 stream.write(contact + "\n")
 
+
+# *PART_{OPTION…} 옵션마다 관성 카드 뒤에 오는 카드 수(R16 *PART — 옵션은 이름 안에서 차례가 자유롭다. 카드 7 REPOSITION·8 CONTACT·
+# 9 PRINT·10 ATTACHMENT_NODES·11 FIELD 가 한 장씩, AVERAGED 는 카드가 없다)
+_PART_OPTION_CARDS = {"INERTIA": 0, "REPOSITION": 1, "CONTACT": 1, "PRINT": 1, "ATTACHMENT_NODES": 1, "AVERAGED": 0, "FIELD": 1}
+
+
+def part_inertia_option_cards(kw):
+    """*PART_…INERTIA… 키워드 이름 → 관성 카드 뒤에 오는 옵션 카드 수(미룬 일 A01). INERTIA 가 없거나 모르는·겹친 옵션이면 None."""
+    if not isinstance(kw, str) or not kw.startswith("PART_"):
+        return None
+    toks = [t.replace("-", "_") for t in kw[5:].replace("ATTACHMENT_NODES", "ATTACHMENT-NODES").split("_")]
+    if "INERTIA" not in toks or len(set(toks)) != len(toks) or any(t not in _PART_OPTION_CARDS for t in toks):
+        return None
+    return sum(_PART_OPTION_CARDS[t] for t in toks)
+
+
+def part_inertia_groups(block, extra, fmt):
+    """*PART_…INERTIA… 원문 블록 → (개체마다 (제목 자리, 카드 2 자리, [관성·옵션 카드 자리…]), 까닭). 나눌 수 없으면 (None, 까닭).
+    개체 = 제목·카드 2·관성 카드 3·4·5(IRCS=1 이면 카드 6 도)·옵션 카드 extra 장(R16 *PART). 카드 6 은 "optional unless IRCS = 1" 이지만
+    IRCS 0 의 카드 6 은 받지 않는다 — KooRigidBodyProperties·KooRawCoordTransform.inertia_bodies 와 같은 자리다. 자리는 블록 안 줄
+    번호(주석 줄은 건너뛴다). 끝 빈 줄은 키워드 사이 띄움이지만, 마지막 개체의 카드가 모자라면 그 자리를 빈 카드로 센다(빈 초기 속도 카드)."""
+    idx = [i for i, ln in enumerate(block) if not str(ln).lstrip().startswith("$")]
+    core = len(idx)
+    while core and not str(block[idx[core - 1]]).strip():
+        core -= 1
+    out, k = [], 0
+    while k < core:
+        if k + 3 > len(idx):
+            return None, f"개체 {len(out) + 1} 의 카드가 {len(idx) - k}장뿐이다(제목·카드 2·관성 카드 1 이 있어야 한다)"
+        ircs = _whole_int(_card_fields(str(block[idx[k + 2]]), fmt, 6)[4])
+        size = 5 + (ircs == 1) + extra
+        if k + size > len(idx):
+            return None, f"개체 {len(out) + 1} 의 카드가 {len(idx) - k}장뿐이다(IRCS {ircs or 0} 이면 {size}장)"
+        pid = _whole_int(_card_fields(str(block[idx[k + 1]]), fmt, 1)[0])
+        if pid is None or pid <= 0:
+            return None, (f"개체 {len(out) + 1} 의 카드 2 첫 칸 {str(block[idx[k + 1]]).strip()[:20]!r} 이 PID 가 아니다"
+                          f"(IRCS 0 인데 카드 6 을 적은 덱이면 카드 차례가 어긋난다)")
+        out.append((idx[k], idx[k + 1], idx[k + 2:k + size]))
+        k += size
+    if not out:
+        return None, "데이터 카드가 없다"
+    return out, ""
+
+
+class InertiaCards:
+    """*PART_…INERTIA… 한 개체의 관성·옵션 카드 — 원문 블록 줄을 가리키는 살아 있는 보기(미룬 일 A01). 파트 기록기가 쓸 때 지금 줄을
+    읽는다: TRANSFORM(KooRawCoordTransform)·DROP 원점 이동(_shift_inertia_centres)이 원문 블록 줄을 고쳐 쓰면 그 글이 그대로 나간다.
+    칸 값은 해석하지 않는다(질량특성은 KooRigidBodyProperties 가 이 줄을 읽는다). fmt 는 블록 형식(None·'i10'), card2 는 카드 2 줄
+    자리(IMPORT_MERGE_K 가 PID 칸을 민다)."""
+
+    def __init__(self, block, positions, fmt, card2=None):
+        self.block, self.positions, self.fmt, self.card2 = block, list(positions), fmt, card2
+
+    def __iter__(self):
+        for p in self.positions:
+            yield str(self.block[p]).rstrip("\r\n")
+
+    def __len__(self):
+        return len(self.positions)
+
+
+class PartInertia(DynaKeyword):
+    """*PART_…INERTIA…(옵션 차례 무관 — R16 *PART) — 제목·카드 2(PID SECID MID EOSID HGID GRAV ADPOPT TMID)는 *PART 처럼 읽어 파트를
+    만들고, 관성 카드(XC YC ZC TM IRCS NODEID · 텐서 · 초기 속도 · IRCS=1 국부 축)와 옵션 카드는 원문 줄 보기(InertiaCards)로 지닌다.
+    예전엔 원문으로만 지나가 그 파트의 요소가 사라졌다(rc 3, 미룬 일 A01). 나눌 수 없는 블록·long('+') 블록이 하나라도 있으면
+    ok=False — 임포터가 예전처럼 원문 그대로 둔다(그 파트의 요소는 읽지 못한다)."""
+
+    def __init__(self, keyword="PART_INERTIA"):
+        super(PartInertia, self).__init__(keyword)
+        self.ok = True
+
+    def parse(self, blocks, fmts=None):
+        extra = part_inertia_option_cards(self.name)
+        fmts = fmts or []
+        why = "옵션 이름을 모른다" if extra is None else ""
+        for bi, block in enumerate(blocks if extra is not None else ()):
+            fmt = fmts[bi] if bi < len(fmts) else None
+            if fmt == "long":
+                why = "long('+') 블록은 KMM 이 20칸으로 읽지 못한다"
+                break
+            groups, why = part_inertia_groups(block, extra, fmt)
+            if groups is None:
+                break
+            for t, c2, rest in groups:
+                card2 = self.parse_whole(str(block[c2]), [10] * 8)
+                card2[1] = _secid_label(card2[1])   # 이름 SECID → 이 덱의 번호(미룬 일 A04)
+                self.parameters.append([str(block[t]).replace("\n", "").replace("\r", "")[:80], card2,
+                                        InertiaCards(block, rest, fmt, c2)])
+        if why:
+            self.ok, self.parameters = False, []
+            print(f"  ⚠️ *{self.name}: {why} — 파트로 읽지 않고 예전처럼 원문 그대로 둔다(그 파트의 요소는 KMM 이 읽지 못한다)")
+
+    def getPartList(self):
+        """[이름, PID, SECID, MID, EOSID, HGID, GRAV, ADPOPT, TMID, 관성·옵션 카드 보기] — *PART_CONTACT 의 getPartList 와 같은 꼴."""
+        return [[name] + list(card2) + [cards] for name, card2, cards in self.parameters]
+
+    def write(self, stream):
+        for name, card2, cards in self.parameters:
+            stream.write(f"*{self.name}\n")
+            stream.write(f"{name}\n")
+            stream.write("$$     PID     SECID       MID     EOSID      HGID      GRAV    ADPOPT      TMID\n")
+            stream.write("".join(f"{str(x):>10}" for x in card2) + "\n")
+            for card in cards:
+                stream.write(card + "\n")
+
+
 class RigidWallGeometricFlatDisplay(DynaKeyword):
     def __init__(self):
         super(RigidWallGeometricFlatDisplay,self).__init__("RIGIDWALL_GEOMETRIC_FLAT_DISPLAY")
@@ -14768,16 +14874,18 @@ class DynaManager():
                               ("SECTION_SOLID_PERI", "SectionSolidPeri"), ("SECTION_SOLID_PERI_TITLE", "SectionSolidPeriTitle"))
 
     def _map_secid_labels(self, keyword_dict):
-        """이름 SECID(R16 *PART Remark 7) → 이 덱의 번호 표를 정한다(미룬 일 A04). *PART·*PART_CONTACT 카드 2 가 이름을 쓰고 KMM 이
-        읽는 단면 카드 1 에 같은 이름이 있으면, 덱의 단면 번호(해석·원문 모두)보다 큰 번호를 첫 쓰임 차례로 매긴다. 어느 *PART 도 쓰지
-        않는 이름 단면은 예전처럼 읽지 않는다(유령 단면 막기 — 리뷰 X). 원문으로 지나가는 *PART 변형(_INERTIA 등)이 같은 이름을
-        쓰면 그 글은 바꿀 수 없어 번호를 매기지 않는다(예전처럼 단면을 버린다). 번호를 매기지 못한 *PART 이름은 🔴 로 알린다."""
+        """이름 SECID(R16 *PART Remark 7) → 이 덱의 번호 표를 정한다(미룬 일 A04). *PART·*PART_CONTACT·*PART_…INERTIA…(미룬 일 A01)
+        카드 2 가 이름을 쓰고 KMM 이 읽는 단면 카드 1 에 같은 이름이 있으면, 덱의 단면 번호(해석·원문 모두)보다 큰 번호를 첫 쓰임 차례로
+        매긴다. 어느 *PART 도 쓰지 않는 이름 단면은 예전처럼 읽지 않는다(유령 단면 막기 — 리뷰 X). 원문으로 지나가는 *PART 변형(_PRINT
+        등, 나눌 수 없는 _INERTIA)이 같은 이름을 쓰면 그 글은 바꿀 수 없어 번호를 매기지 않는다(예전처럼 단면을 버린다). 번호를 매기지
+        못한 *PART 이름은 🔴 로 알린다."""
         import contextlib
         import io
         _secid_labels_set({})
         try:
             fmts = getattr(self, "_block_formats", {}) or {}
-            uses, pc_ok = {}, True   # 이름 → [PID…] (*PART·*PART_CONTACT 카드 2)
+            uses, pc_ok = {}, True   # 이름 → [PID…] (*PART·*PART_CONTACT·*PART_…INERTIA… 카드 2)
+            pin_ok = set()           # 파트로 읽는 *PART_…INERTIA…(미룬 일 A01) — 원문으로 지나가지 않는다
             with contextlib.redirect_stdout(io.StringIO()):
                 rows = []
                 if keyword_dict.get("PART"):
@@ -14789,6 +14897,12 @@ class DynaManager():
                     pc.parse(keyword_dict["PART_CONTACT"])
                     pc_ok = pc.ok
                     rows += pc.getPartList() if pc.ok else []
+                for kw in [k for k in keyword_dict if part_inertia_option_cards(k) is not None and keyword_dict.get(k)]:
+                    pi = PartInertia(kw)
+                    pi.parse(keyword_dict[kw], fmts.get(kw, []))
+                    if pi.ok:
+                        pin_ok.add(kw)
+                        rows += pi.getPartList()
             for row in rows:
                 if len(row) > 2 and _secid_is_label(row[2]):
                     uses.setdefault(str(row[2]).strip(), []).append(str(row[1]).strip())
@@ -14797,7 +14911,8 @@ class DynaManager():
             # 원문으로 지나가는 *PART 변형 — 칸 둘째(SECID 자리)에 그 이름이 있는 줄
             raw_refs = {}
             for kw, blocks in keyword_dict.items():
-                if not isinstance(kw, str) or not kw.startswith("PART") or kw == "PART" or (kw == "PART_CONTACT" and pc_ok):
+                if (not isinstance(kw, str) or not kw.startswith("PART") or kw == "PART" or (kw == "PART_CONTACT" and pc_ok)
+                        or kw in pin_ok):
                     continue
                 kfmts = fmts.get(kw, [])
                 for bi, block in enumerate(blocks):
@@ -16682,6 +16797,15 @@ class DynaManager():
                 dynaKeywordMan.addKeyword(pcontact)
                 while "PART_CONTACT" in lines_with_asterisk:
                     lines_with_asterisk.remove("PART_CONTACT")
+            # *PART_…INERTIA… 도 파트로(미룬 일 A01) — 관성·옵션 카드는 원문 블록 줄 그대로. 나눌 수 없으면 예전처럼 원문
+            for kw in [k for k in dict.fromkeys(lines_with_asterisk) if part_inertia_option_cards(k) is not None and keyword_dict.get(k)]:
+                pinertia = PartInertia(kw)
+                pinertia.parse(keyword_dict[kw], getattr(self, "_block_formats", {}).get(kw, []))
+                if pinertia.ok:
+                    pinertia.write(file)
+                    dynaKeywordMan.addKeyword(pinertia)
+                    while kw in lines_with_asterisk:
+                        lines_with_asterisk.remove(kw)
             print("Part Keywords Read Complete")
             # 강체벽 덱 차례(종류가 섞여도) — 가져오기가 이 차례로 벽을 만든다. 예전엔 종류별로 읽어 덱 차례가 바뀌었다(D2R CODE 1·3 ENTNO·
             # RWFORC 는 정의 차례 — 누적 체인 묶음 W2)

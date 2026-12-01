@@ -165,8 +165,11 @@ def inertia_bodies(dk):
         if tok[0] == "PART" and "INERTIA" in tok[1:]:
             extra = sum(o in tok for o in ("REPOSITION", "CONTACT", "PRINT", "ATTACHMENT", "FIELD"))
             for lines, fmt, block, pos in dk.blocks(kw, keep_blank=True, where=True):
+                # 끝 빈 줄도 마지막 개체의 빈 카드(초기 속도 등)로 센다 — 리더가 파트로 읽을 때와 같은 자리(미룬 일 A01, part_inertia_groups)
+                core, tail = len(lines), list(range(pos[-1] + 1 if pos else 0, len(block)))
+                lines, pos = lines + [str(block[i]) for i in tail], pos + tail
                 k = 0
-                while k + 5 <= len(lines):
+                while k + 5 <= len(lines) and k < core:
                     c2, c3 = dk.fields(lines[k + 1], fmt, 8), dk.fields(lines[k + 2], fmt, 6)
                     if dk.int(c2[0], 0) > 0:
                         yield kw, block, pos, lines, fmt, k + 2

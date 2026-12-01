@@ -1259,6 +1259,30 @@ class KooDynaImporter():
                     created.dynaPartKeyword = "*PART_CONTACT"
                     created.dynaPartExtraCards = [part[9]]
                 self.elementManager[id] = elementManager
+        # *PART_…INERTIA… 도 *PART 처럼 파트로 — 예전엔 원문으로만 지나가 그 파트의 요소가 사라졌다(rc 3, 미룬 일 A01). 관성·옵션 카드는
+        # 원문 블록 줄 보기(InertiaCards)로 지니고 파트 기록기가 그 글을 그대로 쓴다(TRANSFORM·DROP 원점 이동이 고친 원문 줄도 따라간다).
+        # 몸체 질량은 카드 TM 이다 — 질량특성(KooRigidBodyProperties)·진동 질량은 이 파트 요소의 밀도 질량을 세지 않는다(R16 *PART Remark 3)
+        for kw, piKeyword in list(dynaKeywords.items()):
+            if not isinstance(piKeyword, PartInertia) or not piKeyword.ok:
+                continue
+            self.keywordInterpreted[kw] = True
+            for part in piKeyword.getPartList():
+                name = str(part[0]).lstrip()
+                id = _part_int_or_blank(part[1], 0)
+                if id == 0:
+                    print(f"[WARNING] *{kw} PID 파싱 실패 — 스킵: {part[:2]}")
+                    continue
+                if id > maxID:
+                    maxID = id
+                elementManager = ElementManager(self.nodeManager, id)
+                newPart = self.partManager.CreatePart(id, name, _part_int_or_blank(part[2], 0), _part_int_or_blank(part[3], 0),
+                                                      _part_int_or_empty(part[4]), _part_int_or_empty(part[5]), _part_int_or_empty(part[6]),
+                                                      _part_int_or_empty(part[7]), _part_int_or_empty(part[8]), self.nodeManager, elementManager)
+                created = newPart if newPart is not None else self.partManager.parts.get(id)
+                if created is not None:
+                    created.dynaPartKeyword = "*" + kw
+                    created.dynaPartExtraCards = created.inertiaCards = part[9]
+                self.elementManager[id] = elementManager
         if modePartComposite == "PART_COMPOSITE":
             parts = partCompositeKeyword.getPartList()
             for part in parts:

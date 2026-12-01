@@ -451,7 +451,7 @@ def test_raw_keywords():
     check_body("전체", rb, combine([cube_body(RHO * k, (x, 0, 0)) for k, x in zip((2, 3, 3, 5), (0, 3, 6, 9))]), 1e-11)
     check("mass_source 에 mass_part", all("mass_part" in part_of(rb, p)["mass_source"] for p in (1, 2, 3, 4)))
 
-    print("[2b] *PART_INERTIA(IRCS=1 국부축, 요소는 리더가 버림)·*CONSTRAINED_NODAL_RIGID_BODY_INERTIA(NODEID 무게중심)")
+    print("[2b] *PART_INERTIA(IRCS=1 국부축, 요소는 형상에만 — 미룬 일 A01)·*CONSTRAINED_NODAL_RIGID_BODY_INERTIA(NODEID 무게중심)")
     nodes, conn = cube(1, (0, 0, 0))
     nodes2, conn2 = cube(21, (8, 0, 0))
     nodes.update(nodes2)
@@ -470,9 +470,11 @@ def test_raw_keywords():
     want = combine([cube_body(RHO, (0, 0, 0)), (2 * m, np.array([5.0, 1.0, 2.0]), r @ il @ r.T),
                     (3 * m, np.array(nodes[7], float), 1e-9 * np.eye(3))])
     check_body("육면체 + PART_INERTIA(국부 diag 1·2·3 → 전역 2·1·3) + CNRB_INERTIA", rb, want, 1e-11)
-    check("경고: PART_INERTIA·CNRB_INERTIA·IMPORT_LOSS(버린 요소)", has_warn(rb, "PART_INERTIA", "PID 5")
-          and has_warn(rb, "CNRB_INERTIA", "PID 20") and has_warn(rb, "IMPORT_LOSS"), str(rb["warnings"]))
-    check("PART_INERTIA 파트 요소는 껍질에 없다(bbox x ≤ 1)", rb["bbox"]["max"][0] <= 1.0 + 1e-12, str(rb["bbox"]))
+    # 미룬 일 A01 — 리더가 *PART_INERTIA 를 파트로 읽는다: 요소를 버리지 않고(IMPORT_LOSS 없음) 형상에 넣되 질량은 카드 TM 한 번
+    check("경고: PART_INERTIA(요소 밀도 질량은 세지 않음)·CNRB_INERTIA, 버린 요소 없음", has_warn(rb, "PART_INERTIA", "PID 5")
+          and has_warn(rb, "PART_INERTIA", "세지 않고") and has_warn(rb, "CNRB_INERTIA", "PID 20")
+          and not has_warn(rb, "IMPORT_LOSS"), str(rb["warnings"]))
+    check("PART_INERTIA 파트 요소는 껍질에 들어간다(bbox x = 9)", abs(rb["bbox"]["max"][0] - 9.0) < 1e-12, str(rb["bbox"]))
 
     print("[2c] 원문 *MAT 밀도: *MAT_024(리더 미해석)·*MAT_GENERAL_VISCOELASTIC(GetRho 0)·*PART_COMPOSITE 층 밀도")
     nodes, elems = {}, []

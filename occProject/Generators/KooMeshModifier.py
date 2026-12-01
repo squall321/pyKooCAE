@@ -3845,8 +3845,9 @@ if __name__ == "__main__":
                     print(f"🔴 요소 소실: 읽기에서 요소 {sum(_iloss.values())}개를 버렸다 — "
                           + " · ".join(f"{why} {n}개" for why, n in _iloss.items()))
                     if any("PID" in why for why in _iloss):
-                        print("   흔한 원인: 요소의 PID 를 정의한 *PART 가 없다 — 다른 파일에 있으면 함께 넣고, *PART_INERTIA 등 "
-                              "KMM 이 파트로 읽지 않는 *PART 변종이면 *PART 로 바꿀 것")
+                        print("   흔한 원인: 요소의 PID 를 정의한 *PART 가 없다 — 다른 파일에 있으면 함께 넣고, *PART_PRINT·"
+                              "*PART_REPOSITION·*PART_ATTACHMENT_NODES·*PART_COMPOSITE_TSHELL 등 KMM 이 파트로 읽지 않는 *PART 변종"
+                              "(long('+')·카드 수가 맞지 않는 *PART_INERTIA 포함)이면 *PART 로 바꿀 것")
                     if any("정의 안 된 절점" in why for why in _iloss):   # 예전엔 내보내기 소실로만 잡혀 이 안내가 거기 있었다(2026-11-03)
                         print("   흔한 원인: 덱 *NODE 가 LS-DYNA 고정폭(NID 8칸·좌표 16칸)이 아니라 절점을 잘못 읽었다 — "
                               "요소가 읽히지 않은 절점을 가리킨다")
@@ -3859,7 +3860,7 @@ if __name__ == "__main__":
                 print("   출력 .k 를 해석에 쓰지 말 것 (종료 코드 3)")
                 if "RIGID_DROP_ENDTIME" in simGenerator.modeList:   # 이 모드는 .k 를 쓰지 않는다 — 무엇이 틀릴 수 있는지 알린다(리뷰 R2-4)
                     print("   [RIGID_DROP_ENDTIME] tables were written, but the reader dropped elements — the mass properties, hull "
-                          "and end times may miss those parts (e.g. *PART_INERTIA parts). 표·JSON·OBJ 를 쓰기 전에 빠진 파트를 확인할 것 "
+                          "and end times may miss those parts (e.g. *PART_PRINT parts). 표·JSON·OBJ 를 쓰기 전에 빠진 파트를 확인할 것 "
                           "(종료 코드 3)")
                 sys.exit(3)
             print("Done")
