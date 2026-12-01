@@ -1,5 +1,6 @@
 from __future__ import annotations
 from KooCAEManager.KooOperator import *
+from KooCAEManager.KooDefine import _keep10   # 덱 값을 지키는 10칸 실수(미룬 일 A13)
 
 class KooHourglass:
     def __init__(self, HGID, IHQ=5, QM=0.1, IBQ="", Q1=1.5, Q2=0.06, QBVDC="QM", QW="QM"):
@@ -18,21 +19,21 @@ class KooHourglass:
         keyword += "*HOURGLASS\n"
         keyword += format(self.HGID, ">10")
         keyword += format(self.IHQ, ">10")
-        keyword += format(self.QM, ">10.3f")
+        keyword += _keep10(self.QM, ">10.3f")
         if type(self.IBQ) == str:
             keyword += format(self.IBQ, ">10")
         else:
             keyword += format(self.IBQ, ">10d")            
-        keyword += format(self.Q1, ">10.3f")
-        keyword += format(self.Q2, ">10.3f")
+        keyword += _keep10(self.Q1, ">10.3f")
+        keyword += _keep10(self.Q2, ">10.3f")
         if type(self.QBVDC) == str:
             keyword += format(self.QBVDC, ">10")
         else:
-            keyword += format(self.QBVDC, ">10.3f")
+            keyword += _keep10(self.QBVDC, ">10.3f")
         if type(self.QW) == str:
             keyword += format(self.QW, ">10")
         else:
-            keyword += format(self.QW, ">10.3f")
+            keyword += _keep10(self.QW, ">10.3f")
         keyword += "\n"
         return keyword
     
@@ -40,21 +41,21 @@ class KooHourglass:
         stream.write("*HOURGLASS\n")
         stream.write(format(self.HGID, ">10"))
         stream.write(format(self.IHQ, ">10"))
-        stream.write(format(self.QM, ">10.3f"))
+        stream.write(_keep10(self.QM, ">10.3f"))
         if type(self.IBQ) == str:
             stream.write(format(self.IBQ, ">10"))
         else:
             stream.write(format(self.IBQ, ">10d"))            
-        stream.write(format(self.Q1, ">10.3f"))
-        stream.write(format(self.Q2, ">10.3f"))
+        stream.write(_keep10(self.Q1, ">10.3f"))
+        stream.write(_keep10(self.Q2, ">10.3f"))
         if type(self.QBVDC) == str:
             stream.write(format(self.QBVDC, ">10"))
         else:
-            stream.write(format(self.QBVDC, ">10.3f"))
+            stream.write(_keep10(self.QBVDC, ">10.3f"))
         if type(self.QW) == str:
             stream.write(format(self.QW, ">10"))
         else:
-            stream.write(format(self.QW, ">10.3f"))
+            stream.write(_keep10(self.QW, ">10.3f"))
         stream.write("\n")
         
     

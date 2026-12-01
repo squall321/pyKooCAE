@@ -338,10 +338,24 @@ def a13_constrained():
     check("[A13] 구속 칸 — 덱 값 그대로(예전 1.234e-03·1.235e+00·1.235e-01·3.333e-01)", not bad, f"{bad}")
 
 
+def a13_hourglass():
+    print("[A13] *HOURGLASS — QM·Q1·Q2·QB·QW 가 덱 값 그대로")
+    extra = "*HOURGLASS\n" + f10(3, 4, "0.0125", 0, "1.55555", "0.0625", "0.0125", "0.0125")
+    expect = [("*HOURGLASS", 0, 0, 2, 0.0125, 10), ("*HOURGLASS", 0, 0, 4, 1.55555, 10), ("*HOURGLASS", 0, 0, 5, 0.0625, 10),
+              ("*HOURGLASS", 0, 0, 6, 0.0125, 10), ("*HOURGLASS", 0, 0, 7, 0.0125, 10)]
+    bad, t, log = a13_run("a13_hourglass", extra, expect)
+    check("[A13] *HOURGLASS 칸 — 덱 값 그대로(예전 0.013·1.556·0.062)", not bad, f"{bad}")
+    h = P5.rows(t, "*HOURGLASS")
+    d, rc, log = R.run("a13_hourglass_def", {"model.k": R.cube_deck("*HOURGLASS\n" + f10(3, 4, "0.1", 0, "1.5", "0.06"))})
+    h2 = P5.rows(R.read(d, "model_trans.k"), "*HOURGLASS")
+    check("[A13] 지킴: 예전 꼴이 담는 값(0.1·1.5·0.06)은 예전 글 그대로('     0.100'·'     1.500'·'     0.060')",
+          rc == 0 and h2 and h2[0][0][20:30] == "     0.100" and h2[0][0][40:60] == "     1.500     0.060", f"{h2}")
+
+
 def main():
     only = set(sys.argv[1:])
     for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping), ("a13c", a13_control),
-                     ("a13i", a13_initial), ("a13k", a13_constrained)):
+                     ("a13i", a13_initial), ("a13k", a13_constrained), ("a13h", a13_hourglass)):
         if not only or name in only:
             fn()
     print()
