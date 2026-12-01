@@ -7,6 +7,9 @@
          IFLAG, _SET 은 PIDC 가 파트 셋). IMPORT_MERGE_K 는 PID(_SET 의 PIDC 는 파트 셋 번호) 오프셋으로 옮기고, 모드가 지운 파트·
          파트 셋이나 강체가 아닌 파트를 가리키는 줄은 빼고 알린다. ELASTIC_TO_RIGID 는 모든 강체 파트를 한 몸체로 묶으므로(KMM 의
          *CONSTRAINED_RIGID_BODY) 덱 줄은 예전처럼 빼되 알린다. 다른 구속 이름은 그대로 제 종류로 읽힌다(같은 꼴의 결함 없음)
+         — 이어서: 번호 없는 *CONSTRAINED_NODE_SET 의 자동 번호가 덱 *CONSTRAINED_NODE_SET_ID 번호와 겹쳐 하나가 빠지던 것
+  [A102] MIRROR 가 원문 솔리드 블록·원문 *ELEMENT_TSHELL 줄의 셸·응집 꼴 오면체(N1 N2 N3 N3 N4 N5 N6 N6)를 육면체 차례로 뒤집어
+         XY·XZ 거울에서 그 꼴이 깨졌다 → R3 판정(penta_shape)으로 꼴을 가려 그 꼴 그대로(N2 N1 N3 N3 N5 N4 N6 N6) 뒤집는다
 
 실행: venv312/bin/python tests/test_pre_deferred_m4.py [a105 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -132,9 +135,52 @@ def a105():
           "자동 번호는 2)", rc == 0 and got == [(1, (12, 3)), (2, (11, 7))], f"rc={rc} {got} " + log[-300:])
 
 
+# ── A102 MIRROR 가 원문 블록의 셸·응집 꼴 오면체를 꼴을 지키며 뒤집는다 ─────────────────────────────────────────────────────
+def a102():
+    import test_pre_deferred_m1 as T1   # 부피 부호·원문 줄 읽기
+    print("[A102] MIRROR — 원문 솔리드·TSHELL 줄의 셸·응집 꼴 오면체(N1 N2 N3 N3 N4 N5 N6 N6)를 그 꼴 그대로 뒤집는다 (예전엔 육면체 차례로)")
+    # 파트 1 육면체(절점 1~8) 옆에 원문 *ELEMENT_SOLID_TET4TOTET10(PID 2) — R16 꼴 오면체 102, 셸·응집 꼴 오면체 105(아래 삼각형 50·51·52
+    # 위에 53·54·55, 짝 50-53·51-54·52-55). 원문 *ELEMENT_TSHELL(PID 5 *PART_COMPOSITE_TSHELL — KMM 이 파트로 읽지 않는다) — 셸 꼴 오면체
+    # 501(70~75), 육면체 502(80~87)
+    pts = dict(R.cubes(1))
+    pts.update({30: (6.0, 0.0, 0.0), 31: (7.0, 0.0, 0.0), 32: (7.0, 1.0, 0.0), 33: (6.0, 1.0, 0.0), 34: (6.0, 0.0, 1.0), 35: (6.0, 1.0, 1.0)})
+    tri = lambda b, x0, y0: {b: (x0, y0, 0.0), b + 1: (x0 + 1, y0, 0.0), b + 2: (x0, y0 + 1, 0.0),
+                             b + 3: (x0, y0, 1.0), b + 4: (x0 + 1, y0, 1.0), b + 5: (x0, y0 + 1, 1.0)}
+    pts.update(tri(50, 6.0, 3.0))
+    pts.update(tri(70, 9.0, 3.0))
+    pts.update({80 + k: (12.0 + x, 3.0 + y, z) for k, (x, y, z) in enumerate(R.CUBE)})
+    row8 = lambda e, p, ns: f"{e:8d}{p:8d}" + "".join(f"{n:8d}" for n in ns) + "\n"
+    deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC
+            + R.part(2, 2, 1) + "*SECTION_SOLID\n" + f10(2, 10)
+            + "*ELEMENT_SOLID_TET4TOTET10\n" + row8(102, 2, (30, 31, 32, 33, 34, 34, 35, 35)) + row8(105, 2, (50, 51, 52, 52, 53, 54, 55, 55))
+            + "*ELEMENT_TSHELL\n" + row8(501, 5, (70, 71, 72, 72, 73, 74, 75, 75)) + row8(502, 5, tuple(range(80, 88)))
+            + "*PART_COMPOSITE_TSHELL\nlaminate\n" + f10(5, 1, 0.8333, 0, 0, 0, 0, 0) + f10(1, 0.5, 0.0, "", 1, 0.5, 90.0, "") + "*END\n")
+    pair = {50: 53, 51: 54, 52: 55, 70: 73, 71: 74, 72: 75}   # 아래 절점 → 그 위 절점(응집 짝·두께 방향)
+    for plane in ("XY", "YZ", "XZ"):
+        d, rc, log = R.run("m4_a102_" + plane, {"model.k": deck}, T1.trans(f"Mirror,{plane}"))
+        t = R.read(d, "model_trans.k")
+        nd = R.nodes(t)
+        sol = {r[0]: r[2:10] for r in T1.raw_rows(t, "*ELEMENT_SOLID_TET4TOTET10") if len(r) >= 10}
+        tsh = {r[0]: r[2:10] for r in T1.raw_rows(t, "*ELEMENT_TSHELL") if len(r) >= 10}
+        vol = lambda ns: R.try_(lambda: T1.hex_volume([nd[n] for n in ns]), None)
+
+        def shell_form(ns):   # N3 = N4, N7 = N8, 여섯 절점이 다르고, 아래 칸 k 의 위 짝이 칸 4+k
+            return (len(ns) == 8 and ns[2] == ns[3] and ns[6] == ns[7] and len({ns[0], ns[1], ns[2], ns[4], ns[5], ns[6]}) == 6
+                    and all(pair.get(ns[k]) == ns[4 + k] for k in range(3)))
+        e105, e501 = sol.get(105, []), tsh.get(501, [])
+        check(f"[A102] MIRROR {plane}: 원문 솔리드 셸·응집 꼴 오면체 105 가 그 꼴(N3 = N4·N7 = N8, 짝 그대로)이고 부피 양수",
+              rc == 0 and R.no_tb(log) and shell_form(e105) and (vol(e105) or 0) > 0, f"rc={rc} 105={e105} vol={vol(e105)} " + log[-300:])
+        check(f"[A102] MIRROR {plane}: 원문 *ELEMENT_TSHELL 셸 꼴 오면체 501 도 그 꼴·부피 양수, 육면체 502 부피 양수",
+              shell_form(e501) and (vol(e501) or 0) > 0 and (vol(tsh.get(502, [])) or 0) > 0,
+              f"501={e501} vol={vol(e501)} 502={tsh.get(502)} vol={vol(tsh.get(502, []))}")
+        e102 = sol.get(102, [])
+        check(f"[A102] MIRROR {plane}: R16 꼴 오면체 102 는 예전처럼 N2 N1 N4 N3 N5 N5 N6 N6(R16 꼴·부피 양수)",
+              e102 == [31, 30, 33, 32, 34, 34, 35, 35] and (vol(e102) or 0) > 0, f"102={e102} vol={vol(e102)}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a105)
-    for f in (a105,):
+    for f in (a105, a102):
         if only and f.__name__ not in only:
             continue
         try:

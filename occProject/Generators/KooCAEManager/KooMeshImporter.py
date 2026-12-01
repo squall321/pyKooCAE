@@ -69,6 +69,17 @@ def keep_i10_class_defaults():
         NodeManager.output_i10, ElementManager.output_i10 = saved
 
 
+def _penta_mirror_perm(n):
+    """원문 8칸 절점이 오면체면 MIRROR 뒤 칸 차례 — 읽은 꼴을 지킨다(R3 판정 penta_shape): R16 꼴 N1 N2 N3 N4 N5 N5 N6 N6 → N2 N1 N4 N3
+    N5 N5 N6 N6, 셸·응집 꼴 N1 N2 N3 N3 N4 N5 N6 N6(*ELEMENT_TSHELL Remark 1, *SECTION_SOLID Remark 8) → N2 N1 N3 N3 N5 N4 N6 N6(아래·위
+    삼각형을 거꾸로, 짝 1-5·2-6·3-7 그대로). 오면체가 아니면 None. 예전엔 셸·응집 꼴을 육면체 차례로 뒤집어 N3 = N4·N7 = N8 꼴이 깨졌다
+    (미룬 일 A102)."""
+    s = penta_shape(list(n))
+    if not s or s[0] != "PENTA6":
+        return None
+    return (1, 0, 3, 2, 4, 5, 6, 7) if s[2] == "solid" else (1, 0, 2, 3, 5, 4, 6, 7)
+
+
 class KooDynaImporter():
     def __init__(self, nodeManager = None, partManager = None, resultManager = None, matManager = None, sectionManager = None, nodeSetManager = None, loadManager = None, boundaryNodeManager = None, defineManager = None, contactManager = None, segmentSetManager = None, dynaResultManager = None, controlManager = None, dampingManager = None, databaseManager = None, initialManager = None, additionalManager = None, constrainedManager = None):
         self.title = ""
@@ -906,16 +917,19 @@ class KooDynaImporter():
                     body, nl = (s[:-1], "\n") if s.endswith("\n") else (s, "")
                     if not body.strip() or body.lstrip().startswith("$"):
                         continue
+                    # 오면체(셸 꼴 N1 N2 N3 N3 N4 N5 N6 N6 — R16 Remark 1)는 그 꼴 그대로 뒤집는다(미룬 일 A102)
+                    pp = lambda f: _penta_mirror_perm([KooDynaInt(str(x).strip(), 0) for x in f[2:10]]) or perm
                     if "," in body:
                         f = body.split(",")
                         if len(f) >= 10:
-                            f[2:10] = [f[2 + p] for p in perm]
+                            p8 = pp(f)
+                            f[2:10] = [f[2 + p] for p in p8]
                             block[li] = ",".join(f) + nl
                             n += 1
                         continue
                     body = body.ljust(10 * w)
                     f = [body[k * w:(k + 1) * w] for k in range(10)]
-                    block[li] = (body[:2 * w] + "".join(f[2 + p] for p in perm) + body[10 * w:]).rstrip() + nl
+                    block[li] = (body[:2 * w] + "".join(f[2 + p] for p in pp(f)) + body[10 * w:]).rstrip() + nl
                     n += 1
         if n:
             print(f"  MIRROR: 원문 *ELEMENT_TSHELL 줄 {n}개의 절점 순서도 뒤집었다")
@@ -1001,7 +1015,9 @@ class KooDynaImporter():
                         p = (0, 2, 1, 3, 4, 5, 6, 7)
                     elif 0 in n:
                         return None                           # 0 이 섞인 그 밖의 꼴(6절점 0 0 등)은 뜻이 갈려 뒤집지 않는다
-                    elif n[4] == n[5] and n[6] == n[7]:       # 오면체(LS-DYNA 꼴 N5 N5 N6 N6 — 각뿔 N5×4 도 같다)
+                    elif _penta_mirror_perm(n) is not None:   # 오면체 두 꼴 — 읽은 꼴 그대로(셸·응집 꼴은 미룬 일 A102)
+                        p = _penta_mirror_perm(n)
+                    elif n[4] == n[5] and n[6] == n[7]:       # 각뿔(N5×4)·그 밖의 퇴화 꼴 — 예전 오면체 차례 그대로
                         p = (1, 0, 3, 2, 4, 5, 6, 7)
                     else:
                         p = perm8
