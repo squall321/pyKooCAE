@@ -46,6 +46,7 @@ PRINT_GOLDEN = "--print-golden" in sys.argv
 GOLDEN = {   # 바꾸기 전 나무(cb52a60)에서 --print-golden 으로 뽑은 sha256
     "a111_no_angles_rc": "da78dea5432657683c853201163165cdeba4597ac9cfee8e5400a26bd25dfb16",
     "a112_vib_plain": "e9c7a1758fd12edbc3d5bec532069cb9299dbea2f955e9f8292ec30892f7e549",
+    "a114b_same_cte": "bbc1a8efa94c75c33920ea26761eb69a411b30eef20a030d7244e8ba9e407407",
 }
 
 
@@ -442,7 +443,8 @@ def test_a114b():
     rc2, log = kmm_again(d, t1.therm_opt(uni2).replace("model.k", "model_therm_drop.k"), name="opt3.txt")
     rows = cte_rows(read(Path(d) / "model_therm_drop_therm.k"))
     check("(2) THERM→DROP→THERM(다른 CTE): 낙하 덱을 지나온 앞 CTE 카드도 바꾼다 — PID 마다 한 장",
-          (rc0, rc1, rc2) == (0, 0, 0) and sorted(rows) == [(1, 3.0e-05), (2, 2.3e-05)], f"rc={rc0}/{rc1}/{rc2} {rows} " + log[-300:])
+          (rc0, rc1, rc2) == (0, 0, 0) and sorted(rows) == [(1, 3.0e-05), (2, 2.3e-05), (3, 2.3e-05)],   # 3 = 낙하 바닥판
+          f"rc={rc0}/{rc1}/{rc2} {rows} " + log[-300:])
     # 사용자 원문 CTE 카드(KMM 꼴이 아닌 3 칸) — 예전처럼 두고 알린다
     user = t1.model_stack().replace("*END\n", "*MAT_ADD_THERMAL_EXPANSION\n" + t1.f10(1, 0, "1.1e-05") + "*END\n")
     d, rc, log = t1.kmm("z1_a114b_u", t1.therm_opt(uni2), model=user)
@@ -478,7 +480,7 @@ def test_a114c():
 
 
 TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113,
-         "A114A": test_a114a}   # A114B·A114C 는 고친 커밋에서 잇는다
+         "A114A": test_a114a, "A114B": test_a114b}   # A114C 는 고친 커밋에서 잇는다
 
 
 def main():

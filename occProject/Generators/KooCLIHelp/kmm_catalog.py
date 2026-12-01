@@ -664,6 +664,8 @@ DynainDynamicRelaxationTerm,0.005
             "입력이 앞 열 단계의 이월 덱(_dti.k)이면 그 단계 열하중을 지우고 이 단계가 온도를 새로 정한다 — KMM 램프 곡선"
             "(ThermLoad_temp_curve)을 쓰는 *LOAD_THERMAL_VARIABLE·그 곡선·ICPower pass2 의 *LOAD_THERMAL_D3PLOT. 사용자 원문 "
             "*LOAD_THERMAL_VARIABLE(다른 곡선)은 그대로 두고 ⚠️. 예전엔 THERM→THERM 에서 전 절점 열하중이 두 장 겹쳤다.",
+            "앞 열 단계가 쓴 *MAT_ADD_THERMAL_EXPANSION(원문 블록으로 넘어온 KMM 꼴 카드 — 사이에 낙하가 있어도)은 이 단계가 CTE 를 정한 "
+            "파트마다 이 단계 값으로 바꾼다(예전엔 CTE 가 다르면 PID 마다 두 장). KMM 이 쓴 꼴이 아닌 사용자 원문 CTE 카드는 그대로 두고 ⚠️.",
             "DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 의 ThermalCarry(stress_only 기본 | hold_temperature)는 ICPower pass2 의 "
             "*LOAD_THERMAL_D3PLOT 을 늘 지운다 — 온도장은 pass1 d3plot(실행 줄 T=)이라 유지할 수 없다(hold_temperature 면 WARNING)."],
      related=["VIBRATION_LOAD"])

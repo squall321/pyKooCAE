@@ -102,6 +102,7 @@ def apply_thermal_load(dynaImporter, option):
         applied_cte[str(pid)] = cte
         src = "지정" if (pid in part_cte or str(pid) in part_cte) else "default"
         print(f"  → *MAT_ADD_THERMAL_EXPANSION PID={pid}, CTE={cte:.3e} ({src})")
+    _replace_carried_cte(dynaImporter, applied_cte)
 
     # 4. 환경조건(대류·규정온도) — 지정 시에만. UniformChamber 는 전 절점 규정온도라
     #    보통 필요 없지만, 표면 대류를 함께 보고 싶을 때 쓸 수 있다.
@@ -334,6 +335,7 @@ def _apply_ic_structural(dynaImporter, option):
         matMan.CreateAddThermalExpansionMaterial(pid=pid, lcid=0, mult=cte)
         applied_cte[str(pid)] = cte
         print(f"  → *MAT_ADD_THERMAL_EXPANSION PID={pid}, CTE={cte:.3e}")
+    _replace_carried_cte(dynaImporter, applied_cte)
 
     # 2. *LOAD_THERMAL_D3PLOT (선행 thermal d3plot 온도 로드; 파일은 실행라인 T= 로 지정)
     loadMan.CreateLoadThermalD3plot()
@@ -401,6 +403,53 @@ def _check_ic_materials(parts, mats):
           "(KooChainRun: simulation_params.thermal.materials) (종료 코드 1)")
     import sys
     sys.exit(1)
+
+
+def _kmm_cte_line(line):
+    """KMM 이 쓴 *MAT_ADD_THERMAL_EXPANSION 데이터 줄이면 (PID, MULT) — KooMaterialAddThermalExpansion 이 같은 값으로 쓴 글과 글자까지
+    같아야 한다. 아니면(사용자 원문 — 콤마·칸 수·글꼴이 다름) None."""
+    from KooCAEManager.KooMaterial import KooMaterialAddThermalExpansion
+    s = str(line).rstrip("\r\n")
+    if "," in s or len(s) != 70:
+        return None
+    try:
+        f = [s[i:i + 10] for i in range(0, 70, 10)]
+        card = KooMaterialAddThermalExpansion(int(f[0]), int(f[1]), float(f[2]), int(f[3]), float(f[4]), int(f[5]), float(f[6]))
+    except ValueError:
+        return None
+    return (card.pid, card.mult) if card.GenerateDynaKeyword().split("\n")[1] == s else None
+
+
+def _replace_carried_cte(dynaImporter, applied_cte):
+    """이 단계가 CTE 를 정한 파트의 앞 열 단계 CTE 카드를 지운다 (미룬 일 A114).
+
+    앞 THERM 이 쓴 *MAT_ADD_THERMAL_EXPANSION 은 다시 읽으면 원문 블록으로 들어와(리더가 해석하지 않는다) 이 단계 카드와 함께 나간다 —
+    값이 같으면 기록기가 하나로 썼지만 다르면 PID 마다 두 장이 덱에 남았다(THERM 사이에 낙하가 있어도 원문 그대로 넘어온다). KMM 이 쓴
+    꼴(_kmm_cte_line)인 블록만 지우고, 사용자 원문 카드는 예전처럼 두고 알린다."""
+    rawDict = getattr(dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}
+    blocks = rawDict.get("MAT_ADD_THERMAL_EXPANSION")
+    if not blocks:
+        return
+    kept, replaced, user = [], [], []
+    for block in blocks:
+        data = [l for l in block if str(l).strip() and not str(l).lstrip().startswith("$")]
+        hit = _kmm_cte_line(data[0]) if len(data) == 1 else None
+        if hit and str(hit[0]) in applied_cte:
+            replaced.append(f"PID {hit[0]} {hit[1]:.3e}→{applied_cte[str(hit[0])]:.3e}")
+            continue
+        kept.append(block)
+        pid = data[0].split(",")[0] if data and "," in data[0] else (data[0][:10] if data else "")
+        if str(pid).strip() in applied_cte:
+            user.append(str(pid).strip())
+    if kept:
+        rawDict["MAT_ADD_THERMAL_EXPANSION"] = kept
+    else:
+        del rawDict["MAT_ADD_THERMAL_EXPANSION"]
+    if replaced:
+        print(f"  → THERMAL_LOAD: 앞 열 단계 CTE 카드 {len(replaced)}장을 이 단계 값으로 바꿈 ({', '.join(replaced)})")
+    if user:
+        print(f"  ⚠️ THERMAL_LOAD: 입력 덱의 *MAT_ADD_THERMAL_EXPANSION PID {', '.join(user)} 는 KMM 이 쓴 꼴이 아니라(사용자 원문) 그대로 "
+              f"둔다 — 이 단계 CTE 카드와 같은 PID 에 두 장이 된다. 덱을 확인할 것")
 
 
 def _alloc_lcid(defineMan):
