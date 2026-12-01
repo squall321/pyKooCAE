@@ -398,7 +398,8 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
                                      '미지정 시 전 파트 최대값')
     harvest_parser.add_argument('--from-scenario', default=None,
                                 help='scenario.json 의 part_doe 에서 파트를 자동 추출 '
-                                     '(--parts 를 손으로 적는 대신)')
+                                     '(--parts 를 손으로 적는 대신). part_doe.file 도 prepare 와 같게 읽는다 '
+                                     '(상대 경로는 scenario.json 기준)')
     harvest_parser.add_argument('--yield', dest='yield_uniform', type=float, default=None,
                                 help='전 파트 공통 항복강도(MPa). 통합 리포트에는 항복강도가 '
                                      '없어 이걸 줘야 절대 기준(sigma/yield)이 동작한다')
@@ -600,8 +601,8 @@ def cmd_harvest(args):
     elif args.from_scenario:
         try:
             pid_list = parts_from_scenario(args.from_scenario)
-        except Exception as e:
-            print(f"❌ 파트 추출 실패: {e}")
+        except Exception as e:   # 까닭 한 줄(없는 part_doe.file·깨진 JSON 은 그 경로 — A176), traceback 없이
+            print(f"🔴 파트 추출 실패: {e} (종료 코드 1)")
             sys.exit(1)
         print(f"파트 기준 : {args.from_scenario} 의 part_doe → PID {','.join(pid_list)}")
     if pid_list and not args.from_scenario:

@@ -692,8 +692,9 @@ CMDS = [
      "KooChainRun run runner_config.json --doe 1 [--resume]"),
     ("reprioritize", "대기 잡 우선순위 재배치 (근접 = 실제 낙하 방향 사이 각 — KMM DropAttitude 규약)",
      "KooChainRun reprioritize [테스트폴더] [--apply] [--radius-deg 25]"),
-    ("harvest", "취약 조건 JSON 추출 · 충격 조건 결과를 원래 각도로 (--impact-map → per_angle_risk.csv)",
-     "KooChainRun harvest [테스트폴더] [--top 20] [--hot-only] [--yield 350] [--impact-map]"),
+    ("harvest", "취약 조건 JSON 추출 · 충격 조건 결과를 원래 각도로 (--impact-map → per_angle_risk.csv) · --from-scenario 는 "
+     "part_doe(part_doe.file 도 prepare 와 같게)의 파트 기준",
+     "KooChainRun harvest [테스트폴더] [--top 20] [--hot-only] [--yield 350] [--impact-map] [--from-scenario scenario.json]"),
     ("provenance", "런 출처 기록 보기(provenance.json — 없으면 지금 파일로 다시 만든다)", "KooChainRun provenance Run_* [--config runner_config.json]"),
     ("manifest", "끝난 런 귀환 매니페스트(return_manifest.jsonl)", "KooChainRun manifest runner_config.json [--since 2026-11-17T00:00] [-o 경로]"),
     ("health", "정상 종료·건강 판정(health.json · health_table.csv — large-scale 캠페인이면 runid_*/Step* 단계 폴더)",

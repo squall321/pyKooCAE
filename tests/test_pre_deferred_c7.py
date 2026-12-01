@@ -17,6 +17,10 @@
          예전처럼 단계 폴더에), N 단계는 N-1 단계 Run_1 의 KMM DTI 설정으로 N-1 덱 + N-1 dynain → Run_1/Output/DropSet_dti.k, N 단계
          DROP 입력 = 그것. 판정: 세 단계 모두 종료 0·.lock, N 단계 덱의 초기응력, 누적 러너(같은 runner_config·같은 가짜 LS-DYNA)가
          만든 단계 덱·DTI 설정과 같다(경로 빼고), 원점 이동량 표지가 단계를 건너 이어진다, 바닥판이 쌓이지 않는다, scratch_run 도
+  [A176] KooChainRun harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe 블록만 봐 part_doe.file 로만 이동을 준
+         시나리오가 '파트를 찾지 못했습니다' 로 멈췄다 → prepare(PartMoveDOE·Designer, C6 A142)와 같은 차례로 읽는다 — 상대 경로는
+         scenario.json 기준, 파일 내용이 이동 설정, enabled 는 블록 값 → 파일 값 → true. 없는 파일·깨진 JSON 은 경로를 짚는 글, 명령은
+         🔴 한 줄·종료 1(traceback 없음). file 을 쓰지 않는 시나리오는 그대로
 """
 import json
 import os
@@ -277,7 +281,133 @@ def test_a159():
           f"{[r.returncode for r in res]} {calls('dyna_calls.txt')} {res[-1].stdout[-500:] if res else ''}")
 
 
-TESTS = {"A159": test_a159}
+# ── [A176] harvest --from-scenario — part_doe.file 을 prepare 와 같은 차례로 ─────────────────────────────────
+def moves_file(tmp, name="moves.json", enabled=None, pids=(2, 3), text=None):
+    """part_doe.file 내용(explicit 이동 — PID 마다 케이스 하나). text 를 주면 그 글 그대로(깨진 JSON 시험)."""
+    doc = {"sampling": {"method": "explicit"}, "cases": [{"name": f"M{p}", "moves": [{"pid": p, "dx": 1.5}]} for p in pids]}
+    if enabled is not None:
+        doc["enabled"] = enabled
+    Path(tmp, name).write_text(text if text is not None else json.dumps(doc), encoding="utf-8")
+    return name
+
+
+def scenario_with(tmp, part_doe, name="scenario.json"):
+    """DROP 1 스텝·각도 둘 + part_doe → scenario.json 경로."""
+    user = t1.therm_user(tmp, ["HOT"], seq=("DROP",), angles=2)
+    user["scenarios"][0]["part_doe"] = part_doe
+    p = Path(tmp, name)
+    p.write_text(json.dumps(user, ensure_ascii=False, indent=1), encoding="utf-8")
+    return p, user
+
+
+def designer_pids(tmp, user):
+    """prepare(Designer)가 runner_config doe_part_moves 에 넣은 PID 들(문자열, 정렬)."""
+    rc, _out, _text = t1.designer_prepare(tmp, user)
+    moves = rc["scenario"].get("doe_part_moves") or {}
+    return sorted({str(m["pid"]) for d in moves.values() for st in d.values() for m in st.get("moves", [])})
+
+
+def harvest_pids(scen):
+    """RiskHarvester.parts_from_scenario → (PID 목록 또는 None, 예외 글)."""
+    from Runner.RiskHarvester import parts_from_scenario
+    try:
+        return parts_from_scenario(str(scen)), ""
+    except Exception as e:   # noqa: BLE001 — 고치기 전 판의 예외도 판정으로
+        return None, f"{type(e).__name__}: {e}"
+
+
+def sphere_dir(tmp):
+    """harvest 가 읽는 전각도 통합 리포트(sphere_report.json) — 각도 셋 × 파트 2·3·9."""
+    d = Path(tmp, "campaign")
+    d.mkdir()
+    rows = [{"run_id": f"R{i}", "angle": {"roll": 10.0 * i, "pitch": 5.0 * i, "yaw": 0.0},
+             "parts": {"2": {"peak_stress": 100.0 + 40 * i}, "3": {"peak_stress": 80.0 - 10 * i}, "9": {"peak_stress": 999.0}}}
+            for i in range(1, 4)]
+    Path(d, "sphere_report.json").write_text(json.dumps({"results_summary": rows}), encoding="utf-8")
+    return d
+
+
+def test_a176():
+    print("[A176] harvest --from-scenario 가 part_doe.file 을 prepare 와 같은 차례로 읽는다(블록 값 → 파일 값 → 기본값, 상대 경로는 "
+          "scenario.json 기준)")
+    # (1) 파일로만 이동 — 상대 경로. prepare 가 옮기는 파트와 같다
+    tmp = new_tmp("c7_a176_rel_")
+    scen, user = scenario_with(tmp, {"file": moves_file(tmp)})
+    got, err = harvest_pids(scen)
+    check("(1) part_doe = {file: 상대 경로} → PID 2·3 (prepare 의 doe_part_moves PID 와 같다 — 예전엔 '파트를 찾지 못했습니다' ValueError)",
+          got == ["2", "3"] and designer_pids(tmp, user) == ["2", "3"], f"{got} {err} · prepare {designer_pids(tmp, user)}")
+    cwd = os.getcwd()
+    os.chdir(os.path.dirname(tmp))
+    try:
+        got2, err2 = harvest_pids(os.path.join(os.path.basename(tmp), "scenario.json"))
+    finally:
+        os.chdir(cwd)
+    check("  다른 작업 폴더에서 불러도 상대 경로는 scenario.json 기준", got2 == ["2", "3"], f"{got2} {err2}")
+    scen_abs, _ = scenario_with(tmp, {"file": str(Path(tmp, moves_file(tmp, "abs.json", pids=(5,))))}, "abs_scenario.json")
+    got3, err3 = harvest_pids(scen_abs)
+    check("  절대 경로 file → 그 파일의 PID 5", got3 == ["5"], f"{got3} {err3}")
+
+    # (2) 블록 parts + file → 파일 내용이 이동 설정(prepare 의 parse_part_doe 와 같다)
+    tmp = new_tmp("c7_a176_both_")
+    scen, user = scenario_with(tmp, {"sampling": {"method": "explicit"}, "cases": [{"name": "B", "moves": [{"pid": 9, "dx": 1}]}],
+                                     "file": moves_file(tmp)})
+    got, err = harvest_pids(scen)
+    check("(2) 블록 cases(PID 9) + file(PID 2·3) → 파일 PID 2·3 — prepare 와 같다(파일 내용이 블록 설정을 대신한다)",
+          got == ["2", "3"] and designer_pids(tmp, user) == ["2", "3"], f"{got} {err} · prepare {designer_pids(tmp, user)}")
+
+    # (3) enabled 차례 — 파일 false 면 이동 없음, 블록 true 가 먼저, 블록 false 면 파일을 읽지 않는다
+    tmp = new_tmp("c7_a176_en_")
+    scen, user = scenario_with(tmp, {"file": moves_file(tmp, enabled=False)})
+    got, err = harvest_pids(scen)
+    check("(3) 파일 enabled false → 이동 없음(prepare 도 이동 축 없음) → '파트를 찾지 못했습니다' ValueError(읽을 수 있는 글)",
+          got is None and "파트를 찾지 못했습니다" in err and designer_pids(tmp, user) == [], f"{got} {err}")
+    scen, user = scenario_with(tmp, {"enabled": True, "file": moves_file(tmp, "en2.json", enabled=False)}, "s2.json")
+    got, err = harvest_pids(scen)
+    check("  블록 enabled true + 파일 enabled false → 블록 값이 먼저 — PID 2·3 (prepare 와 같다)",
+          got == ["2", "3"] and designer_pids(tmp, user) == ["2", "3"], f"{got} {err}")
+    scen, _ = scenario_with(tmp, {"enabled": False, "file": "없는_파일.json"}, "s3.json")
+    got, err = harvest_pids(scen)
+    check("  블록 enabled false + 없는 file → 파일을 읽지 않는다 — '파트를 찾지 못했습니다'(FileNotFoundError 아님, 예전과 같다)",
+          got is None and "파트를 찾지 못했습니다" in err and "FileNotFoundError" not in err, err)
+
+    # (4) 없는 파일·깨진 JSON → 경로를 짚는 ValueError
+    scen, _ = scenario_with(tmp, {"file": "없는_파일.json"}, "s4.json")
+    got, err = harvest_pids(scen)
+    check("(4) 켜진 블록의 없는 file → ValueError — scenario.json 기준 절대 경로를 짚는다",
+          got is None and err.startswith("ValueError") and str(Path(tmp, "없는_파일.json")) in err, err)
+    scen, _ = scenario_with(tmp, {"file": moves_file(tmp, "broken.json", text="{not json")}, "s5.json")
+    got, err = harvest_pids(scen)
+    check("  깨진 JSON file → ValueError — 그 경로", got is None and err.startswith("ValueError") and "broken.json" in err, err)
+
+    # (5) file 을 쓰지 않는 시나리오는 그대로 — 블록 parts(lhs)·cases
+    tmp = new_tmp("c7_a176_old_")
+    scen, _ = scenario_with(tmp, {"sampling": {"method": "lhs", "num_samples": 3}, "parts": [{"pid": 7, "dx": [-1, 1]},
+                                                                                              {"pid": 4, "dy": [0, 2]}]})
+    a, ea = harvest_pids(scen)
+    scen, _ = scenario_with(tmp, {"sampling": {"method": "explicit"}, "cases": [{"name": "C1", "moves": [{"pid": 3}, {"pid": 8}]},
+                                                                                {"name": "C2", "moves": [{"pid": 3}]}]}, "s6.json")
+    b, eb = harvest_pids(scen)
+    check("(5) file 없는 시나리오는 예전 그대로 — parts PID 7·4 · cases PID 3·8(차례 보존 중복 제거)",
+          a == ["7", "4"] and b == ["3", "8"], f"{a} {ea} {b} {eb}")
+
+    # (6) KooChainRun harvest --from-scenario 명령 — 파일 시나리오로 수확, 없는 파일은 🔴 한 줄·종료 1·traceback 없음
+    tmp = new_tmp("c7_a176_cli_")
+    scen, _ = scenario_with(tmp, {"file": moves_file(tmp)})
+    camp = sphere_dir(tmp)
+    code, out = t1.cli(["harvest", str(camp), "--from-scenario", str(scen)], cwd=tmp)
+    risk = Path(camp, "risk_angles.json")
+    check("(6) KooChainRun harvest --from-scenario(파일로만 이동) → 종료 0 · 'PID 2,3' 파트 기준 · risk_angles.json(각도 셋)",
+          code == 0 and "PID 2,3" in out and risk.is_file() and len(json.loads(risk.read_text()).get("angles", [])) == 3,
+          f"code={code} {out[-500:]}")
+    scen, _ = scenario_with(tmp, {"file": "없는_파일.json"}, "bad.json")
+    code, out = t1.cli(["harvest", str(camp), "--from-scenario", str(scen)], cwd=tmp)
+    reds = [ln for ln in out.splitlines() if ln.startswith("🔴")]
+    check("  없는 part_doe.file → 🔴 한 줄(그 경로·종료 코드 1) · 종료 1 · traceback 없음",
+          code == 1 and len(reds) == 1 and "없는_파일.json" in reds[0] and "(종료 코드 1)" in reds[0] and "Traceback" not in out,
+          f"code={code} {out[-500:]}")
+
+
+TESTS = {"A159": test_a159, "A176": test_a176}
 
 
 def main():

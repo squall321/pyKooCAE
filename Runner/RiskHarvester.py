@@ -124,14 +124,33 @@ def parts_from_scenario(scenario_path: str) -> List[str]:
 
     "DOE 로 옮길 파트를 정했으면 그 파트 기준으로 취약 조건을 뽑는다"는 흐름을
     손으로 PID 를 옮겨 적지 않고 잇기 위한 것.
+
+    part_doe.file 도 prepare(PartMoveDOE·Designer)와 같게 읽는다 — 상대 경로는 scenario.json 기준, 파일 내용이 이동 설정
+    (parts·cases)이고 enabled 는 블록 값 → 파일 값 → 기본값(true). 예전엔 블록만 봐 파일로만 이동을 준 시나리오가 '파트를 찾지
+    못했습니다' 로 멈췄다(A176). 파일이 없거나 JSON 이 아니면 그 경로를 짚는 ValueError.
     """
+    from Runner.PartMoveDOE import _with_file
+
     with open(scenario_path, encoding="utf-8") as f:
         doc = json.load(f)
+    base = os.path.dirname(os.path.abspath(scenario_path))
 
     pids = []
     for scen in doc.get("scenarios") or []:
         pd = scen.get("part_doe") or {}
         if not pd or not pd.get("enabled", True):
+            continue
+        pf = pd.get("file")
+        if pf and not os.path.isabs(pf):
+            pd = dict(pd, file=os.path.join(base, pf))
+        try:
+            pd = _with_file(pd)
+        except FileNotFoundError:
+            raise ValueError(f"part_doe.file 을 찾을 수 없습니다: {pd.get('file')} (상대 경로는 scenario.json 기준 — "
+                             f"{scenario_path})")
+        except (ValueError, TypeError) as e:   # JSON 이 아니거나(JSONDecodeError) 객체가 아니다
+            raise ValueError(f"part_doe.file 을 읽지 못했습니다(JSON 객체여야 합니다): {pd.get('file')} ({e})")
+        if not pd.get("enabled", True):
             continue
         for p in pd.get("parts") or []:
             if "pid" in p:
@@ -144,7 +163,8 @@ def parts_from_scenario(scenario_path: str) -> List[str]:
     if not pids:
         raise ValueError(
             f"{scenario_path} 에서 part_doe 의 파트를 찾지 못했습니다. "
-            f"part_doe.parts[].pid 또는 part_doe.cases[].moves[].pid 가 필요합니다.")
+            f"part_doe.parts[].pid 또는 part_doe.cases[].moves[].pid 가 필요합니다"
+            f"(part_doe.file 을 쓰면 그 파일 안에 — enabled 가 false 인 블록·파일은 건너뜁니다).")
     # 순서 보존 중복 제거
     return list(dict.fromkeys(pids))
 

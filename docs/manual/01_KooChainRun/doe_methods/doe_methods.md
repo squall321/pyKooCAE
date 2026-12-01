@@ -387,7 +387,7 @@ KooChainRun harvest <test_dir> --top 10 [--hot-only] [-o risk_angles.json]
 | `--z-thr` | 1.5 | 핫 판정 z-score 임계 |
 | `--yield-factor` | 1.0 | 핫 판정 yield 절대비 임계 |
 | `--parts` | (전 파트) | 이 파트 기준으로만 위험도 계산 (`12,15`) |
-| `--from-scenario` | — | scenario.json 의 `part_doe` 에서 파트 자동 추출 |
+| `--from-scenario` | — | scenario.json 의 `part_doe` 에서 파트 자동 추출. `part_doe.file` 도 prepare 와 같게 읽는다 — 상대 경로는 scenario.json 기준, 파일 내용이 이동 설정(`parts`·`cases`), `enabled` 는 블록 값 → 파일 값 → true(2-F). 파일이 없거나 JSON 이 아니면 `🔴 파트 추출 실패: …` 한 줄 뒤 종료 1 (2026-12-01 A176 — 예전엔 블록만 봐 파일로만 이동을 준 시나리오가 '파트를 찾지 못했습니다' 로 멈췄다) |
 | `--yield` | — | 전 파트 공통 항복강도(MPa). 절대 기준을 켠다 |
 | `--yield-by-part` | — | 파트별 항복강도 `3:350,7:120`. `--yield` 보다 우선 |
 
