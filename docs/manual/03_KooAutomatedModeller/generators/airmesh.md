@@ -260,7 +260,7 @@ cd occProject/Generators
 5. **게이트.** 체적 폐합 `V_hex + V_pyr + V_tet = V_box − V_solid(이산)`(상대 1e-9), 면 해시 정합(면마다 요소 둘 또는 하나, 경계 면 = 박스 사각형 + 공동 삼각형), 요소 부피 양수. 어긋나면 폴백.
 6. **박스 벽은 모두 육면체 면**이다 — 버퍼가 벽에 닿으면(패딩 부족) 폴백. `outer_box.stl` 은 그 사각형을 삼각형 둘로 나눠 쓴다.
 
-폴백(`fallback_to_tetra: true`, 기본): 위 어느 단계든 못 하면 경고 「hex_core 를 만들지 못해 tetra 로 폴백 — [코드] …」와 함께 2D 메시를 비우고 tetra 를 처음부터 돌린다 — 산출은 같은 설정의 tetra 와 바이트 같다. 리포트 `hex_core.status = "fallback"`, `hex_core.code`(`E_HEX_PADDING` 패딩 하한 · `E_HEX_TOO_LARGE` 칸 수 · `E_HEX_SURFACE` 공동 스킨 · `E_HEX_CLASSIFY` 벽에 닿는 공기 칸 없음 · `E_HEX_WALL` 버퍼가 벽에 닿음 · `E_HEX_REPAIR` · `E_HEX_SKIN` · `E_HEX_REGION` · `E_HEX_BUFFER` · `E_HEX_GATE` · `E_HEX_INTERNAL`), `mesh.mode = "tetra"`.
+폴백(`fallback_to_tetra: true`, 기본): 위 어느 단계든 못 하면 경고 「hex_core 를 만들지 못해 tetra 로 폴백 — [코드] …」와 함께 2D 메시를 비우고 tetra 를 처음부터 돌린다 — 산출은 같은 설정의 tetra 와 바이트 같다. 리포트 `hex_core.status = "fallback"`, `hex_core.code`(`E_HEX_PADDING` 패딩 하한 · `E_HEX_TOO_LARGE` 칸 수 · `E_HEX_SURFACE` 공동 스킨(닫히지 않음, 또는 솔리드가 꼭짓점으로만 맞닿아 공동 셸 둘이 절점을 함께 씀 — 버퍼 사면체화가 다루지 못한다. 2026-12-01 전에는 `algorithm3d: delaunay` 면 gmsh 가 죽었다) · `E_HEX_CLASSIFY` 벽에 닿는 공기 칸 없음 · `E_HEX_WALL` 버퍼가 벽에 닿음 · `E_HEX_REPAIR` · `E_HEX_SKIN` · `E_HEX_REGION` · `E_HEX_BUFFER` · `E_HEX_GATE` · `E_HEX_INTERNAL`), `mesh.mode = "tetra"`.
 
 리포트에 더해지는 것: `mesh.mode = "hex_core"`, `mesh.n_hexahedra`·`n_pyramids`·`n_elements_3d`(`n_tets` 는 사면체 수), `mesh.quality.by_type`(꼴별 minSICN), `mesh.quality.gamma` 는 사면체만(gmsh 는 육면체·피라미드에 0), `hex_core`(격자·칸 분류·수리 수·영역·게이트·타이밍).
 

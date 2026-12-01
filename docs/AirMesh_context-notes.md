@@ -172,3 +172,19 @@ T1 골든예제 run.sh e2e / T2 밀폐 보이드 orientation / T3 다중 솔리�
 ### 실측
 - 바이트 대조(옛 4f0af38 / 새, delaunay): 골든 예제 tetra·hex_core(폴백·성공)·합성 아홉 tetra·합성 다섯 hex_core — msh·STL 셋 같음, 리포트 P2 값(`air_expected_discrete`)도 비트까지 같음(고르게 쓴 cavity 는 예전 셈도 맞았다).
 - ECAD CU.stp(padding 0.7, h 0.15, size_guard 끔, delaunay): tetra·hex_core 모두 msh·STL 같음, `air_expected_discrete` 71.643624 → 70.256646(= air.stl, .msh 사면체 합 70.256630), `air_discrete_vs_expected_pct` −1.936% → −1e-13%, 「이산 공기체적 불일치」 경고가 빠짐.
+
+## 2026-12-01 — hex_core 버퍼 사면체화와 꼭짓점으로만 맞닿은 솔리드 (전처리 미룬 일 A123)
+
+시험 `tests/test_pre_deferred_k4.py` [A123].
+
+### 결정과 이유
+1. **까닭 = 한 절점이 이산 면 둘에 들어간다.** 꼭짓점으로만 맞닿은 상자 둘은 공동 셸이 모서리로는 따로 닫혀(`_components` 를 지난다) 꼭짓점 절점 하나를 함께 쓴다. `_mesh_buffer` 가 셸마다 `addNodes` 하면 그 절점이 두 이산 면에 들어가고, delaunay 는 첫 `generate(3)` 에서 segfault(faulthandler 로 `_mesh_buffer` 의 generate 확인), hxt 는 「PLC Error: Two segments intersect … [2640, 0]」(없는 절점 0 을 가리킴)로 실패했다.
+2. **gmsh 를 부르기 전에 알아보고 폴백 규칙으로.** 셸들이 함께 쓰는 절점이 있으면 `E_HEX_SURFACE`(공동 스킨 문제 — 기존 코드)로 `HexCoreInfeasible` — `fallback_to_tetra` 면 tetra(산출 = 같은 설정의 tetra 와 바이트 같다), 아니면 `E_HEX_CORE`. 내부 스킨 덩어리끼리는 핀치 검사가, 스킨과 공동은 절점 번호대가 이미 막는다.
+3. **자식 프로세스로 버퍼를 돌리지 않았다.** 이 꼴의 까닭이 정확히 잡혀 미리 알아보기로 충분하고, 컴파일 KAM 에서 gmsh 를 초기화한 뒤 fork(OpenMP)·spawn(Nuitka 재실행)은 빌드 없이 확인할 수 없다. 이 꼴 밖의 알 수 없는 gmsh 충돌은 여전히 프로세스를 죽인다.
+
+### 실측
+- 꼭짓점 맞닿은 상자 둘(h 2, padding 10): hex_core + delaunay — 예전 종료 신호 11·리포트 없음 → status ok·mode tetra·`hex_core.code` E_HEX_SURFACE, msh·STL 셋이 tetra(delaunay) 와 바이트 같음. `fallback_to_tetra: false` → 예전 신호 11 → E_HEX_CORE(까닭 E_HEX_SURFACE). 기본 hxt → 예전 E_INTERNAL(아래 잠금) → tetra 폴백 ok.
+- 바이트 대조(옛 4f0af38 / 새): 합성 다섯·골든 hex_core, ECAD CU.stp hex_core(공동 셸 75 — 함께 쓰는 절점 없음, delaunay) 모두 msh·STL 같음.
+
+### 찾은 기존 결함(고치지 않음 — 보고만)
+- **gmsh 메시 잠금.** 같은 gmsh 세션에서 HXT 가 예외로 실패하면 gmsh 의 메시 잠금이 풀리지 않아 그 뒤 `generate` 가 모두 「Info: I'm busy! Ask me that later...」만 남기고 아무것도 하지 않는다(예외 없음 — Verbosity 2 로는 안 보인다). 그래서 (a) 버퍼의 알고리즘 사다리(hxt → delaunay → frontal)가 hxt 예외 뒤에는 돌지 않고(tetra 사다리 `_generate_mesh` 도 같은 잠금이라 같다고 본다 — 직접 재현은 버퍼 쪽), (b) 버퍼 HXT 실패 뒤 tetra 폴백이 2D·3D 요소 0 으로 끝나 `E_INTERNAL 「3D 요소 타입이 tet4 외 발견: set()」` 이 된다(옛 코드의 꼭짓점 맞닿은 상자 + hxt 가 이 길이었다 — 사다리의 delaunay 도 실제로는 돌지 않아 「스킨 절점 2646/2645」 로 끝났다). 버퍼 뒤 게이트 실패(예외 없는 실패)의 폴백은 정상이다. API 로 잠금을 풀 길이 없어(gmsh.finalize/initialize 는 OCC 공기 모델을 잃는다) 고치려면 메시를 자식 프로세스로 돌리거나 실패 뒤 모델을 다시 세워야 한다.

@@ -14,6 +14,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K4 — KooAutomatedM
         셸 부호·셸 안 감김이 엇갈린 실제 ECAD 에서 −1.9% 「이산 공기체적 불일치」 거짓 경고(air.stl·.msh 는 맞다) → 셸마다 바깥 법선
         |부피| 를 air.stl 방향 보정과 같은 깊이 홀짝(감김수)으로. 판정은 시험이 만든 cavity.stl(해석값 6584 — 보이드·보이드 안 솔리드
         포함)과 실제 ECAD(.msh 사면체 합), 예전 셈을 아는 불량으로 잡는지. 고르게 쓴 cavity 는 예전 값 그대로
+  [A123] hex_core + algorithm3d delaunay — 꼭짓점으로만 맞닿은 솔리드 둘이면 두 공동 셸이 절점 하나를 함께 써 버퍼 사면체화(gmsh
+        이산 면)에서 gmsh 가 죽었다(segfault — 리포트·폴백 없음, 기본 hxt 는 PLC 오류 뒤 폴백 tetra 가 3D 요소 0 이라 E_INTERNAL)
+        → gmsh 를 부르기 전에 함께 쓰는 절점을 알아보고 E_HEX_SURFACE 로 폴백 규칙(fallback_to_tetra)에. 실행은 설정마다 자식 프로세스
 
 실행: venv312/bin/python tests/test_pre_deferred_k4.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -373,11 +376,116 @@ def a122():
     check("  ECAD: 판정기가 아는 불량(예전 셈)을 잡는다 — 그 값은 .msh 와 1% 넘게 다르다", abs(old - ref) > 0.01 * ref, f"예전 셈 {old!r}")
 
 
+# ---------------------------------------------------------------- A123
+# 꼭짓점으로만 맞닿은 상자 둘 — 두 공동 셸이 꼭짓점 절점 하나를 함께 쓴다. 자식마다 설정 하나(죽어도 다음 설정은 돈다)
+A123_RUN = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import gmsh
+WD, step, mesh = sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+if not os.path.exists(step):
+    gmsh.initialize(readConfigFiles=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add("gen")
+        gmsh.model.occ.addBox(0, 0, 0, 10, 10, 10)
+        gmsh.model.occ.addBox(10, 10, 10, 10, 10, 10)
+        gmsh.model.occ.synchronize()
+        gmsh.write(step)
+    finally:
+        gmsh.finalize()
+from KooAirMesh.AirMeshGenerator import run_from_config
+os.makedirs(WD, exist_ok=True)
+json.dump({"airmesh_version": 1, "input_step": step, "mesh_size": 2.0, "padding": 10.0, "mesh": mesh},
+          open(os.path.join(WD, "airmesh.json"), "w"))
+os.chdir(WD)
+run_from_config(os.path.join(WD, "airmesh.json"))
+rep = json.load(open("airmesh_report.json"))
+print("RESULT " + json.dumps({"status": rep["status"], "error": rep.get("error"), "hex_core": rep.get("hex_core"),
+                              "mode": rep.get("mesh", {}).get("mode"), "warnings": rep["warnings"]}, ensure_ascii=False))
+"""
+# 단위 — 버퍼 사면체화 앞에서 알아보는지(gmsh 를 부르기 전에 HexCoreInfeasible — gmsh 를 초기화하지 않았다)
+A123_UNIT = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+from KooAirMesh import AirMeshHexCore as HC
+xyz = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1], [-1, -1, -1]], float)
+
+
+def tet(a, b, c, d):        # 사면체 겉 삼각형 넷
+    return np.array([[a, c, b], [a, b, d], [b, c, d], [c, a, d]])
+
+
+shared = {("cav", 0): tet(0, 1, 2, 3), ("cav", 1): tet(0, 4, 5, 6)}      # 꼭짓점 절점 0 을 함께 쓴다
+apart = {("cav", 0): tet(0, 1, 2, 3), ("cav", 1): tet(7, 4, 5, 6)}       # 떨어진 두 셸
+out = {}
+try:
+    HC._mesh_buffer({"mesh": {"optimize": True, "algorithm3d": "delaunay", "fallback": True}}, 1.0, xyz, shared,
+                    [("buffer", ("cav", 0), [])])
+    out["shared"] = "통과(알아보지 못함)"
+except HC.HexCoreInfeasible as e:
+    out["shared"] = [e.code, e.message]
+except Exception as e:
+    out["shared"] = "다른 예외 " + type(e).__name__ + ": " + str(e)
+out["shared_nodes"] = [int(v) for v in HC._shared_shell_nodes(shared)]
+out["apart_nodes"] = [int(v) for v in HC._shared_shell_nodes(apart)]
+print("RESULT " + json.dumps(out, ensure_ascii=False))
+"""
+
+
+def a123():
+    print("[A123] hex_core + delaunay — 꼭짓점 맞닿은 상자 둘에서 버퍼 사면체화 gmsh 가 죽었다(리포트·폴백 없음)")
+    d = BASE / "a123"
+    d.mkdir()
+    rc, got, log = child(A123_UNIT, d)
+    check("단위 자식 rc 0 · 결과 있음", rc == 0 and got is not None, (log or "")[-1200:])
+    if got:
+        s = got["shared"]
+        check("함께 쓰는 절점이 있는 셸: _mesh_buffer 가 gmsh 를 부르기 전에 E_HEX_SURFACE(까닭에 「꼭짓점」)",
+              isinstance(s, list) and s[0] == "E_HEX_SURFACE" and "꼭짓점" in s[1] and got["shared_nodes"] == [0], str(s))
+        check("  떨어진 셸은 함께 쓰는 절점 없음(알림이 서지 않는다)", got["apart_nodes"] == [], str(got["apart_nodes"]))
+    step = d / "corner.step"
+    runs = {}
+    for name, mesh in (("tetra_delaunay", {"algorithm3d": "delaunay"}),
+                       ("hex_delaunay", {"algorithm3d": "delaunay", "mode": "hex_core"}),
+                       ("hex_delaunay_nofb", {"algorithm3d": "delaunay", "mode": "hex_core", "fallback_to_tetra": False}),
+                       ("hex_hxt", {"mode": "hex_core"})):
+        rc, got, log = child(A123_RUN, d / name, step, json.dumps(mesh), timeout=600)
+        runs[name] = (rc, got, log)
+    rc, got, log = runs["tetra_delaunay"]
+    check("바탕: 같은 상자 tetra(delaunay) status ok", rc == 0 and got is not None and got["status"] == "ok", (log or "")[-800:])
+    rc, got, log = runs["hex_delaunay"]
+    ok = rc == 0 and got is not None
+    check("hex_core + delaunay: 프로세스가 죽지 않고 리포트를 남긴다(예전엔 버퍼 사면체화에서 segfault — 종료 신호 11)", ok,
+          f"rc={rc} " + (log or "")[-600:])
+    if ok:
+        hc = got["hex_core"] or {}
+        check("  status ok · mode tetra · hex_core fallback E_HEX_SURFACE · 까닭에 「꼭짓점」 · ⚠️ 「tetra 로 폴백」",
+              got["status"] == "ok" and got["mode"] == "tetra" and hc.get("status") == "fallback" and hc.get("code") == "E_HEX_SURFACE"
+              and "꼭짓점" in hc.get("reason", "") and any("tetra 로 폴백" in w for w in got["warnings"]), json.dumps(got, ensure_ascii=False)[:900])
+        import filecmp
+        same = {f: (d / "tetra_delaunay" / f).exists() and filecmp.cmp(d / "tetra_delaunay" / f, d / "hex_delaunay" / f, shallow=False)
+                for f in ("airmesh_air.msh", "airmesh_air.stl", "airmesh_cavity.stl", "airmesh_outer_box.stl")}
+        check("  폴백 산출(msh·STL 셋)이 같은 설정의 tetra(delaunay) 와 바이트 같다(폴백 규칙)", all(same.values()), str(same))
+    rc, got, log = runs["hex_delaunay_nofb"]
+    ok = rc == 0 and got is not None
+    check("hex_core + delaunay + fallback_to_tetra false: 죽지 않고 status failed · E_HEX_CORE · 까닭(E_HEX_SURFACE)",
+          ok and got["status"] == "failed" and (got["error"] or {}).get("code") == "E_HEX_CORE"
+          and "E_HEX_SURFACE" in (got["error"] or {}).get("message", ""), f"rc={rc} " + (json.dumps(got, ensure_ascii=False) if got else (log or "")[-600:]))
+    rc, got, log = runs["hex_hxt"]
+    ok = rc == 0 and got is not None
+    check("hex_core 기본(hxt): status ok · mode tetra · E_HEX_SURFACE 폴백(예전엔 hxt PLC 오류 뒤 폴백 tetra 가 3D 요소 0 — E_INTERNAL)",
+          ok and got["status"] == "ok" and got["mode"] == "tetra" and (got["hex_core"] or {}).get("code") == "E_HEX_SURFACE",
+          f"rc={rc} " + (json.dumps(got, ensure_ascii=False)[:900] if got else (log or "")[-600:]))
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a121()
     a124()
     a122()
+    a123()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")

@@ -658,10 +658,27 @@ def _regions(xyz, skin, cav):
 # H10·H11 버퍼 사면체
 # ---------------------------------------------------------------------------
 
+def _shared_shell_nodes(shells):
+    """둘 이상의 셸이 함께 쓰는 절점 번호 — 솔리드가 꼭짓점으로만 맞닿으면 두 공동 셸이 그 꼭짓점 절점을 함께 쓴다(모서리로는 따로 닫힌
+    셸이라 _components 를 지난다). 내부 스킨 덩어리끼리는 핀치 검사(_assert_closed_manifold)가, 스킨과 공동은 절점 번호대가 막는다."""
+    used = np.concatenate([np.unique(t) for t in shells.values()]) if shells else np.zeros(0, np.int64)
+    u, c = np.unique(used, return_counts=True)
+    return u[c > 1]
+
+
 def _mesh_buffer(cfg, h, xyz, shells, regions):
     """셸을 이산 면으로 넣고 영역마다 볼륨을 사면체로 채운다. (사면체[우리 절점 번호], 새 절점 좌표, [(종류, 사면체 수)], 알고리즘, 폴백 여부)."""
     if not regions:
         return np.zeros((0, 4), np.int64), np.zeros((0, 3)), [], None, False
+    shared = _shared_shell_nodes(shells)
+    if len(shared):
+        # 한 절점을 이산 면 둘에 넣으면 gmsh 버퍼 사면체화가 이 꼴을 다루지 못한다 — delaunay 는 프로세스가 죽고(segfault — 리포트·
+        # 폴백도 없이) hxt 는 PLC 오류. gmsh 를 부르기 전에 알아보고 폴백 규칙(fallback_to_tetra)으로 넘긴다(미룬 일 A123)
+        p = xyz[shared[0]]
+        raise HexCoreInfeasible(
+            "E_HEX_SURFACE",
+            "공동 셸이 절점 {n}개를 함께 쓴다(솔리드가 꼭짓점으로만 맞닿음 — 예: ({x:.6g}, {y:.6g}, {z:.6g})) — 헥사 코어의 버퍼 사면체화"
+            "(gmsh 이산 면)는 이 꼴을 다루지 못한다(delaunay 는 gmsh 가 죽는다)".format(n=len(shared), x=p[0], y=p[1], z=p[2]))
     gmsh.model.add(BUFFER_MODEL)
     surf, ntri, shell_nodes = {}, {}, []
     for key, t in shells.items():
