@@ -395,7 +395,7 @@ def _lost(label, kws, n, why):
 
 def _part_like_pids(importer, raw=False):
     """파트 번호 공간의 PID 를 지닌 카드의 PID — *CONSTRAINED_NODAL_RIGID_BODY(R16 "Part ID of the nodal rigid body")와 강체벽
-    DISPLAY 카드의 PID. raw 면 원문 CNRB 꼴(_INERTIA·_SPC 등 — 카드 1 첫 칸, _TITLE 은 제목 줄 다음)도 본다."""
+    DISPLAY 카드의 PID. raw 면 원문 CNRB 꼴(_INERTIA·_SPC 등 — 카드 1 첫 칸, _TITLE 은 제목 줄 다음)과 원문 강체벽의 표시 파트도 본다."""
     from KooCAEManager.KooDynaKeyword import _whole_int
     pos = lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 0
     out = [o.pid for o in importer.constrainedManager.constrainedNodalRigidbodyList.values() if pos(getattr(o, "pid", 0))]
@@ -415,6 +415,55 @@ def _part_like_pids(importer, raw=False):
                     v = _whole_int(_first_field(lines[0], 20 if (bi < len(fmts) and fmts[bi] == "long") else 10))
                     if v is not None and v > 0:
                         out.append(v)
+        out += _raw_wall_display_pids(importer)   # 원문 강체벽의 표시 파트(미룬 일 A106)
+    return out
+
+
+def _raw_wall_display_pids(importer):
+    """원문 강체벽(KMM 이 해석하지 않는 꼴)이 만드는 표시 파트 번호(파트 번호 공간) — *RIGIDWALL_GEOMETRIC_…_DISPLAY 의 카드 5 PID(빈
+    칸·생략은 기본값이라 셀 수 없다), *RIGIDWALL_PLANAR_…_DISPLAY_ID 의 RWID(R16: ID 가 있으면 표시 파트 번호는 RWID). 예전엔 해석한
+    DISPLAY 벽·CNRB 만 넘어, 가져온 덱 PID 가 기준 덱 원문 벽의 표시 파트와 겹칠 수 있었다(미룬 일 A106). 카드 세트 차례는 R16 Card
+    Summary 대로 — GEOMETRIC = [ID] 1 2 3(FLAT·PRISM·SPHERE 한 장, CYLINDER 는 3c + NSEGS 장 + DEFORM 이면 두 장) [4 MOTION] [5 DISPLAY —
+    끝 세트는 생략할 수 있다], PLANAR = [ID] 1 2 [3·4 ORTHO] [5 FINITE] [6 MOVING] [7 FORCES]. 가운데 빈 줄은 기본값 카드다. 나눌 수
+    없는 블록은 건너뛴다(오프셋을 넉넉히 잡을 값이라 빠뜨리면 예전과 같다)."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    dm = importer.dynaManager
+    fmts_all = getattr(dm, "_block_formats", None) or {}
+    interp = getattr(importer, "keywordInterpreted", {}) or {}
+    out = []
+    for kw, blocks in (getattr(dm, "_raw_keyword_dict", None) or {}).items():
+        tok = set(kw.split("_")[1:])
+        if not kw.startswith("RIGIDWALL_") or "DISPLAY" not in tok or interp.get(kw, False):
+            continue
+        fmts = fmts_all.get(kw, [])
+        for bi, b in enumerate(blocks):
+            w = 20 if (bi < len(fmts) and fmts[bi] == "long") else 10
+            lines = [str(l) for l in b if not str(l).lstrip().startswith("$")]
+            while lines and not lines[-1].strip():
+                lines.pop()
+
+            def cell(j, f):
+                if j >= len(lines):
+                    return None
+                s = lines[j]
+                return _whole_int((s.split(",") + [""] * 8)[f] if "," in s else s[f * w:(f + 1) * w])
+            k = 0
+            while k < len(lines):
+                if "GEOMETRIC" in tok:
+                    k += ("ID" in tok) + 2
+                    k += 1 + max(cell(k, 2) or 0, 0) + 2 * ("DEFORM" in tok) if "CYLINDER" in tok else 1
+                    k += "MOTION" in tok
+                    pid = cell(k, 0)
+                    if pid is not None and pid > 0:
+                        out.append(pid)
+                    k += 1
+                elif "PLANAR" in tok:
+                    rwid = cell(k, 0) if "ID" in tok else None
+                    if rwid is not None and rwid > 0:
+                        out.append(rwid)
+                    k += ("ID" in tok) + 2 + 2 * ("ORTHO" in tok) + ("FINITE" in tok) + ("MOVING" in tok) + ("FORCES" in tok)
+                else:
+                    break
     return out
 
 

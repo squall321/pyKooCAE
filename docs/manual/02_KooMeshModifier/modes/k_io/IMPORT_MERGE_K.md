@@ -15,7 +15,7 @@
   - 부분 감쇠: *DAMPING_PART_STIFFNESS·*DAMPING_PART_MASS(_SET) PID·PSID(곡선 LCID 는 보존).
   - 강체벽: *RIGIDWALL_PLANAR(_ID)·_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 의 NSID·NSIDEX·SSID·N1~N4·DISPLAY PID 를 밀고, 벽 번호는 기준 덱 최댓값 뒤로, **기준 덱 벽 뒤에 덱 차례대로** 붙인다.
   - 덱 D2R(KMM 은 원문으로 둔다): *DEFORMABLE_TO_RIGID_AUTOMATIC 의 SWSET·RELSW(기준 덱 세트 번호 최댓값만큼), ENTNO(CODE 2·4 는 접촉 번호, CODE 1·3 은 벽 차례 — R16 Remark 2, 기준 덱 벽 수만큼), D2R·R2D 카드의 PID(PTYPE PART → 파트, PSET → 파트 셋)·LRB, *DEFORMABLE_TO_RIGID 의 PID·LRB, *DEFORMABLE_TO_RIGID_INERTIA 의 PID. 원문 칸 폭(10·long 20·콤마)은 그대로 두고 그 칸 글만 바꾼다. 데이터 카드 없는 *DEFORMABLE_TO_RIGID 표지는 기준 덱에 없을 때 표지만 더한다.
-  - 가져온 덱에 *CONSTRAINED_NODAL_RIGID_BODY·DISPLAY 강체벽이 있으면 PID 오프셋이 기준 덱의 CNRB(원문 꼴 포함)·DISPLAY PID 도 넘는다 — 그런 카드가 없으면 예전 오프셋 그대로다.
+  - 가져온 덱에 *CONSTRAINED_NODAL_RIGID_BODY·DISPLAY 강체벽이 있으면 PID 오프셋이 기준 덱의 CNRB(원문 꼴 포함)·DISPLAY PID 도 넘는다 — 그런 카드가 없으면 예전 오프셋 그대로다. KMM 이 해석하지 않는 기준 덱 원문 강체벽의 표시 파트(`*RIGIDWALL_GEOMETRIC_…_DISPLAY` 카드 5 PID, `*RIGIDWALL_PLANAR_…_DISPLAY_ID` 의 RWID — R16)도 넘는다(2026-12-01, 미룬 일 A106 — 예전엔 세지 않아 가져온 CNRB PID 가 그 표시 파트와 겹칠 수 있었다).
 - 밀 번호를 정할 수 없는 것은 **옮기지 않고** 🔴 + 종료 코드 3('카드 소실')으로 알린다 — BOXID 강체벽(*DEFINE_BOX 를 옮기지 않는다), 기준 덱에 KMM 이 해석하지 않는 원문 강체벽이 있을 때의 가져온 벽(원문 벽은 해석한 벽 뒤에 써서 넣으면 원문 벽 차례가 밀린다), 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 세트와 그 세트를 RELSW 로 가리키는 세트, 그리고 *INTERFACE_*·하중(*LOAD_*)·초기 조건(*INITIAL_*)·비반사 경계·KMM 이 해석하지 않는 원문 키워드.
 - 설정 카드(*CONTROL_*·*DATABASE_*·*DAMPING_GLOBAL·*TITLE·*PARAMETER)는 **기준 덱 것을 쓴다**(가져온 덱 설정은 옮기지 않고 알린다).
 - 새 파일의 `*INCLUDE` 는 모두 인라인하며, IGA passthrough 는 비활성화한다.

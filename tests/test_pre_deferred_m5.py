@@ -15,8 +15,10 @@
          남았다 → 번호는 지우기 전 덱 최댓값 뒤로, 파트 옛 요소를 모두 담은 *SET_SOLID 는 새 요소로·일부만 담은 셋은 옛 번호를 빼고 ⚠️
   [A106e] 여러 각도 DROP 되돌림이 기준 상태 절점 번호를 키 최댓값으로 잡아, 앞 모드가 절점을 지운 덱(DTI *RemovePartbyID)에서 둘째 각도부터
          바닥판 절점이 지운 번호를 다시 받았다 → 절점 매니저 maxID 와 키 최댓값 가운데 큰 값
+  [A106a] IMPORT_MERGE_K PID 오프셋이 기준 덱 원문 강체벽의 표시 파트(GEOMETRIC _DISPLAY 카드 5 PID·PLANAR _DISPLAY_ID 의 RWID)를 넘지 않아
+         가져온 CNRB PID 와 겹쳤다 → 그 표시 파트도 넘는다
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c a106d a106e a106a …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -323,7 +325,34 @@ def a106e():
           f"rc={rc} 덱 {len(decks)} 바닥판 첫 번호 {[f[:2] for f in floor]} " + log[-300:])
 
 
-TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e}
+def cnrb_pids(t):
+    """*CONSTRAINED_NODAL_RIGID_BODY(_TITLE) 의 PID(카드 첫 칸 — _TITLE 은 제목 줄 다음)."""
+    out = []
+    for h, rows in R.kw_blocks(t, "*CONSTRAINED_NODAL_RIGID_BODY") + R.kw_blocks(t, "*CONSTRAINED_NODAL_RIGID_BODY_TITLE"):
+        rows = rows[1:] if h.split()[0].upper().endswith("_TITLE") else rows
+        out += [R.try_(lambda r=r: int(r[:10]), None) for r in rows[:1]]
+    return out
+
+
+def a106a():
+    print("[A106] IMPORT_MERGE_K PID 오프셋 — 기준 덱 원문 강체벽의 표시 파트(DISPLAY PID)를 넘지 않아 가져온 PID 와 겹치던 것")
+    import test_pre_deferred_m3 as M3
+    sph = ("*RIGIDWALL_GEOMETRIC_SPHERE_DISPLAY\n" + f10(1, 0, 0) + f10(0.0, 0.0, 5.0, 0.0, 0.0, 6.0, 0.0) + f10(1.0)
+           + f10(900, "7.85E-09", 2.1e5, 0.3))
+    pla = "*RIGIDWALL_PLANAR_MOVING_DISPLAY_ID\n" + f10(950) + f10(1, 0, 0) + f10(0.0, 0.0, -3.0, 0.0, 0.0, 1.0) + f10(1.0, 0.0)
+    for tag, wall, top in (("sph", sph, 900), ("pla", pla, 950)):
+        base = M3.BASE34.replace("*RIGIDWALL_PLANAR\n" + f10(1, 0, 0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, 1.0), "") + wall + "*END\n"
+        imp = M3.imp34(walls="", d2r="").replace(f10(50, 0, 2, 100), f10(top - 1, 0, 2, 100))
+        d, rc, log = R.run(f"m5_a106a_{tag}", {"base.k": base, "imp.k": imp}, R.IMO)
+        t = R.read(d, "base_imported.k")
+        pids = sorted(R.part_cards(t))
+        cn = cnrb_pids(t)
+        check(f"[A106] 기준 덱 원문 *{wall.split(chr(10))[0][1:]}(표시 파트 {top}) — 가져온 파트·CNRB PID 가 {top} 을 넘는다(예전엔 오프셋 1 이라 "
+              f"CNRB {top - 1} → {top} 으로 겹쳤다)", rc == 0 and R.no_tb(log) and top not in cn and all(p > top for p in pids if p != 1)
+              and cn and min(cn) > top and wall.split("\n")[0] in t, f"rc={rc} 파트 {pids} CNRB {cn} " + log[-400:])
+
+
+TESTS = {"a134": a134, "a125": a125, "a106c": a106c, "a106d": a106d, "a106e": a106e, "a106a": a106a}
 
 
 def main():
