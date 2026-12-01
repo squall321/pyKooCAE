@@ -1119,6 +1119,10 @@ Scale,0.001,0.001,0.001
             "*LOAD_BODY_GENERALIZED·원문 ORTHO a·d·빔 방향·오프셋은 벡터로 돌리고, SPC 고정 플래그·처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY 의 "
             "DOF 1·2·3·5·6·7·*LOAD_BODY_X·Y·Z·RX·RY·RZ 는 그 축이 다시 전역 축으로 갈 때만 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). "
             "CID·ICID 국부 좌표 칸은 그대로.",
+            "재질 방향도 옮긴다 — *MAT 카드의 AOPT 1·4 점 P 는 점, 2·3·4 벡터 a·v·d 는 벡터(원문 *MAT_002·_002_ANIS·_T02·_086·_033_96·"
+            "_122·_226·_036·_133 과 *MAT_COMPOSITE_DAMAGE·_ENHANCED_COMPOSITE_DAMAGE), 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도. "
+            "거울의 재질 각(BETA)·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, long 블록, 몸체 기준이 아닌 "
+            "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 덱 그대로 + ⚠️(종료 코드 0).",
             "Mirror 는 원문 요소 줄의 절점 차례도 뒤집는다 — *ELEMENT_TSHELL, 8절점 *ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64·ORTHO, "
             "3·4절점 *ELEMENT_SHELL_ THICKNESS·MCID·OFFSET·DOF. 재질 각도(BETA·COMPOSITE)·고차 요소는 덱 그대로 + ⚠️. "
             "오면체는 읽은 꼴 그대로 — R16 꼴 N2 N1 N4 N3 N5 N5 N6 N6, 셸·응집 꼴(N1 N2 N3 N3 N4 N5 N6 N6) N2 N1 N3 N3 N5 N4 N6 N6."],

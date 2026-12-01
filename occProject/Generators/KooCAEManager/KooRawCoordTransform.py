@@ -19,6 +19,9 @@ A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상�
 그대로 + ⚠️), 원문 빔 방향(*ELEMENT_BEAM_ORIENTATION — 가상 셋째 절점)은 A·v 방향·오프셋(_OFFSET)은 A·w. DOF 꼴 칸 — SPC 고정 플래그,
 처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY DOF 1·2·3·5·6·7, *LOAD_BODY_X·Y·Z·RX·RY·RZ 축 — 은 그 축이 다시 전역 축으로 갈 때만(90° 배수 회전·
 좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가 따라간다.
+재질 방향(미룬 일 A125): *MAT 카드의 AOPT 뜻대로 — 1·4 의 점 P 는 점, 2·3·4 의 벡터 a·v·d 는 방향 규칙(_MAT_AXES 의 재질, 원문과 해석한
+*MAT_COMPOSITE_DAMAGE·_ENHANCED_), 0·음수는 절점·좌표계가 따라간다. 거울의 재질 각·AOPT 0 축·이방성 강성과 카드 차례를 읽지 않는 AOPT
+재질은 ⚠️. 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
 
@@ -29,6 +32,80 @@ COORD_KW = ("DEFINE_BOX", "DEFINE_VECTOR", "DEFINE_COORDINATE_VECTOR", "DEFINE_S
             "CONSTRAINED_NODAL_RIGID_BODY_INERTIA", "CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA")
 # 좌표가 없는 같은 머리 키워드 — 알리지 않는다
 _NO_COORD = ("DEFINE_VECTOR_NODES", "INITIAL_VELOCITY_GENERATION_START_TIME")
+
+# 재질 방향(AOPT) 칸 자리(미룬 일 A125) — 재질 이름('MAT_'·'_TITLE' 뺀 R16 긴 이름) → (개체마다 카드 수가 정해졌나, 카드 수(정해지지 않았으면
+# 한 개체의 최대 — 블록에 한 개체만 받는다), AOPT, 점 P(XP 칸), 방향 벡터 a·v·d(첫 칸)들, 재질 각(BETA·MANGLE — AOPT 0·3 의 요소 법선 둘레))
+# — (카드, 칸) 은 제목 줄 뒤 데이터 카드·칸 차례(0 부터). R16 카드 표와 실제 덱(FR4 판 *MAT_ORTHOTROPIC_ELASTIC·*MAT_THERMAL_ORTHOTROPIC,
+# 판재 *MAT_BARLAT_YLD96·*MAT_HILL_3R·*MAT_KINEMATIC_HARDENING_BARLAT89)으로 맞췄다
+_MAT_AXES = {
+    "ORTHOTROPIC_ELASTIC": (True, 4, (1, 3), (2, 0), ((2, 3), (3, 0), (3, 3)), (3, 6)),
+    "ANISOTROPIC_ELASTIC": (True, 5, (2, 7), (3, 0), ((3, 3), (4, 0), (4, 3)), (4, 6)),
+    "COMPOSITE_DAMAGE": (True, 5, (1, 4), (2, 0), ((2, 3), (3, 0), (3, 3)), (3, 6)),
+    "ENHANCED_COMPOSITE_DAMAGE": (False, 9, (1, 4), (2, 0), ((2, 3), (3, 0), (3, 3)), (2, 6)),
+    "THERMAL_ORTHOTROPIC": (True, 4, (0, 4), (2, 0), ((2, 3), (3, 0)), None),
+    "ORTHOTROPIC_VISCOELASTIC": (True, 5, (2, 3), None, ((3, 3), (4, 0), (4, 3)), (2, 4)),
+    "BARLAT_YLD96": (True, 6, (3, 0), None, ((4, 3), (5, 0), (5, 3)), (3, 1)),
+    "HILL_3R": (True, 5, (2, 0), None, ((3, 3), (4, 0), (4, 3)), (4, 6)),
+    "KINEMATIC_HARDENING_BARLAT89": (True, 5, (2, 0), None, ((3, 3), (4, 0), (4, 3)), (4, 6)),
+}
+_MAT_ALIAS = {"002": "ORTHOTROPIC_ELASTIC", "002_ANIS": "ANISOTROPIC_ELASTIC", "002_ANISO": "ANISOTROPIC_ELASTIC",
+              "022": "COMPOSITE_DAMAGE", "054": "ENHANCED_COMPOSITE_DAMAGE", "055": "ENHANCED_COMPOSITE_DAMAGE",
+              "T02": "THERMAL_ORTHOTROPIC", "086": "ORTHOTROPIC_VISCOELASTIC", "033_96": "BARLAT_YLD96", "122": "HILL_3R",
+              "226": "KINEMATIC_HARDENING_BARLAT89", "KINEMATIC_HARDENING_BARLAT89_NLP": "KINEMATIC_HARDENING_BARLAT89",
+              "036": "3-PARAMETER_BARLAT", "3-PARAMETER_BARLAT_NLP": "3-PARAMETER_BARLAT", "133": "BARLAT_YLD2000"}
+# 카드 차례를 이 도구가 읽지 않는 AOPT 재질(R16 카드 표에 AOPT 가 있는 재질 — 번호 별칭 포함). 회전·거울·이동에서 방향 칸을 옮기지 않고 알린다
+_MAT_AXES_OTHER = frozenset("""
+ADD_INELASTICITY ORTHOTROPIC_THERMAL 021 TEMPERATURE_DEPENDENT_ORTHOTROPIC 023 HONEYCOMB 026 BARLAT_ANISOTROPIC_PLASTICITY 033 FABRIC 034
+FABRIC_MAP 034M EXTENDED_3-PARAMETER_BARLAT 036E NONLINEAR_ORTHOTROPIC 040 USER_DEFINED_MATERIAL_MODELS 041 042 043 044 045 046 047 048 049
+050 LAMINATED_COMPOSITE_FABRIC 058 COMPOSITE_FAILURE_SHELL_MODEL COMPOSITE_FAILURE_SOLID_MODEL COMPOSITE_FAILURE_SPH_MODEL 059 SOFT_TISSUE
+091 092 ANISOTROPIC_VISCOPLASTIC 103 ANISOTROPIC_PLASTIC 103_P DAMAGE_1 104 ORTHO_ELASTIC_PLASTIC 108 UNIFIED_CREEP_ORTHO 115_O
+COMPOSITE_LAYUP 116 COMPOSITE_MATRIX 117 HILL_3R_3D 122_3D HILL_3R_TABULATED 122_TAB MODIFIED_HONEYCOMB 126 HEART_TISSUE 128
+SPECIAL_ORTHOTROPIC 130 ORTHOTROPIC_SMEARED_CRACK 132 WTM_STM 135 WTM_STM_PLC 135_PLC VEGTER 136 VEGTER_STANDARD 136_STD VEGTER_2017
+136_2017 TRANSVERSELY_ISOTROPIC_CRUSHABLE_FOAM 142 WOOD 143 ANISOTROPIC_ELASTIC_PLASTIC 157 RATE_SENSITIVE_COMPOSITE_FABRIC 158
+COMPOSITE_MSC COMPOSITE_DMG_MSC 161 162 RESULTANT_ANISOTROPIC 170 CONCRETE_EC2 172 ANISOTROPIC_THERMOELASTIC 189 FLD_3-PARAMETER_BARLAT
+190 RC_SHEAR_WALL 194 BARLAT_YLD2004 199 BARLAT_YLD2004_27P 199_27P HYSTERETIC_REINFORCEMENT 203 COMPOSITE_TABULATED_PLASTICITY_DAMAGE 213
+DRY_FABRIC 214 4A_MICROMEC 215 CODAM2 219 ORTHOTROPIC_SIMPLIFIED_DAMAGE 221 CAZACU_BARLAT 233 VISCOELASTIC_LOOSE_FABRIC 234
+MICROMECHANICS_DRY_FABRIC 235 KINEMATIC_HARDENING_BARLAT2000 242 HILL_90 243 PML_ORTHOTROPIC_ELASTIC PML_ANISOTROPIC_ELASTIC
+REINFORCED_THERMOPLASTIC 249 REINFORCED_THERMOPLASTIC_CRASH 249_CRASH REINFORCED_THERMOPLASTIC_UDFIBER 249_UDFIBER
+STOUGHTON_NON_ASSOCIATED_FLOW 260A MOHR_NON_ASSOCIATED_FLOW 260B LAMINATED_FRACTURE_DAIMLER_PINHO 261 LAMINATED_FRACTURE_DAIMLER_CAMANHO 262
+LOU-YOON_ANISOTROPIC_PLASTICITY 263 TABULATED_JOHNSON_COOK_ORTHO_PLASTICITY 264 TISSUE_DISPERSED 266 EIGHT_CHAIN_RUBBER 267 PAPER 274
+CF_MICROMECHANICS 278 SHAPE_MEMORY_ALLOY 291 ANISOTROPIC_HYPERELASTIC 295 THERMAL_ORTHOTROPIC_TD T04 THERMAL_ORTHOTROPIC_TD_LC T08
+THERMAL_USER_DEFINED T11 T12 T13 T14 T15 THERMAL_CHEMICAL_REACTION_ORTHOTROPIC T17""".split())
+
+
+def _mat_name(kw):
+    """원문·해석 재질 키워드 → ('MAT_'·'_TITLE' 뺀 이름(번호 별칭은 긴 이름으로), 제목 줄이 있나) 또는 (None, …)."""
+    if not kw.startswith("MAT_"):
+        return None, False
+    title = kw.endswith("_TITLE")
+    name = kw[4:-6] if title else kw[4:]
+    return _MAT_ALIAS.get(name, name), title
+
+
+def _mat_axes_layout(name, val):
+    """재질 이름 → 칸 자리(_MAT_AXES 꼴) 또는 None(카드 차례를 읽지 않는 재질). val(카드, 칸) = 그 개체 카드의 실수 값(빈 칸·없는 카드 0)
+    — 카드가 조건으로 붙는 재질: *MAT_3-PARAMETER_BARLAT 카드 3 은 M(카드 2 첫 칸) < 0 일 때만·카드 7 은 생략할 수 있다, *MAT_BARLAT_YLD2000
+    카드 2.1 은 A < 0·카드 3 은 FIT 0 이면 한 장(3a)·1 이면 두 장(3b)·카드 4.1~4.3 은 HARD = 3 일 때만(R16 Card Summary)."""
+    if name in _MAT_AXES:
+        return _MAT_AXES[name]
+    if name == "3-PARAMETER_BARLAT":
+        k = 3 if val(1, 0) < 0 else 2
+        return (False, k + 4, (k, 0), None, ((k + 1, 3), (k + 2, 0), (k + 2, 3)), (k + 2, 6))
+    if name == "BARLAT_YLD2000":
+        fit = val(0, 4)
+        if fit not in (0.0, 1.0):
+            return None
+        k = 2 + (val(1, 6) < 0) + (1 if fit == 0.0 else 2) + (3 if val(1, 5) == 3.0 else 0)
+        return (True, k + 3, (k, 0), None, ((k + 1, 3), (k + 2, 0), (k + 2, 3)), (k, 1))
+    return None
+
+
+def _mat_axes_other(name):
+    """카드 차례를 읽지 않는 AOPT 재질이나 아는 재질의 모르는 옵션 꼴인가 — 이름 그대로 또는 끝 옵션 하나를 떼고 본다."""
+    if name in _MAT_AXES_OTHER:
+        return True
+    head = name.rsplit("_", 1)[0] if "_" in name else ""
+    return bool(head) and (head in _MAT_AXES_OTHER or head in _MAT_AXES or head in ("3-PARAMETER_BARLAT", "BARLAT_YLD2000"))
 
 
 def _mm(A, B):
@@ -933,6 +1010,174 @@ class _Mover:
                     self.ed.put(block, pos, lines, j, fmt, {1 + i: x for i, x in enumerate(r[0] + r[1])})
                     self.done(kw)
 
+    # ── 재질 방향(미룬 일 A125) — *MAT 카드의 AOPT 와 점 P·벡터 a·v·d ─────────────────────────────────────────────────────
+    def _mat_axes(self, kw, name, aopt, P, vecs, ang):
+        """재질 한 개체를 R16 AOPT 뜻대로 옮긴 (새 P 또는 None, 새 벡터들 또는 None), 바꿀 것이 없으면 None. AOPT(R16 *MAT_002 Material
+        Directions): 0 요소 절점 N1·N2·N4(절점이 따라간다 — 셸은 BETA 로 돌린다), 1 점 P 에서 요소 중심(점 x' = A·x + b), 2 전역 벡터 a·d,
+        3 벡터 v × 요소 법선(+ BETA), 4 벡터 v 와 점 P 의 원통 좌표, 음수 |AOPT| 좌표계 번호(그 좌표계가 따라간다). 방향 벡터는 닮음일 때
+        v' = Q·v(크기 그대로 — 쓰지 않는 벡터도 같이 돌린다), 축마다 다른 배율이면 그대로 + ⚠️. 거울에서 재질 각(BETA 등)·AOPT 0 축·이방성
+        강성은 옮길 수 없어 알린다(종료 코드 0)."""
+        M = self.M
+        a = int(round(aopt))
+        if abs(aopt - a) > 1e-9:
+            self.skip(kw, f"AOPT {aopt:g} 은 R16 의 뜻(0~4·음수 좌표계 번호)이 아니다")
+            return None
+        if M.dsign < 0:
+            if name == "ANISOTROPIC_ELASTIC":   # 오른손 재질 축으로는 거울상의 이방성 강성(C15·C16 등 홀수 항)을 나타낼 수 없다
+                self.skip(kw, "거울 — 이방성 강성 C_ij 가운데 거울에서 부호가 바뀌는 항(c 축이 홀수 번)은 옮기지 않는다")
+            if a in (0, 3) and ang:
+                self.skip(kw, "거울 — 재질 각(BETA·MANGLE, 요소 법선 둘레)의 돌림 방향은 옮기지 않는다")
+            if a == 0:
+                self.skip(kw, "거울 — AOPT 0 재질 축은 요소 절점(N1·N2·N4)으로 정해지는데 거울이 요소 절점 차례를 바꿔 거울상과 다를 수 있다")
+        if a <= 0:
+            return None
+        if a == 1:
+            return (M.pt(P), None) if P is not None else None
+        if a not in (2, 3, 4):
+            self.skip(kw, f"AOPT {a} 은 R16 의 뜻(0~4·음수 좌표계 번호)이 아니다")
+            return None
+        if not M.sim:
+            if a == 4 or any(any(v) for v in vecs):
+                self.skip(kw, "축마다 다른 배율 — 속도·힘·재질 방향 벡터의 방향을 정할 수 없다")
+            return None
+        return (M.pt(P) if a == 4 and P is not None else None), [_mv(M.Q, v) for v in vecs]
+
+    def _mat_entity(self, kw, name, lay, lines, pos, block, fmt, s):
+        """lines[s:] 에서 시작하는 재질 한 개체의 방향 칸을 옮긴다(제목 줄 뒤 카드 0 = lines[s]). 없는 카드는 빈 카드(기본값 0)로 읽는다."""
+        dk = self.dk
+        _, _, (ca, fa), p, vec, ang = lay
+        def val(c, f):
+            return dk.num(dk.fields(lines[s + c], fmt, 8)[f], 0.0) if s + c < len(lines) else 0.0
+        P = [val(p[0], p[1] + i) for i in range(3)] if p else None
+        vecs = [[val(c, f + i) for i in range(3)] for c, f in vec]
+        res = self._mat_axes(kw, name, val(ca, fa), P, vecs, val(*ang) if ang else 0.0)
+        if res is None:
+            return
+        newP, newV = res
+        writes = []
+        if newP is not None:
+            writes.append((p[0], {p[1] + i: newP[i] for i in range(3)}, P))
+        for (c, f), old, new in zip(vec, vecs, newV or []):
+            writes.append((c, {f + i: new[i] for i in range(3)}, old))
+        for c, vals, old in writes:
+            if s + c < len(lines):
+                self.ed.put(block, pos, lines, s + c, fmt, vals)
+            elif any(_differs(v, o) for v, o in zip(vals.values(), old)):   # 생략한 끝 카드(빈 카드 = 원점·0 벡터)가 바뀔 때
+                self.skip(kw, "AOPT 1·4 의 점 P 카드를 생략했다(원점) — 옮길 카드가 없어 그대로 둔다")
+        self.done(kw)
+
+    def mat_raw(self, kw):
+        """원문 *MAT_…(제목·번호 별칭 포함)의 재질 방향 칸 — 블록마다 개체를 카드 수로 나눠 옮긴다. 카드 차례를 읽지 않는 AOPT 재질은 알린다."""
+        name, title = _mat_name(kw)
+        if name not in _MAT_AXES and name not in ("3-PARAMETER_BARLAT", "BARLAT_YLD2000"):
+            if name and _mat_axes_other(name):
+                self.skip(kw, "AOPT 재질 방향 칸의 카드 차례를 이 도구가 읽지 않는 재질이다")
+            return
+        mgr = self.imp.dynaManager
+        fmts = (getattr(mgr, "_block_formats", None) or {}).get(kw) or []
+        for bi, block in enumerate(mgr._raw_keyword_dict.get(kw) or []):
+            if not isinstance(block, list):
+                continue
+            pos = list(range(len(block)))
+            while pos and not str(block[pos[-1]]).strip():
+                pos.pop()   # 끝 빈 줄은 다음 키워드 앞 줄바꿈 — 빠진 끝 카드는 기본값이다
+            lines = [str(block[i]) for i in pos]
+            fmt = fmts[bi] if bi < len(fmts) else None
+            if fmt == "long":
+                self.skip(kw, "long(20칸) 블록은 옮기지 않는다")
+                continue
+            o = 0
+            while o < len(lines):
+                s = o + title
+                lay = _mat_axes_layout(name, lambda c, f: self.dk.num(self.dk.fields(lines[s + c], fmt, 8)[f], 0.0)
+                                       if s + c < len(lines) else 0.0)
+                mid = self.dk.int(self.dk.fields(lines[s], fmt, 1)[0], None) if s < len(lines) else None
+                if lay is None:
+                    self.skip(kw, "카드 차례를 정할 수 없다(*MAT_BARLAT_YLD2000 FIT 가 0·1 이 아니다)")
+                    break
+                if mid is None:
+                    self.skip(kw, "개체마다 카드를 나누지 못했다(MID 칸이 정수가 아니다)")
+                    break
+                if not lay[0] and (o or len(lines) - title > lay[1]):
+                    self.skip(kw, "끝 카드를 생략할 수 있는 재질이라 한 블록의 여러 개체를 가르지 못한다 — 개체마다 키워드 줄을 따로 쓰면 옮긴다")
+                    break
+                self._mat_entity(kw, name, lay, lines, pos, block, fmt, s)
+                o = s + lay[1]
+
+    def mat_interpreted(self):
+        """KMM 이 읽어 원문 글 그대로 쓰는 재질(*MAT_COMPOSITE_DAMAGE·*MAT_ENHANCED_COMPOSITE_DAMAGE — 재질 객체의 dynaKeywordString)의 방향 칸."""
+        mm = getattr(self.imp, "matManager", None)
+        for mat in list((getattr(mm, "materials", None) or {}).values()):
+            text = getattr(mat, "dynaKeywordString", None)
+            if getattr(mat, "external_include", None) or not isinstance(text, str) or not text.startswith("*MAT_"):
+                continue
+            rows = text.split("\n")
+            kw = rows[0].split()[0].lstrip("*").upper() if rows[0].split() else ""
+            name, title = _mat_name(kw)
+            first = name and _mat_axes_layout(name, lambda c, f: 0.0)
+            if not first:
+                continue
+            pos = [i for i in range(1, len(rows)) if rows[i].strip() or i < len(rows) - 1]
+            lines = [rows[i] for i in pos]
+            s = title
+            lay = _mat_axes_layout(name, lambda c, f: self.dk.num(self.dk.fields(lines[s + c], None, 8)[f], 0.0)
+                                   if s + c < len(lines) else 0.0)
+            if lay is None:
+                continue
+            self._mat_entity(kw, name, lay, lines, pos, rows, None, s)
+            mat.dynaKeywordString = "\n".join(rows)
+
+    # ── 원문 *BOUNDARY_SPC_SYMMETRY_PLANE(_SET) — 카드 1(IDSP PID/PSID X Y Z VX VY VZ — 면 위 점·법선)·카드 2(TOL — 면에서의 거리) 짝 ───────
+    def spc_symmetry_plane(self, kw):
+        """점은 x' = A·x + b, 법선은 v' = Q·v(크기 그대로), TOL 은 s·TOL(0·빈칸은 기본값 그대로) — 축마다 다른 배율이면 그대로 + ⚠️.
+        예전엔 TRANSFORM 이 옮기지도 알리지도 않았다(미룬 일 A125). 끝 개체의 카드 2 를 생략하면(기본 TOL) 카드 1 만 옮긴다."""
+        M, dk = self.M, self.dk
+        for lines, fmt, block, pos in list(dk.blocks(kw, keep_blank=True, where=True)):
+            if fmt == "long":
+                self.skip(kw, "long(20칸) 블록은 옮기지 않는다")
+                continue
+            if not M.sim:
+                self.skip(kw, "축마다 다른 배율 — 면 법선·거리 TOL 을 정할 수 없다")
+                continue
+            for e in range(0, len(lines), 2):
+                c1 = _fields_f(dk, lines[e], fmt, 8)
+                p, n = M.pt(c1[2:5]), _mv(M.Q, c1[5:8])
+                self.ed.put(block, pos, lines, e, fmt, {2: p[0], 3: p[1], 4: p[2], 5: n[0], 6: n[1], 7: n[2]})
+                if e + 1 < len(lines):
+                    tol = _fields_f(dk, lines[e + 1], fmt, 1)[0]
+                    if tol:
+                        self.ed.put(block, pos, lines, e + 1, fmt, {0: M.s * tol})
+                self.done(kw)
+
+    # ── 원문 *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_{DIRCOS|ANGLES|EULERP|VECTOR}(_ID) — 몸체 방향을 곡선(LCID)으로만 준다(R16) ─────────
+    def prescribed_orientation(self, kw):
+        """옮길 칸이 없다 — 회전·거울에서 알리기만 한다. PIDA ≠ 0 이면 방향이 몸체 A 좌표계(*MAT_RIGID LCO — 절점이 따라간다) 기준이고,
+        ANGLES 의 BODY 1(PIDA 0)은 몸체 B 축 기준 내부 회전 R_b = R_B·Q1·Q2·Q3 이라 회전에도 맞다(R16 Remark 5). PIDA 0 은 전역 축 기준
+        곡선이라 회전·거울을 곡선 번호로 옮길 수 없다. 거울은 오른손 좌표계로 다시 세우는 몸체 축과 어긋나 늘 알린다. 이동·등방 배율은
+        방향이 그대로다. 예전엔 알리지도 않았다(미룬 일 A125)."""
+        M, dk = self.M, self.dk
+        if M.sim and all(M.Q[i][j] == (1.0 if i == j else 0.0) for i in range(3) for j in range(3)):
+            return
+        tok = _tokens(kw, "BOUNDARY_PRESCRIBED_ORIENTATION_RIGID")
+        opt = tok - {"ID"}
+        if len(opt) != 1 or not opt <= {"DIRCOS", "ANGLES", "EULERP", "VECTOR"}:
+            return self.skip(kw, "모르는 옵션 — 카드 차례를 정할 수 없다(방향 곡선을 옮기지 않는다)")
+        opt = next(iter(opt))
+        groups = _groups(dk, kw, 1 + (2 if opt == "DIRCOS" else 1), "ID" in tok)
+        if groups is None:
+            return self.skip(kw, "카드 줄 수가 개체 단위로 나누어떨어지지 않는다(방향 곡선을 옮기지 않는다)")
+        for lines, fmt, block, pos, ents in groups:
+            for e in ents:
+                j1 = e["ID" in tok]
+                pida = dk.int(dk.fields(lines[j1], fmt, 2)[1], 0)
+                body = dk.int(dk.fields(lines[j1 + 1], fmt, 6)[5], 0) if opt == "ANGLES" else 0
+                if M.sim and M.detQ > 0 and (pida != 0 or body == 1):
+                    continue
+                why = ("거울 — 몸체 축을 오른손 좌표계로 다시 세워 방향 곡선(LCID)이 거울상과 어긋난다" if M.sim and M.detQ < 0 else
+                       "축마다 다른 배율 — 회전을 곡선으로 옮길 수 없다" if not M.sim else
+                       "PIDA 0 — 전역 축 기준 방향 곡선(LCID)이라 회전을 옮길 수 없다(PIDA 몸체 기준이면 회전을 따라간다)")
+                self.skip(kw, why)
+
     def _put_int(self, block, pos, lines, j, fmt, vals):
         """정수 칸(DOF·고정 플래그)을 고쳐 쓴다 — 값이 바뀐 칸만, 나머지 글자는 덱 그대로."""
         line = str(block[pos[j]])
@@ -980,6 +1225,12 @@ def _raw_dir_handler(kw):
         return "solid_ortho"
     if kw.startswith("ELEMENT_BEAM_") and _tokens(kw, "ELEMENT_BEAM") & {"OFFSET", "ORIENTATION"}:
         return "beam_vectors"
+    if kw.startswith("MAT_"):   # 재질 방향 AOPT 칸(미룬 일 A125) — 읽는 재질이 아니면 그 메서드가 그냥 돌아온다(AOPT 재질이면 알린다)
+        return "mat_raw"
+    if kw.startswith("BOUNDARY_SPC_SYMMETRY_PLANE") and _tokens(kw, "BOUNDARY_SPC_SYMMETRY_PLANE") <= {"SET"}:
+        return "spc_symmetry_plane"
+    if kw.startswith("BOUNDARY_PRESCRIBED_ORIENTATION_RIGID"):
+        return "prescribed_orientation"
     return None
 
 
@@ -1024,6 +1275,7 @@ def move_coord_cards(imp, aff):
     mv.velocities()   # 방향 칸(미룬 일 A90) — 해석한 초기 속도·하중·경계
     mv.loads()
     mv.boundaries()
+    mv.mat_interpreted()   # 해석해 원문 글로 쓰는 재질의 AOPT 방향 칸(미룬 일 A125)
     if mv.moved:
         print("  TRANSFORM: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
     if mv.left:

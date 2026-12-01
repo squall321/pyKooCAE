@@ -5,8 +5,12 @@
   [A134] THERMAL_LOAD 의 Ambient 블록(환경온도 곡선 TempCurve·h·temp_C·pids)에 숫자가 아닌 값이 있으면 ValueError traceback 으로 죽었다
          → 옵션 파일 줄 번호와 함께 🔴 종료 코드 1(환경 조건이 틀린 채 가지 않게). 칸이 모자란 곡선 줄은 예전처럼 그 점만 빼되
          (예전엔 말없이) 줄 번호와 함께 ⚠️
+  [A125] TRANSFORM 회전·거울이 *MAT 카드의 재질 방향(AOPT 의 점 P·벡터 a·v·d), *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선을 옮기지 않았고
+         *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 알리지도 않았다 → AOPT 뜻대로(1·4 점, 2·3·4 벡터 — 원문 *MAT_002·T02·086·
+         033_96·122·226·036·133 과 해석한 *MAT_022·054) 옮기고 대칭면 점·법선·TOL 도 옮긴다. 옮길 수 없는 꼴(축마다 다른 배율의 벡터,
+         거울의 재질 각·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, long 블록, 몸체 기준이 아닌 방향 곡선)은 그대로 + ⚠️
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -60,7 +64,147 @@ def a134():
           rc == 0 and "opt.txt 17번째 줄" in warn and "0.004" in warn and R.read(d, "model_therm.k"), f"rc={rc} warn={warn!r} " + log[-400:])
 
 
-TESTS = {"a134": a134}
+# ── A125 TRANSFORM — 재질 방향(AOPT)·대칭면·처방 방향 ─────────────────────────────────────────────────────────────────
+def trans(*lines):
+    return "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n" + "".join(l + "\n" for l in lines) + "**EndTransform\n*End\n"
+
+
+def mat002(mid, aopt, p=(0, 0, 0), a=(0, 0, 0), v=(0, 0, 0), d=(0, 0, 0), beta=0.0, kw="*MAT_ORTHOTROPIC_ELASTIC_TITLE"):
+    head = kw + "\n" + (f"m{mid}\n" if kw.endswith("_TITLE") else "")
+    return (head + f10(mid, "1.85E-09", 22000.0, 22000.0, 10000.0, 0.15, 0.0682, 0.0682) + f10(9565.2, 6735.1, 6735.1, float(aopt))
+            + f10(*[float(x) for x in p + a]) + f10(*[float(x) for x in v + d], float(beta)))
+
+
+def t02(tmid, aopt, p=(0, 0, 0), a=(0, 0, 0), d=(0, 0, 0)):
+    return ("*MAT_THERMAL_ORTHOTROPIC\n" + f10(tmid, 0.0, 0.0, 0.0, float(aopt)) + f10("1.05E+09", 0.81, 0.81, 0.29)
+            + f10(*[float(x) for x in p + a]) + f10(*[float(x) for x in d]))
+
+
+MAT022 = ("*MAT_COMPOSITE_DAMAGE\n" + f10(13, "1.6E-09", 1.0e5, 1.0e4, 1.0e4, 0.3, 0.3, 0.3) + f10(5000.0, 5000.0, 5000.0, 0.0, 2.0)
+          + f10(0.0, 0.0, 0.0, 1.0, 0.0, 0.0) + f10(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0) + f10(50.0, 1000.0, 50.0, 200.0, 0.0, 0.0))
+SYM = "*BOUNDARY_SPC_SYMMETRY_PLANE\n" + f10(1, 1, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0) + f10(0.01)
+ORI_V = "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_VECTOR\n" + f10(1, 0, 1, 0.0, "1.0E20", 0) + f10(21, 22, 23, 0, 0.0)
+
+
+def rows(t, kw):
+    """정확히 kw 인 블록마다 데이터 줄을 10칸 실수로 — [[줄 칸…]…]."""
+    return [[R.try_(lambda r=r: R.floats(r, 10), []) for r in rs] for h, rs in R.kw_blocks(t, kw)]
+
+
+def vnear(got, want, tol=1e-6):
+    return len(got) >= len(want) and all(abs(g - w) <= tol for g, w in zip(got, want))
+
+
+def warn_has(log, *words):
+    return any("⚠️" in l and all(w in l for w in words) for l in log.splitlines())
+
+
+def a125():
+    print("[A125] TRANSFORM — *MAT AOPT 점·벡터, *BOUNDARY_SPC_SYMMETRY_PLANE 점·법선·TOL 을 옮기고, 옮길 수 없는 꼴은 ⚠️")
+    deck = R.cube_deck(mat002(11, 2, a=(1, 0, 0), d=(0, 1, 0)) + t02(12, 2, a=(1, 0, 0), d=(0, 1, 0)) + MAT022 + SYM + ORI_V)
+    d, rc, log = R.run("m5_a125_r90", {"model.k": deck}, trans("Rotation,0,0,90"))
+    t = R.read(d, "model_trans.k")
+    m2, tt, m22 = rows(t, "*MAT_ORTHOTROPIC_ELASTIC_TITLE"), rows(t, "*MAT_THERMAL_ORTHOTROPIC"), rows(t, "*MAT_COMPOSITE_DAMAGE")
+    check("[A125] 90° 회전: 원문 *MAT_ORTHOTROPIC_ELASTIC AOPT 2 의 a (1,0,0)→(0,1,0)·d (0,1,0)→(−1,0,0)",
+          rc == 0 and R.no_tb(log) and m2 and vnear(m2[0][3][3:6], [0, 1, 0]) and vnear(m2[0][4][3:6], [-1, 0, 0]), f"rc={rc} {m2} " + log[-300:])
+    check("[A125] 90° 회전: 원문 *MAT_THERMAL_ORTHOTROPIC AOPT 2 의 a·d(카드 4 첫 칸)도 같이",
+          tt and vnear(tt[0][2][3:6], [0, 1, 0]) and vnear(tt[0][3][0:3], [-1, 0, 0]), str(tt))
+    check("[A125] 90° 회전: 해석해 원문 글로 쓰는 *MAT_COMPOSITE_DAMAGE AOPT 2 의 a·d 도 같이",
+          m22 and vnear(m22[0][2][3:6], [0, 1, 0]) and vnear(m22[0][3][3:6], [-1, 0, 0]), str(m22))
+    sym = rows(t, "*BOUNDARY_SPC_SYMMETRY_PLANE")
+    check("[A125] 90° 회전: *BOUNDARY_SPC_SYMMETRY_PLANE 점 (0.5,0,0)→(0,0.5,0)·법선 (1,0,0)→(0,1,0), TOL 그대로",
+          sym and vnear(sym[0][0][2:8], [0, 0.5, 0, 0, 1, 0]) and vnear(sym[0][1][:1], [0.01]), str(sym))
+    check("[A125] 90° 회전: PIDA 0 *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_VECTOR 는 그대로 두고 ⚠️(예전엔 알림도 없었다)",
+          warn_has(log, "PRESCRIBED_ORIENTATION_RIGID_VECTOR", "PIDA 0") and "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_VECTOR" in t, log[-400:])
+
+    d, rc, log = R.run("m5_a125_r30", {"model.k": deck}, trans("Rotation,0,0,30"))
+    t = R.read(d, "model_trans.k")
+    m2, sym = rows(t, "*MAT_ORTHOTROPIC_ELASTIC_TITLE"), rows(t, "*BOUNDARY_SPC_SYMMETRY_PLANE")
+    c, s = 0.8660254037844386, 0.5
+    check("[A125] 30° 회전: a (1,0,0)→(cos30,sin30,0)·d (0,1,0)→(−sin30,cos30,0) — 90° 배수가 아니어도(벡터 칸)",
+          rc == 0 and m2 and vnear(m2[0][3][3:6], [c, s, 0], 1e-6) and vnear(m2[0][4][3:6], [-s, c, 0], 1e-6), f"rc={rc} {m2}")
+    check("[A125] 30° 회전: 대칭면 점·법선도 30° 돈다", sym and vnear(sym[0][0][2:8], [0.5 * c, 0.5 * s, 0, c, s, 0], 1e-6), str(sym))
+
+    # 거울 — 벡터는 Q·v, AOPT 0 축·재질 각·이방성 강성은 ⚠️
+    aniso = ("*MAT_ANISOTROPIC_ELASTIC\n" + f10(31, "1.0E-09", 1e5, 1e4, 1e5, 1e4, 1e4, 1e5) + f10(0, 0, 0, 3e4, 0, 0, 0, 0)
+             + f10(3e4, 0, 0, 0, 0, 0, 3e4, 2.0) + f10(0.0, 0.0, 0.0, 0.0, 0.0, 1.0) + f10(0.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+    deckm = R.cube_deck(mat002(11, 3, v=(1, 0, 1), beta=30.0) + t02(12, 0) + aniso)
+    d, rc, log = R.run("m5_a125_mxy", {"model.k": deckm}, trans("Mirror,XY"))
+    t = R.read(d, "model_trans.k")
+    m2, an = rows(t, "*MAT_ORTHOTROPIC_ELASTIC_TITLE"), rows(t, "*MAT_ANISOTROPIC_ELASTIC")
+    check("[A125] XY 거울: AOPT 3 의 v (1,0,1)→(1,0,−1), BETA 30 은 그대로 + ⚠️(재질 각의 돌림 방향)",
+          rc == 0 and m2 and vnear(m2[0][4][0:3], [1, 0, -1]) and vnear(m2[0][4][6:7], [30.0])
+          and warn_has(log, "MAT_ORTHOTROPIC_ELASTIC_TITLE", "재질 각"), f"rc={rc} {m2} " + log[-400:])
+    check("[A125] XY 거울: AOPT 0 *MAT_THERMAL_ORTHOTROPIC 은 그대로 + ⚠️(요소 절점 차례가 바뀐다)",
+          warn_has(log, "MAT_THERMAL_ORTHOTROPIC", "AOPT 0"), log[-400:])
+    check("[A125] XY 거울: *MAT_ANISOTROPIC_ELASTIC a (0,0,1)→(0,0,−1) 는 돌리고 이방성 강성은 ⚠️",
+          an and vnear(an[0][3][3:6], [0, 0, -1]) and warn_has(log, "MAT_ANISOTROPIC_ELASTIC", "이방성"), f"{an} " + log[-400:])
+
+    # 이동 — AOPT 1·4 의 점 P 는 점으로, 벡터는 그대로
+    decku = R.cube_deck(mat002(11, 1, p=(1, 2, 3)) + mat002(14, 4, p=(1, 2, 3), v=(0, 0, 1)) + SYM)
+    d, rc, log = R.run("m5_a125_t", {"model.k": decku}, trans("Translation,10,20,30"))
+    t = R.read(d, "model_trans.k")
+    m2, sym = rows(t, "*MAT_ORTHOTROPIC_ELASTIC_TITLE"), rows(t, "*BOUNDARY_SPC_SYMMETRY_PLANE")
+    check("[A125] 이동 (10,20,30): AOPT 1 의 점 P (1,2,3)→(11,22,33), AOPT 4 의 P 도 옮기고 v 는 그대로",
+          rc == 0 and len(m2) == 2 and vnear(m2[0][3][0:3], [11, 22, 33]) and vnear(m2[1][3][0:3], [11, 22, 33])
+          and vnear(m2[1][4][0:3], [0, 0, 1]), f"rc={rc} {m2}")
+    check("[A125] 이동: 대칭면 점 (0.5,0,0)→(10.5,20,30), 법선 그대로", sym and vnear(sym[0][0][2:8], [10.5, 20, 30, 1, 0, 0]), str(sym))
+
+    # 축마다 다른 배율 — 벡터·대칭면은 그대로 + ⚠️, 점 P 는 점으로
+    deckn = R.cube_deck(mat002(11, 2, a=(1, 0, 0), d=(0, 1, 0)) + mat002(14, 1, p=(1, 2, 3)) + SYM)
+    d, rc, log = R.run("m5_a125_s123", {"model.k": deckn}, trans("Scale,1,2,3"))
+    t = R.read(d, "model_trans.k")
+    m2, sym = rows(t, "*MAT_ORTHOTROPIC_ELASTIC_TITLE"), rows(t, "*BOUNDARY_SPC_SYMMETRY_PLANE")
+    check("[A125] 배율 (1,2,3): AOPT 2 벡터는 그대로 + ⚠️, AOPT 1 의 P 는 (1,4,9), 대칭면은 그대로 + ⚠️",
+          rc == 0 and len(m2) == 2 and vnear(m2[0][3][3:6], [1, 0, 0]) and vnear(m2[1][3][0:3], [1, 4, 9])
+          and warn_has(log, "MAT_ORTHOTROPIC_ELASTIC_TITLE", "배율") and sym and vnear(sym[0][0][2:8], [0.5, 0, 0, 1, 0, 0])
+          and warn_has(log, "SYMMETRY_PLANE", "배율"), f"rc={rc} {m2} {sym} " + log[-400:])
+    d, rc, log = R.run("m5_a125_s2", {"model.k": deckn}, trans("Scale,2,2,2"))
+    sym = rows(R.read(d, "model_trans.k"), "*BOUNDARY_SPC_SYMMETRY_PLANE")
+    check("[A125] 등방 배율 2: 대칭면 점 (1,0,0)·TOL 0.02(길이 s 배)", rc == 0 and sym and vnear(sym[0][0][2:5], [1, 0, 0])
+          and vnear(sym[0][1][:1], [0.02]), f"rc={rc} {sym}")
+
+    # 한 블록 두 개체·조건 카드 재질·카드 차례를 읽지 않는 재질·long 블록
+    two = mat002(11, 2, a=(1, 0, 0), d=(0, 1, 0), kw="*MAT_ORTHOTROPIC_ELASTIC") + mat002(15, 2, a=(0, 1, 0), d=(0, 0, 1), kw="").lstrip("\n")
+    b36 = ("*MAT_3-PARAMETER_BARLAT\n" + f10(21, "2.89E-09", 7.0e4, 0.33, 3.0, 376.7, 9.781) + f10(-8.0, 0.699, 0.776, 0.775, 200)
+           + f10(0, 0, 0, 0, 0, 0, 0, 0) + f10(2.0) + f10("", "", "", 1.0, 0.0, 0.0) + f10(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+    b133 = ("*MAT_BARLAT_YLD2000\n" + f10(22, "2.89E-09", 7.06e4, 0.341, 1.0, 0.0, 0.0, 0.0) + f10(586.7, 0.002, 0.319, 0, 0, 3.0, 8.0)
+            + f10(1, 1, 1, 1, 1, 1) + f10(1, 1, 1, 0, 0, 0) + f10(0, 0, 0, 0) + f10(0, 0, 0, 0, 0, 0, 0, 0) + f10(0, 0, 0, 0, 0, 0, 0, 0)
+            + f10(2.0) + f10("", "", "", 1.0, 0.0, 0.0) + f10(0.0, 0.0, 0.0, 0.0, 1.0, 0.0))
+    fab = "*MAT_LAMINATED_COMPOSITE_FABRIC\n" + f10(23, "1.5E-09", 1e5, 1e4, 1e4, 0.3) + f10(5000, 5000, 5000, 0, 2.0) + f10(0) * 6
+    l20 = lambda *v: "".join(f"{x:>20}" for x in v) + "\n"   # long('+') — 줄 수는 같고 칸만 20자(R16)
+    lng = ("*MAT_ORTHOTROPIC_ELASTIC +\n" + l20(16, "1.85E-09", 22000.0, 22000.0, 10000.0, 0.15, 0.0682, 0.0682)
+           + l20(9565.2, 6735.1, 6735.1, 2.0) + l20(0.0, 0.0, 0.0, 1.0, 0.0, 0.0) + l20(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+    deckx = R.cube_deck(two + b36 + b133 + fab)
+    d, rc, log = R.run("m5_a125_mix", {"model.k": deckx}, trans("Rotation,0,0,90"))
+    t = R.read(d, "model_trans.k")
+    m2, r36, r133 = rows(t, "*MAT_ORTHOTROPIC_ELASTIC"), rows(t, "*MAT_3-PARAMETER_BARLAT"), rows(t, "*MAT_BARLAT_YLD2000")
+    flat = [r for b in m2 for r in b]
+    check("[A125] 한 블록 두 개체: 둘 다 a·d 를 돌린다(두째 개체 a (0,1,0)→(−1,0,0))",
+          rc == 0 and len(flat) == 8 and vnear(flat[2][3:6], [0, 1, 0]) and vnear(flat[6][3:6], [-1, 0, 0])
+          and vnear(flat[7][3:6], [0, 0, 1]), f"rc={rc} {m2}")
+    check("[A125] *MAT_3-PARAMETER_BARLAT M < 0(카드 3 있음): 카드 5 의 a (1,0,0)→(0,1,0)·카드 6 의 d (0,1,0)→(−1,0,0)",
+          r36 and vnear(r36[0][4][3:6], [0, 1, 0]) and vnear(r36[0][5][3:6], [-1, 0, 0]), str(r36))
+    check("[A125] *MAT_BARLAT_YLD2000 FIT 1(카드 3b 둘)·HARD 3(카드 4 셋): 카드 6·7 의 a·d 를 돌린다",
+          r133 and vnear(r133[0][8][3:6], [0, 1, 0]) and vnear(r133[0][9][3:6], [-1, 0, 0]), str(r133))
+    check("[A125] 카드 차례를 읽지 않는 AOPT 재질(*MAT_LAMINATED_COMPOSITE_FABRIC)은 그대로 + ⚠️",
+          warn_has(log, "MAT_LAMINATED_COMPOSITE_FABRIC", "카드 차례"), log[-400:])
+    d, rc, log = R.run("m5_a125_long", {"model.k": R.cube_deck(lng)}, trans("Rotation,0,0,90"))
+    check("[A125] long('+') *MAT_ORTHOTROPIC_ELASTIC 은 그대로 + ⚠️(long 블록 방향 칸은 경고 그대로)",
+          rc == 0 and warn_has(log, "MAT_ORTHOTROPIC_ELASTIC", "long"), f"rc={rc} " + log[-400:])
+
+    # 처방 방향 — 몸체 기준(PIDA ≠ 0, ANGLES BODY 1)은 회전에 그대로 맞다(알림 없음), 거울은 알린다
+    ori = ("*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_DIRCOS\n" + f10(1, 2, 1) + f10(31, 32, 33, 34, 35, 36, 37, 38) + f10(39)
+           + "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_ANGLES\n" + f10(1, 0, 1) + f10(41, 42, 43, 123, 1, 1))
+    d, rc, log = R.run("m5_a125_ori", {"model.k": R.cube_deck(ori)}, trans("Rotation,0,0,30"))
+    check("[A125] 30° 회전: PIDA 2 의 DIRCOS·BODY 1 의 ANGLES 는 몸체 기준이라 알리지 않는다",
+          rc == 0 and not warn_has(log, "PRESCRIBED_ORIENTATION"), f"rc={rc} " + log[-400:])
+    d, rc, log = R.run("m5_a125_ori_m", {"model.k": R.cube_deck(ori)}, trans("Mirror,YZ"))
+    check("[A125] YZ 거울: 처방 방향 곡선은 거울을 옮길 수 없어 ⚠️", rc == 0 and warn_has(log, "PRESCRIBED_ORIENTATION", "거울"),
+          f"rc={rc} " + log[-400:])
+
+
+TESTS = {"a134": a134, "a125": a125}
 
 
 def main():
