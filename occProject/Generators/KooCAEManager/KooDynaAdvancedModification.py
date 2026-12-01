@@ -5695,6 +5695,14 @@ class KooDynaAdvancedModification:
                     addedBeamElems[beamElem.id] = beamElem
 
                 nodeSetFixed.AddNodes(boundaryFixNodes)
+                if not boundaryNodes:
+                    # 경계 절점이 없어 댐퍼를 하나도 달지 않았다(BoundaryDistance 가 시편보다 커 공 밖 절점이 없는 등) — 빈 절점 셋 둘
+                    # (BoundaryNodes·BoundaryFixNodes)과 빈 셋을 가리키는 *BOUNDARY_SPC_SET 은 쓰지 않는다(미룬 일 A164 — 예전엔 썼다).
+                    # 번호는 그대로 둔다(뒤에 매기는 번호가 예전과 같게)
+                    self.dynaImporter.nodeSetManager.RemoveNodeSet(nodeSetInside)
+                    self.dynaImporter.nodeSetManager.RemoveNodeSet(nodeSetFixed)
+                    self.dynaImporter.boundaryNodeManager.RemoveBoundary(spcBoundary.bid)
+                    nodeSetInside = nodeSetFixed = spcBoundary = None
 
 
             self.dynaImporter.SyncronizeMaxID()

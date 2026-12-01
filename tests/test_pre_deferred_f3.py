@@ -10,6 +10,8 @@
          모두 충격점 둘레 공(반지름 BoundaryDistance) 밖이면 「밖」으로 봐, BoundaryDistance 가 요소보다 작으면 충격점이 든 요소까지
          강체가 되거나(S2 덱 판 9요소 모두) 지워졌다(DampingSpring 은 시편이 통째로 사라졌다) → 요소 꼴(꼭짓점의 볼록 껍질)에서 충격점까지
          가장 가까운 거리가 BoundaryDistance 이하면 밖이 아니다. 바꿀 것이 남지 않으면 F1 A152 규칙(*SpecimenModified 없음·알림)
+  [A164] (F1 발견) DampingSpring 이 경계 절점이 없어 댐퍼를 하나도 달지 않아도(BoundaryDistance 가 시편보다 큼) 빈 *SET_NODE_LIST 둘과
+         빈 셋을 가리키는 *BOUNDARY_SPC_SET 을 썼다 → 비면 쓰지 않는다(번호는 그대로)
 
 실행: venv312/bin/python tests/test_pre_deferred_f3.py [항목…]   (항목 없으면 모두 — 예: a167)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -257,9 +259,64 @@ def a163():
           rc == 0 and len(el) == 25 and {e for e, p in el.items() if p == 1} == near6, f"rc={rc} {sorted(e for e, p in el.items() if p == 1)} " + log[-300:])
 
 
+# ── A164 DampingSpring 빈 절점 셋·SPC ────────────────────────────────────────────────────────────────────────────
+def node_sets(t):
+    """*SET_NODE_LIST(_TITLE) → {SID: [NID…]}."""
+    out = {}
+    for kw, rows in C.blocks_like(t, "*SET_NODE_LIST"):
+        k = 1 if kw.endswith("_TITLE") else 0
+        if len(rows) <= k:
+            continue
+        sid = R.try_(lambda: int(rows[k][:10]), -1)
+        out[sid] = [n for r in rows[k + 1:] for n in R.try_(lambda: R.ints(r, 10), []) if n]
+    return out
+
+
+def spc_sets(t):
+    """*BOUNDARY_SPC_SET(_ID) 카드마다 NSID."""
+    out = []
+    for kw, rows in C.blocks_like(t, "*BOUNDARY_SPC_SET"):
+        k = 1 if kw.endswith("_ID") else 0
+        out += [R.try_(lambda: int(r[:10]), -1) for r in rows[k:k + 1]]
+    return out
+
+
+def a164():
+    print("[A164] DampingSpring 이 댐퍼를 달지 않으면 빈 *SET_NODE_LIST 둘과 그 셋을 가리키는 *BOUNDARY_SPC_SET 을 쓰지 않는다")
+    d, rc, log = R.run("f3_a164_bd100", {"model.k": C.PLATE}, C.dwi_opt("DampingSpring", C.IMPS[0][1], "BoundaryDistance,100.0\n"))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    t, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+    ns, sp = node_sets(t), spc_sets(t)
+    check("[A164] BoundaryDistance 100(시편보다 큼): 빈 절점 셋 없음·SPC_SET 없음·댐퍼 보 없음(예전엔 빈 셋 둘과 SPC)",
+          rc == 0 and bool(t) and not [s for s, v in ns.items() if not v] and sp == [] and not R.kw_blocks(t, "*ELEMENT_BEAM"),
+          f"rc={rc} 셋={ns} SPC={sp} " + log[-300:])
+    _, rc2, log2, t2 = C.dti("f3_a164_dti", "DropWeightImpactTestSet.k", t, txt, C.dynain_of(C.PLATE, "shell"))
+    check("[A164] 다음 단계 DTI: rc 0, _dti.k 에 빈 절점 셋·SPC_SET 이 없다",
+          rc2 == 0 and bool(t2) and not [s for s, v in node_sets(t2).items() if not v] and spc_sets(t2) == [], f"rc={rc2} " + log2[-300:])
+    # 댐퍼를 단 덱은 그대로 — 경계 절점 셋·고정 끝 셋이 차 있고 SPC 가 고정 끝 셋을 가리킨다
+    import test_pre_deferred_f1 as F1
+    d, rc, log = R.run("f3_a164_cut", {"model.k": F1.PLATE6}, F1.dwi_at("DampingSpring", "BoundaryDistance,1.0\n", [2.5], [2.5]))
+    rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+    t = rs[0][1] if rs else ""
+    ns, sp = node_sets(t), spc_sets(t)
+    check("[A164] 바깥을 자른 덱(6×6 판, 1.0): 경계 절점 셋·고정 끝 셋이 차 있고 SPC_SET 하나가 고정 끝 셋을 가리킨다",
+          rc == 0 and len(sp) == 1 and len(ns.get(sp[0], [])) > 0 and len([s for s, v in ns.items() if v]) == 2, f"rc={rc} 셋={ns} SPC={sp}")
+    # 충격점 둘(BoundaryDistance 3.6) — 가운데(2.5, 2.5)는 공 밖 절점이 없어 댐퍼가 없고, 구석 가까이(0.5, 0.5)는 자르고 댐퍼를 단다
+    d, rc, log = R.run("f3_a164_two", {"model.k": F1.PLATE6}, F1.dwi_at("DampingSpring", "BoundaryDistance,3.6\n", [2.5, 0.5], [2.5, 0.5]))
+    rs = F1.runs_in_order(d, "DropWeightImpactTestSet.k")
+    got = [(node_sets(t), spc_sets(t)) for _, t, _ in rs]
+    ok = rc == 0 and len(got) == 2
+    if ok:
+        (ns1, sp1), (ns2, sp2) = got
+        ok = (not [s for s, v in ns1.items() if not v] and sp1 == [] and len(sp2) == 1 and len(ns2.get(sp2[0], [])) > 0
+              and not [s for s, v in ns2.items() if not v])
+    check("[A164] 충격점 둘: 첫째(댐퍼 없음)는 빈 셋·SPC 없음, 둘째(자름)는 차 있는 셋과 SPC 하나 — 충격점마다 따로",
+          ok, f"rc={rc} {[(sorted(a), b) for a, b in got]} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a167)
-    for f in (a167, a163):
+    for f in (a167, a163, a164):
         if only and f.__name__ not in only:
             continue
         try:
