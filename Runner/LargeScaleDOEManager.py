@@ -103,6 +103,8 @@ class LargeScaleDOEManager:
 
         # 낸 단계 배열 작업 기록 — KooChainRun 이 jobs.json(mode large-scale)에 옮긴다 (A45, Runner/LargeScaleJobs.py)
         self.submitted_arrays = []
+        # 못 낸 단계 배열 {scenario_id, step, steps_total} — 그 단계부터 내지 않았다. KooChainRun 이 낸 것만 jobs.json, 🔴 종료 1 (A143)
+        self.submit_failure = None
 
     # ========================================================================
     # Apptainer Helper
@@ -946,11 +948,12 @@ class LargeScaleDOEManager:
             print("⚠️  경고: 실행할 시나리오가 없습니다.")
             return
 
-        # 모든 시나리오 실행
+        # 모든 시나리오 실행 — 단계 배열을 못 냈으면 남은 시나리오도 내지 않는다 (A143, self.submit_failure)
         for scenario in self.scenarios:
-            self.run_large_scale_workflow(scenario)
+            if not self.run_large_scale_workflow(scenario):
+                return
 
-    def run_large_scale_workflow(self, scenario: Dict[str, Any]):
+    def run_large_scale_workflow(self, scenario: Dict[str, Any]) -> bool:
         """
         대규모 워크플로 실행
 
@@ -960,6 +963,8 @@ class LargeScaleDOEManager:
         4. 결과 수집 (옵션)
         5. Step 2 Array Job 제출
         6. 반복...
+
+        → True(모든 단계 배열을 냈다) · False(못 낸 단계가 있다 — 그 단계부터 내지 않았고 self.submit_failure 에 자리, A143)
         """
         scenario_id = scenario.get("scenario_id")
         scenario_name = scenario.get("scenario_name")
@@ -1014,6 +1019,12 @@ class LargeScaleDOEManager:
                 dependency_job_id=prev_job_id
             )
 
+            # A143 — 못 낸 단계 뒤는 내지 않는다(afterok 로 이을 앞 단계 배열이 없다). 예전엔 다음 단계를
+            # '--dependency=afterok:FAILED' 로 내려 했고 끝에 '✅ 모든 Array Job 제출 완료'·종료 코드 0 이었다(조절 중 Ctrl-C 도)
+            if job_id == "FAILED":
+                self.submit_failure = {"scenario_id": scenario_id, "step": step_num, "steps_total": num_steps}
+                return False
+
             prev_job_id = job_id
 
             # 3. 완료 대기 (옵션)
@@ -1034,6 +1045,7 @@ class LargeScaleDOEManager:
         print(f"진행 상황 모니터링:")
         print(f"  squeue -u $USER")
         print(f"  find {self.project_dir} -name '.lock' | wc -l")
+        return True
 
     # ========================================================================
     # 유틸리티
@@ -1160,9 +1172,11 @@ def main():
             manager.wait_for_step_completion(scenario_id, args.wait, doe_count)
         return
 
-    # 기본: 전체 워크플로 실행
-    if manager.scenarios:
-        manager.run_large_scale_workflow(manager.scenarios[0])
+    # 기본: 전체 워크플로 실행 — 못 낸 단계 배열이 있으면 종료 코드 1 (A143)
+    if manager.scenarios and not manager.run_large_scale_workflow(manager.scenarios[0]):
+        f = manager.submit_failure
+        print(f"🔴 Step {f['step']} Array Job 을 내지 못해 Step {f['step']}~{f['steps_total']} 배열은 내지 않았다(위 ❌ 줄) (종료 코드 1)")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -1925,6 +1925,8 @@ def _submit_large_scale(args, config_path):
             ncpu_per_job=ncpu
         )
         manager.run()
+        if manager.submit_failure:   # A143 — 못 낸 단계 배열이 있다: 낸 것만 jobs.json, 🔴 종료 1(종합 리포트 잡은 내지 않는다)
+            _large_scale_submit_failed(manager, config_path)
         jobs_file = _write_large_scale_jobs(manager, config_path)
         print()
         print("=" * 80)
@@ -1944,6 +1946,29 @@ def _submit_large_scale(args, config_path):
         if manager is not None and manager.submitted_arrays:   # 낸 배열은 돈다 — stop·rerun 이 찾게 적어 둔다
             _write_large_scale_jobs(manager, config_path)
         sys.exit(1)
+
+
+def _large_scale_submit_failed(manager, config_path):
+    """A143 — 단계 배열 sbatch 가 실패했다(submit_throttle 조절 중 Ctrl-C 포함). LargeScaleDOEManager 는 그 단계부터(뒤 시나리오도)
+    내지 않았다 — afterok 로 이을 앞 단계 배열이 없다. 예전엔 다음 단계를 '--dependency=afterok:FAILED' 로 내려 했고 '✅ 모든 Array
+    Job 제출 완료'·종료 코드 0 이었다. 누적 submit 의 실패 길처럼 낸 배열만 jobs.json 에 적고(낸 것이 없으면 쓰지 않는다 — 예외 길과
+    같다) 🔴 종료 코드 1. rerun 은 처음에 못 낸 단계의 배열 스크립트를 몰라(jobs.json arrays 에 없다) 복구는 stop 뒤 submit 다시."""
+    f = manager.submit_failure
+    k, n = f["step"], f["steps_total"]
+    steps = f"Step {k}" if k == n else f"Step {k}~{n}"
+    sids = [s.get("scenario_id") for s in manager.scenarios or []]
+    left = len(sids) - 1 - sids.index(f["scenario_id"]) if f["scenario_id"] in sids else 0
+    head = (f"🔴 large-scale 제출 실패 — 시나리오 {f['scenario_id']} Step {k} 배열을 내지 못했다(위 ❌ 줄). {steps}"
+            + (f"·뒤 시나리오 {left}개" if left else "") + " 배열은 내지 않았다(afterok 로 이을 앞 단계 배열이 없다). ")
+    print()
+    if manager.submitted_arrays:
+        jobs_file = _write_large_scale_jobs(manager, config_path)
+        print(head + f"낸 배열 {len(manager.submitted_arrays)}개는 그대로 돈다({jobs_file}) — 원인을 고친 뒤 "
+              f"`KooChainRun stop {config_path.parent}` 로 멈추고 submit --mode large-scale 을 다시 할 것(rerun 은 처음에 못 낸 "
+              f"단계를 내지 못한다) (종료 코드 1)")
+    else:
+        print(head + "낸 배열이 없어 jobs.json 은 쓰지 않았다 — 원인을 고친 뒤 submit --mode large-scale 을 다시 할 것 (종료 코드 1)")
+    sys.exit(1)
 
 
 def _write_large_scale_jobs(manager, config_path):
