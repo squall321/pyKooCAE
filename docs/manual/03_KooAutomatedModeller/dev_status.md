@@ -150,6 +150,7 @@ Cylinder,-2.0,2.0,0.11
 ### 4-5. 메쉬 백엔드
 
 메쉬 생성은 gmsh 기반 `KooMeshManagerGMSH`에 위임된다 (근거: `PackageLayer.py:70-73` import, `:429~` 다수 호출). gmsh 바이너리는 빌드 시 `Library/gmsh-4.14.1-Linux64/`로 복사되며 subprocess로 호출된다 (근거: `build_all_python312.sh:167-173`).
+gmsh 를 찾는 차례(`KooMeshManagerGMSH._find_linux_gmsh`)는 `/opt/gmsh-4.14.1-Linux64` → 메시 폴더와 그 위 네 단계의 `Library/gmsh-4.14.1-Linux64` → 번들(리포 `occProject/Generators/Library`, 설치본 `<설치>/Library` — `/opt`·`/data` 의 SmartTwinPreprocessor) → PATH 다. 메시 파일이 안 나오면 쓴 gmsh 경로·종료 상태·`-version` 진단 한 줄을 찍고 종료 코드 1. 2026-12-01 전에는 작업 폴더가 리포 밖이면 번들을 건너뛰고 PATH(예: `~/.local/bin/gmsh` — gmsh 모듈 없는 파이썬 래퍼)로 떨어졌고, 실패 알림은 늘 「gmsh 가 PATH 에 없다」였다.
 
 ---
 

@@ -337,6 +337,39 @@ class KooMeshManager:
         pass
         
     
+_GMSH_BUNDLE = os.path.join("Library", "gmsh-4.14.1-Linux64", "bin", "gmsh")
+_PATH_GMSH_NOTED = set()
+
+
+def _bundled_gmsh_candidates():
+    """번들 gmsh 자리(미룬 일 A109) — 리포 소스는 이 모듈 위 Generators/Library, 컴파일 설치본은 <설치>/lib/<도구>/ 에서 두 단계 위
+    Library(그래서 위로 세 단계까지 본다), 그리고 /opt·/data 의 SmartTwinPreprocessor 설치본."""
+    bases = [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.path.dirname(os.path.abspath(sys.executable))]
+    found = [os.path.normpath(os.path.join(b, *([".."] * up), _GMSH_BUNDLE)) for b in bases for up in range(4)]
+    return found + [os.path.join(d, _GMSH_BUNDLE) for d in ("/opt/SmartTwinPreprocessor", "/data/SmartTwinPreprocessor")]
+
+
+def _note_path_gmsh(path):
+    """번들 gmsh 를 못 찾아 PATH 의 gmsh 로 떨어졌음을 경로마다 한 번 알린다(미룬 일 A109)."""
+    if path not in _PATH_GMSH_NOTED:
+        _PATH_GMSH_NOTED.add(path)
+        print("⚠️ 번들 gmsh(리포·설치본의 Library/gmsh-4.14.1-Linux64)를 찾지 못해 PATH 의 gmsh 를 쓴다: {p}".format(p=path))
+
+
+def _gmsh_probe(path):
+    """gmsh 를 -version 으로 한 번 돌려 본 결과 한 줄 — 메시 파일이 안 나왔을 때 그 gmsh 를 왜 못 썼는지 알린다(미룬 일 A109)."""
+    import subprocess
+    try:
+        r = subprocess.run([path, "-version"], capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "gmsh 를 실행하지 못했다 — {e}".format(e=e)
+    lines = [ln.strip() for ln in (r.stdout + "\n" + r.stderr).splitlines() if ln.strip()]
+    last = lines[-1] if lines else "(출력 없음)"
+    if r.returncode != 0:
+        return "이 gmsh 는 쓸 수 없다 — '-version' 이 종료 코드 {rc}: {m}".format(rc=r.returncode, m=last)
+    return "gmsh 자체는 돈다('-version': {v}) — 이 형상을 메시하지 못했다. 위 gmsh 출력과 .geo 를 볼 것".format(v=last)
+
+
 class KooMeshManagerGMSH(KooMeshManager):
 
     def __init__(self, nodeMan : NodeManager = None, elementMan : ElementManager = None, partMan  = None, sectionMan : KooSectionManager = None, materialMan : KooMaterialManager = None, nodeSetMan : NodeSetManager = None, part = None):
@@ -363,7 +396,10 @@ class KooMeshManagerGMSH(KooMeshManager):
 
     @staticmethod
     def _find_linux_gmsh(basePath=None):
-        """리눅스에서 gmsh 경로를 찾는다. /opt → Library fallback → which gmsh"""
+        """리눅스에서 gmsh 경로를 찾는다. /opt → Library fallback → 번들(리포·설치본) → which gmsh
+
+        번들 gmsh 를 PATH 보다 먼저 본다 — 작업 폴더가 리포 밖이면 예전엔 PATH 로 떨어져 ~/.local/bin/gmsh 같은 래퍼(gmsh 모듈
+        없는 파이썬)를 써 PKG 메시가 실패했다(미룬 일 A109). 리포 안 작업 폴더·/opt gmsh 는 예전 그대로 먼저 찾는다."""
         candidates = [
             "/opt/gmsh-4.14.1-Linux64/bin/gmsh",
         ]
@@ -373,6 +409,7 @@ class KooMeshManagerGMSH(KooMeshManager):
                 candidates.append(os.path.join(prefix, "Library", "gmsh-4.14.1-Linux64", "bin", "gmsh"))
         else:
             candidates.append(os.path.join(".", "Library", "gmsh-4.14.1-Linux64", "bin", "gmsh"))
+        candidates += _bundled_gmsh_candidates()
         for c in candidates:
             if os.path.exists(c):
                 return c
@@ -380,9 +417,19 @@ class KooMeshManagerGMSH(KooMeshManager):
         import shutil
         found = shutil.which("gmsh")
         if found:
+            _note_path_gmsh(found)
             return found
         print("🔴 gmsh 를 찾지 못했다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
         sys.exit(1)
+
+    def _report_gmsh_failure(self, mshPath, status):
+        """gmsh 가 메시 파일을 만들지 못했을 때 — 어떤 gmsh 를 왜 못 썼는지 알린다(미룬 일 A109 — 예전엔 늘 「gmsh 가 PATH 에 없다」).
+        종료 코드 1 은 부르는 쪽이 낸다."""
+        code = os.waitstatus_to_exitcode(status) if os.name == "posix" and status >= 0 else status
+        print("🔴 gmsh 가 메시 파일을 만들지 못했다 — 메시 생성 모드는 쓸 수 있는 gmsh 가 있어야 한다 (종료 코드 1)")
+        print("   gmsh: {g} (종료 상태 {c})".format(g=self.gmshPath, c=code))
+        print("   메시 파일: {m}".format(m=mshPath))
+        print("   " + _gmsh_probe(self.gmshPath))
 
     def SetPath(self, path):
         self.path = os.path.normpath(path)
@@ -542,7 +589,7 @@ class KooMeshManagerGMSH(KooMeshManager):
             return self.shape
         
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
     def mesh_shape_quad_2D(self, shape, meshSize, maxNID = 0, maxEID = 0, thickness = 0.0, stype = "", algorithmoption = 8):
         meshSizeMin = meshSize*0.8
@@ -595,7 +642,7 @@ class KooMeshManagerGMSH(KooMeshManager):
             return self.shape
         
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
 
     def mesh_shape_extrude_2D(self, shape, meshSizeInPlane, numberofElementinThickness, direction = [0,0,1], maxNID = 0, maxEID = 0, stype = ""):
@@ -649,7 +696,7 @@ class KooMeshManagerGMSH(KooMeshManager):
             return self.shape
         
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
 
     def mesh_shape_extrude_3D(self, shape, meshSizeInPlane,numberofElementinThickness, direction = [0,0,1], meshAlgo = 11, maxNID = 0, maxEID = 0, stype = ""):        
@@ -707,7 +754,7 @@ class KooMeshManagerGMSH(KooMeshManager):
             return self.shape
         
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
 
     def mesh_shape_from_stl_without_surface_nodes(self, stl_file_path, boundaryNodes, part, meshSizeMin, meshSizeMax):
@@ -759,7 +806,7 @@ class KooMeshManagerGMSH(KooMeshManager):
           
             return self.shape
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1) 
 
     def mesh_shape_from_stl(self, stl_file_path, meshSizeMin, meshSizeMax, meshAlgo = None, maxNID = 0, maxEID = 0, stype = ""):
@@ -820,7 +867,7 @@ class KooMeshManagerGMSH(KooMeshManager):
 
             return self.shape
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1) 
 
     def mesh_shape(self, shape, meshSizeMin, meshSizeMax,dimension,meshAlgo = None, maxNID = 0, maxEID = 0, thickness = 0.0, stype = ""):
@@ -909,7 +956,7 @@ class KooMeshManagerGMSH(KooMeshManager):
 
             return self.shape
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
     
     def mesh_shape_refine(self, shape, meshSize, meshSizeRefine, centerRefine,characteristicLength, dimension,meshAlgo = None, maxNID = 0, maxEID = 0, thickness = 0.0, stype = ""):
@@ -1001,7 +1048,7 @@ class KooMeshManagerGMSH(KooMeshManager):
 
             return self.shape
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
 
 
@@ -1116,7 +1163,7 @@ class KooMeshManagerGMSH(KooMeshManager):
             self.part.SetSectionID(self.sectionMan.maxid)
             return self.shape
         else:
-            print("🔴 gmsh 가 PATH 에 없다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
+            self._report_gmsh_failure(gmshOutputFilePath, gmsh_success)
             sys.exit(1)
 
 

@@ -12,6 +12,11 @@
         빈 줄의 svector[0][0] 에서 IndexError traceback, *Material 다음 빈 줄은 빈 파일 이름(폴더)을 열어 IsADirectoryError,
         **AddScript 는 line[0] IndexError, **EndScript 바로 뒤 빈 줄은 "" 로 떼어져 맨 위 루프가 파일 끝으로 알고 조용히 멈췄다(rc 0)
         → 빈 줄은 건너뛴다(스크립트 블록 안은 원문 그대로 싣는다). 공백만 있는 줄은 예전 그대로. 옛 꼴은 시험이 적은 기대값 그대로
+  [A109] KooMeshManagerGMSH 의 gmsh 고르기 — 작업 폴더가 리포 밖이면 /opt·작업 폴더 위 Library 를 못 찾고 곧장 `which gmsh` 로
+        떨어져 ~/.local/bin/gmsh(gmsh 모듈 없는 파이썬 래퍼)를 써 PKG 메시가 실패했고, 알림은 늘 「gmsh 가 PATH 에 없다」였다
+        → PATH 앞에 번들(리포 occProject/Generators/Library, 설치본 <설치>/Library)을 본다. 리포 안 작업 폴더는 예전 경로 글자 그대로.
+        PATH 로 떨어지면 한 번 알리고, 메시 파일이 안 나오면 쓴 gmsh·종료 상태·`-version` 진단(못 쓰는 래퍼/돌지만 메시 못 함)을 찍는다.
+        시험은 PATH 맨 앞에 망가진 가짜 gmsh 를 둔다(호스트의 ~/.local/bin 에 기대지 않는다)
 
 실행: venv312/bin/python tests/test_pre_deferred_k3.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -433,10 +438,109 @@ def a108():
           str({k: r.get(k) for k in ("defines", "error")})[:800])
 
 
+# ---------------------------------------------------------------- A109
+BUNDLED_GMSH = GEN / "Library" / "gmsh-4.14.1-Linux64" / "bin" / "gmsh"
+FAKE_BROKEN = "#!/bin/sh\necho 'Traceback (most recent call last):' >&2\necho \"ModuleNotFoundError: No module named 'gmsh'\" >&2\nexit 1\n"
+FAKE_MESHFAIL = "#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then echo 4.14.1 >&2; exit 0; fi\necho 'Error   : 가짜 메시 실패' >&2\nexit 1\n"
+A109_PICK = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+from KooCAEManager.KooMeshManagerGMSH import KooMeshManagerGMSH
+print("RESULT " + json.dumps({"outside": KooMeshManagerGMSH._find_linux_gmsh(sys.argv[2]), "none": KooMeshManagerGMSH._find_linux_gmsh(),
+                              "inside": KooMeshManagerGMSH._find_linux_gmsh(sys.argv[3])}))
+"""
+A109_FAIL = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import KooCAEManager.KooMeshManagerGMSH as M
+M._bundled_gmsh_candidates = lambda: []        # 번들 gmsh 가 없는 호스트 흉내(옛 코드엔 없는 이름 — 붙여도 쓰이지 않는다)
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+mm = M.KooMeshManagerGMSH()
+mm.SetPath(sys.argv[2])
+mm.SetName("box")
+code = None
+try:
+    mm.mesh_shape(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape(), 0.5, 0.5, 3)
+except SystemExit as e:
+    code = e.code
+print("RESULT " + json.dumps({"exit": code, "gmsh": mm.gmshPath}))
+"""
+A109_PKG = ("*Layer,Package\nLocation,0,0\nThickness,5.000e-01\nLength,8.300e-01,4.500e-01\nMeshGenerationType,Solid,Tetra\n"
+            "MeshPath,PackageMesh\nMeshSizeInPlane,0.2\nMaterialID,1\n*Material\nmat.txt\n*End\n")
+
+
+def a109_fake(d, name, text):
+    b = d / name
+    b.mkdir()
+    (b / "gmsh").write_text(text)
+    (b / "gmsh").chmod(0o755)
+    return b
+
+
+def a109():
+    print("[A109] KooMeshManagerGMSH 가 고르는 gmsh — 리포 밖 작업 폴더도 번들 gmsh, 못 쓰면 무엇을 왜")
+    if not BUNDLED_GMSH.exists():
+        print(f"  (건너뜀) 이 호스트에 번들 gmsh 가 없다: {BUNDLED_GMSH}")
+        return
+    d = BASE / "a109"
+    d.mkdir()
+    broken = a109_fake(d, "broken_bin", FAKE_BROKEN)          # ~/.local/bin/gmsh 같은 래퍼(gmsh 모듈 없는 파이썬) 흉내
+    meshfail = a109_fake(d, "meshfail_bin", FAKE_MESHFAIL)
+    outside = d / "work"
+    outside.mkdir()
+    env = dict(os.environ, PATH=f"{broken}:{os.environ.get('PATH', '')}")
+    inside = GEN / "KooODBCADManager"                          # 리포 안 작업 폴더 — 예전 길(위로 Library 찾기) 그대로
+    rc, got, log = child(A109_PICK, outside, inside, cwd=outside, env=env)
+    check("고르기 자식 rc 0 · 결과 있음", rc == 0 and got is not None, log[-1500:])
+    if got:
+        same = lambda p: p is not None and os.path.exists(p) and os.path.samefile(p, BUNDLED_GMSH)   # noqa: E731
+        check(f"리포 밖 작업 폴더(SetPath)·경로 없음(생성자): PATH 앞의 망가진 gmsh 가 아니라 번들 gmsh({BUNDLED_GMSH.parent.parent.name})",
+              same(got["outside"]) and same(got["none"]), f"{got} " + log[-600:])
+        want_inside = os.path.join(str(inside), "..", "Library", "gmsh-4.14.1-Linux64", "bin", "gmsh")
+        check("리포 안 작업 폴더: 예전과 같은 경로 글자(위로 Library 찾기 그대로)", got["inside"] == want_inside, f"{got['inside']} != {want_inside}")
+    # 끝까지 — KAM PKG 를 리포 밖 작업 폴더에서(예전엔 PATH 의 래퍼로 떨어져 「gmsh 가 PATH 에 없다」 rc 1)
+    w = d / "pkg"
+    w.mkdir()
+    (w / "pkg.txt").write_text(A109_PKG)
+    (w / "mat.txt").write_text(A108_MAT)
+    try:
+        r = subprocess.run([PY, "KooAutomatedModeller.py", "PKG", "pkg.txt", str(w), "false"], cwd=GEN, capture_output=True,
+                           text=True, timeout=900, env=env)
+        out, prc = r.stdout + r.stderr, r.returncode
+    except subprocess.TimeoutExpired:
+        out, prc = "시간 초과", None
+    k = w / "pkg.k"
+    n_elem, on = 0, False
+    for ln in (k.read_text(errors="replace") if k.exists() else "").splitlines():
+        if ln.startswith("*"):
+            on = ln.strip().upper() == "*ELEMENT_SOLID"
+        elif on and ln.strip() and not ln.startswith("$"):
+            n_elem += 1
+    check("KAM PKG(리포 밖 작업 폴더, PATH 앞에 망가진 gmsh): rc 0 · 'Complete Exporting DynaMesh' · .k 에 *ELEMENT_SOLID 요소",
+          prc == 0 and "Complete Exporting DynaMesh" in out and n_elem > 0, f"rc={prc} n_elem={n_elem} " + out[-1500:])
+    check("  쓴 gmsh 명령이 번들 gmsh — PATH 의 망가진 래퍼가 아님 · 「PATH 에 없다」 없음",
+          str(BUNDLED_GMSH.parent.parent.name) in out and str(broken) not in out and "PATH 에 없다" not in out, out[-1500:])
+    # 번들 gmsh 가 없는 호스트 — PATH 의 gmsh 를 쓰되, 못 쓰면 무엇을 왜(예전엔 늘 「gmsh 가 PATH 에 없다」)
+    if os.path.exists("/opt/gmsh-4.14.1-Linux64/bin/gmsh"):
+        print("  (건너뜀) /opt/gmsh-4.14.1-Linux64 가 있어 PATH 로 떨어지는 경우를 만들 수 없다")
+        return
+    for b, why, want in ((broken, "망가진 래퍼", ["쓸 수 없다", "No module named 'gmsh'"]),
+                         (meshfail, "돌지만 메시 못 함", ["gmsh 자체는 돈다", "4.14.1"])):
+        wd = d / ("fail_" + b.name)
+        wd.mkdir()
+        rc, got, log = child(A109_FAIL, wd, cwd=wd, env=dict(os.environ, PATH=f"{b}:/usr/bin:/bin"))
+        check(f"번들 없음 + PATH {why}: 종료 코드 1 · PATH 의 gmsh 를 쓴다고 알림",
+              got is not None and got["exit"] == 1 and "PATH 의 gmsh 를 쓴다" in log, (log or "")[-1200:])
+        check(f"  {why}: 「PATH 에 없다」 대신 어떤 gmsh 인지·메시 파일·까닭({want[0]})",
+              "PATH 에 없다" not in log and str(b / "gmsh") in log and all(x in log for x in want) and "box.msh" in log,
+              (log or "")[-1200:])
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a107()
     a108()
+    a109()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")
