@@ -407,9 +407,103 @@ def a27():
           rc == 1 and R.no_tb(log) and "🔴" in log and not list(Path(d).glob("model_SolidStructuredZSlack_*.k")), f"rc={rc} " + log[-300:])
 
 
+# ── A11 PART_VALIDATION_SPLIT 파트 덱 기록기 ────────────────────────────────────────────────────────────────────────
+VSPLIT = ("*Inputfile\nmodel.k\n*Mode\nPART_VALIDATION_SPLIT,1\n**PartValidationSplit,1\n*Height,100.0\n*tFinal,0.0005\n*Dt,1e-05\n"
+          "*OutputDir,vs\n*MinElements,1\n**End\n*End\n")
+SHELL_SEC = "*SECTION_SHELL\n" + f10(1, 2) + f10(1.0, 1.0, 1.0, 1.0)
+
+
+def vsplit_deck(nodes, elem_kw, elem_rows, sec=SHELL_SEC, head="*KEYWORD\n", w=8):
+    return (head + R.node_block(nodes, w) + elem_kw + "\n" + elem_rows + R.part(1) + sec + R.ELASTIC + "*END\n")
+
+
+def part_elements(t, kw):
+    """kw(머리 줄 첫 낱말) 블록마다 (머리 줄, 데이터 줄) — 칸 폭은 '%' 로."""
+    return [(h, rows) for h, rows in blocks(t) if h.split()[0].upper() == kw]
+
+
+# Fast/일반 KMM 과 같은 꼴로 PART_VALIDATION_SPLIT 앞에 파트 1 의 요소 하나의 절점을 없앤다 — 내보내기 장부 판정용(소스로만)
+WRAP_LOSS = """# 시험용 — 파트 덱을 쓰기 전에 요소 하나의 절점을 없애 KMM 을 돌린다
+import runpy, sys
+gen = sys.argv[1]
+sys.path.insert(0, gen)
+import KooCAEManager.KooPartValidator as V
+_orig = V._write_single_part_model
+def _lossy(part, *a, **k):
+    e = next(iter(part.elementManager.elements.values()))
+    e.nodes[1] = None
+    return _orig(part, *a, **k)
+V._write_single_part_model = _lossy
+sys.argv = [gen + "/KooMeshModifier.py", "opt.txt"]
+runpy.run_path(gen + "/KooMeshModifier.py", run_name="__main__")
+"""
+
+
+def a11():
+    print("[A11] PART_VALIDATION_SPLIT 파트 덱 — 요소별 두께·2차 요소 중간 절점·I10 폭·내보내기 장부")
+    sq = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0), 3: (1.0, 1.0, 0.0), 4: (0.0, 1.0, 0.0)}
+    # 요소별 두께(*ELEMENT_SHELL_THICKNESS) — 단면 두께 1.0 이 아니라 0.5·0.6·0.7·0.8 이 파트 덱에 남는다
+    thick = vsplit_deck(sq, "*ELEMENT_SHELL_THICKNESS", f"{1:8d}{1:8d}{1:8d}{2:8d}{3:8d}{4:8d}\n"
+                        + "".join(f"{v:16.4f}" for v in (0.5, 0.6, 0.7, 0.8)) + "\n")
+    d, rc, log = R.run("m3_a11_thick", {"model.k": thick}, VSPLIT)
+    t = R.read(d, "vs/Part_000001.k")
+    tb = part_elements(t, "*ELEMENT_SHELL_THICKNESS")
+    th = R.try_(lambda: R.floats(tb[0][1][1][:64], 16), []) if tb and len(tb[0][1]) > 1 else []
+    check("[A11] *ELEMENT_SHELL_THICKNESS: 파트 덱에도 요소 두께 0.5·0.6·0.7·0.8(예전엔 *ELEMENT_SHELL — 단면 두께로 바뀌었다)",
+          rc == 0 and R.no_tb(log) and th == [0.5, 0.6, 0.7, 0.8], f"rc={rc} {tb[:1]} " + log[-300:])
+    # 10절점 사면체 — 중간 절점 6개가 빠지지 않는다
+    tet = {1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0), 4: (0, 0, 1), 5: (0.5, 0, 0), 6: (0.5, 0.5, 0), 7: (0, 0.5, 0),
+           8: (0, 0, 0.5), 9: (0.5, 0, 0.5), 10: (0, 0.5, 0.5)}
+    tet = {k: tuple(float(x) for x in v) for k, v in tet.items()}
+    t10 = vsplit_deck(tet, "*ELEMENT_SOLID (ten nodes format)", f"{1:8d}{1:8d}\n" + "".join(f"{n:8d}" for n in range(1, 11)) + "\n",
+                      sec="*SECTION_SOLID\n" + f10(1, 16))
+    d, rc, log = R.run("m3_a11_tet10", {"model.k": t10}, VSPLIT)
+    t = R.read(d, "vs/Part_000001.k")
+    sb = [rows for h, rows in part_elements(t, "*ELEMENT_SOLID") if "ten" in h.lower()]
+    got = R.try_(lambda: R.ints(sb[0][1], 8), []) if sb and len(sb[0]) > 1 else []
+    check("[A11] 10절점 사면체: 파트 덱에 (ten nodes format) 두 줄 카드·절점 10개(예전엔 꼭짓점 넷 + 되풀이 — 중간 절점이 빠졌다)",
+          rc == 0 and R.no_tb(log) and got == list(range(1, 11)), f"rc={rc} {sb[:1]} " + log[-300:])
+    # 8절점 셸(QUAD8)
+    q8 = {**sq, 5: (0.5, 0.0, 0.0), 6: (1.0, 0.5, 0.0), 7: (0.5, 1.0, 0.0), 8: (0.0, 0.5, 0.0)}
+    d, rc, log = R.run("m3_a11_quad8", {"model.k": vsplit_deck(q8, "*ELEMENT_SHELL", f"{1:8d}{1:8d}" + "".join(f"{n:8d}" for n in range(1, 9)) + "\n")},
+                       VSPLIT)
+    t = R.read(d, "vs/Part_000001.k")
+    sh = R.elements(t, "*ELEMENT_SHELL").get(1, [(0, [])])
+    check("[A11] 8절점 셸: 파트 덱에 절점 8개(예전엔 넷)", rc == 0 and R.no_tb(log) and sh[0][1][:8] == list(range(1, 9)), f"rc={rc} {sh} " + log[-300:])
+    # 바닥판 절점(11×11)도 *NODE 블록에 — 예전엔 *NODE 머리 없이 파트 요소 블록 뒤에 써 요소 줄로 읽혔다(A11 에서 찾음)
+    nd = R.try_(lambda: R.nodes(t), {})
+    allel = R.try_(lambda: R.elements(t, "*ELEMENT_SHELL"), {})
+    used = {n for lst in allel.values() for _, ns in lst for n in (ns if isinstance(ns, list) else []) if n}
+    check("[A11] 파트 덱: *NODE 에 파트 절점 8 + 바닥판 121, 셸 요소가 가리키는 절점이 모두 *NODE 에 있다(요소 블록에 절점 줄 없음)",
+          len(nd) == 8 + 121 and used and used <= set(nd) and -1 not in allel and len(allel) == 1 + 100, f"절점 {len(nd)} 요소 {len(allel)}")
+    # 1억 넘는(9자리) 번호 — I10 덱. 8칸에 들어가지 않는 번호는 10칸('%')으로 써 번호가 그대로 읽힌다
+    big = {100000000 + k: v for k, v in R.cubes(1).items()}
+    i10 = ("*KEYWORD I10=Y\n" + R.node_block(big, 10) + "*ELEMENT_SOLID\n" + f"{100000001:10d}{1:10d}"
+           + "".join(f"{100000000 + j:10d}" for j in range(1, 9)) + "\n" + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n")
+    d, rc, log = R.run("m3_a11_i10", {"model.k": i10}, VSPLIT)
+    t = R.read(d, "vs/Part_000001.k")
+    nd = R.try_(lambda: R.nodes(t), {})
+    el = R.try_(lambda: R.elements(t), {})
+    check("[A11] 9자리 번호(I10 덱): 파트 덱 *NODE·*ELEMENT_SOLID 가 10칸('%')이라 절점 100000001~8·요소 100000001 이 그대로 읽힌다",
+          rc == 0 and R.no_tb(log) and all(100000000 + j in nd for j in range(1, 9))
+          and el.get(100000001) == [(1, [100000000 + j for j in range(1, 9)])], f"rc={rc} 절점 {sorted(nd)[:3]} 요소 {list(el)[:3]} " + log[-300:])
+    # 내보내기 장부 — 쓰지 못한 요소는 장부에 적혀 KMM 이 🔴 요소 소실 + 종료 코드 3(예전엔 절점을 빼고 찢어진 요소를 rc 0 으로 썼다)
+    if R.KMM_CMD[0] == R.PY:
+        d = Path(tempfile.mkdtemp(prefix="m3_a11_loss_", dir=os.environ.get("V131_TMP") or None))
+        (d / "model.k").write_text(R.cube_deck(n=2))
+        (d / "opt.txt").write_text(VSPLIT)
+        (d / "wrap.py").write_text(WRAP_LOSS)
+        r = subprocess.run([R.PY, "wrap.py", str(R.GEN)], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+        log = r.stdout + r.stderr
+        el = R.try_(lambda: R.elements(R.read(d, "vs/Part_000001.k")), {})
+        # 파트 덱에 그 요소(1 — 절점 1~8)를 절점을 빼 당긴 꼴로 쓰지 않는다(예전엔 [1, 3, 4, …, 8, 8] 로 rc 0 처럼 썼다)
+        check("[A11] 절점이 없어진 요소: 파트 덱에 찢어진 요소 1 이 없고 장부에 적혀 🔴 요소 소실, 종료 코드 3",
+              r.returncode == 3 and "요소 소실" in log and R.no_tb(log) and 1 not in el and 2 in el, f"rc={r.returncode} {el} " + log[-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86, a23, a27):
+    for f in (a85, a86, a23, a27, a11):
         if only and f.__name__ not in only:
             continue
         try:

@@ -284,8 +284,6 @@ def _write_single_part_model(
     bbox_center, bbox_min, pid
 ):
     """단일 파트 낙하 검증 모델 .k 파일 작성."""
-    from KooCAEManager.KooElement import FaceElement
-
     stream = StringIO()
 
     stream.write("*KEYWORD\n")
@@ -359,55 +357,6 @@ def _write_single_part_model(
     stream.write(f"{'Floor':>80}\n")
     stream.write(f"{floor_pid_val:>10}{floor_sid:>10}{floor_mid:>10}\n")
 
-    # 노드 출력
-    stream.write("*NODE\n")
-    for n in part_nodes:
-        stream.write(f"{n.id:>8}{n.x:>16.6f}{n.y:>16.6f}{n.z:>16.6f}{'0':>8}{'0':>8}\n")
-
-    # 요소 출력
-    first_elem = next(iter(part.elementManager.elements.values()))
-    if isinstance(first_elem, FaceElement):
-        # Shell
-        etype = first_elem.type
-        if etype in ("TRI3",):
-            stream.write("*ELEMENT_SHELL\n")
-            for eid, elem in part.elementManager.elements.items():
-                nids = [n.id for n in elem.nodes if n is not None]
-                if len(nids) == 3:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[2]:>8}\n")
-                elif len(nids) >= 4:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[3]:>8}\n")
-        else:
-            stream.write("*ELEMENT_SHELL\n")
-            for eid, elem in part.elementManager.elements.items():
-                nids = [n.id for n in elem.nodes if n is not None]
-                if len(nids) >= 4:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[3]:>8}\n")
-                elif len(nids) == 3:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[2]:>8}\n")
-    else:
-        # Solid
-        etype = first_elem.type
-        if etype in ("TETRA4", "TETRA10"):
-            stream.write("*ELEMENT_SOLID\n")
-            for eid, elem in part.elementManager.elements.items():
-                nids = [n.id for n in elem.nodes if n is not None]
-                if len(nids) == 4:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[3]:>8}{nids[3]:>8}{nids[3]:>8}{nids[3]:>8}{nids[3]:>8}\n")
-                elif len(nids) == 6:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[3]:>8}{nids[4]:>8}{nids[5]:>8}{nids[5]:>8}{nids[5]:>8}\n")
-                elif len(nids) >= 8:
-                    stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[3]:>8}{nids[4]:>8}{nids[5]:>8}{nids[6]:>8}{nids[7]:>8}\n")
-        else:
-            # TSHELL8(*ELEMENT_TSHELL 을 읽은 요소) 파트는 *ELEMENT_TSHELL 로 — 솔리드로 쓰면 LS-DYNA 가 단면과 맞지 않는다(2026-11-03)
-            from KooCAEManager.KooElement import is_tshell
-            stream.write("*ELEMENT_TSHELL\n" if is_tshell(first_elem, part.elementManager) else "*ELEMENT_SOLID\n")   # TShellMode 도(v131 M7)
-            for eid, elem in part.elementManager.elements.items():
-                nids = [n.id for n in elem.nodes if n is not None]
-                while len(nids) < 8:
-                    nids.append(nids[-1])
-                stream.write(f"{eid:>8}{pid:>8}{nids[0]:>8}{nids[1]:>8}{nids[2]:>8}{nids[3]:>8}{nids[4]:>8}{nids[5]:>8}{nids[6]:>8}{nids[7]:>8}\n")
-
     # 바닥판 메시 생성 (간단한 quad 메시)
     floor_center_x = bbox_center[0]
     floor_center_y = bbox_center[1]
@@ -423,18 +372,31 @@ def _write_single_part_model(
 
     # 바닥판 노드
     floor_node_ids = {}
+    floor_nodes = []
     nid = floor_nid_start
     for j in range(ny + 1):
         for i in range(nx + 1):
-            x = floor_center_x - floor_x / 2 + i * dx
-            y = floor_center_y - floor_y / 2 + j * dy
-            z = floor_z_pos
-            stream.write(f"{nid:>8}{x:>16.6f}{y:>16.6f}{z:>16.6f}{'0':>8}{'0':>8}\n")
+            floor_nodes.append((nid, floor_center_x - floor_x / 2 + i * dx, floor_center_y - floor_y / 2 + j * dy, floor_z_pos))
             floor_node_ids[(i, j)] = nid
             nid += 1
 
+    # 노드 출력 — 파트 절점과 바닥판 절점을 한 *NODE 블록에(번호 차례). 예전엔 바닥판 절점을 *NODE 머리 없이 파트 요소 블록 뒤에 써
+    # LS-DYNA 가 요소 줄로 읽었고, 8칸 고정이라 1억(9자리) 이상 번호가 칸을 넘쳤다 → 그런 번호면 10칸('%')(미룬 일 A11)
+    nw = 10 if nid - 1 > 99999999 else 8
+    stream.write("*NODE %\n" if nw == 10 else "*NODE\n")
+    for n in sorted(part_nodes, key=lambda n: n.id):
+        stream.write(f"{n.id:>{nw}}{n.x:>16.6f}{n.y:>16.6f}{n.z:>16.6f}{'0':>{nw}}{'0':>{nw}}\n")
+    for fnid, x, y, z in floor_nodes:
+        stream.write(f"{fnid:>{nw}}{x:>16.6f}{y:>16.6f}{z:>16.6f}{'0':>{nw}}{'0':>{nw}}\n")
+
+    # 요소 출력 — KMM 공용 요소 기록기로: 요소별 두께(*ELEMENT_SHELL_THICKNESS)·2차 요소 중간 절점(TETRA10·HEXA20·TRI6·QUAD8)·
+    # TSHELL·I10 폭(1억 이상 번호는 10칸)을 지키고, 쓰지 못한 요소는 내보내기 장부에 적어 KMM 이 🔴 + 종료 코드 3 으로 멈춘다.
+    # 예전 단순 기록기는 두께·중간 절점을 버리고 8칸 고정이었고, 없는 절점은 빼고 당겨 찢어진 요소를 rc 0 으로 썼다(미룬 일 A11)
+    part.elementManager.WriteStreamDynaKeyword(stream, pid, 0, 0)
+
     # 바닥판 요소
-    stream.write("*ELEMENT_SHELL\n")
+    ew = 10 if max(floor_eid_start + nx * ny - 1, floor_pid_val, nid - 1) > 99999999 else 8
+    stream.write("*ELEMENT_SHELL %\n" if ew == 10 else "*ELEMENT_SHELL\n")
     eid = floor_eid_start
     for j in range(ny):
         for i in range(nx):
@@ -442,7 +404,7 @@ def _write_single_part_model(
             n2 = floor_node_ids[(i + 1, j)]
             n3 = floor_node_ids[(i + 1, j + 1)]
             n4 = floor_node_ids[(i, j + 1)]
-            stream.write(f"{eid:>8}{floor_pid_val:>8}{n1:>8}{n2:>8}{n3:>8}{n4:>8}\n")
+            stream.write(f"{eid:>{ew}}{floor_pid_val:>{ew}}{n1:>{ew}}{n2:>{ew}}{n3:>{ew}}{n4:>{ew}}\n")
             eid += 1
 
     # 바닥판 SPC 구속
