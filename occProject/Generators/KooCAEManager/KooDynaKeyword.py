@@ -10713,7 +10713,7 @@ class PartOptions(DynaKeyword):
         for bi, block in enumerate(blocks if opt is not None else ()):
             fmt = fmts[bi] if bi < len(fmts) else None
             if fmt == "long":
-                why = "long('+') 블록은 KMM 이 20칸으로 읽지 못한다"
+                why = "long('+') 블록의 칸 글자가 표준 폭(칸 10자·제목 80자)을 넘어 표준 꼴로 바꾸지 못했다(위 ⚠️ 줄)"
                 break
             groups, why = part_option_groups(block, opt[0], opt[1], fmt)
             if groups is None:
@@ -10772,7 +10772,7 @@ class PartCompositeTShell(DynaKeyword):
         for bi, block in enumerate(blocks if opt is not None else ()):
             fmt = fmts[bi] if bi < len(fmts) else None
             if fmt == "long":
-                why = "long('+') 블록은 KMM 이 20칸으로 읽지 못한다"
+                why = "long('+') 블록의 칸 글자가 표준 폭(칸 10자·제목 80자)을 넘어 표준 꼴로 바꾸지 못했다(위 ⚠️ 줄)"
                 break
             idx = [i for i, ln in enumerate(block) if not str(ln).lstrip().startswith("$")]
             while idx and not str(block[idx[-1]]).strip():
@@ -10811,6 +10811,47 @@ class PartCompositeTShell(DynaKeyword):
             stream.write("".join(f"{x:>10}" for x in card3) + "\n")
             for card in cards:
                 stream.write(card + "\n")
+
+
+def _long_card_to_std(line, n):
+    """long('+') 카드 한 줄 → 표준(10칸) 줄(미룬 일 A18). 20칸 칸 n 개의 글자가 모두 10자에 들면 10칸 오른쪽 맞춤으로, 하나라도 넘치거나
+    줄이 n 칸보다 길면 None(바꾸면 글자를 잃는다). 콤마 줄은 칸 폭과 무관해 그대로 둔다(R16)."""
+    s = str(line).rstrip("\r\n")
+    if "," in s:
+        return s
+    if len(s.rstrip()) > 20 * n:
+        return None
+    cells = [s[k * 20:(k + 1) * 20].strip() for k in range(n)]
+    if any(len(c) > 10 for c in cells):
+        return None
+    return "".join(f"{c:>10}" for c in cells).rstrip()
+
+
+def _long_part_block_plan(kw, block):
+    """*PART 계열 long('+') 블록 → [(줄 자리, 칸 수 또는 0=제목)] — 표준 꼴로 바꿀 줄 계획(미룬 일 A18). 나눌 수 없으면 None.
+    제목(R16 long A160)은 80자에 들어야 하고, 나머지 카드는 칸마다 10자에 들어야 바꾼다(_long_card_to_std)."""
+    idx = [i for i, ln in enumerate(block) if not str(ln).lstrip().startswith("$")]
+    core = len(idx)
+    while core and not str(block[idx[core - 1]]).strip():
+        core -= 1
+    if kw in ("PART", "PART_CONTACT"):
+        size = 2 if kw == "PART" else 3
+        if kw == "PART_CONTACT" and core % 3 == 2 and len(idx) > core:
+            core += 1                     # 마지막 파트의 빈 접촉 카드(키워드 사이 빈 줄 — PartContact 와 같은 규칙)
+        if core % size:
+            return None
+        return [(idx[k], 0 if (k % size) == 0 else 8) for k in range(core)]
+    opt = part_option_cards(kw)
+    if opt is not None:
+        groups, _ = part_option_groups(block, opt[0], opt[1], "long")
+        if groups is None:
+            return None
+        return [p for t, c2, rest in groups for p in [(t, 0), (c2, 8)] + [(r, 8) for r in rest]]
+    copt = part_composite_tshell_options(kw)
+    if copt is not None and core >= 2:
+        k = 2 if str(block[idx[1]]).strip().upper().startswith("OPTCARD") else 1
+        return [(idx[0], 0)] + [(idx[j], 2 if (j == 1 and k == 2) else 8) for j in range(1, core)]
+    return None
 
 
 class RigidWallGeometricFlatDisplay(DynaKeyword):
@@ -14957,6 +14998,39 @@ class DynaManager():
                               ("SECTION_BEAM", "SectionBeam"), ("SECTION_BEAM_TITLE", "SectionBeamTitle"),
                               ("SECTION_SOLID_PERI", "SectionSolidPeri"), ("SECTION_SOLID_PERI_TITLE", "SectionSolidPeriTitle"))
 
+    def _standardize_long_part_blocks(self, keyword_dict):
+        """*PART 계열(*PART·*PART_CONTACT·*PART_{OPTION…}·*PART_COMPOSITE_TSHELL) long('+') 블록을 표준(10칸) 꼴로 바꿔 읽는다(미룬 일
+        A18 일부) — 예전엔 *PART·*PART_CONTACT 는 🔴 종료 코드 1(_check_long_blocks), 변형은 원문으로 지나가 그 파트의 요소가 빠졌다.
+        R16 long 은 줄 수가 같고 칸만 20자(제목 A160)라, 칸 글자가 모두 10자(제목은 80자)에 들면 글자를 잃지 않고 표준 칸으로 옮길 수
+        있다. 블록 줄과 블록 형식(_block_formats)을 같이 바꾼다 — 뒤 리더·원문 줄 보기·TRANSFORM 의 원문 좌표 카드가 표준 칸으로 읽는다.
+        한 줄이라도 넘치거나 카드 차례를 나눌 수 없으면 그 블록은 long 그대로 두고 까닭을 알린다(예전 동작). *PART 계열 밖 해석 키워드의
+        long 블록은 예전처럼 _check_long_blocks 가 멈춘다."""
+        fmts_all = getattr(self, "_block_formats", {}) or {}
+        for kw, blocks in keyword_dict.items():
+            if not isinstance(kw, str) or not (kw in ("PART", "PART_CONTACT") or part_option_cards(kw) is not None
+                                               or part_composite_tshell_options(kw) is not None):
+                continue
+            fl = fmts_all.get(kw, [])
+            for bi, block in enumerate(blocks):
+                if bi >= len(fl) or fl[bi] != "long":
+                    continue
+                plan, new, bad = _long_part_block_plan(kw, block), {}, None
+                for p, n in plan or ():
+                    s = str(block[p])
+                    body, end = s.rstrip("\r\n"), s[len(s.rstrip("\r\n")):]
+                    line = (body.rstrip() if len(body.rstrip()) <= 80 else None) if n == 0 else _long_card_to_std(body, n)
+                    if line is None:
+                        bad = f"블록 안 {p + 1}째 줄의 칸 글자가 표준 폭(칸 10자·제목 80자)을 넘는다: {body.strip()[:40]!r}"
+                        break
+                    new[p] = line + end
+                if plan is None or bad:
+                    print(f"  ⚠️ *{kw} long('+') 블록 {bi + 1}: {bad or '카드 차례를 나눌 수 없다'} — 표준 꼴로 바꾸지 않고 예전처럼 둔다")
+                    continue
+                for p, line in new.items():
+                    block[p] = line
+                fl[bi] = None
+                print(f"  *{kw} long('+') 블록 {bi + 1}: 칸 글자가 표준 폭에 들어 표준(10칸) 꼴로 읽는다(출력도 표준 꼴)")
+
     def _map_secid_labels(self, keyword_dict):
         """이름 SECID(R16 *PART Remark 7) → 이 덱의 번호 표를 정한다(미룬 일 A04). *PART·*PART_CONTACT·*PART_{OPTION…}(미룬 일 A01·
         A118) 카드 2 가 이름을 쓰고 KMM 이 읽는 단면 카드 1 에 같은 이름이 있으면, 덱의 단면 번호(해석·원문 모두)보다 큰 번호를 첫 쓰임
@@ -15110,6 +15184,7 @@ class DynaManager():
             self._param_resolver.ResetDuplicateState()   # 중복 규칙은 덱마다 — 값 표는 예전처럼 이어 둔다
         lines_with_asterisk, keyword_dict = self.ReadKeywordsfromFile(path,lines_with_asterisk, keyword_dict)
         self._split_multi_entity_blocks(keyword_dict)   # 한 키워드 아래 여러 개체(남은 결함 A5·A6)
+        self._standardize_long_part_blocks(keyword_dict)   # *PART 계열 long('+') 블록을 표준 꼴로(미룬 일 A18 일부)
         self._map_secid_labels(keyword_dict)            # 이름 SECID → 번호(미룬 일 A04) — 아래 단면·*PART 파서가 쓴다
         # 다운스트림 (DECOMPOSE_K, MERGE_K, fallback writer 등)에서 raw 키워드 데이터 접근용
         self._raw_keyword_dict = keyword_dict

@@ -15,8 +15,11 @@
          PATH 의 gmsh(~/.local/bin/gmsh 같은 gmsh 모듈 없는 래퍼)로 떨어졌다 → KooMeshManagerGMSH 의 같은 함수(번들을 PATH 앞에,
          PATH 로 떨어지면 ⚠️). GenerateTetraMeshfromShape 는 메시가 안 나와도 말없이 넘어갔다(요소 없는 파트, rc 0) → 🔴 로 무엇을
          왜(종료 코드는 그대로). 시험은 PATH 맨 앞에 망가진 가짜 gmsh 를 둔다(호스트의 ~/.local/bin 에 기대지 않는다)
+  [A18]  long('+') 블록(일부) — *PART 계열(*PART·*PART_CONTACT·*PART_{OPTION…}·*PART_COMPOSITE_TSHELL)은 칸 글자가 표준 폭(칸 10자,
+         제목 80자)에 들면 표준 꼴로 바꿔 읽는다(예전엔 *PART + 는 🔴 종료 코드 1, 변형은 원문으로 요소 소실). 넘치면 예전처럼,
+         *PART 계열 밖 해석 키워드는 예전처럼 🔴 종료 코드 1
 
-실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c a120 …] (KMM 수십 번, 몇 분)
+실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c a120 a18 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r6base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
@@ -401,9 +404,62 @@ def a120():
           f"rc={r.returncode} tets={tets} " + out[-800:])
 
 
+# ── A18 long('+') *PART 계열 블록 ─────────────────────────────────────────────────────────────────────
+def f20(*v):
+    return "".join(f"{x:>20}" for x in v) + "\n"
+
+
+def a18():
+    print("[A18] long('+') *PART 계열 블록 — 칸 글자가 표준 폭(10자, 제목 80자)에 들면 표준 꼴로 읽는다, 넘치면 예전처럼")
+    ts_nodes = (6, 5, 33, 34, 35, 36, 37, 38, 39, 40)      # EID 6 · PID 5 · 육면체 5 자리(절점 33~40)
+    deck = ("*KEYWORD\n" + R.node_block(R.cubes(5)) + "*ELEMENT_SOLID\n" + "".join(R.hex_row(p, p, 8 * (p - 1) + 1) for p in range(1, 5))
+            + "*ELEMENT_TSHELL\n" + "".join(f"{x:8d}" for x in ts_nodes) + "\n"
+            + R.SOLID1 + R.ELASTIC + RIGID + MAT11
+            + "*PART +\nlong part\n" + f20(1, 1, 1)
+            + "*PART_PRINT +\nlong print\n" + f20(2, 1, 2) + f20(3)
+            + "*PART_INERTIA +\nlong lump\n" + f20(3, 1, 2) + "".join(f20(*ln.split()) for ln in P5.INERT3)
+            + "*PART_CONTACT +\nlong contact\n" + f20(4, 1, 1) + f20(0.2, 0.1)
+            + CT_KW + " +\nlong cell\n" + f20(5, 5, 0.833, "", "", 0, "", 0) + f20(*[x.strip() or "" for x in
+                                                                                    [LAY1[k:k + 10] for k in range(0, 80, 10)]])
+            + "*END\n")
+    d, rc, log = R.run("a18_parts", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    el, ts = R.elements(t), tshell_rows(t)[0]
+    check("[A18] *PART·_PRINT·_INERTIA·_CONTACT·*PART_COMPOSITE_TSHELL long 블록 — rc 0(예전 *PART + 는 🔴 종료 코드 1), 요소 1~4·TSHELL 6 이 제 파트",
+          rc == 0 and all(el.get(p, [(None,)])[0][0] == p for p in range(1, 5)) and ts.get(6) == 5
+          and not any(ln.startswith("*") and ln.rstrip().endswith("+") for ln in t.splitlines()),
+          f"rc={rc} {sorted(el)} {ts} " + log[-600:])
+    pr, ine, con, ct = (P5.rows(t, k) for k in ("*PART_PRINT", "*PART_INERTIA", "*PART_CONTACT", CT_KW))
+    check("[A18] 표준 10칸으로 — *PART 카드 2·PRINT 카드·관성 카드 셋(덱 값 그대로)·접촉 카드·복합재 카드 3b·층 카드",
+          R.part_cards(t).get(1) == (1, 1) and pr and pr[0][2:] == [PRBF] and ine and ine[0][2:] == P5.INERT3
+          and con and con[0][2:] == ["       0.2       0.1"] and ct and ct_cells(ct[0][1]) == ["5", "5", "0.833", "", "", "0", "", "0"]
+          and ct[0][2:] == [LAY1], f"{pr} {ine} {con} {ct}")
+    out, plog = P5.probe("a18_rbp", {"model.k": deck}, P5.RBP_CODE)
+    if out is not None:
+        check("[A18] 질량특성 — long 으로 적은 관성 몸체(파트 3)도 카드 TM 2e-8", abs(out.get("parts", {}).get("3", [0])[0] - P5.TM) < 1e-20,
+              f"{out.get('parts')}")
+    # *INCLUDE + 로 넣은 파일의 *PART(그 파일의 모든 키워드가 long — R16)
+    inc = "*KEYWORD\n*PART\nincluded long part\n" + f20(1, 1, 1) + "*END\n"
+    main = "*KEYWORD\n*INCLUDE +\ninc.k\n" + R.node_block(R.cubes(1)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.SOLID1 + R.ELASTIC + "*END\n"
+    d, rc, log = R.run("a18_inc", {"model.k": main, "inc.k": inc})
+    t = R.read(d, "model_trans.k")
+    check("[A18] *INCLUDE + 파일의 *PART — rc 0, 파트 1(SECID·MID 1)·요소 1", rc == 0 and R.part_cards(t).get(1) == (1, 1) and 1 in R.elements(t),
+          f"rc={rc} " + log[-400:])
+    # 칸 글자가 10자를 넘는 *PART +(R16 long 은 이름 SECID 20자까지) — 바꾸면 글자를 잃어 예전처럼 🔴 종료 코드 1, 까닭 한 줄
+    wide = R.cube_deck().replace(R.part(1), "*PART +\nwide part\n" + f20(1, "section_name_15", 1))
+    d, rc, log = R.run("a18_wide", {"model.k": wide})
+    check("[A18] 10자를 넘는 칸이 든 *PART + — 예전처럼 🔴 종료 코드 1, 표준 꼴로 바꾸지 않는 까닭(⚠️ 줄)",
+          rc == 1 and "⚠️ *PART long('+') 블록 1" in log and "🔴 long('+')" in log, f"rc={rc} " + log[-400:])
+    # 지킴: *PART 계열 밖 해석 키워드(*SET_NODE_LIST +)는 예전처럼 종료 코드 1(이번 범위 밖 — 이 키워드는 🔴 알림 전에 셋 리더가
+    # 10칸으로 읽다 ValueError traceback 으로 멈춘다, 고치기 전과 같음)
+    d, rc, log = R.run("a18_set", {"model.k": R.cube_deck("*SET_NODE_LIST +\n" + f20(5) + f20(1, 2) + "\n")})
+    check("[A18] 지킴: *SET_NODE_LIST + 는 예전처럼 종료 코드 1(표준 꼴로 바꾸지 않는다)", rc == 1 and "long('+') 블록 1: 칸 글자가" not in log,
+          f"rc={rc} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a118", a118_options), ("a118c", a118_composite), ("a120", a120)):
+    for name, fn in (("a118", a118_options), ("a118c", a118_composite), ("a120", a120), ("a18", a18)):
         if not only or name in only:
             fn()
     print()
