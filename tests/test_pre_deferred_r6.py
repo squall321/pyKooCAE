@@ -11,8 +11,12 @@
   [A118] *PART_COMPOSITE_TSHELL(_LONG·_CONTACT)도 원문으로만 지나가 그 파트의 TSHELL 이 원문으로 남았다(낙하 접촉 집합·질량특성·진동
          질량에서 빠짐, IMPORT_MERGE_K 는 가져온 원문 TSHELL 이 기준 덱 PID 를 가리킴) → KooPartComposite(TSHELL)로 읽는다: 카드 3b 는
          칸 값, OPTCARD·접촉·층 카드는 원문 줄 그대로, 질량은 층 두께 가중 밀도. 나눌 수 없는 블록·PID 겹침은 예전처럼 원문 + ⚠️
+  [A120] KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 /opt → 작업 폴더 위 Library → PATH 차례라 작업 폴더가 리포 밖이면
+         PATH 의 gmsh(~/.local/bin/gmsh 같은 gmsh 모듈 없는 래퍼)로 떨어졌다 → KooMeshManagerGMSH 의 같은 함수(번들을 PATH 앞에,
+         PATH 로 떨어지면 ⚠️). GenerateTetraMeshfromShape 는 메시가 안 나와도 말없이 넘어갔다(요소 없는 파트, rc 0) → 🔴 로 무엇을
+         왜(종료 코드는 그대로). 시험은 PATH 맨 앞에 망가진 가짜 gmsh 를 둔다(호스트의 ~/.local/bin 에 기대지 않는다)
 
-실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c …] (KMM 수십 번, 몇 분)
+실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c a120 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r6base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
@@ -302,9 +306,104 @@ def a118_composite():
           f"rc={rc} {len(got)} " + log[-400:])
 
 
+# ── A120 KooPart 의 gmsh 고르기(DWI 충격체·REMESH_TETRA) ──────────────────────────────────────────────────
+BUNDLED_GMSH = R.GEN / "Library" / "gmsh-4.14.1-Linux64" / "bin" / "gmsh"
+FAKE_BROKEN = "#!/bin/sh\necho 'Traceback (most recent call last):' >&2\necho \"ModuleNotFoundError: No module named 'gmsh'\" >&2\nexit 1\n"
+A120_PICK = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from KooCAEManager.KooPart import KooPart
+print("RESULT " + json.dumps({"outside": KooPart._find_linux_gmsh(sys.argv[2]), "none": KooPart._find_linux_gmsh(),
+                              "inside": KooPart._find_linux_gmsh(sys.argv[3]), "part": KooPart().gmshPath}))
+"""
+A120_NOBUNDLE = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import KooCAEManager.KooMeshManagerGMSH as M
+M._bundled_gmsh_candidates = lambda: []        # 번들 gmsh 가 없는 호스트 흉내(옛 코드엔 쓰이지 않는다)
+from KooCAEManager.KooPart import KooPart
+from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+got = {"outside": KooPart._find_linux_gmsh(sys.argv[2])}
+part = KooPart()                               # 작업 폴더(리포 밖)에서 — PATH 의 망가진 gmsh
+code = None
+try:
+    part.GenerateTetraMeshfromShape(BRepPrimAPI_MakeBox(1.0, 1.0, 1.0).Shape(), 0.5, 0.5)
+except SystemExit as e:
+    code = e.code
+got.update(exit=code, n_elem=len(part.elementManager.elements))
+print("RESULT " + json.dumps(got))
+"""
+DWI_OPT = ("*Inputfile\nmodel.k\n*Mode\nDROP_WEIGHT_IMPACT_TEST,1\n**DropWeightImpactTest,1\nGenerationMode,Part\nPartIDs,1\n"
+           "LocationMode,1X1\nHeight,100\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nGravity,9810\nImpactorType,Sphere\n"
+           "ImpactorDimension,2.0\nMeshSize,1.0\nTFinal,0.0001\nDT,1e-05\nOffsetDistance,0.05\n**EndDropWeightImpactTest\n*End\n")
+
+
+def child(code, *args, cwd, env):
+    """리더 모듈을 자식 프로세스로(옛 코드 KMM_GEN 으로도 같은 시험) → (rc, RESULT 사전, 로그)."""
+    import json
+    import subprocess
+    r = subprocess.run([R.PY, "-c", code, str(R.GEN), *map(str, args)], cwd=cwd, capture_output=True, text=True, timeout=600, env=env)
+    got = None
+    for ln in r.stdout.splitlines():
+        if ln.startswith("RESULT "):
+            got = json.loads(ln[7:])
+    return r.returncode, got, r.stdout + r.stderr
+
+
+def a120():
+    import os
+    import subprocess
+    import tempfile
+    print("[A120] KooPart 가 고르는 gmsh — 리포 밖 작업 폴더도 번들 gmsh(KooMeshManagerGMSH 와 같은 함수), PATH 로 떨어지면 ⚠️")
+    if os.environ.get("KMM_BIN"):
+        print("  (KMM_BIN — 함수 단위 판정은 건너뛴다)")
+        return
+    if not BUNDLED_GMSH.exists():
+        print(f"  (건너뜀) 이 호스트에 번들 gmsh 가 없다: {BUNDLED_GMSH}")
+        return
+    d = Path(tempfile.mkdtemp(prefix="r6_a120_", dir=os.environ.get("V131_TMP") or None))
+    broken = d / "broken_bin"                                  # ~/.local/bin/gmsh 같은 래퍼(gmsh 모듈 없는 파이썬) 흉내
+    broken.mkdir()
+    (broken / "gmsh").write_text(FAKE_BROKEN)
+    (broken / "gmsh").chmod(0o755)
+    outside = d / "work"
+    outside.mkdir()
+    env = dict(R.ENV, PATH=f"{broken}:{R.ENV.get('PATH', '')}")
+    inside = R.GEN / "KooODBCADManager"                        # 리포 안 작업 폴더 — 예전 길(위로 Library 찾기) 그대로
+    rc, got, log = child(A120_PICK, outside, inside, cwd=outside, env=env)
+    same = lambda p: p is not None and os.path.exists(p) and os.path.samefile(p, BUNDLED_GMSH)   # noqa: E731
+    check("[A120] 리포 밖 작업 폴더·경로 없음·KooPart() 생성자(작업 폴더 = 리포 밖): PATH 앞의 망가진 gmsh 가 아니라 번들 gmsh",
+          rc == 0 and got is not None and same(got["outside"]) and same(got["none"]) and same(got["part"]), f"{got} " + log[-600:])
+    want_inside = os.path.join(str(inside), "..", "Library", "gmsh-4.14.1-Linux64", "bin", "gmsh")
+    check("[A120] 리포 안 작업 폴더: 예전과 같은 경로 글자(위로 Library 찾기 그대로)", got is not None and got["inside"] == want_inside,
+          f"{got and got['inside']} != {want_inside}")
+    if os.path.exists("/opt/gmsh-4.14.1-Linux64/bin/gmsh"):
+        print("  (건너뜀) /opt/gmsh-4.14.1-Linux64 가 있어 PATH 로 떨어지는 경우를 만들 수 없다")
+    else:
+        rc, got, log = child(A120_NOBUNDLE, outside, cwd=outside, env=env)
+        check("[A120] 번들 없는 호스트: PATH 의 gmsh 를 쓰되 ⚠️ 로 알린다(예전엔 말없이 PATH)",
+              got is not None and got["outside"] == str(broken / "gmsh") and "PATH 의 gmsh 를 쓴다" in log, f"{got} " + log[-600:])
+        check("[A120] 그 gmsh 로 메시가 안 나오면 🔴 무엇을 왜(쓴 gmsh·메시 파일 없음·'-version' 진단) — 동작은 그대로(멈추지 않고 요소 없음)",
+              got is not None and got.get("exit") is None and got.get("n_elem") == 0 and "🔴 gmsh 가 메시를 만들지 못했다" in log
+              and str(broken / "gmsh") in log and "쓸 수 없다" in log and "No module named 'gmsh'" in log, f"{got} " + log[-900:])
+    # 끝까지 — DWI 충격체 메시를 리포 밖 작업 폴더에서(PATH 맨 앞에 망가진 gmsh). 예전엔 그 gmsh 로 메시 파일이 안 나와 충격체에 요소가 없었다
+    w = d / "dwi"
+    w.mkdir()
+    (w / "model.k").write_text(Path("/data/Tests/MinimumModel.k").read_text())
+    (w / "opt.txt").write_text(DWI_OPT)
+    r = subprocess.run(R.KMM_CMD + ["opt.txt"], cwd=w, capture_output=True, text=True, timeout=1800, env=env)
+    out = r.stdout + r.stderr
+    t = R.read(w, "model_dwit.k")
+    top = max(R.part_cards((w / "model.k").read_text()) or {0: None})   # 입력 덱 PID 최댓값 — 그 위가 DWI 가 만든 파트
+    tets = sum(1 for v in R.elements(t).values() for p, ns in v if p is not None and p > top and len(set(ns)) == 4)
+    check("[A120] DWI(리포 밖, PATH 앞에 망가진 gmsh): rc 0 · 충격체 메시 명령이 번들 gmsh · 새 파트(구 충격체)의 사면체 요소가 덱에",
+          r.returncode == 0 and str(BUNDLED_GMSH.parent.parent.name) in out and str(broken) not in out and tets > 0,
+          f"rc={r.returncode} tets={tets} " + out[-800:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a118", a118_options), ("a118c", a118_composite)):
+    for name, fn in (("a118", a118_options), ("a118c", a118_composite), ("a120", a120)):
         if not only or name in only:
             fn()
     print()

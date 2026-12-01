@@ -244,25 +244,12 @@ class KooPart():
         
     @staticmethod
     def _find_linux_gmsh(basePath=None):
-        """리눅스에서 gmsh 경로를 찾는다. /opt → Library fallback → which gmsh"""
-        candidates = [
-            "/opt/gmsh-4.14.1-Linux64/bin/gmsh",
-        ]
-        if basePath is not None:
-            for i in range(5):
-                prefix = os.path.join(basePath, *(['..'] * i))
-                candidates.append(os.path.join(prefix, "Library", "gmsh-4.14.1-Linux64", "bin", "gmsh"))
-        else:
-            candidates.append(os.path.join(".", "Library", "gmsh-4.14.1-Linux64", "bin", "gmsh"))
-        for c in candidates:
-            if os.path.exists(c):
-                return c
-        import shutil
-        found = shutil.which("gmsh")
-        if found:
-            return found
-        print("🔴 gmsh 를 찾지 못했다 — 메시 생성 모드는 gmsh 가 있어야 한다 (종료 코드 1)")
-        sys.exit(1)
+        """리눅스에서 gmsh 경로를 찾는다 — KooMeshManagerGMSH._find_linux_gmsh 와 같은 함수다(미룬 일 A120): /opt → 작업 폴더와 그 위
+        네 단계의 Library → 번들(리포·설치본의 Library) → PATH(떨어지면 ⚠️ 한 번), 없으면 🔴 종료 코드 1. 예전엔 번들을 건너뛴 사본이라
+        작업 폴더가 리포 밖이면 PATH 의 gmsh(~/.local/bin/gmsh 같은 gmsh 모듈 없는 래퍼)로 떨어졌다 — DWI 충격체·REMESH_TETRA 메시.
+        KooMeshManagerGMSH 가 이 모듈을 가져오므로 부를 때 가져온다."""
+        from KooCAEManager.KooMeshManagerGMSH import KooMeshManagerGMSH
+        return KooMeshManagerGMSH._find_linux_gmsh(basePath)
 
     def SetPath(self, path):
         self.path = path
@@ -1379,6 +1366,8 @@ class KooPart():
             
             self.mshImporter.import_msh_file(gmshFilePath)
             self.mshImporter.UpdateManager(0,0,dim)
+        else:   # 메시가 안 나왔다 — 예전엔 말없이 넘어가 요소 없는 파트가 됐다(DWI 충격체 등). 동작은 그대로, 무엇을 왜 못 했는지 알린다
+            self._report_gmsh_failure(gmshFilePath, gmsh_success)
         
         if os.path.isfile(inputFilePath):
             os.remove(inputFilePath)
@@ -1387,6 +1376,16 @@ class KooPart():
         if os.path.isfile(gmshFilePath):
             os.remove(gmshFilePath)                           
     
+    def _report_gmsh_failure(self, mshPath, status):
+        """GenerateTetraMeshfromShape 의 gmsh 가 메시를 만들지 못했을 때 — 쓴 gmsh·종료 상태·메시 파일·'-version' 진단을 알린다(미룬 일
+        A120 에서 찾음 — 예전엔 말없이 넘어가 그 파트가 요소 없이 남았고 종료 코드는 0 이었다). 종료 코드는 예전 그대로 둔다."""
+        from KooCAEManager.KooMeshManagerGMSH import _gmsh_probe
+        code = os.waitstatus_to_exitcode(status) if os.name == "posix" and status >= 0 else status
+        print("🔴 gmsh 가 메시를 만들지 못했다 — 이 파트는 요소 없이 남는다(종료 코드는 예전처럼 바꾸지 않는다 — 출력 .k 를 확인할 것)")
+        print(f"   gmsh: {self.gmshPath} (종료 상태 {code})")
+        print(f"   메시 파일: {mshPath} ({'있지만 gmsh 가 오류로 끝났다' if os.path.isfile(mshPath) else '없음'})")
+        print("   " + _gmsh_probe(self.gmshPath))
+
     def quad_to_triangles(quad):
         return [quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]    
     
