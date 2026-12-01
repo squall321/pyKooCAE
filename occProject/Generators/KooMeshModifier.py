@@ -3001,7 +3001,8 @@ class KooMeshModifier(KooSimulationGenerator):
         # 곡선 번호, 카드 1.1 EFUNC)·통과 인클루드의 재질(카드가 그 인클루드에 있어 바꾸면 같은 MID 가 둘), 그리고 원문 재질 가운데 카드 1 이
         # MID·RO·E·PR 꼴이 아니거나 읽지 못한 것. 예전엔 원문 재질 파트가 하나라도 있으면 제외 여부와 상관없이 AttributeError 로 죽었고,
         # 밀도를 모르는 재질은 RO 0 강체가 됐다 → 원인을 밝혀 멈춘다. 제외 파트는 그대로라 괜찮다. 카드 1 이 MID·RO·E·PR 인 원문 재질
-        # (*MAT_001·*MAT_024 같은 번호 꼴 등)은 그 칸으로 강체 재질을 만든다(미룬 일 A23 — 예전엔 원문 재질이면 모두 rc 1)
+        # (*MAT_001·*MAT_024 같은 번호 꼴 등)은 그 칸으로 강체 재질을 만든다(미룬 일 A23 — 예전엔 원문 재질이면 모두 rc 1). 읽기 전용으로
+        # 해석하는 원문 재질(무니-리블린 — passthroughMaterials)은 그 객체의 RO·PR·작은 변형 E 로 만든다
         bad, rawConv = [], {}   # rawConv = {원문 MID: (키워드, 블록 자리, 제목, RO, E, PR, None)}
         for pid, part in self.dynaImporter.partManager.parts.items():
             if pid in curPIDExcept or type(part).__name__ == "KooPartComposite" or not getattr(part, "mid", 0):
@@ -3039,7 +3040,10 @@ class KooMeshModifier(KooSimulationGenerator):
         for pid, part in self.dynaImporter.partManager.parts.items():
             if pid not in curPIDExcept and part.mid in curMIDExcept and part.mid not in rawConv:
                 shared.setdefault(part.mid, []).append(pid)
-        self.dynaImporter.matManager.ExchangetoRigid(curMIDExcept)
+        # 통과 인클루드의 재질(external_include)은 강체 사본을 만들지 않는다 — 사본은 그 표시가 없어 주 출력에 같은 MID 로 써진다. 쓰는
+        # 파트가 강체화 대상이면 위에서 이미 멈췄고, 남는 것은 제외 파트만 쓰거나 앞 모드가 파트를 지워 아무도 쓰지 않는 재질이다(A104)
+        ext_mids = [mid for mid, m in self.dynaImporter.matManager.materials.items() if getattr(m, "external_include", None)]
+        self.dynaImporter.matManager.ExchangetoRigid(curMIDExcept + [m for m in ext_mids if m not in curMIDExcept])
         # 원문 재질 → 같은 MID 의 강체 재질, 원문 블록은 뺀다. 제외 파트와 같이 쓰는 MID 는 원문을 두고 아래에서 새 번호(미룬 일 A23)
         drop = {}
         for mid, (kw, bi, title, ro, e, pr, _) in rawConv.items():
@@ -3051,6 +3055,7 @@ class KooMeshModifier(KooSimulationGenerator):
                 if part.mid == mid and getattr(part, "material", None) is None and type(part).__name__ != "KooPartComposite":
                     part.SetMaterial(rigid)
             drop.setdefault(kw, set()).add(bi)
+            (getattr(self.dynaImporter.matManager, "passthroughMaterials", None) or {}).pop(mid, None)   # 원문을 빼니 읽기 전용 객체도
             print(f"ELASTIC_TO_RIGID: 원문 *{kw} MID {mid}(RO {ro:g}·E {e:g}·PR {pr:g}) → *MAT_RIGID, 원문 블록은 뺀다")
         self.advancedModification._DropRawBlocks(drop)
         self.dynaImporter.partManager.UpdateMaterial(self.dynaImporter.matManager)

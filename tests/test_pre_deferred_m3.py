@@ -14,7 +14,10 @@
   [A23] ELASTIC_TO_RIGID 가 KMM 이 해석하지 않는 원문 재질(*MAT_001 같은 번호 꼴) 파트를 rc 1 로 멈췄다 → 카드 1 이 MID·RO·E·PR 인
         꼴(R16 — *MAT_001·003·020·024 와 이름 꼴)은 원문 칸에서 RO·E·PR 을 읽어 강체 재질로 바꾸고 원문 블록을 뺀다(제외 파트와 같이
         쓰는 번호면 원문은 두고 새 강체 번호). E < 0(|E| 는 영률 곡선 번호, 카드 1.1 EFUNC)은 영률로 쓰지 않고 rc 1 로 알린다. 그 밖 꼴·
-        한 블록에 개체가 여럿일 수 있는 블록은 예전처럼 rc 1
+        한 블록에 개체가 여럿일 수 있는 블록은 예전처럼 rc 1. 읽기 전용으로 해석하는 무니-리블린(R3 A09)은 그 객체의 RO·PR·작은 변형
+        E = 4(A + B)(1 + ν) 로 강체화한다(카드 2 시험 곡선 맞춤이면 rc 1)
+  [A104] ELASTIC_TO_RIGID 가 통과 인클루드의 읽기 전용 재질(R2)까지 강체 사본을 만들어, 앞 모드가 그 파트를 지워 아무도 쓰지 않는
+        재질이면 사본이 주 출력에 같은 MID 로 써졌다(인클루드 카드와 MID 둘) → 통과 인클루드 재질은 사본을 만들지 않는다
   [A27] PART_EXCHANGE *ConvertHexato,SolidStructuredZSlack 이 격자 인덱싱까지만 있어 rc 1 로 막혀 있었다 → 정형 육면체 띠를 길이 축
         따라 방향 벡터 쪽으로 휜다(양 끝 단면 그대로, h(s) = A·(1 − cos 2π(s − s0)/L)/2, 곡선 길이 = L × 길이 비). 사양 문서가 없어
         남은 코드와 이름으로 뜻을 정했다
@@ -298,6 +301,25 @@ def rigid_of(t, mid):
     return (got[0][0], got[0][1][1], got[0][1][2], got[0][1][3]) if len(got) == 1 else None
 
 
+# 통과 인클루드 파트를 등록한 뒤 지운다(앞 모드가 그 파트를 지운 꼴) — 그 읽기 전용 재질만 남는다(A104 판정용, 소스로만)
+WRAP_A104 = """# 시험용 — 통과 인클루드 파트를 재질 등록 뒤 지워 KMM 을 돌린다
+import runpy, sys
+gen = sys.argv[1]
+sys.path.insert(0, gen)
+import KooCAEManager.KooMeshImporter as I
+_orig = I.KooDynaImporter._pt_register_defs
+def _reg(self, what):
+    _orig(self, what)
+    if what == "material":
+        for pid in [p for p, part in self.partManager.parts.items() if getattr(part, "external_include", None)]:
+            self.partManager.RemovePart(pid)
+            self.elementManager.pop(pid, None)
+I.KooDynaImporter._pt_register_defs = _reg
+sys.argv = [gen + "/KooMeshModifier.py", "opt.txt"]
+runpy.run_path(gen + "/KooMeshModifier.py", run_name="__main__")
+"""
+
+
 def a23():
     print("[A23] ELASTIC_TO_RIGID — 원문 재질(번호 꼴 *MAT_001·003·024)을 원문 칸 RO·E·PR 로 강체화 (예전엔 rc 1)")
     want = (7.85e-9, 210000.0, 0.3)
@@ -362,6 +384,28 @@ def a23():
     mids = sorted(int(f[0]) for _, _, f in mats(t) if f)
     check("[A23] 통과 인클루드 + *PIDExcept,2: rc 0, 주 출력 재질은 강체 1 하나뿐(인클루드 재질 5·6 의 사본 없음), *INCLUDE keep.k 그대로",
           rc == 0 and mids == [1] and rigid_of(t, 1) is not None and "keep.k" in t, f"rc={rc} mids={mids} " + log[-300:])
+    # [A104] 앞 모드가 통과 인클루드 파트를 지워 아무도 쓰지 않는 읽기 전용 재질 5 — 강체 사본을 만들면 표시가 없어 주 출력에 *MAT_RIGID 5
+    # 가 써져 인클루드의 *MAT_ELASTIC 5 와 같은 MID 가 둘이었다(잠재 결함). 소스로만 돈다(파트를 지우는 시험용 덧붙임)
+    if R.KMM_CMD[0] == R.PY:
+        d = Path(tempfile.mkdtemp(prefix="m3_a104_", dir=os.environ.get("V131_TMP") or None))
+        for fn, text in {"model.k": main, "keep.k": keep, "opt.txt": po(""), "wrap.py": WRAP_A104}.items():
+            (d / fn).write_text(text)
+        r = subprocess.run([R.PY, "wrap.py", str(R.GEN)], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+        t = R.read(d, "model_etor.k")
+        mids = sorted(int(f[0]) for _, _, f in mats(t) if f)
+        check("[A104] 아무도 쓰지 않는 통과 인클루드 재질 5: 강체 사본을 주 출력에 쓰지 않는다(주 출력 재질은 강체 1 뿐), rc 0",
+              r.returncode == 0 and mids == [1] and "keep.k" in t, f"rc={r.returncode} mids={mids} " + (r.stdout + r.stderr)[-300:])
+    # 무니-리블린(*MAT_MOONEY-RIVLIN_RUBBER — 읽기 전용 해석, 미룬 일 A09): RO·PR 과 작은 변형 E = 4(A + B)(1 + ν)(R16 *MAT_027 의 전단 계수
+    # 2(A + B))로 강체화한다. 카드 2(시험 곡선 맞춤)가 0 이 아니면 A·B 를 쓰지 않으니 E 를 몰라 rc 1
+    mr = lambda c2: "*MAT_MOONEY-RIVLIN_RUBBER\n" + f10(2, "1.1E-09", 0.495, 0.5, 0.1, 0.0) + c2
+    d, rc, log = R.run("m3_a23_mr", {"model.k": e2r_deck(mr(f10(0.0, 0.0, 0.0, 0)))}, e2r_opt())
+    t = R.read(d, "model_etor.k")
+    rg = rigid_of(t, 2)
+    check("[A23] *MAT_MOONEY-RIVLIN_RUBBER MID 2: rc 0, MID 2 = *MAT_RIGID(RO 1.1e-9·E 4(0.5+0.1)(1.495)=3.588·PR 0.495), 원문 블록은 없다",
+          rc == 0 and R.no_tb(log) and near3(rg, (1.1e-9, 3.588, 0.495)) and "MOONEY" not in t, f"rc={rc} rigid={rg} " + log[-300:])
+    d, rc, log = R.run("m3_a23_mr_fit", {"model.k": e2r_deck(mr(f10(10.0, 5.0, 2.0, 7)))}, e2r_opt())
+    check("[A23] 무니-리블린 카드 2 시험 곡선 맞춤(SGL·SW·ST·LCID): 작은 변형 E 를 몰라 🔴 종료 코드 1, 까닭(시험 곡선)·PIDExcept 안내",
+          rc == 1 and R.no_tb(log) and "시험 곡선" in log and "PIDExcept" in log, f"rc={rc} " + log[-400:])
 
 
 # ── A27 SolidStructuredZSlack ───────────────────────────────────────────────────────────────────────────────────

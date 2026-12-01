@@ -4385,6 +4385,25 @@ class KooDynaAdvancedModification:
                     continue
                 title = rows[0].strip() if k else ""
                 out = lambda ro, e, pr, why: (kw, bi, title, ro, e, pr, why)
+                pm = (getattr(imp.matManager, "passthroughMaterials", None) or {}).get(mid)
+                if base not in self._RAW_RIGIDABLE_CARDS and pm is not None:
+                    # 읽기 전용 해석 재질(무니-리블린 — passthroughMaterials, 미룬 일 A09)은 그 객체의 RO·PR 과 작은 변형 영률 E =
+                    # 4(A + B)(1 + ν)(R16 *MAT_027 Remark 1 — 전단 계수 2(A + B))로 강체를 만든다
+                    if bi < len(fmts) and fmts[bi] == "long":
+                        return out(None, None, None, f"원문 *{kw} long('+') 블록 — 읽기 전용 값이 20칸 카드를 10칸으로 읽었을 수 있다")
+                    if len(rows) - k > 2:
+                        return out(None, None, None, f"원문 *{kw} 블록에 카드 {len(rows) - k}줄 — 한 개체는 2줄이라 한 블록에 개체가 여럿일 수 "
+                                                     f"있다(개체마다 키워드 줄을 따로 쓸 것)")
+                    try:
+                        ro, e, pr = float(pm.GetRho()), float(pm.GetE()), float(pm.GetNu())
+                    except (TypeError, ValueError):
+                        ro = e = pr = None
+                    if not (e and e > 0.0):
+                        return out(ro, e, pr, f"원문 *{kw} — 카드 2(SGL·SW·ST·LCID)가 0 이 아니면 A·B 대신 시험 곡선으로 맞춰(R16) 작은 변형 "
+                                              f"영률을 모른다(A·B 가 비었거나)")
+                    if not (ro and ro > 0.0 and pr is not None):
+                        return out(ro, e, pr, f"원문 *{kw} 의 RO 를 양수로 읽지 못했다")
+                    return out(ro, e, pr, None)
                 if base not in self._RAW_RIGIDABLE_CARDS:
                     return out(None, None, None, f"원문 *{kw} — 카드 1 이 MID·RO·E·PR 꼴인지 몰라 RO·E·PR 칸을 읽지 않는다")
                 w = 20 if (bi < len(fmts) and fmts[bi] == "long") else 10
