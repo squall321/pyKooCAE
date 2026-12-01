@@ -26,7 +26,9 @@ import contextlib
 import errno
 import fcntl
 import glob
+import re
 import shutil
+import signal
 import tempfile
 from pathlib import Path
 from datetime import datetime
@@ -220,6 +222,62 @@ def _semaphore_release(fd, token):
         pass
 
 
+SQUASHFUSE_CLEANUP_MODES = ("user", "job")
+
+
+def squashfuse_cleanup_mode(env: Optional[Dict[str, Any]], warn=None) -> str:
+    """environment.squashfuse_cleanup — 'user'(기본·예전 그대로: 그 노드의 같은 사용자 squashfuse 전부) | 'job'(이 잡 것만, A48).
+
+    러너 정리·잡 스크립트 시작/실패 DOE 뒤 정리·kill_dyna.sh 노드 정리가 같은 값을 본다. 모르는 값은 warn 으로 알리고 'user'."""
+    v = (env or {}).get("squashfuse_cleanup")
+    if v is None:
+        return "user"
+    m = str(v).strip().lower()
+    if m in SQUASHFUSE_CLEANUP_MODES:
+        return m
+    (warn or logging.warning)(f"⚠️ environment.squashfuse_cleanup 값 {v!r} 을 모른다(user|job) — 예전 동작(user)으로 한다")
+    return "user"
+
+
+def job_squashfuse_pids(job_id: str, tmpdir: Optional[str], uid: Optional[int] = None, proc_root: str = "/proc") -> List[int]:
+    """이 Slurm 잡의 squashfuse 프로세스 PID — 같은 사용자이고, 실행 파일 이름이 squashfuse* 이며, 명령줄에 이 잡 APPTAINER_TMPDIR 가
+    있거나 cgroup 이 /job_<id>/ 아래인 것(A48).
+
+    apptainer 1.1+ 의 squashfuse_ll 은 세션 폴더(<prefix>/var/.../mnt/session/rootfs)에 자기 마운트 이름공간으로 마운트한다(헤드 노드
+    실측) — 명령줄에 APPTAINER_TMPDIR 가 없고 호스트 findmnt 에도 안 보인다. Slurm proctrack/cgroup(이 클러스터 설정)이면 잡의 모든 프로세스가
+    job_<id> cgroup 에 있어 그것으로 가린다 — 이웃 잡·서비스 컨테이너(같은 사용자)는 걸리지 않는다."""
+    if not job_id:
+        return []
+    uid = os.getuid() if uid is None else uid
+    tmp_re = re.compile(re.escape(tmpdir.rstrip("/")) + r"(/|\s|$)") if tmpdir else None
+    job_re = re.compile(r"/job_" + re.escape(str(job_id)) + r"(/|$)", re.M)
+    out = []
+    try:
+        names = os.listdir(proc_root)
+    except OSError:
+        return out
+    for name in names:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        p = os.path.join(proc_root, name)
+        try:
+            if os.stat(p).st_uid != uid:
+                continue
+            with open(os.path.join(p, "cmdline"), "rb") as f:
+                argv = [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
+            if not argv or not os.path.basename(argv[0]).startswith("squashfuse"):
+                continue
+            mine = bool(tmp_re and tmp_re.search(" ".join(argv)))
+            if not mine:
+                with open(os.path.join(p, "cgroup"), encoding="utf-8", errors="replace") as f:
+                    mine = bool(job_re.search(f.read()))
+            if mine:
+                out.append(int(name))
+        except OSError:
+            continue
+    return sorted(out)
+
+
 class ApptainerWrapper:
     """Apptainer 컨테이너 래핑 유틸리티"""
 
@@ -237,6 +295,9 @@ class ApptainerWrapper:
         base_tmpdir = env.get("apptainer_tmpdir", "/opt/tmp")
         job_id = os.environ.get("SLURM_JOB_ID", str(os.getpid()))
         self.apptainer_tmpdir = os.path.join(base_tmpdir, f"apptainer_job_{job_id}")
+        # 계산 노드 squashfuse 정리 범위(A48) — 기본 'user' 는 예전 그대로, 'job' 은 이 잡 것만. proc_root 는 시험이 가짜 /proc 로 바꾼다
+        self.squashfuse_cleanup = squashfuse_cleanup_mode(env)
+        self.proc_root = "/proc"
 
     def wrap_command(self, cmd: List[str], use_lsdyna: bool = False, pwd: str = None) -> List[str]:
         """명령어를 apptainer exec로 래핑"""
@@ -308,6 +369,9 @@ class ApptainerWrapper:
         """
         if not os.environ.get("SLURM_JOB_ID"):
             return
+        if getattr(self, "squashfuse_cleanup", "user") == "job":
+            self._cleanup_job_squashfuse()
+            return
         import subprocess as _sp
         user = os.environ.get("USER", os.environ.get("LOGNAME", ""))
 
@@ -328,6 +392,45 @@ class ApptainerWrapper:
                     _sp.run(["fusermount", "-uz", mount], capture_output=True, timeout=5)
         except Exception:
             pass
+
+    def _cleanup_job_squashfuse(self):
+        """squashfuse_cleanup: job — 이 잡의 squashfuse(job_squashfuse_pids)만 SIGTERM, stale 마운트는 이 잡 APPTAINER_TMPDIR 아래만
+        lazy unmount 한다(A48). 기본 정리는 같은 사용자의 squashfuse 를 모두 죽이고 '/tmp' 가 든 마운트를 모두 건다 — exclusive 가 아닌
+        잡이 노드를 나눠 쓰면 이웃 잡 컨테이너가, Slurm 노드이기도 한 헤드에서는 서비스 컨테이너가 죽는다."""
+        import subprocess as _sp
+        job = os.environ.get("SLURM_JOB_ID", "")
+        pids = job_squashfuse_pids(job, self.apptainer_tmpdir, proc_root=self.proc_root)
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        if pids:
+            logging.info(f"squashfuse 정리(job {job}): 이 잡 것만 SIGTERM — PID {pids}")
+        root = (self.apptainer_tmpdir or "").rstrip("/")
+        if not root:
+            return
+        try:
+            result = _sp.run(["findmnt", "-n", "-o", "TARGET", "-t", "fuse.squashfuse,fuse.squashfuse_ll"],
+                             capture_output=True, text=True, timeout=5)
+            for mount in result.stdout.strip().splitlines():
+                if mount == root or mount.startswith(root + "/"):
+                    _sp.run(["fusermount", "-uz", mount], capture_output=True, timeout=5)
+        except Exception:
+            pass
+
+    def settle(self, seconds: float):
+        """apptainer exec 뒤 기다림. 기본(user)은 예전처럼 seconds 초 sleep(하드코딩 5·3·1 초 그대로). job 은 Slurm 잡 안에서만 이 잡
+        squashfuse 가 스스로 끝나기를 최대 seconds 초 기다리고(없으면 곧바로), 잡 밖(헤드·로컬)은 기다리지 않는다 — 정리도 안 하므로(A48)."""
+        if getattr(self, "squashfuse_cleanup", "user") != "job":
+            time.sleep(seconds)
+            return
+        job = os.environ.get("SLURM_JOB_ID")
+        if not job:
+            return
+        deadline = time.time() + seconds
+        while time.time() < deadline and job_squashfuse_pids(job, self.apptainer_tmpdir, proc_root=self.proc_root):
+            time.sleep(0.2)
 
     def cleanup_tmpdir(self):
         """APPTAINER_TMPDIR 정리 (stage-out 완료 후 호출)"""
@@ -446,8 +549,8 @@ class LSDynaSolverRunner:
                 _, stderr = process.communicate(timeout=timeout)
             self.last_returncode = process.returncode
 
-            # Apptainer 컨테이너 정리 대기 (squashfuse unmount, sandbox 정리)
-            time.sleep(5)
+            # Apptainer 컨테이너 정리 대기 (squashfuse unmount, sandbox 정리) — 기본은 5 초 그대로, squashfuse_cleanup: job 이면 이 잡 것만 기다림
+            self.apptainer.settle(5)
             self.apptainer.cleanup_after_exec()
 
             if process.returncode != 0:
@@ -2420,8 +2523,8 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                 timeout=koomesh_timeout, encoding='utf-8', errors='replace'
             )
 
-            # Apptainer 컨테이너 정리
-            time.sleep(3)
+            # Apptainer 컨테이너 정리 (기다림은 기본 3 초 그대로 — settle)
+            self.apptainer.settle(3)
             self.apptainer.cleanup_after_exec()
 
             # stdout/stderr 항상 기록
@@ -2658,7 +2761,7 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                                                                  _ex.get("timeout_koomeshmodifier_seconds", 604800)))
         try:
             result = subprocess.run(cmd, cwd=out_dir, capture_output=True, text=True, timeout=timeout, encoding='utf-8', errors='replace')
-            time.sleep(1)
+            self.apptainer.settle(1)
             self.apptainer.cleanup_after_exec()
             if result.stdout:
                 logging.info(f"KooRemapper stdout:\n{result.stdout}")

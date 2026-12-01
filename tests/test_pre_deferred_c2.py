@@ -18,6 +18,10 @@
         가드 — 이미 고쳐져 있어 지키는 판정. 가드를 뺀 트리 KMM_GEN=… 로 돌리면 'DR 끔' 이 FAIL)
   [A53] AdaptiveOrientation.euler_to_vec 가 lat/lon 파라미터 공간이라 roll 0 자세(F1·F3·F4)가 한 점으로 겹쳤다 → 실제 낙하 방향
         (KooEndTimeTable.drop_direction 과 같은 식) — cuboid26 은 26 방향, 기본 physical 격자의 이웃 각거리가 고르고, 핫 F1 근처가 1 순위
+  [A48] 계산 노드 squashfuse 정리 — 기본(키 없음·"user")은 잡 스크립트(scratch submit)·보조 스크립트가 바꾸기 전 코드와 바이트 같고(일반·
+        순차·rerun 은 test_kcr_doe_schedule [0]), 러너는 예전처럼 pkill -u 사용자 한 번. environment.squashfuse_cleanup: job 이면 잡 스크립트의
+        pkill 줄 자리만 이 잡 줄로(되돌리면 바이트 같다·bash -n), 가짜 /proc·pgrep·kill 함수로 이 잡 cgroup·APPTAINER_TMPDIR 만 죽이는지,
+        kill_dyna.sh 노드 명령은 취소한 잡 cgroup 만, 러너는 pkill 없이 이 잡 PID 만 SIGTERM·마운트는 이 잡 아래만, settle 은 잡 밖 곧바로
 """
 import contextlib
 import io
@@ -635,10 +639,255 @@ def test_a53():
           and max(abs(a - b) for a, b in zip(s[0]["vec"], drop_direction(0, -90, 0))) < 1e-12, f"{s}")
 
 
-TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51, "A52": test_a52, "A53": test_a53}
+# ── [A48] 계산 노드 squashfuse 정리 — 켜는 설정(environment.squashfuse_cleanup: job) 뒤에서만 이 잡 것으로 좁힌다 ──────────
+OLD_SQ = 'pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true'
+OLD_SQ_NODE = "pkill -u $LIC_USER -f 'squashfuse'; true\""
+EXPECTED_PKILL = [0]      # 시험이 일부러 부르는 가짜 pkill 수(기본 정리 판정) — main 끝에서 견준다
+FAKE_PID = 4194305        # PID_MAX_LIMIT(2^22) 밖 — 진짜 프로세스일 수 없다(kill 이 잘못 가도 아무것도 맞지 않는다)
+
+
+def load_kcr():
+    import test_kcr_endtime_presim as EPT
+    with contextlib.redirect_stdout(io.StringIO()):
+        return EPT.load_kcr()
+
+
+def sched_mod():
+    import test_kcr_doe_schedule as T
+    return T
+
+
+def prepared_env(tag, **env):
+    """v134 시험의 10 DOE 캠페인(표 없음) + environment 덮어쓰기 → (폴더, runner_config 경로)."""
+    T = sched_mod()
+    tmp, rcp = T.prepared(f"c2_{tag}", table=False)
+    rc = json.loads(Path(rcp).read_text(encoding="utf-8"))
+    rc["environment"].update(env)
+    Path(rcp).write_text(json.dumps(rc, indent=1), encoding="utf-8")
+    return tmp, rcp
+
+
+def helper_texts(kcr, **env):
+    """prepare 가 만드는 보조 스크립트(kill_dyna.sh 등) {이름: 글} — 폴더는 <TMP>."""
+    d = Path(tempfile.mkdtemp(prefix="c2_help_", dir=WORK))
+    user = {"project_name": "C2H", "environment": {"koochainrun_path": "/data/x/bin/KooChainRun", "apptainer_tmpdir": "/opt/tmp",
+                                                   **env}}
+    (d / "scenario.json").write_text(json.dumps(user), encoding="utf-8")
+    with contextlib.redirect_stdout(io.StringIO()):
+        kcr._generate_helper_scripts(d, user)
+    return {p.name: p.read_text(encoding="utf-8").replace(str(d), "<TMP>") for p in sorted(d.glob("*.sh"))}
+
+
+def texts_digest(texts):
+    import hashlib
+    h = hashlib.sha256()
+    for k in sorted(texts):
+        h.update(k.encode("utf-8") + b"\0" + texts[k].encode("utf-8") + b"\0")
+    return h.hexdigest()
+
+
+def a48_default_digests(kcr, **env):
+    """기본(키 없음 또는 env 로 준 값) 산출물 sha256 — scratch submit 잡 스크립트·보조 스크립트."""
+    T = sched_mod()
+    tmp, rcp = prepared_env("a48g_scr", scratch_run={"enabled": True, "scratch_base": "/scratch"}, **env)
+    res = T.run_submit(kcr, rcp)
+    return {"scratch_submit": T.digest(res, tmp, kcr), "helpers": texts_digest(helper_texts(kcr, **env))}
+
+
+# 바꾸기 전 코드(ccbf9bb — KooChainRun 잡 스크립트·보조 스크립트는 1974222 와 같다)로 --print-golden 으로 뽑았다
+GOLDEN_A48 = {"scratch_submit": "a6c5989cd57c2c67a19aade85faa92589d8bd8163ae59c6fdfffc3b0a884e573",
+              "helpers": "9df322ec3b46a2220158b72865c18eaf6d686cd75a814868291876997928c74a"}
+
+
+def fake_proc(root, procs):
+    """가짜 /proc — {pid: (cmdline 인자 목록, cgroup 글)}."""
+    root = Path(root)
+    for pid, (argv, cg) in procs.items():
+        p = root / str(pid)
+        p.mkdir(parents=True)
+        (p / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+        (p / "cgroup").write_text(cg)
+    return str(root)
+
+
+def test_a48():
+    print("[A48] squashfuse 정리 — 기본(user)은 예전 그대로, environment.squashfuse_cleanup: job 이면 이 잡(cgroup job_<id>·"
+          "APPTAINER_TMPDIR) 것만")
+    kcr = load_kcr()
+    T = sched_mod()
+    # (0) 기본 바이트 동일 — 키 없음·"user" 를 바꾸기 전 코드와(scratch submit·보조 스크립트). 일반·순차·rerun 은 test_kcr_doe_schedule [0]
+    for label, env in (("키 없음", {}), ('"user" 명시', {"squashfuse_cleanup": "user"})):
+        got = a48_default_digests(kcr, **env)
+        for k, v in got.items():
+            check(f"(0) {label}: {k} 바이트 = 바꾸기 전 코드", GOLDEN_A48.get(k) == v, f"{v}")
+
+    # 가짜 /proc — 이 잡(777) cgroup·이웃 잡 778·경계 7770·이 잡 APPTAINER_TMPDIR·이 잡 cgroup 의 bash·서비스 컨테이너
+    sess = "/usr/local/var/apptainer/mnt/session/rootfs"
+    sq = lambda *tail: ["/usr/local/libexec/apptainer/bin/squashfuse_ll", "-f", "-o", "ro,offset=40960", "/proc/self/fd/3", *tail]  # noqa: E731
+    cg = lambda j: f"0::/system.slice/slurmstepd.scope/job_{j}/step_batch/user/task_0\n"  # noqa: E731
+    P = {FAKE_PID: (sq(sess), cg(777)), FAKE_PID + 1: (sq(sess), cg(778)), FAKE_PID + 2: (sq(sess), cg(7770)),
+         FAKE_PID + 3: (["squashfuse", "/data/x.sif", "/opt/tmp/apptainer_job_777/sandbox"], "0::/user.slice/u\n"),
+         FAKE_PID + 4: (["bash", "-c", "echo squashfuse apptainer_job_777"], cg(777)),
+         FAKE_PID + 5: (sq(sess), "0::/system.slice/system-vncserver.slice/vncserver@1.service\n")}
+    froot = fake_proc(Path(tempfile.mkdtemp(prefix="c2_proc_", dir=WORK)) / "proc", P)
+    mine = [FAKE_PID, FAKE_PID + 3]
+    fbin = Path(tempfile.mkdtemp(prefix="c2_fbin_", dir=WORK))
+    # comm 이 squashfuse* 인 것 + 그사이 사라진 PID 하나(/proc 에 없다 — 조용히 넘어가야 한다)
+    (fbin / "pgrep").write_text("#!/bin/bash\n" + "".join(f"echo {p}\n" for p in P if p != FAKE_PID + 4) + f"echo {FAKE_PID + 9}\n")
+    (fbin / "pkill").write_text(f'#!/bin/bash\necho "$@" >> "{fbin}/pkill.calls"\n')
+    for n in ("pgrep", "pkill"):
+        os.chmod(fbin / n, 0o755)
+
+    def bash_kills(line, job="777", extra=""):
+        """잡 스크립트·노드 정리 줄을 가짜 /proc·pgrep·kill(함수 — 내장보다 앞선다)로 돌린다 → 죽이려 한 PID 집합."""
+        calls = fbin / "kill.calls"
+        if calls.exists():
+            calls.unlink()
+        script = f'kill() {{ echo "$@" >> "{calls}"; }}\n{extra}{line.replace("/proc/", froot + "/")}\n'
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+                           env={"PATH": f"{fbin}:/usr/bin:/bin", "SLURM_JOB_ID": job, "HOME": str(WORK)})
+        got = {int(x) for x in calls.read_text().split() if x.isdigit()} if calls.exists() else set()
+        return got, r
+
+    # (1) 잡 스크립트 — job 이면 사용자 전체 pkill 줄이 없고, 그 자리만 이 잡 줄로 바뀐다(나머지 바이트는 기본과 같다)
+    runs_ = {}
+    for mode in ("default", "job"):
+        env = {} if mode == "default" else {"squashfuse_cleanup": "job"}
+        out = {}
+        tmp, rcp = prepared_env(f"a48_{mode}_sub", **env)
+        out["submit"] = (tmp, T.run_submit(kcr, rcp))
+        tmp, rcp = prepared_env(f"a48_{mode}_scr", scratch_run={"enabled": True, "scratch_base": "/scratch"}, **env)
+        out["scratch"] = (tmp, T.run_submit(kcr, rcp))
+        tmp, rcp = prepared_env(f"a48_{mode}_seq", **env)
+        out["sequential"] = (tmp, T.run_submit(kcr, rcp, sequential=True, nodes=3))
+        tmp, rcp = prepared_env(f"a48_{mode}_rr", **env)
+        T.run_submit(kcr, rcp)
+        out["rerun_sequential"] = (tmp, T.run_rerun(kcr, tmp, sequential=True, nodes=3))
+        runs_[mode] = out
+    job_line = None
+    for path in ("submit", "scratch", "sequential", "rerun_sequential"):
+        (td, rd), (tj, rj) = runs_["default"][path], runs_["job"][path]
+        dfl = {T.norm(k, td, kcr): T.norm(v, td, kcr) for k, v in rd["files"].items() if k.endswith(".sh")}
+        job = {T.norm(k, tj, kcr): T.norm(v, tj, kcr) for k, v in rj["files"].items() if k.endswith(".sh")}
+        n_old = sum(v.count(OLD_SQ) for v in job.values())
+        back, n_new, ok_syntax = {}, 0, True
+        for k, v in job.items():
+            lines = []
+            for ln in v.split("\n"):
+                if 'pgrep -u "$(whoami)" squashfuse' in ln:
+                    n_new += 1
+                    job_line = job_line or ln.strip()
+                    ln = ln[:len(ln) - len(ln.lstrip())] + OLD_SQ
+                lines.append(ln)
+            back[k] = "\n".join(lines)
+        for v in (v for k, v in rj["files"].items() if k.endswith(".sh")):   # 자리표(<TMP>)를 넣기 전 글로 — '<' 는 리다이렉션이다
+            r = subprocess.run(["bash", "-n"], input=v, capture_output=True, text=True)
+            ok_syntax = ok_syntax and r.returncode == 0
+        n_dfl = sum(v.count(OLD_SQ) for v in dfl.values())
+        check(f"(1) {path}: job 잡 스크립트에 사용자 전체 pkill 줄 0 · 이 잡 줄 {n_dfl} (기본의 pkill 줄 수와 같다)",
+              n_old == 0 and n_new == n_dfl and n_dfl > 0, f"old={n_old} new={n_new} dfl={n_dfl}")
+        check(f"(1) {path}: 그 줄만 되돌리면 기본 잡 스크립트와 바이트 같다 · bash -n 통과", back == dfl and ok_syntax,
+              f"{sorted(set(back) ^ set(dfl))} syntax={ok_syntax}")
+    got, r = bash_kills(job_line or "false")
+    check("(1) 잡 스크립트 줄(가짜 /proc): 이 잡 cgroup·이 잡 APPTAINER_TMPDIR 만 kill — 이웃 778·경계 7770·서비스 컨테이너는 아니다",
+          got == set(mine) and r.returncode == 0 and not r.stderr.strip(), f"{got} rc={r.returncode} {r.stderr[-300:]}")
+
+    # (2) kill_dyna.sh — job 이면 노드 정리가 취소한 잡(jobs.json)의 cgroup 것만
+    hd, hj = helper_texts(kcr), helper_texts(kcr, squashfuse_cleanup="job")
+    kj = hj.get("kill_dyna.sh", "")
+    others_same = all(hj[k] == hd[k] for k in hd if k != "kill_dyna.sh")
+    check("(2) kill_dyna.sh(job): 사용자 전체 squashfuse pkill 없음 · bash -n 통과 · 다른 보조 스크립트는 기본과 같다",
+          OLD_SQ_NODE not in kj and "squashfuse" in kj and others_same
+          and subprocess.run(["bash", "-n"], input=kj, capture_output=True, text=True).returncode == 0, kj[-200:])
+    lines = kj.split("\n")
+    try:
+        i = next(n for n, ln in enumerate(lines) if '"$SSH_TARGET_USER@$NODE" \\' in ln)
+        j = next(n for n in range(i + 1, len(lines)) if '" >/dev/null 2>&1; then' in lines[n])
+        chunk = "\n".join(lines[i + 1:j + 1]).strip()
+        quoted = chunk[:chunk.index('" >/dev/null') + 1]
+        remote = subprocess.run(["bash", "-c", f"LIC_USER=me; JOB_RE='777|779'; printf '%s' {quoted}"],
+                                capture_output=True, text=True).stdout
+    except (StopIteration, ValueError):
+        remote = ""
+    got, r = bash_kills(remote) if remote else (set(), None)
+    check("(2) kill_dyna.sh 노드 명령(가짜 /proc, 취소 잡 777·779): 777 cgroup 것만 kill", got == {FAKE_PID},
+          f"{got} {remote[-300:]}")
+
+    # (3) 러너 — job 이면 사용자 전체 pkill 대신 이 잡 것만, 마운트도 이 잡 APPTAINER_TMPDIR 아래만
+    from Runner import CumulativeScenarioRunner as CSR
+    fm = Path(tempfile.mkdtemp(prefix="c2_fm_", dir=WORK))
+    (fm / "findmnt").write_text("#!/bin/bash\necho /opt/tmp/apptainer_job_777/rootfs-a\necho /tmp/rootfs-b\n"
+                                "echo /opt/tmp/apptainer_job_7770/rootfs-c\n")
+    os.chmod(fm / "findmnt", 0o755)
+    fu, pk = SAFE_BIN / "fusermount.calls", SAFE_BIN / "pkill.calls"
+    killed, real_kill = [], os.kill
+    old_path = os.environ["PATH"]
+    try:
+        sel = getattr(CSR, "job_squashfuse_pids", None)
+        check("(3) job_squashfuse_pids(가짜 /proc): 이 잡 cgroup·APPTAINER_TMPDIR 만(이 잡 cgroup 의 bash·이웃·경계·서비스는 아니다)",
+              sel is not None and sel("777", "/opt/tmp/apptainer_job_777", proc_root=froot) == mine
+              and sel("777", "/opt/tmp/apptainer_job_777", uid=os.getuid() + 1, proc_root=froot) == [], "")
+        os.environ["PATH"] = f"{fm}:{old_path}"
+        os.kill = lambda pid, sig: killed.append((pid, sig))
+        for mode in ("job", "user"):
+            os.environ.pop("SLURM_JOB_ID", None)
+            killed.clear()
+            w = CSR.ApptainerWrapper({"environment": {"apptainer_tmpdir": "/opt/tmp", "squashfuse_cleanup": mode}})
+            w.proc_root = froot
+            n_pk, n_fu = n_lines(pk), n_lines(fu)
+            w.cleanup_after_exec()
+            check(f"(3) {mode}: SLURM_JOB_ID 없음(헤드) → 아무것도 하지 않는다", n_lines(pk) == n_pk and n_lines(fu) == n_fu
+                  and not killed, f"{killed}")
+            os.environ["SLURM_JOB_ID"] = "777"
+            w = CSR.ApptainerWrapper({"environment": {"apptainer_tmpdir": "/opt/tmp", "squashfuse_cleanup": mode}})
+            w.proc_root = froot
+            killed.clear()
+            w.cleanup_after_exec()
+            new_fu = fu.read_text().splitlines()[n_fu:] if fu.exists() else []
+            if mode == "job":
+                check("(3) job + 잡 777: pkill 0 · 이 잡 것만 SIGTERM · 마운트는 이 잡 APPTAINER_TMPDIR 아래 하나만",
+                      n_lines(pk) == n_pk and sorted(p for p, _ in killed) == mine
+                      and new_fu == ["-uz /opt/tmp/apptainer_job_777/rootfs-a"], f"{killed} {new_fu}")
+            else:
+                EXPECTED_PKILL[0] += 1
+                check("(3) user(기본) + 잡 777: 예전 그대로 pkill -u 사용자 -f squashfuse 한 번 · '/tmp' 가 든 마운트 셋 모두(이웃 잡 7770 도)",
+                      n_lines(pk) == n_pk + 1 and pk.read_text().splitlines()[-1].endswith("-f squashfuse") and not killed
+                      and len(new_fu) == 3, f"{killed} {new_fu}")
+            os.environ.pop("SLURM_JOB_ID", None)
+        # settle — 기본은 예전처럼 그 초만큼 sleep, job 은 잡 밖이면 곧바로·잡 안이면 이 잡 squashfuse 가 끝나기를 최대 그만큼
+        timing = {}
+        for mode, job, root in (("user", None, froot), ("job", None, froot), ("job", "777", froot),
+                                ("job", "777", fake_proc(Path(tempfile.mkdtemp(prefix="c2_proc0_", dir=WORK)) / "proc", {}))):
+            os.environ.pop("SLURM_JOB_ID", None)
+            if job:
+                os.environ["SLURM_JOB_ID"] = job
+            w = CSR.ApptainerWrapper({"environment": {"apptainer_tmpdir": "/opt/tmp", "squashfuse_cleanup": mode}})
+            w.proc_root = root
+            t0 = time.time()
+            getattr(w, "settle", lambda s: time.sleep(s))(0.6)
+            timing[(mode, job, root == froot)] = time.time() - t0
+        os.environ.pop("SLURM_JOB_ID", None)
+        check("(3) settle: user 0.6 초 그대로 · job 잡 밖 곧바로 · job 잡 안 이 잡 squashfuse 있으면 0.6 초까지 · 없으면 곧바로",
+              timing[("user", None, True)] >= 0.55 and timing[("job", None, True)] < 0.1
+              and timing[("job", "777", True)] >= 0.55 and timing[("job", "777", False)] < 0.1, f"{timing}")
+        with captured() as cap:
+            w = CSR.ApptainerWrapper({"environment": {"squashfuse_cleanup": "nodes"}})
+        check("(3) 모르는 값('nodes') → ⚠️ 뒤 예전 동작(user)", getattr(w, "squashfuse_cleanup", None) == "user"
+              and "squashfuse_cleanup" in cap.text("WARNING"), cap.text())
+    finally:
+        os.kill = real_kill
+        os.environ["PATH"] = old_path
+        os.environ.pop("SLURM_JOB_ID", None)
+
+
+
+TESTS = {"A49": test_a49, "A50": test_a50, "A51": test_a51, "A52": test_a52, "A53": test_a53, "A48": test_a48}
 
 
 def main():
+    if "--print-golden" in sys.argv:
+        print(json.dumps(a48_default_digests(load_kcr()), indent=1))
+        return
     picked = [a for a in sys.argv[1:] if a in TESTS] or list(TESTS)
     for name in picked:
         try:
@@ -648,7 +897,8 @@ def main():
             traceback.print_exc()
             check(f"{name} 가 예외 없이 끝남", False, f"{type(e).__name__}: {e}")
     pk = SAFE_BIN / "pkill.calls"
-    check("이 시험 전체에서 pkill 은 한 번도 불리지 않았다(SLURM_JOB_ID 없음 — 가짜도 0)", n_lines(pk) == 0, f"{n_lines(pk)}")
+    check(f"가짜 pkill 은 시험이 일부러 부른 {EXPECTED_PKILL[0]}번뿐(기본 정리 판정 — 진짜 pkill 은 한 번도 없다)",
+          n_lines(pk) == EXPECTED_PKILL[0], f"{n_lines(pk)}")
     print()
     if FAILS:
         print("FAIL %d:" % len(FAILS))

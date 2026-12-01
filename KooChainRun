@@ -665,6 +665,24 @@ def _hms_scale(tl_str: str, mult: int) -> str:
     return slurm_hms(slurm_seconds(tl_str) * mult)
 
 
+_SQUASHFUSE_USER_LINE = 'pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true'
+
+
+def _squashfuse_cleanup_line(env: dict) -> str:
+    """잡 스크립트(시작·실패 DOE 뒤)의 orphan squashfuse 정리 한 줄 — environment.squashfuse_cleanup(A48).
+
+    기본(user)은 예전 줄 그대로다(같은 사용자의 squashfuse 를 모두 죽인다 — exclusive 가 아닌 잡이 노드를 나눠 쓰면 이웃 잡 컨테이너도).
+    job 이면 실행 파일 이름이 squashfuse* 이고 cgroup 이 이 잡(/job_$SLURM_JOB_ID/)이거나 명령줄에 이 잡 APPTAINER_TMPDIR
+    (apptainer_job_$SLURM_JOB_ID)가 있는 것만 kill 한다. 러너 정리(ApptainerWrapper.cleanup_after_exec)와 같은 기준이다."""
+    from Runner.CumulativeScenarioRunner import squashfuse_cleanup_mode
+    if squashfuse_cleanup_mode(env, warn=print) != "job":
+        return _SQUASHFUSE_USER_LINE
+    return ('for _p in $(pgrep -u "$(whoami)" squashfuse 2>/dev/null); do '
+            '{ grep -qsE "/job_${SLURM_JOB_ID}(/|$)" /proc/$_p/cgroup || '
+            'tr \'\\0\' \' \' 2>/dev/null < /proc/$_p/cmdline | grep -qsE "apptainer_job_${SLURM_JOB_ID}([/ ]|$)"; } '
+            '&& kill $_p 2>/dev/null; done; true  # squashfuse_cleanup: job — 이 잡 것만')
+
+
 def _step_dr_time_factor(runner_config: dict) -> int:
     """DOE 1개의 wall-clock 배율: step1=1x, step2+ 는 DR 켜지면 2x, 아니면 1x.
 
@@ -1606,6 +1624,18 @@ echo "========================================"
 exit $FAILED
 '''
 
+    # A48 — environment.squashfuse_cleanup: job 이면 노드의 squashfuse 정리를 취소한 잡(jobs.json 잡 번호)의 cgroup 것만. 기본은 예전 글
+    #       그대로(같은 사용자의 squashfuse 를 모두 죽인다 — 그 노드를 나눠 쓰는 다른 캠페인 잡도)
+    from Runner.CumulativeScenarioRunner import squashfuse_cleanup_mode
+    if squashfuse_cleanup_mode(env, warn=print) == "job":
+        old_node = "             pkill -u $LIC_USER -f 'squashfuse'; true\" >/dev/null 2>&1; then"
+        new_node = ("             for p in \\$(pgrep -u $LIC_USER squashfuse); do grep -qsE '/job_($JOB_RE)(/|\\$)' "
+                    "/proc/\\$p/cgroup && kill \\$p; done; true\" >/dev/null 2>&1; then")
+        old_if = 'if [ "$METHOD" = "key" ] || [ "$METHOD" = "sshpass" ]; then\n'
+        new_if = ("# squashfuse_cleanup: job — 노드 정리는 취소한 잡들의 cgroup(job_<번호>) squashfuse 만\n"
+                  "JOB_RE=$(echo $JOB_IDS | tr ' ' '|')\n" + old_if)
+        assert kill_dyna_body.count(old_node) == 1 and kill_dyna_body.count(old_if) == 1
+        kill_dyna_body = kill_dyna_body.replace(old_node, new_node).replace(old_if, new_if)
     kill_dyna_script = kill_dyna_body
     kill_dyna_path = script_dir / "kill_dyna.sh"
     kill_dyna_path.write_text(kill_dyna_script, encoding="utf-8")
@@ -2360,6 +2390,7 @@ def _submit_cumulative(args, config_path):
     # DOE sbatch 스크립트 사전 생성 (batch/일반 공통)
     # ====================================================================
     apptainer_tmpdir_line = f"export APPTAINER_TMPDIR={apptainer_tmpdir}" if apptainer_tmpdir else "# APPTAINER_TMPDIR not configured"
+    sq_line = _squashfuse_cleanup_line(env)   # A48 — 기본은 예전 pkill 줄 그대로
 
     # batch 모드: config 준비
     pregenerated_dir = None
@@ -2443,7 +2474,7 @@ fi
 rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 # ---- orphan Apptainer 프로세스 정리 ----
-pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true
+{sq_line}
 
 # ---- stale lock 파일 정리 (10분 이상) ----
 find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
@@ -2556,7 +2587,7 @@ fi
 rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 # ---- orphan Apptainer 프로세스 정리 ----
-pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true
+{sq_line}
 
 # ---- stale lock 파일 정리 (생성 후 10분 이상 된 lock) ----
 find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
@@ -2841,7 +2872,7 @@ DOE_EXIT=$?
 if [ $DOE_EXIT -ne 0 ]; then
     echo "DOE {doe_idx} failed (exit=$DOE_EXIT), continuing to next DOE..."
     # Apptainer orphan 정리 (실패 DOE가 남긴 프로세스)
-    pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true
+    {sq_line}
     sleep 3
 fi
 echo "DOE {doe_idx} exit code: $DOE_EXIT"
@@ -2866,7 +2897,7 @@ fi
 rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
 # ---- orphan Apptainer cleanup ----
-pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true
+{sq_line}
 
 # ---- stale lock cleanup (>10min) ----
 find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
@@ -3212,6 +3243,7 @@ def _rerun_sequential(manager, target_does, exclude_list, args, plan=None):
     kcr_path = env.get("koochainrun_path", "KooChainRun")
     apptainer_tmpdir = env.get("apptainer_tmpdir")
     apptainer_tmpdir_line = f"export APPTAINER_TMPDIR={apptainer_tmpdir}" if apptainer_tmpdir else "# APPTAINER_TMPDIR not configured"
+    sq_line = _squashfuse_cleanup_line(env)   # A48 — 기본은 예전 pkill 줄 그대로
 
     partition = env.get("partition", "normal")
     ncpu = env.get("ncpu", 16)
@@ -3425,7 +3457,7 @@ echo "========================================"
 DOE_EXIT=$?
 if [ $DOE_EXIT -ne 0 ]; then
     echo "DOE {doe_idx} failed (exit=$DOE_EXIT), continuing..."
-    pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true
+    {sq_line}
     sleep 3
 fi
 echo "DOE {doe_idx} exit code: $DOE_EXIT"
@@ -3448,7 +3480,7 @@ if ! mkdir -p "$HEALTH_CHECK_DIR" 2>/dev/null; then
 fi
 rmdir "$HEALTH_CHECK_DIR" 2>/dev/null
 
-pkill -u $(whoami) -f "squashfuse.*apptainer" 2>/dev/null || true
+{sq_line}
 find {output_dir} -name "*.lock" -mmin +10 -delete 2>/dev/null || true
 
 # 시작 지연: 슬롯별 분산 (NFS burst 방지)
