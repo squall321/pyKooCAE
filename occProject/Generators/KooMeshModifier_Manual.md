@@ -117,7 +117,7 @@ PART_EXCHANGE,2
   - 예제: `.../CohesiveBetweenConformalMeshes/CohesiveBetweenConformalMeshes.txt`.
 
 - **DYNAIN_TO_INITIAL** (`**DynainToInitial`)  
-  - 주요 옵션: `*DynainPath`, `*IncludeStress`, `*RemoveDynamicRelaxation`, `*DynamicRelaxation` 플래그, 원점 이동 `*MovetoOriginbyNode` 또는 `*MovetoOriginAutomatic`, 제거 대상 `*RemovePartbyName/ID`, `*RemoveContactbyID`, 앞 단계 DROP 바닥판 재질·단면 `*RemoveMaterialbyID`·`*RemoveSectionbyID`(DROP 이 적는다 — 남은 파트가 쓰지 않을 때만 지운다), 앞 단계 DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트 셋 `*RemoveNodeSetbyID`·`*RemovePartSetbyID`(가리키는 카드가 남지 않을 때만 지운다).  
+  - 주요 옵션: `*DynainPath`, `*IncludeStress`, `*RemoveDynamicRelaxation`, `*DynamicRelaxation` 플래그, 원점 이동 `*MovetoOriginbyNode` 또는 `*MovetoOriginAutomatic`, 제거 대상 `*RemovePartbyName/ID`, `*RemoveContactbyID`, 앞 단계 DROP 바닥판·충격 장치 재질·단면 `*RemoveMaterialbyID`·`*RemoveSectionbyID`(DROP·DROP_WEIGHT_IMPACT_TEST 가 적는다 — 남은 파트가 쓰지 않을 때만 지운다), 앞 단계 DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트 셋 `*RemoveNodeSetbyID`·`*RemovePartSetbyID`(가리키는 카드가 남지 않을 때만 지운다).  
   - 예제: `.../DynaintoInitial/DynainToInitial.txt`; 동적이완 결과 적용 예 `DynamicRelaxation/DynainToInitial.txt`, `DynainToInitial_dti.txt`.
 
 - **CONTACT_AUTO_DECOMPOSITION** (`**ContactAutoDecomposition`)  

@@ -1314,8 +1314,10 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
            K("*RemoveRigidWallbyID", "정수 리스트", "[]", "강체벽 제거 — 앞 단계 DROP 이 만든 바닥 벽(DROP 이 dynaintoinitial.txt 에 번호를 적는다). "
              "덱에 그 번호의 벽이 없으면 ⚠"),
            K("*RemoveMaterialbyID / *RemoveSectionbyID", "정수 리스트", "[]", "재질·단면 제거 — 앞 단계 DROP 이 만든 바닥판 재질·단면(DROP 이 "
-             "바닥판 *RemovePartbyID 와 함께 번호를 적는다). 바닥판을 지운 뒤 남은 파트(강체 짝·복합재 층 포함)가 쓰지 않을 때만 지우고, 아직 쓰면 "
-             "⚠ 로 알린다. 예전엔 남아 단계마다 RigidWall 재질·단면이 쌓였다"),
+             "바닥판 *RemovePartbyID 와 함께 번호를 적는다)과 앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 만든 충격체·벽·댐퍼·앞·가운데 단·강체 짝 "
+             "재질·단면(덱에 있던 재질 — MaterialIDImpactor 등이 가리킨 것 — 은 적지 않는다). 그 파트를 지운 뒤 남은 파트(강체 짝·복합재 층 포함)가 "
+             "쓰지 않을 때만 지우고, 아직 쓰면 ⚠ 로 알린다. 예전엔 남아 단계마다 RigidWall·충격체 재질이 쌓였고 OutsideRigid* 는 남은 재질마다 강체 "
+             "짝을 또 만들어 늘었다"),
            K("*RemoveNodeSetbyID / *RemovePartSetbyID", "정수 리스트", "[]", "셋 제거 — 앞 단계 DROP 이 만든 기기 절점 셋 AllNodes(초기 "
              "속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋 DropContact_OuterParts(DROP 이 번호를 적는다). 그 셋을 쓰던 카드를 지운 뒤 아직 가리키는 "
              "초기 속도·강체벽·경계·접촉·springback 묶음이 없을 때만 지우고(IncludeStress False 면 초기 속도가 남아 AllNodes 도 남긴다), 남기면 ⚠. "

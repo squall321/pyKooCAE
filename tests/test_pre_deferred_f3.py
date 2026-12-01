@@ -18,6 +18,8 @@
          dynaintoinitial.txt 에 *RemoveMaterialbyID·*RemoveSectionbyID 로 번호를 적고 DTI 가 남은 파트가 쓰지 않을 때만 지운다
   [A166] (F1 발견) DROP 의 기기 절점 셋 AllNodes(*SET_NODE_LIST — 초기 속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋(DropContact_OuterParts)이
          _dti.k 로 넘어가 단계마다 쌓였다 → DROP 이 *RemoveNodeSetbyID·*RemovePartSetbyID 로 번호를 적고 DTI 가 가리키는 카드가 없을 때만 지운다
+  [A165DWI] (A165 이어서 — F3 발견) 충격(DWI) 누적 체인도 충격 장치 재질·단면이 쌓이고 OutsideRigid* 는 남은 재질마다 강체 짝을 또 만들어
+         불었다 → DWI 가 시작 뒤 생긴 재질·단면 번호를 적는다(덱에 있던 재질 — MaterialIDImpactor 등 — 은 적지 않는다)
 
 실행: venv312/bin/python tests/test_pre_deferred_f3.py [항목…]   (항목 없으면 모두 — 예: a167)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -424,9 +426,43 @@ def a166():
           keep[0][1] == 0 and len(ns) == 1 and "초기 조건" in keep[0][4] and "*INITIAL_VELOCITY" in keep[0][3].upper(), f"{ns} " + keep[0][4][-400:])
 
 
+# ── A165DWI DTI 찌꺼기 — 충격(DWI)이 만든 재질·단면 ─────────────────────────────────────────────────────────────────
+def dwi_chain(tag, model, opt, n=3):
+    """DWI → DTI 를 n 번 — [(rc, rc_dti, dynaintoinitial.txt, _dti.k, DTI 로그)]."""
+    out = []
+    for s in range(1, n + 1):
+        d, rc, _ = R.run(f"f3_{tag}_s{s}", {"model.k": model}, opt)
+        rs = C.runs_of(d, "DropWeightImpactTestSet.k")
+        deck, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+        _, rc2, log2, t2 = C.dti(f"f3_{tag}_dti{s}", "DropWeightImpactTestSet.k", deck, txt, C.dynain_of(model, "shell"))
+        out.append((rc, rc2, txt, t2, log2))
+        model = t2
+    return out
+
+
+def a165dwi():
+    print("[A165DWI] DTI 가 앞 단계 충격(DWI)이 만든 재질·단면(충격체·벽·댐퍼·강체 짝)도 지운다 — 단계마다 쌓이지 않는다(OutsideRigid* 는 늘었다)")
+    for mode, imp in (("DampingSpring", C.IMPS[0][1]), ("OutsideRigidElement", C.IMPS[1][1])):
+        st = dwi_chain("a165dwi_" + mode, C.PLATE, C.dwi_opt(mode, imp))
+        ok = all(rc == 0 and rc2 == 0 for rc, rc2, _, _, _ in st)
+        cnt = [(kw_count(t, "*MAT_"), kw_count(t, "*SECTION_")) for _, _, _, t, _ in st]
+        check(f"[A165DWI] {mode} → DTI 세 번: _dti.k 의 *MAT_·*SECTION_ 은 판의 것 하나씩 — 단계마다 그대로(예전엔 충격체·벽·댐퍼·강체 짝 재질이 쌓였다)",
+              ok and cnt == [(1, 1)] * 3, f"rc={[(a, b) for a, b, _, _, _ in st]} (MAT, SECTION)={cnt}")
+        check(f"[A165DWI] {mode} dynaintoinitial.txt 에 이 충격이 만든 재질·단면 번호(*RemoveMaterialbyID·*RemoveSectionbyID)",
+              bool(st) and bool(C.directive(st[0][2], "RemoveMaterialbyID")) and bool(C.directive(st[0][2], "RemoveSectionbyID")), st[0][2] if st else "")
+    # 덱에 있던 재질을 충격체에 쓴 덱(MaterialIDImpactor) — 그 재질은 이 충격이 만든 것이 아니라 적지 않고, 다음 단계 충격도 그 재질을 쓴다
+    steel = "*MAT_ELASTIC_TITLE\nsteel\n" + f10(9, "7.85E-09", 200000.0, 0.3)
+    model = C.PLATE.replace("*END\n", steel + "*END\n")
+    st = dwi_chain("a165dwi_deckmat", model, C.dwi_opt("DampingSpring", C.IMPS[0][1], "MaterialIDImpactor,9\n"), n=2)
+    mids = [C.directive(txt, "RemoveMaterialbyID") or [] for _, _, txt, _, _ in st]
+    check("[A165DWI] MaterialIDImpactor 9(덱 재질): 9 는 지울 번호에 없고 _dti.k 에 남아 둘째 충격도 같은 재질로 돈다",
+          len(st) == 2 and all(rc == 0 and rc2 == 0 for rc, rc2, _, _, _ in st) and all("9" not in m for m in mids)
+          and all("steel" in titled(t, "*MAT_") for _, _, _, t, _ in st), f"rc={[(a, b) for a, b, _, _, _ in st]} 지울 번호={mids}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a167)
-    for f in (a167, a163, a164, a168, a165, a166):
+    for f in (a167, a163, a164, a168, a165, a166, a165dwi):
         if only and f.__name__ not in only:
             continue
         try:

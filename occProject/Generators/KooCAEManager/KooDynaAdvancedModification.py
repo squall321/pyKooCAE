@@ -4610,6 +4610,7 @@ class KooDynaAdvancedModification:
     def DropWeightImpactTestwithPartialRigid(self, option, filePath):
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
+        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections))   # A165 이어서
         self._dwiSpecimenModified = ""
         # 이전 열 스텝에서 이월된 열하중 처리 — 예전엔 DampingSpring 만 타서 THERM 이 넘긴 열하중·램프 곡선·*LOAD_THERMAL_D3PLOT 이 남았다(미룬 일 A156)
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
@@ -5179,6 +5180,17 @@ class KooDynaAdvancedModification:
                     f.write("*DynamicRelaxationTerm," + str(drTerm) + "\n")
             f.write("*MovetoOriginAutomatic,True\n")
             f.write("*RemovePartbyID," + ",".join(str(p) for p in sorted(dwi_pids)) + "\n")
+            # 이 충격이 만든 재질·단면(충격체·벽·댐퍼·앞·가운데 단·OutsideRigid* 강체 짝) — DTI 가 그 파트를 지운 뒤 남은 파트가 쓰지 않으면
+            # 지운다. 예전엔 남아 단계마다 쌓였고 OutsideRigid* 는 남은 재질마다 강체 짝을 또 만들어 늘었다(미룬 일 A165 이어서). 덱에 있던
+            # 재질(MaterialIDImpactor 등이 가리킨 것)은 적지 않는다
+            base = getattr(self, "_dwiBaseMatSec", None)
+            if base is not None:
+                new_m = sorted(m for m in self.dynaImporter.matManager.materials if m not in base[0])
+                new_s = sorted(s for s in self.dynaImporter.sectionManager.sections if s not in base[1])
+                if new_m:
+                    f.write("*RemoveMaterialbyID," + ",".join(str(m) for m in new_m) + "\n")
+                if new_s:
+                    f.write("*RemoveSectionbyID," + ",".join(str(s) for s in new_s) + "\n")
             if getattr(self, "_dwiSpecimenModified", ""):
                 f.write("*SpecimenModified," + self._dwiSpecimenModified + "\n")
             if dwi_cids:
@@ -5195,6 +5207,7 @@ class KooDynaAdvancedModification:
     def DropWeightImpactTest(self, option, filePath):
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
+        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections))   # A165 이어서
         self._dwiSpecimenModified = ""
         # 이전 열 스텝에서 이월된 열하중 처리 (THERM→DROP 방향). 열하중이 없으면 무동작
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
@@ -6019,6 +6032,7 @@ class KooDynaAdvancedModification:
     def DropWeightImpactTestbyPart(self, option, filePath):
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
+        self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections))   # A165 이어서
         self._dwiSpecimenModified = ""
         # 이전 열 스텝에서 이월된 열하중 처리(미룬 일 A156 — 예전엔 이 경로가 정책을 타지 않았다)
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
@@ -8391,8 +8405,8 @@ class KooDynaAdvancedModification:
                   f"*COMMENT {_ORIGIN_MARK} 로 적는다(다음 충격이 원래 좌표 LocationX·Y 를 맞춘다)")
 
     def _DropCarriedKmmCards(self, option):
-        """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판)과
-        절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — 아래)을 지운다. 그것을 쓰던 바닥판은 *RemovePartbyID 가 지웠다.
+        """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판, 충격
+        장치)과 절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — 아래)을 지운다. 그것을 쓰던 파트는 *RemovePartbyID 가 지웠다.
         예전엔 남아 다음 낙하가 새 바닥판 재질·단면을 또 만들어 단계마다 RigidWall 재질·단면이 쌓였다(미룬 일 A165, F1 발견). 남은
         파트(강체 짝 파트·복합재 층 포함)가 아직 쓰는 번호는 지우지 않고 알린다. 번호가 없는(사용자 덱이 적지 않은) 것은 건드리지 않는다."""
         imp = self.dynaImporter
@@ -8412,7 +8426,7 @@ class KooDynaAdvancedModification:
                 elif table.pop(i, None) is not None:
                     gone.append(f"{what} {i}")
         if gone:
-            print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 를 지운다(그것을 쓰던 바닥판은 지웠다)")
+            print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 를 지운다(그것을 쓰던 바닥판·충격 장치 파트는 지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 는 남은 파트가 아직 써 지우지 않는다")
         # 절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트 셋). 그 셋을 쓰던 초기 속도
