@@ -1,5 +1,6 @@
 from __future__ import annotations
 from KooCAEManager.KooOperator import KooDynaFloat, KooDynaInt, KooDynaString
+from KooCAEManager.KooDefine import _keep10   # 덱 값을 지키는 10칸 실수(미룬 일 A13)
 
 class KooInitialStressSolid:
     def __init__(self, eid = [], nint=[], nhisv=[], large=[], iveflg=[], ialeg=[], nthint=[], nthhsv=[], sigxx=[], sigyy=[], sigzz=[], sigxy=[], sigyz=[], sigzx=[], eps=[], hisv1=[], hisv2=[], hisv3=[], hisv4=[], hisv5=[], hisv6=[], hisv7=[], hisv8=[]):
@@ -62,13 +63,13 @@ class KooInitialStressSolid:
             if self.nint[i] > 0:
                 if self.large[i] == 0:
                     for j in range(self.nint[i]):
-                        keyword += format(self.sigxx[i][j], '>10.3e')
-                        keyword += format(self.sigyy[i][j], '>10.3e')
-                        keyword += format(self.sigzz[i][j], '>10.3e')
-                        keyword += format(self.sigxy[i][j], '>10.3e')
-                        keyword += format(self.sigyz[i][j], '>10.3e')
-                        keyword += format(self.sigzx[i][j], '>10.3e')
-                        keyword += format(self.eps[i][j], '>10.3e')
+                        keyword += _keep10(self.sigxx[i][j], '>10.3e')
+                        keyword += _keep10(self.sigyy[i][j], '>10.3e')
+                        keyword += _keep10(self.sigzz[i][j], '>10.3e')
+                        keyword += _keep10(self.sigxy[i][j], '>10.3e')
+                        keyword += _keep10(self.sigyz[i][j], '>10.3e')
+                        keyword += _keep10(self.sigzx[i][j], '>10.3e')
+                        keyword += _keep10(self.eps[i][j], '>10.3e')
                         keyword += "\n"
                 elif self.large[i] == 1 and self.nhisv[i] <=3:
                     numline = 2
@@ -133,13 +134,13 @@ class KooInitialStressSolid:
                     if i == 0:
                         stream.write("$$   SIGXX     SIGYY     SIGZZ     SIGXY     SIGYZ     SIGZX       EPS\n")
                     for j in range(self.nint[i]):
-                        stream.write(format(self.sigxx[i][j], '>10.3e'))
-                        stream.write(format(self.sigyy[i][j], '>10.3e'))
-                        stream.write(format(self.sigzz[i][j], '>10.3e'))
-                        stream.write(format(self.sigxy[i][j], '>10.3e'))
-                        stream.write(format(self.sigyz[i][j], '>10.3e'))
-                        stream.write(format(self.sigzx[i][j], '>10.3e'))
-                        stream.write(format(self.eps[i][j], '>10.3e'))
+                        stream.write(_keep10(self.sigxx[i][j], '>10.3e'))
+                        stream.write(_keep10(self.sigyy[i][j], '>10.3e'))
+                        stream.write(_keep10(self.sigzz[i][j], '>10.3e'))
+                        stream.write(_keep10(self.sigxy[i][j], '>10.3e'))
+                        stream.write(_keep10(self.sigyz[i][j], '>10.3e'))
+                        stream.write(_keep10(self.sigzx[i][j], '>10.3e'))
+                        stream.write(_keep10(self.eps[i][j], '>10.3e'))
                         stream.write("\n")
                 elif self.large[i] == 1 and self.nhisv[i] <=3:
                     if i == 0:
@@ -230,13 +231,13 @@ class KooInitialStressSolidSet:
             keyword += "$$   SIGXX     SIGYY     SIGZZ     SIGXY     SIGYZ     SIGZX       EPS\n"
             if self.nint[i] > 0:
                 for j in range(self.nint[i]):
-                    keyword += format(self.sigxx[i][j], '>10.3e')
-                    keyword += format(self.sigyy[i][j], '>10.3e')
-                    keyword += format(self.sigzz[i][j], '>10.3e')
-                    keyword += format(self.sigxy[i][j], '>10.3e')
-                    keyword += format(self.sigyz[i][j], '>10.3e')
-                    keyword += format(self.sigzx[i][j], '>10.3e')
-                    keyword += format(self.eps[i][j], '>10.3e')
+                    keyword += _keep10(self.sigxx[i][j], '>10.3e')
+                    keyword += _keep10(self.sigyy[i][j], '>10.3e')
+                    keyword += _keep10(self.sigzz[i][j], '>10.3e')
+                    keyword += _keep10(self.sigxy[i][j], '>10.3e')
+                    keyword += _keep10(self.sigyz[i][j], '>10.3e')
+                    keyword += _keep10(self.sigzx[i][j], '>10.3e')
+                    keyword += _keep10(self.eps[i][j], '>10.3e')
                     keyword += "\n"
         return keyword
     
@@ -263,13 +264,13 @@ class KooInitialStressSolidSet:
             stream.write("$$   SIGXX     SIGYY     SIGZZ     SIGXY     SIGYZ     SIGZX       EPS\n")
             if self.nint[i] > 0:
                 for j in range(self.nint[i]):
-                    stream.write(format(self.sigxx[i][j], '>10.3e'))
-                    stream.write(format(self.sigyy[i][j], '>10.3e'))
-                    stream.write(format(self.sigzz[i][j], '>10.3e'))
-                    stream.write(format(self.sigxy[i][j], '>10.3e'))
-                    stream.write(format(self.sigyz[i][j], '>10.3e'))
-                    stream.write(format(self.sigzx[i][j], '>10.3e'))
-                    stream.write(format(self.eps[i][j], '>10.3e'))
+                    stream.write(_keep10(self.sigxx[i][j], '>10.3e'))
+                    stream.write(_keep10(self.sigyy[i][j], '>10.3e'))
+                    stream.write(_keep10(self.sigzz[i][j], '>10.3e'))
+                    stream.write(_keep10(self.sigxy[i][j], '>10.3e'))
+                    stream.write(_keep10(self.sigyz[i][j], '>10.3e'))
+                    stream.write(_keep10(self.sigzx[i][j], '>10.3e'))
+                    stream.write(_keep10(self.eps[i][j], '>10.3e'))
                     stream.write("\n")  
 
 class KooInitialVelocity:
@@ -304,20 +305,20 @@ class KooInitialVelocity:
         keyword += format(self.irigid, '>10')
         keyword += format(self.icid, '>10')
         keyword += "\n"
-        keyword += format(self.Vx, '>10.3e')
-        keyword += format(self.Vy, '>10.3e')
-        keyword += format(self.Vz, '>10.3e')        
-        keyword += format(self.Vxr, '>10.3e')
-        keyword += format(self.Vyr, '>10.3e')        
-        keyword += format(self.Vzr, '>10.3e')
+        keyword += _keep10(self.Vx, '>10.3e')
+        keyword += _keep10(self.Vy, '>10.3e')
+        keyword += _keep10(self.Vz, '>10.3e')        
+        keyword += _keep10(self.Vxr, '>10.3e')
+        keyword += _keep10(self.Vyr, '>10.3e')        
+        keyword += _keep10(self.Vzr, '>10.3e')
         keyword += "\n"
         if self.nsidex > 0 :
-            keyword += format(self.Vxe, '>10.3e')
-            keyword += format(self.Vye, '>10.3e')
-            keyword += format(self.Vze, '>10.3e')
-            keyword += format(self.Vxre, '>10.3e')
-            keyword += format(self.Vyre, '>10.3e')
-            keyword += format(self.Vzre, '>10.3e')
+            keyword += _keep10(self.Vxe, '>10.3e')
+            keyword += _keep10(self.Vye, '>10.3e')
+            keyword += _keep10(self.Vze, '>10.3e')
+            keyword += _keep10(self.Vxre, '>10.3e')
+            keyword += _keep10(self.Vyre, '>10.3e')
+            keyword += _keep10(self.Vzre, '>10.3e')
             keyword += "\n"
         return keyword        
     
@@ -329,20 +330,20 @@ class KooInitialVelocity:
         stream.write(format(self.irigid, '>10'))
         stream.write(format(self.icid, '>10'))
         stream.write("\n")
-        stream.write(format(self.Vx, '>10.3e'))
-        stream.write(format(self.Vy, '>10.3e'))
-        stream.write(format(self.Vz, '>10.3e') )       
-        stream.write(format(self.Vxr, '>10.3e'))
-        stream.write(format(self.Vyr, '>10.3e'))        
-        stream.write(format(self.Vzr, '>10.3e'))
+        stream.write(_keep10(self.Vx, '>10.3e'))
+        stream.write(_keep10(self.Vy, '>10.3e'))
+        stream.write(_keep10(self.Vz, '>10.3e') )       
+        stream.write(_keep10(self.Vxr, '>10.3e'))
+        stream.write(_keep10(self.Vyr, '>10.3e'))        
+        stream.write(_keep10(self.Vzr, '>10.3e'))
         stream.write("\n")
         if self.nsidex > 0 :
-            stream.write(format(self.Vxe, '>10.3e'))
-            stream.write(format(self.Vye, '>10.3e'))
-            stream.write(format(self.Vze, '>10.3e'))
-            stream.write(format(self.Vxre, '>10.3e'))
-            stream.write(format(self.Vyre, '>10.3e'))
-            stream.write(format(self.Vzre, '>10.3e'))
+            stream.write(_keep10(self.Vxe, '>10.3e'))
+            stream.write(_keep10(self.Vye, '>10.3e'))
+            stream.write(_keep10(self.Vze, '>10.3e'))
+            stream.write(_keep10(self.Vxre, '>10.3e'))
+            stream.write(_keep10(self.Vyre, '>10.3e'))
+            stream.write(_keep10(self.Vzre, '>10.3e'))
             stream.write("\n")
         
 
@@ -377,12 +378,12 @@ class KooInitialVelocityNode:
         keyword = "*INITIAL_VELOCITY_NODE\n"
         for i in range(len(self.nodes)):
             keyword += format(startnid + self.nodes[i], '>10')
-            keyword += format(self.Vxs[i], '>10.3e')
-            keyword += format(self.Vys[i], '>10.3e')
-            keyword += format(self.Vzs[i], '>10.3e')
-            keyword += format(self.Vxrs[i], '>10.3e')
-            keyword += format(self.Vyrs[i], '>10.3e')
-            keyword += format(self.Vzrs[i], '>10.3e')
+            keyword += _keep10(self.Vxs[i], '>10.3e')
+            keyword += _keep10(self.Vys[i], '>10.3e')
+            keyword += _keep10(self.Vzs[i], '>10.3e')
+            keyword += _keep10(self.Vxrs[i], '>10.3e')
+            keyword += _keep10(self.Vyrs[i], '>10.3e')
+            keyword += _keep10(self.Vzrs[i], '>10.3e')
             keyword += format(self.icids[i], '>10')
             keyword += "\n"
         return keyword
@@ -391,12 +392,12 @@ class KooInitialVelocityNode:
         stream.write("*INITIAL_VELOCITY_NODE\n")
         for i in range(len(self.nodes)):
             stream.write(format(startnid + self.nodes[i], '>10'))
-            stream.write(format(self.Vxs[i], '>10.3e'))
-            stream.write(format(self.Vys[i], '>10.3e'))
-            stream.write(format(self.Vzs[i], '>10.3e'))
-            stream.write(format(self.Vxrs[i], '>10.3e'))
-            stream.write(format(self.Vyrs[i], '>10.3e'))
-            stream.write(format(self.Vzrs[i], '>10.3e'))
+            stream.write(_keep10(self.Vxs[i], '>10.3e'))
+            stream.write(_keep10(self.Vys[i], '>10.3e'))
+            stream.write(_keep10(self.Vzs[i], '>10.3e'))
+            stream.write(_keep10(self.Vxrs[i], '>10.3e'))
+            stream.write(_keep10(self.Vyrs[i], '>10.3e'))
+            stream.write(_keep10(self.Vzrs[i], '>10.3e'))
             stream.write(format(self.icids[i], '>10'))
             stream.write("\n")
             
@@ -426,24 +427,24 @@ class KooInitialVelocityGeneration:
         keyword = "*INITIAL_VELOCITY_GENERATION\n"
         keyword += format(self.ID + startnid, '>10')
         keyword += format(self.STYP, '>10')
-        keyword += format(self.OMEGA, '>10.3e')
-        keyword += format(self.VX, '>10.3e')
-        keyword += format(self.VY, '>10.3e')
-        keyword += format(self.VZ, '>10.3e')
+        keyword += _keep10(self.OMEGA, '>10.3e')
+        keyword += _keep10(self.VX, '>10.3e')
+        keyword += _keep10(self.VY, '>10.3e')
+        keyword += _keep10(self.VZ, '>10.3e')
         keyword += format(self.IVATN, '>10')
         keyword += format(self.ICID, '>10')
         keyword += "\n"
-        keyword += format(self.XC, '>10.4f')
-        keyword += format(self.YC, '>10.4f')
-        keyword += format(self.ZC, '>10.4f')
+        keyword += _keep10(self.XC, '>10.4f')
+        keyword += _keep10(self.YC, '>10.4f')
+        keyword += _keep10(self.ZC, '>10.4f')
         if abs(self.NX +999.0) < 1.0e-6:
-            keyword += format(self.NX, '>10.3f')
+            keyword += _keep10(self.NX, '>10.3f')
             keyword += format(int(self.NY), '>10')
             keyword += format(int(self.NZ), '>10')
         else:
-            keyword += format(self.NX, '>10.3f')
-            keyword += format(float(self.NY), '>10.3f')
-            keyword += format(float(self.NZ), '>10.3f')
+            keyword += _keep10(self.NX, '>10.3f')
+            keyword += _keep10(float(self.NY), '>10.3f')
+            keyword += _keep10(float(self.NZ), '>10.3f')
         keyword += format(self.PHASE, '>10')
         keyword += format(self.IRIGID, '>10')
         keyword += "\n"
@@ -453,24 +454,24 @@ class KooInitialVelocityGeneration:
         stream.write("*INITIAL_VELOCITY_GENERATION\n")
         stream.write(format(self.ID + startnid, '>10'))
         stream.write(format(self.STYP, '>10'))
-        stream.write(format(self.OMEGA, '>10.3e'))
-        stream.write(format(self.VX, '>10.3e'))
-        stream.write(format(self.VY, '>10.3e'))
-        stream.write(format(self.VZ, '>10.3e'))
+        stream.write(_keep10(self.OMEGA, '>10.3e'))
+        stream.write(_keep10(self.VX, '>10.3e'))
+        stream.write(_keep10(self.VY, '>10.3e'))
+        stream.write(_keep10(self.VZ, '>10.3e'))
         stream.write(format(self.IVATN, '>10'))
         stream.write(format(self.ICID, '>10'))
         stream.write("\n")        
-        stream.write(format(self.XC, '>10.4f'))
-        stream.write(format(self.YC, '>10.4f'))
-        stream.write(format(self.ZC, '>10.4f'))
+        stream.write(_keep10(self.XC, '>10.4f'))
+        stream.write(_keep10(self.YC, '>10.4f'))
+        stream.write(_keep10(self.ZC, '>10.4f'))
         if abs(self.NX +999.0) < 1.0e-6:
-            stream.write(format(self.NX, '>10.3f'))
+            stream.write(_keep10(self.NX, '>10.3f'))
             stream.write(format(int(self.NY), '>10'))
             stream.write(format(int(self.NZ), '>10'))
         else:
-            stream.write(format(self.NX, '>10.3f'))
-            stream.write(format(float(self.NY), '>10.3f'))
-            stream.write(format(float(self.NZ), '>10.3f'))
+            stream.write(_keep10(self.NX, '>10.3f'))
+            stream.write(_keep10(float(self.NY), '>10.3f'))
+            stream.write(_keep10(float(self.NZ), '>10.3f'))
         stream.write(format(self.PHASE, '>10'))
         stream.write(format(self.IRIGID, '>10'))
         stream.write("\n")

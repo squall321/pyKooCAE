@@ -17,10 +17,11 @@
          예전 꼴이 값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기(덱 값은 늘 담긴다), 그래도 안 담기는 값(KMM 이 셈한
          값)은 예전 꼴 — DROP·DWI·VIB 의 셈한 출력은 바이트 그대로. 칸 표(읽은 길 → 덱 값이 오는가 → 결정):
            감쇠 GLOBAL·PART_MASS(_SET)·PART_STIFFNESS(_SET) ST·SR·VALDMP·SF·COEF ......... 덱 + DROP COEF 0.01 ............. 고침
-           제어 OUTPUT·SHELL·SOLID·BULK_VISCOSITY·TERMINATION·TIMESTEP·HOURGLASS·DR·CONTACT  덱(안 바뀐 칸은 KooDeckEcho 가 덱 글로
-             되살렸다) + DROP 옵션(tFinal·DTMIN·ControlTimestep·QH)·상수 1e-10·1e7·0.7·0.1·1e99 ................ 고침
+           제어 OUTPUT·SHELL·SOLID·BULK_VISCOSITY·TERMINATION·TIMESTEP·HOURGLASS·DR·CONTACT, DB ASCII(RBDOUT 포함)·NODOUT·BINARY
+             DT·OPTION1·DTCYCL ... 덱(안 바뀐 칸은 덱 글 되살리기 KooDeckEcho — 남은 결함 A1 — 가 덱 글 그대로 쓴다) + DROP 옵션
+             (tFinal·dt·DTMIN·ControlTimestep·QH)·상수 ... 둔다: 기록기 꼴을 바꾸면 되살리던 덱 글(1.2345E+7)이 같은 값의 다른
+             표기(12345000)로 바뀐다. 모드가 옵션 값으로 쓰는 칸의 잘림(tFinal 0.0012345 → ENDTIM 1.234e-03)은 남는다(보고)
            제어 THERMAL_SOLVER·THERMAL_TIMESTEP ....... 덱에서 읽지 않음(THERMAL_LOAD 옵션·상수) ................... 둔다
-           DB ASCII(RBDOUT 포함)·NODOUT·BINARY DT·OPTION1·DTCYCL ... 덱(되살리기가 지킴) + DROP 옵션 dt ............ 고침
            초기 STRESS_SOLID(_SET) LARGE=0·VELOCITY(_NODE)·VELOCITY_GENERATION ... 덱 + DROP·DWI·RIGID_DROP_ENDTIME·잔류응력·
              TRANSFORM 이 셈한·돌린 값(10칸에 정확히 안 담겨 예전 꼴) ......................................... 고침
            초기 TEMPERATURE_SET ......................... THERMAL_LOAD 만 ........................................ 둔다
@@ -35,14 +36,15 @@
            KMM 이 만드는 D2R(_d2r_num)·NON_REFLECTING, MATERIAL_EXCHANGE(DOE 값 — 출력 파일 이름에도), Mat*Title.Add*(KMM 출력
              길 아님), KooIGAPart·KooPartValidator(셈한 값) ................................................... 둔다
            얇은 셸 *PART_COMPOSITE THICKi ........................................................... A128 에서
-         「0.000 잘림에 기대던 코드 상수」: 고친 칸에 들어가는 코드 상수는 모두 예전 꼴이 값을 그대로 담는다(0·0.01·0.06·0.1·0.7·0.9·
-         1·1.5·10·20·1e-10·1e7·1e8·1e20·1e99) — 바뀌는 출력은 덱 값(과 옵션 값)이 예전 꼴로 잘리던 칸뿐이다
+         「0.000 잘림에 기대던 코드 상수」: 고친 칸에 들어가는 코드 상수는 모두 예전 꼴이 값을 그대로 담는다(0·0.01·0.06·0.1·1·1.5·
+         1e20) — 바뀌는 출력은 덱 값이 예전 꼴로 잘리던 칸뿐이다
 
 실행: venv312/bin/python tests/test_pre_deferred_r4.py [a103 …] (KMM 여러 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r4base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -277,9 +279,58 @@ def a13_damping():
           and st[0][0][30:40] == "     1.000", f"{st}")
 
 
+def drop_opt(tfinal="0.001", dt="1e-6", extra=""):
+    """한 각도 DROP(롤 0) 옵션 — tFinal·dt 를 바꾸고 extra 줄을 더한다."""
+    return R.drop([0], extra + "RunID,101\n").replace("tFinal,0.001\ndt,1e-6\n", f"tFinal,{tfinal}\ndt,{dt}\n")
+
+
+def a13_control():
+    print("[A13] 제어·DB — 덱 칸은 덱 글 되살리기(KooDeckEcho, 남은 결함 A1)가 덱 글 그대로 쓴다 — 기록기 꼴은 두었다(지킴)")
+    extra = ("*CONTROL_TERMINATION\n" + f10("0.0012345", 0, "1.2345E-8", "0.12345", "1.2345E+7", 0)
+             + "*CONTROL_TIMESTEP\n" + f10("0.0", "0.66667", 0, "0.0", "-1.2345E-6", 0, 0, 0)
+             + "*DATABASE_RBDOUT\n" + f10("2.2222E-5", 1) + "*DATABASE_GLSTAT\n" + f10("1.2345E-5", 1))
+    d, rc, log = R.run("a13_ctrl_echo", {"model.k": R.cube_deck(extra)})
+    t = R.read(d, "model_trans.k")
+    got = {kw: [cells(r) for r in (P5.rows(t, kw) or [[]])[0]] for kw in
+           ("*CONTROL_TERMINATION", "*CONTROL_TIMESTEP", "*DATABASE_RBDOUT", "*DATABASE_GLSTAT")}
+    ok = (got["*CONTROL_TERMINATION"][:1] == [["0.0012345", "0", "1.2345E-8", "0.12345", "1.2345E+7", "0"]]
+          and got["*CONTROL_TIMESTEP"][:1] and got["*CONTROL_TIMESTEP"][0][1] == "0.66667" and got["*CONTROL_TIMESTEP"][0][4] == "-1.2345E-6"
+          and got["*DATABASE_RBDOUT"][:1] and got["*DATABASE_RBDOUT"][0][0] == "2.2222E-5"
+          and got["*DATABASE_GLSTAT"][:1] and got["*DATABASE_GLSTAT"][0][0] == "1.2345E-5")
+    check("[A13] 지킴: *CONTROL_TERMINATION·_TIMESTEP·*DATABASE_RBDOUT·_GLSTAT 의 덱 칸 글(예전 꼴이 깎는 값)이 덱 글 그대로", rc == 0 and ok,
+          f"rc={rc} {got}")
+
+
+def a13_initial():
+    print("[A13] 초기 조건 — *INITIAL_VELOCITY(_NODE·_GENERATION)·*INITIAL_STRESS_SOLID(LARGE=0) 실수 칸이 덱 값 그대로")
+    extra = ("*SET_NODE_LIST\n" + f10(11) + f10(1, 2, 3, 4)
+             + "*INITIAL_VELOCITY\n" + f10(11, 0, 0, 0, 0) + f10("-1234.567", "0.0", "12.34567", "0.0", "0.25", "-0.0012345")
+             + "*INITIAL_VELOCITY_NODE\n" + f10(5, "123.4567", "0.0", "-0.0012345", "0.0", "0.0", "0.0", 0)
+             + "*INITIAL_STRESS_SOLID\n" + f10(1, 1, 0, 0, 0, 0, 0, 0) + f10("123.4567", "-0.0012345", "0.0", "0.0", "0.0", "0.0", "0.0")
+             + "*INITIAL_VELOCITY_GENERATION\n" + f10(1, 2, "12.34567", "0.0", "0.0", "-1234.567", 0, 0)
+             + f10("1.23456789", "0.5", "0.5", "0.57735", "0.57735", "0.57735", 0, 0))
+    expect = [("*INITIAL_VELOCITY", 0, 1, 0, -1234.567, 10), ("*INITIAL_VELOCITY", 0, 1, 2, 12.34567, 10),
+              ("*INITIAL_VELOCITY", 0, 1, 5, -0.0012345, 10), ("*INITIAL_VELOCITY_NODE", 0, 0, 1, 123.4567, 10),
+              ("*INITIAL_VELOCITY_NODE", 0, 0, 3, -0.0012345, 10), ("*INITIAL_STRESS_SOLID", 0, 1, 0, 123.4567, 10),
+              ("*INITIAL_STRESS_SOLID", 0, 1, 1, -0.0012345, 10), ("*INITIAL_VELOCITY_GENERATION", 0, 0, 2, 12.34567, 10),
+              ("*INITIAL_VELOCITY_GENERATION", 0, 0, 5, -1234.567, 10), ("*INITIAL_VELOCITY_GENERATION", 0, 1, 0, 1.23456789, 10),
+              ("*INITIAL_VELOCITY_GENERATION", 0, 1, 3, 0.57735, 10)]
+    bad, t, log = a13_run("a13_initial", extra, expect)
+    check("[A13] 초기 조건 칸 — 덱 값 그대로(예전 -1.235e+03·1.235e+01·1.2346·0.577 …)", not bad, f"{bad}")
+    # 지킴: KMM 이 셈한 값(DROP 의 √(2gh) 낙하 속도 — 10칸에 정확히 담기지 않는다)은 예전 꼴(>10.3e) 그대로
+    d, rc, log = R.run("a13_initial_drop", {"model.k": R.cube_deck()}, drop_opt())
+    ds = R.dropsets(d)
+    iv = P5.rows(ds[0], "*INITIAL_VELOCITY") if ds else []
+    vel = cells(iv[0][1]) if iv and len(iv[0]) > 1 else []
+    check("[A13] 지킴: DROP 의 셈한 낙하 속도는 예전 꼴 그대로(칸마다 x.xxxe±yy)",
+          rc == 0 and len(vel) >= 3 and all(re.fullmatch(r"-?\d\.\d{3}e[+-]\d\d", v) for v in vel[:3])
+          and any(abs(float(v)) > 1.0 for v in vel[:3]), f"rc={rc} {iv} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping)):
+    for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping), ("a13c", a13_control),
+                     ("a13i", a13_initial)):
         if not only or name in only:
             fn()
     print()
