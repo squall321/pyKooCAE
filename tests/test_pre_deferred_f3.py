@@ -16,6 +16,8 @@
          각) 기록기가 IndexError traceback → 층 한 자리의 빈 칸은 R16 기본값으로 자리를 지킨다(B 0.0·TMID 없음·THICK 0.0), MID 없는 층은 🔴
   [A165] (F1 발견) DTI 가 바닥판 파트를 지워도 DROP 이 만든 바닥판 *MAT·*SECTION 이 남아 단계마다 RigidWall 재질·단면이 쌓였다 → DROP 이
          dynaintoinitial.txt 에 *RemoveMaterialbyID·*RemoveSectionbyID 로 번호를 적고 DTI 가 남은 파트가 쓰지 않을 때만 지운다
+  [A166] (F1 발견) DROP 의 기기 절점 셋 AllNodes(*SET_NODE_LIST — 초기 속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋(DropContact_OuterParts)이
+         _dti.k 로 넘어가 단계마다 쌓였다 → DROP 이 *RemoveNodeSetbyID·*RemovePartSetbyID 로 번호를 적고 DTI 가 가리키는 카드가 없을 때만 지운다
 
 실행: venv312/bin/python tests/test_pre_deferred_f3.py [항목…]   (항목 없으면 모두 — 예: a167)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -399,9 +401,32 @@ def a165():
           keep[0][1] == 0 and "Elastic1" in titled(keep[0][3], "*MAT_") and "재질 1 는 남은 파트가 아직 써" in keep[0][4], keep[0][4][-400:])
 
 
+# ── A166 DTI 찌꺼기 — 기기 절점 셋 AllNodes·바닥 접촉 파트 셋 ─────────────────────────────────────────────────────
+def a166():
+    print("[A166] DTI 가 DROP 이 만든 기기 절점 셋 AllNodes·바닥 접촉 파트 셋을 지운다 — 단계마다 쌓이지 않는다")
+    for tag, extra, n_ps in (("rw", "DropSurface,RigidWall\n", 1), ("plane", "", 1)):
+        st = chain("a166_" + tag, R.cube_deck(SPARE), extra)
+        ok = all(rc == 0 and rc2 == 0 for rc, rc2, _, _, _ in st)
+        ns = [sorted(node_sets(t)) for _, _, _, t, _ in st]
+        ps = [kw_count(t, "*SET_PART_LIST") for _, _, _, t, _ in st]
+        check(f"[A166] DROP({tag}) → DTI 세 번: _dti.k 의 절점 셋은 사용자 셋 20 하나, 파트 셋은 springback 묶음 하나 — 단계마다 그대로(예전엔 하나씩 쌓였다)",
+              ok and ns == [[20]] * 3 and ps == [n_ps] * 3 and all("DropContact_OuterParts" not in t for _, _, _, t, _ in st),
+              f"rc={[(a, b) for a, b, _, _, _ in st]} 절점 셋={ns} 파트 셋={ps}")
+        txt1 = st[0][2] if st else ""
+        want_ps = tag == "plane"
+        check(f"[A166] DROP({tag}) dynaintoinitial.txt 에 *RemoveNodeSetbyID(AllNodes)" + ("·*RemovePartSetbyID(바닥 접촉 셋)" if want_ps else "") + " — DTI 가 지웠다고 알린다",
+              bool(C.directive(txt1, "RemoveNodeSetbyID")) and (C.directive(txt1, "RemovePartSetbyID") is not None) == want_ps
+              and "앞 단계 KMM 이 만든 절점 셋" in st[0][4], txt1 + st[0][4][-300:])
+    # IncludeStress False — DTI 가 초기 속도를 남기면 그 속도가 쓰는 AllNodes 도 남긴다(⚠)
+    keep = chain("a166_keep", R.cube_deck(), "DropSurface,RigidWall\n", n=1, dti_edit=lambda t: t.replace("*IncludeStress,True", "*IncludeStress,False"))
+    ns = node_sets(keep[0][3])
+    check("[A166] IncludeStress False(초기 속도가 남는다): AllNodes 셋을 지우지 않고 ⚠ — *INITIAL_VELOCITY 가 덱에 있는 셋을 가리킨다",
+          keep[0][1] == 0 and len(ns) == 1 and "초기 조건" in keep[0][4] and "*INITIAL_VELOCITY" in keep[0][3].upper(), f"{ns} " + keep[0][4][-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a167)
-    for f in (a167, a163, a164, a168, a165):
+    for f in (a167, a163, a164, a168, a165, a166):
         if only and f.__name__ not in only:
             continue
         try:

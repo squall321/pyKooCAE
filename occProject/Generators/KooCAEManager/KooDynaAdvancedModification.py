@@ -3502,6 +3502,7 @@ class KooDynaAdvancedModification:
                       f"(각도 {i + 1}/{len(RxList)}) — 덱 좌표 강체 회전(*INITIAL_VELOCITY_GENERATION)")
 
             dropContactCID = None   # 각도마다 — 접촉 처리가 각도 루프 앞으로 가서 거기서 비우던 것을 여기서도(미룬 일 A86)
+            dropContactPSID = None  # 각도마다 — 바닥 접촉의 종 면 파트 셋(DropContact_OuterParts), 다음 단계 DTI 가 지운다(미룬 일 A166)
             if dropSurface[0] == "RigidWall":
                 # RIGIDWALL_PLANAR_MOVING_FORCES — 메시 없는 무한 강체 평면
                 rw_opts = option.get("DropContact", {})
@@ -3797,6 +3798,7 @@ class KooDynaAdvancedModification:
                     # 내부는 바닥판 제외 집합의 자기접촉, 바닥판은 외곽↔바닥판 쌍만 본다.
                     if outerPartIDs:
                         outerPartSet = self.dynaImporter.partManager.CreatePartSet(pids=outerPartIDs, name="DropContact_OuterParts")
+                        dropContactPSID = outerPartSet.psid
                         _dctype = str(drop_contact.get("Type", "General")).strip().lower().replace("_", "")
                         if option.get("DeformableToRigid", False) and _dctype not in ("surfacetosurface", "s2s"):
                             # 🔴 LS-DYNA Vol I *DEFORMABLE_TO_RIGID_AUTOMATIC Remark 1: 자동 파트 전환은
@@ -3854,6 +3856,7 @@ class KooDynaAdvancedModification:
                     # convert_to_ss=true → S2S로 바닥판 접촉 생성
                     if outerPartIDs:
                         dropPartSet = self.dynaImporter.partManager.CreatePartSet(pids=outerPartIDs, name="DropContact_OuterParts")
+                        dropContactPSID = dropPartSet.psid
                         SSID = dropPartSet.psid
                         SSTYP = 2
                     else:
@@ -4072,6 +4075,11 @@ class KooDynaAdvancedModification:
                             f.write("\n")
                         if dropRigidWallID is not None:
                             f.write("*RemoveRigidWallbyID," + str(dropRigidWallID) + "\n")
+                        # 이 낙하가 만든 셋 — 기기 절점 셋 AllNodes(초기 속도·바닥 벽이 쓴다)·바닥 접촉 파트 셋. DTI 가 그것을 쓰던 카드를 지운
+                        # 뒤 같이 지운다. 예전엔 _dti.k 로 넘어가 단계마다 쌓였다(미룬 일 A166)
+                        f.write("*RemoveNodeSetbyID," + str(nsid) + "\n")
+                        if dropContactPSID is not None:
+                            f.write("*RemovePartSetbyID," + str(dropContactPSID) + "\n")
                         f.write("**EndDynainToInitial\n")
                         f.write("*End\n")
 
@@ -8373,7 +8381,7 @@ class KooDynaAdvancedModification:
                 print(f"  DTI: 앞 단계 바닥 강체벽 {gone} 을 지운다")
             if left:
                 print(f"  ⚠ DTI: *RemoveRigidWallbyID {left} — 덱에 그 번호의 강체벽이 없다")
-        # 앞 단계 KMM 이 만들어 적은 재질·단면(DROP 바닥판) — 그것을 쓰던 바닥판은 위에서 지웠다(미룬 일 A165)
+        # 앞 단계 KMM 이 만들어 적은 재질·단면·셋(DROP 바닥판 재질·단면, AllNodes·바닥 접촉 셋) — 그것을 쓰던 카드는 위에서 지웠다(미룬 일 A165·A166)
         self._DropCarriedKmmCards(option)
         # dynain 에 없는 요소 — 앞 단계에서 침식된 요소가 되살아났다(미룬 일 A151). 지울 파트(바닥판·충격 장치)를 지운 뒤에 본다
         self._DropElementsMissingInDynain(dynainImporter)
@@ -8383,10 +8391,10 @@ class KooDynaAdvancedModification:
                   f"*COMMENT {_ORIGIN_MARK} 로 적는다(다음 충격이 원래 좌표 LocationX·Y 를 맞춘다)")
 
     def _DropCarriedKmmCards(self, option):
-        """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판)을
-        지운다. 그것을 쓰던 바닥판은 *RemovePartbyID 가 지웠다. 예전엔 남아 다음 낙하가 새 바닥판 재질·단면을 또 만들어 단계마다
-        RigidWall 재질·단면이 쌓였다(미룬 일 A165, F1 발견). 남은 파트(강체 짝 파트·복합재 층 포함)가 아직 쓰는 번호는 지우지 않고
-        알린다. 번호가 없는(사용자 덱이 적지 않은) 재질·단면은 건드리지 않는다."""
+        """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판)과
+        절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — 아래)을 지운다. 그것을 쓰던 바닥판은 *RemovePartbyID 가 지웠다.
+        예전엔 남아 다음 낙하가 새 바닥판 재질·단면을 또 만들어 단계마다 RigidWall 재질·단면이 쌓였다(미룬 일 A165, F1 발견). 남은
+        파트(강체 짝 파트·복합재 층 포함)가 아직 쓰는 번호는 지우지 않고 알린다. 번호가 없는(사용자 덱이 적지 않은) 것은 건드리지 않는다."""
         imp = self.dynaImporter
         pm = imp.partManager
         parts = list(pm.parts.values()) + list((getattr(pm, "partsRigid", None) or {}).values())
@@ -8407,6 +8415,53 @@ class KooDynaAdvancedModification:
             print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 를 지운다(그것을 쓰던 바닥판은 지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 는 남은 파트가 아직 써 지우지 않는다")
+        # 절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트 셋). 그 셋을 쓰던 초기 속도
+        # (IncludeStress)·바닥 벽·바닥 접촉은 위에서 지웠다. 예전엔 _dti.k 로 넘어가 단계마다 쌓였다(미룬 일 A166, F1 발견). 아직 가리키는
+        # 초기 속도·강체벽·경계·접촉·springback 묶음이 있으면(IncludeStress False 등) 두고 알린다
+        ns_ids, ps_ids = option.get("RemoveNodeSetIDList", []), option.get("RemovePartSetIDList", [])
+        if not (ns_ids or ps_ids):
+            return
+
+        def _i(v):
+            try:
+                return int(float(str(v).strip() or 0))
+            except (TypeError, ValueError):
+                return 0
+        ns_use, ps_use = {}, {}
+        for x in imp.initialManager.inits.values():
+            for a in ("nsid", "nsidex"):
+                if _i(getattr(x, a, 0)):
+                    ns_use.setdefault(_i(getattr(x, a)), "초기 조건")
+            styp = _i(getattr(x, "STYP", 0))
+            if styp in (1, 3) and _i(getattr(x, "ID", 0)):
+                (ps_use if styp == 1 else ns_use).setdefault(_i(x.ID), "초기 조건")
+        for rw in imp.additionalManager.rigidwalls.values():
+            for a in ("NSID", "NSIDEX"):
+                if _i(getattr(rw, a, 0)):
+                    ns_use.setdefault(_i(getattr(rw, a)), "강체벽")
+        for b in imp.boundaryNodeManager.boundaries.values():
+            nset = getattr(b, "nset", None)
+            if nset is not None:
+                ns_use.setdefault(getattr(nset, "sid", None), "경계")
+        for c in imp.contactManager.contacts.values():
+            for t, s in (("SSTYP", "SSID"), ("MSTYP", "MSID")):
+                typ = _i(getattr(c, t, 0))
+                if typ in (2, 4):
+                    (ps_use if typ == 2 else ns_use).setdefault(_i(getattr(c, s, 0)), "접촉")
+        for v in (getattr(imp.additionalManager, "interfaces", None) or {}).values():
+            if _i(getattr(v, "PSID", 0)):
+                ps_use.setdefault(_i(v.PSID), "springback")
+        gone, kept = [], []
+        for what, ids, use, table in (("절점 셋", ns_ids, ns_use, imp.nodeSetManager.nodeSets), ("파트 셋", ps_ids, ps_use, pm.partSets)):
+            for i in ids:
+                if i in use:
+                    kept.append(f"{what} {i}({use[i]})")
+                elif table.pop(i, None) is not None:
+                    gone.append(f"{what} {i}")
+        if gone:
+            print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 셋을 쓰던 초기 속도·바닥 벽·바닥 접촉은 지웠다)")
+        if kept:
+            print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 가리키는 카드가 있어 지우지 않는다")
 
     def _DropElementsMissingInDynain(self, dynainImporter):
         """dynain 에 없는 요소를 앞 단계에서 침식(삭제)된 것으로 보고 뺀다. LS-DYNA 는 끝날 때의 상태를 dynain 에 쓰고(R16

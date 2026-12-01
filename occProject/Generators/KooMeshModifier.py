@@ -556,6 +556,8 @@ class KooMeshModifier(KooSimulationGenerator):
                     curOptions["OriginShift"] = None           # 앞 단계 DROP 이 옮긴 양(누적) — 다음 덱에 원점 이동 표지로(미룬 일 A148)
                     curOptions["RemoveMaterialIDList"] = []    # 앞 단계 KMM 이 만든 재질(DROP 바닥판) — 남은 파트가 안 쓰면 지운다(미룬 일 A165)
                     curOptions["RemoveSectionIDList"] = []     # 앞 단계 KMM 이 만든 단면(DROP 바닥판) — 남은 파트가 안 쓰면 지운다(미룬 일 A165)
+                    curOptions["RemoveNodeSetIDList"] = []     # 앞 단계 KMM 이 만든 절점 셋(DROP AllNodes) — 가리키는 카드가 없으면 지운다(미룬 일 A166)
+                    curOptions["RemovePartSetIDList"] = []     # 앞 단계 KMM 이 만든 파트 셋(DROP 바닥 접촉 셋) — 가리키는 카드가 없으면 지운다(미룬 일 A166)
 
                     while True:
                         line = f.readline().strip()
@@ -615,6 +617,10 @@ class KooMeshModifier(KooSimulationGenerator):
                             curOptions["RemoveMaterialIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removesectionbyid" in line.lower():
                             curOptions["RemoveSectionIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removenodesetbyid" in line.lower():
+                            curOptions["RemoveNodeSetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removepartsetbyid" in line.lower():
+                            curOptions["RemovePartSetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removepartbyname" in line.lower():
                             svector = line.split(",")
                             curOptions["RemovePartNameList"] = svector[1:]
