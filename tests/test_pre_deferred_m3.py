@@ -15,6 +15,19 @@
         꼴(R16 — *MAT_001·003·020·024 와 이름 꼴)은 원문 칸에서 RO·E·PR 을 읽어 강체 재질로 바꾸고 원문 블록을 뺀다(제외 파트와 같이
         쓰는 번호면 원문은 두고 새 강체 번호). E < 0(|E| 는 영률 곡선 번호, 카드 1.1 EFUNC)은 영률로 쓰지 않고 rc 1 로 알린다. 그 밖 꼴·
         한 블록에 개체가 여럿일 수 있는 블록은 예전처럼 rc 1
+  [A27] PART_EXCHANGE *ConvertHexato,SolidStructuredZSlack 이 격자 인덱싱까지만 있어 rc 1 로 막혀 있었다 → 정형 육면체 띠를 길이 축
+        따라 방향 벡터 쪽으로 휜다(양 끝 단면 그대로, h(s) = A·(1 − cos 2π(s − s0)/L)/2, 곡선 길이 = L × 길이 비). 사양 문서가 없어
+        남은 코드와 이름으로 뜻을 정했다
+  [A11] PART_VALIDATION_SPLIT 파트 덱 단순 기록기가 요소별 두께·2차 요소 중간 절점을 버리고 8칸 고정이라 1억 이상 번호가 넘쳤으며
+        찢어진 요소를 rc 0 으로 썼다. 바닥판 절점은 *NODE 머리 없이 요소 블록 뒤에 썼다 → 공용 요소 기록기·내보내기 장부, 절점은 한
+        *NODE 블록에
+  [A93] PART_EXCHANGE 새 번호(SID) *SECTION_*_TITLE 카드가 덱 제목 대신 NewSolidSection·NewSection 을 이름으로 썼다 → 덱 제목
+        그대로. 빔 단면은 파트에 붙지 않았다('Invalid section ID') → 붙인다
+  [A35] REMESH_TETRA 가 초기 응력을 옛 요소 번호로 남기고(새 요소가 옛 번호를 받으면 엉뚱한 요소에 붙는다) MinDt 에 못 미치는 첫
+        gmsh 후보를 그대로 넣었다 → 가장 가까운 옛 요소의 기록을 새 번호로 베끼고, 못 미치면 최소 크기를 키워 다시 짠다(나아지지
+        않으면 원래 메시). 외곽면 넓이·부피가 5% 넘게 바뀌면 알린다
+  [A36] RobustContact 의 Tied 면 감지가 맞물린 메시에서만 됐다(큰 면 하나 ↔ 작은 면 넷이면 0) → 파트 대 파트 Tied 는 면 중심이
+        마주 보는 면 위에 놓이고 법선이 마주 보면 Tied 면으로 더한다
 
 실행: venv312/bin/python tests/test_pre_deferred_m3.py [a85 a86 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
