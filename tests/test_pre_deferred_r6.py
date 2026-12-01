@@ -18,8 +18,10 @@
   [A18]  long('+') 블록(일부) — *PART 계열(*PART·*PART_CONTACT·*PART_{OPTION…}·*PART_COMPOSITE_TSHELL)은 칸 글자가 표준 폭(칸 10자,
          제목 80자)에 들면 표준 꼴로 바꿔 읽는다(예전엔 *PART + 는 🔴 종료 코드 1, 변형은 원문으로 요소 소실). 넘치면 예전처럼,
          *PART 계열 밖 해석 키워드는 예전처럼 🔴 종료 코드 1
+  [R6 발견] 얇은 셸 *PART_COMPOSITE 카드 3a — 칸 글자가 2~7자보다 길 때만 int() 로 읽어 실수 SHRF(0.833)에서 ValueError 로 죽고,
+         짧은 정수(HGID 3·THSHEL 1)는 rc 0 으로 말없이 비웠다(*HOURGLASS 참조 소실) → 실수 칸은 읽은 글, 정수 칸은 *PART 처럼
 
-실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c a120 a18 …] (KMM 수십 번, 몇 분)
+실행: venv312/bin/python tests/test_pre_deferred_r6.py [a118 a118c a120 a18 thincomp …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r6base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
@@ -457,9 +459,28 @@ def a18():
           f"rc={rc} " + log[-300:])
 
 
+# ── R6 중 발견: 얇은 셸 *PART_COMPOSITE 카드 3a ───────────────────────────────────────────────────────────
+def thin_composite():
+    print("[R6 발견] 얇은 셸 *PART_COMPOSITE 카드 3a — 실수 SHRF 에서 죽던 것, 짧은 정수 HGID·THSHEL 이 말없이 비던 것")
+    pts = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0)}
+
+    def deck(card3):
+        return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SHELL\n" + f"{1:8d}{7:8d}{1:8d}{2:8d}{3:8d}{4:8d}\n" + R.ELASTIC
+                + "*HOURGLASS\n" + f10(3, 4) + "*PART_COMPOSITE\ncomp\n" + card3 + f10(1, 0.5, 0.0, "", 1, 0.5, 0.0, "") + "*END\n")
+    d, rc, log = R.run("thincomp_shrf", {"model.k": deck(f10(7, 2, 0.833, 1.0, 0.1, 3, 0, 1))})
+    blk = P5.rows(R.read(d, "model_trans.k"), "*PART_COMPOSITE")
+    check("[R6 발견] SHRF 0.833·NLOC 1.0·MAREA 0.1·HGID 3·ADPOPT 0·THSHEL 1 — rc 0(예전 ValueError traceback), 카드 3a 칸 값 그대로",
+          rc == 0 and R.no_tb(log) and blk and ct_cells(blk[0][1]) == ["7", "2", "0.833", "1.0", "0.1", "3", "0", "1"],
+          f"rc={rc} {blk} " + log[-400:])
+    d, rc, log = R.run("thincomp_hgid", {"model.k": deck(f10(7, 2, "", "", "", 3, "", 1))})
+    blk = P5.rows(R.read(d, "model_trans.k"), "*PART_COMPOSITE")
+    check("[R6 발견] 짧은 정수 HGID 3·THSHEL 1 — 출력 카드 3a 에 그대로(예전엔 rc 0 인데 빈 칸 — *HOURGLASS 3 참조가 말없이 사라졌다)",
+          rc == 0 and blk and ct_cells(blk[0][1]) == ["7", "2", "", "", "", "3", "", "1"], f"rc={rc} {blk} " + log[-400:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a118", a118_options), ("a118c", a118_composite), ("a120", a120), ("a18", a18)):
+    for name, fn in (("a118", a118_options), ("a118c", a118_composite), ("a120", a120), ("a18", a18), ("thincomp", thin_composite)):
         if not only or name in only:
             fn()
     print()

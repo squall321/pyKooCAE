@@ -1341,30 +1341,11 @@ class KooDynaImporter():
                 if id > maxID:
                     maxID = id
                 elform = int(part[1][1])
-                if len(part[1][2].lstrip()) >2:
-                    shrf = int(part[1][2])
-                else:
-                    shrf = ""
-                if len(part[1][3].lstrip()) >3:
-                    nloc = int(part[1][3])
-                else:
-                    nloc = ""
-                if len(part[1][4].lstrip()) >4:
-                    marea = int(part[1][4])
-                else:
-                    marea = ""
-                if len(part[1][5].lstrip()) >5:
-                    hgid = int(part[1][5])
-                else:
-                    hgid = ""
-                if len(part[1][6].lstrip()) >6:
-                    adpopt = int(part[1][6])
-                else:
-                    adpopt = ""
-                if len(part[1][7].lstrip()) >7:
-                    thshel = int(part[1][7])
-                else:
-                    thshel = ""
+                # 카드 3a — SHRF·NLOC·MAREA(실수)는 읽은 글 그대로, HGID·ADPOPT·THSHEL(정수)은 *PART 처럼 정수(빈 칸은 빈 칸). 예전엔 칸 글자가
+                # 2·3·4·5·6·7 자보다 길 때만 int() 로 읽어 실수 SHRF(0.833)에서 ValueError 로 죽고, 짧은 정수(HGID 3·THSHEL 1)는 말없이
+                # 비웠다(R16 *PART_COMPOSITE — 미룬 일 R6 중 발견)
+                shrf, nloc, marea = (str(x).strip() for x in part[1][2:5])
+                hgid, adpopt, thshel = (_part_int_or_empty(x) for x in part[1][5:8])
 
                 laminates = part[2:]
                 midi = [] 
