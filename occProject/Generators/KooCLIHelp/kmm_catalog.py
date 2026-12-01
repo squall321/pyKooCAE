@@ -559,7 +559,9 @@ EndSetFactors
             "파트 부피 = 솔리드 꼭짓점 부피 + 셸 넓이(꼭짓점 — TRI6 은 셋, QUAD8 은 넷) × 두께(*ELEMENT_SHELL_THICKNESS 요소 두께가 있으면 그 절점 평균, 없으면 단면 "
             "T1~T4 양수 평균, *PART_COMPOSITE 는 층 두께 합). 질량 = 밀도 × 부피 + 그 파트 PID 의 *ELEMENT_MASS(_NODE_SET). 밀도는 재질 "
             "값, 0 이거나 해석하지 않는 재질이면 읽기 전용 재질(무니-리블린)·원문 *MAT 카드 1 RO. *PART_INERTIA 파트는 카드 TM. "
-            "빔은 세지 않는다.",
+            "질량에는 셸 MAREA × 넓이·빔 (밀도 × 단면적 + NSM) × 길이·*ELEMENT_MASS_PART(_SET) 몫(넓이·부피 또는 MWD 1 이면 요소 질량 "
+            "비례, FINMASS 면 FINMASS − 요소 질량)도 더한다 — RIGID_DROP_ENDTIME 질량특성과 같은 규칙. 부피(VolumeProportional 의 "
+            "부피 비)에는 빔을 넣지 않는다.",
             "THERM 뒤 단계(입력이 열 단계 _dti.k)면 넘겨받은 열하중 — KMM 램프 곡선을 쓰는 *LOAD_THERMAL_VARIABLE·그 곡선·ICPower 의 "
             "*LOAD_THERMAL_D3PLOT — 을 지우고 잔류응력만 넘긴다(낙하 ThermalCarry stress_only 와 같다). 사용자 원문 열하중(다른 곡선)은 그대로 "
             "두고 ⚠️. 산출 메타 <Set>.json 의 scenario_mode 는 VibrationLoad."],

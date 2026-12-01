@@ -84,7 +84,9 @@ def apply_vibration_load(dynaImporter, option):
         m, v = _compute_part_mass_volume(dynaImporter, pid)
         part_props[pid] = {'mass': m, 'volume': v}
         warn = ""
-        if v <= 0:
+        if v <= 0 and m > 0:   # 빔·질량 요소만인 파트 — 질량은 센다(A119), 부피 비는 0
+            warn = "  [WARN] volume=0 (빔·질량 요소만 — 질량은 세지만 VolumeProportional 의 부피 비는 0)"
+        elif v <= 0:
             warn = "  [WARN] volume=0 (Beam/Discrete 또는 빈 파트 — 무시될 수 있음)"
         elif m <= 0:
             warn = "  [WARN] mass=0 (density=0 또는 MAT 누락 — Force 모드에서 SF 무한대 위험)"
@@ -303,21 +305,92 @@ def _material_density(dynaImporter, mid, pid):
 
 
 def _compute_part_mass_volume(dynaImporter, pid):
-    """파트의 mass 와 volume (Solid + Shell, Beam 무시).
+    """파트의 mass 와 volume.
 
-    부피 = 솔리드 꼭짓점 부피(_solid_volume) + 셸 넓이 × 두께. 셸 두께는 *ELEMENT_SHELL_THICKNESS 로 요소 두께를 준 셸이면 그 절점
-    두께의 평균(0·빈 칸은 단면 값, 단면 T2~T4 의 0·빈 칸은 T1 — R16, KooRigidBodyProperties 와 같다), 아니면 예전처럼 단면 T1~T4 의
-    양수 평균이다. *PART_COMPOSITE 는 층 두께 합.
-    질량 = 밀도 × 부피 + 그 파트의 *ELEMENT_MASS·*ELEMENT_MASS_NODE_SET 질량(PID 가 그 파트). 밀도는 _material_density,
-    *PART_COMPOSITE 는 층 두께 가중 평균. *PART_…INERTIA… 파트(미룬 일 A01)는 카드 TM 이 몸체 질량이다(R16 *PART Remark 3).
-    예전엔 요소 두께·질량 요소·밀도 0 재질을 빼고 쟀다(미룬 일 A24). 빔은 예전처럼 세지 않는다."""
+    부피 = 솔리드 꼭짓점 부피(_solid_volume) + 셸 넓이 × 두께(빔은 예전처럼 넣지 않는다 — RelativeMode VolumeProportional 의 부피 비). 셸
+    두께는 *ELEMENT_SHELL_THICKNESS 로 요소 두께를 준 셸이면 그 절점 두께의 평균(0·빈 칸은 단면 값, 단면 T2~T4 의 0·빈 칸은 T1 — R16,
+    KooRigidBodyProperties 와 같다), 아니면 예전처럼 단면 T1~T4 의 양수 평균이다. *PART_COMPOSITE 는 층 두께 합.
+    질량 = 밀도 × 부피 + 셸 MAREA × 넓이 + 빔 (밀도 × 단면적 + NSM) × 길이 + 그 파트의 *ELEMENT_MASS·*ELEMENT_MASS_NODE_SET 질량(PID 가
+    그 파트) + *ELEMENT_MASS_PART(_SET) 몫(_mass_part_add). 밀도는 _material_density, *PART_COMPOSITE 는 층 두께 가중 평균.
+    *PART_…INERTIA… 파트(미룬 일 A01)는 카드 TM 이 몸체 질량이다(R16 *PART Remark 3). 예전엔 요소 두께·질량 요소·밀도 0 재질을 빼고
+    쟀고(미룬 일 A24), MAREA·빔·*ELEMENT_MASS_PART 를 세지 않았다(미룬 일 A119 — 빔만인 파트는 질량 0 → Force SF 0)."""
+    t = _part_mass_terms(dynaImporter, pid)
+    if t is None:
+        return 0.0, 0.0
+    if t["tm"] is not None:   # *PART_…INERTIA… — 몸체 질량은 카드 TM(요소 밀도 질량·절점 질량을 더하지 않는다)
+        print(f"  PID {pid}: {t['keyword']} — 질량은 카드 TM={t['tm']:g} (요소 밀도 질량 {t['elem']:g}·절점 질량 {t['point']:g} 은 "
+              f"세지 않는다)")
+        if _mass_part_cards_of(dynaImporter, pid):
+            print(f"  PID {pid}: *ELEMENT_MASS_PART 는 세지 않는다 — *PART_INERTIA 파트의 몸체 질량은 카드 TM 이다")
+        return t["tm"], t["volume"]
+    if t["point"] > 0:
+        print(f"  PID {pid}: *ELEMENT_MASS 질량 {t['point']:g} 을 더한다")
+    if t["marea"] > 0:
+        print(f"  PID {pid}: 셸 MAREA 질량 {t['marea']:g} 을 더한다")
+    if t["beam"] > 0:
+        print(f"  PID {pid}: 빔 질량 {t['beam']:g} 을 더한다 (단면적 × 길이 × 밀도 + NSM × 길이 — 부피 비에는 넣지 않는다)")
+    add = _mass_part_add(dynaImporter, pid, t)
+    mass = t["elem"] + t["point"] + add
+    return mass, t["volume"]
+
+
+def _mass_part_cards_of(dynaImporter, pid):
+    """그 PID 를 가리키는 원문 *ELEMENT_MASS_PART 카드가 있나(단일 파트 꼴만 — 셋 꼴은 _mass_part_add 가 본다)."""
+    from KooCAEManager.KooRigidBodyProperties import _Deck, _mass_part_cards
+    return pid in _mass_part_cards(_Deck(dynaImporter))[0]
+
+
+def _mass_part_add(dynaImporter, pid, t):
+    """*ELEMENT_MASS_PART(_SET) 이 그 파트에 더하는 질량 — KooRigidBodyProperties 와 같은 규칙(R16): 단일 파트는 그 PID 의 마지막 줄
+    ADDMASS(FINMASS 가 있으면 FINMASS − 요소 질량), _SET 은 줄마다 ADDMASS(또는 FINMASS − 셋 요소 질량 합)를 셋 파트에 넓이·부피(MWD 1 이면
+    요소 질량) 비례로 나눈 그 파트 몫. 더할 질량이 0 이하·나눌 바탕이 0 이면 알리고 뺀다. 카드가 없으면 0."""
+    import contextlib
+    import io
+    from KooCAEManager.KooRigidBodyProperties import _Deck, _mass_part_cards
+    single, sets = _mass_part_cards(_Deck(dynaImporter))
+    add = 0.0
+    if pid in single:
+        a, fin = single[pid]
+        a = fin - t["elem"] if fin > 0 else a
+        if a > 0 and t["geo"] > 0:
+            add += a
+            print(f"  PID {pid}: *ELEMENT_MASS_PART 질량 {a:g} 을 더한다")
+        else:
+            print(f"  PID {pid}: *ELEMENT_MASS_PART 의 더할 질량 {a:g} 또는 넓이·부피가 0 이다 — 세지 않는다")
+    for psid, a, fin, mwd in sets:
+        ps = (getattr(dynaImporter.partManager, "partSets", {}) or {}).get(psid)
+        pids = list(getattr(ps, "pids", None) or [])
+        if pid not in pids:
+            continue
+        terms = {}
+        with contextlib.redirect_stdout(io.StringIO()):   # 셋의 다른 파트는 몫을 나누려고만 잰다(알림은 그 파트 차례에)
+            for p in pids:
+                tp = t if p == pid else _part_mass_terms(dynaImporter, p)
+                if tp is not None and tp["tm"] is None:
+                    terms[p] = tp
+        key = "elem" if mwd == 1 else "geo"
+        tot = sum(tp[key] for tp in terms.values())
+        a = fin - sum(tp["elem"] for tp in terms.values()) if fin > 0 else a
+        if a <= 0 or tot <= 0 or pid not in terms:
+            print(f"  PID {pid}: *ELEMENT_MASS_PART_SET PSID {psid} 의 더할 질량 {a:g} 또는 나눌 바탕이 0 이다 — 세지 않는다")
+            continue
+        share = a * terms[pid][key] / tot
+        add += share
+        print(f"  PID {pid}: *ELEMENT_MASS_PART_SET PSID {psid} 몫 {share:g} 을 더한다 ({'요소 질량' if mwd == 1 else '넓이·부피'} 비례)")
+    return add
+
+
+def _part_mass_terms(dynaImporter, pid):
+    """파트 질량 항 → {"elem": 밀도 × 부피 + MAREA 질량 + 빔 질량, "volume": 솔리드 + 셸 부피, "geo": 솔리드 부피 + 셸 넓이
+    (*ELEMENT_MASS_PART 넓이·부피 나눔 바탕 — KooRigidBodyProperties 와 같다), "marea", "beam", "point": *ELEMENT_MASS(_NODE_SET),
+    "tm": *PART_…INERTIA… 카드 TM 또는 None, "keyword"} 또는 None(파트 없음·요소 매니저 없음)."""
     partMan = dynaImporter.partManager
     secMan = dynaImporter.sectionManager
 
     part = partMan.parts.get(pid) or getattr(partMan, 'partsRigid', {}).get(pid)
     if part is None:
         print(f"  Warning: PID {pid} not found")
-        return 0.0, 0.0
+        return None
 
     composite = getattr(part, "partType", "") == "PartComposite"
     # Material density
@@ -331,11 +404,11 @@ def _compute_part_mass_volume(dynaImporter, pid):
 
     # Section thickness (shell)
     shell_thickness, st = 0.0, [0.0] * 4
+    section = None if composite else secMan.sections.get(getattr(part, 'secid', 0))
     if composite:
         shell_thickness = sum(float(x) for x in getattr(part, "thicki", []) or [])
         st = [shell_thickness] * 4
     else:
-        section = secMan.sections.get(getattr(part, 'secid', 0))
         if section is not None:
             # SECTION_SHELL: T1/T2/T3/T4 평균
             ts = [getattr(section, attr, 0) for attr in ('T1', 'T2', 'T3', 'T4')]
@@ -344,43 +417,56 @@ def _compute_part_mass_volume(dynaImporter, pid):
             ts = [float(t) for t in ts if t is not None and float(t) > 0]
             if ts:
                 shell_thickness = sum(ts) / len(ts)
+    # 셸 MAREA(넓이당 비구조 질량 — *SECTION_SHELL 카드 2·*PART_COMPOSITE 카드 1), 빔 단면적·NSM(KooRigidBodyProperties 와 같은 읽기)
+    marea = float(getattr(part if composite else section, "marea", 0.0) or 0.0)
 
     # 요소 순회
-    total_volume, point_mass = 0.0, 0.0
+    total_volume, point_mass, shell_area, solid_volume, beam_length = 0.0, 0.0, 0.0, 0.0, 0.0
     elem_mgr = getattr(part, 'elementManager', None)
     if elem_mgr is None:
-        return 0.0, 0.0
+        return None
 
     for elem in elem_mgr.elements.values():
         try:
             cls_name = type(elem).__name__
             if cls_name in ('SolidElement',) or 'Solid' in cls_name:
-                total_volume += _solid_volume(elem)
+                v = _solid_volume(elem)
+                total_volume += v
+                solid_volume += v
             elif cls_name in ('FaceElement',) or 'Face' in cls_name or 'Shell' in cls_name:
                 # Shell: area × thickness
                 area = _face_area(elem)
+                shell_area += area
                 t = _element_thickness(elem, st)
                 t = shell_thickness if t is None else t
                 if t > 0:
                     total_volume += area * t
             elif getattr(elem, 'type', '') in ('POINT', 'POINT_NSET'):
                 point_mass += float(getattr(elem, 'mass', 0.0) or 0.0)   # *ELEMENT_MASS(_NODE_SET) — 셋 질량은 셋 전체
-            # LineElement / Beam: 무시 (사용자 결정 Q7)
+            elif getattr(elem, 'type', '') in ('LINE2', 'LINE3'):    # 빔 — 셋째 절점은 방향 절점(R16 *ELEMENT_BEAM N3)
+                a, b = elem.nodes[0], elem.nodes[1]
+                beam_length += float(np.linalg.norm([b.x - a.x, b.y - a.y, b.z - a.z]))
         except Exception as e:
             # 실패 시 그 요소만 스킵
             continue
 
-    cards = getattr(part, "inertiaCards", None)
-    if cards is not None:   # *PART_…INERTIA… — 몸체 질량은 카드 TM(요소 밀도 질량·절점 질량을 더하지 않는다)
+    beam_mass = 0.0
+    if beam_length > 0:
+        from KooCAEManager.KooRigidBodyProperties import _Deck, _beam_area
+        beam_a = _beam_area(section, _Deck(dynaImporter))
+        if beam_a is None:
+            print(f"  PID {pid}: 빔 단면적을 모른다(ELFORM {getattr(section, 'elform', '?')}) — 빔 질량을 세지 않는다")
+        else:
+            beam_mass = (rho * beam_a + float(getattr(section, "nsm", 0.0) or 0.0)) * beam_length
+    marea_mass = marea * shell_area if marea > 0 else 0.0
+
+    tm, cards = None, getattr(part, "inertiaCards", None)
+    if cards is not None:   # *PART_…INERTIA… — 몸체 질량은 카드 TM
         from KooCAEManager.KooDynaKeyword import _card_fields, _dyna_float
         tm = float(_dyna_float(_card_fields(next(iter(cards)), cards.fmt, 6)[3]))
-        print(f"  PID {pid}: {getattr(part, 'dynaPartKeyword', '*PART_INERTIA')} — 질량은 카드 TM={tm:g} (요소 밀도 질량 "
-              f"{total_volume * rho:g}·절점 질량 {point_mass:g} 은 세지 않는다)")
-        return tm, total_volume
-    if point_mass > 0:
-        print(f"  PID {pid}: *ELEMENT_MASS 질량 {point_mass:g} 을 더한다")
-    mass = total_volume * rho + point_mass
-    return mass, total_volume
+    return {"elem": total_volume * rho + marea_mass + beam_mass, "volume": total_volume, "geo": solid_volume + shell_area,
+            "marea": marea_mass, "beam": beam_mass, "point": point_mass, "tm": tm,
+            "keyword": getattr(part, 'dynaPartKeyword', '*PART_INERTIA')}
 
 
 def _element_thickness(elem, st):

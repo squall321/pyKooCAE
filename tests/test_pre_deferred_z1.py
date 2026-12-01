@@ -23,6 +23,8 @@
          KMM 꼴 카드)와 새 카드가 PID 마다 두 장 → 앞 카드를 지운다, 사용자 원문 카드는 그대로 + ⚠️ (c) thermal.dynamic_relaxation 이
          THERM DTMIN 자동값 0.01 을 켜지 않았다 → DROP 의 DR 게이팅처럼 켠다(명시 dtmin·ICPower pass1 규칙은 그대로)
   [A116] 진동 질량 _face_area 가 TRI6 셸의 앞 4 절점(가운데 절점 N4 포함)을 사각형으로 재 넓이가 컸다(꼭짓점 넓이 2 → 3) → 꼭짓점 셋
+  [A119] 진동 질량이 *ELEMENT_MASS_PART(_SET)·셸 MAREA·빔을 세지 않았다(빔만인 파트는 질량 0 → Force SF 0) → KooRigidBodyProperties
+         와 같은 규칙으로 더한다(부피 비 VolumeProportional 에는 예전처럼 빔을 넣지 않는다)
 """
 import json
 import os
@@ -516,8 +518,58 @@ def test_a116():
           2 in v and 3 in v and near(v[2][0], 2.0) and near(v[3][0], 1.0), str(v))
 
 
+# ── [A119] 진동 질량 — *ELEMENT_MASS_PART(_SET)·MAREA·빔 ──────────────────────────────
+def mass_deck(extra=""):
+    """솔리드(파트 1, 부피 1) + 셸(파트 2, 2×2·두께 0.5·MAREA 1e-9) + 빔(파트 3, 길이 2·ELFORM 1 사각 1×1 → 단면적 1), ton-mm-s
+    밀도 7.85e-9. extra 는 *END 앞에 넣는 카드."""
+    pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    pts += [(0, 0, 5), (2, 0, 5), (2, 2, 5), (0, 2, 5)] + [(0, 0, 10), (2, 0, 10), (0, 1, 10)]
+    nodes = "*NODE\n" + "".join(f"{i + 1:8d}{float(x):16.6f}{float(y):16.6f}{float(z):16.6f}\n" for i, (x, y, z) in enumerate(pts))
+    els = ("*ELEMENT_SOLID\n" + "".join(f"{v:8d}" for v in (1, 1, 1, 2, 3, 4, 5, 6, 7, 8)) + "\n"
+           + "*ELEMENT_SHELL\n" + "".join(f"{v:8d}" for v in (2, 2, 9, 10, 11, 12)) + "\n"
+           + "*ELEMENT_BEAM\n" + "".join(f"{v:8d}" for v in (3, 3, 13, 14, 15)) + "\n")
+    props = ("*PART\nsolid\n" + t1.f10(1, 1, 1) + "*PART\nshell\n" + t1.f10(2, 2, 1) + "*PART\nbeam\n" + t1.f10(3, 3, 1)
+             + "*SECTION_SOLID\n" + t1.f10(1, 1)
+             + "*SECTION_SHELL\n" + t1.f10(2, 2, 0.8333, 3) + t1.f10(0.5, 0.5, 0.5, 0.5, 0.0, "1.0e-9")
+             + "*SECTION_BEAM\n" + t1.f10(3, 1, 1.0, 2, 0) + t1.f10(1.0, 1.0, 1.0, 1.0, 0.0, 0.0)
+             + "*MAT_ELASTIC\n" + t1.f10(1, "7.85E-09", 210000, 0.3))
+    return "*KEYWORD\n" + nodes + els + props + extra + "*END\n"
+
+
+def test_a119():
+    print("[A119] 진동 질량에 *ELEMENT_MASS_PART(_SET)·셸 MAREA·빔 — KooRigidBodyProperties 와 같은 규칙(예전엔 세지 않았다)")
+    opt = ("*Inputfile\nmodel.k\n*Mode\nVIBRATION_LOAD,1\n**VibrationLoad,1\nDirection,Z\nLoadType,Force\nRelativeMode,Explicit\n"
+           "LoadCurve\n0.0,0.0\n0.001,100.0\nEndLoadCurve\nPartFactors\n1,1.0\n2,1.0\n3,1.0\nEndPartFactors\n**EndVibrationLoad\n*End\n")
+    near = lambda a, b: abs(a - b) <= 1e-4 * abs(b)   # 로그 'mass=' 는 유효 숫자 다섯(.4e)
+    mp = ("*ELEMENT_MASS_PART\n" + f"{1:8d}{2.0e-9:16.6e}{0.0:16.6e}{0:8d}\n"
+          + "*SET_PART_LIST\n" + t1.f10(1) + t1.f10(1, 2)
+          + "*ELEMENT_MASS_PART_SET\n" + f"{1:8d}{1.0e-8:16.6e}{0.0:16.6e}{0:8d}{0:8d}\n")
+    d, rc, log = t1.kmm("z1_a119", opt, model=mass_deck(mp))
+    v = vib_volumes(log)
+    check("(1) 파트 1(솔리드 7.85e-9) + *ELEMENT_MASS_PART 2e-9 + _SET 1e-8 의 넓이·부피 몫 1/5 → 1.185e-8 (예전 7.85e-9)",
+          rc == 0 and 1 in v and near(v[1][1], 1.185e-8), f"rc={rc} {v} " + log[-500:])
+    check("  파트 2(셸 1.57e-8) + MAREA 1e-9 × 넓이 4 + _SET 몫 4/5(8e-9) → 2.77e-8 (예전 1.57e-8)",
+          2 in v and near(v[2][1], 2.77e-8), str(v))
+    check("  파트 3(빔 단면적 1 × 길이 2 × 밀도) → 질량 1.57e-8 (예전 0 — Force SF 0 으로 하중이 빠졌다), 부피는 예전처럼 빔을 빼고 0",
+          3 in v and near(v[3][1], 1.57e-8) and v[3][0] == 0.0, str(v))
+    sf3 = [ln for ln in log.splitlines() if "PSID=" in ln and "(PID=3)" in ln]
+    check("  파트 3 SF = 1 ÷ 질량(예전 0)", bool(sf3) and "SF=0.0000e+00" not in sf3[0], str(sf3))
+    fin = "*ELEMENT_MASS_PART\n" + f"{1:8d}{0.0:16.6e}{1.0e-8:16.6e}{0:8d}\n"
+    d, rc, log = t1.kmm("z1_a119f", opt, model=mass_deck(fin))
+    v = vib_volumes(log)
+    check("(2) FINMASS 1e-8(파트 1) → 그 파트 질량 1e-8 (더할 질량 = FINMASS − 요소 질량)", rc == 0 and 1 in v and near(v[1][1], 1.0e-8),
+          f"rc={rc} {v} " + log[-300:])
+    mwd = ("*SET_PART_LIST\n" + t1.f10(1) + t1.f10(1, 2)
+           + "*ELEMENT_MASS_PART_SET\n" + f"{1:8d}{1.0e-8:16.6e}{0.0:16.6e}{0:8d}{1:8d}\n")
+    d, rc, log = t1.kmm("z1_a119m", opt, model=mass_deck(mwd))
+    v = vib_volumes(log)
+    e1, e2 = 7.85e-9, 1.57e-8 + 4e-9
+    check("(3) _SET MWD 1 → 요소 질량 비례(파트 1 몫 e1/(e1+e2))", rc == 0 and 1 in v and near(v[1][1], e1 + 1e-8 * e1 / (e1 + e2))
+          and near(v[2][1], e2 + 1e-8 * e2 / (e1 + e2)), f"rc={rc} {v}")
+
+
 TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113,
-         "A114A": test_a114a, "A114B": test_a114b, "A114C": test_a114c, "A116": test_a116}
+         "A114A": test_a114a, "A114B": test_a114b, "A114C": test_a114c, "A116": test_a116, "A119": test_a119}
 
 
 def main():
