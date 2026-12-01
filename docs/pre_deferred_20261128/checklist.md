@@ -15,7 +15,7 @@
 - [x] A07 *MAT_ELASTIC 카드 1.1(E<0) — 지금 rc 3, 카드 1.1 을 읽고 쓴다 · S · R21/cn:31 → **9c4d5f7 — 카드 1.1·DA·DB·K 읽고 씀**
 - [x] A10 *DEFINE_CURVE 점 카드 10칸 덱 traceback — 재현 덱 → KooDefine._curve_points 원인 → rc 1 · S · 초안:37 → **fa793b1 — 20칸에 두 값이면 🔴 rc 1, Fortran 꼴 수는 읽음**
 - [x] A12 비게 된 세그먼트·요소 셋 알림(63ce543 은 절점 셋만) · S · FR/cn:113 · R21/cn:52 → **1cd9d20 — 요소 셋(층 나누기)·세그먼트 셋 ⚠️, 출력 바이트 그대로**
-- [x] A14 *PARAMETER 남은 꼴 — d 지수·0 으로 시작하는 정수 식·쉼표 줄 안 <식>·문자형 값 공백·*_LOCAL 배치·DECOMPOSE 식 순서 · S~M · R21/cn:37 · FR/cn:134,153 → **29b1bc1 — d 지수·0 시작 정수·쉼표 줄 <식>·문자형 공백. *_LOCAL 배치·DECOMPOSE 차례는 알림만(일부)**
+- [x] A14 *PARAMETER 남은 꼴 — d 지수·0 으로 시작하는 정수 식·쉼표 줄 안 <식>·문자형 값 공백·*_LOCAL 배치·DECOMPOSE 식 순서 · S~M · R21/cn:37 · FR/cn:134,153 → **29b1bc1 — d 지수·0 시작 정수·쉼표 줄 <식>·문자형 공백. *_LOCAL 배치·DECOMPOSE 차례는 알림만(일부)** · R2 7a602e4 — DECOMPOSE_K 식 차례는 globals_after.k 로 고침(인라인 *_LOCAL 블록 알림은 그대로)
 - [x] A15 KooDynaResult 처방 운동 호출 인자 차례(호출 (node,1,2,lcid…) ↔ 정의 (name,node,dof,vad,lcid…)) · S · SPH/cn:95 → **1481c23 — 개발용 경로만, 출력 변화 없음**
 - [x] A16 사소한 결함 — *ELEMENT_MASS PID 미치환 & → PID 0, '&x' 하나뿐인 제목 거짓 경보, AddMatViscoelasticTitle 인자 뒤바뀜, 재질 오류 줄번호, _StoreWithID 열쇠≠lid · S · FR/cn:102,132 · fix_mat_title_mismatch → **99a20b6**
 - [x] A17 재현만(이미 풀렸을 수도) — 쉼표 MAT_ADD_EROSION MID 0, 쉼표 *ELEMENT_MASS, 덤프·DOE I10 표기, 셸 첫 줄 폭, 무마커 58칸 노드덱, IGA 인라인 경로 · S → **a55b476 — 덤프 9자리 I10·무마커 58칸 정수 좌표만 재현돼 고침, 나머지 넷은 재현 안 됨**
@@ -38,9 +38,9 @@
 - [x] A60 코너 폴더 이름을 비교하는 스크립트 확인 · S · upstream_patches/PR_BODY.md:71 → **확인만 — roll 이 이름에 들어가는 곳은 KMM 다각도 DROP 출력 파일뿐, 고칠 것 없음**
 
 ### R2 파라미터·인클루드
-- [ ] A03 보존 인클루드의 파라미터가 메인 원문에 숫자로 박힘 → &참조로(못 하면 알림) · M · FR/cn:102
-- [ ] A04 이름 SECID — R16 확인 뒤 이름→번호 · M · v130/cn:75
-- [ ] A02 *PARAMETER_LOCAL 통과 인클루드 안 *PART 를 쓰는 본 파일 요소 소실(rc 3) — 읽기 전용 등록, 출력은 *INCLUDE 그대로, 그 뒤 IGA 자동 보존 대문자 비교 · L · v126/cn:98 · R21/cn:55
+- [x] A03 보존 인클루드의 파라미터가 메인 원문에 숫자로 박힘 → &참조로(못 하면 알림) · M · FR/cn:102 → **a3208e9·cbdad0b·1b038d0 — 보존 인클루드 전역 파라미터를 쓰는 원문 블록·의존 식을 그 *INCLUDE 뒤에 &참조로(주 출력·MERGE_K), 모드가 고친 줄은 숫자**
+- [x] A04 이름 SECID — R16 확인 뒤 이름→번호 · M · v130/cn:75 → **5eb9be1 — R16 *PART Remark 7 이름 SECID 를 덱 단면 번호 다음 번호로(단면·*PART 같이), 쓰는 *PART 없으면 예전대로**
+- [x] A02 *PARAMETER_LOCAL 통과 인클루드 안 *PART 를 쓰는 본 파일 요소 소실(rc 3) — 읽기 전용 등록, 출력은 *INCLUDE 그대로, 그 뒤 IGA 자동 보존 대문자 비교 · L · v126/cn:98 · R21/cn:55 → **dc6976d·886fab8 — 통과 인클루드 *PART·단면·재질 읽기 전용 등록(external_include), IGA 자동 보존 대소문자 무시. IGA 4덱 모든 모드 바이트 같음. 중첩 *INCLUDE 는 아직**
 
 ### M1 좌표 카드 따라가기
 - [x] A21 TRANSFORM 이 원문 좌표 카드(DEFINE_BOX(_LOCAL)·VECTOR·SD_ORIENTATION·RIGIDWALL·IVG·CROSS_SECTION·*_INERTIA)도 옮기기(지금 알림만) · M~L · R21/cn:46 → **b561080 — 새 KooRawCoordTransform.py(모은 아핀 변환, 칸별 R16 뜻), 회전 뒤 전역 상자는 *DEFINE_BOX_LOCAL. 축마다 다른 배율의 법선·속도·텐서, BOX_ADAPTIVE, 원문 GEOMETRIC 강체벽은 알림으로 남김(일부)**
@@ -130,7 +130,7 @@
 - [x] A84 (smarttwinmcp-c8 요청 11-30) KooChainRun diagnose·status 가 simulation_index.json 을 다시 쓰지 않게 — 병합은 메모리로만, run·rerun 은 그대로 · S · C3 → **7a45157 — diagnose 는 병합을 메모리로만(status 는 원래 읽기만), rerun 은 그대로 씀**
 - [ ] A85 (M2 발견) Fast 차분 기록기(WriteStreamDeltaKeyword)가 새 *SET_SEGMENT 를 쓰지 않음 — 여러 각도 + RobustContact 덱이 없는 세그먼트 묶음을 가리킨 채 rc 0 · M
 - [ ] A86 (M2 발견) 여러 각도 + 모델 AUTOMATIC_GENERAL — 캐시 판에 원본 GENERAL 이 남고 각도 2 부터 변환이 안 됨, 비 Fast 여러 각도는 각도마다 만든 묶음을 되돌리지 않음 · M
-- [ ] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M
+- [ ] A87 (R1 발견) 필수 카드 2 가 없는 *MAT_ADD_EROSION 의 리더 덤프 IndexError, *INITIAL_STRESS_SOLID_SET LARGE=1, 통과 인클루드가 모드 덱에서 알림 없이 빠짐(B 후보) · S~M · R2 56d4044 — 통과 인클루드가 모드 덱에서 빠질 때 ⚠️(일부), 리더 둘은 R3
 - [ ] A88 (C1 발견) large-scale 의 후처리(deep·sphere)·health·provenance 배선, 종합 리포트가 project.output_dir 을 봄 · M
 
 - [ ] A90 (M1 발견) TRANSFORM 회전·거울이 방향 칸을 바꾸지 않고 알림도 없음 — SPC·처방 운동 DOF 1~8, *LOAD_NODE·*LOAD_BODY 방향, *INITIAL_VELOCITY(_NODE) 벡터, *ELEMENT_SOLID_ORTHO 벡터, 원문 빔 방향 벡터. 원문 처방 운동 SET 카드 3 이 파트 이동 모드를 안 따라감, SET_BOX 등 변형은 TRANSFORM 도 안 따라감 · M
@@ -150,6 +150,7 @@
 - [x] M1 → main(f9de64e)
 - [x] C2 → main(a4714f9)
 - [x] K1 → main(e40704d)
+- [x] R2 → main(1b038d0)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
