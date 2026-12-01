@@ -199,13 +199,13 @@
 - [x] A135 (Z1 발견) KMM 판 어긋남 검사(_unread_table_keys) 실패는 결정적인데 여전히 재시도 · S · C5 → **C5 39eadfc — 판 어긋남 실패도 KmmDeterministicError 길(KMM 3번 → 1번)**
 
 - [x] (K5 발견·고침, 범위 밖) RectangleFilletCut Hexa 판에 자름이 빠진 채 rc 0(자름 면이 판 면보다 0.5 아래) → 프리즘으로 세워 자름 1178fe1(부피 0.4 → 0.3536, 맞는 값 0.3534)
-- [ ] A136 (K5 발견) PKG Composite 층 줄이 파일 끝에 없으면 int('') ValueError traceback(Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Polynomial(Cut) Composite 꼴) · S
+- [x] A136 (K5 발견) PKG Composite 층 줄이 파일 끝에 없으면 int('') ValueError traceback(Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Polynomial(Cut) Composite 꼴) · S → **Z2 9eca5d9 — _read_pkg_composite_layers 하나로(파일 끝·빈 줄·칸 모자람·숫자 아님 🔴 rc 1), PKG 2364 개·실제 Composite 35 개 JSON 같음**
 
 - [ ] A137 (M5 발견) *MAT_ADD_PZELECTRIC 가져오기 UnboundLocalError 'mat'(기록기도 addPZElectric 을 안 씀) · S · R4 뒤
-- [ ] A138 (M5 발견) VIBRATION_LOAD 가 복합재 MAREA 를 float() 로 — Fortran 지수 꼴이면 traceback · S · Z2
-- [ ] A139 (M5 발견) 옵션 파일의 남은 float()·int() traceback(THERMAL_LOAD 최상위 키 등) · S~M · Z2
-- [ ] A140 (M5 발견) TRANSFORM 거울에서 요소·단면·복합재 층 각(BETA·B)을 안 옮김 · M · Z2
-- [ ] A141 (M5 발견) REMESH_TETRA 뒤 지운 절점을 가리키는 절점 셋을 정리 안 함 · S · Z2
+- [x] A138 (M5 발견) VIBRATION_LOAD 가 복합재 MAREA 를 float() 로 — Fortran 지수 꼴이면 traceback · S · Z2 → **Z2 778835a — _deck_real 이 _fortran_float, 수가 아니면 🔴**
+- [x] A139 (M5 발견) 옵션 파일의 남은 float()·int() traceback(THERMAL_LOAD 최상위 키 등) · S~M · Z2 → **Z2 573e27f — ImportOption 이 옵션 읽기 본문을 감싸 줄 번호·블록과 함께 🔴(종료 코드 1 표식 → KCR 재시도 안 함)**
+- [x] A140 (M5 발견) TRANSFORM 거울에서 요소·단면·복합재 층 각(BETA·B)을 안 옮김 · M · Z2 → **Z2 4cc94f9·a4d6fca·5f32fcf — R16 Remark 5 대로 층 각 B·요소 BETA 부호(AOPT 2·음수·3 등 조건), 정할 수 없는 꼴 ⚠️. 재질 카드 BETA 는 안 옮김(일부)**
+- [x] A141 (M5 발견) REMESH_TETRA 뒤 지운 절점을 가리키는 절점 셋을 정리 안 함 · S · Z2 → **Z2 9addb8a — _prune_node_sets(지운 절점 빼고 ⚠️, 비면 뺌, 원문 셋은 ⚠️ 만)**
 
 - [ ] A142 (C5 발견) part_doe.file 안의 enabled·apply_step 이 쓰이지 않음(get_apply_step 은 scenario.json 블록만, parse_part_doe 는 파일을 합치기 전에 enabled) · S
 - [ ] A143 (C5 발견, 🔴 조용한 실패) large-scale submit 에서 단계 배열 sbatch 가 실패하면 다음 단계에 --dependency=afterok:FAILED 를 쓴 채 내고 「✅ 모든 Array Job 제출 완료」·종료 0(LargeScaleDOEManager.run_large_scale_workflow, 조절 중 Ctrl-C 도) · S
@@ -213,6 +213,10 @@
 - [ ] A144 (R4 발견) *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR 가 해석 표시를 세우고도 출력에 안 씀(rc 0 소실, 실제 덱 3450 개에는 없음) · S · M6
 - [ ] A145 (R4 발견) 모드가 옵션 값으로 쓰는 제어·DB 칸이 깎임(예: DROP tFinal 0.0012345 → ENDTIM 1.234e-03) — 되살리기가 바뀐 칸만 값 지키는 표기로 · S~M · M6
 - [ ] A146 (R4 발견) KooDynaInt 도 숫자 아닌 글을 조용히 기본값으로 — A82(B17 알림)와 같게 · S · M6
+
+- [ ] A160 (Z2 발견) 얇은 셸 *PART_COMPOSITE 리더가 층 두께·B·MID 를 float()·int() 로 — Fortran 꼴이면 모든 KMM 모드 traceback · S · M6
+- [ ] A161 (Z2 발견, 조용한 실패) REMESH_TETRA 공유 절점(PreserveSharedNodes 기본 True)을 Point In Volume 으로 박아 HXT 실패 → 리메시 없이 rc 0 · S~M · M6
+- [ ] A162 (Z2 발견) M5 skip 알림이 키워드마다 첫 까닭만 · S · M6
 
 ### A37 리뷰가 찾은 것(체인·DTI·강체벽)
 - [ ] A147 (#1 e14, 🔴 조용한 손상) DTI 의 *DynamicRelaxation,True 가 사용자 *CONTROL_*·*DATABASE_* 를 모두 지움(질량 스케일링·HOURGLASS 사라짐) — 08ce963 부터 · F1
@@ -252,6 +256,7 @@
 - [x] M5 → main
 - [x] C5 → main
 - [x] R4 → main(KooPart 등 M5 와 다른 자리)
+- [x] Z2 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -304,6 +309,7 @@
 | B45 | (M5) *PART_TITLE(R16 에 없음 — 실제 덱 3개, 예제 생성 도구) 을 *PART 별칭으로 받을지 — 지금은 원문 그대로라 그 PID 요소 rc 3 + 까닭 ⚠️ | 별칭으로 받음 / 그대로 | 사용자 판단(LS-DYNA 확인 C-1) |
 | B46 | (R4) 셈하거나 돌린 값(TRANSFORM 이 돌린 *INITIAL_VELOCITY·IVG, RIGID_DROP_ENDTIME OMEGA)이 유효숫자 4자리 — 늘리면 DROP·DWI 출력이 바뀜 | 늘림 / 그대로 | 사용자 판단 |
 | B47 | (A37 #6 e08·e16) DTI 원복이 경우마다 다르게 틀림 — Plane 바닥은 기준점이 모두 바닥판이라 원복 안 됨, RigidWall 은 절점만 돌리고 응력은 안 돌림, DWI 는 기준점이 섞여 기울어짐. 원복을 할지·어떻게 할지 | 원복 끔 / 시편 절점 기준 + 응력도 돌림 / 그대로 | 사용자 판단 |
+| B48 | (Z2) REMESH_TETRA 뒤 파트 절점을 모두 담은 *SET_NODE 를 새 절점으로 바꿀지(요소 셋은 그렇게 함) — 지금은 지운 절점만 뺌 | 새 절점으로 / 빼기만(현행) | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
