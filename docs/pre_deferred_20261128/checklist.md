@@ -158,10 +158,10 @@
 - [ ] A105 (M3 발견, 🔴 조용한 소실) 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠짐 — KooConstrained.SetConstrained 의 'RIGID_BODY' 부분 문자열 비교, 해석 표시만 세워 원문으로도 안 나감 · S~M · M4
 - [ ] A106 (M3 남김) A34 한계 — 기준 덱 원문 벽 DISPLAY PID 를 PID 오프셋에 안 넣음, INTERFACE·LOAD·INITIAL·비반사 경계는 rc 3. PART_VALIDATION_SPLIT 검증 덱 접촉 SSTYP 4·절점 16.6f, REMESH_TETRA 낡은 요소 셋·EID 재사용, Fast 되돌림 절점 maxID · S씩
 
-- [ ] A107 (K2 발견) AIRMESH air.stl 방향 보정 — trimesh.contains 가 rtree 없어 늘 bbox 근사, ECAD CU.stp 공동 셸 75 중 20 이 안 뒤집힘(signed volume +0.29%). 감김수(AirMeshHexCore._winding)로 · S~M
-- [ ] A108 (K2 발견) PackageGenerator *Define 등 절 안 빈 줄 → IndexError traceback · S
-- [ ] A109 (K2 발견) 작업 폴더가 리포 밖이면 KooMeshManagerGMSH 가 `which gmsh` → ~/.local/bin/gmsh(모듈 없는 래퍼)로 PKG 메시 실패, 「gmsh 가 PATH 에 없다」 오해 메시지 · S
-- [ ] A110 (K2 발견) test_airmesh_regression T1 이 골든 예제 폴더에 산출을 남김 · S
+- [x] A107 (K2 발견) AIRMESH air.stl 방향 보정 — trimesh.contains 가 rtree 없어 늘 bbox 근사, ECAD CU.stp 공동 셸 75 중 20 이 안 뒤집힘(signed volume +0.29%). 감김수(AirMeshHexCore._winding)로 · S~M → **K3 ec7e8e9 — 감김수(_winding 을 AirMeshCore 로 옮김), ECAD CU.stp 공동 75 모두 뒤집힘(air.stl ↔ .msh 상대 2e-7)**
+- [x] A108 (K2 발견) PackageGenerator *Define 등 절 안 빈 줄 → IndexError traceback · S → **K3 ae864cd — 절 루프 9곳 빈 줄 건너뜀, **EndScript 뒤 빈 줄에서 뒤 절을 조용히 버리던 것도. 공백만 있는 줄은 예전 그대로(B38)**
+- [x] A109 (K2 발견) 작업 폴더가 리포 밖이면 KooMeshManagerGMSH 가 `which gmsh` → ~/.local/bin/gmsh(모듈 없는 래퍼)로 PKG 메시 실패, 「gmsh 가 PATH 에 없다」 오해 메시지 · S → **K3 3960321·9f7bb53 — 번들 gmsh 를 PATH 보다 먼저, PATH 로 떨어지면 ⚠️, 실패 알림 네 줄(쓴 gmsh·종료 상태·메시 파일·-version 진단)**
+- [x] A110 (K2 발견) test_airmesh_regression T1 이 골든 예제 폴더에 산출을 남김 · S → **K3 15ba269 — T1 이 시험 임시 폴더에서**
 
 - [ ] A111 (T1 발견) THERM + part_doe + angle_source 이면 _doe_part_moves 가 조건 단위 번호를 써 실제 DOE(조건×각도) 번호와 어긋남(Designer 기존 결함) · S~M
 - [ ] A112 (T1 발견) VIBRATION 이 THERM 뒤에 와도 넘겨받은 열하중을 정리하지 않음, VibrationSet.json scenario_mode 가 "%DROP%" 그대로 · S
@@ -173,6 +173,12 @@
 - [ ] A117 (R5 발견) RDE e2e 하네스의 v132 sha 지킴 판정 둘(b 키 없는 덱, e impacts.csv 46줄)이 main 기준으로 낡음(474b83a 에서도 FAIL) · S · Z1
 - [ ] A118 (R5 남김) INERTIA 없는 *PART 변형(_PRINT·_REPOSITION·_ATTACHMENT_NODES·_AVERAGED·_FIELD)·*PART_COMPOSITE_TSHELL 은 여전히 요소가 빠짐 — A01 꼴로 넓히기. 파트를 새로 만드는 모드는 관성 카드를 잃음 · M
 - [ ] A119 (R5 남김) 진동 질량이 *ELEMENT_MASS_PART(_SET)·MAREA·빔을 안 셈 · S · Z1
+
+- [ ] A120 (K3 발견) KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 리포 밖 작업 폴더에서 PATH 로 떨어짐 — A109 차례와 같게 · S · R6
+- [ ] A121 (K3 발견) PKG crackbox 블록이 endcrackbox 없이 파일이 끝나면 무한 루프 · S
+- [ ] A122 (K3 발견) AIRMESH P2 이산 기대값이 방향 보정 안 한 cavity.stl 을 써 ECAD CU.stp 에서 −1.9% 거짓 경고 · S
+- [ ] A123 (K3 발견) hex_core + delaunay 가 꼭짓점 맞닿은 상자 둘에서 _mesh_buffer gmsh segfault(리포트·폴백 없이 죽음) · S~M
+- [ ] A124 (K3 발견) PKG Defined 층 Tetra Cylinder 메시 실패 — 관리자에 SetPath·SetName 이 없어 Windows 기본 경로 `.\` (PackageLayer.py:455) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -188,6 +194,7 @@
 - [x] K2 → main
 - [x] T1 → main
 - [x] R5 → main(KooDynaAdvancedModification·KooMeshModifier·카탈로그는 T1 과 다른 자리)
+- [x] K3 → main
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -230,6 +237,8 @@
 | B35 | (V1) VIB 와 다른 모드를 섞은 mode_sequence 의 정책 | 허용 / 막음 | 사용자 판단 |
 | B36 | (R3) *MAT_LOW_DENSITY_FOAM_TITLE 이 빈 TC·HU·DAMP·SHAPE 를 R16 기본값(1e20·1·0.05·1) 대신 0 으로 씀 — 고치면 출력 값이 바뀜(실제 덱 4개는 모든 칸을 적어 영향 없음) | R16 기본값으로 / 그대로 | 사용자 판단 |
 | B37 | (M3) A27 SolidStructuredZSlack 의 뜻 — 사양이 없어 남은 코드·이름으로 「양 끝 단면 고정, 코사인 휨, 곡선 길이 = L × 길이 비」로 정함 | 이 뜻 확인 / 다른 뜻 | 사용자 확인 |
+| B38 | (K3) PKG 옵션 파일의 공백만 있는 줄 — 지금은 *Define 점 목록이 그 줄에서 끝나 뒤 점이 빠짐(rc 0). 빈 줄처럼 건너뛸지 | 건너뜀 / 그대로 | 사용자 판단 |
+| B39 | (K3) 모서리 맞닿은 상자 둘이 AIRMESH tetra 에서 E_STL_INVALID(비다양체 모서리) — 의도인지 | 그대로(의도) / 지원 | 사용자 확인 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
