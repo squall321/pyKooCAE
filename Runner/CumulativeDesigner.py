@@ -204,7 +204,8 @@ class CumulativeDesigner:
         # 파트 이동 DOE 축 파싱 (조건 축과 직교 — 아래 _process_* 에서 곱한다)
         # 블록이 없거나 enabled=false 면 빈 리스트 → 기존 경로 그대로 (회귀 0)
         self._part_moves = self._parse_part_doe(scenario_cfg.get("part_doe"))
-        self._part_move_apply_step = get_apply_step(scenario_cfg.get("part_doe"))
+        # A142 — 블록에 없으면 part_doe.file 의 apply_step (상대 경로 file 은 이동 파싱과 같이 scenario.json 기준)
+        self._part_move_apply_step = get_apply_step(self._part_doe_with_path(scenario_cfg.get("part_doe")))
         self._doe_part_moves = {}   # doe_index(0-based) → PartMoveCase
 
         # 누적 모드 및 스텝 수
@@ -985,12 +986,16 @@ class CumulativeDesigner:
         """part_doe 설정 파싱. file 은 scenario.json 기준 상대경로 허용."""
         if not part_doe_cfg:
             return []
+        return parse_part_doe(self._part_doe_with_path(part_doe_cfg))
+
+    def _part_doe_with_path(self, part_doe_cfg: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """part_doe 블록 — file 이 상대경로면 scenario.json 기준 절대경로로 바꾼 사본(아니면 그대로)."""
         cfg = part_doe_cfg
-        pf = cfg.get("file")
+        pf = (cfg or {}).get("file")
         if pf and not os.path.isabs(pf):
             cfg = dict(cfg)
             cfg["file"] = str(Path(self.scenario_dir) / pf)
-        return parse_part_doe(cfg)
+        return cfg
 
     def _part_move_pairs(self, n_conditions: int) -> List[tuple]:
         """조건 축 × 파트이동 축 → [(cond_idx, move_case|None, doe_index), ...]

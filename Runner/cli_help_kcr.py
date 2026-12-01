@@ -582,7 +582,7 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
             "(thermal_carry 와 무관 — 예전엔 열하중이 남아 진동 단계에서 온도 램프가 다시 돌았다).",
             "part_doe(파트 이동)를 함께 쓰면 apply_step 을 낙하·충격 스텝 번호로 줄 것 — 이동은 낙하·충격 스텝 설정에만 들어간다. "
             "apply_step(기본 1)이 THERM 스텝·스텝 수 밖이면 이동이 어디에도 들어가지 않아 prepare·validate-scenario 가 ⚠️ 한다"
-            "(멈추지는 않는다)."],
+            "(멈추지는 않는다). apply_step·enabled 는 part_doe 블록 값이 먼저, 없으면 part_doe.file 안의 값이다."],
      related=["VIBRATION"])
 
 REMAP = _scenario("Drop_Remap_Drop", DROP_SIM, {

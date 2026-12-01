@@ -341,8 +341,9 @@ condition = "{조건명}__{이동명}"        예: C1_Back_Right_Top__M0003
 | `sampling.nx`/`ny`/`nz` | 1 | (`grid`) 축별 분할 수. 총 조합 = nx·ny·nz |
 | `parts` | (필수) | (`lhs`/`grid`) `[{pid, dx, dy, dz}, ...]` |
 | `cases` | (필수) | (`explicit`) `[{name, moves:[{pid,dx,dy,dz}]}, ...]` |
-| `file` | — | 위 설정 전체를 담은 JSON 경로 |
+| `file` | — | 위 설정 전체를 담은 JSON 경로(scenario.json 기준 상대경로 허용). 파일 내용이 블록의 다른 키를 대신한다 |
 
+- **`file` 과 `enabled`·`apply_step` 의 차례** (2026-12-01 A142): scenario.json 블록에 있는 값 → 없으면 파일 안의 값 → 없으면 기본값(`true`·`1`). 블록이 `enabled: false` 면 파일을 읽지 않는다(없는 파일이어도 이동 축 없음). 예전엔 파일 안의 두 값을 읽지 않아 파일의 `enabled: false` 에도 이동 축이 생겼고(DOE 가 이동 수만큼 늘었다) 파일의 `apply_step` 대신 늘 1 이었다 — 파일에 두 키를 둔 시나리오는 이제 그 값대로 돈다.
 - `dx`/`dy`/`dz` 는 `[최소, 최대]` 또는 스칼라(고정 이동). **생략하면 그 축은 0**.
 - 좌표계는 모델 글로벌 XYZ, 단위는 모델 단위 그대로 (환산 없음).
 - `grid` 는 전 파트가 같은 격자 인덱스를 공유한다. 파트마다 독립 격자를 쓰면

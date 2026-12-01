@@ -11,6 +11,11 @@
          뒤 종료 0 이었다 → 못 낸 단계부터 내지 않는다(그 뒤 단계 스크립트·runid 단계 폴더도 만들지 않는다), 낸 배열만 jobs.json
          (낸 것이 없으면 쓰지 않는다 — 있던 jobs.json 그대로), 🔴 한 줄(못 낸 단계·안 낸 단계·복구 길) 뒤 종료 1, 종합 리포트 잡은
          내지 않는다. LargeScaleDOEManager 를 홀로 돌릴 때도 종료 1. 성공하는 제출은 C5 의 15 경로 GOLDEN 그대로
+  [A142] part_doe.file 안의 enabled·apply_step 이 쓰이지 않았다(get_apply_step 은 scenario.json 블록만 읽고, parse_part_doe 는
+         파일을 합치기 전에 enabled 를 봤다) → 파일 값도 읽는다 — 차례는 scenario.json 블록 값 > 파일 값 > 기본값(enabled true·
+         apply_step 1). 블록이 enabled false 면 파일을 읽지 않는다(없는 파일도 예전처럼 []). Designer(prepare·validate-scenario)는
+         상대 경로 file 을 scenario.json 기준으로 풀어 두 값에 같이 쓴다 — 파일 apply_step 이 이동 표 스텝 키·A133 알림·러너 스텝
+         설정까지, 파일 enabled false 면 이동 축이 없다. 파일에 두 키가 없으면 예전 그대로
 """
 import json
 import os
@@ -217,7 +222,88 @@ def test_a143():
           and "✅ 모든 Array Job 제출 완료" not in out, f"code={code} {sbatch_scripts(rec)} {out[-500:]}")
 
 
-TESTS = {"A143": test_a143}
+# ── [A142] part_doe.file 안의 enabled·apply_step ─────────────────────────────────
+def moves_file(tmp, name="moves.json", **extra):
+    """part_doe.file 내용(이동 둘 — C5 A133 과 같은 케이스) + extra 키 → 파일 이름(상대)."""
+    Path(tmp, name).write_text(json.dumps(dict(c5.CASES, **extra), ensure_ascii=False), encoding="utf-8")
+    return name
+
+
+def test_a142():
+    print("[A142] part_doe.file 안의 enabled·apply_step 을 읽는다 — scenario.json 블록 값이 있으면 그쪽이 먼저")
+    from Runner.PartMoveDOE import parse_part_doe, get_apply_step
+    tmp = new_tmp("c6_a142_unit_")
+    f_off, f_s2, f_plain = (str(Path(tmp, moves_file(tmp, n, **kw)))
+                            for n, kw in (("off.json", {"enabled": False}), ("s2.json", {"apply_step": 2}), ("plain.json", {})))
+    missing = str(Path(tmp, "nope.json"))
+
+    def names(cs):
+        return [c.name for c in cs]
+    check("(1) 파일 enabled false · 블록에 enabled 없음 → 이동 없음 [] (예전엔 파일의 이동 둘을 썼다)",
+          parse_part_doe({"file": f_off}) == [], names(parse_part_doe({"file": f_off})))
+    check("  파일 apply_step 2 · 블록에 없음 → 2 (예전 1)", get_apply_step({"file": f_s2}) == 2, get_apply_step({"file": f_s2}))
+    check("  블록 값이 먼저 — 블록 enabled true + 파일 false → 이동 둘 · 블록 apply_step 3 + 파일 2 → 3",
+          names(parse_part_doe({"file": f_off, "enabled": True})) == ["MA", "MB"]
+          and get_apply_step({"file": f_s2, "apply_step": 3}) == 3)
+    check("  블록 enabled false 면 파일을 읽지 않는다 — 없는 파일이어도 [] · apply_step 1 (예전 그대로)",
+          parse_part_doe({"file": missing, "enabled": False}) == [] and get_apply_step({"file": missing, "enabled": False}) == 1)
+    try:
+        parse_part_doe({"file": missing})
+        err = None
+    except FileNotFoundError as e:
+        err = e
+    check("  켜진 블록의 없는 파일은 예전처럼 FileNotFoundError", err is not None and "part_doe.file" in str(err), repr(err))
+    check("  파일에 두 키가 없으면 예전 그대로 — 이동 둘 · apply_step 1 · file 없는 블록도 그대로(apply_step 2 → 2)",
+          names(parse_part_doe({"file": f_plain})) == ["MA", "MB"] and get_apply_step({"file": f_plain}) == 1
+          and get_apply_step(dict(c5.CASES, apply_step=2)) == 2 and get_apply_step(None) == 1)
+
+    # (2) Designer — THERM → DROP + part_doe.file(상대 경로) 안의 apply_step 2 → 이동이 낙하 스텝에, A133 알림 없음
+    tmp = new_tmp("c6_a142_therm_")
+    user = t1.therm_user(tmp, ["HOT"], seq=("THERM", "DROP"))
+    user["scenarios"][0]["part_doe"] = {"file": moves_file(tmp, apply_step=2)}
+    rc, out, _t = t1.designer_prepare(tmp, user)
+    moves = rc["scenario"].get("doe_part_moves", {})
+    check("(2) THERM→DROP + part_doe.file 의 apply_step 2 → 이동 표가 스텝 2 키 · A133 ⚠️ 없음 · '이동 적용 스텝: 2'",
+          bool(moves) and all(list(v) == ["2"] for v in moves.values()) and not c5.warn_lines(out)
+          and "이동 적용 스텝: 2" in out, f"{str(moves)[:300]} {out[-600:]}")
+    files = t1.runner_step_configs(rc, structural=False)
+    got = sorted(n for n, t in files.items() if "PART_TRANSLATE" in t)
+    check("  러너 스텝 설정 — 이동이 낙하 스텝(S002)에 들어간다(예전엔 THERM 스텝 키라 어디에도 없었다)",
+          got == ["DOE001_S002", "DOE002_S002"], str(got))
+
+    # (3) 같은 시나리오 — 블록 apply_step 1 이 파일 apply_step 2 보다 먼저: 예전처럼 스텝 1 키 + A133 ⚠️
+    tmp = new_tmp("c6_a142_block_")
+    user = t1.therm_user(tmp, ["HOT"], seq=("THERM", "DROP"))
+    user["scenarios"][0]["part_doe"] = {"file": moves_file(tmp, apply_step=2), "apply_step": 1}
+    rc, out, _t = t1.designer_prepare(tmp, user)
+    moves = rc["scenario"].get("doe_part_moves", {})
+    check("(3) 블록 apply_step 1 + 파일 apply_step 2 → 블록 값(스텝 1 키) · A133 ⚠️ 한 줄",
+          bool(moves) and all(list(v) == ["1"] for v in moves.values()) and len(c5.warn_lines(out)) == 1,
+          f"{str(moves)[:300]} {out[-600:]}")
+
+    # (4) DROP 만 + part_doe.file 의 enabled false → 이동 축 없음 — part_doe 없는 같은 시나리오와 같은 runner_config
+    tmp = new_tmp("c6_a142_off_")
+    user = t1.therm_user(tmp, ["HOT"], seq=("DROP",), angles=2)
+    _rc0, _o0, text0 = t1.designer_prepare(tmp, user)
+    user["scenarios"][0]["part_doe"] = {"file": moves_file(tmp, enabled=False)}
+    rc, out, text = t1.designer_prepare(tmp, user)
+    check("(4) DROP 만 + part_doe.file 의 enabled false → 이동 축 없음(doe_part_moves 없음) · runner_config 가 part_doe 없는 것과 "
+          "바이트 같다 (예전엔 DOE 가 이동 수만큼 늘었다)",
+          "doe_part_moves" not in rc["scenario"] and text == text0, f"doe_count {rc['scenario'].get('doe_count')} "
+          f"vs {_rc0['scenario'].get('doe_count')}")
+
+    # (5) validate-scenario 명령 — 다른 작업 폴더에서 불러도 상대 경로 file 을 scenario.json 기준으로 풀어 apply_step 을 읽는다
+    tmp = new_tmp("c6_a142_cli_")
+    user = t1.therm_user(tmp, ["HOT"], seq=("THERM", "DROP"))
+    user["scenarios"][0]["part_doe"] = {"file": moves_file(tmp, apply_step=2)}
+    sc = Path(tmp, "scenario.json")
+    sc.write_text(json.dumps(user, ensure_ascii=False, indent=1), encoding="utf-8")
+    code, out = t1.cli(["validate-scenario", str(sc)], cwd=os.path.dirname(tmp))
+    check("(5) validate-scenario(작업 폴더 = scenario.json 의 부모 밖) → 종료 0 · A133 ⚠️ 없음(파일 apply_step 2 = DROP) · ✅",
+          code == 0 and not c5.warn_lines(out) and "✅" in out, f"code={code} {out[-600:]}")
+
+
+TESTS = {"A143": test_a143, "A142": test_a142}
 
 
 def main():

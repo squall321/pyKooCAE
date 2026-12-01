@@ -223,7 +223,8 @@ def parse_part_doe(config: Optional[dict]) -> List[PartMoveCase]:
             - sampling: { method: "lhs"|"grid"|"explicit", ... }
             - parts: [{pid, dx, dy, dz}, ...]        (lhs/grid)
             - cases: [{name, moves:[...]}, ...]      (explicit)
-            - file: JSON 파일 경로 (내용이 위 설정 전체를 대체)
+            - file: JSON 파일 경로 (내용이 위 설정 전체를 대체 — enabled·apply_step 은 이 블록에 있으면 그 값이 먼저,
+                    없으면 파일 값)
 
     Returns:
         PartMoveCase 리스트 (비활성 시 [])
@@ -239,19 +240,11 @@ def parse_part_doe(config: Optional[dict]) -> List[PartMoveCase]:
     if not config.get("enabled", True):
         return []
 
-    # 파일 참조 — 이동 케이스를 별도 파일로 관리할 때
-    src_file = config.get("file")
-    if src_file:
-        if not os.path.exists(src_file):
-            raise FileNotFoundError(f"part_doe.file 을 찾을 수 없습니다: {src_file}")
-        with open(src_file, encoding="utf-8") as f:
-            doc = json.load(f)
-        merged = dict(doc)
-        # enabled/apply_step 은 scenario.json 쪽 지정을 우선한다
-        for k in ("enabled", "apply_step"):
-            if k in config:
-                merged[k] = config[k]
-        config = merged
+    # 파일 참조 — 이동 케이스를 별도 파일로 관리할 때. 블록에 enabled 가 없으면 파일의 enabled 를 본다
+    # (A142 — 예전엔 파일을 합치기 전에만 봐 파일의 enabled false 가 쓰이지 않았다)
+    config = _with_file(config)
+    if not config.get("enabled", True):
+        return []
 
     sampling = config.get("sampling") or {}
     method = str(sampling.get("method", "lhs")).lower()
@@ -277,12 +270,32 @@ def parse_part_doe(config: Optional[dict]) -> List[PartMoveCase]:
         f'lhs | grid | explicit 중 하나여야 합니다.')
 
 
+def _with_file(config: dict) -> dict:
+    """part_doe.file 이 있으면 파일 내용에 블록의 enabled·apply_step 을 얹은 설정(블록 값이 먼저, 없으면 파일 값), 없으면 그대로."""
+    src_file = config.get("file")
+    if not src_file:
+        return config
+    if not os.path.exists(src_file):
+        raise FileNotFoundError(f"part_doe.file 을 찾을 수 없습니다: {src_file}")
+    with open(src_file, encoding="utf-8") as f:
+        doc = json.load(f)
+    merged = dict(doc)
+    # enabled/apply_step 은 scenario.json 쪽 지정을 우선한다
+    for k in ("enabled", "apply_step"):
+        if k in config:
+            merged[k] = config[k]
+    return merged
+
+
 def get_apply_step(config: Optional[dict]) -> int:
-    """이동을 적용할 스텝 번호 (기본 1).
+    """이동을 적용할 스텝 번호 (기본 1). 블록에 없으면 part_doe.file 의 apply_step (A142 — 예전엔 블록만 읽었다).
+    블록이 enabled false 면 파일을 읽지 않는다(이동이 없어 쓰이지 않는다).
 
     누적 step>=2 는 이전 스텝의 *_dti.k(이미 이동된 변형 형상)를 입력으로 쓰므로
     재적용하면 이동량이 누적된다. 그래서 기본값이 1 이다.
     """
     if not config:
         return 1
+    if "apply_step" not in config and config.get("enabled", True):
+        config = _with_file(config)
     return int(config.get("apply_step", 1))
