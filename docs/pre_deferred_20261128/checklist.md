@@ -253,13 +253,14 @@
 - [x] A183 (F3 발견) KCR StepConfigBuilder 가 따로 만드는 DTI 설정은 F3 의 *Remove…byID 지시 줄을 안 적음(누적 러너는 KMM 이 쓴 파일이라 괜찮음 — large-scale 은 C7 A159 와 같이), 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움 · S → **C7 2df488b(A159) — large-scale 도 KMM 이 쓴 DTI 설정을 써서 F3 지시 줄이 들어감(시험 확인). 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움(한계로 남김)**
 - [x] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S → **C7 ef280a6 — parts_from_scenario 가 C6 의 PartMoveDOE._with_file 로 prepare 와 같은 차례(블록 → 파일 → true, 상대 경로는 scenario.json 기준), 못 읽으면 🔴 파트 추출 실패 한 줄(종료 코드 1). 예전엔 블록 cases 와 file 이 함께면 harvest·prepare 가 다른 파트를 봄**
 - [x] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M → **C7 1a557ab — submit 실패 길에서 jobs.json 에 unsubmitted(못 낸 단계·자원·data_root·runner_config sha256)를 남기고, rerun 이 앞 단계가 끝난 뒤 같은 설정으로 스크립트·단계 폴더를 만들어 afterok 사슬로 냄. runner_config 가 바뀌었으면 🔴 로 멈춤, 옛 기록은 예전 그대로**
-- [ ] A184 (C7 발견, 🔴 조용한 실패) large-scale 이 시나리오의 THERM·IMPACT·VIB 단계도 말없이 DROP 설정으로 돈다 — submit 에서 막거나 알리기 · S
-- [ ] A185 (C7 발견) large-scale 이 preserve_includes·part_doe 이동을 단계 설정에 안 넘기고 상대 *INCLUDE 도 안 옮김 · S~M
-- [ ] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S
-- [ ] A187 (C7 발견, 보고만) Runner/DirectInputWorkflow.py(KCR 이 안 부르는 옛 도구)도 '--input=' 꼴이라 돌지 않음 · S
-- [ ] A188 (C7 발견) large-scale 에서 KooChainRun health 가 finish-step 기록이 없으면 덱 없이 판정 — 이제 Run_1/DropSet.k 로 잡을 수 있음 · S
+- [x] A184 (C7 발견, 🔴 조용한 실패) large-scale 이 시나리오의 THERM·IMPACT·VIB 단계도 말없이 DROP 설정으로 돈다 — submit 에서 막거나 알리기 · S → **C8 6a993779 — large-scale 은 DROP 만 지원(코드 확인). DROP 아닌 스텝(THERM·IMPACT·VIBRATION·REMAP)이 있으면 submit --mode large-scale·LargeScaleDOEManager 홀로·validate-scenario --mode large-scale(새 옵션, 기본 cumulative) 이 🔴 한 줄(일반 submit --mode cumulative 안내) 뒤 종료 1, 아무것도 만들지 않음**
+- [x] A185 (C7 발견) large-scale 이 preserve_includes·part_doe 이동을 단계 설정에 안 넘기고 상대 *INCLUDE 도 안 옮김 · S~M → **C8 83fabc9c — 누적 러너와 대조해 빠진 셋(doe_part_moves·preserve_includes·스텝 thermal_carry)을 넘김 — 🔴 part_doe DOE 들이 이동 없이 같은 덱으로 돌던 조용한 중복. 상대 *INCLUDE 는 KMM 이 덱에 풀어 담아 옮길 것 없음**
+- [x] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S → **C8 701fb60c — 🔴 더 큰 것을 찾음: 모델 폴더가 읽기 전용이면 리더 덤프 쓰기에서 PermissionError 로 KMM 종료 1 → 누적 러너·large-scale 모두 1 단계 DOE 전부 실패. 부산물은 읽는 곳 없음(strace), 동시 쓰기는 해석 입력에 안 닿음(DOE 넷 동시 = 차례 실행과 같음). KMM: RunDirectoryMode 이고 마지막 모드가 DROP·DWI·THERM·VIB 면 덤프는 os.devnull, 기본 출력(인클루드 사본 포함)은 안 씀 — Run 폴더 파일은 바이트 같음. 노드에서 풀리려면 v143 빌드**
+- [x] A187 (C7 발견, 보고만) Runner/DirectInputWorkflow.py(KCR 이 안 부르는 옛 도구)도 '--input=' 꼴이라 돌지 않음 · S → **C8 보고만 — KooChainRun·Runner 어디서도 import 안 함, 빌드 스크립트 --include-module 로 묶여만 있음, 부르는 곳은 Examples 의 --dry-run 하나. .k 모델을 --input= 으로 넘기는 다른 꼴이라 C7 처럼 고칠 대상 아님. 뺄지는 B28(죽은 코드 — 보고만) 정책**
+- [x] A188 (C7 발견) large-scale 에서 KooChainRun health 가 finish-step 기록이 없으면 덱 없이 판정 — 이제 Run_1/DropSet.k 로 잡을 수 있음 · S → **C8 8bdeb4f8 — 덱은 provenance 덱 → 없으면 Run_1/DropSet.k → 둘 다 없으면 예전대로. health <runner_config>·runid/Step 둘 다, 판정 규칙(KCR_HEALTH) 그대로**
 - [ ] A189 (F4 발견, 예전부터) KMM 이 새로 매기는 곡선 번호(maxid+1)가 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE 번호를 비켜 가지 않아 같은 LCID 가 두 벌(probe: 곡선 1·5·6 + 원문 FUNCTION 7 → DWI 벽 곡선 7) · S
 - [ ] A190 (F4 발견, 물리 오류) THERM → THERM 에서 앞 단계 KMM Ambient(Ambient_temp_curve·*BOUNDARY_CONVECTION_SET·_TEMPERATURE_SET·그 셋)가 남아 2 단계부터 대류가 두 번 걸림(THERM → DROP 에도 남음) — 새 THERM 단계가 Ambient 를 걸면 앞 단계 KMM Ambient 를 지우는 보수적 규칙으로 · S~M
+- [ ] A191 (C8 발견) preserve_includes 를 Designer 가 runner_config 로 옮기지 않음(손으로 넣어야만 쓰임) · DROP RunDirectoryMode 에서 보존 인클루드 파트를 요소가 쓰면 KMM 종료 3(알려진 A87 한계, 누적·large-scale 같음) · REMESH_TETRA 오류 문구가 scenario.json 의 preserve_includes 를 고치라고 잘못 안내 · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -292,6 +293,7 @@
 - [x] F3 → main(d5f8928 — KooDynaAdvancedModification·KooMeshImporter·kmm_catalog 가 F2 와 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 f3·f2·f1·cumulative_chain 등 통과)
 - [x] C7 → main(1a557ab — KCR 만, 다시 얹은 나무에서 KCR 시험 18개 통과)
 - [x] F4 → main(bb317ac — KMM 만, 다시 얹은 나무에서 f4·f3·f1·f2·cumulative_chain·thermal_chain 등 통과)
+- [x] C8 → main(8bdeb4f8 — KCR + KooMeshModifier.py 17줄·KooMeshImporter 1줄, 다시 얹은 나무에서 KCR·KMM 시험 38개 통과)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
