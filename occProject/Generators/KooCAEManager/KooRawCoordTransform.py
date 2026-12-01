@@ -21,7 +21,8 @@ A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상�
 좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가 따라간다.
 재질 방향(미룬 일 A125): *MAT 카드의 AOPT 뜻대로 — 1·4 의 점 P 는 점, 2·3·4 의 벡터 a·v·d 는 방향 규칙(_MAT_AXES 의 재질, 원문과 해석한
 *MAT_COMPOSITE_DAMAGE·_ENHANCED_), 0·음수는 절점·좌표계가 따라간다. 거울의 재질 카드 각·AOPT 0 축·이방성 강성과 카드 차례를 읽지 않는
-AOPT 재질은 ⚠️. 거울의 셸·두꺼운 셸 층 각 B·요소 BETA 는 그 재질 기준축이 거울상으로 가면 부호를 바꾼다(미룬 일 A140 — mirror_angles). 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
+AOPT 재질은 ⚠️. 거울의 셸·두꺼운 셸 층 각 B·요소 BETA 는 그 재질 기준축이 거울상으로 가면 부호를 바꾼다(미룬 일 A140 — mirror_angles).
+원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
 
@@ -1207,7 +1208,8 @@ class _Mover:
         return out
 
     def _angle_status(self):
-        """(역할, ID, 셸|두꺼운 셸) → ("flip"|"free"|"keep", 까닭) — mirror_angles 의 재질 판정(덱의 해석·원문·읽기 전용 재질을 한 번 훑는다)."""
+        """(역할, ID, shell|tshell|solid) → ("flip" 부호를 바꾼다|"same" 그대로 맞다|"free" 등방|"keep" 정할 수 없다, 까닭) — mirror_angles 의
+        재질 판정(덱의 해석·원문·읽기 전용 재질을 한 번 훑는다)."""
         imp, dk = self.imp, self.dk
         known = {k: ("rec",) + v for k, v in self.matrec.items()}
         weak = {}   # 등방 — 같은 ID 가 다른 꼴로 적혔으면 그쪽이 앞선다
