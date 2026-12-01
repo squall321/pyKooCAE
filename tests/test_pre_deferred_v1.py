@@ -6,7 +6,19 @@
 
   [GOLDEN] 새 키가 없는 기존 시나리오 — runner_config·러너 step config·KMM VIBRATION_LOAD 덱이 바꾸기 전 코드와 바이트 동일
       (진동 explicit_factors·dict 꼴·per_cap·circuit_group(Examples/scenario_examples/vibration_example.json)·2 스텝·"VIB" 별칭,
-       DROP Test_005(100 DOE)·피보나치 1200(DOE > 1000). 임시 폴더는 <TMP> 로 바꿔 잰다)
+       DROP Test_005(100 DOE)·피보나치 1200(DOE > 1000). 임시 폴더는 <TMP> 로 바꿔 잰다. 기준 나무 =
+       /data/koopark/Test_pre_deferred_20261128/v1_base_a4714f9 — 이 파일을 거기 tests/ 에 두고 --print-golden)
+  [A83] environment.max_doe_count — 없으면 기본 500 + ⚠️ 한 줄(runner_config 바이트 그대로), 넘으면 DOEExplosionError ·
+      prepare 종료 2(traceback 없음), 틀린 값 ValueError, DROP 은 가드 밖, VIBRATION·VIB 의 DOE = 케이스 수(옛 26 결함 없음)
+  [A62] relative_mode — per_cap·circuit_group(별칭·회로별 reference_part)·explicit_factors 의 VolumeProportional 이 PartList 로,
+      멈춤 7종(MassProportional·모르는 글·계수≠1·reference_part 밖 …), Explicit + reference_part ⚠️, KMM 까지 부피 비 SF
+  [A61] cap_combination — C(10,3) 차례·이름·계수, 가드(같음 통과·넘음·C(50,5) 즉시 멈춤), --yes·TTY y/엔터, 틀린 입력, CLI 2/0
+  [A65] base_curve csv·csv_file·library_lookup(주석·BOM·머리 줄·열·틀린 곡선 8종), curve_library(곡선마다 DOE, 가드가 읽기 전)
+  [A66] list-vibration-sources(--json)·validate-scenario(0/1/2/3, runner_config 안 씀), 모르는 키 ⚠️(prepare 도)
+  [A64] CircuitSuggester(규칙·--token·MinimumModel.k·배터리 같은 이름)·suggest-circuits 명령, 자동 적용 길 없음
+  [VIBALIAS] mode_sequence "VIB" 스텝이 VIBRATION_LOAD 블록·VibrationSet.k (묶음 중 발견)
+  [A68] 진동 DOE > 1000 → vibration_common + doe_index.jsonl, 러너 step config 가 표를 넣은 경우와 같음, 옮긴 폴더·파일 없음
+  [A63] KMM LoadTarget NodeSet·SegmentSet(SF 계수÷절점 수·계수÷넓이, 멈춤 5종, 파서), 소스 node_set·segment_set, 끝까지
 """
 import contextlib
 import copy
