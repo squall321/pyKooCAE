@@ -952,6 +952,116 @@ def test_a64():
     check("Designer 가 suggested_circuits 를 읽는 길이 없다(검토 강제)", not _re.search(r"suggest", src))
 
 
+# ── [A68] 진동 DOE > 1000 — doe_index.jsonl ─────────────────────
+def runner_step_config_for(rc, does, config_path=None):
+    """러너 _create_step_config — DOE 목록만. config_path 를 주면 러너에 넣는다(옮긴 폴더 찾기)."""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    out = rc["project"]["output_dir"]
+    os.makedirs(out, exist_ok=True)
+    r = CumulativeScenarioRunner.__new__(CumulativeScenarioRunner)
+    r.config, r.output_dir, r.run_id, r.input_dir = rc, out, "t", os.path.dirname(out)
+    r.config_path = config_path
+    r._get_prev_run_dir = lambda doe, step: None
+    files = {}
+    logging.disable(logging.CRITICAL)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            for doe in does:
+                for st in rc["scenario"]["steps"]:
+                    p = r._create_step_config(doe, st)
+                    files[os.path.basename(p)] = Path(p).read_text(encoding="utf-8")
+    finally:
+        logging.disable(logging.NOTSET)
+    return files
+
+
+def test_a68():
+    import Runner.CumulativeDesigner as CD
+    print("[A68] 진동 DOE > 1000 — DOE 표를 doe_index.jsonl 로(곡선은 runner_config 에 한 번), 러너는 제 DOE 줄만 읽는다")
+    long_curve = {"kind": "inline", "points": [[i * 1e-5, (i % 7) * 10.0] for i in range(200)]}
+    src = dict(per_cap_n(1001), base_curve=long_curve)
+    tmp = new_tmp("v1_a68_big_")
+    try:
+        rc, out, text = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 2000}))
+        sc = rc["scenario"]
+        idx = sc.get("doe_index_file", "")
+        lines = Path(idx).read_text(encoding="utf-8").splitlines() if idx and os.path.exists(idx) else []
+        e1 = json.loads(lines[0]) if lines else {}
+        good = ("doe_vibrations" not in sc and sc.get("vibration_common", {}).get("load_curve") == long_curve["points"]
+                and idx == os.path.join(tmp, "doe_index.jsonl") and len(lines) == 1001
+                and e1 == {"doe": "1", "steps": ["1"], "case_name": "VIB_CAP_1", "factors": {"1": 1.0}}
+                and json.loads(lines[-1])["case_name"] == "VIB_CAP_1001" and text.count('"load_curve"') == 1
+                and "doe_index.jsonl" in out and sc["doe_count"] == 1001)
+    except Exception as e:  # noqa: BLE001
+        good, sc, out = False, {}, repr(e)
+    check("DOE 1001 → doe_vibrations 없음 · vibration_common(곡선 한 번) · doe_index.jsonl 1001 줄 · 안내 한 줄", good,
+          f"{list(sc)[:12]} {out[-300:]}")
+    try:
+        big = len(text)
+        steps = runner_step_config_for(rc, [1, 500, 1001])
+        real_t = CD.VIB_STREAM_THRESHOLD
+        CD.VIB_STREAM_THRESHOLD = 10 ** 9
+        try:
+            tmp2 = new_tmp("v1_a68_ref_")
+            rc2, _, text2 = designer_prepare(tmp2, vib_user(tmp2, src, env={"max_doe_count": 2000}))
+        finally:
+            CD.VIB_STREAM_THRESHOLD = real_t
+        ref = runner_step_config_for(rc2, [1, 500, 1001])
+        same = {k: steps[k].replace(tmp, "<T>") == ref[k].replace(tmp2, "<T>") for k in ref}
+        good = all(same.values()) and len(same) == 3 and big * 20 < len(text2)
+    except Exception as e:  # noqa: BLE001
+        good, same, big, text2 = False, repr(e), 0, ""
+    check("러너 step config(DOE 1·500·1001) == 표를 runner_config 에 넣은 경우 · runner_config 20 배 넘게 작다",
+          good, f"{same} {big} vs {len(text2)}")
+    # 문턱 = 1000 이하면 예전 그대로(doe_vibrations, 파일 없음)
+    tmp = new_tmp("v1_a68_1000_")
+    rc, out, _ = designer_prepare(tmp, vib_user(tmp, per_cap_n(1000), env={"max_doe_count": 2000}))
+    check("DOE 1000(문턱과 같음) → 예전 그대로 doe_vibrations · doe_index 없음",
+          "doe_vibrations" in rc["scenario"] and "doe_index_file" not in rc["scenario"]
+          and not os.path.exists(os.path.join(tmp, "doe_index.jsonl")), str(list(rc["scenario"]))[:300])
+    # DOE 마다 곡선이 다르면(curve_library) 곡선은 줄마다, VolumeProportional 의 part_list 도 줄에 — 문턱을 낮춰 본다
+    real_t = CD.VIB_STREAM_THRESHOLD
+    CD.VIB_STREAM_THRESHOLD = 1
+    try:
+        tmp = new_tmp("v1_a68_cl_")
+        write(os.path.join(tmp, "lib", "a.csv"), "0,0\n1,1\n")
+        write(os.path.join(tmp, "lib", "b.csv"), "0,0\n1,2\n")
+        src = {"source_type": "curve_library", "direction": "Z", "relative_mode": "VolumeProportional",
+               "curve_library": {"library_path": "lib", "parts": [4, 5]}}
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, steps=("VIBRATION", "VIBRATION"), env={"max_doe_count": 10}))
+        lines = [json.loads(x) for x in Path(rc["scenario"]["doe_index_file"]).read_text(encoding="utf-8").splitlines()]
+        steps = runner_step_config_for(rc, [1, 2])
+        good = ("load_curve" not in rc["scenario"]["vibration_common"] and lines[1]["load_curve"] == [[0.0, 0.0], [1.0, 2.0]]
+                and lines[0]["part_list"] == [4, 5] and lines[0]["steps"] == ["1", "2"]
+                and "LoadCurve\n0.0,0.0\n1.0,2.0\nEndLoadCurve\nPartList\n4\n5\nEndPartList" in steps["step_config_doe002_s002.txt"])
+    except Exception as e:  # noqa: BLE001
+        good, lines = False, repr(e)
+    finally:
+        CD.VIB_STREAM_THRESHOLD = real_t
+    check("curve_library·VolumeProportional·2 스텝 → 줄마다 곡선·part_list·steps, 러너 DOE 2 스텝 2 블록 맞음", good,
+          str(lines)[:300])
+    # 옮긴 폴더 — 적힌 절대 경로가 없으면 runner_config 옆 doe_index.jsonl, 그것도 없으면 멈춤(까닭)
+    import shutil
+    moved = tmp + "_moved"
+    shutil.copytree(tmp, moved)
+    rcm = json.loads(Path(moved, "runner_config.json").read_text(encoding="utf-8"))
+    rcm["project"]["output_dir"] = os.path.join(moved, "output")
+    shutil.rmtree(tmp)
+    try:
+        st = runner_step_config_for(rcm, [2], config_path=os.path.join(moved, "runner_config.json"))
+        good = "1.0,2.0" in st["step_config_doe002_s001.txt"]
+    except Exception as e:  # noqa: BLE001
+        good = repr(e)
+    check("적힌 doe_index_file 이 없으면 runner_config 옆 doe_index.jsonl", good is True, str(good))
+    os.remove(os.path.join(moved, "doe_index.jsonl"))
+    try:
+        runner_step_config_for(rcm, [2], config_path=os.path.join(moved, "runner_config.json"))
+        err = None
+    except Exception as e:  # noqa: BLE001
+        err = e
+    check("doe_index.jsonl 이 없으면 ValueError(파일 경로)", isinstance(err, ValueError) and "doe_index" in str(err), repr(err))
+
+
 # ── [VIBALIAS] mode_sequence "VIB" (묶음 중 발견) ─────────────────
 def test_vib_alias():
     print("[VIBALIAS] mode_sequence 'VIB' — 도움말이 받는다고 적은 별칭을 러너가 VIBRATION 처럼(예전엔 KMM 이 모르는 'VIB,1')")
@@ -983,7 +1093,7 @@ def print_golden():
 
 
 TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65, "A66": test_a66,
-         "A64": test_a64, "VIBALIAS": test_vib_alias}
+         "A64": test_a64, "VIBALIAS": test_vib_alias, "A68": test_a68}
 
 
 def main():

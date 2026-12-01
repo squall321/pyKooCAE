@@ -72,6 +72,10 @@ except ImportError:
     check_doe_count_guard = None
     unknown_vibration_keys = None
 
+# 보강 결정 I (docs/vibration_massive/PLAN.md R9) — 진동 DOE 가 이보다 많으면 DOE 표(doe_vibrations)를 runner_config 밖
+# doe_index.jsonl 로 쓴다. 표는 DOE·스텝마다 곡선까지 되풀이해 100 DOE ≈ 56 KB 로 늘고, 러너는 잡마다 runner_config 를 통째로 읽는다.
+VIB_STREAM_THRESHOLD = 1000
+
 
 @dataclass
 class StepConfig:
@@ -588,6 +592,38 @@ class CumulativeDesigner:
             steps=steps
         )
 
+    def _write_vib_doe_index(self, spec, common_fields: Dict[str, Any], first_scenario, output_path: str):
+        """보강 결정 I — 진동 DOE 표를 runner_config 옆 doe_index.jsonl 로 쓴다 → (vibration_common, 절대 경로).
+
+        한 줄 = DOE 하나 {"doe", "steps"(그 DOE 스텝 번호들 — 모두 같은 항목), "case_name", "factors"[, "part_list",
+        "reference_part"][, "load_curve"]}. 공통(방향·종류·relative_mode·곡선)은 runner_config scenario.vibration_common 에
+        한 번 — 곡선이 DOE 마다 다르면(curve_library) 곡선은 줄에 둔다. 러너는 제 DOE 줄만 읽어 공통과 합친다.
+        doe_angles·scenarios[] 는 그대로 runner_config 에 남는다(별칭·status·rerun 이 쓴다).
+        """
+        index_path = str(Path(output_path).parent / "doe_index.jsonl")
+        doe_refs = tuple(getattr(spec, "doe_reference_parts", ()) or ())
+        doe_curves = tuple(getattr(spec, "doe_load_curves", ()) or ())
+        common = dict(common_fields)
+        if doe_curves:
+            common.pop("load_curve", None)
+        steps_by_doe: Dict[int, List[str]] = {}
+        for step in (first_scenario.steps if first_scenario else []):
+            steps_by_doe.setdefault(step.doe_index, []).append(str(step.step_number))
+        with open(index_path, "w", encoding="utf-8") as f:
+            for case_idx, (case_name, case_part_factors) in enumerate(spec.doe_factors_list):
+                line = {"doe": str(case_idx + 1), "steps": steps_by_doe.get(case_idx) or ["1"], "case_name": case_name,
+                        "factors": {str(pid): float(factor) for pid, factor in case_part_factors}}
+                if spec.relative_mode != "Explicit":
+                    line["part_list"] = [int(pid) for pid, _ in case_part_factors]
+                    if case_idx < len(doe_refs) and doe_refs[case_idx] is not None:
+                        line["reference_part"] = int(doe_refs[case_idx])
+                if doe_curves:
+                    line["load_curve"] = [[float(t), float(v)] for t, v in doe_curves[case_idx]]
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        print(f"[VIB] DOE {len(spec.doe_factors_list):,} 개 > {VIB_STREAM_THRESHOLD} — 진동 DOE 표를 {index_path} 로 따로 쓴다"
+              f"(공통 필드·곡선은 runner_config 에 한 번, 러너는 제 DOE 줄만 읽는다)")
+        return common, index_path
+
     def _confirm_doe_over_limit(self, n: int, limit: int, msg: str) -> bool:
         """진동 DOE 가 상한을 넘을 때 계속할지 (보강 결정 H) — prepare --yes 면 ⚠️ 한 줄 뒤 계속, stdin 이 터미널이면
         한 번 묻고(기본 N), 아니면(잡·MCP·파이프) 묻지 않고 멈춘다. 같은 수는 한 번만 묻는다(조합 수를 세고 만든 뒤 다시 본다)."""
@@ -1064,6 +1100,7 @@ class CumulativeDesigner:
         # P2 확장 여지: per_cap / circuit_group 도 동일 doe_factors_list 형식 채워
         # 별도 분기 없이 동일 루프로 카탈로그 생성.
         doe_vibrations = {}
+        vib_stream = None   # (vibration_common, doe_index.jsonl 경로) — 진동 DOE 가 VIB_STREAM_THRESHOLD 를 넘을 때만
         if hasattr(self, '_vibration_spec') and self._vibration_spec is not None:
             spec = self._vibration_spec
             # spec 공통 필드 평탄화 — runner_config 에 직렬화하여 Runner 가
@@ -1081,7 +1118,10 @@ class CumulativeDesigner:
             }
             doe_refs = tuple(getattr(spec, "doe_reference_parts", ()) or ())
             doe_curves = tuple(getattr(spec, "doe_load_curves", ()) or ())
-            for case_idx, (case_name, case_part_factors) in enumerate(spec.doe_factors_list):
+            if len(spec.doe_factors_list) > VIB_STREAM_THRESHOLD:
+                # 보강 결정 I — DOE 표를 runner_config 밖 doe_index.jsonl 로 (문턱 이하는 아래 예전 길 그대로)
+                vib_stream = self._write_vib_doe_index(spec, common_fields, first_scenario, output_path)
+            for case_idx, (case_name, case_part_factors) in enumerate(spec.doe_factors_list if vib_stream is None else ()):
                 doe_key = str(case_idx + 1)  # 1-based
                 # part_factors → {"<pid>": factor} 딕셔너리 (JSON-friendly)
                 factors_dict = {str(pid): float(factor)
@@ -1146,6 +1186,8 @@ class CumulativeDesigner:
                 # VIBRATION DOE 메타데이터 (P1: explicit_factors only)
                 # conditional spread로 비-VIB 시나리오 출력에 노이즈 없음
                 **({"doe_vibrations": doe_vibrations} if doe_vibrations else {}),
+                # 진동 DOE > VIB_STREAM_THRESHOLD (보강 결정 I) — 공통 필드 한 번 + DOE 표 파일. 문턱 이하면 키가 없다
+                **({"vibration_common": vib_stream[0], "doe_index_file": vib_stream[1]} if vib_stream else {}),
                 # 파트 이동 DOE (조건 축과 직교). 미사용 시 키 자체가 없어 회귀 0.
                 **({"doe_part_moves": doe_part_moves} if doe_part_moves else {}),
                 # 각도별 종료 시간 표 (endtime_presim). 미사용 시 키 자체가 없어 회귀 0.

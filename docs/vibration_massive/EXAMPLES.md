@@ -241,6 +241,9 @@ jq '.scenario.doe_vibrations["1"]["1"] | {case_name, relative_mode, factors, par
 ```
 
 - runner_config `scenario.doe_vibrations` = `{DOE: {스텝: {case_name, factors, direction, load_type, relative_mode, load_curve[, part_list, reference_part]}}}`.
+  진동 DOE 가 1000 을 넘으면(A68) 이 표 대신 `scenario.vibration_common`(공통 필드·곡선 한 번)과 `scenario.doe_index_file` — runner_config 옆
+  `doe_index.jsonl`(한 줄 = DOE 하나 `{doe, steps, case_name, factors[, part_list, reference_part][, load_curve]}`)이다. 러너는 제 DOE 줄만 읽는다.
+  `wc -l doe_index.jsonl` = `jq '.scenario.doe_count' runner_config.json`.
 - 런 별칭은 `<project>_CUM<스텝 수>_DOE<n>_S<스텝>_VIBRATION_<case_name>`, 결과 폴더는 `output/Run_<run_id>/` 이고
   KMM 덱은 `Run_<run_id>/VibrationSet.k` 다(LS-DYNA 는 `Output/` 에서 돈다).
 - 덱 카드: `*DEFINE_CURVE_TITLE VibLoad_<방향>_curve` 하나 + 파트마다 `*SET_PART_LIST`(`VibLoad_PSID_<pid>`)·
@@ -264,7 +267,7 @@ grep -c '^\*LOAD_BODY_GENERALIZED_SET_PART' output/Run_*/VibrationSet.k   # DOE 
 | 최상위 `cap_pool`·`select_k` | `cap_combination.{cap_pool, select_k}` (최상위 꼴도 받음) | |
 | kind `sine` | 없음 | |
 | `prepare --dry-run` | 없음(prepare 는 제출하지 않는다) — 검사는 `validate-scenario` | |
-| DOE > 100 이면 `doe_index.jsonl` | 아직 없음 — 진동 DOE 가 많을 때의 runner_config 크기는 A68 | |
+| DOE > 100 이면 `doe_index.jsonl` | 진동 DOE > 1000 이면 `doe_index.jsonl` + `vibration_common` (A68) | doe_angles 는 runner_config 에 남는다 |
 | `concurrency.max_concurrent_jobs`·`sbatch_throttle_sleep` | 없음 — `SlurmSubmit.submit_with_throttle` 은 구현하지 않았다 | |
 | `components_file`·`components_ref` | 없음(YAGNI, B14) | |
 

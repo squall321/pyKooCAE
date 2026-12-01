@@ -502,7 +502,8 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
                                                "RelativeMode": "VolumeProportional"}})],
      notes=["진동 모드에는 dtmin 이 배선돼 있지 않다.",
             "vibration_source 의 모르는 키(설계 문서의 resolver·distribution 등)는 파서가 읽지 않는다 — prepare·validate-scenario 가 ⚠️ 로 알린다"
-            "('_' 로 시작하는 키는 주석). 쓸 수 있는 소스·kind 는 KooChainRun list-vibration-sources."],
+            "('_' 로 시작하는 키는 주석). 쓸 수 있는 소스·kind 는 KooChainRun list-vibration-sources.",
+            "진동 DOE 가 1000 을 넘으면 runner_config 는 DOE 표(doe_vibrations) 대신 vibration_common + doe_index_file(runner_config 옆 doe_index.jsonl — 계산 노드가 보는 NFS 자리)을 쓴다. 러너는 제 DOE 줄만 읽는다."],
      related=["THERM", "validate-scenario", "list-vibration-sources"])
 
 THERM = _scenario("Therm_85C", {

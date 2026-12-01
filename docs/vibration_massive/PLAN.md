@@ -50,7 +50,7 @@ IMPACT/THERM 의 인라인 f-string 안티패턴과 AngleSource/ImpactPosition �
 | R6 | **회로별 일괄 진동** (cap+coil 같은 회로) | X | `circuit_group` resolver + components inline | **P4** |
 | R7 | 회로 정의 외부화 (yaml) | X | `components_ref` 진입로 (v1 inline + hook) | P4(예약) |
 | R8 | 캡 조합 DOE (combinations) | X | `cap_combination` resolver + `max_doe_count` 가드 | P4 |
-| R9 | 대규모 DOE (≥1000) | runner_config.json 단일 파일 | streaming writer + `doe_index.jsonl` | P3 |
+| R9 | 대규모 DOE (≥1000) | runner_config.json 단일 파일 | streaming writer + `doe_index.jsonl` | P3 — ✅ 2026-11-28 A68(진동 DOE > 1000, 진동 표만) |
 | R10 | 대규모 sbatch 제출 throttle | site 분산 | `SlurmSubmit.submit_with_throttle()` 단일화 | P6 |
 
 **핵심 사용자 시나리오(R6):** "PCB 회로 A 에 속한 cap 3개 + coil 2개를 한 번에 mass-proportional 로 Z 축 60Hz 가진" → P1+P2+P4 완료 시 동작.
@@ -74,7 +74,7 @@ IMPACT/THERM 의 인라인 f-string 안티패턴과 AngleSource/ImpactPosition �
 | + | 항목 | 채택안 | 핵심 이유 |
 |---|---|---|---|
 | H | DOE explosion 가드 | `environment.max_doe_count` default 500 + `--yes` override | C(50,5)=2.1M 무방어 차단 |
-| I | runner_config.json 스트리밍 | `step_template` 추출 + `doe_index.jsonl` per-line | 1000 DOE 임계, 100 DOE=56KB 선형 |
+| I | runner_config.json 스트리밍 | `step_template` 추출 + `doe_index.jsonl` per-line | 1000 DOE 임계, 100 DOE=56KB 선형 — 2026-11-28 A68: 진동 DOE > 1000 이면 `scenario.vibration_common`(= step_template) + runner_config 옆 `doe_index.jsonl`, doe_angles·scenarios[] 는 그대로(별칭·status·rerun) |
 | J | sbatch throttle | `Runner/SlurmSubmit.submit_with_throttle()` helper 단일화 | 현재 7개 호출 site 분산 → 별도 PR |
 
 ---

@@ -25,6 +25,7 @@
 | **P4** | VolumeProportional 노출 | ✅ 2026-11-28 A62 — `relative_mode` Explicit·VolumeProportional(별칭 volume_proportional) 세 소스 모두, VolumeProportional 은 PartList(+ ReferencePart, 회로별 가능)·계수 1.0 만. MassProportional 은 KMM 미지원이라 prepare 에서 멈춤 |
 | **P5** | (옵션) node/segment — KooMeshModifier 확장 | 대기 |
 | **P6** | 회로 자동 제안 helper | ✅ 2026-11-28 A64 — `Runner/CircuitSuggester.py` + `KooChainRun suggest-circuits` (검토용 JSON, 자동 적용 없음, `--token` 은 첫 토막 묶기) |
+| **R9 스트리밍** | 진동 DOE ≥ 1000 | ✅ 2026-11-28 A68 — 진동 DOE 가 1000(`CumulativeDesigner.VIB_STREAM_THRESHOLD`)을 넘으면 `scenario.doe_vibrations` 대신 `scenario.vibration_common`(방향·종류·relative_mode·공통 곡선 한 번) + `scenario.doe_index_file`(runner_config 옆 `doe_index.jsonl`, 한 줄 = DOE 하나). 러너는 제 DOE 줄만 읽어 합친다(적힌 경로가 없으면 runner_config 옆). 1000 이하·DROP 등은 예전 그대로. doe_angles·scenarios[] 는 runner_config 에 남는다 — 그 둘까지 빼는 것은 status·rerun·별칭을 함께 고쳐야 해 하지 않았다 |
 | **회귀·예제** | R1~R10 + Examples/vibration_source | ✅ 2026-11-28 A67 — `tests/test_vibration_regression.py`(R1·R2·R3·R4·R7·R8·R9 바꾸기 전 a4714f9 와 바이트 대조, R5·R6·R10 은 건너뜀 — 빌드·throttle 없음), 예제 6 개(`Examples/vibration_source/*.json` + `vibration_curves/*.csv`, MinimumModel.k PID), EXAMPLES.md 를 구현 기준으로 다시 씀 |
 | **R5 곡선** | CSV 곡선·곡선 사전 | ✅ 2026-11-28 A65 — base_curve kind `csv`(별칭 `csv_file`)·`library_lookup`, source_type `curve_library`(곡선마다 DOE, DOE 마다 곡선). prepare 에서 읽어 runner_config 에 점으로 |
 

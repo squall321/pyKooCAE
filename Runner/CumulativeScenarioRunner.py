@@ -2285,6 +2285,9 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
             step_key = str(step_num)
             if doe_key in doe_vibrations and step_key in doe_vibrations[doe_key]:
                 doe_vib_entry = doe_vibrations[doe_key][step_key]
+            elif self.config.get("scenario", {}).get("doe_index_file"):
+                # 진동 DOE > 1000 (보강 결정 I) — 표가 runner_config 밖 doe_index.jsonl 에 있다
+                doe_vib_entry = self._vib_index_entry(doe_index, step_num)
 
             # params(step별) > doe_vibrations(DOE 카탈로그) > vibration(전역 simulation_params)
             # 순으로 lookup — step 단위 override가 가능하도록 params를 최우선.
@@ -2882,6 +2885,35 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
 
         logging.info(f"Pregenerated 파일 복사 완료: {src_dir} → {run_dir} ({len(copied_files)}개 파일)")
         return True
+
+    def _vib_index_entry(self, doe_index: int, step_num: int) -> Dict[str, Any]:
+        """진동 DOE 표가 doe_index.jsonl 에 있을 때(보강 결정 I — 진동 DOE > 1000) 제 DOE 줄을 찾아 scenario.vibration_common 과
+        합친다(줄의 키가 앞선다). 파일은 적힌 절대 경로, 없으면 runner_config 옆(옮긴 폴더). 못 찾으면 ValueError — 그 스텝은 실패."""
+        sc = self.config.get("scenario", {})
+        path = sc.get("doe_index_file") or ""
+        cands = [path]
+        cfgp = getattr(self, "config_path", None)
+        if cfgp:
+            cands.append(os.path.join(os.path.dirname(os.path.abspath(cfgp)), os.path.basename(path) or "doe_index.jsonl"))
+        found = next((p for p in cands if p and os.path.isfile(p)), None)
+        if found is None:
+            raise ValueError(f"진동 DOE 표 doe_index.jsonl 을 찾지 못했다 — {cands} (prepare 가 runner_config 옆에 쓴다)")
+        cache = self.__dict__.setdefault("_vib_index_cache", {})
+        key = str(doe_index)
+        if key not in cache:
+            with open(found, encoding="utf-8") as f:
+                for raw in f:
+                    if raw.strip():
+                        line = json.loads(raw)
+                        if str(line.get("doe")) == key:
+                            cache[key] = line
+                            break
+        line = cache.get(key)
+        if line is None or str(step_num) not in [str(s) for s in line.get("steps", ["1"])]:
+            raise ValueError(f"doe_index.jsonl({found}) 에 DOE {doe_index} 스텝 {step_num} 줄이 없다")
+        entry = dict(sc.get("vibration_common") or {})
+        entry.update({k: v for k, v in line.items() if k not in ("doe", "steps")})
+        return entry
 
     def _find_input_file(self, run_dir: str, mode: str) -> str:
         """LS-DYNA 입력 파일 찾기 (절대경로 — cwd가 Output/이므로)
