@@ -37,7 +37,7 @@ def _fortran_float(text):
         raise
 
 
-# 숫자 칸의 숫자 아닌 글 — KooDynaFloat 가 기본값으로 읽은 글 → 기본값(처음 본 차례, 같은 글은 한 번). 읽기·출력은 그대로 두고 모으기만
+# 숫자 칸의 숫자 아닌 글 — KooDynaFloat·KooDynaInt(미룬 일 A146) 가 기본값으로 읽은 글 → 기본값(처음 본 차례, 같은 글은 한 번). 읽기·출력은 그대로 두고 모으기만
 # 한다 — 덱을 다 읽은 뒤 KooMeshImporter.report_nonnumeric 이 덱 줄에서 찾아 키워드별로 ⚠️ 한 줄씩 알린다(미룬 일 A82, 사용자 결정 B17 「알림」)
 NONNUMERIC_SEEN = {}
 _NONNUMERIC_CAP = 200
@@ -84,6 +84,7 @@ def KooDynaInt(value, default = 0):
             reValue = int(round(float(value)))
         except (TypeError, ValueError, OverflowError):
             reValue = default
+            _note_nonnumeric(value.strip(), default)   # 조용한 기본값을 알림 목록에 — KooDynaFloat 와 같은 모음 알림(미룬 일 A146)
     else:
         reValue = int(value)
     return reValue

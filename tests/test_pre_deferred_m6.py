@@ -19,6 +19,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
   [A144] *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR 는 해석 표시를 세우고 매니저에 담았지만 KMM 기록기가 쓰지 않아 rc 0 으로 사라졌다(PZEPOT 은
          덱 ID 를 경계 매니저 번호로 써 같은 번호의 다른 경계 — *BOUNDARY_SPC_NODE 등 — 를 덮었고, 마모 기록기는 R16 에 없는 _ID 꼴에 카드
          2 를 버렸다) → 둘 다 원문 그대로 통과(해석하지 않는다 — 덱 글 그대로, 다른 경계를 덮지 않는다)
+  [A146] KooDynaInt 가 정수 칸의 숫자 아닌 글('x1'·'abc')을 조용히 기본값으로 읽었다 → A82(KooDynaFloat, 사용자 결정 B17 「알림」)와
+         같은 모음 알림 — 덱을 다 읽은 뒤 키워드별 ⚠️ 한 줄(칸·글·기본값·덱 줄), 덱 밖 글은 한 줄. 읽기·출력은 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -323,7 +325,61 @@ def a144():
           rc == 0 and raw_rows(t, "*BOUNDARY_PZEPOT") == want_pz and raw_rows(t, "*CONTACT_ADD_WEAR") == want_wear, f"rc={rc} " + log[-300:])
 
 
-ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144}
+# ---------------------------------------------------------------- A146
+def nn_lines(log, kw=None):
+    """A82 꼴 알림 줄 — '숫자 칸의 글을 기본값으로 읽었다'(kw 가 있으면 '*kw:' 로 시작하는 줄만)."""
+    out = [ln for ln in log.splitlines() if "⚠️" in ln and "기본값으로 읽었다" in ln]
+    return [ln for ln in out if f"*{kw}:" in ln] if kw else out
+
+
+def a146():
+    print("[A146] KooDynaInt 가 정수 칸의 숫자 아닌 글을 조용히 기본값으로 — A82(KooDynaFloat 알림, 사용자 결정 B17)와 같은 키워드별 ⚠️")
+    sec = "*SECTION_SOLID\n" + f10(1, "x1", "q")      # ELFORM 'x1'(기본값 1)·AET 'q'(기본값 0)
+    deck = ("*KEYWORD\n" + R.node_block(R.cubes(1)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + sec + R.ELASTIC + "*END\n")
+    d, rc, log = R.run("m6_a146", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    ss = nn_lines(log, "SECTION_SOLID")
+    check("[A146] *SECTION_SOLID ⚠️ 한 줄 — 칸 2 'x1' → 1 · 칸 3 'q' → 0 · 덱 줄(종료 코드 0, 읽기·출력은 그대로)",
+          rc == 0 and len(ss) == 1 and "칸 2 'x1' → 1" in ss[0] and "칸 3 'q' → 0" in ss[0], f"rc={rc} {ss} " + log[-400:])
+    blk = R.kw_blocks(t, "*SECTION_SOLID") or R.kw_blocks(t, "*SECTION_SOLID_TITLE")
+    row = blk[0][1][-1] if blk and blk[0][1] else ""
+    check("[A146] 읽기·출력 그대로 — 단면 ELFORM 은 예전처럼 기본값 1", R.try_(lambda: R.ints(row[:20], 10), []) == [1, 1], f"{blk}")
+    # 정수값 실수('2.0')는 예전처럼 정수로 — 알림 없음, 숫자만 든 덱도 알림 없음
+    d, rc, log = R.run("m6_a146_whole", {"model.k": deck.replace(f10(1, "x1", "q"), f10(1, "1.0", "0"))})
+    check("[A146] 그대로 — ELFORM '1.0'(정수값 실수)·숫자만 든 덱: 알림 없음", rc == 0 and not nn_lines(log), f"rc={rc} {nn_lines(log)}")
+    # PART_EXCHANGE 옵션 카드 ID 칸의 자리표('SID'·'MID' — 새 번호를 받는다)는 일부러 쓴 글이라 알리지 않는다 — 다른 칸의 글은 알린다
+    import test_pre_deferred_m1 as T1
+    pex = lambda cards: "*Inputfile\nmodel.k\n*Mode\nPART_EXCHANGE,1\n**PartExchange,1\n*PID,1\n" + cards + "**EndPartExchange\n*End\n"
+    d, rc, log = R.run("m6_a146_pex", {"model.k": R.cube_deck()}, pex(T1.PEX_CARDS))
+    check("[A146] 그대로 — PART_EXCHANGE 카드 ID 칸의 자리표 'SID'·'MID'(새 번호)는 알리지 않는다(종료 코드 0)",
+          rc == 0 and not nn_lines(log), f"rc={rc} {nn_lines(log)}")
+    d, rc, log = R.run("m6_a146_pex_bad", {"model.k": R.cube_deck()}, pex(T1.PEX_CARDS.replace(f"{'3.000e-01':>10}", f"{'zz':>10}")))
+    check("[A146]   같은 카드의 다른 칸 글(PR 'zz')은 알린다 — 자리표는 빼고",
+          rc == 0 and any("'zz'" in ln for ln in nn_lines(log)) and not any("'SID'" in ln or "'MID'" in ln for ln in nn_lines(log)),
+          f"rc={rc} {nn_lines(log)}")
+    # 덱 밖 글(옵션 파일 값 등) — 함수 단위: 값은 예전처럼 기본값, 덱 칸에서 자리를 못 찾은 글 한 줄
+    code = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, os.environ.get("KMM_GEN") or sys.argv[1])
+from KooCAEManager.KooOperator import KooDynaInt, NONNUMERIC_SEEN
+from KooCAEManager.KooMeshImporter import report_nonnumeric
+class _D:
+    _raw_keyword_dict = {}
+v = [KooDynaInt("7q"), KooDynaInt("{{N}}", 3), KooDynaInt("abc", 5), KooDynaInt("2.0"), KooDynaInt("  ", 9)]
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    report_nonnumeric(_D(), "모드 처리")
+print("RESULT " + json.dumps({"v": v, "log": buf.getvalue()}, ensure_ascii=False))
+"""
+    rcf, got, logf = child(code)
+    got = got or {}
+    lg = got.get("log", "")
+    check("[A146] 덱 밖 글 — 값은 예전처럼(0·3·5·2·9), ⚠️ 한 줄에 '7q'·'abc'(틀 글 '{{N}}'·빈 칸·'2.0' 은 알리지 않는다)",
+          rcf == 0 and got.get("v") == [0, 3, 5, 2, 9] and lg.count("⚠️") == 1 and "'7q' → 0" in lg and "'abc' → 5" in lg
+          and "{{N}}" not in lg and "2.0" not in lg, f"rc={rcf} {got} " + (logf or "")[-300:])
+
+
+ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137, "a144": a144, "a146": a146}
 
 
 def main():

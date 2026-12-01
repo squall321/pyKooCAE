@@ -122,7 +122,7 @@ _NONNUM_PER_KW = 3       # 한 키워드 줄에 적는 글 수(넘으면 나머�
 
 
 def report_nonnumeric(dm, stage="덱 읽기"):
-    """KooDynaFloat 가 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(KooOperator.NONNUMERIC_SEEN)을 dm(DynaManager)이 읽은 덱 줄에서 찾아
+    """KooDynaFloat·KooDynaInt(미룬 일 A146)가 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(KooOperator.NONNUMERIC_SEEN)을 dm(DynaManager)이 읽은 덱 줄에서 찾아
     키워드별로 ⚠️ 한 줄 — 칸 번호·글·쓴 기본값·덱 줄(미룬 일 A82, 사용자 결정 B17 「알림」). 읽기·출력은 그대로다. 같은 키워드·글은
     한 번, 키워드 줄은 _NONNUM_KW_LINES 까지. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다. 알린 글은 목록에서 뺀다."""
     from KooCAEManager import KooOperator as _op

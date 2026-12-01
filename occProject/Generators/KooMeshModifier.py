@@ -3442,6 +3442,17 @@ class KooMeshModifier(KooSimulationGenerator):
         for hgid in hgids:
             newHg = self.dynaImporter.additionalManager.SetAdditionalfromDyna(hgids[hgid])
             hgtoid[hgid] = newHg.id
+        # 옵션 카드 ID 칸의 자리표 글('SID'·'MID' 등 — 새 번호를 받는다)은 일부러 쓴 글이라 숫자 칸의 숫자 아닌 글 알림(KooDynaInt — 미룬 일
+        # A146)에서 뺀다. 그 밖 칸의 글은 그대로 알린다
+        from KooCAEManager.KooOperator import NONNUMERIC_SEEN as _nn_seen
+        for card in ([v for v in curOption.values() if isinstance(v, list) and v and isinstance(v[0], str) and v[0].lstrip().startswith("*")]
+                     + list(mats.values()) + list(eoss.values()) + list(hgids.values())):
+            rows = [r for r in card[1:] if isinstance(r, (list, tuple))]
+            if "title" in str(card[0]).lower():
+                rows = rows[1:]
+            tok = str(rows[0][0]).strip() if rows and rows[0] else ""
+            if tok and not tok.lstrip("+-").isdigit():
+                _nn_seen.pop(tok, None)
                     
                     
         if part is not None and partComp is not None:
