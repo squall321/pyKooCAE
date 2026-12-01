@@ -6,6 +6,9 @@
   [A153] (리뷰 #3 e23·e23b) *RIGIDWALL_PLANAR_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 한 블록에 벽이 여럿이면
          둘째 벽부터 rc 0 으로 빠졌고, *RIGIDWALL_PLANAR_ID 는 rc 3 이었다 → R16 카드 세트(벽마다 ID 카드부터 한 벌)대로 나눈다.
          FLAT_DISPLAY 의 DISPLAY 카드는 끝 세트만 생략할 수 있다(R16) — 줄 수가 세트로 맞지 않으면 첫 벽만 읽고 🔴 rc 3
+  [A155] (리뷰 #9 e01·e04b·e18) DROP 원점 이동이 원문 강체벽(PLANAR_FINITE·_MOVING·GEOMETRIC_* …)·*DEFINE_BOX 를 옮기지 않았고(알림 없음,
+         BOXID 벽이 꺼짐) 해석한 기하 평면 벽의 모서리 머리(XHEV — 점)도 옮기지 않았다 → 원점 이동을 TRANSFORM 과 같은 함수
+         (move_coord_cards)에 평행 이동으로 맡긴다. 원문 강체벽은 평행 이동이면 점 칸을 옮긴다(TRANSFORM Translation 도). 두 번 옮기지 않는다
 
 실행: venv312/bin/python tests/test_pre_deferred_f2.py [a153 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -118,9 +121,107 @@ def a153():
         check(f"[A153] {name}: rc 0·🔴 없음·벽 하나", rc == 0 and "🔴" not in log and n == 1, f"rc={rc} n={n} " + log[-300:])
 
 
+# ── A155 DROP 원점 이동이 원문 강체벽·*DEFINE_BOX 를 안 옮김 ─────────────────────────────────────────────────────────────
+FIN_C = f10(0, 0, 0, 0.0, 0.0, "1.0E+20", 1.0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.1, 0.0) + f10(1.0, 0.0, -2.0, 3.0, 3.0)
+FIN = "*RIGIDWALL_PLANAR_FINITE\n" + FIN_C
+FINID = "*RIGIDWALL_PLANAR_FINITE_ID\n" + RID(1, "finA") + FIN_C
+CYLID = ("*RIGIDWALL_GEOMETRIC_CYLINDER_ID\n" + RID(2, "cylB") + f10(0, 0, 0, 0.0, "1.0E+20") + f10(0.5, 0.5, -3.0, 0.5, 0.5, -4.0, 0.0)
+         + f10(0.2, 1.0))
+PID7 = "*RIGIDWALL_PLANAR_ID\n" + RID(7, "userC") + PL(-9.0)
+MOVID = ("*RIGIDWALL_PLANAR_MOVING_ID\n" + RID(4, "movB") + f10(0, 0, 0, 0.0, 0.0, "1.0E+20", 1.0) + f10(0.0, 0.0, -3.0, 0.0, 0.0, -2.0, 0.2, 0.0)
+         + f10(6.0, 2.0))
+BOXW = ("*DEFINE_BOX\n" + f10(3, -0.1, 1.1, -0.1, 1.1, -0.1, 0.2) + "*RIGIDWALL_PLANAR_ID\n" + RID(5, "boxwall")
+        + f10(0, 0, 3, 0.0, 0.0, "1.0E+20", 1.0) + f10(0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+FLATD = ("*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID\n" + RID(9, "flat") + f10(0, 0, 0, 0.0, "1.0E+20") + f10(0.0, 0.0, -3.0, 0.0, 0.0, -2.0, 0.0)
+         + f10(1.0, 0.0, -3.0, 2.0, 3.0) + DISP(2))
+SHIFT = (-0.5, -0.5, -0.5)   # 정육면체 0..1 → bbox 가운데가 원점
+
+
+def wall_pts(t, kw, rid=None):
+    """출력에서 그 키워드(·번호) 벽의 점 칸 — 카드 2 의 XT~ZH 여섯과, FINITE·FLAT 이면 모서리 머리 XHEV~ZHEV 셋을 더한 목록."""
+    for k, rows in rw_sets(t):
+        if k != kw:
+            continue
+        off = 1 if "_ID" in kw else 0
+        if rid is not None and R.try_(lambda: int(rows[0][:10])) != rid:
+            continue
+        c2 = R.try_(lambda: R.floats(rows[off + 1], 10)[:6], [])
+        hev = R.try_(lambda: R.floats(rows[off + 2], 10)[:3], []) if ("FINITE" in kw or "FLAT" in kw) else []
+        return [round(x, 6) for x in c2 + hev]
+    return None
+
+
+def moved(pts, d=SHIFT):
+    return [round(p + d[i % 3], 6) for i, p in enumerate(pts)]
+
+
+def boxes(t):
+    return [R.try_(lambda: [round(x, 6) for x in R.floats(r, 10)[1:7]]) for _, rows in R.kw_blocks(t, "*DEFINE_BOX") for r in rows]
+
+
+def a155():
+    print("[A155] DROP 원점 이동이 원문 강체벽·*DEFINE_BOX·해석한 벽 모서리를 모델과 같이 옮긴다(move_coord_cards) — 두 번 옮기지 않는다")
+    fin0 = [0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 1.0, 0.0, -2.0]
+    cyl0 = [0.5, 0.5, -3.0, 0.5, 0.5, -4.0]
+    pid0 = [0.0, 0.0, -9.0, 0.0, 0.0, -8.0]
+    for name, rolls in (("한 각도", [0]), ("여러 각도", [0, 30])):
+        d, rc, log = R.run(f"f2_a155_raw_{len(rolls)}", {"model.k": R.cube_deck(FINID + PID7 + CYLID)}, R.drop(rolls, "DropSurface,RigidWall\n"))
+        rs = C.runs_of(d, "DropSet.k")
+        got = [(wall_pts(t, "*RIGIDWALL_PLANAR_FINITE_ID"), wall_pts(t, "*RIGIDWALL_GEOMETRIC_CYLINDER_ID"),
+                wall_pts(t, "*RIGIDWALL_PLANAR_ID", 7)) for _, t, _ in rs]
+        want = (moved(fin0), moved(cyl0), moved(pid0))
+        check(f"[A155] DROP {name}: 원문 PLANAR_FINITE_ID(점·모서리 머리)·GEOMETRIC_CYLINDER_ID 가 원점 이동(-0.5)만큼, 해석한 벽 7 은 한 번만",
+              rc == 0 and len(rs) == len(rolls) and all(g == want for g in got), f"rc={rc} {got} want={want} " + log[-300:])
+        shifts = [C.directive(txt, "OriginShift") for _, _, txt in rs]
+        check(f"[A155] DROP {name}: *OriginShift 는 그대로 -0.5,-0.5,-0.5(벽·상자와 같은 이동량)",
+              all(s and [round(float(x), 6) for x in s] == list(SHIFT) for s in shifts), f"{shifts}")
+    # BOXID 벽 — *DEFINE_BOX 가 모델과 같이 옮겨져야 벽이 추적 절점을 잃지 않는다(예전엔 상자가 제자리 — 벽이 꺼짐)
+    d, rc, log = R.run("f2_a155_box", {"model.k": R.cube_deck(BOXW)}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    t = rs[0][1] if rs else ""
+    check("[A155] DROP: BOXID 벽의 *DEFINE_BOX 3 이 원점 이동만큼(-0.6~0.6, -0.6~-0.3), 벽 5 점도 한 번만",
+          rc == 0 and boxes(t) == [[-0.6, 0.6, -0.6, 0.6, -0.6, -0.3]]
+          and wall_pts(t, "*RIGIDWALL_PLANAR_ID", 5) == moved([0.0, 0.0, -1.0, 0.0, 0.0, 0.0]), f"rc={rc} {boxes(t)} {wall_pts(t, '*RIGIDWALL_PLANAR_ID', 5)}")
+    # 원문 PLANAR_MOVING_ID 도(리뷰 e02), 해석한 FLAT_DISPLAY_ID 의 모서리 머리(XHEV — 점)도 — 예전엔 꼬리만 옮겨 모서리 방향이 틀어졌다
+    d, rc, log = R.run("f2_a155_mov_flat", {"model.k": R.cube_deck(MOVID + FLATD)}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    t = rs[0][1] if rs else ""
+    check("[A155] DROP: 원문 PLANAR_MOVING_ID 점, 해석한 FLAT_DISPLAY_ID 의 꼬리·머리·모서리 머리가 모두 같은 이동",
+          rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_MOVING_ID") == moved([0.0, 0.0, -3.0, 0.0, 0.0, -2.0])
+          and wall_pts(t, "*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID") == moved([0.0, 0.0, -3.0, 0.0, 0.0, -2.0, 1.0, 0.0, -3.0]),
+          f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_MOVING_ID')} {wall_pts(t, '*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID')}")
+    # 알림 — 옮긴 것을 한 줄로 알리고, 원문 벽을 「옮기지 않고」 알리지 않는다(리뷰 e04b: DROP 은 알림도 없었다)
+    d, rc, log = R.run("f2_a155_fin_log", {"model.k": R.cube_deck(FIN)}, R.drop([0], "DropSurface,RigidWall\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    t = rs[0][1] if rs else ""
+    said = [ln for ln in log.splitlines() if "DROP_ATTITUDE" in ln and "RIGIDWALL_PLANAR_FINITE" in ln]
+    check("[A155] DROP 원문 PLANAR_FINITE: 옮기고(점 -0.5) 옮긴 카드를 알린다, 「옮기지 않고」 알림 없음",
+          rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_FINITE") == moved(fin0) and said and not any("옮기지 않" in s for s in said),
+          f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_FINITE')} {said}")
+    # TRANSFORM 평행 이동도 같은 함수 — 원문 벽이 따라간다(예전엔 덱 그대로 + ⚠️), 회전은 예전처럼 덱 그대로 + ⚠️
+    d, rc, log = R.run("f2_a155_tr", {"model.k": R.cube_deck(FINID + CYLID)}, "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n"
+                       "Translation,1,2,3\n**EndTransform\n*End\n")
+    t = R.read(d, "model_trans.k")
+    check("[A155] TRANSFORM 평행 이동(1,2,3): 원문 PLANAR_FINITE_ID·GEOMETRIC_CYLINDER_ID 가 따라간다(⚠️ 없음)",
+          rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_FINITE_ID") == moved(fin0, (1, 2, 3))
+          and wall_pts(t, "*RIGIDWALL_GEOMETRIC_CYLINDER_ID") == moved(cyl0, (1, 2, 3)) and "⚠️ TRANSFORM" not in log,
+          f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_FINITE_ID')} {wall_pts(t, '*RIGIDWALL_GEOMETRIC_CYLINDER_ID')} " + log[-300:])
+    d, rc, log = R.run("f2_a155_rot", {"model.k": R.cube_deck(FINID)}, "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n"
+                       "Rotation,0,0,90\n**EndTransform\n*End\n")
+    t = R.read(d, "model_trans.k")
+    warn = [ln for ln in log.splitlines() if "⚠️ TRANSFORM" in ln and "RIGIDWALL_PLANAR_FINITE_ID" in ln]
+    check("[A155] TRANSFORM 회전: 원문 벽은 예전처럼 덱 그대로 + ⚠️(rc 0)", rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_FINITE_ID") == fin0
+          and len(warn) == 1, f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_FINITE_ID')} {warn}")
+    # 힘 변환기는 벽이 아니다 — 좌표 카드로 알리지 않는다
+    d, rc, log = R.run("f2_a155_transd", {"model.k": R.cube_deck(PID7 + "*RIGIDWALL_FORCE_TRANSDUCER\n" + f10(1, 7) + "tr\n" + f10(1))},
+                       R.drop([0], "DropSurface,RigidWall\n"))
+    check("[A155] DROP *RIGIDWALL_FORCE_TRANSDUCER: 옮길 좌표가 없다 — 「옮기지 않고」 알림 없음",
+          rc == 0 and not any("FORCE_TRANSDUCER" in ln and "옮기지 않" in ln for ln in log.splitlines()), log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a153)
-    for f in (a153,):
+    for f in (a153, a155):
         if only and f.__name__ not in only:
             continue
         try:

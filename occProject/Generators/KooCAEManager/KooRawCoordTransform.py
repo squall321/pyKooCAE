@@ -1,4 +1,4 @@
-# TRANSFORM 이 절점 밖 좌표 카드(원문 *DEFINE_BOX·*DEFINE_VECTOR·*DATABASE_CROSS_SECTION_PLANE·*_INERTIA 등과 해석한 강체벽·IVG)를 모델과 같은 아핀 변환으로 옮기는 도구
+# TRANSFORM·DROP 원점 이동이 절점 밖 좌표 카드(원문 *DEFINE_BOX·*DEFINE_VECTOR·*DATABASE_CROSS_SECTION_PLANE·*_INERTIA·강체벽 등과 해석한 강체벽·IVG)를 모델과 같은 아핀 변환으로 옮기는 도구
 """TRANSFORM(이동·회전·배율·거울)은 절점과 *DEFINE_COORDINATE_SYSTEM 점만 옮기고 좌표 카드는 알림만 냈다(남은 결함 A14, R21 결정 24).
 좌표 카드도 한 번에 옮긴다(미룬 일 A21). 단계를 모은 아핀 변환 x' = A·x + b 하나로 옮긴다(단계마다 옮기면 30° 다음 −30° 처럼 끝이
 제자리인 변환도 중간에 못 옮겨 멈춘다).
@@ -13,6 +13,7 @@ A 가 닮음(A = s·Q, Q 직교 — 회전·거울·등방 배율과 그 곱)이
   질량·속도·관성의 크기는 배율에 그대로 둔다 — TRANSFORM 의 배율은 기하만 바꾼다(재질·밀도도 그대로).
 A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상자, 원점을 지나는 방향 벡터(접선 — *DEFINE_COORDINATE_SYSTEM 점과 같다)만
 옮기고 나머지는 덱 그대로 두고 알린다. 옮길 수 없는 꼴(상자 변형 키워드·원문 강체벽 변형)도 예전처럼 ⚠️ 로 알린다(종료 코드 0).
+원문 강체벽 변형은 평행 이동이면 점 칸을 옮긴다(미룬 일 A155 — DROP_ATTITUDE 원점 이동도 이 함수를 탄다, label 이 알림 머리).
 원문 *BOUNDARY_PRESCRIBED_MOTION_SET(_ID) 의 DOF 9·10·11 카드 3 은 해석한 처방 운동(미룬 일 A22)과 같은 규칙으로 옮긴다.
 방향 칸(미룬 일 A90): 벡터 칸 — *INITIAL_VELOCITY(_NODE·_RIGID_BODY) 병진·돌림 속도, *LOAD_NODE_POINT 힘(성분 줄), *LOAD_BODY_VECTOR·
 *LOAD_BODY_GENERALIZED 가속도·각속도(회전 중심은 점), 원문 *ELEMENT_SOLID_ORTHO 재질 방향 a·d — 는 위 방향 규칙(축마다 다른 배율이면
@@ -31,8 +32,10 @@ _I3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 COORD_KW = ("DEFINE_BOX", "DEFINE_VECTOR", "DEFINE_COORDINATE_VECTOR", "DEFINE_SD_ORIENTATION", "RIGIDWALL_",
             "INITIAL_VELOCITY_GENERATION", "DATABASE_CROSS_SECTION_PLANE", "PART_INERTIA",
             "CONSTRAINED_NODAL_RIGID_BODY_INERTIA", "CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA")
-# 좌표가 없는 같은 머리 키워드 — 알리지 않는다
-_NO_COORD = ("DEFINE_VECTOR_NODES", "INITIAL_VELOCITY_GENERATION_START_TIME")
+# 좌표가 없는 같은 머리 키워드 — 알리지 않는다(*RIGIDWALL_FORCE_TRANSDUCER 는 벽 번호·절점 셋뿐이다)
+_NO_COORD = ("DEFINE_VECTOR_NODES", "INITIAL_VELOCITY_GENERATION_START_TIME", "RIGIDWALL_FORCE_TRANSDUCER")
+# 방향만 든 칸을 옮기는 원문 처리 — 평행 이동에는 바뀌지 않아 건너뛴다(DROP 원점 이동이 이 모듈을 탄다 — 미룬 일 A155)
+_DIR_ONLY = frozenset(("spc_raw", "load_node_raw", "init_velocity_rigid", "solid_ortho", "beam_vectors", "prescribed_orientation"))
 
 # 재질 방향(AOPT) 칸 자리(미룬 일 A125) — 재질 이름('MAT_'·'_TITLE' 뺀 R16 긴 이름) → (개체마다 카드 수가 정해졌나, 카드 수(정해지지 않았으면
 # 한 개체의 최대 — 블록에 한 개체만 받는다), AOPT, 점 P(XP 칸), 방향 벡터 a·v·d(첫 칸)들, 재질 각(BETA·MANGLE — AOPT 0·3 의 요소 법선 둘레))
@@ -365,6 +368,8 @@ class _Mover:
         self.fresh = set()  # *DEFINE_BOX 에서 *DEFINE_BOX_LOCAL 로 바꿔 만든 블록(이미 옮겼다)
         self.matrec = {}    # (역할 mat|thermal, MID) → (재질 이름, AOPT, 재질 BETA) — 방향 칸을 이 변환으로 옮긴 재질(거울의 층 각 — 미룬 일 A140)
         self.ortho_betas = []   # 거울에서 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴 카드 4 — 재질을 다 읽은 뒤 mirror_angles 가 본다(A140)
+        # 선형 부분이 항등(평행 이동만) — 방향 칸은 바뀌지 않는다(DROP 원점 이동·TRANSFORM Translation, 미룬 일 A155)
+        self.trans_only = all(M.A[i][j] == (1.0 if i == j else 0.0) for i in range(3) for j in range(3))
 
     def done(self, kw):
         self.moved[kw] = self.moved.get(kw, 0) + 1
@@ -664,7 +669,8 @@ class _Mover:
                 v = _fields_f(dk, lines[j + 2], fmt, 6)
                 vt, vr = _mv(M.Q, v[0:3]), [M.detQ * a + 0.0 for a in _mv(M.Q, v[3:6])]
                 self.ed.put(block, pos, lines, j + 2, fmt, {0: vt[0], 1: vt[1], 2: vt[2], 3: vr[0], 4: vr[1], 5: vr[2]})
-            self.done(kw)
+            if nodeid == 0 or not self.trans_only:   # 평행 이동에 NODEID 몸체는 바뀌는 칸이 없다(옮긴 카드 알림에 넣지 않는다)
+                self.done(kw)
 
     # ── 해석한 강체벽(additionalManager) — 꼬리 T·법선 머리 H(점), OFFSET(길이), 기하 평면은 모서리 머리(점)·LENL·LENM ─────────
     def rigidwalls(self):
@@ -692,6 +698,36 @@ class _Mover:
             if hasattr(rw, "OFFSET"):
                 rw.OFFSET = M.s * float(rw.OFFSET)
             self.done(kw)
+
+    # ── 원문 강체벽(KMM 이 해석하지 않는 꼴 — *RIGIDWALL_PLANAR_FINITE·_MOVING·_ORTHO, *RIGIDWALL_GEOMETRIC_* …) ─────────────────
+    def raw_wall(self, kw):
+        """평행 이동이면 점 칸을 옮긴다 — 카드 2 의 꼬리·법선 머리(XT~ZH), FINITE·FLAT·PRISM 의 모서리 머리(XHEV~ZHEV), CYLINDER DEFORM 의
+        국부 xz 평면 점(XP~ZP)(R16 — 모두 좌표). 방향(ORTHO D1~D3·MOTION VX~VZ)·길이·번호는 평행 이동에 바뀌지 않는다. 회전·거울·배율은
+        예전처럼 덱 그대로 + ⚠️. 예전엔 평행 이동도 따라가지 않아, DROP 원점 이동 뒤 원문 벽이 모델과 어긋났다(알림 없음 — 미룬 일 A155).
+        카드 세트는 KooDynaKeyword.rigidwall_card_sets(R16 Card Summary) — 한 블록이라도 나누지 못하면 그 키워드를 옮기지 않고 알린다."""
+        from KooCAEManager.KooDynaKeyword import rigidwall_card_sets, rigidwall_cell
+        if not self.trans_only:
+            return self.skip(kw, "원문 강체벽 꼴은 평행 이동만 옮긴다(회전·거울·배율은 옮기지 않는다)")
+        mgr = self.imp.dynaManager
+        fmts = (getattr(mgr, "_block_formats", None) or {}).get(kw) or []
+        work = []
+        for bi, block in enumerate(mgr._raw_keyword_dict.get(kw) or []):
+            fmt = fmts[bi] if bi < len(fmts) else None
+            lines = [str(x) for x in block]
+            sets = rigidwall_card_sets(kw, lines, rigidwall_cell(lines, fmt))
+            if sets is None:
+                return self.skip(kw, "카드 세트(R16 Card Summary)로 나눌 수 없다")
+            work.append((block, fmt, lines, sets))
+        edge = kw.startswith("RIGIDWALL_GEOMETRIC_") and bool({"FLAT", "PRISM"} & set(kw.split("_")))
+        b = self.M.b
+        for block, fmt, lines, sets in work:
+            pos = list(range(len(block)))
+            for s in sets:
+                pts = [(s["c2"], 6)] + [(s[r], 3) for r in ("finite", "deform1") if s.get(r) is not None] + ([(s["shape"], 3)] if edge else [])
+                for j, n in pts:
+                    c = _fields_f(self.dk, lines[j], fmt, n)
+                    self.ed.put(block, pos, lines, j, fmt, {i: c[i] + b[i % 3] for i in range(n)})
+                self.done(kw)
 
     # ── 해석한 *INITIAL_VELOCITY_GENERATION(initialManager) ───────────────────────────────────────────────────────────────
     def ivg(self):
@@ -807,7 +843,7 @@ class _Mover:
     def loads(self):
         from KooCAEManager import KooLoad as L
         M, lm = self.M, self.imp.loadManager
-        for ld in lm.loads.values():
+        for ld in [] if self.trans_only else lm.loads.values():   # 힘은 평행 이동에 그대로(미룬 일 A155)
             if isinstance(ld, L.KooLoadNodalPoint) and int(ld.cid or 0) == 0:
                 f = [float(ld.fx), float(ld.fy), float(ld.fz)]
                 r = self._turn("LOAD_NODE_POINT", f)
@@ -823,7 +859,7 @@ class _Mover:
                 continue
             if isinstance(ld, L.KooLoadBodyVector):
                 v = [float(ld.fx), float(ld.fy), float(ld.fz)]
-                r = self._turn("LOAD_BODY_VECTOR", v)
+                r = None if self.trans_only else self._turn("LOAD_BODY_VECTOR", v)
                 if r is not None:
                     ld.fx, ld.fy, ld.fz = r[0]
                     self.done("LOAD_BODY_VECTOR")
@@ -1076,7 +1112,9 @@ class _Mover:
                 self.ed.put(block, pos, lines, s + c, fmt, vals)
             elif any(_differs(v, o) for v, o in zip(vals.values(), old)):   # 생략한 끝 카드(빈 카드 = 원점·0 벡터)가 바뀔 때
                 self.skip(kw, "AOPT 1·4 의 점 P 카드를 생략했다(원점) — 옮길 카드가 없어 그대로 둔다")
-        self.done(kw)
+        # 평행 이동엔 방향 벡터가 그대로라 점 P 가 없는 재질은 옮긴 카드 알림에 넣지 않는다(DROP 원점 이동 — 미룬 일 A155)
+        if not self.trans_only or any(_differs(v, o) for _, vals, old in writes for v, o in zip(vals.values(), old)):
+            self.done(kw)
 
     def mat_raw(self, kw):
         """원문 *MAT_…(제목·번호 별칭 포함)의 재질 방향 칸 — 블록마다 개체를 카드 수로 나눠 옮긴다. 카드 차례를 읽지 않는 AOPT 재질은 알린다."""
@@ -1553,8 +1591,10 @@ def _raw_dir_handler(kw):
     return None
 
 
-def move_coord_cards(imp, aff):
-    """TRANSFORM 의 쌓인 변환 aff(Affine)로 좌표 카드·방향 칸을 옮긴다. 항등 변환이면 아무것도 하지 않는다(덱 그대로)."""
+def move_coord_cards(imp, aff, label="TRANSFORM"):
+    """쌓인 변환 aff(Affine)로 좌표 카드·방향 칸을 옮긴다 — TRANSFORM 과 DROP_ATTITUDE 원점 이동(평행 이동 — 미룬 일 A155)이 쓴다.
+    항등 변환이면 아무것도 하지 않는다(덱 그대로). 선형 부분이 항등(평행 이동)이면 방향만 든 칸(속도·힘·DOF·고정 플래그·벡터)은 바뀌지
+    않아 건너뛴다. label 은 알림 머리."""
     M = _Map(aff)
     if M.identity:
         return
@@ -1564,7 +1604,8 @@ def move_coord_cards(imp, aff):
     for kw in list(raw):
         h = None if interpreted.get(kw, False) else _raw_dir_handler(kw)
         if h:
-            getattr(mv, h)(kw)
+            if not (mv.trans_only and h in _DIR_ONLY):
+                getattr(mv, h)(kw)
             continue
         if not kw.startswith(COORD_KW) or kw.startswith(_NO_COORD) or interpreted.get(kw, False):
             continue
@@ -1579,26 +1620,33 @@ def move_coord_cards(imp, aff):
             else:
                 mv.skip(kw, "상자 변형 키워드(이동 커브·방향 칸 등)는 옮기지 않는다")
         elif kw.startswith("DEFINE_COORDINATE_VECTOR") and _tokens(kw, "DEFINE_COORDINATE_VECTOR") <= {"TITLE"}:
-            mv.vector(kw, kw.endswith("_TITLE"), True)
+            if not mv.trans_only:   # 방향만 든 카드 — 평행 이동에 그대로
+                mv.vector(kw, kw.endswith("_TITLE"), True)
         elif kw.startswith("DEFINE_VECTOR") and _tokens(kw, "DEFINE_VECTOR") <= {"TITLE"}:
-            mv.vector(kw, kw.endswith("_TITLE"), False)
+            if not mv.trans_only:
+                mv.vector(kw, kw.endswith("_TITLE"), False)
         elif kw.startswith("DEFINE_SD_ORIENTATION") and _tokens(kw, "DEFINE_SD_ORIENTATION") <= {"TITLE"}:
-            mv.sd_orientation(kw, kw.endswith("_TITLE"))
+            if not mv.trans_only:
+                mv.sd_orientation(kw, kw.endswith("_TITLE"))
         elif kw in ("DATABASE_CROSS_SECTION_PLANE", "DATABASE_CROSS_SECTION_PLANE_ID"):
             mv.cross_section(kw)
+        elif kw.startswith(("RIGIDWALL_PLANAR", "RIGIDWALL_GEOMETRIC_")):
+            mv.raw_wall(kw)   # 원문 강체벽 — 평행 이동만(미룬 일 A155)
         else:
             mv.skip(kw, "원문으로만 지나가는 꼴이라 옮기지 않는다")
     mv.inertia()
     mv.rigidwalls()
     mv.ivg()
-    mv.velocities()   # 방향 칸(미룬 일 A90) — 해석한 초기 속도·하중·경계
-    mv.loads()
-    mv.boundaries()
+    if not mv.trans_only:
+        mv.velocities()   # 방향 칸(미룬 일 A90) — 해석한 초기 속도·하중·경계(평행 이동에는 그대로)
+    mv.loads()            # *LOAD_BODY_RX·RY·RZ 회전 중심은 점이라 평행 이동도 따라간다
+    if not mv.trans_only:
+        mv.boundaries()
     mv.mat_interpreted()   # 해석해 원문 글로 쓰는 재질의 AOPT 방향 칸(미룬 일 A125)
     if M.dsign < 0:
         mv.mirror_angles()     # 거울의 셸·두꺼운 셸 층 각·요소 BETA — 재질 기준축을 보고(위 두 줄이 matrec 을 채운다, 미룬 일 A140)
     if mv.moved:
-        print("  TRANSFORM: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
+        print(f"  {label}: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
     if mv.left:
-        print("  ⚠️ TRANSFORM: 다음 좌표·방향 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
+        print(f"  ⚠️ {label}: 다음 좌표·방향 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
               + "; ".join(f"*{k}({len(raw.get(k) or []) or '-'}) — {' / '.join(whys)}" for k, whys in mv.left.items()))

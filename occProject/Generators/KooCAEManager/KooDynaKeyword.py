@@ -121,6 +121,81 @@ def _entity_pieces(kw, lines):
     return out, ""
 
 
+_RW_SHAPES = ("FLAT", "PRISM", "CYLINDER", "SPHERE")
+
+
+def rigidwall_card_sets(kw, lines, cell):
+    """강체벽 원문 블록 줄(주석 뺀 데이터 줄 — 가운데 빈 줄은 기본값 카드) → 벽마다 {역할: 줄 번호} 목록, 나눌 수 없으면 None(미룬 일
+    A155·A157). 세트 차례는 R16 Card Summary 대로:
+      *RIGIDWALL_PLANAR_…            [ID] 1 2 [ORTHO 3·4] [FINITE 5] [MOVING 6] [FORCES 7] — DISPLAY 는 카드가 없다
+      *RIGIDWALL_GEOMETRIC_<꼴>_…    [ID] 1 2 3(FLAT 3a·PRISM 3b·CYLINDER 3c + NSEGS 장 3c.1 + DEFORM 3c.2·3c.3·SPHERE 3d) [MOTION 4]
+                                      [DISPLAY 5 — 끝 세트는 생략할 수 있다]
+    역할 이름: id·c1·c2·ortho1·ortho2·finite·moving·forces·shape·deform1·deform2·motion·display(없으면 None). cell(줄 번호, 칸) 은 그 칸의
+    정수(CYLINDER 의 NSEGS — 빈 칸 0)를 주고, 읽지 못하면 None 이다(rigidwall_cell). 끝 빈 줄은 마지막 세트의 빈 카드일 수 있어, 떼고
+    맞지 않으면 붙여 다시 본다."""
+    if kw.startswith("RIGIDWALL_PLANAR"):
+        tok = set(kw[len("RIGIDWALL_PLANAR"):].split("_")) - {""}
+        if not tok <= {"ORTHO", "FINITE", "MOVING", "FORCES", "ID", "DISPLAY"}:
+            return None
+        geo, shape = False, None
+    elif kw.startswith("RIGIDWALL_GEOMETRIC_"):
+        tok = set(kw[len("RIGIDWALL_GEOMETRIC_"):].split("_")) - {""}
+        shapes = [s for s in _RW_SHAPES if s in tok]
+        if len(shapes) != 1 or not tok - {shapes[0]} <= {"MOTION", "DISPLAY", "ID", "INTERIOR", "DEFORM"}:
+            return None
+        geo, shape = True, shapes[0]
+    else:
+        return None
+    idc = int("ID" in tok)
+    body = len(lines)
+    while body and not str(lines[body - 1]).strip():
+        body -= 1
+
+    def walk(n):
+        sets, i = [], 0
+        while i < n:
+            s = {"id": i if idc else None, "c1": i + idc, "c2": i + idc + 1, "display": None}
+            k = i + idc + 2
+            if not geo:
+                for role in ("ortho1", "ortho2") if "ORTHO" in tok else ():
+                    s[role], k = k, k + 1
+                for role in ("finite", "moving", "forces"):
+                    if role.upper() in tok:
+                        s[role], k = k, k + 1
+            else:
+                s["shape"], k = k, k + 1
+                if shape == "CYLINDER":
+                    nseg = cell(s["shape"], 2) if s["shape"] < n else None
+                    if nseg is None or nseg < 0:
+                        return None
+                    k += nseg
+                    if "DEFORM" in tok:
+                        s["deform1"], s["deform2"], k = k, k + 1, k + 2
+                if "MOTION" in tok:
+                    s["motion"], k = k, k + 1
+            if k > n:
+                return None
+            if geo and "DISPLAY" in tok and k < n:   # 끝 세트가 아니면 DISPLAY 카드가 있다(빈 줄이라도)
+                s["display"], k = k, k + 1
+            sets.append(s)
+            i = k
+        return sets or None
+
+    for n in dict.fromkeys((body, len(lines))):
+        sets = walk(n)
+        if sets is not None:
+            return sets
+    return None
+
+
+def rigidwall_cell(lines, fmt):
+    """rigidwall_card_sets 의 cell — 그 줄 그 칸의 정수(빈 칸 0, 정수가 아니면 None). 콤마 줄은 콤마로, long 은 20칸, 아니면 10칸."""
+    def cell(j, f):
+        t = _card_fields(str(lines[j]), fmt, f + 1)[f].strip() if j < len(lines) else ""
+        return 0 if not t else _whole_int(t)
+    return cell
+
+
 class DynaKeyword():
 
     def __init__(self, name):
@@ -10711,7 +10786,7 @@ def part_option_groups(block, inertia, extra, fmt):
 
 class PartOptionCards:
     """*PART_{OPTION…} 한 개체의 관성·옵션 카드 — 원문 블록 줄을 가리키는 살아 있는 보기(미룬 일 A01·A118). 파트 기록기가 쓸 때 지금
-    줄을 읽는다: TRANSFORM(KooRawCoordTransform)·DROP 원점 이동(_shift_inertia_centres)이 원문 블록 줄을 고쳐 쓰면 그 글이 그대로
+    줄을 읽는다: TRANSFORM·DROP 원점 이동(KooRawCoordTransform.move_coord_cards)이 원문 블록 줄을 고쳐 쓰면 그 글이 그대로
     나간다. 칸 값은 해석하지 않는다(질량특성은 KooRigidBodyProperties 가 관성 카드 줄을 읽는다). fmt 는 블록 형식(None·'i10'), card2 는
     카드 2 줄 자리(IMPORT_MERGE_K 가 PID 칸을 민다)."""
 

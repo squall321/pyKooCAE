@@ -252,6 +252,11 @@ InitialVelocityZ,0,0,0,0
   `*CONSTRAINED_NODAL_RIGID_BODY(_SPC)_INERTIA` 무게중심(XC·YC·ZC, NODEID 0 일 때)은 같은 이동만큼 옮겨 쓴다(NODEID 로 준 것은 그 절점이 따라간다).
   관성 텐서는 그대로 맞다. 초기 속도 칸(VTX…VRZ)은 낙하 속도로 바꾸지 않는다 — KMM 의 `*INITIAL_VELOCITY` 는 IRIGID 0 이고, 0 일 때 LS-DYNA 가
   관성 카드 속도를 덮는지는 문서마다 달라 실행 로그에 ⚠️ 줄이 나온다(덱·LS-DYNA 로 확인). 처방 운동 카드 3 의 회전축 점도 원점 맞춤 이동을 따라간다(KMM 이 해석하지 않는 원문 `*BOUNDARY_PRESCRIBED_MOTION_SET` 꼴도 — 2026-12-01, 미룬 일 A90).
+- **좌표 카드도 원점 맞춤 이동을 따라간다(2026-12-01, 미룬 일 A155)**: 원점 이동을 TRANSFORM 과 같은 함수(평행 이동)로 옮긴다 — 원문 `*DEFINE_BOX(_LOCAL)`·
+  KMM 이 해석하지 않는 원문 강체벽(`*RIGIDWALL_PLANAR_FINITE`·`_MOVING`·`_ORTHO`·`*RIGIDWALL_GEOMETRIC_*` 의 꼬리·법선 머리·모서리 머리·CYLINDER DEFORM 점)·
+  `*DATABASE_CROSS_SECTION_PLANE`·재질 AOPT 1·4 점·`*BOUNDARY_SPC_SYMMETRY_PLANE` 점·`*LOAD_BODY_RX·RY·RZ`·`*LOAD_BODY_GENERALIZED` 회전 중심, 해석한 강체벽
+  (모서리 머리 XHEV 도 점이다)·`*INITIAL_VELOCITY_GENERATION` 중심. 예전엔 해석한 벽 꼬리·머리와 관성·처방 운동만 옮겨 원문 벽·상자가 제자리에 남았고
+  (BOXID 벽이 추적 절점을 잃었다) 알림도 없었다. 옮긴 카드는 실행 로그 「DROP_ATTITUDE 원점 이동: 좌표·방향 카드도 같이 옮겼다」 한 줄. 방향(속도·힘·벡터)은 평행 이동에 그대로다.
 
 ---
 

@@ -217,8 +217,8 @@ class _Deck:
 
     def blocks(self, kw, keep_blank=False, where=False):
         """키워드의 (블록 줄 목록, 형식). 빈 줄은 뺀다 — keep_blank 면 제목 줄 자리를 지키려 끝의 빈 줄만 뺀다.
-        where 면 (줄 목록, 형식, 원문 블록, 줄마다 원문 블록 안 자리)를 준다 — 원문 줄을 고쳐 쓰는 DROP 쪽
-        (KooDynaAdvancedModification._shift_inertia_centres)이 쓴다. 이 모듈은 여전히 읽기만 한다."""
+        where 면 (줄 목록, 형식, 원문 블록, 줄마다 원문 블록 안 자리)를 준다 — 원문 줄을 고쳐 쓰는 TRANSFORM·DROP 원점 이동
+        (KooRawCoordTransform.move_coord_cards)이 쓴다. 이 모듈은 여전히 읽기만 한다."""
         f = self.fmts.get(kw) or []
         for bi, block in enumerate(self.raw.get(kw) or []):
             if not isinstance(block, list):
