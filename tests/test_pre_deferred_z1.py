@@ -22,6 +22,7 @@
          가 앞서고 IMPACT 도 받는다, 다른 모드 스텝이면 prepare ⚠️ (b) THERM 뒤 THERM 의 CTE 가 다르면 앞 단계 CTE 카드(원문으로 넘어온
          KMM 꼴 카드)와 새 카드가 PID 마다 두 장 → 앞 카드를 지운다, 사용자 원문 카드는 그대로 + ⚠️ (c) thermal.dynamic_relaxation 이
          THERM DTMIN 자동값 0.01 을 켜지 않았다 → DROP 의 DR 게이팅처럼 켠다(명시 dtmin·ICPower pass1 규칙은 그대로)
+  [A116] 진동 질량 _face_area 가 TRI6 셸의 앞 4 절점(가운데 절점 N4 포함)을 사각형으로 재 넓이가 컸다(꼭짓점 넓이 2 → 3) → 꼭짓점 셋
 """
 import json
 import os
@@ -479,8 +480,44 @@ def test_a114c():
           st["DOE001_S001"][-300:])
 
 
+# ── [A116] 진동 질량 — TRI6 셸 넓이를 꼭짓점 셋으로 ─────────────────────────────────
+def shell_deck():
+    """셸 셋, ton-mm-s — 파트 1 TRI6(꼭짓점 (0,0)(2,0)(0,2) 넓이 2), 파트 2 QUAD8(2×2 넓이 4), 파트 3 TRI3(넓이 2). 두께 0.5."""
+    pts = {1: (0, 0), 2: (2, 0), 3: (0, 2), 4: (1, 0), 5: (1, 1), 6: (0, 1),                              # TRI6
+           11: (10, 0), 12: (12, 0), 13: (12, 2), 14: (10, 2), 15: (11, 0), 16: (12, 1), 17: (11, 2), 18: (10, 1),   # QUAD8
+           21: (20, 0), 22: (22, 0), 23: (20, 2)}                                                         # TRI3
+    nodes = "*NODE\n" + "".join(f"{n:8d}{float(x):16.6f}{float(y):16.6f}{0.0:16.6f}\n" for n, (x, y) in pts.items())
+    els = ("*ELEMENT_SHELL\n" + "".join(f"{v:8d}" for v in (1, 1, 1, 2, 3, 4, 5, 6, 0, 0)) + "\n"
+           + "".join(f"{v:8d}" for v in (2, 2, 11, 12, 13, 14, 15, 16, 17, 18)) + "\n"
+           + "".join(f"{v:8d}" for v in (3, 3, 21, 22, 23, 23)) + "\n")
+    props = ("".join(f"*PART\nshell{p}\n" + t1.f10(p, p, 1) for p in (1, 2, 3))
+             + "".join(f"*SECTION_SHELL\n" + t1.f10(p, el, 0.8333, 3) + t1.f10(0.5, 0.5, 0.5, 0.5) for p, el in ((1, 24), (2, 23), (3, 2)))
+             + "*MAT_ELASTIC\n" + t1.f10(1, "7.85E-09", 210000, 0.3))
+    return "*KEYWORD\n" + nodes + els + props + "*END\n"
+
+
+def vib_volumes(log):
+    """KMM VIBRATION_LOAD 로그의 'PID n: volume=…, mass=…' → {PID: (부피, 질량)}."""
+    import re
+    return {int(m.group(1)): (float(m.group(2)), float(m.group(3)))
+            for m in re.finditer(r"PID (\d+): volume=([-0-9.e+]+), mass=([-0-9.e+]+)", log)}
+
+
+def test_a116():
+    print("[A116] 진동 질량 — TRI6 셸 넓이를 꼭짓점 셋으로(예전엔 앞 4 절점을 사각형으로 봐 가운데 절점이 꼭짓점으로 들어갔다)")
+    opt = ("*Inputfile\nmodel.k\n*Mode\nVIBRATION_LOAD,1\n**VibrationLoad,1\nDirection,Z\nLoadType,Force\nRelativeMode,Explicit\n"
+           "LoadCurve\n0.0,0.0\n0.001,100.0\nEndLoadCurve\nPartFactors\n1,1.0\n2,1.0\n3,1.0\nEndPartFactors\n**EndVibrationLoad\n*End\n")
+    d, rc, log = t1.kmm("z1_a116", opt, model=shell_deck())
+    v = vib_volumes(log)
+    near = lambda a, b: abs(a - b) <= 1e-9 * max(1.0, abs(b))
+    check("(1) TRI6 셸(넓이 2·두께 0.5) 부피 1.0·질량 7.85e-9 (예전 1.5 — 앞 4 절점 사각형으로 넓이 3)",
+          rc == 0 and 1 in v and near(v[1][0], 1.0) and near(v[1][1], 7.85e-9), f"rc={rc} {v} " + log[-400:])
+    check("  QUAD8(꼭짓점 앞 4, 넓이 4) 부피 2.0·TRI3(넓이 2) 부피 1.0 — 예전 그대로",
+          2 in v and 3 in v and near(v[2][0], 2.0) and near(v[3][0], 1.0), str(v))
+
+
 TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113,
-         "A114A": test_a114a, "A114B": test_a114b, "A114C": test_a114c}
+         "A114A": test_a114a, "A114B": test_a114b, "A114C": test_a114c, "A116": test_a116}
 
 
 def main():

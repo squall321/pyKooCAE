@@ -438,8 +438,11 @@ def _solid_volume(elem):
 
 
 def _face_area(elem):
-    """Shell/Face 요소 면적 (quad4 / tri3)."""
+    """Shell/Face 요소 면적 — 꼭짓점으로 잰다(QUAD4·QUAD8 은 앞 4, TRI3·TRI6 은 앞 3 절점, 곧은 모서리 가정 — _element_thickness 와
+    같은 꼭짓점). 예전엔 절점이 넷 이상이면 앞 4 절점을 사각형으로 봐 TRI6 의 가운데 절점 N4 가 꼭짓점으로 들어갔다(미룬 일 A116)."""
     nodes = [n for n in getattr(elem, 'nodes', []) if n is not None]
+    if str(getattr(elem, 'type', '')).startswith('TRI') or len(nodes) == 6:
+        nodes = nodes[:3]
     if len(nodes) < 3:
         return 0.0
     coords = np.array([[n.x, n.y, n.z] for n in nodes])

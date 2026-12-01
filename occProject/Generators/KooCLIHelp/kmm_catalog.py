@@ -556,7 +556,7 @@ EndSetFactors
                      "LoadTarget": "NodeSet", "SetFactors": {201: 1.0}, "LoadType": "Force"}}),
      ],
      notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.", "모르는 키는 Warning 을 찍고 무시한다.",
-            "파트 부피 = 솔리드 꼭짓점 부피 + 셸 넓이 × 두께(*ELEMENT_SHELL_THICKNESS 요소 두께가 있으면 그 절점 평균, 없으면 단면 "
+            "파트 부피 = 솔리드 꼭짓점 부피 + 셸 넓이(꼭짓점 — TRI6 은 셋, QUAD8 은 넷) × 두께(*ELEMENT_SHELL_THICKNESS 요소 두께가 있으면 그 절점 평균, 없으면 단면 "
             "T1~T4 양수 평균, *PART_COMPOSITE 는 층 두께 합). 질량 = 밀도 × 부피 + 그 파트 PID 의 *ELEMENT_MASS(_NODE_SET). 밀도는 재질 "
             "값, 0 이거나 해석하지 않는 재질이면 읽기 전용 재질(무니-리블린)·원문 *MAT 카드 1 RO. *PART_INERTIA 파트는 카드 TM. "
             "빔은 세지 않는다.",

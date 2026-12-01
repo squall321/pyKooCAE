@@ -176,7 +176,7 @@ EndPartList
 6. **apply_vibration_load 핵심 로직** — `KooVibrationLoad.py:18-137`:
    - 대상 파트 결정: Explicit→`PartFactors.keys()`, VolumeProportional→`PartList` (`:42-58`).
    - 파트별 mass/volume 계산: `_compute_part_mass_volume` (Solid+Shell만, Beam/Discrete 무시) — `:69-78`, 정의 `:143~`.
-     부피 = 솔리드 꼭짓점 부피 + 셸 넓이 × 두께(`*ELEMENT_SHELL_THICKNESS` 요소 두께가 있으면 그 절점 평균 — 0·빈 칸은 단면 값, 없으면 단면 T1~T4 양수 평균, `*PART_COMPOSITE` 는 층 두께 합). 질량 = 밀도 × 부피 + 그 파트 PID 의 `*ELEMENT_MASS(_NODE_SET)` 질량. 밀도는 재질 값, 0 이거나 KMM 이 해석하지 않는 재질이면 읽기 전용 재질(`*MAT_MOONEY-RIVLIN_RUBBER`)·원문 `*MAT` 카드 1 RO, `*PART_COMPOSITE` 는 층 두께 가중 평균. `*PART_INERTIA` 파트는 카드 TM(2026-12-01 A24 — 예전엔 요소 두께·질량 요소·밀도 0 재질을 빼고 쟀다).
+     부피 = 솔리드 꼭짓점 부피 + 셸 넓이 × 두께(셸 넓이는 꼭짓점으로 — TRI6 은 꼭짓점 셋, QUAD8 은 넷. 2026-12-01 A116 전엔 TRI6 의 앞 4 절점을 사각형으로 봐 가운데 절점이 꼭짓점으로 들어갔다; `*ELEMENT_SHELL_THICKNESS` 요소 두께가 있으면 그 절점 평균 — 0·빈 칸은 단면 값, 없으면 단면 T1~T4 양수 평균, `*PART_COMPOSITE` 는 층 두께 합). 질량 = 밀도 × 부피 + 그 파트 PID 의 `*ELEMENT_MASS(_NODE_SET)` 질량. 밀도는 재질 값, 0 이거나 KMM 이 해석하지 않는 재질이면 읽기 전용 재질(`*MAT_MOONEY-RIVLIN_RUBBER`)·원문 `*MAT` 카드 1 RO, `*PART_COMPOSITE` 는 층 두께 가중 평균. `*PART_INERTIA` 파트는 카드 TM(2026-12-01 A24 — 예전엔 요소 두께·질량 요소·밀도 0 재질을 빼고 쟀다).
    - relative_factor: Explicit→입력값 그대로, VolumeProportional→`volume_i / volume_ref` (`:81-87`).
    - SF 계산: Force→`SF_i = relative_factor_i / mass_i` (mass=0이면 SF=0), Acceleration→`SF_i = relative_factor_i` (`:95-103`).
    - `*DEFINE_CURVE` 1개 생성: `defineManager.CreateDefineCurvewithID(LCID, A1=시간, O1=값)` — `:105-117`.
