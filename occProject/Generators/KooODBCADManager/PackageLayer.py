@@ -453,6 +453,11 @@ class PackageLayerDefined(PackageLayer):
             if self.meshGenerationMode:                
                 if  self.meshType == "Tetra":
                     meshManager = KooMeshManagerGMSH(sectionMan=self.sectionManager,materialMan=self.materialManager, nodeSetMan=self.nodesetManager)
+                    # 경로·이름은 다른 꼴처럼 — 예전엔 둘 다 없어 Windows 기본 경로 `.\` 로 작업 폴더에 `.\` 폴더를 만들고 gmsh 가 brep 을
+                    # 못 찾아 종료 코드 1 이었다(미룬 일 A124)
+                    meshManager.SetPath(self.meshPath)
+                    meshManager.SetName("{0}_CylinderMesh{1}".format(self.name,self.ith))
+                    self.ith += 1
                     meshManager.mesh_shape(cylinder_shape,self.meshSizeInPlane,self.meshSizeInPlane,3,None,self.maxNID,self.maxEID)
                     self.maxNID, self.maxEID = meshManager.GetMaxIDs()
                     self.maxPID = self.maxPID + 1
