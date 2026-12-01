@@ -131,6 +131,9 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
     입력·모델 오류로 일부러 멈춘 것(2026-12-01 A115: 출력 끝 줄이 종료 코드와 같은 `(종료 코드 1)`·요소 소실 `(종료 코드 3)` —
     예: ICPower 열물성 없음. 단계 KMM·ICPower pass1·pass2, `strict_accumulation` 의 DYNAIN_TO_INITIAL 모두). 실패 기록 `error` 에
     KMM 알림 첫 줄과 표식 줄을 붙인다. 표식 없는 종료 코드 1(예외 traceback·메모리)·OS 오류(`[Errno …]`)는 예전처럼 재시도한다.
+    KMM 판 어긋남(`🔴 [KMM version skew]` — 스텝 설정의 `EndTimeTable`·`RigidAngularVelocity` 줄을 KMM 이 읽었다는 `[표식]` 이 출력에
+    없음, 노드 KMM 이 v131 이하)도 같은 노드·같은 KMM 이면 다시 돌려도 같아 재시도하지 않는다(2026-12-01 A135 — 예전엔 단계를 두 번
+    더 돌렸다). 실패 기록 `error` 에 `KMM 판 어긋남 — <키> 줄을 읽었다는 표식이 출력에 없다` 를 붙인다.
   - 이미 `completed`이고 `Output/dynain`이 존재하는 step은 스킵 (rerun 효율화)
     (`CumulativeScenarioRunner.py:910-919`).
 - 사전 생성 모드 분기: `self.skip_koomeshmodifier and self.pregenerated_dir`이면 Runner가

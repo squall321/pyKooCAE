@@ -2671,6 +2671,9 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
                               f"(출력에 {', '.join('[' + k + ']' for k in unread)} 표식이 없다) — 이 노드의 KMM({' '.join(cmd[:-1])})"
                               f"이 v131 이하일 수 있다. 옛 KMM 은 그 줄을 다른 키로 잘못 읽으므로(Height=0·tFinal 덮기 등) 이 스텝을 "
                               f"실패로 둔다. environment.apptainer_sif·koomeshmodifier_path 를 v132 이상으로 할 것")
+                # 같은 노드·같은 KMM 이면 다시 돌려도 같다 — 단계가 재시도하지 않게 결정적 실패 까닭으로 남긴다(미룬 일 A135)
+                self._kmm_fail_reason = (f"KMM 판 어긋남 — {', '.join(unread)} 줄을 읽었다는 표식이 출력에 없다"
+                                         f"(노드 KMM 이 v131 이하일 수 있다)")
                 return None
 
             # stdout에서 run_id 파싱 — 마지막 매치 사용 (KooMeshModifier가 run_id를 여러 번 생성할 수 있음)

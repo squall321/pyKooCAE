@@ -676,7 +676,8 @@ CMDS = [
      "KooChainRun rerun [테스트폴더] [--dry-run] [--does 3,7] [--exclude-nodes node002]"),
     ("stop", "잡 전부 취소 (large-scale 캠페인은 단계 배열째)", "KooChainRun stop [테스트폴더]"),
     ("run", "계산 노드에서 DOE 하나 실행 (submit 이 부른다). 실패한 단계는 두 번 더 돈다 — KMM 이 입력·모델 오류로 일부러 멈춘 것"
-     "(출력 끝 '(종료 코드 1)'·요소 소실 '(종료 코드 3)')·health invalid 는 다시 돌려도 같아 재시도하지 않는다",
+     "(출력 끝 '(종료 코드 1)'·요소 소실 '(종료 코드 3)')·KMM 판 어긋남(EndTimeTable·RigidAngularVelocity 를 읽었다는 표식 없음)·"
+     "health invalid 는 다시 돌려도 같아 재시도하지 않는다",
      "KooChainRun run runner_config.json --doe 1 [--resume]"),
     ("reprioritize", "대기 잡 우선순위 재배치 (근접 = 실제 낙하 방향 사이 각 — KMM DropAttitude 규약)",
      "KooChainRun reprioritize [테스트폴더] [--apply] [--radius-deg 25]"),
