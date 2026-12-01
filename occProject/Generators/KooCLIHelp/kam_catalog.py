@@ -137,7 +137,10 @@ mode("PKG", "적층(Layer) 정의 텍스트로 반도체 패키지 형상(STEP) 
                      "layerList.1.meshType": "ConformalHexa"}}),
      ],
      notes=["메시/STEP 분기는 첫 *Layer 의 MeshGenerationType 유무로만 정해진다 — 층마다 섞지 말 것.",
-            "PKG 메시 출력은 LS-DYNA .k 만 (Nastran/ANSYS/ABAQUS 출력은 꺼져 있음)."],
+            "PKG 메시 출력은 LS-DYNA .k 만 (Nastran/ANSYS/ABAQUS 출력은 꺼져 있음).",
+            "Composite 꼴 도형(Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Part,Polynomial(Cut) 의 형상 칸 "
+            "CompositeShell·CompositeSolid)은 다음 줄에 층마다 MID,두께,B 세 칸 — 그 줄이 없거나(파일 끝·빈 줄) 칸이 모자라거나 "
+            "숫자가 아니면 블록·그 줄을 짚고 종료 코드 1 (2026-12-01 전엔 traceback)."],
      related=["PBA", "CAPACITOR"])
 
 CAP_TEXT = """*Capacitor,C0603

@@ -44,6 +44,7 @@
 `CrackBox` 블록은 `EndCrackBox` 줄로 끝난다. 그 줄 없이 파일이 끝나면 블록을 거기서 끝낸다 — 블록 안이 균열 줄(`VCrack`)·빈 줄·주석뿐이면 ⚠️ 와 함께 읽은 균열로 만들고, 다른 줄(뒤 도형·절)을 삼켰으면 그 줄을 짚고 종료 코드 1. 2026-12-01 전에는 무한 루프로 멈췄다.
 `RectangleFilletCut` 블록은 `EndRectangleFilletCut` 줄(대소문자 무시)로 끝나고, 그 줄 없이 파일이 끝나면 `CrackBox` 와 같이 한다(자름 줄 `RFCFillet`·`RFCChamfer`·빈 줄·주석뿐이면 ⚠️, 다른 줄을 삼켰으면 종료 코드 1). 2026-12-01 전에는 끝 줄 비교가 줄바꿈까지 같아야 해서 바르게 쓴 블록도 무한 루프로 멈췄다(파일 마지막 줄에 줄바꿈 없이 쓴 끝 줄·`EndRectangleFilletCut,` 만 읽혔다).
 `Part` 다각형 윤곽(`Polynomial`·`PolynomialCut` 의 바깥·자름 윤곽·`PolynomialSweep` 의 아래·위 윤곽·`ShieldCan`)은 점 줄(공백으로 나눈 둘째·셋째 칸이 수 — ODB++ `OB`·`OS`)을 `OE` 줄까지 읽는다. 윤곽 안의 빈 줄·주석은 건너뛰고, 점이 아닌 줄(`OE` 를 빠뜨려 삼킨 뒤 절·다음 `Part` 머리 줄)이 끼면 그 수와 첫 줄을 짚고 종료 코드 1. `OE` 없이 파일이 끝나면 윤곽을 거기서 끝낸다 — 점이 셋 이상이면 ⚠️ 와 함께 읽은 점으로 만들고, 모자라면(뒤 자름 윤곽이 통째로 없는 경우 포함) 종료 코드 1. 2026-12-01 전에는 이 경우들이 모두 traceback(IndexError·ValueError)으로 멈췄다.
+`Composite` 꼴 도형(`Box`·`Cylinder`·`RectangleTube`·`RectangleCircleCut`·`RectangleFilletCut`·`Part,Polynomial`·`Part,PolynomialCut` 의 형상 칸이 `CompositeShell`·`CompositeSolid`)은 도형 줄 바로 다음 줄(`RectangleFilletCut` 은 `EndRectangleFilletCut` 다음, `Part` 는 윤곽 `OE` 다음)에 층마다 `MID,두께,B` 세 칸을 한 줄로 잇는다 — `Box …,CompositeShell,<층 수>`·`Box …,CompositeSolid,<층 요소 수>,<층 수>` 는 한 줄 한 층(CompositeSolid 는 넷째 칸부터 EOS/ELFORM·세분 크기·위치 X·Y·모드). 그 줄 없이 파일이 끝나거나, 그 자리에 빈 줄이 있거나, 칸이 모자라거나(층마다 세 칸), MID 가 정수가 아니거나 두께·B(·넷째 칸부터의 수)가 수가 아니면 블록(도형·PSID·원점)과 그 줄을 짚고 종료 코드 1. 2026-12-01 전에는 이 경우들이 모두 traceback(ValueError·IndexError)으로 멈췄다.
 
 #### 최상위 디렉티브 (`PackageGenerator.ImportPackage`)
 

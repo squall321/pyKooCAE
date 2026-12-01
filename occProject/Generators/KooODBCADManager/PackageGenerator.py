@@ -247,6 +247,46 @@ def _read_pkg_outline(f, what):
         ys.append(y)
 
 
+def _pkg_composite_stop(where, line, why):
+    """Composite 층 줄을 읽지 못했다 — 블록·까닭·그 줄을 짚고 🔴 종료 코드 1(미룬 일 A136)."""
+    shown = "" if line is None else ": {l!r}".format(l=line.rstrip("\r\n"))
+    print("🔴 {w} 복합재 층 줄 — {y}{s}. 층마다 MID,두께,B 를 도형 줄 바로 다음 줄에 쓸 것 (종료 코드 1)".format(w=where, y=why, s=shown))
+    sys.exit(1)
+
+
+def _read_pkg_composite_layers(f, what, numLayer=0):
+    """도형 줄 다음의 Composite 층 줄을 읽어 (MID 목록, 두께 목록, B 목록, 줄마다 칸 목록). numLayer 가 0 이면 다음 한 줄에 층마다
+    MID,두께,B 세 칸씩 잇고, 아니면 다음 numLayer 줄에 한 줄 한 층(앞 세 칸 — 넷째 칸부터는 부르는 쪽이 읽는다, Box CompositeSolid).
+    예전엔 Box·Cylinder·RectangleTube·RectangleCircleCut·RectangleFilletCut·Polynomial·PolynomialCut 의 열 군데가 같은 읽기를 되풀이해
+    파일 끝("")·빈 줄·칸 모자람·숫자 아님에서 int('')·IndexError·ValueError traceback 이었다(미룬 일 A136). 이제 블록·그 줄을 짚고 🔴
+    종료 코드 1 — 층이 빠진 채 만들면 두께·재질이 틀린 판이 나온다. 바르게 쓴 줄은 예전과 같은 int()·float() 로 같은 값을 읽는다."""
+    mats, thks, bs, rows = [], [], [], []
+    for k in (range(numLayer) if numLayer != 0 else (None,)):
+        where = what if k is None else "{w} 층 {i}/{n}".format(w=what, i=k + 1, n=numLayer)
+        line = f.readline()
+        if not line:
+            _pkg_composite_stop(where, None, "층 줄 없이 파일이 끝났다")
+        if not line.strip():
+            _pkg_composite_stop(where, line, "층 줄 자리에 빈 줄이 있다")
+        cells = line.split(",")
+        for g in ([cells[i:i + 3] for i in range(0, len(cells), 3)] if k is None else [cells[:3]]):
+            if len(g) < 3:   # 예전엔 남는 칸에서 IndexError(끝 쉼표면 ValueError)
+                _pkg_composite_stop(where, line, "칸이 모자란다(이 줄 {n}칸 — {h})".format(
+                    n=len(cells), h="층마다 MID,두께,B 세 칸" if k is None else "앞 세 칸이 MID,두께,B"))
+            m, t, b = g
+            for name, text, conv in (("MID", m, int), ("두께", t, float), ("B", b, float)):
+                try:
+                    conv(text)
+                except ValueError:
+                    _pkg_composite_stop(where, line, "{n} {v!r} 가 {k}".format(
+                        n=name, v=text.strip(), k="정수가 아니다(층 줄을 빠뜨리면 다음 줄을 층 줄로 읽는다)" if conv is int else "수가 아니다"))
+            mats.append(int(m))
+            thks.append(float(t))
+            bs.append(float(b))
+        rows.append(cells)
+    return mats, thks, bs, rows
+
+
 class PackageUserdefined:
 
     def __init__(self,xOrigin=0.0,yOrigin=0.0,zOrigin=0.0,rotation = 0, mirror = False, isTop = True, totalThickness = 0.0,matMan : KooMaterialManager = None, secMan : KooSectionManager = None, nodeSetMan : NodeSetManager = None, bndMan : KooBoundaryNodeManager = None, loadMan : KooLoadManager = None, defineMan : KooDefineManager = None, contactMan : KooContactManager = None, segMan : KooSegmentSetManager = None):
@@ -995,18 +1035,8 @@ class PackageUserdefined:
 
                                     if "Composite" in svector[4]:
                                         layer.SetGeomGenerationType("CompositeShell")
-                                        line = f.readline()
-                                        svector2 = line.split(",")
-                                        compositeMatList = [] 
-                                        compositeThicknessList = []
-                                        compositeBList = []
-                                        for ithLayer in range(0,len(svector2),3):
-                                            ithLayerMatID = int(svector2[ithLayer])
-                                            ithLayerThickness = float(svector2[ithLayer+1])
-                                            ithLayerB = float(svector2[ithLayer+2])
-                                            compositeMatList.append(ithLayerMatID)
-                                            compositeThicknessList.append(ithLayerThickness)
-                                            compositeBList.append(ithLayerB)
+                                        # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                        compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, "Cylinder(PSID {p}, 중심 {x},{y})".format(p=curpsid, x=x, y=y))
 
                                         layer.AddCylinder(curpsid,x,y,r,-1,compositeMatList,compositeThicknessList,compositeBList)
 
@@ -1087,30 +1117,8 @@ class PackageUserdefined:
                                                 numLayer = int(svector[6])
                                             else:
                                                 numLayer = 0 
-                                            compositeMatList = [] 
-                                            compositeThicknessList = []
-                                            compositeBList = []
-                                            if numLayer == 0:                                               
-                                                line = f.readline()
-                                                svector2 = line.split(",")
-                                                
-                                                for ithLayer in range(0,len(svector2),3):
-                                                    ithLayerMatID = int(svector2[ithLayer])
-                                                    ithLayerThickness = float(svector2[ithLayer+1])
-                                                    ithLayerB = float(svector2[ithLayer+2])
-                                                    compositeMatList.append(ithLayerMatID)
-                                                    compositeThicknessList.append(ithLayerThickness)
-                                                    compositeBList.append(ithLayerB)
-                                            else:
-                                                for ithLayer in range(numLayer):
-                                                    line = f.readline()
-                                                    svector2 = line.split(",")
-                                                    ithLayerMatID = int(svector2[0])
-                                                    ithLayerThickness = float(svector2[1])
-                                                    ithLayerB = float(svector2[2])
-                                                    compositeMatList.append(ithLayerMatID)
-                                                    compositeThicknessList.append(ithLayerThickness)
-                                                    compositeBList.append(ithLayerB)
+                                            # 층 줄 — numLayer 0 이면 한 줄에 층마다 MID,두께,B 세 칸, 아니면 한 줄 한 층. 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                            compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, "Box(PSID {p}, 원점 {x},{y}) CompositeShell".format(p=curpsid, x=x, y=y), numLayer)
                                             
                                             layer.AddBox(curpsid,x,y,xLength,yLength,-1,compositeMatList,compositeThicknessList,compositeBList)
                                             
@@ -1125,63 +1133,48 @@ class PackageUserdefined:
                                             else:
                                                 numLayer = 0
                                             
+                                            boxWhat = "Box(PSID {p}, 원점 {x},{y}) CompositeSolid".format(p=curpsid, x=x, y=y)   # 층 줄 알림에 짚을 블록(미룬 일 A136)
                                             if numLayer == 0:
-                                                line = f.readline()
-                                                svector2 = line.split(",")
-                                                compositeMatList = [] 
-                                                compositeThicknessList = []
-                                                compositeBList = []
-                                                for ithLayer in range(0,len(svector2),3):
-                                                    ithLayerMatID = int(svector2[ithLayer])
-                                                    ithLayerThickness = float(svector2[ithLayer+1])
-                                                    ithLayerB = float(svector2[ithLayer+2])
-                                                    compositeMatList.append(ithLayerMatID)
-                                                    compositeThicknessList.append(ithLayerThickness)
-                                                    compositeBList.append(ithLayerB)
+                                                # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                                compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, boxWhat)
                                                 layer.AddBox(curpsid,x,y,xLength,yLength,-1,compositeMatList,compositeThicknessList,compositeBList,numElematEachLayer)
                                             else:                                   
-                                                compositeMatList = []
-                                                compositeThicknessList = []
-                                                compositeBList = []
                                                 compositeOptionList = []
                                                 compositeELFORMList = []
                                                 compositeMeshRefinementSizeList = [] 
                                                 compositeMeshRefinementLocationXList = [] 
                                                 compositeMeshRefinementLocationYList = []
                                                 compositeModeList = [] 
+                                                compositeMatList, compositeThicknessList, compositeBList, layerRows = _read_pkg_composite_layers(f, boxWhat, numLayer)   # 앞 세 칸(미룬 일 A136)
 
-                                                for ii in range(numLayer):
-                                                    line = f.readline()
-                                                    svector2 = line.split(",")
-                                                    ithLayerMatID = int(svector2[0])
-                                                    ithLayerThickness = float(svector2[1])
-                                                    ithLayerB = float(svector2[2])
-                                                    compositeMatList.append(ithLayerMatID)
-                                                    compositeThicknessList.append(ithLayerThickness)
-                                                    compositeBList.append(ithLayerB)
-                                                    if len(svector2) > 3:
-                                                        if "/" in svector2[3]:
-                                                            svector3 = svector2[3].split("/")
-                                                            ithLayerEOSID = int(svector3[0])
-                                                            if len(svector3) > 1:
-                                                                ithLayerELFORM = int(svector3[1])
+                                                for ii, svector2 in enumerate(layerRows):
+                                                    try:   # 넷째 칸부터(EOS/ELFORM·세분 크기·위치) — 수가 아니면 ValueError traceback 이었다(미룬 일 A136)
+                                                        if len(svector2) > 3:
+                                                            if "/" in svector2[3]:
+                                                                svector3 = svector2[3].split("/")
+                                                                ithLayerEOSID = int(svector3[0])
+                                                                if len(svector3) > 1:
+                                                                    ithLayerELFORM = int(svector3[1])
+                                                                else:
+                                                                    ithLayerELFORM = 1
                                                             else:
-                                                                ithLayerELFORM = 1
+                                                                ithLayerEOSID = int(svector2[3])
+                                                                ithLayerELFORM = -99
                                                         else:
-                                                            ithLayerEOSID = int(svector2[3])
-                                                            ithLayerELFORM = -99
-                                                    else:
-                                                        ithLayerEOSID = 0
-                                                        ithLayerELFORM = -99 
-                                                    compositeOptionList.append([ithLayerEOSID,ithLayerELFORM])                                                
-                                                    if len(svector2) > 6:
-                                                        meshSizeInside = float(svector2[4])
-                                                        refineLocationX = float(svector2[5])
-                                                        refineLocationY = float(svector2[6])
-                                                    else:
-                                                        meshSizeInside = 0 
-                                                        refineLocationX = 0
-                                                        refineLocationY = 0
+                                                            ithLayerEOSID = 0
+                                                            ithLayerELFORM = -99 
+                                                        compositeOptionList.append([ithLayerEOSID,ithLayerELFORM])                                                
+                                                        if len(svector2) > 6:
+                                                            meshSizeInside = float(svector2[4])
+                                                            refineLocationX = float(svector2[5])
+                                                            refineLocationY = float(svector2[6])
+                                                        else:
+                                                            meshSizeInside = 0 
+                                                            refineLocationX = 0
+                                                            refineLocationY = 0
+                                                    except ValueError:
+                                                        _pkg_composite_stop("{w} 층 {i}/{n}".format(w=boxWhat, i=ii + 1, n=numLayer), ",".join(svector2),
+                                                                            "넷째 칸부터(EOS/ELFORM·세분 크기·위치 X·Y) {v!r} 에 수가 아닌 값이 있다".format(v=",".join(c.strip() for c in svector2[3:7])))
                                                     if len(svector2) > 7:
                                                         mode = svector2[7]
                                                     else:
@@ -1226,18 +1219,8 @@ class PackageUserdefined:
                                     
                                     if "Composite" in svector[6]:
                                         layer.SetGeomGenerationType("CompositeShell")
-                                        line = f.readline()
-                                        svector2 = line.split(",")
-                                        compositeMatList = [] 
-                                        compositeThicknessList = []
-                                        compositeBList = []
-                                        for ithLayer in range(0,len(svector2),3):
-                                            ithLayerMatID = int(svector2[ithLayer])
-                                            ithLayerThickness = float(svector2[ithLayer+1])
-                                            ithLayerB = float(svector2[ithLayer+2])
-                                            compositeMatList.append(ithLayerMatID)
-                                            compositeThicknessList.append(ithLayerThickness)
-                                            compositeBList.append(ithLayerB)
+                                        # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                        compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, "RectangleTube(PSID {p}, 원점 {x},{y})".format(p=curpsid, x=x, y=y))
                                         layer.AddRectangleTube(curpsid,x,y,xLength,yLength,thickness,-1,compositeMatList,compositeThicknessList,compositeBList)
                                     elif len(svector) >= 8:
                                         materialID = int(svector[7])
@@ -1274,18 +1257,8 @@ class PackageUserdefined:
                                         layer.SetGeomGenerationType("Solid")
                                     if "Composite" in svector[8]:
                                         layer.SetGeomGenerationType("CompositeShell")
-                                        line = f.readline()
-                                        svector2 = line.split(",")
-                                        compositeMatList = [] 
-                                        compositeThicknessList = []
-                                        compositeBList = []
-                                        for ithLayer in range(0,len(svector2),3):
-                                            ithLayerMatID = int(svector2[ithLayer])
-                                            ithLayerThickness = float(svector2[ithLayer+1])
-                                            ithLayerB = float(svector2[ithLayer+2])
-                                            compositeMatList.append(ithLayerMatID)
-                                            compositeThicknessList.append(ithLayerThickness)
-                                            compositeBList.append(ithLayerB)
+                                        # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                        compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, "RectangleCircleCut(PSID {p}, 원점 {x},{y})".format(p=curpsid, x=x, y=y))
                                         layer.AddRectangleCircleCut(curpsid,x,y,xLength,yLength,circleX,circleY,circleRadius,-1,compositeMatList,compositeThicknessList,compositeBList)
                                     elif len(svector) >= 10:
                                         materialID = int(svector[9])
@@ -1348,18 +1321,8 @@ class PackageUserdefined:
                                         layer.SetGeomGenerationType("Solid")                             
                                     if "Composite" in svector[5]:
                                         layer.SetGeomGenerationType("CompositeShell")
-                                        line = f.readline()
-                                        svector2 = line.split(",")
-                                        compositeMatList = [] 
-                                        compositeThicknessList = []
-                                        compositeBList = []
-                                        for ithLayer in range(0,len(svector2),3):
-                                            ithLayerMatID = int(svector2[ithLayer])
-                                            ithLayerThickness = float(svector2[ithLayer+1])
-                                            ithLayerB = float(svector2[ithLayer+2])
-                                            compositeMatList.append(ithLayerMatID)
-                                            compositeThicknessList.append(ithLayerThickness)
-                                            compositeBList.append(ithLayerB)
+                                        # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                        compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, "RectangleFilletCut(PSID {p}, 원점 {x},{y})".format(p=curpsid, x=x, y=y))
                                         layer.AddRectangleFilletCut(curpsid,x,y,xLength,yLength,cutList,-1,compositeMatList,compositeThicknessList,compositeBList)
                                     elif len(svector) >= 7:
                                         materialID = int(svector[6])
@@ -1486,18 +1449,8 @@ class PackageUserdefined:
 
                                         if "Composite" in svector[2]:
                                             layer.SetGeomGenerationType("CompositeShell")
-                                            line = f.readline()
-                                            svector2 = line.split(",")
-                                            compositeMatList = [] 
-                                            compositeThicknessList = []
-                                            compositeBList = [] 
-                                            for ithLayer in range(0,len(svector2),3):
-                                                ithLayerMatID = int(svector2[ithLayer])
-                                                ithLayerThickness = float(svector2[ithLayer+1])
-                                                ithLayerB = float(svector2[ithLayer+2])
-                                                compositeMatList.append(ithLayerMatID)
-                                                compositeThicknessList.append(ithLayerThickness)
-                                                compositeBList.append(ithLayerB)
+                                            # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                            compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, partWhat)
                                             layer.AddPolynomialCutPart(curpsid,xList,yList,xCutMatrix,yCutMatrix,generateInternalOption,matID,matCutID,compositeMatList,compositeThicknessList,compositeBList)
                                         else:
                                             layer.AddPolynomialCutPart(curpsid,xList,yList,xCutMatrix,yCutMatrix,generateInternalOption,matID,matCutID)
@@ -1521,18 +1474,8 @@ class PackageUserdefined:
                                             
                                             if "Composite" in svector[2]:
                                                 layer.SetGeomGenerationType("CompositeShell")
-                                                line = f.readline()
-                                                svector2 = line.split(",")
-                                                compositeMatList = [] 
-                                                compositeThicknessList = []
-                                                compositeBList = []
-                                                for ithLayer in range(0,len(svector2),3):
-                                                    ithLayerMatID = int(svector2[ithLayer])
-                                                    ithLayerThickness = float(svector2[ithLayer+1])
-                                                    ithLayerB = float(svector2[ithLayer+2])
-                                                    compositeMatList.append(ithLayerMatID)
-                                                    compositeThicknessList.append(ithLayerThickness)
-                                                    compositeBList.append(ithLayerB)
+                                                # 층 줄(MID,두께,B) — 파일 끝·빈 줄·칸 모자람·숫자 아님은 🔴 종료 코드 1(미룬 일 A136)
+                                                compositeMatList, compositeThicknessList, compositeBList, _ = _read_pkg_composite_layers(f, partWhat)
                                                 layer.AddPolynomialPart(curpsid, xList,yList,-1,compositeMatList,compositeThicknessList,compositeBList)
                                             elif len(svector) >= 4:
                                                 matID = int(svector[3])
