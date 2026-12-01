@@ -384,10 +384,12 @@ def _write_single_part_model(
     # LS-DYNA 가 요소 줄로 읽었고, 8칸 고정이라 1억(9자리) 이상 번호가 칸을 넘쳤다 → 그런 번호면 10칸('%')(미룬 일 A11)
     nw = 10 if nid - 1 > 99999999 else 8
     stream.write("*NODE %\n" if nw == 10 else "*NODE\n")
+    # 좌표는 KMM 절점 기록기(NodeManager — 16.8e)와 같은 자릿수로 — 예전 16.6f 는 소수 여섯째 자리에서 잘라 m 단위·작은 파트의 형상이
+    # 바뀌었다(0.000012345 → 0.000012, 미룬 일 A106)
     for n in sorted(part_nodes, key=lambda n: n.id):
-        stream.write(f"{n.id:>{nw}}{n.x:>16.6f}{n.y:>16.6f}{n.z:>16.6f}{'0':>{nw}}{'0':>{nw}}\n")
+        stream.write(f"{n.id:>{nw}}{n.x:>16.8e}{n.y:>16.8e}{n.z:>16.8e}{'0':>{nw}}{'0':>{nw}}\n")
     for fnid, x, y, z in floor_nodes:
-        stream.write(f"{fnid:>{nw}}{x:>16.6f}{y:>16.6f}{z:>16.6f}{'0':>{nw}}{'0':>{nw}}\n")
+        stream.write(f"{fnid:>{nw}}{x:>16.8e}{y:>16.8e}{z:>16.8e}{'0':>{nw}}{'0':>{nw}}\n")
 
     # 요소 출력 — KMM 공용 요소 기록기로: 요소별 두께(*ELEMENT_SHELL_THICKNESS)·2차 요소 중간 절점(TETRA10·HEXA20·TRI6·QUAD8)·
     # TSHELL·I10 폭(1억 이상 번호는 10칸)을 지키고, 쓰지 못한 요소는 내보내기 장부에 적어 KMM 이 🔴 + 종료 코드 3 으로 멈춘다.
@@ -444,10 +446,11 @@ def _write_single_part_model(
     stream.write(f"{'0.0':>10}{'0.0':>10}{vz:>10.2f}{'0.0':>10}{'0.0':>10}{'0.0':>10}\n")
     stream.write(f"{'0.0':>10}{'0.0':>10}{'0.0':>10}{'0.0':>10}{'0.0':>10}{'0.0':>10}\n")
 
-    # 접촉: AUTOMATIC_SURFACE_TO_SURFACE
+    # 접촉: AUTOMATIC_SURFACE_TO_SURFACE — 파트(SURFATYP 3) 대 바닥판 파트(3). 예전엔 키워드 뒤에 빈 '제목' 줄을 써 옵션 없는 *CONTACT 가
+    # 그 줄을 카드 1(모두 기본값)로 읽어 카드가 한 장씩 밀렸고, SURFATYP 4(절점 셋 — R16 은 절점 대 면 접촉에만)로 파트 절점 셋을
+    # 가리켰다(미룬 일 A106). SSID 는 파트 번호(= 예전 파트 절점 셋 번호)
     stream.write("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE\n")
-    stream.write(f"{'':>80}\n")  # title
-    stream.write(f"{part_nsid:>10}{floor_pid_val:>10}{'4':>10}{'3':>10}{'0':>10}{'0':>10}{'0':>10}{'0':>10}\n")
+    stream.write(f"{pid:>10}{floor_pid_val:>10}{'3':>10}{'3':>10}{'0':>10}{'0':>10}{'0':>10}{'0':>10}\n")
     stream.write(f"{'0.3':>10}{'0.2':>10}{'0.0':>10}{'0.0':>10}{'10.0':>10}{'0':>10}{'0.0':>10}{'1.0E+20':>10}\n")
     stream.write(f"{'1.0':>10}{'1.0':>10}{'0.0':>10}{'0.0':>10}{'1.0':>10}{'1.0':>10}{'1.0':>10}{'1.0':>10}\n")
     # OptCardA: SOFT=2

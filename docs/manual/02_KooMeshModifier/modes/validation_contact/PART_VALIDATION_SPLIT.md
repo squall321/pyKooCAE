@@ -125,7 +125,8 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 - **바닥판(Floor)**: 고유 ID `99000000 + pid` 기반의 `*MAT_ELASTIC`(강철 물성) + `*SECTION_SHELL` `:329-342`. 10×10 quad shell 메시를 파트 bbox 중심 아래 `bbox_min[2] - height` 위치에 생성하고 (`:404-438`), 바닥판 노드를 `*BOUNDARY_SPC_SET`으로 전 자유도 구속 `:440-453`. 바닥판 크기는 파트 bbox의 2배(최소 10mm) `:127-129`
 - **요소 출력**: 첫 요소 타입으로 shell/solid 판별. shell은 `*ELEMENT_SHELL`(TRI3는 4번째 노드 중복) `:362-381`, solid는 `*ELEMENT_SOLID`(TETRA4/TETRA10/wedge6/hexa8 degenerate 처리) `:382-401`
 - **초기속도**: 0도 자유낙하 Z속도 `vz = -sqrt(2 * g * height)`, `g = 9810 mm/s²`. 파트 노드셋에 `*INITIAL_VELOCITY` 적용 `:455-475`
-- **접촉**: `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE` (파트 노드셋 ↔ 바닥판 파트). OptCardA에 SOFT=2, DEPTH=35 설정 `:477-484`
+- **접촉**: `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE` (파트 ↔ 바닥판 파트, SURFATYP·SURFBTYP 3). OptCardA에 SOFT=2, DEPTH=35 설정 `:477-484`. 2026-12-01(미룬 일 A106) 전에는 키워드 뒤에 빈 '제목' 줄을 써 옵션 없는 `*CONTACT` 가 그 줄을 카드 1(모두 기본값)로 읽어 카드가 한 장씩 밀렸고, SURFATYP 4(절점 셋 — R16 은 절점 대 면 접촉에만)로 파트 노드셋을 가리켰다
+- **절점 좌표**: KMM 절점 기록기와 같은 `16.8e`(2026-12-01 전에는 `16.6f` 라 소수 여섯째 자리에서 잘려 m 단위·작은 파트의 형상이 바뀌었다)
 - **중력**: `*LOAD_BODY_Z` (`g`) `:486-488`
 
 ### 부가 산출물 생성

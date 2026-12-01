@@ -9,8 +9,10 @@
          *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 알리지도 않았다 → AOPT 뜻대로(1·4 점, 2·3·4 벡터 — 원문 *MAT_002·T02·086·
          033_96·122·226·036·133 과 해석한 *MAT_022·054) 옮기고 대칭면 점·법선·TOL 도 옮긴다. 옮길 수 없는 꼴(축마다 다른 배율의 벡터,
          거울의 재질 각·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, long 블록, 몸체 기준이 아닌 방향 곡선)은 그대로 + ⚠️
+  [A106c] PART_VALIDATION_SPLIT 검증 덱의 접촉이 키워드 뒤 빈 '제목' 줄(옵션 없는 *CONTACT 는 카드 1 로 읽는다)과 SURFATYP 4(절점 셋 — 면 대
+         면 접촉은 받지 않는다)였고 절점 좌표가 16.6f 라 자릿수를 잃었다 → 빈 줄 없이 SURFATYP 3(파트), 좌표는 KMM 절점 기록기와 같은 16.8e
 
-실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+실행: venv312/bin/python tests/test_pre_deferred_m5.py [a134 a125 a106c …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 """
 import sys
@@ -204,7 +206,50 @@ def a125():
           f"rc={rc} " + log[-400:])
 
 
-TESTS = {"a134": a134, "a125": a125}
+# ── A106 (M3 남김) ─────────────────────────────────────────────────────────────────────────────────────────────────
+VSPLIT = ("*Inputfile\nmodel.k\n*Mode\nPART_VALIDATION_SPLIT,1\n**PartValidationSplit,1\n*Height,100.0\n*tFinal,0.0005\n*Dt,1e-05\n"
+          "*OutputDir,vs\n*MinElements,1\n**End\n*End\n")
+
+
+def node_block_e(pts, w=8):
+    """*NODE — 좌표를 16.9e 로(덱 좌표의 자릿수를 지킨다)."""
+    return "*NODE\n" + "".join(f"{i:{w}d}{x:16.9e}{y:16.9e}{z:16.9e}\n" for i, (x, y, z) in sorted(pts.items()))
+
+
+def contact_block(t, kw="*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"):
+    """kw 블록의 키워드 줄 바로 뒤 줄들(주석 뺌, 빈 줄은 남긴다)."""
+    lines, out, on = t.splitlines(), [], False
+    for ln in lines:
+        if ln.startswith("*"):
+            if on:
+                break
+            on = ln.split()[0].upper() == kw
+            continue
+        if on and not ln.startswith("$"):
+            out.append(ln)
+    return out
+
+
+def a106c():
+    print("[A106] PART_VALIDATION_SPLIT 검증 덱 — 접촉 카드(SSTYP 4·빈 제목 줄)와 절점 좌표 자릿수(16.6f)")
+    a, b, c = 0.123456789, 1.987654321, 0.000012345
+    pts = {1: (0.0, 0.0, 0.0), 2: (a, 0.0, 0.0), 3: (a, b, 0.0), 4: (0.0, b, 0.0),
+           5: (0.0, 0.0, c), 6: (a, 0.0, c), 7: (a, b, c), 8: (0.0, b, c)}
+    deck = "*KEYWORD\n" + node_block_e(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n"
+    d, rc, log = R.run("m5_a106c", {"model.k": deck}, VSPLIT)
+    t = R.read(d, "vs/Part_000001.k")
+    nd = R.try_(lambda: R.nodes(t), {})
+    got = nd.get(7, (0, 0, 0))
+    check("[A106] 검증 덱 절점 좌표가 덱 자릿수를 지킨다(7번 절점 0.123456789·1.987654321·0.000012345 — 예전 16.6f 는 0.123457·1.987654·0.000012)",
+          rc == 0 and R.no_tb(log) and all(abs(g - w) <= 1e-12 + 1e-8 * abs(w) for g, w in zip(got, (a, b, c))), f"rc={rc} {got} " + log[-300:])
+    cb = contact_block(t)
+    c1 = R.try_(lambda: R.ints(cb[0][:40], 10), []) if cb else []
+    check("[A106] 검증 덱 접촉: 키워드 바로 뒤가 카드 1(빈 제목 줄 없음 — 옵션 없는 *CONTACT 엔 제목 카드가 없다), SSID 1·SURFATYP 3(파트 — "
+          "4 는 절점 셋이라 면 대 면 접촉이 받지 않는다)·SURFBTYP 3", len(c1) == 4 and c1[0] == 1 and c1[2] == 3 and c1[3] == 3,
+          f"{cb[:3]}")
+
+
+TESTS = {"a134": a134, "a125": a125, "a106c": a106c}
 
 
 def main():

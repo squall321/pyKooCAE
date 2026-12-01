@@ -1078,6 +1078,8 @@ mode("PART_VALIDATION_SPLIT", "파트별 독립 .k 분할 + 0° 낙하 검증 �
 *ExceptPID,99
 **End"""),
                        explain=["결과 폴더에 파트별 .k, validation_manifest.json, run.sh (Slurm array).",
+                                "파트 .k 는 파트 ↔ 바닥판 *CONTACT_AUTOMATIC_SURFACE_TO_SURFACE(SURFATYP·SURFBTYP 3 — 파트), 절점 좌표는 "
+                                "KMM 절점 기록기와 같은 16.8e.",
                                 "보통은 KooChainRun prepare (mode: part_validation) 가 이 모드를 부른다."],
                        verify={"mode": "PART_VALIDATION_SPLIT", "id": 1, "expect": {
                            "height": 100.0, "tFinal": 0.0005, "dt": 1e-05, "output_dir": "validation_output",
