@@ -1,4 +1,4 @@
-# large-scale(배열 %N) 캠페인을 jobs.json·rerun·stop 에 잇는 도우미 — 배열 번호 묶음·DOE 상태(.lock + sacct)·다시 낼 배열 스크립트 (A45)
+# large-scale(배열 %N) 캠페인을 jobs.json·rerun·stop 에 잇는 도우미 — 배열 번호 묶음·DOE 상태(.lock + sacct)·다시 낼 배열 스크립트 (A45)·종합 리포트 보기 (A88)
 """
 KooChainRun submit --mode large-scale(LargeScaleDOEManager)은 단계마다 배열 작업 하나(--array=<처음>-<끝>%N, 다음 단계는 앞
 단계 배열에 afterok)를 내고, 런은 <data_root>/<project_name>/runid_<배열 번호 5자리>/Step<단계 3자리>/ 에서 돈다. 단계가
@@ -14,6 +14,7 @@ jobs.json (large-scale) — 누적 모드 jobs.json 에는 "mode" 가 없다:
    "jobs": {"<DOE>": {"job_id": <마지막 단계 작업 '배열_번호'>, "job_name", "status", "submitted_at", "script_path", "task",
                       "runid", "step_job_ids": {"<단계>": "배열_번호"}[, "prev_job_id", "rerun"]}}}
 """
+import glob
 import json
 import os
 import re
@@ -239,3 +240,101 @@ def apply_rerun(jobs, plan, new_ids: Dict[int, str], now: str) -> None:
             e["prev_job_id"] = e.get("job_id")
             e["job_id"] = e["step_job_ids"][str(total)]
         e.update(status="resubmitted", submitted_at=now, rerun=True)
+
+
+# ── 종합 리포트 자리(A88) ────────────────────────────────────────────────────────────
+REPORT_VIEW = ".report_root"
+
+
+def report_view_output(jobs) -> Optional[str]:
+    """large-scale 캠페인의 종합 리포트·postprocess 가 볼 output 폴더 — <project_dir>/.report_root/output (없으면 None)."""
+    pdir = (jobs or {}).get("project_dir")
+    return os.path.join(pdir, REPORT_VIEW, "output") if pdir else None
+
+
+def _symlink(target: str, link: str) -> None:
+    if os.path.islink(link):
+        if os.readlink(link) == target:
+            return
+        os.unlink(link)
+    elif os.path.exists(link):
+        return                      # 사람이 둔 진짜 파일·폴더는 건드리지 않는다
+    os.symlink(target, link)
+
+
+def _model_parts(runner_config) -> Dict[str, str]:
+    """모델 덱의 *PART 제목 {pid: 제목} — 리포트의 파트 이름(DropSet.json model.parts). 덱을 못 읽으면 {}."""
+    model = ((runner_config or {}).get("project") or {}).get("model_file")
+    if not model or not os.path.isfile(model):
+        return {}
+    try:
+        from Runner.DeckScan import scan_deck
+        return {pid: (p.get("title") or "") for pid, p in scan_deck(model)["parts"].items()}
+    except Exception:  # noqa: BLE001 — 이름은 보조 정보다(없으면 도구가 Part_<id>)
+        return {}
+
+
+def build_report_view(jobs, config_path, runner_config) -> Optional[str]:
+    """large-scale 결과(<project_dir>/runid_XXXXX/StepYYY/ — 산출물이 단계 폴더에 바로 있다)를 누적 꼴로 보는 폴더를 만든다 → 그
+    output 경로. 종합 리포트(sphere_report.sh·koo_sphere_report --test-dir)와 postprocess 는 <test_dir>/output/Run_*/Output 꼴을 읽는다.
+      .report_root/runner_config.json            → 캠페인 runner_config(DOE 각도·이름) 링크
+      .report_root/output/Run_runid_XXXXX_StepYYY/Output       → 그 단계 폴더 링크(LS-DYNA 산출물·deep report/)
+                                                /DropSet.json  → 단계 metadata.json 의 각도(orientation_euler_deg)·모델 파트 이름
+                                                /deep_report.sh → 단계 마무리(finish-step)가 쓴 것이 있으면 링크
+      .report_root/output/sphere_report.sh       → postprocess 블록이 있을 때(그 output 을 본다)
+    단계 폴더는 건드리지 않는다(링크·작은 json 만). 다시 부르면 맞춰 고치고, 단계 폴더가 없어진 이름은 보기에서 뺀다."""
+    out = report_view_output(jobs)
+    pdir = (jobs or {}).get("project_dir")
+    if not out or not os.path.isdir(pdir):
+        return None
+    root = os.path.dirname(out)
+    os.makedirs(out, exist_ok=True)
+    _symlink(os.path.abspath(str(config_path)), os.path.join(root, "runner_config.json"))
+    parts = _model_parts(runner_config)
+    keep = set()
+    for step_dir in sorted(glob.glob(os.path.join(pdir, "runid_*", "Step*"))):
+        if not os.path.isdir(step_dir):
+            continue
+        name = f"Run_{os.path.basename(os.path.dirname(step_dir))}_{os.path.basename(step_dir)}"
+        keep.add(name)
+        vd = os.path.join(out, name)
+        os.makedirs(vd, exist_ok=True)
+        _symlink(step_dir, os.path.join(vd, "Output"))
+        if os.path.isfile(os.path.join(step_dir, "deep_report.sh")):
+            _symlink(os.path.join(step_dir, "deep_report.sh"), os.path.join(vd, "deep_report.sh"))
+        try:
+            with open(os.path.join(step_dir, "metadata.json"), encoding="utf-8") as f:
+                ang = (json.load(f) or {}).get("angle") or {}
+        except (OSError, ValueError):
+            ang = {}
+        ds = {"initial_conditions": {"orientation_euler_deg": {k: float(ang.get(k) or 0.0) for k in ("roll", "pitch", "yaw")}},
+              "model": {"parts": parts}, "source": "large-scale 단계 metadata.json — KooChainRun 종합 리포트 보기(A88)"}
+        p = os.path.join(vd, "DropSet.json")
+        text = json.dumps(ds, ensure_ascii=False, indent=1)
+        try:
+            with open(p, encoding="utf-8") as f:
+                same = f.read() == text
+        except OSError:
+            same = False
+        if not same and not os.path.islink(p):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(text)
+    for n in os.listdir(out):           # 단계 폴더가 없어진 보기 이름 — 이 함수가 만든 것(링크·DropSet.json)만 지운다
+        vd = os.path.join(out, n)
+        if n.startswith("Run_") and n not in keep and os.path.isdir(vd) and not os.path.islink(vd):
+            for m in ("Output", "deep_report.sh", "DropSet.json"):
+                q = os.path.join(vd, m)
+                if os.path.islink(q) or (m == "DropSet.json" and os.path.isfile(q)):
+                    os.unlink(q)
+            try:
+                os.rmdir(vd)
+            except OSError:
+                pass                    # 사람이 둔 파일이 남아 있으면 둔다
+    pp = (runner_config or {}).get("postprocess")
+    if pp:
+        from Runner.PostprocessShellGenerator import build_sphere_report_sh
+        sh = os.path.join(out, "sphere_report.sh")
+        with open(sh, "w", encoding="utf-8") as f:
+            f.write(build_sphere_report_sh(out, sif_path=pp.get("sif_path"), options=pp))
+        os.chmod(sh, 0o755)
+    return out

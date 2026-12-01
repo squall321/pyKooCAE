@@ -127,6 +127,7 @@ KooChainRun postprocess runner_config.json --impact
 1. **config 로드** — `args.config` 를 절대경로로 변환, 없으면 에러 종료. JSON 으로 읽어 `runner_config` 로 사용한다 (KooChainRun:2540-2545).
 
 2. **output_dir 결정** — `runner_config["project"]["output_dir"]` 가 있으면 그것을, 없으면 `runner_config["base_dir"]/output` (없으면 config 디렉토리/output)을 사용한다. 디렉토리가 없으면 에러 종료 (KooChainRun:2547-2555).
+   - (2026-12-01 A88) `submit --mode large-scale` 캠페인(테스트 폴더의 `jobs.json` 이 `"mode": "large-scale"`)은 결과가 `<project_dir>/runid_XXXXX/StepYYY/` 에 바로 있어, 먼저 그것을 누적 꼴로 보는 `<project_dir>/.report_root/` 를 만들고(다시 부르면 맞춘다) 그 `output` 을 쓴다 — `runner_config.json` 링크, `output/Run_runid_XXXXX_StepYYY/Output` → 단계 폴더 링크, `DropSet.json`(단계 `metadata.json` 의 각도·모델 `*PART` 제목 — sphere 도구가 각도·파트 이름을 읽는다), 단계에 `deep_report.sh` 가 있으면 링크, `postprocess` 블록이 있으면 그 output 을 보는 `sphere_report.sh`. 단계 폴더는 건드리지 않는다. deep 리포트는 단계 폴더 `report/` 에 쌓인다. `submit` 의 자동 sphere 잡도 이 보기를 본다. 예전엔 비어 있는 `project.output_dir` 을 봤다.
 
 3. **종합 리포트 mode 판정** — `report_mode_from_runner_config(runner_config)` 로 `"IMPACT"` 또는 `"DROP"` 을 판정한다 (KooChainRun:2557-2559). 판정 규칙은 다음과 같다 (Runner/PostprocessShellGenerator.py:300-327):
    - `scenario.steps[].mode` 가 모두 `IMPACT` → `"IMPACT"`, 모두 `DROP` → `"DROP"`, 혼합 → 첫 step 의 mode.

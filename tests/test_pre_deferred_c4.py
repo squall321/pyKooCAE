@@ -26,6 +26,10 @@
         health.enabled·enforce > 블록 없으면 기록만. 배열 스크립트는 health 블록·postprocess.enabled 가 있을 때만 LS-DYNA 뒤 그 줄(rc 1 이면
         .lock 없이 exit 1, 3 이면 단계를 마침), 없으면 예전 바이트(C1 [A45] GOLDEN). health <runner_config> 는 large-scale 단계 폴더를 본다
         (실제 정상 런 픽스처 /data/koopark/Test_005_Fibonacci_100 이 없으면 건너뜀)
+  [A88V] ② 종합 리포트 자리 — large-scale 캠페인이면 _report_output_dir 가 <project_dir>/.report_root/output(예전 비어 있는
+        project.output_dir). 보기 = runner_config.json 링크 + Run_runid_XXXXX_StepYYY/{Output→단계 폴더, DropSet.json(metadata 각도·
+        모델 파트 이름), deep_report.sh 링크} + sphere_report.sh. postprocess --all·submit 의 sphere 잡이 그것을 보고, 진짜 sphere
+        로더(KooD3plotReader load_all — 없으면 건너뜀)가 런·DOE 각도 이름·파트 이름을 읽는다. 누적 캠페인은 예전 그대로
 
       고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
@@ -567,7 +571,142 @@ def test_a88_finish():
           and json.loads((step / "health.json").read_text()).get("target_end_time_source") == "덱 ENDTIM", f"{buf.getvalue()[-300:]}")
 
 
-TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99, "A88": test_a88_finish}
+SPHERE_SRC = Path("/home/koopark/claude/KooD3plotReader/KooD3plotReader/python/koo_sphere_report")   # 진짜 sphere 로더(판정용)
+FAKE_APPTAINER_SPHERE = r"""#!/bin/bash
+# 가짜 apptainer — koo_sphere_report --help 는 옵션 줄, 본 실행은 'Loaded N results'(N = test_dir/analysis_results/Run_* 수)
+args=("$@")
+for ((i=0; i<${#args[@]}; i++)); do
+    [ "${args[$i]}" = "--help" ] && { echo "usage: koo_sphere_report [-h] (--test-dir TEST_DIR)"; echo "  --format {html,json,terminal}"; exit 0; }
+    [ "${args[$i]}" = "--test-dir" ] && td="${args[$((i+1))]}"
+    [ "${args[$i]}" = "-o" ] && html="${args[$((i+1))]}"
+done
+n=$(ls -d "$td"/analysis_results/Run_* 2>/dev/null | wc -l)
+echo "test_dir=$td" >> "${FAKE_SPHERE_LOG:-/dev/null}"
+echo "Loaded $n results"; echo "<html></html>" > "$html"
+"""
+
+
+def test_a88_view():
+    print("[A88] ② 종합 리포트 자리 — large-scale 은 runid_*/Step* 를 누적 꼴로 보는 <project_dir>/.report_root 를 sphere·postprocess 가 본다")
+    import argparse
+    base = Path(tempfile.mkdtemp(prefix="c4_a88v_", dir=WORK))
+    test, data = base / "camp", base / "data" / "LsV"
+    test.mkdir(parents=True)
+    angles = {(0, 1): (10.0, 20.0, 0.0), (0, 2): (10.0, 20.0, 0.0), (1, 1): (-30.0, 45.0, 5.0)}
+    steps = {}
+    for (t, s), (r, p, y) in angles.items():
+        st = data / f"runid_{t:05d}" / f"Step{s:03d}"
+        (st / "report").mkdir(parents=True)
+        (st / "metadata.json").write_text(json.dumps({"angle": {"roll": r, "pitch": p, "yaw": y}, "doe_index": t}))
+        (st / "d3hsp").write_text(" N o r m a l    t e r m i n a t i o n\n")
+        (st / "report" / "analysis_result.json").write_text(json.dumps({"metadata": {"num_states": 3, "analyzed_parts": []}}))
+        steps[(t, s)] = st
+    (test / "model.k").write_text("*KEYWORD\n*PART\nhousing\n" + f"{1:>10}{1:>10}{1:>10}\n" + "*PART\nboard\n"
+                                  + f"{2:>10}{1:>10}{1:>10}\n" + "*END\n")
+    sif = base / "fake_post.sif"
+    sif.write_text("")
+    rc = {"project": {"name": "LsV", "output_dir": str(test / "output"), "model_file": str(test / "model.k")}, "project_name": "LsV",
+          "scenario": {"doe_angles": {"1": {"1": {"roll": 10.0, "pitch": 20.0, "yaw": 0.0, "angle_name": "P001"},
+                                            "2": {"roll": 10.0, "pitch": 20.0, "yaw": 0.0, "angle_name": "P001"}},
+                                      "2": {"1": {"roll": -30.0, "pitch": 45.0, "yaw": 5.0, "angle_name": "P002"}}}},
+          "postprocess": {"enabled": True, "sif_path": str(sif), "sphere_auto_resources": False}, "environment": {}}
+    cfg = test / "runner_config.json"
+    cfg.write_text(json.dumps(rc, indent=1), encoding="utf-8")
+    kcr = load_kcr()
+    check("누적 캠페인(jobs.json 없음) — 리포트 자리는 예전 그대로 project.output_dir",
+          kcr._report_output_dir(rc, cfg) == str((test / "output").resolve()), kcr._report_output_dir(rc, cfg))
+    (test / "jobs.json").write_text(json.dumps({"mode": "large-scale", "project_dir": str(data), "jobs": {}}))
+    view_out = data / ".report_root" / "output"
+    check("large-scale 캠페인 — 리포트 자리 = <project_dir>/.report_root/output (예전엔 비어 있는 project.output_dir)",
+          kcr._report_output_dir(rc, cfg) == str(view_out.resolve()), kcr._report_output_dir(rc, cfg))
+    with contextlib.redirect_stdout(io.StringIO()):
+        kcr._large_scale_report_view(rc, cfg)
+    v1 = view_out / "Run_runid_00000_Step001"
+    ds = json.loads((v1 / "DropSet.json").read_text()) if (v1 / "DropSet.json").exists() else {}
+    check("보기 — runner_config.json 링크 · Run_runid_00000_Step001/Output → 단계 폴더 · 단계 셋 · DropSet.json 각도(10·20·0)·파트 이름",
+          os.path.realpath(data / ".report_root" / "runner_config.json") == str(cfg.resolve())
+          and os.path.realpath(v1 / "Output") == str(steps[(0, 1)].resolve())
+          and sorted(p.name for p in view_out.glob("Run_*")) == ["Run_runid_00000_Step001", "Run_runid_00000_Step002",
+                                                                  "Run_runid_00001_Step001"]
+          and ds.get("initial_conditions", {}).get("orientation_euler_deg") == {"roll": 10.0, "pitch": 20.0, "yaw": 0.0}
+          and ds.get("model", {}).get("parts") == {"1": "housing", "2": "board"}, f"{ds} {sorted(os.listdir(view_out))}")
+    sh = view_out / "sphere_report.sh"
+    check("보기 output/sphere_report.sh — OUTPUT_DIR = 보기 output(postprocess 블록이 있을 때)",
+          sh.is_file() and f'OUTPUT_DIR="{view_out}"' in sh.read_text(), str(sh))
+
+    # postprocess --all — 보기의 Run_* 3 개: deep 은 이미 있음(단계 폴더 report/), sphere 는 보기 output 의 셸
+    fake = base / "fake_bin"
+    fake.mkdir()
+    (fake / "apptainer").write_text(FAKE_APPTAINER_SPHERE)
+    os.chmod(fake / "apptainer", 0o755)
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = f"{fake}:{old_path}"
+    os.environ["FAKE_SPHERE_LOG"] = str(base / "sphere.log")
+    buf, code = io.StringIO(), 0
+    try:
+        with contextlib.redirect_stdout(buf):
+            kcr.cmd_postprocess(argparse.Namespace(config=str(cfg), deep=False, sphere=False, impact=False, all=True))
+    except SystemExit as e:
+        code = e.code
+    finally:
+        os.environ["PATH"] = old_path
+    out = buf.getvalue()
+    slog = (base / "sphere.log").read_text() if (base / "sphere.log").exists() else ""
+    check("postprocess --all(large-scale) — output_dir 는 보기 · deep 이미 있음 3 · sphere ok · 종료 0 · 도구 test_dir = .report_root",
+          code in (0, None) and f"output_dir: {view_out.resolve()}" in out and "이미 있음 3" in out and "sphere_report=ok" in out
+          and f"test_dir={data / '.report_root'}" in slog, f"code={code} {out[-500:]} {slog}")
+    links = sorted(p.name for p in (data / ".report_root" / "analysis_results").glob("Run_*"))
+    check("sphere_report.sh 가 보기 test_dir 에 analysis_results/Run_* 3 개(→ 단계 폴더 report/)를 건다",
+          links == ["Run_runid_00000_Step001", "Run_runid_00000_Step002", "Run_runid_00001_Step001"]
+          and os.path.realpath(data / ".report_root" / "analysis_results" / links[0]) == str((steps[(0, 1)] / "report").resolve()),
+          f"{links}")
+    if (SPHERE_SRC / "koo_sphere_report" / "loader.py").is_file():
+        sys.path.insert(0, str(SPHERE_SRC))
+        try:
+            from koo_sphere_report.loader import load_all
+            with contextlib.redirect_stdout(io.StringIO()):
+                res = load_all(data / ".report_root")
+            results = res[4]
+            names = sorted((r.run_folder, r.angle.angle_name) for r in results)
+            check("진짜 sphere 로더(KooD3plotReader load_all)가 보기에서 런 셋을 읽고 DOE 각도 이름(P001·P001·P002)·파트 이름을 붙인다",
+                  names == [("Run_runid_00000_Step001", "P001"), ("Run_runid_00000_Step002", "P001"), ("Run_runid_00001_Step001", "P002")]
+                  and {k: v.part_name for k, v in res[3].items()} == {1: "housing", 2: "board"}, f"{names} {res[3]}")
+        finally:
+            sys.path.remove(str(SPHERE_SRC))
+    else:
+        SKIPS.append(f"[A88] 진짜 sphere 로더 판정 — {SPHERE_SRC} 가 없다")
+
+    # 단계 폴더가 없어지면 다시 만들 때 보기에서 뺀다(그 이름의 링크·DropSet.json 만 — 단계 폴더는 건드리지 않는다)
+    import shutil
+    shutil.rmtree(steps[(1, 1)])
+    with contextlib.redirect_stdout(io.StringIO()):
+        kcr._large_scale_report_view(rc, cfg)
+    check("단계 폴더가 사라진 이름은 다시 만들 때 보기에서 빠진다 — 남은 둘은 그대로",
+          sorted(p.name for p in view_out.glob("Run_*")) == ["Run_runid_00000_Step001", "Run_runid_00000_Step002"]
+          and steps[(0, 1)].is_dir(), str(sorted(os.listdir(view_out))))
+
+    # submit --mode large-scale + postprocess.enabled — 종합 리포트 잡은 보기 output 의 sphere_report.sh 를 부른다
+    import test_pre_deferred_c1 as C1
+    T = sched_mod()
+    tmp = os.path.realpath(T.EPT.new_tmp("c4_a88v_sub_"))
+    ddir = os.path.realpath(T.EPT.new_tmp("c4_a88v_sub_data_"))
+    scen = T.EPT.scen_faces2(tmp)
+    scen["postprocess"] = {"enabled": True, "sif_path": str(sif), "sphere_auto_resources": False}
+    T.EPT.designer_prepare(tmp, scen)
+    rcp = os.path.join(tmp, "runner_config.json")
+    a = argparse.Namespace(config=rcp, mode="large-scale", nodes=2, jobs_per_node=3, ncpu_per_job=None, partition=None,
+                           memory=None, time_limit=None, data_root=ddir, sequential=False, pilot=None, ignore_budget=False)
+    fk = C1.FakeSlurmLS(1001)
+    out, code = C1.ls_call(kcr.cmd_submit, a, fk)
+    vo = Path(ddir, "EtpReg", ".report_root", "output")
+    sb = vo / "sphere_report.sbatch"
+    check("submit large-scale + postprocess — sphere_report.sbatch 가 보기 output 에 · 그 sphere_report.sh 를 부른다 · 보기 단계 12 개",
+          code == 0 and sb.is_file() and f"bash {vo.resolve()}/sphere_report.sh" in sb.read_text()
+          and (vo / "sphere_report.sh").is_file() and len(list(vo.glob("Run_runid_*"))) == 12 and fk.sbatch[-1][-1] == str(sb.resolve()),
+          f"{code} {fk.sbatch[-1:]} {out[-400:]}")
+
+
+TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97, "A99": test_a99, "A88": test_a88_finish, "A88V": test_a88_view}
 
 
 def main():

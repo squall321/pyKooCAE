@@ -1741,11 +1741,29 @@ def _report_output_dir(runner_config, config_path):
     (기본 dwi_output) 이다. 예전엔 project.output_dir 만 봐서 DWI 는 output_dir 가 정확히
     <config 폴더>/output 일 때만 맞았다. 둘 다 없으면 <base_dir>/output.
     """
+    # A88 — large-scale 캠페인(jobs.json mode large-scale)은 결과가 <project_dir>/runid_*/Step* 라 누적 꼴로 보는
+    # <project_dir>/.report_root/output 을 본다(만드는 것은 _large_scale_report_view). 예전엔 비어 있는 project.output_dir 을 봤다
+    from Runner.LargeScaleJobs import load_jobs, report_view_output
+    _ls = load_jobs(Path(config_path).parent)
+    if _ls is not None and report_view_output(_ls):
+        return str(Path(report_view_output(_ls)).resolve())
     project = runner_config.get("project", {})
     output_dir = project.get("output_dir") or runner_config.get("output_dir") or os.path.join(
         runner_config.get("base_dir", str(Path(config_path).parent)), "output"
     )
     return str(Path(output_dir).resolve())
+
+
+def _large_scale_report_view(runner_config, config_path):
+    """A88 — large-scale 캠페인이면 종합 리포트 보기(<project_dir>/.report_root)를 만들거나 맞춘다 → 그 output(아니면 None)."""
+    from Runner.LargeScaleJobs import load_jobs, build_report_view
+    _ls = load_jobs(Path(config_path).parent)
+    if _ls is None:
+        return None
+    out = build_report_view(_ls, config_path, runner_config)
+    if out:
+        print(f"[Postprocess] large-scale 결과 보기: {out} (단계 폴더 {_ls.get('project_dir')}/runid_*/Step* 링크)")
+    return out
 
 
 def _maybe_submit_sphere_after(runner_config, config_path):
@@ -1792,6 +1810,7 @@ def _maybe_submit_sphere_after(runner_config, config_path):
         sbatch_builder = build_sphere_sbatch
         sbatch_name = "sphere_report.sbatch"
 
+    _large_scale_report_view(runner_config, config_path)   # A88 — large-scale 이면 그 보기의 sphere_report.sh 를 부른다
     output_dir = _report_output_dir(runner_config, config_path)
 
     # jobs.json에서 모든 job_id 모으기
@@ -3176,7 +3195,8 @@ def cmd_collect(args):
         done = sum(1 for i in st.values() if i["status"] == "completed")
         print(f"large-scale 캠페인 — 결과는 {_ls.get('project_dir')}/runid_*/StepYYY 그대로다: 끝난 DOE {done}/{len(st)} · "
               f"끝난 단계 폴더 {sum(i['steps_completed'] for i in st.values())}개(.lock)")
-        print("  배열 스크립트는 deep 리포트를 만들지 않아 analysis_results 를 만들지 않는다. "
+        print("  collect 는 large-scale 의 analysis_results 를 만들지 않는다 — deep 리포트(postprocess 가 켜지면 단계 마무리가 단계 폴더 "
+              f"report/ 에)와 sphere 는 `KooChainRun postprocess {config_path}`(결과 보기 {_ls.get('project_dir')}/.report_root). "
               f"수확은 `KooChainRun harvest {config_path.parent}`, 다시 내기는 rerun")
         return
 
@@ -3898,6 +3918,7 @@ def cmd_postprocess(args):
     with open(config_path, encoding='utf-8') as f:
         runner_config = json.load(f)
 
+    _large_scale_report_view(runner_config, config_path)   # A88 — large-scale 이면 runid_*/Step* 를 누적 꼴로 보는 폴더
     output_dir = _report_output_dir(runner_config, config_path)
     if not os.path.isdir(output_dir):
         print(f"Error: output_dir not found: {output_dir}")

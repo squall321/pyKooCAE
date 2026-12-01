@@ -190,6 +190,7 @@
 - `postprocess.enabled`가 아니면 즉시 반환 (`KooChainRun:837-839`).
 - `report_mode_from_runner_config`로 시나리오 모드 판별: `IMPACT`이면 `impact_report.sbatch`(`auto_impact`), 그 외면 `sphere_report.sbatch`(`auto_sphere`) (`KooChainRun:849-862`).
 - `jobs.json`에서 모든 `job_id`를 모아 `afterany:` dependency로 sbatch 생성 후 제출 (`KooChainRun:871-916`).
+- (2026-12-01 A88) large-scale 캠페인은 결과 자리가 `<project_dir>/runid_*/Step*` 라, 누적 꼴로 보는 `<project_dir>/.report_root/output` 을 만들어 그 `sphere_report.sh`·`sphere_report.sbatch` 를 쓴다(`commands/postprocess.md` 의 output_dir 결정). 예전엔 비어 있는 `project.output_dir` 을 봐 런 0 개였다.
 
 ---
 
