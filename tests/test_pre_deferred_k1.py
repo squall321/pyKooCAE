@@ -9,12 +9,15 @@
         (2칸)·기준 줄(4칸)로 읽혀 커브가 알림 없이 빠졌다(rc 0) → 괄호 안 쉼표는 나누지 않고, 예전 eval 이름공간의 여러 인자
         함수(min·max·pow=math.pow·atan2·hypot·fmod·copysign, np.maximum 등)를 AST 화이트리스트에 더한다. 값은 예전 eval 과 같다.
         쉼표로 닿게 된 위험 꼴(round 의 큰 자릿수·np.power·키워드 인자 등)은 멈추지 않고 rc 1. 커브가 빠지는 블록은 ⚠️
+  [A69] AIRMESH 예제 사다리 4단(Examples/automatedmodeller/airmesh_ladder — 단일·다중·조대·고장 주입) — run.sh 가 KAM 으로
+        여섯 설정을 돌려 check_ladder.py 가 LADDER OK. 판정기는 아는 불량 산출(상태·STL·msh·오류 코드를 망가뜨린 것)에 실패한다
 
 실행: venv312/bin/python tests/test_pre_deferred_k1.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GEN = Path(os.environ.get("KAM_GEN", ROOT / "occProject" / "Generators"))
 PY = str(ROOT / "venv312" / "bin" / "python")
+LADDER = ROOT / "Examples" / "automatedmodeller" / "airmesh_ladder"
 BASE = Path(tempfile.mkdtemp(prefix="k1_"))
 FAILS = []
 
@@ -194,10 +198,75 @@ def a73():
           rc == 0 and got == {} and "Warning : DEFINE_CURVE_FUNCTION LCID 461" in log, f"rc={rc} {got} " + log[-600:])
 
 
+# ---------------------------------------------------------------- A69
+LADDER_STEMS = ("01_single/airmesh", "02_multi/airmesh", "03_coarse/airmesh", "03_coarse/airmesh_noguard",
+                "04_fault/nosolid", "04_fault/toolarge")
+
+
+def ladder_check(out):
+    r = subprocess.run([PY, str(LADDER / "check_ladder.py"), str(out)], capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout + r.stderr
+
+
+def ladder_files():
+    """예제 폴더의 파일(기본 작업 폴더 tmp/ 는 뺀다)."""
+    return sorted(str(p.relative_to(LADDER)) for p in LADDER.rglob("*")
+                  if p.is_file() and "tmp" not in p.relative_to(LADDER).parts)
+
+
+def ladder_run(out, kam=None, timeout=1800):
+    env = dict(os.environ)
+    env.pop("KAM", None)
+    if kam:
+        env["KAM"] = kam
+    r = subprocess.run(["bash", str(LADDER / "run.sh"), str(out)], capture_output=True, text=True, timeout=timeout,
+                       env=env)
+    return r.returncode, r.stdout + r.stderr
+
+
+def a69():
+    print("[A69] AIRMESH 예제 사다리 4단 — run.sh(소스 KAM) → check_ladder.py")
+    out = BASE / "ladder"
+    before = ladder_files()
+    rc, log = ladder_run(out)
+    check("run.sh rc 0 · 'LADDER OK'", rc == 0 and "LADDER OK" in log, log[-2500:])
+    for stem in LADDER_STEMS:
+        rcf = out / f"{stem}.rc"
+        check(f"  {stem}: KAM rc 0 · 리포트 있음",
+              rcf.exists() and rcf.read_text().strip() == "0" and (out / f"{stem}_report.json").exists(), stem)
+    after = ladder_files()
+    check("예제 폴더에는 산출을 쓰지 않음(작업 폴더에만)", before == after, sorted(set(after) - set(before)))
+
+    # 아는 불량 — 판정기가 잡아야 한다(e2e 는 rc·파일 존재가 아니라 뜻으로 판정)
+    if rc != 0:
+        return
+    bad = BASE / "ladder_bad"
+    shutil.copytree(out, bad)
+    p = bad / "01_single" / "airmesh_report.json"
+    rep = json.loads(p.read_text())
+    rep["status"] = "failed"
+    p.write_text(json.dumps(rep))
+    (bad / "02_multi" / "airmesh_air.stl").unlink()
+    p = bad / "03_coarse" / "airmesh_noguard_air.msh"
+    p.write_text(p.read_text().replace("$Elements", "$ElementsX"))       # msh 를 못 읽게
+    p = bad / "04_fault" / "nosolid_report.json"
+    rep = json.loads(p.read_text())
+    rep["error"]["code"] = "E_CONFIG"
+    p.write_text(json.dumps(rep))
+    (bad / "04_fault" / "toolarge_air.stl").write_bytes(b"\0" * 84)       # 고장 단에 산출이 생긴 꼴
+    rc, log = ladder_check(bad)
+    fails = [ln for ln in log.splitlines() if ln.rstrip().endswith("FAIL") or "  FAIL  " in ln]
+    check("아는 불량 산출: check_ladder rc 1 · 'LADDER FAIL'", rc == 1 and "LADDER FAIL" in log, log[-1500:])
+    for what in ("리포트 status ok", "airmesh_air.stl 삼각형 수", "airmesh_noguard_air.msh 사면체 수",
+                 "오류 코드 E_STEP_NO_SOLID", "메시·STL 산출 없음"):
+        check(f"  불량 '{what}' 줄이 FAIL", any(what in ln for ln in fails), "\n".join(fails))
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a72()
     a73()
+    a69()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")

@@ -1,0 +1,7 @@
+{
+  "airmesh_version": 1,
+  "input_step": "../01_single/plate_hole.step",
+  "mesh_size": 20.0,
+  "units": "mm",
+  "padding": 5.0
+}
