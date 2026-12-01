@@ -9,6 +9,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
   [A171] DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM(_TITLE) 점(원점·x 축 점·xy 면 점)을 옮기지 않아 국부 좌표계 원점이 제자리였다
          (TRANSFORM 은 cs_trsf 로 옮긴다) → 같은 평행 이동으로 옮긴다(CIDL 이 있으면 그 좌표계를 따라간다). _NODES(절점)·_VECTOR(두
          벡터, 원점 (0,0,0) — R16)는 그대로, _IGES(축이 파일 곡선)는 덱 그대로 + ⚠️(TRANSFORM 회전도 — 예전엔 알림 없음)
+  [A175] DECOMPOSE_K(globals.k)가 해석한 벽 뒤 원문 꼬리에 원문 벽을 써서, 원문 벽이 앞인 덱은 덱 D2R CODE 1·3 ENTNO(= 벽 정의 차례,
+         R16 Remark 2)가 다른 벽을 가리켰다 → 공용 기록기(A154)의 덱 차례 기록기를 같이 쓴다. globals_after.k 로 가는 원문 벽은 ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -187,7 +189,46 @@ def a171():
               rc == 0 and bool(warn) and "axes.iges" in t, f"rc={rc} warn={warn} " + log[-300:])
 
 
-ITEMS = {"a170": a170, "a171": a171}
+# ---------------------------------------------------------------- A175
+DEC = "*Inputfile\nmodel.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
+
+
+def a175():
+    print("[A175] DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 썼다 — 원문 벽이 앞인 덱은 덱 D2R CODE 1·3 ENTNO(= 정의 차례)가 다른 벽")
+    import test_pre_deferred_f2 as F2   # 강체벽 덱 조각(FIN·PLANAR9·D2R3 …)·출력 벽 차례(order)
+    for name, walls_, want in (
+            ("원문 FINITE → 해석한 PLANAR + 덱 D2R ENTNO 1", F2.FIN + F2.PLANAR9 + F2.D2R3, [("PLANAR_FINITE", -2.0), ("PLANAR", -9.0)]),
+            ("원문 FINITE_ID → 해석한 PLANAR_ID → 원문 CYLINDER_ID", F2.FINID + F2.PID7 + F2.CYLID,
+             [("PLANAR_FINITE_ID", -2.0), ("PLANAR_ID", -9.0), ("GEOMETRIC_CYLINDER_ID", -3.0)]),
+            ("원문 벽만 FINITE → CYLINDER_ID → FINITE(종류 섞임)", F2.FIN + F2.CYLID + F2.FIN5,
+             [("PLANAR_FINITE", -2.0), ("GEOMETRIC_CYLINDER_ID", -3.0), ("PLANAR_FINITE", -5.0)])):
+        tag = "".join(c if c.isalnum() else "_" for c in name)[:20]
+        d, rc, log = R.run("m7_a175_" + tag, {"model.k": R.cube_deck(walls_)}, DEC)
+        g = R.read(d, "dec/globals.k")
+        heads = [ln.split()[0].upper() for ln in g.splitlines() if ln.startswith("*RIGIDWALL")]
+        check(f"[A175] {name}: globals.k 강체벽이 덱 차례 {[z for _, z in want]} · 벽마다 한 번(종료 코드 0)",
+              rc == 0 and F2.order(g) == want and len(heads) == len(want), f"rc={rc} {F2.order(g)} {heads} " + log[-300:])
+    # 원문 벽이 보존 인클루드의 파라미터(&zw)를 쓰면 globals_after.k(master.k 에서 그 *INCLUDE 뒤)로 가야 해 덱 차례를 지킬 수 없다 —
+    # 예전처럼 쓰고(globals.k 에 해석한 PLANAR, globals_after.k 에 원문 FINITE) 공용 기록기와 같은 ⚠️(예전엔 알림 없음)
+    fin_p = ("*RIGIDWALL_PLANAR_FINITE\n" + f10(0, 0, 0, 0.0, 0.0, "1.0E+20", 1.0) + f10(0.0, 0.0, "&zw", 0.0, 0.0, -1.0, 0.1, 0.0)
+             + f10(1.0, 0.0, -2.0, 3.0, 3.0))
+    deck = R.cube_deck(fin_p + F2.PLANAR9 + F2.D2R3).replace("*KEYWORD\n", "*KEYWORD\n*INCLUDE\nprm.k\n", 1)
+    d, rc, log = R.run("m7_a175_after", {"model.k": deck, "prm.k": "*KEYWORD\n*PARAMETER\nR zw      -2.0\n*END\n"},
+                       DEC.replace("*Mode", "*PreserveIncludes\nprm.k\n*Mode"))
+    g, ga = R.read(d, "dec/globals.k"), R.read(d, "dec/globals_after.k")
+    check("[A175] 원문 벽이 보존 인클루드 파라미터(&zw)를 쓴다 — globals_after.k 로(예전처럼), 강체벽 차례가 덱과 다를 수 있다고 ⚠️",
+          rc == 0 and F2.order(g) == [("PLANAR", -9.0)] and "&zw" in ga and "*RIGIDWALL_PLANAR_FINITE" in ga
+          and any("⚠️" in ln and "강체벽" in ln and "ENTNO" in ln for ln in log.splitlines()), f"rc={rc} {F2.order(g)} " + log[-300:])
+    # 예전 차례와 같은 덱(해석한 벽 → 원문 벽)은 예전처럼 — 원문 벽은 원문 꼬리, 차례 알림 없음
+    d, rc, log = R.run("m7_a175_same", {"model.k": R.cube_deck(F2.PLANAR9 + F2.FIN)}, DEC)
+    g = R.read(d, "dec/globals.k")
+    check("[A175] 그대로 — 해석한 PLANAR → 원문 FINITE(예전 차례와 같다): 원문 꼬리에 그대로, 차례 알림 없음",
+          rc == 0 and F2.order(g) == [("PLANAR", -9.0), ("PLANAR_FINITE", -2.0)] and "덱 정의 차례로 쓴다" not in log
+          and "Uninterpreted keywords" in g and g.index("*RIGIDWALL_PLANAR_FINITE") > g.index("Uninterpreted keywords"),
+          f"rc={rc} {F2.order(g)}")
+
+
+ITEMS = {"a170": a170, "a171": a171, "a175": a175}
 
 
 def main():

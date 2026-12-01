@@ -546,7 +546,15 @@ class KFileDecomposer:
                     continue
                 stream = StringIO()
                 try:
-                    if hasattr(mgr, 'WriteStreamDynaKeyword'):
+                    if mgr_name == 'additionalManager' and hasattr(self.dynaImporter, '_WriteStreamRigidWalls'):
+                        # 강체벽은 공용 기록기처럼 덱 정의 차례로 — 원문 벽 블록도 덱 자리에(R16 *DEFORMABLE_TO_RIGID_AUTOMATIC Remark 2: 강체벽
+                        # 번호 = 정의 차례). 예전엔 해석한 벽 뒤 원문 꼬리에 원문 벽을 써서 원문 벽이 앞인 덱은 D2R CODE 1·3 ENTNO 가 다른 벽을
+                        # 가리켰다(미룬 일 A175). 덱 자리에 쓴 원문 블록은 아래 원문 꼬리가 거른다. globals_after.k 로 가는 원문 벽 블록이 있으면
+                        # 예전처럼 쓰고 알린다
+                        self._rw_raw_written = self.dynaImporter._WriteStreamRigidWalls(
+                            stream, held=getattr(self, '_after_ids', ())) or set()
+                        mgr.WriteStreamDynaKeyword(stream, walls=False)
+                    elif hasattr(mgr, 'WriteStreamDynaKeyword'):
                         # 인자 가변 — 가장 단순한 호출 시도
                         try:
                             mgr.WriteStreamDynaKeyword(stream, 0)
@@ -624,6 +632,8 @@ class KFileDecomposer:
             wrote_header = False
             for kw_name, block in self._iter_uninterpreted_filtered(exclude_prefix="SECTION_"):
                 if id(block) in getattr(self, '_after_ids', ()):   # globals_after.k 에 쓴다(보존 인클루드 뒤에 읽는다)
+                    continue
+                if id(block) in getattr(self, '_rw_raw_written', ()):   # 강체벽을 덱 차례로 쓸 때 그 자리에 썼다(미룬 일 A175)
                     continue
                 if not wrote_header:
                     f.write("$\n$--- Uninterpreted keywords (raw, preserved) ---\n$\n")

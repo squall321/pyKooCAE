@@ -1259,7 +1259,9 @@ ModelIndependentSplit,True
                            "Groups": [{"name": "housing", "patterns": ["HOUSING*"], "parts": ["COVER"]},
                                       {"name": "battery", "patterns": [], "parts": ["BATTERY_CELL", "BATTERY_CAN"]}],
                            "OutputDir": "decomposed_output", "ModelIndependentSplit": True}})],
-     notes=["멤버는 PID 가 아니라 PART 제목과 비교한다.", "이 모드 블록은 빈 줄·`$` 줄을 건너뛴다."],
+     notes=["멤버는 PID 가 아니라 PART 제목과 비교한다.", "이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.",
+            "globals.k 의 강체벽은 덱 정의 차례로 쓴다 — KMM 이 해석하지 않는 원문 벽도 덱 자리에(덱 D2R CODE 1·3 ENTNO = 벽 정의 차례, "
+            "R16). 원문 벽이 보존 인클루드 파라미터(&참조)를 써서 globals_after.k 로 가면 예전처럼 쓰고 ⚠️."],
      related=["MERGE_K", "IMPORT_MERGE_K"])
 
 mode("MERGE_K", "*INCLUDE 로 나뉜 모델을 한 .k 로 합침",

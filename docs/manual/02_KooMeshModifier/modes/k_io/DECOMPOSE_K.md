@@ -104,6 +104,7 @@ OutputDir,/abs/path/decomposed
 - **미사용 옵션 가능성**: `EmitGroupSets`, `GroupBoundaryPolicy` 는 파싱·저장되지만 본문 사용처를 코드에서 확인하지 못했다 — **확인 필요** (KooKFileDecomposer.py:62, 64).
 - **SeparateMaterials 미구현**: True 로 줘도 그룹별 material 분리는 안 되고 공통 `materials.k` 만 생략된다(옵션 hook 만 존재) (KooKFileDecomposer.py:457-458).
 - **미인터프리트 키워드 보존**: KooDynaImporter 가 파싱 못 한 키워드는 raw text 로 `globals.k`/`sections.k` 에 보존되며 수정 불가. manifest 에 목록·안내가 기록된다 (KooKFileDecomposer.py:545-560, 637-677).
+- **강체벽 차례 (2026-12-01, 미룬 일 A175)**: `globals.k` 의 강체벽은 공용 기록기(미룬 일 A154)처럼 **덱 정의 차례**로 쓴다 — KMM 이 해석하지 않는 원문 벽(`*RIGIDWALL_PLANAR_FINITE`·`*RIGIDWALL_GEOMETRIC_*` 등)도 덱 자리에 쓰고 원문 꼬리에서는 뺀다(R16 `*DEFORMABLE_TO_RIGID_AUTOMATIC` Remark 2 「Rigid wall numbers are the order in which they are defined in the deck」 — 덱 D2R CODE 1·3 의 ENTNO 가 같은 벽을 가리킨다). 예전엔 해석한 벽 뒤 원문 꼬리에 원문 벽을 키워드별로 써서, 원문 벽이 앞이거나 원문 벽 종류가 섞인 덱은 차례가 바뀌었다. 예전 차례와 같은 덱(해석한 벽 → 원문 벽)은 예전처럼 쓴다(바이트 그대로). 원문 벽 블록이 보존 인클루드의 파라미터(&참조)를 써서 `globals_after.k` 로 가야 하면 차례를 지킬 수 없어 예전처럼 쓰고 ⚠️.
 - **passthrough include 위치**: IGA/`PARAMETER_LOCAL`/보존 include 는 basename 으로 `master.k` 가 참조하고 원본이 `output_dir` 로 복사된다. 즉 `master.k` 와 같은 폴더에 함께 있어야 LS-DYNA 가 찾는다 (KooKFileDecomposer.py:610-632, 602-606).
 - **기본 write 생략**: `_skip_default_write = True` 이므로 공용 출력 경로/형식과 다르다. 출력은 항상 `OutputDir`(기본 `decomposed_output`) 폴더 트리 (KooMeshModifier.py:2866, 2883-2884).
 - **전용 예제 부재**: `Examples/` 에 DECOMPOSE_K 입력 파일이 없어 3장 예시는 코드 근거 재구성이다 — 확인 필요.
