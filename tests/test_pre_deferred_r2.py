@@ -116,6 +116,26 @@ def a03():
           rc == 0 and len(fr) == 2 and all(cell(b, 1) == "&fric" for b in fr) and any(b and b[0].startswith("<fric*2>") for b in sp)
           and at(t, "<fric*2>") > at(t, "*INCLUDE\n prm.k") > 0 and R.try_(lambda: float(cell(rows(t, "*CONTROL_IMPLICIT_GENERAL")[0], 1))) == 7.0,
           f"rc={rc} {fr} {sp} " + log[-300:])
+    # 본 파일 식이 보존 인클루드 파라미터로 센 이름(t2 = thk*2) — 식 블록은 *INCLUDE 뒤로(예전엔 앞이라 정의 전 참조), &t2 도 &참조
+    der = a03_deck(main_extra="*PARAMETER_EXPRESSION\nR t2        thk*2\n*DEFINE_FRICTION\n" + f10(2, "&t2"))
+    d, rc, log = R.run("a03_derived", {"model.k": der, "prm.k": PRM}, PRESERVE)
+    t = R.read(d, "model_trans.k")
+    fr2 = [b for b in rows(t, "*DEFINE_FRICTION") if cell(b, 0) == "2"]
+    inc, ex = at(t, "*INCLUDE\n prm.k"), at(t, "thk*2")
+    check("[A03] 본 파일 식 t2 = thk*2 는 *INCLUDE prm.k 뒤, 그것을 쓰는 *DEFINE_FRICTION 2 는 '&t2'(식 뒤) — 예전엔 식이 앞·5.0",
+          rc == 0 and 0 <= inc < ex < at(t, "&t2") and fr2 and cell(fr2[0], 1) == "&t2", f"rc={rc} {fr2} {inc} {ex} " + log[-300:])
+    if t:
+        d2, rc2, log2 = R.run("a03_derived_same", {"model.k": t, "prm.k": PRM}, R.TRANS)
+        d3, rc3, log3 = R.run("a03_derived_doe", {"model.k": t, "prm.k": PRM.replace("2.5 ", "3.5 ")}, R.TRANS)
+        f3 = [b for b in rows(R.read(d3, "model_trans.k"), "*DEFINE_FRICTION") if cell(b, 0) == "2"]
+        check("[A03] 출력 + prm.k 펼쳐 읽기 — 정의 전 참조 알림 없음, thk 3.5 로 바꾸면 *DEFINE_FRICTION 2 = 7.0(따라간다)",
+              rc2 == 0 and "정의보다 뒤에 나온 값" not in log2 and rc3 == 0 and f3 and R.try_(lambda: float(cell(f3[0], 1))) == 7.0,
+              f"rc={rc2}/{rc3} {f3} " + log2[-300:])
+    # 파생 이름을 다시 정의(무시된 재정의)하면 출력 차례에서 값이 달라질 수 있다 → 예전처럼 숫자
+    d, rc, log = R.run("a03_derived2", {"model.k": der.replace("*END\n", "*PARAMETER\nR t2        9.0\n*END\n"), "prm.k": PRM}, PRESERVE)
+    fr2 = [b for b in rows(R.read(d, "model_trans.k"), "*DEFINE_FRICTION") if cell(b, 0) == "2"]
+    check("[A03] 파생 이름 t2 를 본 파일이 다시 정의 — *DEFINE_FRICTION 2 는 숫자 5.0", rc == 0 and fr2
+          and R.try_(lambda: float(cell(fr2[0], 1))) == 5.0, f"rc={rc} {fr2} " + log[-300:])
     # 보존 인클루드가 없는 덱 — 원문 블록은 예전처럼 숫자, 출력 차례 그대로
     plain = a03_deck().replace("*INCLUDE\nprm.k\n", "*PARAMETER\nR thk     2.5       R fric    0.15\n")
     d, rc, log = R.run("a03_plain", {"model.k": plain}, R.TRANS)
@@ -311,13 +331,15 @@ INC2 = "*KEYWORD\n*PARAMETER_LOCAL\nR loc      1.0\n*PARAMETER\nR thk      2.0\n
 def a14():
     print("[A14] DECOMPOSE_K — 보존 인클루드 정의를 쓰는 식을 그 *INCLUDE 뒤에 읽게")
     main = R.cube_deck("*INCLUDE\ninc2.k\n*PARAMETER_EXPRESSION\nR t2        thk*2\n*PARAMETER_EXPRESSION\nR t3        t2+1\n"
-                       "*PARAMETER\nR k9       5.0\n*CONTROL_TERMINATION\n" + f10("&t3"))
+                       "*PARAMETER\nR k9       5.0\n*CONTROL_TERMINATION\n" + f10("&t3") + "*DEFINE_FRICTION\n" + f10(1, "&t3"))
     d, rc, log = R.run("a14_dec", {"model.k": main, "inc2.k": INC2}, DEC)
     g, ga, ms = R.read(Path(d) / "dec", "globals.k"), R.read(Path(d) / "dec", "globals_after.k"), R.read(Path(d) / "dec", "master.k")
     check("[A14] 식 t2(thk 를 씀)·t3(t2 를 씀)은 globals_after.k, master.k 에서 inc2.k 뒤 — 평범한 *PARAMETER k9 는 globals.k 에 그대로",
           rc == 0 and "thk*2" in ga and "t2+1" in ga and "thk*2" not in g and "t2+1" not in g and "k9" in g
           and 0 <= ms.find("inc2.k") < ms.find("globals_after.k") and ms.find("globals.k") < ms.find("inc2.k"), f"rc={rc} " + log[-400:])
     check("[A14] 정의 전 참조 ⚠️ 없이 옮겼다고 알림", rc == 0 and "먼저 읽는다" not in log and "globals_after.k" in log, log[-400:])
+    check("[A14] 파생 이름 &t3 를 쓰는 *DEFINE_FRICTION 은 globals_after.k 에 '&t3' 그대로(식 t3 뒤)",
+          "&t3" in ga and ga.find("t2+1") < ga.find("&t3") and "DEFINE_FRICTION" not in g, ga[-300:])
     # 의미 — master.k 를 다시 읽으면 t3 = 2·2+1 = 5 (보존 인클루드 뒤에 식을 세어 정의 전 참조 알림 없음)
     if ms:
         d2, rc2, log2 = R.run("a14_dec_reread", {}, "*Inputfile\n@D@/dec/master.k\n*Mode\nTRANSFORM,1\n**Transform,1\nTranslation,0,0,0\n"

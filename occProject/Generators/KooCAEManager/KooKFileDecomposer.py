@@ -695,41 +695,10 @@ class KFileDecomposer:
         블록과, 옮긴 블록이 정의한 이름을 쓰는 식 블록(차례로) — 예전엔 globals.k 가 보존 인클루드보다 먼저 읽혀 정의 전 참조였다.
         ② 보존 인클루드 파라미터를 &참조로 둔 판이 있는 원문 블록(A03). 옮길 식 블록이 globals.k 에 남는 LOCAL 정의를 쓰면(다른
         파일에서는 보이지 않는다) ①은 옮기지 않는다 — 예전처럼 ⚠️(_warn_param_order)."""
-        import re
-        from KooCAEManager.KooParameterResolver import ParameterResolver
         dm = self.dynaImporter.dynaManager
-        pt = set(getattr(dm, '_pt_defs', None) or {}) - set(getattr(dm, '_pt_inline_defs', None) or ())
-        if not pt or not getattr(dm, '_include_passthrough_data', None):
+        if not getattr(dm, '_include_passthrough_data', None) or not hasattr(dm, '_pt_param_closure'):
             return set(), []
-        res = ParameterResolver()
-        info = []   # (블록, 머리, 정의한 이름, 맨이름으로 쓴 이름)
-        for kw, block in self._iter_uninterpreted_filtered(prefix="PARAMETER"):
-            hdr = res.ParseHeader(kw)
-            if hdr is None or hdr[0] == 'dup':
-                continue
-            defs, refs = set(), set()
-            for ln in block:
-                s = str(ln)
-                if not s.strip() or s.lstrip().startswith('$'):
-                    continue
-                if hdr[0] == 'param':
-                    defs.update(n for _, n, _ in res._split_parameter_line(s))
-                    continue
-                e = res._split_expression_line(s) if s[:10].strip() else ('R', '', s.strip())
-                if not e:
-                    continue
-                if e[1]:
-                    defs.add(e[1])
-                if e[0] != 'C':
-                    refs.update(t.lower() for t in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', e[2]))
-            info.append((block, hdr, defs, refs))
-        moved = {id(b) for b, h, d, r in info if h[0] == 'expr' and r & pt}
-        while True:
-            names = set().union(*[d for b, h, d, r in info if id(b) in moved])
-            more = {id(b) for b, h, d, r in info if id(b) not in moved and h[0] == 'expr' and r & names}
-            if not more:
-                break
-            moved |= more
+        moved, info = dm._pt_param_closure(list(self._iter_uninterpreted_filtered(prefix="PARAMETER")))
         local_left = set().union(*[d for b, h, d, r in info if id(b) not in moved and 'LOCAL' in h[1]])
         if any(r & local_left for b, h, d, r in info if id(b) in moved):
             moved = set()
@@ -741,6 +710,7 @@ class KFileDecomposer:
                 out.append((kw, block, None))
             elif a is not None and a[0] is block and not kw.startswith('PARAMETER'):
                 out.append((kw, block, a[1]))
+        out.sort(key=lambda x: not x[0].startswith('PARAMETER'))   # 식 블록을 먼저 — 뒤 블록의 &참조가 그 이름을 쓴다
         return {id(b) for _, b, _ in out}, out
 
     def _write_globals_after_file(self):

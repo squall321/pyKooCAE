@@ -2933,7 +2933,13 @@ class KooDynaImporter():
                           f"KMM 은 *CASE 를 지원하지 않아 구간 안 카드는 모든 케이스에 들어간다(덱 확인)")
                 defer = getattr(self, '_pt_defer', None)   # 보존 *INCLUDE 를 함께 쓰는 출력만 — 그 뒤로 옮겨 &참조 판으로(미룬 일 A03)
                 alts = getattr(self.dynaManager, '_pt_block_alts', None) or {}
+                pmoved = set()   # 보존 인클루드 정의를 쓰는 식 블록 — 그 *INCLUDE 앞이면 정의 전 참조다(미룬 일 A14·A03)
+                if defer is not None and hasattr(self.dynaManager, '_pt_param_closure'):
+                    pmoved = self.dynaManager._pt_param_closure([(k, b) for k, b in pending if k.startswith('PARAMETER')])[0]
                 for kw_name, block in pending:
+                    if defer is not None and id(block) in pmoved:
+                        defer.append((kw_name, block))
+                        continue
                     if defer is not None and alts and not kw_name.startswith('PARAMETER'):
                         a = alts.get(id(block))
                         if a is not None and a[0] is block:
@@ -2991,6 +2997,12 @@ class KooDynaImporter():
             return
         from KooCAEManager.KooRawKeywordDedup import raw_keyword_line
         alts = getattr(self.dynaManager, '_pt_block_alts', None) or {}
+        # 식 블록을 먼저 — 뒤 블록의 &참조가 그 식이 센 이름을 쓴다(키워드별로 모인 원문 꼬리 차례로는 앞뒤가 바뀔 수 있다)
+        deferred = sorted(deferred, key=lambda kb: not kb[0].startswith('PARAMETER'))
+        n_expr = sum(1 for kw, _ in deferred if kw.startswith('PARAMETER'))
+        if n_expr:
+            print(f"  보존 인클루드의 정의를 쓰는 *PARAMETER_EXPRESSION 블록 {n_expr}개를 그 *INCLUDE 뒤에 쓴다(LS-DYNA 는 읽는 차례로 "
+                  f"정의를 본다 — 예전엔 *INCLUDE 앞이라 정의 전 참조였다)")
         stream.write("$\n$--- Raw keywords using parameters of preserved includes (&refs kept, read after *INCLUDE) ---\n$\n")
         for kw_name, block in deferred:
             ent = alts.get(id(block))
@@ -3024,7 +3036,8 @@ class KooDynaImporter():
         def desc(names, kws):
             files = sorted({os.path.basename(f) for n in names for f in defs.get(n, ())})
             ns = sorted(names)
-            return (f"보존 인클루드({', '.join(files)})의 파라미터 {'·'.join('&' + n for n in ns[:6])}{' …' if len(ns) > 6 else ''}",
+            return (f"보존 인클루드({', '.join(files)})의 파라미터(그 값으로 센 본 파일 식 포함) "
+                    f"{'·'.join('&' + n for n in ns[:6])}{' …' if len(ns) > 6 else ''}",
                     f"{', '.join(kws[:6])}{' …' if len(kws) > 6 else ''}")
         if groups[True][1]:
             src, kws = desc(*groups[True])

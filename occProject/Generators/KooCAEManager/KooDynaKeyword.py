@@ -13219,7 +13219,7 @@ class DynaManager():
                     continue
                 if hdr is not None:   # 정의 줄 — 그 자리 값으로 치환해 둔다
                     sub = self._param_sub(path, lines, i, plan, None, False) if '&' in line else line
-                    self._pt_note_def(hdr, line, inline)
+                    self._pt_note_def(hdr, line, inline, sub)
                     # 평문 값의 &참조는 그 자리 값으로 받는다(R16 "referenced anywhere" — 예전엔 'R b &a' 를 '&a' 글자로 받아
                     # 카드가 0, 출력 원문 블록과도 어긋났다, 리뷰 K). 식은 원문으로 — &a 를 글자로 바꾸면 -3**2 처럼 우선순위가 바뀐다
                     if res.DefineLine(hdr, sub if hdr[0] == 'param' else line) == 'end':
@@ -13302,6 +13302,11 @@ class DynaManager():
         self._pt_plan_alts = {}      # id(계획) → (계획, {줄 번호: (&참조 판, 이름들)})
         self._pt_block_alts = {}     # id(블록) → (블록, {블록 안 자리: (&참조 판, 이름들)}, 키워드)
         self._pt_root_plans = {}     # 보존 인클루드 실경로 → [그 파일 치환 계획…] 읽는 차례(미룬 일 A02)
+        self._pt_inline_exprs = []   # [(이름, LOCAL 인가, 식이 맨이름으로 쓴 이름들)] 인라인 파일의 식 정의(읽는 차례)
+        self._pt_inline_count = {}   # 이름 → 인라인 파일의 정의 수(모든 꼴)
+        self._pt_derived_now = set() # 지금까지 보존 인클루드 파라미터(또는 그것으로 센 이름)로 센 본 파일 전역 식 이름(후보)
+        self._pt_only = set()        # 훑기 끝 — 보존 인클루드에서만 정의한 전역 이름
+        self._pt_derived = set()     # 훑기 끝 — 그 이름들로만 센, 인라인 파일에서 한 번 정의한 전역 식 이름
 
     def _pt_off(self, e):
         """이 기능에서 예외가 나면 이 덱은 예전처럼(숫자) 쓴다 — 공용 훑기를 멈추지 않는다."""
@@ -13309,7 +13314,7 @@ class DynaManager():
         self._pt_plan_alts = {}
         print(f"  Warning: 보존 인클루드 파라미터 &참조 되살리기를 건너뛴다(출력은 예전처럼 숫자): {e}")
 
-    def _pt_note_def(self, hdr, line, inline):
+    def _pt_note_def(self, hdr, line, inline, sub=None):
         if getattr(self, '_pt_sites', None) is None or hdr[0] not in ('param', 'expr'):
             return
         try:
@@ -13320,6 +13325,17 @@ class DynaManager():
                 e = res._split_expression_line(line) if line[:10].strip() else None
                 names = [e[1]] if e else []
             if inline:
+                for n in names:
+                    self._pt_inline_count[n] = self._pt_inline_count.get(n, 0) + 1
+                if hdr[0] == 'expr' and names:
+                    # 원문 블록에 남는 글(치환문 — '&thk' 는 숫자가 됐다)이 맨이름으로 쓰는 이름. 보존 인클루드 파라미터(또는 그것으로
+                    # 센 이름)를 쓰는 전역 식은 파생 이름 후보 — 그 &참조도 되살린다(식 블록은 출력에서 *INCLUDE 뒤로 간다)
+                    e = res._split_expression_line(sub if sub is not None else line)
+                    refs = {t.lower() for t in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', e[2])} if e and e[0] != 'C' else set()
+                    local = 'LOCAL' in hdr[1]
+                    self._pt_inline_exprs.append((names[0], local, refs))
+                    if not local and refs & ((set(self._pt_defs) - self._pt_inline_defs) | self._pt_derived_now):
+                        self._pt_derived_now.add(names[0])
                 self._pt_inline_defs.update(names)
             elif self._pt_root and 'LOCAL' not in hdr[1]:
                 for n in names:
@@ -13333,8 +13349,8 @@ class DynaManager():
             names = res.RefNames(orig)
             for ex in re.findall(r'<([^<>]*)>', orig) if '<' in orig else ():
                 names |= {t.lower() for t in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', ex)}
-            hidden = {n for n in names if n in self._pt_defs and n not in self._pt_inline_defs and n in res.params
-                      and not any(n in sc['vals'] for sc in res._scopes)}
+            cand = (names & (set(self._pt_defs) - self._pt_inline_defs)) | (names & self._pt_derived_now)
+            hidden = {n for n in cand if n in res.params and not any(n in sc['vals'] for sc in res._scopes)}
             if not hidden:
                 return
             alt = res.SubstituteLine(orig, _HiddenParams(vis, hidden))
@@ -13348,14 +13364,64 @@ class DynaManager():
         sites, self._pt_sites = self._pt_sites, None
         try:
             res = self._param_resolver
+            pt_only = set(self._pt_defs) - self._pt_inline_defs
+            derived = set()
+            while True:   # 파생 이름 — 인라인 파일에서 한 번 정의한 전역 식이 보존 인클루드 전용 이름·파생 이름만으로 센다(차례로)
+                more = {n for n, local, refs in self._pt_inline_exprs
+                        if n not in derived and not local and self._pt_inline_count.get(n) == 1 and n not in self._pt_defs
+                        and refs & (pt_only | derived)}
+                if not more:
+                    break
+                derived |= more
+            self._pt_only, self._pt_derived = pt_only, derived
             for plan, i, new, alt, vals in sites or ():
                 if plan.get(i, (None, None))[1] != new:   # 정의 전 참조를 나중에 채운 줄 — 그대로 숫자
                     continue
-                if any(n in self._pt_inline_defs or res.params.get(n) != v for n, v in vals.items()):
+                if any(n not in pt_only | derived or res.params.get(n) != v for n, v in vals.items()):
                     continue
                 self._pt_plan_alts.setdefault(id(plan), (plan, {}))[1][i] = (alt, frozenset(vals))
         except Exception as e:
             self._pt_off(e)
+
+    def _pt_param_closure(self, pairs):
+        """원문 *PARAMETER 계열 블록 [(키워드, 블록)] 가운데 출력에서 보존 인클루드 뒤에 읽어야 하는 것 → (블록 id 집합, [(블록, 머리,
+        정의한 이름, 맨이름으로 쓴 이름)]). 보존 인클루드에서만 정의한 전역 이름(_pt_only)을 맨이름으로 쓰는 *PARAMETER_EXPRESSION
+        블록과, 그런 블록이 정의한 이름을 쓰는 식 블록을 차례로 모은다 — 예전엔 출력에서 보존 *INCLUDE 앞에 있어 정의 전 참조였다
+        (미룬 일 A14·A03). 원문 블록 글은 읽을 때 치환문이라 '&이름' 참조는 이미 숫자다(맨이름만 본다)."""
+        from KooCAEManager.KooParameterResolver import ParameterResolver
+        pt = set(getattr(self, '_pt_only', None) or ())
+        if not pt:
+            return set(), []
+        res = ParameterResolver()
+        info = []
+        for kw, block in pairs:
+            hdr = res.ParseHeader(kw) if isinstance(kw, str) else None
+            if hdr is None or hdr[0] == 'dup' or not isinstance(block, list):
+                continue
+            defs, refs = set(), set()
+            for ln in block:
+                s = str(ln)
+                if not s.strip() or s.lstrip().startswith('$'):
+                    continue
+                if hdr[0] == 'param':
+                    defs.update(n for _, n, _ in res._split_parameter_line(s))
+                    continue
+                e = res._split_expression_line(s) if s[:10].strip() else ('R', '', s.strip())
+                if not e:
+                    continue
+                if e[1]:
+                    defs.add(e[1])
+                if e[0] != 'C':
+                    refs.update(t.lower() for t in re.findall(r'(?<![\w.])([A-Za-z_]\w*)', e[2]))
+            info.append((block, hdr, defs, refs))
+        moved = {id(b) for b, h, d, r in info if h[0] == 'expr' and r & pt}
+        while True:
+            names = set().union(*[d for b, h, d, r in info if id(b) in moved])
+            more = {id(b) for b, h, d, r in info if id(b) not in moved and h[0] == 'expr' and r & names}
+            if not more:
+                break
+            moved |= more
+        return moved, info
 
     def _pt_read_defs(self, path, content):
         """보존 인클루드의 *PART·*SECTION_*·*MAT_* 블록 → {키워드: [(줄들, 형식)]}(미룬 일 A02). 훑기가 그 파일에 만든 치환
