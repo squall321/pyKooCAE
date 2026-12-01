@@ -1128,10 +1128,14 @@ Scale,0.001,0.001,0.001
             "CID·ICID 국부 좌표 칸은 그대로.",
             "재질 방향도 옮긴다 — *MAT 카드의 AOPT 1·4 점 P 는 점, 2·3·4 벡터 a·v·d 는 벡터(원문 *MAT_002·_002_ANIS·_T02·_086·_033_96·"
             "_122·_226·_036·_133 과 *MAT_COMPOSITE_DAMAGE·_ENHANCED_COMPOSITE_DAMAGE), 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도. "
-            "거울의 재질 각(BETA)·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, long 블록, 몸체 기준이 아닌 "
+            "거울의 재질 카드 각(BETA)·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, long 블록, 몸체 기준이 아닌 "
             "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 덱 그대로 + ⚠️(종료 코드 0).",
+            "거울(쌓인 변환의 행렬식 음수)은 셸·두꺼운 셸 재질 각의 부호도 바꾼다 — 층 각 B(*SECTION_SHELL·_TSHELL ICOMP 1, "
+            "*PART_COMPOSITE·_TSHELL·_LONG·_CONTACT)와 요소 BETA(*ELEMENT_SHELL_THICKNESS·*ELEMENT_TSHELL_BETA). 층의 MID·TMID 가 기준축이 "
+            "거울상으로 가는 재질일 때만(셸 AOPT 2·음수·3, 두꺼운 셸 AOPT 3 — AOPT 3 은 재질 카드 BETA 0) — 그 밖(AOPT 0 등)은 덱 그대로 + ⚠️, "
+            "등방 재질의 각은 그대로(R16 *ELEMENT_SHELL Remark 5: θ_i = BETA + B_i, 법선 둘레).",
             "Mirror 는 원문 요소 줄의 절점 차례도 뒤집는다 — *ELEMENT_TSHELL, 8절점 *ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64·ORTHO, "
-            "3·4절점 *ELEMENT_SHELL_ THICKNESS·MCID·OFFSET·DOF. 재질 각도(BETA·COMPOSITE)·고차 요소는 덱 그대로 + ⚠️. "
+            "3·4절점 *ELEMENT_SHELL_ THICKNESS·MCID·OFFSET·DOF. 원문 꼴의 재질 각도(*ELEMENT_SHELL_BETA·COMPOSITE)·고차 요소는 덱 그대로 + ⚠️. "
             "오면체는 읽은 꼴 그대로 — R16 꼴 N2 N1 N4 N3 N5 N5 N6 N6, 셸·응집 꼴(N1 N2 N3 N3 N4 N5 N6 N6) N2 N1 N3 N3 N5 N4 N6 N6."],
      related=["PART_TRANSLATE"])
 

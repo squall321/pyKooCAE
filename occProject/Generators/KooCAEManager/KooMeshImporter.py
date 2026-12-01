@@ -1025,11 +1025,8 @@ class KooDynaImporter():
                     n += 1
         if n:
             print(f"  MIRROR: 원문 *ELEMENT_TSHELL 줄 {n}개의 절점 순서도 뒤집었다")
-        nb = sum(1 for p in self.partManager.parts.values() for e in p.elementManager.elements.values()
-                 if getattr(e, "tshell_beta", None) is not None)
-        if nb:   # 카드 2a 는 덱 글 그대로 쓴다 — 거울 뒤 요소 축이 바뀌어 같은 BETA 가 다른 재질 방향일 수 있다(미룬 일 A05)
-            print(f"  ⚠️  MIRROR: *ELEMENT_TSHELL_BETA 요소 {nb}개는 절점 차례만 뒤집고 BETA 각은 덱 값 그대로 둔다 — 거울 뒤 재질 방향을 "
-                  f"확인할 것")
+        # *ELEMENT_TSHELL_BETA 카드 2a 의 BETA 는 TRANSFORM 끝에서 쌓인 변환이 거울이면 그 파트 재질 기준축을 보고 부호를 바꾸거나
+        # 덱 그대로 + ⚠️ 한다(KooRawCoordTransform.mirror_angles — 미룬 일 A140). 예전엔 여기서 거울마다 ⚠️ 만 냈다(미룬 일 A05)
         other = sorted(k for k in raw if k.startswith(("ELEMENT_SHELL", "ELEMENT_SOLID", "ELEMENT_TSHELL_"))
                        and not self.keywordInterpreted.get(k, False) and raw.get(k))
         done = {}

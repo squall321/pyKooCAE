@@ -18,6 +18,10 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 Z2.
   [A141] REMESH_TETRA — 파트 옛 절점을 지우고도 절점 셋(*SET_NODE_LIST)은 그 번호를 그대로 지녀 덱에 없는 절점을 가리켰다 → 지운
          절점을 셋에서 빼고 ⚠️(어느 새 절점에 맞는지 정할 수 없다), 비면 셋을 빼고 R1 A12 꼴 ⚠️. 다른 파트와 함께 쓰는 절점은 남는다(함수로
          본다 — 공유 절점을 gmsh 고정점으로 박는 실제 리메시는 기존 결함으로 실패한다, 커밋 기록)
+  [A140] TRANSFORM 거울 — 셸·두꺼운 셸의 층 각 B(*SECTION_SHELL·_TSHELL ICOMP 1, *PART_COMPOSITE·_LONG·_TSHELL)·요소 BETA
+         (*ELEMENT_SHELL_THICKNESS·*ELEMENT_TSHELL_BETA)를 덱 값 그대로 두었다 → R16 *ELEMENT_SHELL Remark 5(θ_i = BETA + B_i, 법선 둘레)
+         대로 기준축이 거울상으로 가는 재질(셸 AOPT 2·음수·3, 두꺼운 셸 AOPT 3 — AOPT 3 은 재질 카드 BETA 0)이면 부호를 바꾸고, 그 밖
+         (AOPT 0·재질 카드 BETA ≠ 0·두꺼운 셸 AOPT 2)은 덱 그대로 + ⚠️(까닭), 등방 재질은 그대로. 회전·거울 둘은 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_z2.py [항목…]   (항목 없으면 모두 — 예: a136)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> KMM_GEN=<옛 occProject/Generators> …
@@ -370,7 +374,105 @@ def a141():
           f"rc={rc} " + ((json.dumps(got, ensure_ascii=False)[:500]) if got else (log or "")[-500:]))
 
 
-ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141}
+# ---------------------------------------------------------------- A140
+def a140_deck():
+    """거울 재질 각 덱 — 셸 사각형(XY 면, z 0) 파트 21~26·두꺼운 셸 육면체 꼴(두께 z) 파트 31~33. 재질 MID 1 등방(*MAT_ELASTIC), MID 11
+    *MAT_ORTHOTROPIC_ELASTIC AOPT 2(a = x, d = y), 12 AOPT 0, 13 AOPT 3(v = y, BETA 0), 14 AOPT 3(v = y, BETA 10).
+      21 *PART_COMPOSITE 층 (11, B 30)·(11, B −45)   22 *PART_COMPOSITE (12, B 30)   23 *PART_COMPOSITE (1, B 30)·(1, B 60)
+      24 *PART + *SECTION_SHELL_TITLE sec24 ICOMP 1 B 15·−15, MID 13     25 같은 꼴 sec25 B 20·70, MID 14
+      26 *PART_COMPOSITE_LONG (11, B 40)·(11, B −40)    요소 7(파트 24)·8(파트 22) 은 *ELEMENT_SHELL_THICKNESS BETA 12.5·7.5
+      31 *PART_COMPOSITE_TSHELL (13, B 25)·(13, B −65)  32 같은 꼴 MID 11   33 *PART + *SECTION_TSHELL_TITLE ts33 ICOMP 1 B 10·−80, MID 13
+      요소 34(파트 31)·35(파트 32) 는 *ELEMENT_TSHELL_BETA BETA 20·35"""
+    import test_pre_deferred_m5 as T5
+    pts = {}
+
+    def quad(k):
+        for j, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+            pts[10 * k + j + 1] = (2.0 * k + x, float(y), 0.0)
+        return [10 * k + j + 1 for j in range(4)]
+
+    def hexa(k):
+        for j, (x, y, z) in enumerate(R.CUBE):
+            pts[200 + 10 * k + j + 1] = (2.0 * k + x, 5.0 + y, 0.5 * z)
+        return [200 + 10 * k + j + 1 for j in range(8)]
+
+    row = lambda eid, pid, ns: f"{eid:8d}{pid:8d}" + "".join(f"{n:8d}" for n in ns) + "\n"
+    shells = "*ELEMENT_SHELL\n" + "".join(row(e, p, quad(k)) for k, (e, p) in enumerate(((1, 21), (2, 22), (3, 23), (4, 24), (5, 25), (6, 26))))
+    thick = "*ELEMENT_SHELL_THICKNESS\n" + "".join(row(e, p, quad(k)) + f"{0.5:>16}" * 4 + f"{b:>16}\n"
+                                                   for k, e, p, b in ((6, 7, 24, "12.5"), (7, 8, 22, "7.5")))
+    tsh = "*ELEMENT_TSHELL\n" + "".join(row(e, p, hexa(k)) for k, (e, p) in enumerate(((31, 31), (32, 32), (33, 33))))
+    tsb = "*ELEMENT_TSHELL_BETA\n" + "".join(row(e, p, hexa(k)) + " " * 64 + f"{b:>8}\n" for k, e, p, b in ((3, 34, 31, "20.0"), (4, 35, 32, "35.0")))
+    c3a = lambda pid: f10(pid, 2, 0.8333, "", "", "", "", "")
+    parts = ("*PART_COMPOSITE\nlam21\n" + c3a(21) + f10(11, 0.5, 30.0, "", 11, 0.5, -45.0, "")
+             + "*PART_COMPOSITE\nlam22\n" + c3a(22) + f10(12, 0.5, 30.0, "")
+             + "*PART_COMPOSITE\nlam23\n" + c3a(23) + f10(1, 0.5, 30.0, "", 1, 0.5, 60.0, "")
+             + "*PART\np24\n" + f10(24, 24, 13) + "*SECTION_SHELL_TITLE\nsec24\n" + f10(24, 2, 0.8333, 2, 1, 0, 1, 1) + f10(0.5, 0.5, 0.5, 0.5)
+             + f10(15.0, -15.0)
+             + "*PART\np25\n" + f10(25, 25, 14) + "*SECTION_SHELL_TITLE\nsec25\n" + f10(25, 2, 0.8333, 2, 1, 0, 1, 1) + f10(0.5, 0.5, 0.5, 0.5)
+             + f10(20.0, 70.0)
+             + "*PART_COMPOSITE_LONG\nlam26\n" + c3a(26) + f10(11, 0.25, 40.0, "", 1, 1.0) + f10(11, 0.75, -40.0, "", 2, 1.0)
+             + "*PART_COMPOSITE_TSHELL\nts31\n" + f10(31, 3, 0.8333) + f10(13, 0.25, 25.0, "", 13, 0.25, -65.0, "")
+             + "*PART_COMPOSITE_TSHELL\nts32\n" + f10(32, 3, 0.8333) + f10(11, 0.25, 25.0, "", 11, 0.25, -65.0, "")
+             + "*PART\nts33\n" + f10(33, 33, 13) + "*SECTION_TSHELL_TITLE\nts33\n" + f10(33, 3, 0.8333, 2, 1, 0.0, 1, 0) + f10(10.0, -80.0))
+    mats = (R.ELASTIC + T5.mat002(11, 2, a=(1, 0, 0), d=(0, 1, 0)) + T5.mat002(12, 0) + T5.mat002(13, 3, v=(0, 1, 0))
+            + T5.mat002(14, 3, v=(0, 1, 0), beta=10.0))
+    return "*KEYWORD\n" + R.node_block(pts) + shells + thick + tsh + tsb + parts + mats + "*END\n"
+
+
+def a140_angles(t):
+    """출력 덱의 재질 각 → {이름: [각…]} — 복합재 층 B(제목으로), 단면 ICOMP 각(제목으로), 요소 BETA('e<EID>')."""
+    out, num = {}, lambda s: R.try_(lambda: float(s), None)
+    for kw, long_ in (("*PART_COMPOSITE", False), ("*PART_COMPOSITE_LONG", True), ("*PART_COMPOSITE_TSHELL", False)):
+        for h, rows in R.kw_blocks(t, kw):
+            cells = [[r[k:k + 10].strip() for k in range(0, 80, 10)] for r in rows[2:]]
+            out[rows[0].strip()] = [num(c[2]) for c in cells] if long_ else [num(c[i]) for c in cells for i in (2, 6) if c[i - 2]]
+    for kw in ("*SECTION_SHELL_TITLE", "*SECTION_TSHELL_TITLE"):
+        for h, rows in R.kw_blocks(t, kw):
+            k = 3 if kw == "*SECTION_SHELL_TITLE" else 2
+            out[rows[0].strip()] = [num(r[j:j + 10]) for r in rows[k:] for j in range(0, len(r.rstrip()), 10)]
+    for h, rows in R.kw_blocks(t, "*ELEMENT_SHELL_THICKNESS"):
+        for a, b in zip(rows[0::2], rows[1::2]):
+            out[f"e{int(a[:8])}"] = [num(b[64:80])]
+    for h, rows in R.kw_blocks(t, "*ELEMENT_TSHELL_BETA"):
+        for a, b in zip(rows[0::2], rows[1::2]):
+            out[f"e{int(a[:8])}"] = [num(b[64:72])]
+    return out
+
+
+A140_BASE = {"lam21": [30.0, -45.0], "lam22": [30.0], "lam23": [30.0, 60.0], "sec24": [15.0, -15.0], "sec25": [20.0, 70.0],
+             "lam26": [40.0, -40.0], "ts31": [25.0, -65.0], "ts32": [25.0, -65.0], "ts33": [10.0, -80.0],
+             "e7": [12.5], "e8": [7.5], "e34": [20.0], "e35": [35.0]}
+A140_FLIP = ("lam21", "sec24", "lam26", "ts31", "ts33", "e7", "e34")   # 기준축이 거울상으로 가는 재질(AOPT 2 셸·AOPT 3 BETA 0)
+
+
+def a140():
+    print("[A140] TRANSFORM 거울 — 셸·두꺼운 셸의 층 각 B·요소 BETA 를 옮기지 않았다(R16 *ELEMENT_SHELL Remark 5: θ_i = BETA + B_i, 법선 둘레)")
+    trans = lambda *ls: "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n" + "".join(l + "\n" for l in ls) + "**EndTransform\n*End\n"
+    deck = a140_deck()
+    d, rc, log = R.run("z2_a140_t0", {"model.k": deck}, trans("Translation,0,0,0"))
+    got = a140_angles(R.read(d, "model_trans.k"))
+    check("[A140] 덱 확인 — TRANSFORM 0 출력의 각이 입력 그대로(종료 코드 0)", rc == 0 and R.no_tb(log) and got == A140_BASE,
+          f"rc={rc} {got} " + log[-400:])
+    for plane in ("XY", "YZ"):
+        d, rc, log = R.run(f"z2_a140_m{plane.lower()}", {"model.k": deck}, trans(f"Mirror,{plane}"))
+        got = a140_angles(R.read(d, "model_trans.k"))
+        want = {k: ([-x + 0.0 for x in v] if k in A140_FLIP else v) for k, v in A140_BASE.items()}
+        check(f"[A140] {plane} 거울: AOPT 2 셸(lam21·lam26)·AOPT 3 BETA 0(sec24·ts31·ts33)의 층 각, 그 파트 요소 BETA(e7·e34)는 부호를 바꾼다",
+              rc == 0 and R.no_tb(log) and all(got.get(k) == want[k] for k in A140_FLIP), f"rc={rc} " + str({k: got.get(k) for k in A140_FLIP}))
+        keep = [k for k in A140_BASE if k not in A140_FLIP]
+        check(f"[A140] {plane} 거울: AOPT 0(lam22·e8)·재질 BETA ≠ 0(sec25)·두꺼운 셸 AOPT 2(ts32·e35)·등방(lam23)은 덱 값 그대로",
+              all(got.get(k) == A140_BASE[k] for k in keep), str({k: got.get(k) for k in keep}))
+        warn = " ".join(ln for ln in log.splitlines() if "⚠️" in ln and "재질 각" in ln)
+        check(f"[A140] {plane} 거울: 그대로 둔 자리는 ⚠️ 와 까닭(MID 12 AOPT 0·MID 14 재질 BETA·두꺼운 셸 MID 11 AOPT 2), 등방 lam23 은 알리지 않는다",
+              all(m in warn for m in ("MID 12", "AOPT 0", "MID 14", "BETA = 10", "MID 11")) and "PID 23" not in warn, warn[:900])
+    for why, lines in (("90° 회전", ("Rotation,0,0,90",)), ("거울 둘(XY·YZ — 돌림과 같다)", ("Mirror,XY", "Mirror,YZ"))):
+        d, rc, log = R.run("z2_a140_keep", {"model.k": deck}, trans(*lines))
+        got = a140_angles(R.read(d, "model_trans.k"))
+        check(f"[A140] {why}: 각은 모두 덱 값 그대로 · 재질 각 ⚠️ 없음", rc == 0 and got == A140_BASE
+              and not any("⚠️" in ln and "재질 각(층" in ln for ln in log.splitlines()), f"rc={rc} {got}")
+
+
+ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141, "a140": a140}
 
 
 def main():

@@ -20,8 +20,8 @@ A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상�
 처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY DOF 1·2·3·5·6·7, *LOAD_BODY_X·Y·Z·RX·RY·RZ 축 — 은 그 축이 다시 전역 축으로 갈 때만(90° 배수 회전·
 좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가 따라간다.
 재질 방향(미룬 일 A125): *MAT 카드의 AOPT 뜻대로 — 1·4 의 점 P 는 점, 2·3·4 의 벡터 a·v·d 는 방향 규칙(_MAT_AXES 의 재질, 원문과 해석한
-*MAT_COMPOSITE_DAMAGE·_ENHANCED_), 0·음수는 절점·좌표계가 따라간다. 거울의 재질 각·AOPT 0 축·이방성 강성과 카드 차례를 읽지 않는 AOPT
-재질은 ⚠️. 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
+*MAT_COMPOSITE_DAMAGE·_ENHANCED_), 0·음수는 절점·좌표계가 따라간다. 거울의 재질 카드 각·AOPT 0 축·이방성 강성과 카드 차례를 읽지 않는
+AOPT 재질은 ⚠️. 거울의 셸·두꺼운 셸 층 각 B·요소 BETA 는 그 재질 기준축이 거울상으로 가면 부호를 바꾼다(미룬 일 A140 — mirror_angles). 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
 
@@ -362,6 +362,7 @@ class _Mover:
         self.moved = {}     # 키워드 → 옮긴 개체 수
         self.left = {}      # 키워드 → 까닭(옮기지 않음)
         self.fresh = set()  # *DEFINE_BOX 에서 *DEFINE_BOX_LOCAL 로 바꿔 만든 블록(이미 옮겼다)
+        self.matrec = {}    # (역할 mat|thermal, MID) → (재질 이름, AOPT, 재질 BETA) — 방향 칸을 이 변환으로 옮긴 재질(거울의 층 각 — 미룬 일 A140)
 
     def done(self, kw):
         self.moved[kw] = self.moved.get(kw, 0) + 1
@@ -1042,14 +1043,17 @@ class _Mover:
             return None
         return (M.pt(P) if a == 4 and P is not None else None), [_mv(M.Q, v) for v in vecs]
 
-    def _mat_entity(self, kw, name, lay, lines, pos, block, fmt, s):
-        """lines[s:] 에서 시작하는 재질 한 개체의 방향 칸을 옮긴다(제목 줄 뒤 카드 0 = lines[s]). 없는 카드는 빈 카드(기본값 0)로 읽는다."""
+    def _mat_entity(self, kw, name, lay, lines, pos, block, fmt, s, mid=None):
+        """lines[s:] 에서 시작하는 재질 한 개체의 방향 칸을 옮긴다(제목 줄 뒤 카드 0 = lines[s]). 없는 카드는 빈 카드(기본값 0)로 읽는다.
+        mid 를 주면 그 재질의 AOPT·재질 BETA 를 matrec 에 적는다 — 거울의 층 각·요소 BETA 가 그 재질 기준축을 본다(미룬 일 A140)."""
         dk = self.dk
         _, _, (ca, fa), p, vec, ang = lay
         def val(c, f):
             return dk.num(dk.fields(lines[s + c], fmt, 8)[f], 0.0) if s + c < len(lines) else 0.0
         P = [val(p[0], p[1] + i) for i in range(3)] if p else None
         vecs = [[val(c, f + i) for i in range(3)] for c, f in vec]
+        if mid is not None:
+            self.matrec[("thermal" if name.startswith("THERMAL") else "mat", mid)] = (name, val(ca, fa), val(*ang) if ang else 0.0)
         res = self._mat_axes(kw, name, val(ca, fa), P, vecs, val(*ang) if ang else 0.0)
         if res is None:
             return
@@ -1101,7 +1105,7 @@ class _Mover:
                 if not lay[0] and (o or len(lines) - title > lay[1]):
                     self.skip(kw, "끝 카드를 생략할 수 있는 재질이라 한 블록의 여러 개체를 가르지 못한다 — 개체마다 키워드 줄을 따로 쓰면 옮긴다")
                     break
-                self._mat_entity(kw, name, lay, lines, pos, block, fmt, s)
+                self._mat_entity(kw, name, lay, lines, pos, block, fmt, s, mid)
                 o = s + lay[1]
 
     def mat_interpreted(self):
@@ -1124,8 +1128,115 @@ class _Mover:
                                    if s + c < len(lines) else 0.0)
             if lay is None:
                 continue
-            self._mat_entity(kw, name, lay, lines, pos, rows, None, s)
+            self._mat_entity(kw, name, lay, lines, pos, rows, None, s, getattr(mat, "id", None))
             mat.dynaKeywordString = "\n".join(rows)
+
+    # ── 거울의 재질 각(미룬 일 A140) — 셸·두꺼운 셸의 층 각 B_i·요소 BETA ────────────────────────────────────────────────────
+    def mirror_angles(self):
+        """거울(det < 0)이 섞인 변환에서 셸·두꺼운 셸 재질 각의 부호를 R16 뜻대로 바꾼다 — 층 각 B_i(*SECTION_SHELL·*SECTION_TSHELL ICOMP 1,
+        *PART_COMPOSITE·_LONG·_CONTACT·_TSHELL)와 요소 BETA(*ELEMENT_SHELL_THICKNESS·*ELEMENT_TSHELL_BETA). 층 i 의 재질 방향은 AOPT 기준축 a0
+        에서 요소 법선 둘레로 θ_i = BETA + B_i 돈 방향이다(R16 *ELEMENT_SHELL Remark 5·Figure 19-27/28). KMM 거울은 요소 절점 차례를 뒤집어
+        법선을 거울상 M·n 으로 지키므로, 기준축이 ±M·a0 로 가면 돌림 방향만 뒤집혀 θ_i' = −θ_i 다(재질 방향 a 와 −a 는 같은 직교 이방성):
+          셸 — AOPT 2(a 를 셸 면에 투영 — a 는 A125 가 거울로 옮겼다)·AOPT 음수(좌표계 x 축 — 좌표계가 절점·점과 같이 간다)·
+               AOPT 3(a0 = v × n → −M·a0, 재질 BETA 0 일 때 — 재질 카드 BETA 는 옮기지 않는다)
+          두꺼운 셸 — AOPT 3(재질 BETA 0) 만(R16 이 c = 요소 법선이라 적은 꼴 — AOPT 2·음수의 두꺼운 셸 c 축은 정하지 않는다)
+        층의 TMID(열 재질)도 같은 규칙. 그 밖(AOPT 0 — 기준축이 요소 절점 N1·N2 라 거울이 바꾼 절점 차례·*CONTROL_ACCURACY INN 에 따라
+        다르다, AOPT 3 의 재질 BETA ≠ 0, 카드 차례를 읽지 않는 AOPT 재질, 재질 방향을 옮기지 못한 재질, 덱에 없는 MID, 축마다 다른 배율)은
+        덱 그대로 + ⚠️. 등방 재질(AOPT 칸이 없는 재질)은 각이 뜻이 없어 그대로 둔다. 예전엔 모두 덱 값 그대로였다(*ELEMENT_TSHELL_BETA 만 ⚠️)."""
+        sites = _angle_sites(self.imp)
+        if not sites:
+            return
+        status = self._angle_status()
+        flipped, kept, free = {}, [], {}
+        for kw, label, kind, gov, flip, n in sites:
+            reasons, any_flip = [], False
+            for role, ident in gov:
+                if role == "keep":   # 자리 자체를 옮길 수 없다(통과 인클루드 단면·층 칸 수 어긋남)
+                    reasons.append(ident)
+                    continue
+                st, why = status(role, ident, kind)
+                if st == "flip" and not self.M.sim:   # 등방 재질은 배율과 무관하게 그대로
+                    st, why = "keep", "축마다 다른 배율 — 기준축을 정할 수 없다"
+                if st == "keep":
+                    reasons.append(why)
+                any_flip = any_flip or st == "flip"
+            if reasons:
+                kept.append(f"*{kw} {label}({'; '.join(dict.fromkeys(reasons))})")
+            elif any_flip:
+                if flip():
+                    flipped[kw] = flipped.get(kw, 0) + n
+            else:
+                free[kw] = free.get(kw, 0) + n
+        if flipped:
+            print("  TRANSFORM 거울: 재질 각(층 B·요소 BETA)의 부호를 바꿨다(R16 *ELEMENT_SHELL Remark 5 — 법선 둘레 돌림이 뒤집힌다) — "
+                  + ", ".join(f"*{k} {n}개" for k, n in flipped.items()))
+        if free:
+            print("  TRANSFORM 거울: 재질이 등방(AOPT 칸 없음)이라 재질 각이 뜻이 없는 자리의 B·BETA 각은 덱 값 그대로 둔다 — "
+                  + ", ".join(f"*{k} {n}개" for k, n in free.items()))
+        kept = list(dict.fromkeys(kept))   # 같은 자리 글(같은 파트의 같은 까닭 층)은 한 번만
+        if kept:
+            print(f"  ⚠️ TRANSFORM 거울: 재질 각(층 B·요소 BETA)을 옮기지 않고 덱 값 그대로 썼다 — 거울 뒤 재질 방향을 확인할 것: "
+                  + " · ".join(kept[:12]) + (f" 외 {len(kept) - 12}곳" if len(kept) > 12 else ""))
+
+    def _angle_status(self):
+        """(역할, ID, 셸|두꺼운 셸) → ("flip"|"free"|"keep", 까닭) — mirror_angles 의 재질 판정(덱의 해석·원문·읽기 전용 재질을 한 번 훑는다)."""
+        imp, dk = self.imp, self.dk
+        known = {k: ("rec",) + v for k, v in self.matrec.items()}
+        weak = {}   # 등방 — 같은 ID 가 다른 꼴로 적혔으면 그쪽이 앞선다
+
+        def role_of(name):
+            return "thermal" if name.startswith("THERMAL") or (len(name) == 3 and name[0] == "T" and name[1:].isdigit()) else "mat"
+        for mid, mat in list((getattr(getattr(imp, "matManager", None), "materials", None) or {}).items()):
+            role = "thermal" if "Thermal" in type(mat).__name__ else "mat"
+            text = getattr(mat, "dynaKeywordString", None)
+            kwn = text.split("\n", 1)[0].split()[0].lstrip("*").upper() if isinstance(text, str) and text.startswith("*MAT_") else ""
+            name = _mat_name(kwn)[0] if kwn else None
+            if (role, mid) in known:
+                continue
+            if getattr(mat, "external_include", None):
+                known[(role, mid)] = ("unknown", f"MID {mid} 은 통과 인클루드 재질이라 재질 방향을 옮기지 않는다")
+            elif name and (name in _MAT_AXES or _mat_axes_other(name)):
+                known[(role, mid)] = ("unknown", f"MID {mid}(*{kwn}) 의 재질 방향을 옮기지 못했다")
+            else:
+                weak[(role, mid)] = ("free",)
+        for mid in (getattr(getattr(imp, "matManager", None), "passthroughMaterials", None) or {}):
+            weak.setdefault(("mat", mid), ("free",))
+        interpreted = getattr(imp, "keywordInterpreted", {}) or {}
+        for kw in dk.raw:
+            if not kw.startswith("MAT_") or interpreted.get(kw, False):
+                continue
+            name, title = _mat_name(kw)
+            role = role_of(name)
+            for lines, fmt in dk.blocks(kw, keep_blank=title):
+                mid = dk.int(dk.fields(lines[title], fmt, 1)[0], None) if len(lines) > title else None
+                if mid is None or (role, mid) in known and known[(role, mid)][0] == "rec" and name in _MAT_AXES:
+                    continue
+                if name in _MAT_AXES or name in ("3-PARAMETER_BARLAT", "BARLAT_YLD2000"):
+                    if (role, mid) not in known:
+                        known[(role, mid)] = ("unknown", f"{'TMID' if role == 'thermal' else 'MID'} {mid}(*{kw}) 의 재질 방향을 옮기지 못했다")
+                elif _mat_axes_other(name):
+                    known[(role, mid)] = ("unknown", f"{'TMID' if role == 'thermal' else 'MID'} {mid}(*{kw}) 는 카드 차례를 읽지 않는 AOPT 재질")
+                else:
+                    weak.setdefault((role, mid), ("free",))
+
+        def status(role, ident, kind):
+            tag = "TMID" if role == "thermal" else "MID"
+            v = known.get((role, ident)) or weak.get((role, ident))
+            if v is None:
+                return "keep", f"{tag} {ident} 재질을 덱에서 찾지 못했다"
+            if v[0] == "free":
+                return "free", None
+            if v[0] == "unknown":
+                return "keep", v[1]
+            _, name, aopt, beta = v
+            a = int(round(aopt))
+            if abs(aopt - a) <= 1e-9 and ((a == 3 and beta == 0.0) or (kind == "shell" and (a == 2 or a < 0))):
+                return "flip", None
+            why = ("기준축이 요소 절점 N1·N2 라 거울이 바꾼 절점 차례로 바뀐다" if a == 0 else
+                   f"재질 카드 BETA = {beta:g} — 재질 카드 각은 옮기지 않는다" if a == 3 else
+                   "두꺼운 셸의 기준축(c 축)을 정하지 않는다" if kind == "tshell" and (a == 2 or a < 0) else "셸에 쓰지 않는 AOPT")
+            return "keep", f"{tag} {ident} AOPT {aopt:g} — {why}"
+        return status
 
     # ── 원문 *BOUNDARY_SPC_SYMMETRY_PLANE(_SET) — 카드 1(IDSP PID/PSID X Y Z VX VY VZ — 면 위 점·법선)·카드 2(TOL — 면에서의 거리) 짝 ───────
     def spc_symmetry_plane(self, kw):
@@ -1205,6 +1316,160 @@ class _Mover:
         return changed
 
 
+# ── 거울의 재질 각 자리(미룬 일 A140) ─────────────────────────────────────────────────────────────────────────────────────
+def _angle_num(x):
+    """각 칸 값(실수·글) → 실수, 읽지 못하면 None(빈 칸은 0)."""
+    from KooCAEManager.KooOperator import _fortran_float, _FORTRAN_D
+    if isinstance(x, (int, float)):
+        return float(x)
+    t = str(x if x is not None else "").strip()
+    if not t:
+        return 0.0
+    try:
+        return float(t.replace("D", "E").replace("d", "E")) if _FORTRAN_D.match(t) else _fortran_float(t)
+    except ValueError:
+        return None
+
+
+def _neg_text(t):
+    """칸 글의 부호를 바꾼 글 — 자릿수는 덱 글 그대로(앞 '-' 를 떼거나 붙인다)."""
+    t = str(t).strip()
+    return t[1:] if t.startswith("-") else "-" + (t[1:] if t.startswith("+") else t)
+
+
+def _flip_cell(line, k, w):
+    """카드 줄의 칸 k(0 부터) 부호를 바꾼 줄 — 콤마 줄은 그 칸 글만, 고정폭은 w 칸 오른쪽 맞춤(글이 칸을 넘으면 _real10). 줄끝 그대로."""
+    from KooCAEManager.KooDefine import _real10
+    s = str(line)
+    eol = "\n" if s.endswith("\n") else ""
+    s = s[:-1] if eol else s
+    if "," in s:
+        parts = s.split(",")
+        parts[k] = _neg_text(parts[k])
+        return ",".join(parts) + eol
+    n0, s = len(s), s.ljust((k + 1) * w)
+    new = _neg_text(s[k * w:(k + 1) * w])
+    if len(new) > w:
+        new = _real10(-_angle_num(s[k * w:(k + 1) * w]) + 0.0).strip()
+    s = s[:k * w] + f"{new:>{w}}" + s[(k + 1) * w:]
+    return s[:max(n0, len(s.rstrip()))] + eol   # 덱 줄 끝 공백은 그대로, 칸을 채우려 덧댄 공백만 뺀다
+
+
+def _angle_sites(imp):
+    """거울에서 부호를 바꿀 수 있는 재질 각 자리 → [(키워드, 자리 이름, shell|tshell, 다스리는 재질 [(역할, ID)…], 바꾸는 함수, 개수)].
+    각이 0·빈 칸인 자리와 요소가 없는 파트는 뺀다. 바꾸는 함수는 바꿨으면 True."""
+    from KooCAEManager.KooDynaKeyword import _card_fields, _whole_int, part_composite_tshell_options
+    from KooCAEManager.KooElement import is_tshell
+    pm, sm = imp.partManager, getattr(imp, "sectionManager", None)
+    parts = list(pm.parts.values())
+    shell_t = ("TRI3", "QUAD4", "TRI6", "QUAD8")
+
+    def kind_of(p):
+        em = p.elementManager
+        for e in em.elements.values():
+            if getattr(e, "type", "") in shell_t:
+                return "shell"
+            if is_tshell(e, em):
+                return "tshell"
+        return None
+    kinds = {id(p): kind_of(p) for p in parts}
+    tid = lambda v: (_whole_int(v) or 0) if not isinstance(v, int) else v
+
+    def gov_of(p):
+        """파트의 재질 — 복합재는 층마다 MID·TMID, 아니면 *PART 의 MID·TMID."""
+        if getattr(p, "partType", "") == "PartComposite":
+            g = [("mat", tid(m)) for m in p.midi] + [("thermal", tid(t)) for t in (p.tmidi or []) if tid(t)]
+        else:
+            g = [("mat", tid(p.mid))] + ([("thermal", tid(p.tmid))] if tid(getattr(p, "tmid", 0)) else [])
+        return [x for x in g if x[1]]
+    out = []
+    # 단면 ICOMP=1 각 — 그 단면을 쓰는 파트(요소가 있는) 모두의 재질
+    for sid, sec in list((getattr(sm, "sections", None) or {}).items()):
+        b = getattr(sec, "bList", None)
+        if getattr(sec, "icomp", 0) != 1 or not b or not any(_angle_num(x) for x in b):
+            continue
+        tsh = type(sec).__name__ == "KooSectionTShell"
+        users = [p for p in parts if getattr(p, "partType", "") != "PartComposite" and getattr(p, "secid", None) == sid
+                 and kinds[id(p)] == ("tshell" if tsh else "shell")]
+        if not users:
+            continue
+        kw = "SECTION_TSHELL" if tsh else "SECTION_SHELL"
+        gov = [g for p in users for g in gov_of(p)]
+        if getattr(sec, "external_include", None):
+            gov = [("keep", f"단면 {sid} 은 통과 인클루드에 있다")]
+
+        def flip(sec=sec):
+            sec.bList = [-x + 0.0 if _angle_num(x) else x for x in sec.bList]
+            return True
+        out.append((kw, f"{sid}", "tshell" if tsh else "shell", gov, flip, 1))
+    for p in parts:
+        k = kinds[id(p)]
+        if not k:
+            continue
+        # 복합재 층 각 — 층마다 그 층의 MID·TMID
+        if getattr(p, "partType", "") == "PartComposite":
+            raw = getattr(p, "compositeRawCards", None)
+            pkw = str(getattr(p, "dynaPartKeyword", "") or "").lstrip("*")
+            if raw is None:   # 옵션 없는 *PART_COMPOSITE(_TSHELL) — 기록기가 층 값(bi)을 쓴다
+                pkw = "PART_COMPOSITE_TSHELL" if p.tshell else "PART_COMPOSITE"
+                for i, bv in enumerate(p.bi if len(p.bi) == len(p.midi) else []):
+                    if not _angle_num(bv):
+                        continue
+                    t = tid(p.tmidi[i]) if i < len(p.tmidi or []) else 0
+                    gov = [("mat", tid(p.midi[i]))] + ([("thermal", t)] if t else [])
+
+                    def flip(p=p, i=i):
+                        v = p.bi[i]
+                        p.bi[i] = -v + 0.0 if isinstance(v, (int, float)) else _neg_text(v)
+                        return True
+                    out.append((pkw, f"PID {p.id} 층 {i + 1}", k, gov, flip, 1))
+                if len(p.bi) != len(p.midi) and any(_angle_num(x) for x in p.bi):
+                    out.append((pkw, f"PID {p.id}", k, [("keep", "층 각 칸 수가 층 수와 다르다")], lambda: False, 1))
+            else:             # 덱 꼴 그대로 쓰는 *PART_COMPOSITE_TSHELL·_LONG·_CONTACT — 층 카드 원문 줄의 B 칸
+                opt = part_composite_tshell_options(pkw) or (False, False)
+                w, layer = (20 if raw.fmt == "long" else 10), 0
+                for pos in raw.positions[1 if opt[1] else 0:]:
+                    f = _card_fields(str(raw.block[pos]), raw.fmt, 8)
+                    for mi, bi_, ti in ([(0, 2, 3)] if opt[0] else [(0, 2, 3), (4, 6, 7)]):
+                        mid = _whole_int(f[mi])
+                        layer += bool(mid and mid > 0)
+                        if not mid or mid <= 0 or not _angle_num(f[bi_]):
+                            continue
+                        t = _whole_int(f[ti]) or 0
+                        gov = [("mat", mid)] + ([("thermal", t)] if t > 0 else [])
+
+                        def flip(raw=raw, pos=pos, c=bi_, w=w):
+                            raw.block[pos] = _flip_cell(raw.block[pos], c, w)
+                            return True
+                        out.append((pkw, f"PID {p.id} 층 {layer}", k, gov, flip, 1))
+        # 요소 BETA — *ELEMENT_TSHELL_BETA 카드 2a 9번째 칸, *ELEMENT_SHELL_THICKNESS 두께 카드 다섯째 칸
+        tb = [e for e in p.elementManager.elements.values() if getattr(e, "tshell_beta", None) is not None]
+        tb = [e for e in tb if _angle_num(_card2a_beta(e.tshell_beta))]
+        if tb:
+            def flip(tb=tb):
+                for e in tb:
+                    b, wb = e.tshell_beta
+                    e.tshell_beta = (_flip_cell(b, 8, wb), wb)
+                return True
+            out.append(("ELEMENT_TSHELL_BETA", f"PID {p.id} 요소 {len(tb)}개", "tshell", gov_of(p), flip, len(tb)))
+        th = [e for e in p.elementManager.elements.values()
+              if getattr(e, "theta", None) is not None and getattr(e, "type", "") in shell_t and _angle_num(getattr(e, "beta", None))]
+        if th:
+            def flip(th=th):
+                for e in th:
+                    e.beta = -e.beta + 0.0 if isinstance(e.beta, (int, float)) else _neg_text(e.beta)
+                return True
+            out.append(("ELEMENT_SHELL_THICKNESS", f"PID {p.id} 요소 {len(th)}개", "shell", gov_of(p), flip, len(th)))
+    return out
+
+
+def _card2a_beta(tb):
+    """*ELEMENT_TSHELL_BETA 카드 2a (줄 글, 칸 폭) → 9번째 칸 BETA 글."""
+    b, wb = tb
+    s = str(b).rstrip("\r\n")
+    return s.split(",")[8] if "," in s and len(s.split(",")) > 8 else ("" if "," in s else s[8 * wb:9 * wb])
+
+
 def _raw_dir_handler(kw):
     """방향 칸(DOF·고정 플래그·속도·힘·재질 방향·빔 방향·오프셋)을 지닌 원문 키워드 → 옮길 _Mover 메서드 이름, 아니면 None(미룬 일 A90 —
     처방 운동 SET 의 카드 3 은 A21). 해석하는 키워드(*BOUNDARY_SPC_NODE·_SET, *BOUNDARY_PRESCRIBED_MOTION_NODE·_RIGID, *LOAD_NODE_POINT 등)는
@@ -1276,6 +1541,8 @@ def move_coord_cards(imp, aff):
     mv.loads()
     mv.boundaries()
     mv.mat_interpreted()   # 해석해 원문 글로 쓰는 재질의 AOPT 방향 칸(미룬 일 A125)
+    if M.dsign < 0:
+        mv.mirror_angles()     # 거울의 셸·두꺼운 셸 층 각·요소 BETA — 재질 기준축을 보고(위 두 줄이 matrec 을 채운다, 미룬 일 A140)
     if mv.moved:
         print("  TRANSFORM: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
     if mv.left:
