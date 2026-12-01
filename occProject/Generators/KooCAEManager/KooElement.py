@@ -62,6 +62,9 @@ def is_tshell(element, element_manager=None):
 # 자리마다 그 절점 차례: "solid" = R16 *ELEMENT_SOLID 꼴 N1 N2 N3 N4 N5 N5 N6 N6(아래 사각형 1-2-3-4, 위 모서리 — Figure 19-31),
 # "shell" = N1 N2 N3 N3 N4 N5 N6 N6(*ELEMENT_TSHELL Remark 1, 응집 요소 *SECTION_SOLID Remark 8)
 _PENTA_SLOTS = {"solid": (0, 2, 5, 3, 1, 1, 4, 4), "shell": (0, 1, 2, 2, 3, 4, 5, 5)}
+# 각뿔(미룬 일 A71) — PYRAMID5 절점은 아래 사각형 n1 n2 n3 n4(꼭짓점 쪽에서 보아 반시계 — gmsh 피라미드와 같다) 와 꼭짓점 n5.
+# R16 *ELEMENT_SOLID 꼴 N1 N2 N3 N4 N5 N5 N5 N5 로 쓴다. 덱에서 읽은 각뿔은 예전처럼 퇴화 육면체(HEXA8)라 이 표를 쓰지 않는다(R3 결정)
+_PYRAMID_SLOTS = (0, 1, 2, 3, 4, 4, 4, 4)
 
 
 def penta_shape(n):
@@ -873,6 +876,8 @@ class SolidElement(Element):
                 self.SetType("TETRA4")
             elif len(self.nodes) == 10:
                 self.SetType("TETRA10")
+            elif len(self.nodes) == 5:
+                self.SetType("PYRAMID5")
             elif len(self.nodes) == 6:
                 self.SetType("PENTA6")
             elif len(self.nodes) == 8:
@@ -1525,6 +1530,13 @@ class SolidElement(Element):
         self.AddNode(node5)
         self.AddNode(node6)
     
+    def SetNodesPyramid5(self, node1, node2, node3, node4, node5):
+        """각뿔(미룬 일 A71) — 아래 사각형 node1~node4(꼭짓점 쪽에서 보아 반시계), 꼭짓점 node5. gmsh 5절점 피라미드(요소 꼴 7)를 읽을 때 쓴다."""
+        self.SetType("PYRAMID5")
+        self.nodes = []
+        for node in (node1, node2, node3, node4, node5):
+            self.AddNode(node)
+    
     def SetNodesTetra10(self,node1,node2,node3,node4,node5,node6,node7,node8,node9,node10):
         self.SetType("TETRA10")
         self.nodes = [] 
@@ -1637,6 +1649,11 @@ class SolidElement(Element):
             self.boundaries.append(boundary3)
             self.boundaries.append(boundary4)
             self.boundaries.append(boundary5)
+        elif self.type == "PYRAMID5":   # 아래 사각형 (n1, n4, n3, n2)·옆 삼각형 넷 — 모두 바깥을 본다(미룬 일 A71)
+            n = [node.id for node in self.nodes]
+            self.boundaries.append([n[0], n[3], n[2], n[1]])
+            for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
+                self.boundaries.append([n[a], n[b], n[4]])
         elif self.type in ("HEXA8", "TSHELL8"):   # TSHELL8 = *ELEMENT_TSHELL(아래·위 면 4절점씩, 면 차례는 HEXA8 과 같다)
             boundary1 = []
             boundary2 = []
@@ -3499,6 +3516,9 @@ class ElementManager:
                         #self.CreateTetrahedronLinearElement(nodes[0],nodes[1],nodes[2],nodes[3],maxEID)
                         self.AddTetrahedronLinearElement(elementTag+maxEID,nodes[0],nodes[1],nodes[2],nodes[3])
                         numElem += 1
+                    elif len(nodes) == 5:   # gmsh 피라미드(요소 꼴 7) — 예전엔 갈래가 없어 알림 없이 빠졌다(미룬 일 A71)
+                        self.AddPyramidLinearElement(elementTag+maxEID,nodes[0],nodes[1],nodes[2],nodes[3],nodes[4])
+                        numElem += 1
                     elif len(nodes) == 6:
                         #self.CreatePentahedronLinearElement(nodes[0],nodes[1],nodes[2],nodes[3],nodes[4],nodes[5],maxEID)
                         self.AddPentahedronLinearElement(elementTag+maxEID,nodes[0],nodes[1],nodes[2],nodes[3],nodes[4],nodes[5])
@@ -3621,6 +3641,19 @@ class ElementManager:
     def AddPentahedronLinearElement(self, id, node1, node2, node3, node4, node5, node6):
         element = SolidElement(id)
         element.SetNodesPenta6(node1,node2,node3,node4,node5,node6)
+        self.AddElement(element)
+        return element
+
+    def CreatePyramidLinearElement(self, node1, node2, node3, node4, node5):
+        self.maxID = self.maxID + 1
+        element = SolidElement(self.maxID)
+        element.SetNodesPyramid5(node1, node2, node3, node4, node5)
+        self.AddElement(element)
+        return element
+
+    def AddPyramidLinearElement(self, id, node1, node2, node3, node4, node5):
+        element = SolidElement(id)
+        element.SetNodesPyramid5(node1, node2, node3, node4, node5)
         self.AddElement(element)
         return element
         
@@ -3770,7 +3803,7 @@ class ElementManager:
         numSolidElem = 0
         for key in self.elements:
             element = self.elements[key]
-            if element.type == "TETRA4" or element.type == "HEXA8" or element.type == "PENTA6":
+            if element.type == "TETRA4" or element.type == "HEXA8" or element.type == "PENTA6" or element.type == "PYRAMID5":
                 numSolidElem += 1
         return numSolidElem
     
@@ -3805,6 +3838,9 @@ class ElementManager:
             if element.type == "PENTA6":
                 numSolidElem += 1
         return numSolidElem
+    
+    def GetNumberofPyramid5Elements(self):
+        return sum(1 for element in self.elements.values() if element.type == "PYRAMID5")
     
     def GetNumberofHexa8Elements(self):
         numSolidElem = 0
@@ -4177,6 +4213,10 @@ class ElementManager:
                     formatString = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"   # 읽은 꼴·R16 꼴·TSHELL 셸 꼴(미룬 일 A92)
                     + "".join(f"{str(element.nodes[k].id + startNID):>{w}}" for k in penta_slots(element, self.TShellMode == True)) + "\n")
                     dynaString += formatString
+                elif element.type == "PYRAMID5":   # 각뿔 R16 꼴 N1 N2 N3 N4 N5 N5 N5 N5(미룬 일 A71 — gmsh 피라미드에서만 생긴다)
+                    formatString = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"
+                    + "".join(f"{str(element.nodes[k].id + startNID):>{w}}" for k in _PYRAMID_SLOTS) + "\n")
+                    dynaString += formatString
                 elif element.type == "HEXA8":
                     formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id + startNID):>{w}}{str(element.nodes[1].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[3].id + startNID):>{w}}{str(element.nodes[4].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}{str(element.nodes[6].id + startNID):>{w}}{str(element.nodes[7].id + startNID):>{w}}\n"
                     dynaString += formatString
@@ -4265,6 +4305,10 @@ class ElementManager:
                     elif element.type == "PENTA6":
                         formatString = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"   # 읽은 꼴·R16 꼴·TSHELL 셸 꼴(미룬 일 A92)
                         + "".join(f"{str(element.nodes[k].id + startNID):>{w}}" for k in penta_slots(element, self.TShellMode == True)) + "\n")
+                        stream.write(formatString)
+                    elif element.type == "PYRAMID5":   # 각뿔 R16 꼴 N1 N2 N3 N4 N5 N5 N5 N5(미룬 일 A71 — gmsh 피라미드에서만 생긴다)
+                        formatString = (f"{str(element.id + startEID):>{w}}{str(pid):>{w}}"
+                        + "".join(f"{str(element.nodes[k].id + startNID):>{w}}" for k in _PYRAMID_SLOTS) + "\n")
                         stream.write(formatString)
                     elif element.type == "HEXA8":
                         formatString = f"{str(element.id + startEID):>{w}}{str(pid):>{w}}{str(element.nodes[0].id + startNID):>{w}}{str(element.nodes[1].id + startNID):>{w}}{str(element.nodes[2].id + startNID):>{w}}{str(element.nodes[3].id + startNID):>{w}}{str(element.nodes[4].id + startNID):>{w}}{str(element.nodes[5].id + startNID):>{w}}{str(element.nodes[6].id + startNID):>{w}}{str(element.nodes[7].id + startNID):>{w}}\n"
