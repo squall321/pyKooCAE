@@ -8,6 +8,10 @@
         → 포함을 감김수(입체각)로 본다. 판정은 시험이 직접 — air.stl 부호 체적 = 박스 − 솔리드(평면 형상이라 해석값), 셸마다 부호,
         실제 ECAD CU.stp(공동 셸 75)는 .msh 사면체 체적 합과 같아야 한다. bbox 근사가 맞던 입력(구·속 빈 상자·안의 솔리드·두·세
         솔리드·꼭짓점 맞닿은 상자·판 구멍·골든 예제)은 옛 판정과 바이트 같다
+  [A108] PackageGenerator 절 안 빈 줄 — *Layer(세 꼴)·*Define(블록·Curve 점·CurveFunction)·*Contact·*Boundary·*Load 루프가
+        빈 줄의 svector[0][0] 에서 IndexError traceback, *Material 다음 빈 줄은 빈 파일 이름(폴더)을 열어 IsADirectoryError,
+        **AddScript 는 line[0] IndexError, **EndScript 바로 뒤 빈 줄은 "" 로 떼어져 맨 위 루프가 파일 끝으로 알고 조용히 멈췄다(rc 0)
+        → 빈 줄은 건너뛴다(스크립트 블록 안은 원문 그대로 싣는다). 공백만 있는 줄은 예전 그대로. 옛 꼴은 시험이 적은 기대값 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_k3.py
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -283,9 +287,156 @@ def a107():
     a107_ecad()
 
 
+# ---------------------------------------------------------------- A108
+A108_CHILD = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.PackageGenerator import PackageUserdefined
+
+
+def simple(o, depth):
+    if isinstance(o, (bool, int, float, str)) or o is None:
+        return o
+    if isinstance(o, dict):
+        return {str(k): simple(v, depth) for k, v in sorted(o.items(), key=lambda kv: str(kv[0]))}
+    if isinstance(o, (list, tuple)):
+        return [simple(v, depth) for v in o]
+    name = type(o).__name__
+    if depth <= 0 or "Manager" in name or not hasattr(o, "__dict__"):
+        return "<" + name + ">"
+    return {"<cls>": name, **{k: simple(v, depth - 1) for k, v in sorted(vars(o).items()) if not k.startswith("_")}}
+
+
+out = {}
+for path in sys.argv[2:]:
+    p = PackageUserdefined()
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            p.ImportPackage(path)
+            p.CreateDefine(None)
+        r = {"defines": simple(p.defineOptions, 2), "kw": p.defineManager.WritetoDynaKeyword(0),
+             "contacts": simple(p.contactOptions, 2), "boundaries": simple(p.boundaryOptions, 2), "loads": simple(p.loadOptions, 2),
+             "mats": sorted(int(m) for m in p.materialManager.materials), "layers": [simple(l, 2) for l in p.layerList],
+             "script": p.dynaAddScript, "frame": [p.xOrigin, p.yOrigin, p.zOrigin, p.rotation]}
+    except BaseException as e:
+        r = {"error": type(e).__name__ + ": " + str(e)}
+    r["log"] = buf.getvalue()
+    out[os.path.basename(path)] = r
+print("RESULT " + json.dumps(out, ensure_ascii=False, default=str))
+"""
+A108_MAT = ("**Material,1\n*MAT_ELASTIC_TITLE\nSteel\n$$     MID        RO         E        PR\n"
+            "         1    7800.02.10000E11      0.30\n**End\n")
+A108_BASE = """# 빈 줄 시험 — 바르게 쓴 옛 꼴(빈 줄 없음)
+*Translation,1.0,2.0,3.0
+*Layer,Warp1,Warped
+Location,0,0,0.0
+Length,8.300e-01,4.500e-01
+Thickness,1.000e-01
+MaterialID,1
+*Layer,Solder1,SolderJointWarped
+Location,0,0,0.1
+Thickness,3.000e-02
+SurfaceTension,480.0
+Gravity,9.81
+*Layer,Package
+Location,0,0
+Thickness,5.000e-01
+Length,8.300e-01,4.500e-01
+MaterialID,2
+*Material
+mat.txt
+*Define
+Curve,11,0,1.0,1.0,0.0,0.0,0,0
+0.0,0.0
+1.0,2.0
+CurveFunction,12,0,1.0,1.0,0.0,0.0,0,0
+k,2
+x,0,0.5,2
+{k}*{x}
+*Contact
+Tied,Part,1,2
+Tied,Part,3,4
+*Boundary
+SPCSET,1,0,1,1,1,0,0,0
+SPCSET,2,0,1,1,1,1,1,1
+*Load
+SegmentSet,1,1,0,1.0,0.0
+SegmentSet,2,2,0,1.0,0.0
+**AddScript
+*CONTROL_ENERGY
+2,2,2,2
+**EndScript
+*Rotation,90
+*End
+"""
+
+
+def a108():
+    print("[A108] PackageGenerator 절 안 빈 줄 — 예전엔 IndexError traceback(*Material 은 IsADirectoryError, 스크립트 뒤는 조용히 멈춤)")
+    d = BASE / "a108"
+    d.mkdir()
+    (d / "mat.txt").write_text(A108_MAT)
+    lines = A108_BASE.splitlines(keepends=True)
+    (d / "base.txt").write_text(A108_BASE)
+    (d / "blank.txt").write_text("".join(ln + "\n" for ln in lines))            # 모든 줄 뒤에 빈 줄
+    (d / "blank_crlf.txt").write_bytes("".join(ln + "\n" for ln in lines).replace("\n", "\r\n").encode())
+    i = lines.index("**EndScript\n")
+    (d / "after_script.txt").write_text("".join(lines[:i + 1] + ["\n"] + lines[i + 1:]))   # 스크립트 끝 바로 뒤 빈 줄 하나
+    j = lines.index("0.0,0.0\n")
+    (d / "ws.txt").write_text("".join(lines[:j + 1] + ["   \n"] + lines[j + 1:]))          # 공백만 있는 줄 — 예전 그대로
+    names = ("base.txt", "blank.txt", "blank_crlf.txt", "after_script.txt", "ws.txt")
+    rc, got, log = child(A108_CHILD, *(d / n for n in names))
+    check("자식 rc 0 · 결과 있음", rc == 0 and got is not None, log[-1500:])
+    if not got:
+        return
+    b = got["base.txt"]
+    fx = [0.0, 0.5, 1.0, 1.5, 2.0]
+    want = {
+        "defines": [{"A1List": [0.0, 1.0], "DATTYP": 0, "DefineType": "DEFINE_CURVE", "LCID": 11, "LCINT": 0, "O1List": [0.0, 2.0],
+                     "OFFA": 0.0, "OFFO": 0.0, "SFA": 1.0, "SFO": 1.0, "SIDR": 0},
+                    {"BaseVars": ["x", 0.0, 0.5, 2.0], "DATTYP": 0, "DefineType": "DEFINE_CURVE_FUNCTION", "LCID": 12, "LCINT": 0,
+                     "OFFA": 0.0, "OFFO": 0.0, "OutputFunction": "{k}*{x}", "SFA": 1.0, "SFO": 1.0, "SIDR": 0, "VariableMap": {"k": "2"}}],
+        "contacts": [{"ContactType": "TIED_PART", "PartIDA": 1, "PartIDB": 2}, {"ContactType": "TIED_PART", "PartIDA": 3, "PartIDB": 4}],
+        "boundaries": [{"BoundaryType": "BOUNDARY_SPC_SET", "CID": 0, "DOFRX": 0, "DOFRY": 0, "DOFRZ": 0, "DOFX": 1, "DOFY": 1, "DOFZ": 1,
+                        "NSIDS": ["1"]},
+                       {"BoundaryType": "BOUNDARY_SPC_SET", "CID": 0, "DOFRX": 1, "DOFRY": 1, "DOFRZ": 1, "DOFX": 1, "DOFY": 1, "DOFZ": 1,
+                        "NSIDS": ["2"]}],
+        "loads": [{"AT": 0.0, "LCID": 0, "LID": 1, "LoadType": "LOAD_SEGMENT_SET", "SF": 1.0, "SSID": ["1"]},
+                  {"AT": 0.0, "LCID": 0, "LID": 2, "LoadType": "LOAD_SEGMENT_SET", "SF": 1.0, "SSID": ["2"]}],
+        "mats": [1], "script": "*CONTROL_ENERGY\n2,2,2,2\n", "frame": [1.0, 2.0, 3.0, 90]}
+    ok = "error" not in b and all(b.get(k) == v for k, v in want.items())
+    check("옛 꼴(빈 줄 없음): 읽기 결과가 기대값 그대로(커브 둘·접촉·경계·하중·재료·스크립트·원점·회전 — 시험이 직접 적은 값)", ok,
+          str({k: b.get(k) for k in list(want) + ["error"]})[:1500])
+    kw = b.get("kw", "").splitlines()
+    check("  옛 꼴: *DEFINE_CURVE 둘(11 점 둘, 12 식 2x 점 다섯) · 층 셋(Warped·SolderJointWarped·Defined)",
+          kw.count("*DEFINE_CURVE") == 2 and len(kw) == 2 + 2 + 1 + 1 + 5
+          and [l.get("<cls>") for l in b.get("layers", [])] == ["PackageWarpedLayer", "SolderJointsLayer", "PackageLayerDefined"]
+          and kw[-1] == "%20.13e%20.13e" % (fx[-1], 2 * fx[-1]), str(kw))
+    for name, why in (("blank.txt", "모든 줄 뒤 빈 줄(LF)"), ("blank_crlf.txt", "모든 줄 뒤 빈 줄(CRLF)")):
+        r = got[name]
+        check(f"{why}: traceback 없이 읽힌다(예전엔 IndexError — 첫 *Layer 에서)", "error" not in r, r.get("error", "")[:300])
+        if "error" in r:
+            continue
+        same = {k: r[k] == b[k] for k in ("defines", "kw", "contacts", "boundaries", "loads", "mats", "layers", "frame")}
+        check(f"  {why}: 빈 줄은 건너뛴다 — 커브·*DEFINE_CURVE·접촉·경계·하중·재료(*Material 다음 빈 줄)·층 셋·원점·회전이 옛 꼴과 같다",
+              all(same.values()), str(same))
+        check(f"  {why}: 스크립트(원문 통과)는 빈 줄을 그대로 싣는다 — 공백만 있는 줄을 예전부터 그대로 실었듯이",
+              r["script"] == "\n*CONTROL_ENERGY\n\n2,2,2,2\n\n", repr(r["script"]))
+        check(f"  {why}: 「DEFINE option is not enough」·「Error」 없음", "Error" not in r["log"], r["log"][-600:])
+    r = got["after_script.txt"]
+    check("**EndScript 바로 뒤 빈 줄: 뒤 절(*Rotation,90)까지 읽는다(예전엔 그 빈 줄을 파일 끝으로 알고 조용히 멈춤 — 회전 0, rc 0)",
+          "error" not in r and r.get("frame") == b["frame"] and r.get("kw") == b["kw"], str({k: r.get(k) for k in ("frame", "error")}))
+    r = got["ws.txt"]
+    check("공백만 있는 줄은 예전 그대로 — 점 목록이 거기서 끝나고 뒤 점 줄은 「DEFINE option is not enough」(동작을 바꾸지 않음, 보고)",
+          "error" not in r and r["defines"][0]["A1List"] == [0.0] and "DEFINE option is not enough" in r["log"],
+          str({k: r.get(k) for k in ("defines", "error")})[:800])
+
+
 def main():
     print(f"KAM_GEN={GEN}  BASE={BASE}")
     a107()
+    a108()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}")

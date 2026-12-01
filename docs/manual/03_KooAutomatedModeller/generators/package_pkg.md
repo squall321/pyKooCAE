@@ -39,6 +39,8 @@
 
 설정 파일은 `*`로 시작하는 최상위 디렉티브와, `*Layer` 블록 안의 키=값(콤마 구분) 라인으로 구성된다.
 `#`로 시작하는 라인은 주석으로 건너뛴다 (PackageGenerator.py:169-171, 535-536).
+빈 줄은 절 안(`*Layer`·`*Material` 다음 줄·`*Define`·`*Contact`·`*Boundary`·`*Load`)에서도 건너뛴다 — 2026-12-01 전에는 traceback(IndexError)으로 멈췄다.
+`**AddScript` 블록 안의 빈 줄은 원문 그대로 덱에 싣는다(공백만 있는 줄처럼). 공백만 있는 줄은 빈 줄로 보지 않는다(예전 동작 그대로).
 
 #### 최상위 디렉티브 (`PackageGenerator.ImportPackage`)
 

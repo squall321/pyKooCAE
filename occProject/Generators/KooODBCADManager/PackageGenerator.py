@@ -320,6 +320,8 @@ class PackageUserdefined:
                     break
                 elif svector[0] == "*Material":
                     line = f.readline()
+                    while line == "\n":   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 빈 이름으로 폴더를 열어 IsADirectoryError)
+                        line = f.readline()
                     matFileName = line.replace('\n','')
                     print("Material File Name : ",matFileName)
                     fileFolder = os.path.dirname(filePath)
@@ -382,6 +384,8 @@ class PackageUserdefined:
                             line = f.readline()
                             if not line:break
                             line = line.replace('\n','')
+                            if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                                continue
                             svector = line.split(',')
                             if svector[0][0] == "*":
                                 print("Layer End")
@@ -557,6 +561,8 @@ class PackageUserdefined:
                             line = f.readline()
                             if not line:break
                             line = line.replace('\n','')
+                            if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                                continue
                             svector = line.split(',')
                             if svector[0][0] == "*":
                                 print("Layer End")
@@ -672,6 +678,8 @@ class PackageUserdefined:
                             line = f.readline()
                             if not line:break
                             line = line.replace('\n','')
+                            if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                                continue
                             svector = line.split(',')
                             if svector[0][0] == "*":
                                 print("Layer End")
@@ -1552,6 +1560,8 @@ class PackageUserdefined:
                         line = f.readline()
                         if not line:break
                         line = line.replace('\n','')
+                        if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                            continue
                         svector = line.split(',')
                         if svector[0][0] == "*":                            
                             break          
@@ -1611,6 +1621,8 @@ class PackageUserdefined:
                         line = f.readline()
                         if not line:break
                         line = line.replace('\n','')
+                        if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                            continue
                         svector = line.split(',')
                         if svector[0][0] == "*":
                             break
@@ -1647,6 +1659,8 @@ class PackageUserdefined:
                             line = f.readline()
                             if not line:break
                             line = line.replace('\n','')
+                            if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                                continue
                         svector = line.split(',')
                         if svector[0][0] == "*":
                             break
@@ -1674,6 +1688,8 @@ class PackageUserdefined:
                                 line = f.readline()
                                 if not line:break
                                 line = line.replace('\n','')
+                                if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                                    continue
                                 svector = _split_curve_line(line)   # 괄호 안 쉼표는 식 안(미룬 일 A73)
                                 if svector[0][0] == "*":
                                     breakMode = True        
@@ -1734,6 +1750,8 @@ class PackageUserdefined:
                                 line = f.readline()
                                 if not line:break
                                 line = line.replace('\n','')
+                                if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                                    continue
                                 svector = line.split(',')
                                 if svector[0][0] == "*":
                                     breakMode = True        
@@ -1770,6 +1788,8 @@ class PackageUserdefined:
                         line = f.readline()
                         if not line:break
                         line = line.replace('\n','')
+                        if not line:   # 빈 줄은 건너뛴다(미룬 일 A108 — 예전엔 아래 svector[0][0] 에서 IndexError)
+                            continue
                         svector = line.split(',')
                         if svector[0][0] == "*":
                             break
@@ -1862,7 +1882,7 @@ class PackageUserdefined:
                         line = line.replace('\n','')
                         if "**endscript" in line.lower():
                             break
-                        elif line[0] == "$":
+                        elif line[:1] == "$":   # 빈 줄은 원문 그대로 싣는다 — 공백만 있는 줄처럼(미룬 일 A108 — 예전엔 line[0] 에서 IndexError)
                             continue
                         addScript = addScript + line + "\n"
                     
@@ -1875,7 +1895,7 @@ class PackageUserdefined:
                     elif addOpt.lower() == "nastran":
                         self.nastranAddScript = addScript
                     line = f.readline()
-                    line = line.replace('\n','')
+                    # 줄 끝을 떼지 않는다 — 떼면 빈 줄이 "" 가 되어 맨 위 루프가 파일 끝으로 알고 멈췄다(미룬 일 A108). `*` 줄은 맨 위 루프가 뗀다
                         
                 else:
                     print("Keyword Error : {0} is not supported".format(svector[0]))
