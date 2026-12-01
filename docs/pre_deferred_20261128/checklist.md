@@ -175,10 +175,10 @@
 - [ ] A119 (R5 남김) 진동 질량이 *ELEMENT_MASS_PART(_SET)·MAREA·빔을 안 셈 · S · Z1
 
 - [x] A120 (K3 발견) KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 리포 밖 작업 폴더에서 PATH 로 떨어짐 — A109 차례와 같게 · S · R6 → **R6 e7ad2bb — KooPart gmsh 고르기를 KooMeshManagerGMSH 와 같은 함수로. GenerateTetraMeshfromShape 실패 🔴 진단(rc 는 B42)**
-- [ ] A121 (K3 발견) PKG crackbox 블록이 endcrackbox 없이 파일이 끝나면 무한 루프 · S
-- [ ] A122 (K3 발견) AIRMESH P2 이산 기대값이 방향 보정 안 한 cavity.stl 을 써 ECAD CU.stp 에서 −1.9% 거짓 경고 · S
-- [ ] A123 (K3 발견) hex_core + delaunay 가 꼭짓점 맞닿은 상자 둘에서 _mesh_buffer gmsh segfault(리포트·폴백 없이 죽음) · S~M
-- [ ] A124 (K3 발견) PKG Defined 층 Tetra Cylinder 메시 실패 — 관리자에 SetPath·SetName 이 없어 Windows 기본 경로 `.\` (PackageLayer.py:455) · S
+- [x] A121 (K3 발견) PKG crackbox 블록이 endcrackbox 없이 파일이 끝나면 무한 루프 · S → **K4 9bee582 — 파일 끝이면 블록을 끝냄(VCrack 뿐이면 ⚠️, 삼킨 줄이 있으면 🔴 rc 1)**
+- [x] A122 (K3 발견) AIRMESH P2 이산 기대값이 방향 보정 안 한 cavity.stl 을 써 ECAD CU.stp 에서 −1.9% 거짓 경고 · S → **K4 0bee37c — cavity 체적을 셸 바깥 법선·중첩 깊이 홀짝으로(_shell_depths 공유), ECAD 거짓 경고 사라짐**
+- [x] A123 (K3 발견) hex_core + delaunay 가 꼭짓점 맞닿은 상자 둘에서 _mesh_buffer gmsh segfault(리포트·폴백 없이 죽음) · S~M → **K4 7962663 — 셸들이 함께 쓰는 절점을 미리 찾아 E_HEX_SURFACE 폴백(delaunay segfault·hxt E_INTERNAL 대신 tetra)**
+- [x] A124 (K3 발견) PKG Defined 층 Tetra Cylinder 메시 실패 — 관리자에 SetPath·SetName 이 없어 Windows 기본 경로 `.\` (PackageLayer.py:455) · S → **K4 03fe12e — Tetra 원통에도 SetPath·SetName(실제 bga103f 원통 103 덱 생성)**
 
 - [x] (M4 발견·고침) *LOAD_BODY_RX/RY/RZ 두 번 출력, *LOAD_NODE_POINT DOF 4~8 소실 → 02e27c5. long('+') *LOAD_BODY_RX 덱은 이제 X·Y·Z 처럼 rc 1
 - [ ] A125 (M4 남김) TRANSFORM 회전·거울이 *MAT AOPT 전역 벡터, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID·*BOUNDARY_SPC_SYMMETRY_PLANE(알림도 없음)을 안 옮김, long 블록 방향 칸은 경고만 · M
@@ -187,6 +187,12 @@
 - [ ] A126 (R6 발견) *PART 계열 밖 long('+') 블록(*SET_NODE_LIST + 등)이 🔴 알림 전에 ValueError traceback · S · R4
 - [ ] A127 (R6 남김) *PART_COMPOSITE_LONG·_CONTACT·_IGA_SHELL, *PART_TITLE(R16 아님) 은 원문 그대로 · S~M
 - [ ] A128 (R6 발견) 얇은 *PART_COMPOSITE 기록기가 층 두께를 10.3e 로 다시 쓰고 OPTCARD 를 버림 · S · R4
+
+- [x] (메인 — R6·M4 통합 결함) R6 뒤 복합재 TSHELL 요소가 해석 길로 와 MIRROR 가 육면체 차례로 뒤집어 셸 꼴 오면체가 XY·XZ 에서 깨짐 → SolidElement._mirror_penta8(원문 줄과 같은 오면체 차례) 281d221
+- [ ] A129 (K4 발견) gmsh 메시 잠금 — 같은 세션에서 HXT 가 예외로 실패하면 뒤 generate 가 「I'm busy!」만 남겨 버퍼 사다리·tetra 폴백이 3D 요소 0 → E_INTERNAL(API 로 못 풂 — gmsh 재초기화나 자식 프로세스) · M
+- [ ] A130 (K4 발견) PKG RectangleFilletCut 블록 무한 루프(`== "EndRectangleFilletCut"` 비교에 줄바꿈) · S
+- [ ] A131 (K4 발견) PackageLayer.py:975 RectangleTube 오타(materialManage·nodesetManagerr) — 솔리드 RectangleTube 메시 모드 AttributeError · S
+- [ ] A132 (K4 발견) PKG 다각형(OE) 블록이 파일 끝에 닿으면 IndexError traceback · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -204,7 +210,8 @@
 - [x] R5 → main(KooDynaAdvancedModification·KooMeshModifier·카탈로그는 T1 과 다른 자리)
 - [x] K3 → main
 - [x] M4 → main
-- [x] R6 → main(KooImportMerger·KooMeshImporter·KooRawCoordTransform 등 M4 와 다른 자리)
+- [x] R6 → main(KooImportMerger·KooMeshImporter·KooRawCoordTransform 등 M4 와 다른 자리) — m4 [A102] XY·XZ 통합 실패 → 281d221 로 고침
+- [x] K4 → main(1a0daa2)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -252,6 +259,7 @@
 | B40 | (M4) TRANSFORM 회전이 *LOAD_BODY(중력)도 모델과 함께 돌림 — 좌표 변환으로 봄. 모델만 돌리고 중력은 전역에 둘지 | 함께 돌림(현행) / 중력은 전역 | 사용자 판단 |
 | B41 | (M4) KMM ELASTIC_TO_RIGID 가 R16 에 없는 *CONSTRAINED_RIGID_BODY(단수)를 씀(R16 은 _BODIES) — LS-DYNA 가 받는지 확인 뒤 이름을 바꿀지 | _BODIES 로 / 그대로 | C-1 확인 뒤 |
 | B42 | (R6) DWI 충격체·REMESH 사면체 메시가 gmsh 실패로 0개여도 rc 0(지금은 🔴 진단만) | rc 1 / rc 3 / 그대로 | rc 1 권함(덱이 망가진 채 나감) |
+| B43 | (K4) PKG 층 본체 <층>_PackageMesh 가 MaterialID 를 안 받아 MID 0(옛 코드·실제 COIL 덱도 같음) — 의도인지 | 그대로(의도) / MaterialID 받기 | 사용자 확인 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
