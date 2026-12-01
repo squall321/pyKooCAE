@@ -59,8 +59,8 @@ class VibrationLoadSpec:
         direction: 가진 방향. "X" | "Y" | "Z" (대문자 정규화 완료).
         load_type: "Force" | "Acceleration". KooMeshModifier 의
             *LOAD_BODY_PARTS_<dir> 카드 선택 키.
-        relative_mode: "Explicit" | "VolumeProportional" 등. 파트별 가중치
-            분배 모드. (P1 은 "Explicit" 만 사용)
+        relative_mode: "Explicit" | "VolumeProportional". 파트별 가중치 분배 모드
+            (normalize_relative_mode — KMM 이 받는 둘뿐, P4).
         load_curve: 시간-진폭 페어 리스트 [(t0, v0), (t1, v1), ...].
             materialize_curve() 가 kind 무관 동일 포맷으로 반환.
         part_factors: [(pid, factor), ...] — RelativeMode=Explicit 시 사용.
@@ -75,6 +75,8 @@ class VibrationLoadSpec:
             CumulativeDesigner._process_vibration_scenario 가 본 필드 길이로
             DOE 개수를 결정하며, save_runner_config 가 case_name/factors 로
             doe_vibrations 카탈로그를 생성한다.
+        doe_reference_parts: VolumeProportional 의 DOE 별 기준 PID (doe_factors_list 와 같은 차례, 없으면 None
+            — KMM 이 첫 파트를 쓴다). Explicit 이면 빈 튜플.
     """
 
     direction: str
@@ -86,6 +88,7 @@ class VibrationLoadSpec:
     reference_part: Optional[int] = None
     doe_factors_list: Any = ()
     doe_names: Optional[List[str]] = None
+    doe_reference_parts: Any = ()
 
     @property
     def doe_count(self) -> int:
@@ -253,6 +256,77 @@ def validate_direction(direction: Any) -> str:
     )
 
 
+# P4 — relative_mode 노출. KMM(KooVibrationLoad.apply_vibration_load)이 받는 것은 Explicit·VolumeProportional 둘뿐이다.
+# MassProportional·Equal 은 KMM 에 없다 — 받으면 말없이 다른 뜻이 되므로 prepare 에서 멈춘다.
+_RELATIVE_MODE_ALIASES = {"explicit": "Explicit", "volumeproportional": "VolumeProportional"}
+
+
+def normalize_relative_mode(value: Any) -> str:
+    """relative_mode → "Explicit" | "VolumeProportional" (없으면 Explicit).
+
+    대소문자·밑줄·공백은 무시한다 (volume_proportional → VolumeProportional). 그 밖은 ValueError.
+    """
+    if value is None:
+        return "Explicit"
+    if not isinstance(value, str):
+        raise ValueError(f"relative_mode 는 문자열(Explicit·VolumeProportional)이어야 한다 (받은 값 {value!r})")
+    key = value.replace("_", "").replace(" ", "").lower()
+    if key in _RELATIVE_MODE_ALIASES:
+        return _RELATIVE_MODE_ALIASES[key]
+    if key == "massproportional":
+        raise ValueError(
+            f"relative_mode {value!r} 는 KMM(KooVibrationLoad)이 지원하지 않는다 — 같은 재질이면 VolumeProportional 과 "
+            f"같다(질량 = 밀도 × 부피). 지원: Explicit, VolumeProportional(별칭 volume_proportional)")
+    raise ValueError(
+        f"relative_mode 는 Explicit·VolumeProportional(별칭 volume_proportional) 중 하나여야 한다 (받은 값 {value!r})")
+
+
+def _as_pid(value: Any, what: str) -> int:
+    """파트 번호(정수, 정수 값 실수·숫자 글 허용) — 아니면 ValueError."""
+    if isinstance(value, bool):
+        raise ValueError(f"{what} 는 파트 번호(정수)여야 한다 (받은 값 {value!r})")
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} 는 파트 번호(정수)여야 한다 (받은 값 {value!r})") from None
+    if not math.isfinite(f) or f != int(f):
+        raise ValueError(f"{what} 는 파트 번호(정수)여야 한다 (받은 값 {value!r})")
+    return int(f)
+
+
+def _relative_mode_extras(config: dict, relative_mode: str, doe_factors_list, case_refs=None):
+    """relative_mode 에 따른 (첫 DOE part_list, DOE 별 기준 PID 튜플, 첫 DOE 기준 PID).
+
+    Explicit: (None, (), None) — reference_part 를 주면 ⚠️ 한 줄(쓰지 않는다).
+    VolumeProportional: KMM 이 계수 대신 부피 비(파트 부피 ÷ 기준 파트 부피)를 쓰므로 계수·amplitude 가 모두 1.0 이어야
+    한다(아니면 말없이 빠지므로 ValueError). 기준 PID 는 case_refs[i](회로별) > vibration_source.reference_part 이고
+    그 DOE 의 파트에 있어야 한다(KMM 이 멈춘다). 둘 다 없으면 None — KMM 이 첫 파트를 기준으로 쓴다.
+    """
+    refs_in = list(case_refs) if case_refs else [None] * len(doe_factors_list)
+    global_ref = config.get("reference_part")
+    if relative_mode == "Explicit":
+        if global_ref is not None or any(r is not None for r in refs_in):
+            print("⚠️  [VIB] reference_part 는 relative_mode VolumeProportional 에서만 쓴다 — Explicit 이라 쓰지 않는다")
+        return None, (), None
+    refs: List[Optional[int]] = []
+    for (case_name, factors), case_ref in zip(doe_factors_list, refs_in):
+        not_one = [(pid, f) for pid, f in factors if float(f) != 1.0]
+        if not_one:
+            raise ValueError(
+                f"relative_mode VolumeProportional 은 계수(amplitude·factor)를 쓰지 않는다 — KMM 이 부피 비(파트 부피 ÷ "
+                f"기준 파트 부피)로 정한다. {case_name} 의 {not_one[:3]} 를 1.0 으로 두거나 relative_mode Explicit 을 쓸 것")
+        ref = case_ref if case_ref is not None else global_ref
+        if ref is not None:
+            ref = _as_pid(ref, "reference_part")
+            pids = [int(pid) for pid, _ in factors]
+            if ref not in pids:
+                raise ValueError(f"reference_part {ref} 가 {case_name} 의 파트 {pids} 에 없다 — KMM 이 멈춘다"
+                                 f"(ReferencePart 가 PartList 에 없음)")
+        refs.append(ref)
+    first_parts = [int(pid) for pid, _ in doe_factors_list[0][1]]
+    return first_parts, tuple(refs), refs[0]
+
+
 # 채택안 G: base_curve.kind discriminated union.
 # inline 만 P1 구현. csv/analytic/library_ref/composite 는 hook 예약.
 _CURVE_MATERIALIZERS: Dict[str, Callable[[dict, VibrationContext], List[Tuple[float, float]]]] = {}
@@ -382,7 +456,8 @@ def _parse_explicit_factors(config: dict, ctx: VibrationContext) -> VibrationLoa
         ctx: VibrationContext (P1 미활용).
 
     Returns:
-        VibrationLoadSpec (relative_mode="Explicit", part_factors 채움).
+        VibrationLoadSpec (relative_mode 기본 "Explicit", part_factors 채움). VolumeProportional 이면 계수는
+        모두 1.0 이어야 하고 part_list·reference_part 를 채운다 (P4).
 
     Raises:
         ValueError: 필수 키 누락 또는 항목 형식 오류.
@@ -396,6 +471,7 @@ def _parse_explicit_factors(config: dict, ctx: VibrationContext) -> VibrationLoa
         raise ValueError(
             f"load_type must be 'Force' or 'Acceleration', got: {load_type!r}"
         )
+    relative_mode = normalize_relative_mode(config.get("relative_mode"))
 
     # explicit_factors — 본 resolver 의 핵심 입력
     # 두 입력 형태 모두 허용 (surgical, 사용자 시나리오 호환):
@@ -444,14 +520,18 @@ def _parse_explicit_factors(config: dict, ctx: VibrationContext) -> VibrationLoa
     # P2 per_cap/circuit_group 은 동일 필드를 길이 N 으로 채우게 된다.
     case_name = str(config.get("case_name", "VIB_EXPLICIT"))
     doe_factors_list = ((case_name, tuple(part_factors)),)
+    part_list, doe_refs, ref = _relative_mode_extras(config, relative_mode, doe_factors_list)
 
     return VibrationLoadSpec(
         direction=direction,
         load_type=load_type,
-        relative_mode="Explicit",
+        relative_mode=relative_mode,
         load_curve=load_curve,
         part_factors=part_factors,
+        part_list=part_list,
+        reference_part=ref,
         doe_factors_list=doe_factors_list,
+        doe_reference_parts=doe_refs,
     )
 
 
@@ -486,7 +566,8 @@ def _parse_per_cap(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
         ctx: VibrationContext (P2 미활용 — components 미참조).
 
     Returns:
-        VibrationLoadSpec (relative_mode="Explicit", doe_factors_list 길이 N).
+        VibrationLoadSpec (relative_mode 기본 "Explicit", doe_factors_list 길이 N). VolumeProportional 이면
+        amplitude 는 1.0 이어야 하고 DOE 마다 PartList = 그 캡 (P4).
 
     Raises:
         ValueError: cap_pids 누락/비어있음 또는 필수 키 누락 시.
@@ -500,6 +581,7 @@ def _parse_per_cap(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
         raise ValueError(
             f"load_type must be 'Force' or 'Acceleration', got: {load_type!r}"
         )
+    relative_mode = normalize_relative_mode(config.get("relative_mode"))
 
     # per_cap 블록 — 본 resolver 의 핵심 입력
     block = config.get("per_cap")
@@ -532,14 +614,18 @@ def _parse_per_cap(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
 
     # part_factors — 단일 DOE 호환 진입로 (첫 번째 DOE 케이스)
     first_factors: List[Tuple[int, float]] = list(doe_factors_list[0][1])
+    part_list, doe_refs, ref = _relative_mode_extras(config, relative_mode, doe_factors_list)
 
     return VibrationLoadSpec(
         direction=direction,
         load_type=load_type,
-        relative_mode="Explicit",
+        relative_mode=relative_mode,
         load_curve=load_curve,
         part_factors=first_factors,
+        part_list=part_list,
+        reference_part=ref,
         doe_factors_list=doe_factors_list,
+        doe_reference_parts=doe_refs,
     )
 
 @register_vibration_source("circuit_group")
@@ -600,7 +686,8 @@ def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSp
             f"load_type must be 'Force' or 'Acceleration', got: {load_type!r}"
         )
 
-    relative_mode = config.get("relative_mode", "Explicit")
+    # P4 — Explicit | VolumeProportional (별칭 정규화). 예전엔 받은 글을 그대로 넘겨 Explicit 밖은 계산 노드에서 죽었다
+    relative_mode = normalize_relative_mode(config.get("relative_mode"))
 
     # 채택안 G — base_curve materialize (기본값 0 곡선)
     curve_cfg = config.get("base_curve", {"kind": "inline", "points": [[0.0, 0.0]]})
@@ -609,6 +696,7 @@ def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSp
     # 각 회로 → 1 DOE: (case_name, ((pid, amplitude), ...))
     # per_cap / explicit_factors 와 동일 정규화 산출물 구조 (CumulativeDesigner 통합 진입로).
     doe_factors_pairs: List[Tuple[str, Tuple[Tuple[int, float], ...]]] = []
+    case_refs: List[Optional[Any]] = []
     for circuit_name, circuit_def in circuits.items():
         parts = circuit_def.get("parts", [])
         amplitude = float(circuit_def.get("amplitude", 1.0))
@@ -616,11 +704,13 @@ def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSp
             raise ValueError(f"circuit '{circuit_name}' has empty parts list")
         part_factors = tuple((int(pid), amplitude) for pid in parts)
         doe_factors_pairs.append((f"VIB_{circuit_name}", part_factors))
+        case_refs.append(circuit_def.get("reference_part"))   # VolumeProportional 회로별 기준 파트 (전역보다 앞)
 
     doe_factors_list = tuple(doe_factors_pairs)
 
     # part_factors — 단일 DOE 호환 진입로 (첫 번째 DOE 케이스)
     first_factors: List[Tuple[int, float]] = list(doe_factors_list[0][1])
+    part_list, doe_refs, ref = _relative_mode_extras(config, relative_mode, doe_factors_list, case_refs)
 
     return VibrationLoadSpec(
         direction=direction,
@@ -628,7 +718,10 @@ def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSp
         relative_mode=relative_mode,
         load_curve=load_curve,
         part_factors=first_factors,
+        part_list=part_list,
+        reference_part=ref,
         doe_factors_list=doe_factors_list,
+        doe_reference_parts=doe_refs,
     )
 
 # TODO(P3): cap_combination resolver — C(N, k) 조합 폭증 → max_doe_count 가드

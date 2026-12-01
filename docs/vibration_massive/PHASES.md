@@ -74,6 +74,8 @@
 
 **Goal-Driven 통과 기준:** scenario_D 완주 + step_config 텍스트에 RelativeMode 행 정확 출력 + 회귀 0.
 
+> **구현 상태 (2026-11-28 A62)** — 세 소스(explicit_factors·per_cap·circuit_group)가 `relative_mode` 를 받는다: `Explicit`(기본)·`VolumeProportional`(별칭 `volume_proportional`). VolumeProportional 은 DOE 파트가 KMM `PartList`, `reference_part`(전역 또는 회로별)가 `ReferencePart` 이고 계수·amplitude 는 1.0 만 받는다(KMM 이 부피 비로 정하므로 다른 값은 말없이 빠진다 → prepare 오류). **`MassProportional` 은 KMM(KooVibrationLoad)에 없어 받지 않는다**(prepare 오류 — 같은 재질이면 VolumeProportional 과 같다). KMM 변경 0줄. 시험 tests/test_pre_deferred_v1.py [A62] (KMM 까지 부피 비 SF 확인, LS-DYNA 실행은 C-1).
+
 ---
 
 ## P5. (옵션) Node/Segment 하중 — KooMeshModifier 확장

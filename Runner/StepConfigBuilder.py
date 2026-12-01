@@ -410,17 +410,27 @@ def _serialize_explicit(load_curve, part_factors, part_list, reference_part) -> 
     return block
 
 
-# TODO(P2): per_cap_factors 직렬화 — Cap 단위 자동 가중치 계산
-# @_register_vib_serializer("PerCap")
-# def _serialize_per_cap(...): ...
+@_register_vib_serializer("VolumeProportional")
+def _serialize_volume_proportional(load_curve, part_factors, part_list, reference_part) -> str:
+    """VolumeProportional relative_mode: LoadCurve + PartList (+ ReferencePart) 직렬화 (P4).
 
-# TODO(P2): circuit_group_factors 직렬화 — Circuit Group 단위 가중치
-# @_register_vib_serializer("CircuitGroup")
-# def _serialize_circuit_group(...): ...
+    KMM(KooVibrationLoad)이 파트별 계수를 부피 비(파트 부피 ÷ 기준 파트 부피)로 정한다 — PartFactors 는 쓰지 않는다.
+    reference_part 가 없으면 줄을 쓰지 않는다(KMM 이 PartList 첫 파트를 기준으로 쓰고 Warning 을 찍는다).
+    """
+    if not load_curve:
+        raise ValueError("VibrationLoad/VolumeProportional: load_curve가 비어 있습니다.")
+    if not part_list:
+        raise ValueError("VibrationLoad/VolumeProportional: part_list가 비어 있습니다.")
 
-# TODO(P2): VolumeProportional 직렬화 — PartList + reference_part 기반 부피 비례
-# @_register_vib_serializer("VolumeProportional")
-# def _serialize_volume_proportional(...): ...
+    block = "\n" + _format_load_curve_block(load_curve)
+    pl_open = _VIB_KEYWORDS["sub_part_list"]
+    block += "\n" + pl_open
+    for pid in part_list:
+        block += f"\n{pid}"
+    block += "\nEnd" + pl_open
+    if reference_part is not None:
+        block += f"\nReferencePart,{reference_part}"
+    return block
 
 
 def build_vibration_load_config(
@@ -451,12 +461,11 @@ def build_vibration_load_config(
         condition: 조건 문자열 (Description에 사용)
         direction: 가진 방향 "X" | "Y" | "Z"
         load_type: "Force" | "Acceleration"
-        relative_mode: "Explicit" | "VolumeProportional" | "PerCap" | "CircuitGroup"
-            (P1에서는 "Explicit"만 구현, 나머지는 P2 — 미등록 모드 호출 시 ValueError)
+        relative_mode: "Explicit" | "VolumeProportional" (`_VIB_SERIALIZERS` 에 등록된 것 — 미등록 모드 호출 시 ValueError)
         load_curve: [(time, value), ...] — Load curve 데이터 (필수)
         part_factors: [(pid, factor), ...] — Explicit mode 전용 (P1)
-        part_list: [pid, ...] — VolumeProportional mode 전용 (P2 예정)
-        reference_part: int — VolumeProportional mode 전용 (P2 예정)
+        part_list: [pid, ...] — VolumeProportional mode 전용 (P4)
+        reference_part: int — VolumeProportional mode 기준 파트 (P4, 없으면 KMM 이 첫 파트)
         run_directory_mode: RunDirectoryMode 활성화 여부
         preserve_includes: 보존할 include 패턴 리스트 (옵션)
 
@@ -477,8 +486,7 @@ def build_vibration_load_config(
     if relative_mode not in _VIB_SERIALIZERS:
         registered = sorted(_VIB_SERIALIZERS.keys())
         raise ValueError(
-            f"VibrationLoad: 지원하지 않는 relative_mode='{relative_mode}'. "
-            f"등록된 모드: {registered} (P2에서 추가 예정: PerCap, CircuitGroup, VolumeProportional)"
+            f"VibrationLoad: 지원하지 않는 relative_mode='{relative_mode}'. 등록된 모드: {registered}"
         )
 
     # 옵션 키 직렬화 (mapping table 기반)

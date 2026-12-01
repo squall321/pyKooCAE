@@ -176,15 +176,17 @@ def cli(args, cwd, timeout=300, stdin=None):
     return r.returncode, r.stdout + r.stderr
 
 
-def box_model(path, parts=2):
-    """mm 헥사 블록 — 파트마다 4×4×1 요소 한 층(파트 k 는 z = k-1 ~ k). 강철 MAT_ELASTIC·SECTION_SOLID."""
+def box_model(path, parts=2, z_levels=None):
+    """mm 헥사 블록 — 파트마다 4×4×1 요소 한 층(파트 k 는 z = z_levels[k-1] ~ z_levels[k], 기본 k-1 ~ k).
+    강철 MAT_ELASTIC·SECTION_SOLID."""
+    z_levels = z_levels or [float(k) for k in range(parts + 1)]
     n, h, lines, idx, nid = 4, 10.0, [], {}, 0
     for k in range(parts + 1):
         for j in range(n + 1):
             for i in range(n + 1):
                 nid += 1
                 idx[(i, j, k)] = nid
-                lines.append(f"{nid:8d}{i * h - 20:16.6f}{j * h - 20:16.6f}{k * 1.0:16.6f}")
+                lines.append(f"{nid:8d}{i * h - 20:16.6f}{j * h - 20:16.6f}{z_levels[k]:16.6f}")
     elems, eid = [], 0
     for k in range(parts):
         for j in range(n):
@@ -350,6 +352,180 @@ def test_a83():
           rc["scenario"]["doe_count"] == 30 and "max_doe_count" not in out, out[-200:])
 
 
+# ── [A62] relative_mode 노출 (P4) ────────────────────────────────
+def kmm_parse_options(cfg_path):
+    """KMM ImportOption 으로 step config 를 읽는다 → ([(모드, 번호)], 모드 1 옵션 dict)."""
+    if str(GEN) not in sys.path:
+        sys.path.insert(0, str(GEN))
+    with contextlib.redirect_stdout(io.StringIO()):
+        import KooMeshModifier as K
+        g = K.KooMeshModifier()
+        g.SetCurrentDirectory(os.path.dirname(cfg_path))
+        g.ImportOption(os.path.basename(cfg_path))
+    return list(zip(g.modeList, g.modeIDList)), g.modeIDOption.get(1, {})
+
+
+def step_config_paths(rc):
+    """runner_step_configs 와 같지만 경로 {이름: 경로} 를 준다(KMM 에 그대로 넘기려고)."""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    out = rc["project"]["output_dir"]
+    os.makedirs(out, exist_ok=True)
+    r = CumulativeScenarioRunner.__new__(CumulativeScenarioRunner)
+    r.config, r.output_dir, r.run_id, r.input_dir = rc, out, "t", os.path.dirname(out)
+    r._get_prev_run_dir = lambda doe, step: None
+    paths = {}
+    logging.disable(logging.CRITICAL)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            for doe in range(1, int(rc["scenario"]["doe_count"]) + 1):
+                for st in rc["scenario"]["steps"]:
+                    p = r._create_step_config(doe, st)
+                    paths[os.path.basename(p)] = p
+    finally:
+        logging.disable(logging.NOTSET)
+    return paths
+
+
+def kmm_run_config(cfg_path):
+    """runner 가 만든 step config 로 KMM 을 돌린다(RunDirectoryMode) → (종료 코드, VibrationSet.k 글 또는 None, 출력)."""
+    env = dict(os.environ, PATH=str(Path(sys.executable).parent) + ":" + os.environ.get("PATH", ""), MPLBACKEND="Agg")
+    text = Path(cfg_path).read_text(encoding="utf-8")
+    out_dir = text.split("*RunDirectoryMode,True,", 1)[1].split("\n", 1)[0].strip()
+    before = set(os.listdir(out_dir)) if os.path.isdir(out_dir) else set()
+    r = subprocess.run([sys.executable, str(GEN / "KooMeshModifier.py"), os.path.basename(cfg_path)],
+                       cwd=os.path.dirname(cfg_path), capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=900, env=env)
+    new = sorted(set(os.listdir(out_dir)) - before) if os.path.isdir(out_dir) else []
+    deck = None
+    for d in new:
+        p = Path(out_dir, d, "VibrationSet.k")
+        if p.exists():
+            deck = p.read_text(encoding="utf-8")
+    return r.returncode, deck, r.stdout + r.stderr
+
+
+def body_load_sf(deck, axis="Z"):
+    """KMM 덱의 *LOAD_BODY_GENERALIZED_SET_PART → [(PSID, 그 축 SF)]."""
+    col = "XYZ".index(axis)
+    lines, out = deck.splitlines(), []
+    for i, ln in enumerate(lines):
+        if ln.startswith("*LOAD_BODY_GENERALIZED_SET_PART"):
+            data = [x for x in lines[i + 1:i + 6] if not x.startswith("$")]
+            out.append((int(data[0][:10]), float(data[1][col * 10:(col + 1) * 10])))
+    return out
+
+
+def psid_parts(deck):
+    """*SET_PART_LIST → {PSID: [PID…]} (KMM 이 진동 하중마다 만든 한 파트 셋)."""
+    lines, out = deck.splitlines(), {}
+    for i, ln in enumerate(lines):
+        if ln.startswith("*SET_PART_LIST"):
+            data = [x for x in lines[i + 1:i + 6] if not x.startswith("$") and not x.startswith("*")]
+            if ln.strip().endswith("_TITLE"):
+                data = data[1:]
+            sid = int(data[0][:10])
+            out[sid] = [int(data[1][k:k + 10]) for k in range(0, len(data[1].rstrip()), 10) if data[1][k:k + 10].strip()]
+    return out
+
+
+def two_volume_model(path):
+    box_model(path, parts=2, z_levels=[0.0, 1.0, 3.0])   # 파트 1 부피 1600, 파트 2 부피 3200 (mm³)
+
+
+def test_a62():
+    print("[A62] relative_mode 노출 — Explicit·VolumeProportional(별칭 volume_proportional), 그 밖은 prepare 에서 멈춤")
+    # ① per_cap + VolumeProportional — 예전엔 말없이 Explicit 으로 갔다
+    src = dict(SOURCES["per_cap"], relative_mode="VolumeProportional", per_cap={"cap_pids": [4, 5]})
+    tmp = new_tmp("v1_a62_percap_")
+    rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+    paths = step_config_paths(rc)
+    ok = len(paths) == 2
+    for i, (name, p) in enumerate(sorted(paths.items())):
+        modes, opt = kmm_parse_options(p)
+        txt = Path(p).read_text(encoding="utf-8")
+        ok = ok and modes == [("VIBRATION_LOAD", 1)] and opt.get("RelativeMode") == "VolumeProportional" \
+            and opt.get("PartList") == [[4], [5]][i] and opt.get("PartFactors") == {} and "PartFactors" not in txt \
+            and "ReferencePart" not in txt
+    check("per_cap + VolumeProportional → step config RelativeMode,VolumeProportional · PartList(그 캡) · PartFactors 없음",
+          ok, str({k: Path(v).read_text()[-260:] for k, v in paths.items()})[:600])
+    vib = rc["scenario"].get("doe_vibrations", {})
+    check("runner_config doe_vibrations: relative_mode VolumeProportional · part_list · factors 그대로",
+          vib.get("1", {}).get("1", {}).get("relative_mode") == "VolumeProportional"
+          and vib["1"]["1"].get("part_list") == [4] and vib["1"]["1"].get("factors") == {"4": 1.0}, str(vib)[:400])
+    # ② circuit_group + 별칭 volume_proportional + 회로별 reference_part
+    src = {"source_type": "circuit_group", "direction": "Z", "load_type": "Acceleration",
+           "relative_mode": "volume_proportional", "base_curve": CURVE,
+           "circuit_group": {"circuits": {"A": {"parts": [4, 5], "reference_part": 5}, "B": {"parts": [9]}}}}
+    tmp = new_tmp("v1_a62_circuit_")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        texts = {k: Path(v).read_text(encoding="utf-8") for k, v in step_config_paths(rc).items()}
+        t1, t2 = (texts[k] for k in sorted(texts))
+        good = ("RelativeMode,VolumeProportional\nLoadCurve" in t1 and "PartList\n4\n5\nEndPartList\nReferencePart,5" in t1
+                and "PartList\n9\nEndPartList\n**EndVibrationLoad" in t2)
+    except Exception as e:  # noqa: BLE001
+        good, texts = False, {"error": repr(e)}
+    check("circuit_group + 'volume_proportional' → 정규화 · 회로 A PartList 4,5 + ReferencePart,5 · 회로 B PartList 9",
+          good, str(texts)[:700])
+    # ③ explicit_factors + VolumeProportional(계수 1.0) + 전역 reference_part
+    src = dict(SOURCES["explicit"], relative_mode="VolumeProportional", explicit_factors=[[1, 1.0], [2, 1.0]],
+               reference_part=2)
+    tmp = new_tmp("v1_a62_explicit_")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        t = list(runner_step_configs(rc).values())[0]
+        good = "PartList\n1\n2\nEndPartList\nReferencePart,2\n**EndVibrationLoad" in t
+    except Exception as e:  # noqa: BLE001
+        good, t = False, repr(e)
+    check("explicit_factors + VolumeProportional(계수 1.0) + reference_part 2 → PartList 1,2 · ReferencePart,2", good, t[-300:])
+    # ④ prepare 에서 멈추는 것 — 예전엔 per_cap 은 무시, circuit_group 은 계산 노드에서 죽었다
+    bad = {
+        "MassProportional": (dict(SOURCES["per_cap"], relative_mode="MassProportional"), "VolumeProportional"),
+        "mass_proportional(circuit)": (dict(SOURCES["circuit_2step"], relative_mode="mass_proportional"), "지원하지 않는다"),
+        "Foo": (dict(SOURCES["per_cap"], relative_mode="Foo"), "Explicit"),
+        "숫자 5": (dict(SOURCES["explicit"], relative_mode=5), "relative_mode"),
+        "Volume + amplitude 0.8": (dict(SOURCES["per_cap"], relative_mode="VolumeProportional"), "1.0"),
+        "Volume + 회로 amplitude 0.5": (dict(SOURCES["circuit_2step"], relative_mode="VolumeProportional"), "1.0"),
+        "reference_part 가 파트에 없음": (dict(SOURCES["explicit"], relative_mode="VolumeProportional",
+                                       explicit_factors=[[1, 1.0], [2, 1.0]], reference_part=7), "reference_part 7"),
+    }
+    res = {}
+    for label, (src, word) in bad.items():
+        tmp = new_tmp("v1_a62_bad_")
+        err, out = designer_error(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        res[label] = (isinstance(err, ValueError) and word in str(err), str(err)[:160])
+    check("멈춤: MassProportional·mass_proportional·Foo·숫자·VolumeProportional+계수≠1·reference_part 밖 → ValueError",
+          all(v[0] for v in res.values()), str({k: v for k, v in res.items() if not v[0]}))
+    # ⑤ Explicit + reference_part → ⚠️ 한 줄(쓰지 않음), runner_config 는 reference_part 없을 때와 같다
+    tmp = new_tmp("v1_a62_expref_")
+    rc, out, text = designer_prepare(tmp, vib_user(tmp, dict(SOURCES["explicit"], reference_part=1)))
+    check("Explicit + reference_part → ⚠️ 'VolumeProportional 에서만' 한 줄 · runner_config == 바꾸기 전",
+          "reference_part" in out and "VolumeProportional 에서만" in out and digest(tmp, {"rc": text}) == GOLDEN["vib_explicit.rc"],
+          out[-300:])
+    # ⑥ 소문자 'explicit' → Explicit (예전엔 circuit_group 이 그대로 넘겨 계산 노드에서 죽었다)
+    tmp = new_tmp("v1_a62_lower_")
+    rc, out, _ = designer_prepare(tmp, vib_user(tmp, dict(SOURCES["circuit_2step"], relative_mode="explicit")))
+    check("circuit_group relative_mode 'explicit' → runner_config Explicit",
+          rc["scenario"]["doe_vibrations"]["1"]["1"]["relative_mode"] == "Explicit", str(rc["scenario"]["doe_vibrations"]["1"]))
+    # ⑦ KMM 까지 — 부피 1600·3200 두 파트, 기준 파트 1, 가속도 Z → SF 1·2 (부피 비)
+    src = {"source_type": "circuit_group", "direction": "Z", "load_type": "Acceleration", "relative_mode": "VolumeProportional",
+           "base_curve": CURVE, "circuit_group": {"circuits": {"AB": {"parts": [1, 2], "reference_part": 1}}}}
+    tmp = new_tmp("v1_a62_kmm_")
+    two_volume_model(os.path.join(tmp, "model.k"))
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        cfg = list(step_config_paths(rc).values())[0]
+        code, deck, log = kmm_run_config(cfg)
+        sf = sorted(body_load_sf(deck or "", "Z"))
+        parts = psid_parts(deck or "")
+        by_pid = {parts[s][0]: v for s, v in sf if s in parts}
+        good = code == 0 and by_pid == {1: 1.0, 2: 2.0}
+    except Exception as e:  # noqa: BLE001
+        good, code, by_pid, log = False, None, {}, repr(e)
+    check("KMM 끝까지: VolumeProportional 가속도 Z → 파트 1 SF 1.0 · 파트 2 SF 2.0(부피 비) · 종료 0", good,
+          f"{code} {by_pid} {log[-400:]}")
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -360,7 +536,7 @@ def print_golden():
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"GOLDEN": test_golden, "A83": test_a83}
+TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62}
 
 
 def main():

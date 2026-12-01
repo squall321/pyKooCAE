@@ -320,6 +320,8 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 
 공통 필드 — `source_type`(필수), `direction`(`X`/`Y`/`Z`, VibrationSource.py:188-214), `load_type`(`Force`/`Acceleration`, 기본 `Force`), `relative_mode`(기본 `Explicit`), `base_curve`.
 
+`relative_mode`(2026-11-28 A62, VibrationSource.normalize_relative_mode) — 세 소스 모두 받는다. `Explicit`(기본): 소스 계수(factor·amplitude)가 KMM `PartFactors`. `VolumeProportional`(별칭 `volume_proportional`, 대소문자·밑줄 무시): DOE 파트가 KMM `PartList` 이고 계수는 KMM 이 부피 비(파트 부피 ÷ 기준 파트 부피)로 정한다 — 그래서 소스 계수·amplitude 는 모두 1.0 이어야 한다(아니면 prepare 오류). 기준 파트는 `reference_part`(vibration_source 전체) 또는 `circuit_group.circuits.<이름>.reference_part`(회로별, 앞섬) — 그 DOE 파트 안이어야 하고(아니면 prepare 오류), 없으면 KMM 이 첫 파트를 쓴다. runner_config `doe_vibrations` 항목에 `part_list`·`reference_part` 가 더해진다(Explicit 은 그대로). `MassProportional`·`Equal`·그 밖의 글은 KMM 에 없어 prepare 가 멈춘다. 예전엔 per_cap·explicit_factors 가 relative_mode 를 말없이 Explicit 으로 두었고, circuit_group 은 받은 글을 그대로 넘겨 Explicit 밖은 계산 노드의 step config 생성에서 죽었다.
+
 `base_curve` 는 `kind` discriminated union: P1 은 `inline` 만 구현 — `{ "kind": "inline", "points": [[t, v], ...] }` (≥2점, VibrationSource.py:238-252).
 
 `source_type` 별 핵심 입력:
@@ -545,7 +547,7 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 **부분구현**.
 
 - 구현됨: cumulative 포맷 전체(DROP/IMPACT/THERM 모드 전처리), VIBRATION `explicit_factors`/`per_cap`/`circuit_group`, `postprocess` 셸 생성/자동 실행, `environment` Apptainer·라이선스 전달. (근거: CumulativeDesigner.py 의 `_process_*` 메서드, VibrationSource.py 의 등록된 3개 resolver, CumulativeScenarioRunner.py 의 모드 분기, PostprocessShellGenerator.py)
-- 계획/hook 예약: `base_curve.kind` 의 `csv`/analytic/library (VibrationSource.py:254-, 602-605), `cap_combination` resolver(:596-600), VolumeProportional 진동 모드(CumulativeScenarioRunner.py:1340, 1383). 혼합 mode_sequence 정책(CumulativeDesigner.py:198-199).
+- 계획/hook 예약: `base_curve.kind` 의 `csv`/analytic/library (VibrationSource.py:254-, 602-605), `cap_combination` resolver(:596-600). 혼합 mode_sequence 정책(CumulativeDesigner.py:198-199). (VolumeProportional 진동 모드는 2026-11-28 A62 에 구현 — 위 2-6 절)
 
 ---
 

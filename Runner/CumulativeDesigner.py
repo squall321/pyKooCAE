@@ -1050,11 +1050,18 @@ class CumulativeDesigner:
                 "relative_mode": spec.relative_mode,
                 "load_curve": load_curve_serialized,
             }
+            doe_refs = tuple(getattr(spec, "doe_reference_parts", ()) or ())
             for case_idx, (case_name, case_part_factors) in enumerate(spec.doe_factors_list):
                 doe_key = str(case_idx + 1)  # 1-based
                 # part_factors → {"<pid>": factor} 딕셔너리 (JSON-friendly)
                 factors_dict = {str(pid): float(factor)
                                 for pid, factor in case_part_factors}
+                # P4 — VolumeProportional 은 러너가 PartList(+ ReferencePart)를 쓴다. Explicit 은 키가 없어 바이트 그대로
+                volume_fields = {}
+                if spec.relative_mode != "Explicit":
+                    volume_fields["part_list"] = [int(pid) for pid, _ in case_part_factors]
+                    if case_idx < len(doe_refs) and doe_refs[case_idx] is not None:
+                        volume_fields["reference_part"] = int(doe_refs[case_idx])
 
                 # Step 1 기본 항목 (DOE 단일 케이스도 doe_vibrations에 등록되도록)
                 doe_vibrations[doe_key] = {
@@ -1062,6 +1069,7 @@ class CumulativeDesigner:
                         "case_name": case_name,
                         "factors": factors_dict,
                         **common_fields,
+                        **volume_fields,
                     }
                 }
                 # 누적 step이 있으면 모든 step에 같은 케이스 할당
@@ -1073,6 +1081,7 @@ class CumulativeDesigner:
                                 "case_name": case_name,
                                 "factors": factors_dict,
                                 **common_fields,
+                                **volume_fields,
                             }
 
         # A81 — IMPACT 단계가 있으면 impact 에 없는 SI 크기 러너 기본값(height·dimension·dt·tFinal)을 모델 덱 단위계로 바꿔 적고

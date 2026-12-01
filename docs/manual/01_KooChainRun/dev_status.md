@@ -225,6 +225,9 @@ dangling backslash 가 생기지 않는다.
   (`StepConfigBuilder.py` L272–L280). Runner 분기에도 동일 TODO(`CumulativeScenarioRunner.py`
   L1340, L1383). 확인 필요: `circuit_group` 입력이 P1 serializer(`Explicit`)로 평탄화되어
   돌아가는지 vs 미지원으로 에러나는지(코드상 미등록 mode 는 L335–L336 에서 에러).
+  → (2026-11-28 A62 확인·해결) `per_cap`·`circuit_group` 은 `(case_name, factors)` 로 평탄화되어 `Explicit`
+  serializer 로 돈다. `VolumeProportional` serializer(LoadCurve + PartList + ReferencePart)를 등록했고, 세 소스가
+  `relative_mode` 를 정규화해 받는다(MassProportional 등은 prepare 에서 멈춤) — scenarios/scenario_reference.md 2-6.
 - **NFS 공유 경로 필수** — 모든 후처리 sbatch 는 compute node 에서 `output_dir` 를 다시 읽으므로
   `/data/...` 공유 경로 필요(`/tmp` 금지). 프로젝트 메모리 규칙 및 README §5 와 일치.
 
@@ -239,7 +242,7 @@ dangling backslash 가 생기지 않는다.
 | d3plot cleanup(`delete_d3plot_after_deep`) | **구현됨** | `PostprocessShellGenerator.py` L93–L100, L131; 커밋 8717f31 |
 | 후처리 인자 pass-through(`deep/sphere/impact_extra_args`) | **구현됨** | `PostprocessShellGenerator.py` L37–L54, L86/L161/L262; 커밋 8717f31 |
 | VIBRATION 모드 — explicit_factors(P1) | **구현됨** | `CumulativeDesigner.py` L200–L201, L446–L448; `CumulativeScenarioRunner.py` L1329–L1400; `StepConfigBuilder.py` L249 (`Explicit` serializer); 커밋 8e91724/381ba31 |
-| VIBRATION `per_cap`/`circuit_group`/`VolumeProportional` 직렬화 | **계획** | `StepConfigBuilder.py` L272–L280 (주석 placeholder); `CumulativeScenarioRunner.py` L1340/L1383 `TODO(P2)`; `VibrationSource.py` L596–L602 `TODO(P3)` |
+| VIBRATION `per_cap`/`circuit_group`/`VolumeProportional` 직렬화 | **구현됨**(2026-11-28 A62 — per_cap·circuit_group 은 Explicit serializer 로 평탄화, `VolumeProportional` serializer = LoadCurve + PartList + ReferencePart) · 아래 근거는 옛 기록 | `StepConfigBuilder.py` L272–L280 (주석 placeholder); `CumulativeScenarioRunner.py` L1340/L1383 `TODO(P2)`; `VibrationSource.py` L596–L602 `TODO(P3)` |
 | `status` config 기반 상세 진행률 | **부분구현** | `KooChainRun` L2001–L2003 (`TODO`, "coming soon") |
 | `collect` 기본/cumulative 결과 수집 | **부분구현** | `KooChainRun` L2051–L2052 ("not yet implemented") |
 | THERM(고온 열응력) 모드 | **구현됨**(연동) | `_find_input_file` THERM 분기 `CumulativeScenarioRunner.py` L1653–L1654; `ThermalSet.k`; 커밋 177e332. 상세 본체는 occProject 측 |

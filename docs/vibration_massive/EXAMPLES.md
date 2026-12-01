@@ -169,6 +169,8 @@ grep "N o r m a l    t e r m i n a t i o n" output_A/Run_DOE001_S001_*/Output/d3
 
 ### amplitude 분배 방식 선택
 
+> ⚠️ **`distribution` 키는 구현되지 않았다**(파서가 읽지 않는다 — 2026-11-28 확인). 파트 계수는 `relative_mode`(Explicit·VolumeProportional)로 정한다 — §6 첫 표. 회로마다 `reference_part` 999 처럼 그 회로 밖 파트를 주면 VolumeProportional 에서 prepare 가 멈춘다(KMM 이 ReferencePart 를 PartList 안에서 찾는다). 아래 표는 설계 때 기록이다.
+
 `distribution` 필드는 다음 중 하나:
 
 | 값 | 의미 | KooMeshModifier `RelativeMode` 매핑 |
@@ -490,6 +492,21 @@ points = [(i / sample_rate_hz,
 ---
 
 ## 6. amplitude 분배 방식 4가지
+
+### 구현된 것 — `relative_mode` (2026-11-28 A62)
+
+`vibration_source.relative_mode` 가 KMM `RelativeMode` 로 간다. KMM(KooVibrationLoad)이 받는 것은 둘뿐이다.
+
+| `relative_mode` | KMM 블록 | 파트 계수 |
+|---|---|---|
+| `Explicit` (기본) | `RelativeMode,Explicit` + `PartFactors` | 소스 계수 그대로 — explicit_factors 의 factor, per_cap·circuit_group 의 amplitude |
+| `VolumeProportional` (별칭 `volume_proportional`, 대소문자·밑줄 무시) | `RelativeMode,VolumeProportional` + `PartList`(그 DOE 파트) + `ReferencePart`(주었을 때) | KMM 이 부피 비(파트 부피 ÷ 기준 파트 부피)로 정한다. 소스 계수·amplitude 는 모두 1.0 이어야 한다(아니면 prepare 오류 — 말없이 빠지므로) |
+
+- `reference_part` — vibration_source 전체에 하나, 또는 `circuit_group.circuits.<이름>.reference_part`(회로별, 앞섬). 그 DOE 파트 안에 있어야 한다(아니면 prepare 오류). 없으면 KMM 이 첫 파트를 기준으로 쓴다. Explicit 에서 주면 ⚠️ 한 줄 뒤 쓰지 않는다.
+- `MassProportional`(mass_proportional)·`Equal` 은 KMM 에 없어 prepare 가 멈춘다 — 같은 재질이면 VolumeProportional 과 같다(질량 = 밀도 × 부피).
+- 아래 A~D 의 `distribution` 키는 **구현되지 않았다**(설계 때 기록). 같은 효과 — equal = Explicit + 계수 1.0, custom_weights = `explicit_factors`.
+
+### 설계 때 기록 — `distribution` (구현 안 됨)
 
 회로/조합에서 N개 PID 에 SF 를 어떻게 분배할지 결정. KooVibrationLoad 의 `PartFactors` 카드 + `RelativeMode` 키로 변환.
 

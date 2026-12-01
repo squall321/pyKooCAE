@@ -476,17 +476,19 @@ mode("VIBRATION_LOAD", "진동 하중 — 하중곡선 × 파트별 계수로 LO
      category="하중", aliases=["vibration", "진동", "가진", "load curve", "loadcurve"],
      when=["시간 이력 하중(힘·가속도)을 파트별 비율로 걸 때"],
      syntax=["**VibrationLoad,<ID>", "Direction,X|Y|Z", "LoadType,Force|Acceleration",
-             "RelativeMode,Explicit|Volume|...", "LoadCurve  (다음 줄부터 `시간, 값` … EndLoadCurve)",
+             "RelativeMode,Explicit|VolumeProportional", "LoadCurve  (다음 줄부터 `시간, 값` … EndLoadCurve)",
              "PartFactors (다음 줄부터 `PID, 계수` … EndPartFactors)", "PartList (PID 나열 … EndPartList)",
              "**EndVibrationLoad"],
      keys=[
          K("Direction", "X|Y|Z", "Z", "하중 방향"),
          K("LoadType", "Force|Acceleration", "Force", "하중 종류"),
-         K("RelativeMode", "Explicit|Volume 등", "Explicit", "Explicit = PartFactors 계수 그대로, Volume = 부피 비례 (ReferencePart 기준)"),
-         K("ReferencePart", "정수", "-", "상대 모드 기준 파트"),
+         K("RelativeMode", "Explicit|VolumeProportional", "Explicit",
+           "Explicit = PartFactors 계수 그대로, VolumeProportional = 부피 비(파트 부피 ÷ ReferencePart 부피) — PartList 필요, "
+           "PartFactors 는 쓰지 않는다. 그 밖의 글(Volume 등)은 멈춘다"),
+         K("ReferencePart", "정수", "PartList 첫 파트", "VolumeProportional 기준 파트 — PartList 안에 있어야 한다(없으면 첫 파트 + Warning)"),
          K("LoadCurve … EndLoadCurve", "시간, 값 줄들", "[]", "하중 곡선"),
          K("PartFactors … EndPartFactors", "PID, 계수 줄들", "{}", "파트별 배율 (Explicit)"),
-         K("PartList … EndPartList", "PID 나열", "[]", "대상 파트 (상대 모드)"),
+         K("PartList … EndPartList", "PID 나열", "[]", "대상 파트 (VolumeProportional)"),
      ],
      examples=[
          Example("Z 방향 힘, 파트별 계수", _opt("MinimumModel.k", "VIBRATION_LOAD,1", """**VibrationLoad,1
@@ -508,6 +510,26 @@ EndPartFactors
                      "Direction": "Z", "LoadType": "Force", "RelativeMode": "Explicit",
                      "LoadCurve": [[0.0, 0.0], [0.001, 100.0], [0.002, 0.0]],
                      "PartFactors": {1: 1.0, 2: 0.5}}}),
+         Example("X 방향 가속도, 부피 비례 (기준 파트 1)", _opt("MinimumModel.k", "VIBRATION_LOAD,1", """**VibrationLoad,1
+Direction,X
+LoadType,Acceleration
+RelativeMode,VolumeProportional
+LoadCurve
+0.0, 0.0
+0.001, 9810.0
+0.002, 0.0
+EndLoadCurve
+PartList
+1
+2
+EndPartList
+ReferencePart,1
+**EndVibrationLoad"""),
+                 explain=["파트 2 계수 = 파트 2 부피 ÷ 파트 1 부피 (Force 면 그 값 ÷ 파트 질량). KooChainRun 진동 시나리오의 "
+                          "relative_mode VolumeProportional 이 이 블록을 만든다."],
+                 verify={"mode": "VIBRATION_LOAD", "id": 1, "expect": {
+                     "Direction": "X", "LoadType": "Acceleration", "RelativeMode": "VolumeProportional",
+                     "PartList": [1, 2], "ReferencePart": 1}}),
      ],
      notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.", "모르는 키는 Warning 을 찍고 무시한다."],
      related=["THERMAL_LOAD"])

@@ -22,7 +22,7 @@
 | **P2.10 (NFS 경로 e2e 재검증)** | `/data/koopark/Test_VibP{1,2}/` NFS 이동 후 실잡 재제출 | ❌ **FAIL — 코드 결함 노출** (Slurm 정상, sbatch OK, 컴퓨트 노드 실행됨 → `StepConfigBuilder._serialize_explicit`에서 `load_curve가 비어 있습니다` 예외, 4잡 모두 ExitCode 1) |
 | **사용자 핵심 요구 (회로 일괄 진동) 동작 검증** | _vib.k 회로별 SF 1.0/0.5/2.0 차등 적용 | ❌ **INCOMPLETE — `_vib.k` 0건 산출, base_curve→VibrationLoadSpec 전달 누락 버그 (P2.10에서 발견)** |
 | **P3** | cap_combination + max_doe_count 가드 | ⏸ 진입 보류 — **선행 fix 필요**: VibrationSource resolver(특히 `explicit_factors` / `circuit_group`)의 `base_curve` 평탄화 → `VibrationLoadSpec.load_curve` 주입 경로 점검 |
-| **P4** | VolumeProportional 노출 | 대기 |
+| **P4** | VolumeProportional 노출 | ✅ 2026-11-28 A62 — `relative_mode` Explicit·VolumeProportional(별칭 volume_proportional) 세 소스 모두, VolumeProportional 은 PartList(+ ReferencePart, 회로별 가능)·계수 1.0 만. MassProportional 은 KMM 미지원이라 prepare 에서 멈춤 |
 | **P5** | (옵션) node/segment — KooMeshModifier 확장 | 대기 |
 | **P6** | 회로 자동 제안 helper | 대기 |
 

@@ -451,13 +451,29 @@ VIB = _scenario("Vib_Explicit", {}, {
         "explicit_factors": [[1, 1.0], [2, 0.5]]},
     "cumulative": {"num_steps": 1, "mode_sequence": ["VIBRATION"]}})
 
+VIB_VOL = _scenario("Vib_Volume", {}, {
+    "scenario_name": "VibCircuits",
+    "template": "model.k",
+    "vibration_source": {
+        "source_type": "circuit_group", "direction": "X", "load_type": "Acceleration",
+        "relative_mode": "VolumeProportional",
+        "base_curve": {"kind": "inline", "points": [[0, 0], [0.001, 9810], [0.002, 0]]},
+        "circuit_group": {"circuits": {"LOWER": {"parts": [1]},
+                                       "BOTH": {"parts": [1, 2], "reference_part": 1}}}},
+    "cumulative": {"num_steps": 1, "mode_sequence": ["VIBRATION"]}})
+
 mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명시·캡별·회로별 DOE)",
      category="시나리오 모드", aliases=["vib", "진동", "vibration", "가진"],
      when=["부품별 가진 하중 케이스를 만들 때"],
      syntax=['cumulative.mode_sequence: ["VIBRATION"] (또는 "VIB")', "scenarios[].vibration_source"],
      keys=[
          K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다)", True),
-         K("vibration_source.direction / load_type / relative_mode", "문자", "- / Force / Explicit", "X|Y|Z / Force|Acceleration"),
+         K("vibration_source.direction / load_type", "문자", "- / Force", "X|Y|Z / Force|Acceleration"),
+         K("vibration_source.relative_mode", "문자", "Explicit",
+           "Explicit(계수 그대로) | VolumeProportional(별칭 volume_proportional — KMM 이 부피 비로 계수를 정한다. "
+           "계수·amplitude 는 1.0 만, DOE 파트가 PartList). MassProportional 등 그 밖은 prepare 에서 멈춘다"),
+         K("vibration_source.reference_part / circuits.<이름>.reference_part", "정수", "-",
+           "VolumeProportional 기준 파트(그 DOE 파트 안) — 없으면 KMM 이 첫 파트. Explicit 이면 ⚠️ 뒤 쓰지 않음"),
          K("vibration_source.base_curve", "객체", "-", '{"kind": "inline", "points": [[t, v], ...]} (2점 이상)'),
          K("vibration_source.explicit_factors", "[[pid, 계수], ...]", "-", "explicit_factors 입력"),
          K("vibration_source.per_cap", "{cap_pids, amplitude}", "-", "per_cap 입력"),
@@ -467,7 +483,12 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
      ],
      examples=[Example("Z 방향 힘 펄스, 파트 1·2 계수 1.0·0.5", VIB,
                        verify={"kind": "cumulative", "doe_count": 1, "modes": ["VIBRATION"], "step": 1,
-                               "step_expect": {"Direction": "Z", "LoadType": "Force", "RelativeMode": "Explicit"}})],
+                               "step_expect": {"Direction": "Z", "LoadType": "Force", "RelativeMode": "Explicit"}}),
+               Example("회로 둘, X 방향 가속도 부피 비례 (회로 BOTH 기준 파트 1)", VIB_VOL,
+                       explain=["DOE 마다 회로 파트가 KMM PartList 로 간다 — 계수는 KMM 이 부피 비로 정한다."],
+                       verify={"kind": "cumulative", "doe_count": 2, "modes": ["VIBRATION"], "step": 1,
+                               "step_expect": {"Direction": "X", "LoadType": "Acceleration",
+                                               "RelativeMode": "VolumeProportional"}})],
      notes=["진동 모드에는 dtmin 이 배선돼 있지 않다."],
      related=["THERM"])
 
