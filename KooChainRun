@@ -509,6 +509,9 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     vs_parser.add_argument('scenario', help='scenario.json 경로')
     vs_parser.add_argument('--yes', action='store_true',
                            help='진동 DOE 가 environment.max_doe_count 를 넘어도 통과로 본다 (prepare --yes 와 같다)')
+    vs_parser.add_argument('--mode', choices=['cumulative', 'large-scale'], default='cumulative',
+                           help='낼 submit 모드 (기본 cumulative). large-scale 이면 DROP 이 아닌 스텝을 🔴 로 막는다 — 종료 코드 1, '
+                                'submit --mode large-scale 과 같은 판정 (A184)')
     sc_parser = subparsers.add_parser(
         'suggest-circuits', help='파트 이름으로 진동 회로(circuit_group) 후보를 JSON 으로 — 검토용, 시나리오에 자동으로 넣지 않는다 (P6)')
     sc_parser.add_argument('model', help='모델 .k (include 를 따라간다)')
@@ -1750,6 +1753,15 @@ def cmd_submit(args):
         submit_drop_weight_impact(str(config_path), args)
         _maybe_submit_sphere_after(rc, config_path)
         return
+
+    # A184 — large-scale 배열 스크립트는 DROP 설정·덱만 만든다: DROP 이 아닌 스텝(THERM·IMPACT·VIBRATION·REMAP …)이 있으면 내지 않는다.
+    # 예전엔 그 스텝도 말없이 DROP 설정으로 냈다(종료 0). DROP 만 든 캠페인은 글 없이 예전 그대로
+    if getattr(args, "mode", "cumulative") == 'large-scale':
+        from Runner.LargeScaleDOEManager import unsupported_steps, unsupported_message
+        _bad = unsupported_steps(rc)
+        if _bad:
+            print(unsupported_message(_bad))
+            sys.exit(1)
 
     # KC-03·04 제출 전 점검 — 캠페인 안 d3plot 삭제 설정 비교, 디스크 예산(파일럿이 있을 때)
     if not _presubmit_checks(rc, config_path, args):
@@ -4576,7 +4588,7 @@ def cmd_list_vibration_sources(args):
 def cmd_validate_scenario(args):
     """scenario.json 을 prepare 의 Designer 처럼 읽어 검사만 한다 — runner_config·보조 스크립트를 쓰지 않는다(A66).
 
-    끝 코드 0 통과 · 1 오류(파일·JSON·시나리오 값) · 2 진동 DOE 가 environment.max_doe_count 를 넘음 ·
+    끝 코드 0 통과 · 1 오류(파일·JSON·시나리오 값, --mode large-scale 인데 DROP 이 아닌 스텝 — A184) · 2 진동 DOE 가 environment.max_doe_count 를 넘음 ·
     3 보지 않는 형식(최상위 mode part_validation·drop_weight_impact). 사전 해석(endtime_presim)·충격 조건 대표 고르기처럼
     runner_config 를 쓸 때 하는 일은 하지 않는다 — prepare 에서 한다.
     """
@@ -4614,6 +4626,14 @@ def cmd_validate_scenario(args):
         n_doe = len({s.doe_index for s in sc.steps})
         doe_txt = f"DOE {n_doe}" if sc.steps else "DOE 는 prepare 가 정한다(impact_conditions 대표 고르기)"
         print(f"  · {sc.scenario_name}: 스텝 {sc.total_steps} · 모드 {modes} · {doe_txt}")
+    if getattr(args, "mode", "cumulative") == "large-scale":   # A184 — submit --mode large-scale 과 같은 판정
+        from Runner.LargeScaleDOEManager import unsupported_steps, unsupported_message
+        _bad = unsupported_steps({"scenarios": [{"scenario_id": sc.scenario_id,
+                                                 "steps": [{"step_number": s.step_number, "mode": s.mode} for s in sc.steps]}
+                                                for sc in runner_config.scenarios]})
+        if _bad:
+            print(unsupported_message(_bad))
+            sys.exit(1)
     print(f"✅ 시나리오 검사 통과 — 시나리오 {len(runner_config.scenarios)}개 (runner_config 는 쓰지 않았다)")
 
 

@@ -45,6 +45,7 @@ TOPICS = [
         "  KooChainRun prepare scenario.json [-o runner_config.json]   시나리오 → runner_config.json (+ 모드별 준비물)",
         "  KooChainRun prepare scenario.json --yes                     진동 DOE 가 environment.max_doe_count 를 넘어도 계속",
         "  KooChainRun validate-scenario scenario.json [--yes]         prepare 처럼 읽어 검사만 (runner_config 안 씀, 끝 코드 0/1/2/3)",
+        "  KooChainRun validate-scenario scenario.json --mode large-scale   large-scale 로 낼 수 있는지도(DROP 아닌 스텝 🔴 종료 1)",
         "  KooChainRun list-vibration-sources [--json]                 진동 source_type·base_curve kind·relative_mode 목록",
         "  KooChainRun suggest-circuits model.k [--token]              파트 이름으로 진동 회로 후보 JSON (검토용, 자동 적용 없음)",
         "  KooChainRun submit runner_config.json [--nodes 2 --jobs-per-node 4 --ncpu-per-job N --partition P --sequential]",
@@ -673,7 +674,8 @@ CMDS = [
     ("prepare", "scenario.json → runner_config.json (진동 DOE 가 max_doe_count 를 넘으면 종료 2 — --yes 로 넘김)",
      "KooChainRun prepare scenario.json [-o runner_config.json] [--yes]"),
     ("submit", "Slurm 제출 (environment.submit_throttle 이 있으면 큐에 남은 내 잡 수 상한·sbatch 간격을 지켜 낸다. --mode large-scale 은 "
-     "단계 배열 %N — 단계 폴더 Run_1 에 KMM DROP, 2 단계부터 앞 단계 Run_1 의 KMM DTI 설정으로 만든 DropSet_dti.k 를 입력으로 잇는다)",
+     "단계 배열 %N — 단계 폴더 Run_1 에 KMM DROP, 2 단계부터 앞 단계 Run_1 의 KMM DTI 설정으로 만든 DropSet_dti.k 를 입력으로 잇는다. "
+     "DROP 스텝만 — THERM·IMPACT·VIBRATION·REMAP 스텝이 있으면 🔴 한 줄 뒤 종료 1, 일반 submit(--mode cumulative)으로)",
      "KooChainRun submit runner_config.json --nodes 2 --jobs-per-node 4 [--ncpu-per-job 8] [--partition normal] [--sequential]"),
     ("status", "진행 상황", "KooChainRun status runner_config.json [--watch]"),
     ("collect", "결과 수집 — 정상 종료 + deep 리포트 Run 의 report/ 를 analysis_results/ 에 링크(sphere 입력, 복사 없음)",
@@ -712,7 +714,8 @@ CMDS = [
     ("list-vibration-sources", "진동 source_type·base_curve kind·relative_mode 목록 (등록표에서)",
      "KooChainRun list-vibration-sources [--json]"),
     ("validate-scenario", "scenario.json 검사만 — runner_config 를 쓰지 않는다. 끝 코드 0 통과 · 1 오류 · 2 진동 DOE 상한 넘음 · "
-     "3 보지 않는 형식(part_validation·drop_weight_impact)", "KooChainRun validate-scenario scenario.json [--yes]"),
+     "3 보지 않는 형식(part_validation·drop_weight_impact). --mode large-scale 이면 submit --mode large-scale 처럼 DROP 이 아닌 스텝을 "
+     "🔴 로 막는다(종료 1)", "KooChainRun validate-scenario scenario.json [--yes] [--mode large-scale]"),
     ("suggest-circuits", "파트 이름(그룹\\이름·Group x·CIRCUIT_·CAP_, --token 이면 첫 토막)으로 진동 회로 후보 JSON — 검토용, "
      "고른 회로만 vibration_source.circuit_group.circuits 에 옮겨 적는다(KooChainRun 은 이 파일을 읽지 않는다)",
      "KooChainRun suggest-circuits model.k [-o suggested_circuits.json] [--token]"),

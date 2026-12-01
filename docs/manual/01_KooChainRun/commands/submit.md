@@ -192,7 +192,8 @@
   - 배열 작업 차례 — (2 단계부터) 앞 단계 `Run_1` 에서 그 DTI 설정으로 KMM `DYNAIN_TO_INITIAL`(앞 단계 dynain 은 `Run_1/Output/dynain` 링크로 잇는다) → 이 단계 KMM DROP → LS-DYNA(`i=<단계 폴더>/Run_1/DropSet.k`, 산출물·dynain 은 예전처럼 단계 폴더) → `.lock`. KMM 은 옵션 파일 이름을 첫 인자로 부른다.
   - 앞 단계 dynain·DTI 설정·DTI 결과 덱이 없으면 `❌` 한 줄 뒤 그 작업은 실패(`.lock` 없음) — 앞 단계를 잇지 않은 덱으로 돌지 않는다(누적 러너의 원본 fallback 은 large-scale 에 없다). `scratch_run` 이면 KMM Run 폴더·DTI 는 NFS 단계 폴더, LS-DYNA 만 scratch.
   - 예전 배열 스크립트는 KMM 을 `KooMeshModifier --input=<옵션>` 으로 불러 KMM 이 그 글을 옵션 파일 이름으로 읽다 종료 코드 1 — 1 단계부터 어느 작업도 돌지 못했다. 그 꼴을 받아 주는 감싸개를 써도 DROP 출력이 원래 모델 옆(DOE 가 모두 같은 `<모델>_drop.k`)에 써져 단계 폴더의 '가장 최근 .k' 찾기가 실패했고, 2 단계부터는 `*Inputfile` 이 원래 모델이라 DROP 이 앞 단계를 잇지 않았다(KCR 이 따로 쓰던 `Step002/dynaintoinitial.txt` 는 지시 줄도 모자랐다 — 이제 쓰지 않는다).
-  - 배열 스크립트·`step_config.txt` 만 바뀌고 `jobs.json`·부르는 sbatch 명령·화면은 그대로다. large-scale 은 모든 단계를 DROP 으로 돈다(예전부터 — 시나리오의 THERM·IMPACT 스텝도 DROP 설정).
+  - 배열 스크립트·`step_config.txt` 만 바뀌고 `jobs.json`·부르는 sbatch 명령·화면은 그대로다.
+- (2026-12-01 A184) large-scale 은 DROP 스텝만 돈다 — 배열 스크립트는 DROP 설정·덱만 만든다. runner_config `scenarios[].steps[]` 에 DROP 이 아닌 스텝(THERM·IMPACT·VIBRATION·REMAP …)이 있으면 submit 이 sbatch·스크립트·runid 폴더·`jobs.json` 전에 `🔴 large-scale(배열 %N)은 DROP 스텝만 돌린다 — 시나리오 … 스텝 k THERM 은 DROP 설정으로 잘못 돌게 된다 … 일반 submit(--mode cumulative — 기본, DOE 마다 잡)으로 낼 것 (종료 코드 1)` 한 줄 뒤 종료 코드 1 이다(`Runner/LargeScaleDOEManager.py` 를 홀로 돌려도 같다). 예전엔 그 스텝도 말없이 DROP 설정으로 냈다(종료 0). 미리 보려면 `KooChainRun validate-scenario scenario.json --mode large-scale`. DROP 만 든 캠페인은 글 없이 예전 그대로다.
 
 ### 4-4. 종합 리포트 자동 제출 — `_maybe_submit_sphere_after` (`KooChainRun:825`)
 - `postprocess.enabled`가 아니면 즉시 반환 (`KooChainRun:837-839`).

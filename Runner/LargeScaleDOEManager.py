@@ -40,6 +40,31 @@ def ls_dti_deck(runid_dir: str, step_number: int) -> str:
     return os.path.join(os.path.abspath(runid_dir), f"Step{step_number:03d}", LS_RUN_DIR, "Output", "DropSet_dti.k")
 
 
+# large-scale 배열 작업이 돌릴 수 있는 스텝 모드 — 배열 스크립트는 DROP 설정(build_drop_attitude_config)·DROP 덱(Run_1/DropSet.k)만
+# 만든다. 예전엔 THERM·IMPACT·VIBRATION·REMAP 스텝도 말없이 그 DROP 설정으로 냈다 (A184)
+LS_STEP_MODES = ("DROP",)
+
+
+def unsupported_steps(runner_config: Dict[str, Any]) -> List[Tuple[Any, Any, str]]:
+    """runner_config scenarios[].steps[] 가운데 large-scale 이 돌릴 수 없는 스텝 → [(시나리오 id, 스텝 번호, 모드)] (DOE 마다 같은
+    스텝은 한 번, 차례 그대로). mode 가 없는 스텝은 예전처럼 DROP 으로 본다(Designer 는 늘 적는다)."""
+    seen, out = set(), []
+    for sc in (runner_config or {}).get("scenarios") or []:
+        for st in sc.get("steps") or []:
+            key = (sc.get("scenario_id"), st.get("step_number"), str(st.get("mode") or "DROP").upper())
+            if key[2] not in LS_STEP_MODES and key not in seen:
+                seen.add(key)
+                out.append(key)
+    return out
+
+
+def unsupported_message(bad: List[Tuple[Any, Any, str]]) -> str:
+    """unsupported_steps 결과 → 🔴 한 줄(어느 스텝인지·무엇을 고르면 되는지)."""
+    shown = ", ".join(f"시나리오 {sid} 스텝 {n} {mode}" for sid, n, mode in bad[:6]) + (" …" if len(bad) > 6 else "")
+    return (f"🔴 large-scale(배열 %N)은 DROP 스텝만 돌린다 — {shown} 은 DROP 설정으로 잘못 돌게 된다(배열 스크립트는 DROP 설정·"
+            f"덱만 만든다). 일반 submit(--mode cumulative — 기본, DOE 마다 잡)으로 낼 것 (종료 코드 1)")
+
+
 class LargeScaleDOEManager:
     """대규모 DOE 관리자"""
 
@@ -1163,6 +1188,14 @@ def main():
     parser.add_argument("--collect", type=int, metavar="STEP", help="결과 수집 (Step 번호)")
     parser.add_argument("--wait", type=int, metavar="STEP", help="Step 완료 대기")
     args = parser.parse_args()
+
+    # A184 — 내기(기본 길)는 DROP 이 아닌 스텝이 있으면 하지 않는다(KooChainRun submit --mode large-scale 과 같다). 프로젝트 폴더도 만들기 전에
+    if not (args.stats or args.collect or args.wait):
+        with open(args.runner_config, 'r', encoding='utf-8') as f:
+            bad = unsupported_steps(json.load(f))
+        if bad:
+            print(unsupported_message(bad))
+            sys.exit(1)
 
     manager = LargeScaleDOEManager(
         args.runner_config,
