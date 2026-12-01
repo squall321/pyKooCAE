@@ -650,7 +650,12 @@ DynainDynamicRelaxationTerm,0.005
             "알리고 종료 코드 1 (예전엔 0 카드를 말없이 썼다). 빔·이산 요소만 있는 파트는 보지 않는다(R16 *PART TMID). "
             "rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다. 칸이 모자란 Materials 줄은 ⚠️ 로 알린다.",
             "산출 메타 <Set>.json(ThermalSet.json·model_therm.json): scenario_mode ThermalLoad 와 thermal 블록 — 온도·덱에 쓴 곡선·"
-            "tb/ts·파트별 CTE·ENDTIM(t_final_s)·출력 간격, ICPower 는 phase·초기 온도·발열 q·열물성(덱 단위)·Ambient. 덱은 그대로."],
+            "tb/ts·파트별 CTE·ENDTIM(t_final_s)·출력 간격, ICPower 는 phase·초기 온도·발열 q·열물성(덱 단위)·Ambient. 덱은 그대로.",
+            "입력이 앞 열 단계의 이월 덱(_dti.k)이면 그 단계 열하중을 지우고 이 단계가 온도를 새로 정한다 — KMM 램프 곡선"
+            "(ThermLoad_temp_curve)을 쓰는 *LOAD_THERMAL_VARIABLE·그 곡선·ICPower pass2 의 *LOAD_THERMAL_D3PLOT. 사용자 원문 "
+            "*LOAD_THERMAL_VARIABLE(다른 곡선)은 그대로 두고 ⚠️. 예전엔 THERM→THERM 에서 전 절점 열하중이 두 장 겹쳤다.",
+            "DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 의 ThermalCarry(stress_only 기본 | hold_temperature)는 ICPower pass2 의 "
+            "*LOAD_THERMAL_D3PLOT 을 늘 지운다 — 온도장은 pass1 d3plot(실행 줄 T=)이라 유지할 수 없다(hold_temperature 면 WARNING)."],
      related=["VIBRATION_LOAD"])
 
 

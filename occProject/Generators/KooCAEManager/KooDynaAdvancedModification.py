@@ -142,6 +142,19 @@ def _point_face_distance(p, pts):
     return best
 
 
+def _thermal_variable_lcid(block):
+    """*LOAD_THERMAL_VARIABLE 원문 블록(데이터 줄)의 카드 2 LCID — 콤마·10칸 꼴, 읽지 못하면 None (미룬 일 A41)."""
+    data = [l for l in block if l.strip() and not l.lstrip().startswith("$")]
+    if len(data) < 2:
+        return None
+    line = data[1].rstrip("\n")
+    field = (line.split(",") + ["", "", ""])[2] if "," in line else line[20:30]
+    try:
+        return int(float(field.strip()))
+    except ValueError:
+        return None
+
+
 class KooDynaAdvancedModification:
     def __init__(self, dynaImporter : KooDynaImporter):
         self.dynaImporter : KooDynaImporter = dynaImporter    
@@ -6692,17 +6705,26 @@ class KooDynaAdvancedModification:
 
         🔴 재임포트 시 *LOAD_THERMAL_VARIABLE 은 매니저가 아니라 raw 블록으로 들어온다(실측).
         커브는 defineManager 에 들어온다. 그래서 양쪽을 함께 다룬다.
+        ICPower pass2 의 *LOAD_THERMAL_D3PLOT 은 어느 정책이든 지운다 — 온도장이 pass1 d3plot(실행 줄 T=)이라 이 단계로 유지할
+        수 없다(미룬 일 A41, _RemoveCarriedD3plotTemperature).
         열하중이 없으면 아무 것도 하지 않는다(기존 낙하 입력 불변)."""
-        THERMAL_LOAD_KEYWORDS = ("LOAD_THERMAL_VARIABLE", "LOAD_THERMAL_D3PLOT")
+        THERMAL_LOAD_KEYWORDS = ("LOAD_THERMAL_VARIABLE",)
         CURVE_NAME = "ThermLoad_temp_curve"
         policy = str(option.get("ThermalCarry", "stress_only")).strip().lower()
         loadMan = self.dynaImporter.loadManager
         defineMan = self.dynaImporter.defineManager
         rawDict = getattr(self.dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}
 
+        d3 = self._RemoveCarriedD3plotTemperature()
+        if d3 and policy == "hold_temperature":
+            print(f"WARNING {context}: hold_temperature — ICPower 온도장(*LOAD_THERMAL_D3PLOT, 온도는 pass1 d3plot·실행 줄 T=)은 이 단계로 "
+                  f"유지할 수 없다(이 단계 실행 줄에는 T= 가 없다) — 카드 {d3}개를 지우고 잔류응력만 이월한다(stress_only 처럼)")
+        elif d3:
+            print(f"  → {context}: 이월 ICPower 온도 하중 *LOAD_THERMAL_D3PLOT 제거 ({d3}개) — 잔류응력만 이월")
+
         rawKeys = [k for k in THERMAL_LOAD_KEYWORDS if rawDict.get(k)]
         managerLoads = [l for l in getattr(loadMan, "bodyLoads", [])
-                        if type(l).__name__ in ("KooLoadThermalVariable", "KooLoadThermalD3plot")]
+                        if type(l).__name__ == "KooLoadThermalVariable"]
         if not rawKeys and not managerLoads:
             return
 
@@ -6742,6 +6764,67 @@ class KooDynaAdvancedModification:
                 pass
         print(f"  → {context}: 이월 열하중 제거 (하중 {removedLoads}개, 램프 커브 {removedCurves}개) — 잔류응력만 이월")
 
+    def _RemoveCarriedD3plotTemperature(self):
+        """이월된 *LOAD_THERMAL_D3PLOT(ICPower pass2 온도 하중 — 온도는 그 실행 줄 T= 의 pass1 d3plot)을 지우고 개수를 돌려준다.
+
+        데이터 카드가 없어 다시 읽으면 raw 딕트가 아니라 빈 키워드 목록(_empty_keyword_names)에 든다 — 예전엔 거기를 보지 않아
+        stress_only 로도 다음 단계 덱(낙하·다음 THERM 의 열해석 pass1)에 남았다(미룬 일 A41). 다음 단계 실행 줄에는 그 T= 가 없다."""
+        dm = self.dynaImporter.dynaManager
+        n = 0
+        empties = getattr(dm, "_empty_keyword_names", None)
+        if empties:
+            left = [k for k in empties if str(k).upper() != "LOAD_THERMAL_D3PLOT"]
+            n += len(empties) - len(left)
+            empties[:] = left
+        rawDict = getattr(dm, "_raw_keyword_dict", None) or {}
+        if rawDict.get("LOAD_THERMAL_D3PLOT"):
+            n += len(rawDict["LOAD_THERMAL_D3PLOT"])
+            del rawDict["LOAD_THERMAL_D3PLOT"]
+        loadMan = self.dynaImporter.loadManager
+        for l in [l for l in getattr(loadMan, "bodyLoads", []) if type(l).__name__ == "KooLoadThermalD3plot"]:
+            loadMan.bodyLoads.remove(l)
+            n += 1
+        return n
+
+    def _RemoveCarriedThermalLoads(self, context):
+        """앞 열 단계에서 이월된 열하중을 지운다 (열 스텝 진입 시 — 이 단계가 온도를 새로 정한다, 미룬 일 A41).
+
+        앞 THERM 의 _dti.k 는 그 단계 *LOAD_THERMAL_VARIABLE(원문 블록)과 램프 곡선(ThermLoad_temp_curve), ICPower pass2 의
+        *LOAD_THERMAL_D3PLOT(데이터 카드 없는 키워드)을 그대로 들고 온다. 예전엔 열 스텝이 초기속도만 지워 새 열하중과 겹쳤다 —
+        THERM→THERM 이면 앞 램프가 t=0 부터 다시 돌고(전 절점 *LOAD_THERMAL_VARIABLE 두 장), ICPower 뒤면 열해석 pass1 에도 없는
+        온도 파일(T=)을 읽는 카드가 남았다. KMM 램프 곡선을 쓰는 *LOAD_THERMAL_VARIABLE 만 지우고, 사용자 원문 열하중(다른 곡선)은
+        예전처럼 두고 알린다. 이월 열하중이 없으면 아무 것도 하지 않는다(첫 단계 입력 불변)."""
+        CURVE_NAME = "ThermLoad_temp_curve"
+        defineMan = self.dynaImporter.defineManager
+        rawDict = getattr(self.dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}
+        d3 = self._RemoveCarriedD3plotTemperature()
+        kmmCurves = sorted(lcid for lcid, d in getattr(defineMan, "defines", {}).items()
+                           if CURVE_NAME in str(getattr(d, "name", "")))
+        removed, kept = 0, []
+        if rawDict.get("LOAD_THERMAL_VARIABLE"):
+            for block in rawDict["LOAD_THERMAL_VARIABLE"]:
+                if _thermal_variable_lcid(block) in kmmCurves:
+                    removed += 1
+                else:
+                    kept.append(block)
+            if kept:
+                rawDict["LOAD_THERMAL_VARIABLE"] = kept
+            else:
+                del rawDict["LOAD_THERMAL_VARIABLE"]
+        removedCurves = 0
+        for lcid in kmmCurves:
+            try:
+                defineMan.RemoveDefinebyID(lcid)
+                removedCurves += 1
+            except Exception:
+                pass
+        if d3 or removed or removedCurves:
+            print(f"  → {context}: 앞 열 단계에서 이월된 열하중 제거 (*LOAD_THERMAL_VARIABLE {removed}개·램프 곡선 {removedCurves}개·"
+                  f"*LOAD_THERMAL_D3PLOT {d3}개) — 이 단계가 온도를 새로 정한다")
+        if kept:
+            print(f"  ⚠️ {context}: 입력 덱의 *LOAD_THERMAL_VARIABLE {len(kept)}개는 KMM 램프 곡선({CURVE_NAME})을 쓰지 않아(사용자 원문) "
+                  f"그대로 둔다 — 새 열하중과 같은 절점에 겹치면 온도가 두 번 정의된다. 덱을 확인할 것")
+
     def _RemoveCarriedDynamicLoads(self, option, context):
         """이전 낙하·충격 스텝에서 이월된 동적 하중을 제거한다 (열 스텝 진입 시).
 
@@ -6767,6 +6850,8 @@ class KooDynaAdvancedModification:
         """
         # ①-a 이월된 동적 하중 제거 (DROP→THERM 방향)
         self._RemoveCarriedDynamicLoads(option, "THERMAL_LOAD")
+        # ①-a' 앞 열 단계의 열하중 제거 (THERM→THERM·ICPower 뒤 — 미룬 일 A41). 이월 열하중이 없으면 무동작
+        self._RemoveCarriedThermalLoads("THERMAL_LOAD")
 
         # ① 열하중 카드 적용 (메모리 모델 수정)
         from KooCAEManager.KooThermalLoad import apply_thermal_load

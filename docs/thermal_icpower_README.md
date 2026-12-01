@@ -53,7 +53,11 @@ KooChainRun status        # pass1(thermal)→pass2(structural) 로그 확인
 - **pass 별 종료시간(ENDTIM).** 현재 pass1(열, 길게 hold)·pass2(구조 explicit, 짧게)가 동일 시간을
   쓴다. 첫 e2e 는 **파이프라인 검증**(2-pass 가 엮여 도는지)이 목적이고, 실제 발열량까지 보려면
   pass1 hold 시간을 충분히 줘야 한다 → 결과 보고 조정(코드 보강 예정).
-- **누적 thermal→drop(T4)** 미지원(P3). 비최종 THERM 스텝이면 경고 후 다음 스텝은 원본 모델 사용.
+- **누적 thermal→drop(T4)**: pass2(구조)가 dynain 과 `dynaintoinitial.txt` 를 남겨(열 체인 P1·P2, 09-22) 비최종 THERM 이면
+  러너가 pass2 결과를 DYNAIN_TO_INITIAL 로 다음 단계에 넘긴다(잔류응력·변형 좌표). 2026-12-01(미룬 일 A41)부터 넘긴 덱의
+  `*LOAD_THERMAL_D3PLOT`(pass1 온도 파일을 읽는 카드 — 다음 단계 실행 줄엔 T= 가 없다)은 다음 낙하·충격·THERM 단계가 지운다.
+  🔴 **온도장 자체는 넘어가지 않는다** — `thermal_carry: hold_temperature` 여도 ICPower 온도는 유지할 수 없어 경고 뒤 잔류응력만 넘긴다.
+  끝난 ICPower 단계는 resume·rerun 이 다시 돌리지 않는다(pass2 dynain·비최종이면 _dti.k 가 있을 때).
 - steady(ATYPE=0)는 heat sink(대류/고정온도) 미구현 — transient 사용.
 
 관련: 계획 [PLAN_ThermalStress_Automation.md](PLAN_ThermalStress_Automation.md), 체크리스트 [P2_thermal_checklist.md](P2_thermal_checklist.md)

@@ -22,6 +22,11 @@
         스크래치 stage-in/out) — 비최종 THERM 이 degraded 없이 Output/ThermalSet_dti.k, 다음 DROP 이 그것을 입력(열하중 0·초기응력),
         끝난 THERM 은 다시 부르면 건너뜀, DROP→THERM→DROP 가운데 THERM, thermal.dynamic_relaxation 이면 DROP 덱에 DR 카드.
         (THERM 이월 자체는 열 체인 P2 이후 이미 됐다 — 소스 수준 시험이 없던 것을 채움. DR 판정만 A40 전 나무에서 FAIL)
+  [A41] ICPower 2-pass 결과를 다음 단계로(T4) — pass2 _dti.k 의 *LOAD_THERMAL_D3PLOT 은 데이터 카드가 없어 다시 읽으면 빈 키워드
+        목록에 들어 예전엔 stress_only 로도 낙하 덱·다음 THERM pass1 에 남았다 → 낙하·충격은 정책과 상관없이 지움(hold_temperature
+        WARNING), THERM 진입은 앞 단계 열하중(KMM 램프 곡선 *LOAD_THERMAL_VARIABLE·곡선·D3PLOT)을 지움 — THERM(Uni)→THERM(Uni) 덱의
+        전 절점 열하중 두 장도 함께 고침, 사용자 원문 열하중은 그대로 + ⚠️. 끝난 ICPower 단계 건너뛰기(resume, C2 발견), _dti.k 가 없어진
+        비최종 단계는 pass1 재사용으로 다시. GOLDEN: UniformChamber THERM→DROP·DROP→THERM KMM 덱 바이트 그대로
 """
 import contextlib
 import copy
@@ -59,6 +64,8 @@ GOLDEN = {   # 바꾸기 전 나무(8c3e7b4)에서 --print-golden 으로 뽑은 
     "therm_cross.rc": "4011ae4abe3b077877398d416ffb2832beff7c769ca131362a9f8b237c06d984",
     "therm_cross.steps": "0ac460b5c21b3a2afacbf2b41cf391b5eb2a5c9f4e7cb9a6bcd0f1b537e60c24",
     "a40_nodr_dti_txt": "31b169f6a2ec6f27d33ca1cef60949e0b2a03f7c2270fdb2db6e1db52090d52a",
+    "a41_uni_then_drop": "a542f26bd37f2238e00a97cad3fd8bd766e1839336879d5d173686a38211dd7e",
+    "a41_drop_then_uni": "8cdb8350013bfe7918ced9f08ae6bf92b20f1a2e8b2622acda8f492ab7e30fc6",
 }
 
 if tempfile.gettempdir().startswith("/tmp"):
@@ -747,12 +754,16 @@ class Cap:
 def captured():
     import logging
     c = Cap()
-    logging.getLogger().addHandler(c.h)
+    root = logging.getLogger()
+    level = root.level
+    root.setLevel(logging.INFO)   # 앞 항목이 부른 모듈이 basicConfig 로 WARNING 을 걸어 두었어도 INFO 를 받는다
+    root.addHandler(c.h)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             yield c
     finally:
-        logging.getLogger().removeHandler(c.h)
+        root.removeHandler(c.h)
+        root.setLevel(level)
 
 
 def new_runner(rc_path):
@@ -847,7 +858,150 @@ def test_a42():
           str(tl))
 
 
-TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57, "A40": test_a40, "A42": test_a42}
+# ── [A41] ICPower 2-pass 결과를 다음 단계로(T4) + 2-pass 건너뛰기 ─────────────────
+IC_TH = {"thermal_type": "ICPower", "analysis_type": "transient", "unit_system": "SI", "initial_temperature_C": 25,
+         "ramp_time_s": 0.002,
+         "materials": {"1": {"rho": 1900, "hc": 1200, "tc": 0.3, "cte": 1.8e-05},
+                       "2": {"rho": 2330, "hc": 700, "tc": 149.0, "cte": 2.6e-06}},
+         "heat_sources": [{"part": 2, "power_W": 2.0, "volume_mm3": 50.0}]}
+DROP_SIM = {"height": 50, "tFinal": 0.001, "dt": 0.0001, "density": 1.9e-09, "youngs_modulus": 24000.0, "poisson_ratio": 0.15}
+
+
+def therm_chain(tag, seq, thermal, sim_extra=None, step_params=None):
+    tmp = new_tmp(f"{tag}_")
+    user = therm_user(tmp, ["C"], seq=seq, thermal=thermal, step_params=step_params)
+    user["simulation_params"].update(dict(DROP_SIM, **(sim_extra or {})))
+    tmp, rcp, rc = kcr_campaign(tag, user)
+    return tmp, rcp, rc, new_runner(rcp)
+
+
+def deck_of(rc, rec, name):
+    p = run_folder(rc, rec) / name
+    return p.read_text(errors="replace") if p.exists() else ""
+
+
+def pass1_deck(rc, rec):
+    p = Path(rc["project"]["output_dir"]) / (rec.get("thermal_pass1_folder") or "_none_") / "ThermalSet.k"
+    return p.read_text(errors="replace") if p.exists() else ""
+
+
+def dyna_calls():
+    p = _RUNNER.get("log")
+    return len(Path(p).read_text().splitlines()) if p and Path(p).exists() else 0
+
+
+def test_a41():
+    print("[A41] ICPower 2-pass 결과를 다음 단계로 — 이월 덱의 *LOAD_THERMAL_D3PLOT·앞 단계 열하중 정리, 2-pass 끝난 단계 건너뛰기")
+    hdr = ""
+    # KMM 직접 — 대조용 GOLDEN: UniformChamber 열 덱 → DROP(stress_only) / DROP → UniformChamber 열 덱 (바뀌면 안 된다)
+    uni = "ThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,-40\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+    drop_opt = ("*Inputfile\n{m}\n*Mode\nDROP_ATTITUDE,1\n**DropAttitude,1\nEulerRolling,0\nEulerPitching,0\nEulerYawing,0\n"
+                "Height,50\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nInitialAngularVelocityX,0\n"
+                "InitialAngularVelocityY,0\nInitialAngularVelocityZ,0\nOffsetDistance,0.05\nDensity,1.9e-09\n"
+                "YoungsModulus,24000.0\nPoissonRatio,0.15\ntFinal,0.001\ndt,0.0001{x}\n**EndDropAttitude\n*End\n")
+    d, rc_, log = kmm("a41g1", therm_opt(uni, hdr), model=model_stack())
+    (d / "opt2.txt").write_text(drop_opt.format(m="model_therm.k", x=""))
+    r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "opt2.txt"], cwd=d, capture_output=True, text=True, timeout=900)
+    t = (d / "model_therm_drop.k").read_text(errors="replace") if (d / "model_therm_drop.k").exists() else ""
+    golden("a41_uni_then_drop", t, "UniformChamber 열 덱 → DROP(stress_only) 덱 = 바꾸기 전과 바이트 같음")
+    d, rc_, log = kmm("a41g2", drop_opt.format(m="model.k", x=""), model=model_stack())
+    (d / "opt2.txt").write_text(therm_opt(uni).replace("model.k", "model_drop.k"))
+    r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "opt2.txt"], cwd=d, capture_output=True, text=True, timeout=900)
+    t = (d / "model_drop_therm.k").read_text(errors="replace") if (d / "model_drop_therm.k").exists() else ""
+    golden("a41_drop_then_uni", t, "DROP 덱 → UniformChamber 열 덱 = 바꾸기 전과 바이트 같음")
+    if PRINT_GOLDEN:
+        return
+
+    # KMM 직접 — 데이터 카드 없는 *LOAD_THERMAL_D3PLOT 이 든 이월 덱(ICPower pass2 _dti.k 꼴)을 DROP 이 받으면
+    p2 = "ThermalType,ICPower\nPhase,structural\nUnitSystem,SI\nRampTimeS,0.002\nDT,1e-05\nDefaultCTE,1.8e-05\n"
+    for label, extra, warn in (("stress_only(기본)", "", False), ("hold_temperature", "\nThermalCarry,hold_temperature", True)):
+        d, rc_, log = kmm("a41_k", therm_opt(p2), model=model_stack())
+        (d / "opt2.txt").write_text(drop_opt.format(m="model_therm.k", x=extra))
+        r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "opt2.txt"], cwd=d, capture_output=True, text=True, timeout=900)
+        t = (d / "model_therm_drop.k").read_text(errors="replace") if (d / "model_therm_drop.k").exists() else ""
+        c = cards(t)
+        out = r.stdout + r.stderr
+        check(f"KMM: ICPower pass2 덱 → DROP {label}: *LOAD_THERMAL_D3PLOT 0(예전 1 — 다음 단계 실행 줄엔 T= 가 없다)"
+              + (" + ⚠️(온도장은 유지할 수 없다)" if warn else ""),
+              r.returncode == 0 and c.get("LOAD_THERMAL_D3PLOT", 0) == 0 and c.get("MAT_ADD_THERMAL_EXPANSION") == 2
+              and (not warn or ("hold_temperature" in out and "LOAD_THERMAL_D3PLOT" in out and "WARNING" in out)),
+              f"rc={r.returncode} {c} " + out[-400:])
+
+    # KMM 직접 — 첫 단계 입력 덱에 사용자 *LOAD_THERMAL_VARIABLE(KMM 램프 곡선 아님)이 있으면 THERM 이 지우지 않고 알린다
+    user_lt = model_stack().replace("*END\n", "*DEFINE_CURVE\n" + f10(77) + f"{0.0:>20}{1.0:>20}\n{1.0:>20}{1.0:>20}\n"
+                                    + "*LOAD_THERMAL_VARIABLE\n" + f10(0, 0, 0) + f10("1.0", "20.0", 77) + "*END\n")
+    d, rc_, log = kmm("a41_user", therm_opt(uni), model=user_lt)
+    t = (d / "model_therm.k").read_text(errors="replace") if (d / "model_therm.k").exists() else ""
+    check("KMM: 사용자 *LOAD_THERMAL_VARIABLE(곡선 77)은 THERM 이 지우지 않는다(예전처럼 둘) + ⚠️ 한 줄",
+          rc_ == 0 and cards(t).get("LOAD_THERMAL_VARIABLE") == 2 and "⚠️" in log and "LOAD_THERMAL_VARIABLE" in log, log[-400:])
+
+    # 러너 끝까지 — THERM(ICPower)→DROP
+    tmp, rcp, rc, R = therm_chain("a41_icdrop", ("THERM", "DROP"), IC_TH)
+    with captured() as cap:
+        oks = [R.run_single_step(1, st) for st in rc["scenario"]["steps"]]
+    recs = [runs_of(rc).get(alias_of(rc, 1, s), {}) for s in (1, 2)]
+    c1 = cards(deck_of(rc, recs[0], "Output/ThermalSet_dti.k"))
+    c2 = cards(deck_of(rc, recs[1], "DropSet.k"))
+    check("러너 THERM(ICPower)→DROP: 2-pass completed·degraded 없음, pass2 _dti.k(초기응력) → DROP 덱 초기응력 있음·"
+          "*LOAD_THERMAL_D3PLOT 0(예전 1)·열하중 0",
+          oks == [True, True] and all(r.get("status") == "completed" and "degraded" not in r for r in recs)
+          and c1.get("INITIAL_STRESS_SOLID", 0) >= 1 and c2.get("INITIAL_STRESS_SOLID", 0) >= 1
+          and c2.get("LOAD_THERMAL_D3PLOT", 0) == 0 and c2.get("LOAD_THERMAL_VARIABLE", 0) == 0,
+          f"{oks} {recs} dti={c1} drop={c2} " + cap.text("WARNING")[-300:])
+    # 2-pass 끝난 단계 건너뛰기(resume) — 예전엔 pass2 를 다시 돌렸다(pass1 만 재사용)
+    n0 = dyna_calls()
+    with captured() as cap:
+        ok = R.run_single_step(1, rc["scenario"]["steps"][0])
+    rec = runs_of(rc).get(alias_of(rc, 1, 1), {})
+    check("  끝난 ICPower THERM(pass2 dynain·_dti.k 있음)을 다시 부르면 건너뛴다 — LS-DYNA 0 번·같은 폴더·'이미 완료된 step 스킵'",
+          ok and dyna_calls() == n0 and rec.get("folder") == recs[0].get("folder") and "이미 완료된 step 스킵" in cap.text(),
+          f"{ok} calls+{dyna_calls() - n0} {rec.get('folder')} vs {recs[0].get('folder')}")
+    for p in run_folder(rc, recs[0]).glob("Output/*_dti.k"):
+        p.unlink()
+    n0 = dyna_calls()
+    with captured() as cap:
+        ok = R.run_single_step(1, rc["scenario"]["steps"][0])
+    rec = runs_of(rc).get(alias_of(rc, 1, 1), {})
+    check("  _dti.k 가 없어진 비최종 ICPower THERM 은 경고하고 다시 돈다(pass1 재사용 — LS-DYNA 1 번, pass2 새 폴더)",
+          ok and dyna_calls() == n0 + 1 and rec.get("folder") != recs[0].get("folder") and "_dti.k" in cap.text("WARNING")
+          and rec.get("thermal_pass1_folder") == recs[0].get("thermal_pass1_folder"),
+          f"{ok} calls+{dyna_calls() - n0} {rec} " + cap.text("WARNING")[-300:])
+
+    # THERM(ICPower)→THERM(ICPower)→DROP — 앞 THERM 의 온도 하중이 다음 THERM pass1·pass2 에 새지 않는다
+    tmp, rcp, rc, R = therm_chain("a41_icic", ("THERM", "THERM", "DROP"), IC_TH)
+    with captured() as cap:
+        oks = [R.run_single_step(1, st) for st in rc["scenario"]["steps"]]
+    recs = [runs_of(rc).get(alias_of(rc, 1, s), {}) for s in (1, 2, 3)]
+    p1 = cards(pass1_deck(rc, recs[1]))
+    p2c = cards(deck_of(rc, recs[1], "ThermalSet.k"))
+    c3 = cards(deck_of(rc, recs[2], "DropSet.k"))
+    check("러너 THERM(IC)→THERM(IC)→DROP: 둘째 THERM pass1 덱 *LOAD_THERMAL_D3PLOT 0(예전 1 — 열해석에 앞 단계 온도 파일 카드),"
+          " pass2 덱 1 장(자기 것), DROP 덱 0",
+          oks == [True, True, True] and p1.get("LOAD_THERMAL_D3PLOT", 0) == 0 and p1.get("MAT_THERMAL_ISOTROPIC") == 2
+          and p2c.get("LOAD_THERMAL_D3PLOT", 0) == 1 and c3.get("LOAD_THERMAL_D3PLOT", 0) == 0
+          and c3.get("INITIAL_STRESS_SOLID", 0) >= 1, f"{oks} pass1={p1} pass2={p2c} drop={c3}")
+
+    # THERM(UniformChamber)→THERM(UniformChamber)→DROP — 앞 THERM 의 열하중·램프 곡선이 다음 THERM 덱에 겹쳐 남지 않는다
+    sp = {"1": {"target_temp_C": -40}, "2": {"base_temp_C": -40, "target_temp_C": 125}}
+    th = {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": -40, "ramp_time_s": 0.002}
+    tmp, rcp, rc, R = therm_chain("a41_uu", ("THERM", "THERM", "DROP"), th, step_params=sp)
+    with captured() as cap:
+        oks = [R.run_single_step(1, st) for st in rc["scenario"]["steps"]]
+    recs = [runs_of(rc).get(alias_of(rc, 1, s), {}) for s in (1, 2, 3)]
+    t2 = deck_of(rc, recs[1], "ThermalSet.k")
+    c2 = cards(t2)
+    check("러너 THERM(Uni)→THERM(Uni)→DROP: 둘째 THERM 덱 *LOAD_THERMAL_VARIABLE 1 장(예전 2 — 앞 단계 25→-40 램프가 겹쳤다)·"
+          "램프 곡선 1 개, tb -40",
+          oks == [True, True, True] and c2.get("LOAD_THERMAL_VARIABLE") == 1 and t2.count("ThermLoad_temp_curve") == 1
+          and "-4.000e+01" in t2.split("*LOAD_THERMAL_VARIABLE", 1)[-1][:200],
+          f"{oks} {c2.get('LOAD_THERMAL_VARIABLE')} curves={t2.count('ThermLoad_temp_curve')} "
+          + t2.split("*LOAD_THERMAL_VARIABLE", 1)[-1][:200])
+    c3 = cards(deck_of(rc, recs[2], "DropSet.k"))
+    check("  DROP 덱: 초기응력 있음·열하중 0 (예전 그대로)", c3.get("INITIAL_STRESS_SOLID", 0) >= 1
+          and c3.get("LOAD_THERMAL_VARIABLE", 0) == 0, str(c3))
+
+
+TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57, "A40": test_a40, "A42": test_a42, "A41": test_a41}
 
 
 def main():

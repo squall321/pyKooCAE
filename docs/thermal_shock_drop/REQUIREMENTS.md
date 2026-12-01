@@ -92,6 +92,8 @@ scenario.json 으로는 도달할 수 없다(`CumulativeScenarioRunner.py:1755-1
 
 - 처리: 목적에 따라 하나를 고르고 명시한다. (A) **응력만 이월** — `_dti.k` 에서 `*LOAD_THERMAL_VARIABLE`·`*DEFINE_CURVE(ThermLoad_temp_curve)` 삭제,
   CTE 카드는 1개만 남긴다. (B) **온도 유지 낙하** — 커브를 t=0 부터 factor 1.0 인 평탄 2점 커브로 바꾼다.
+  → 열 체인 P3(09-22)이 낙하·충격 진입의 `ThermalCarry` 로 자동화했다. 2026-12-01(미룬 일 A41): THERM 뒤 THERM 도 앞 열하중을 지우고,
+  ICPower pass2 의 `*LOAD_THERMAL_D3PLOT`(빈 키워드라 예전엔 남았다)도 다음 단계가 지운다.
 
 ### B8. 준정적 열응력을 만들 수 없다
 THERM 에 `dynamic_relaxation` 이 배선돼 있지 않고 ENDTIM=ramp 라 램프 종료 즉시 끝난다 → 관성 링잉이 섞인 응력이 이월된다.

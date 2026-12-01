@@ -361,6 +361,7 @@ DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 50
 | `dt` | 1.0e-6 | s |
 | `default_cte_1_K` | 1.7e-5 | 기본 열팽창계수(1/K) |
 | `part_cte` | `{}` | `{pid: cte}` 파트별 CTE 오버라이드 |
+| (`simulation_params.thermal_carry`) | `stress_only` | THERM 뒤 낙하·충격 단계가 넘겨받은 열하중 처리 — `stress_only`: 지우고 잔류응력만, `hold_temperature`: UniformChamber 램프 곡선을 마지막 값으로 평탄화해 온도 유지. ICPower 온도 하중(`*LOAD_THERMAL_D3PLOT`)은 어느 쪽이든 지운다(2026-12-01 미룬 일 A41 — 온도장은 pass1 d3plot 이라 유지할 수 없다, `hold_temperature` 면 KMM WARNING). THERM 뒤 THERM 은 앞 단계 열하중을 늘 지우고 온도를 새로 정한다 |
 | `dynamic_relaxation` | 없음 | (2026-12-01 미룬 일 A40) `true` 또는 `{nrcyck, drtol, drfctr, drterm}` — THERM 뒤 단계로 넘기는 열응력을 DR 로 안정화(준정적). THERM 스텝 설정에 `DynainDynamicRelaxation*` 줄(DROP·IMPACT 와 같은 헬퍼 `build_dynamic_relaxation_lines`, 기본 250·0.01·0.995, drterm 없으면 그 THERM 의 ENDTIM = tFinal 또는 램프) → KMM 이 dynaintoinitial.txt 에 `*DynamicRelaxation` → 다음 단계 덱(_dti.k)에 `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG 1). THERM 덱 자체는 그대로. ICPower 열해석 pass1 은 빼고 pass2 가 넘긴다. 전역 `simulation_params.dynamic_relaxation` 은 예전처럼 THERM 에 걸리지 않는다 — 다음 단계로 넘기는 THERM 이 있는데 THERM 쪽 키가 없으면 prepare 가 ⚠️ 로 알린다. 키가 없으면 스텝 설정 바이트 그대로 |
 
 ### 2-8. `postprocess` (선택, PostprocessShellGenerator.py)

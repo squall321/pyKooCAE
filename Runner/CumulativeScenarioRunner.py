@@ -1775,6 +1775,19 @@ class CumulativeScenarioRunner:
         timeout = self.config["execution"].get("timeout_per_step_seconds", 604800)
         total_steps = self.config["scenario"]["total_steps"]
 
+        # 0. 이미 끝난 단계 건너뛰기 — 단일 pass 경로(run_single_step 의 0)와 같은 판정: completed + pass2 Output/dynain, 비최종이면
+        #    _dti.k 까지. 예전엔 2-pass 갈래가 이 판정 앞에서 갈라져 끝난 ICPower 단계를 resume·rerun 이 다시 돌렸다(pass1 만 재사용 —
+        #    C2 발견, 미룬 일 A41)
+        prev_run = self.index["scenarios"][0]["runs"].get(alias, {})
+        prev_folder = prev_run.get("folder", "")
+        if prev_run.get("status") == "completed" and prev_folder and \
+                os.path.exists(os.path.join(self.output_dir, prev_folder, "Output", "dynain")):
+            if step_num < total_steps and not self._has_dti_output(os.path.join(self.output_dir, prev_folder)):
+                logging.warning(f"[THERM 2-pass] 완료 표기지만 _dti.k 없음 → 재실행(pass1 재사용): {alias} (폴더: {prev_folder})")
+            else:
+                logging.info(f"이미 완료된 step 스킵: {alias} (폴더: {prev_folder}, ICPower 2-pass)")
+                return True
+
         def _fail(msg, rid="", pass1_folder=""):
             logging.error(f"[THERM 2-pass] {msg}")
             rec = {"run_id": rid, "status": "failed", "folder": f"Run_{rid}" if rid else "",
@@ -1853,7 +1866,7 @@ class CumulativeScenarioRunner:
         if step_num < total_steps:
             dti = os.path.join(rd2, "DynamicRelaxation", "dynaintoinitial.txt")
             if not os.path.exists(dti):
-                therm_degraded = "dynaintoinitial.txt 없음 (누적 thermal→다음step 은 P3 미구현)"
+                therm_degraded = "dynaintoinitial.txt 없음"   # 구조 pass2 는 늘 쓴다(열 체인 P2) — 옛 'P3 미구현' 문구는 낡았다(A41)
             elif self._run_koomeshmodifier(dti, rd2) is None:
                 therm_degraded = "DYNAIN_TO_INITIAL(KooMeshModifier) 실패"
             elif not self._has_dti_output(rd2):

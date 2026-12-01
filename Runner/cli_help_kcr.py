@@ -552,6 +552,9 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
            "THERM 뒤 단계로 넘기는 열응력을 DR 로 안정화(준정적) — 다음 단계 덱에 *CONTROL_DYNAMIC_RELAXATION. 기본 250·0.01·0.995, "
            "drterm 없으면 그 THERM 의 ENDTIM. 스텝(step_params)·조건마다 덮을 수 있다. 전역 simulation_params.dynamic_relaxation 은 "
            "THERM 에 걸리지 않는다(prepare 가 알린다)"),
+         K("simulation_params.thermal_carry", "stress_only | hold_temperature", "stress_only",
+           "THERM 뒤 낙하·충격 단계가 넘겨받은 열하중을 — 지우고 잔류응력만(stress_only) / UniformChamber 램프를 마지막 값으로 평탄화해 "
+           "온도 유지(hold_temperature). ICPower 온도장(*LOAD_THERMAL_D3PLOT)은 어느 쪽이든 지운다(유지할 수 없다)"),
      ],
      examples=[Example("25→85 ℃ 챔버, 파트 1 CTE 지정", THERM,
                        explain=["열해석은 배정밀 LS-DYNA SIF(_mpp_d) 가 필요하다."],
@@ -565,7 +568,9 @@ mode("THERM", "열 시나리오 — 균일 챔버 온도 열응력 또는 IC 발
                                "step_expect": {"ThermalType": "UniformChamber", "TargetTempC": "-40"}})],
      notes=["thermal_conditions 객체의 모르는 키·phase 는 prepare 가 ⚠️ 하고 쓰지 않는다('_' 로 시작하는 키는 주석). 이름 없는 객체·"
             "THERM 이 아닌 steps 스텝·배열이 아닌 thermal_conditions 는 prepare·validate-scenario 가 멈춘다.",
-            "조건 공통 키가 cumulative.step_params 와 겹치면 prepare 가 ⚠️ — 조건 값을 쓴다. 조건별 thermal_type ICPower 면 그 DOE 만 2-pass."],
+            "조건 공통 키가 cumulative.step_params 와 겹치면 prepare 가 ⚠️ — 조건 값을 쓴다. 조건별 thermal_type ICPower 면 그 DOE 만 2-pass.",
+            "ICPower 2-pass 비최종 단계는 pass2 결과(잔류응력·변형 좌표)를 다음 단계로 넘긴다 — 온도장은 넘어가지 않는다. 끝난 ICPower 단계"
+            "(pass2 dynain, 비최종이면 _dti.k 까지)는 resume·rerun 이 건너뛴다(예전엔 pass2 를 다시 돌렸다)."],
      related=["VIBRATION"])
 
 REMAP = _scenario("Drop_Remap_Drop", DROP_SIM, {
