@@ -115,7 +115,7 @@
 ### R6·K2·리뷰
 - [x] A18 long('+') 블록 해석 확대(지금 rc 1) · L · v130/cn:22 → **R6 1e47798 — *PART 계열 long('+') 블록을 표준 꼴로(실제 덱에 '+' 줄 0). 그 밖 해석 키워드는 rc 1 그대로(일부)**
 - [x] A71 AIRMESH Phase 5(헥사코어+오면체, KooElement 5절점 선행) · L · AirMesh_checklist.md:53 → **K2 c5ac130·3a2820b·79f1d8b — KooElement PYRAMID5(KMM 리더는 각뿔을 퇴화 육면체 그대로), AIRMESH mesh.mode hex_core(헥사 코어 + 피라미드 + 사면체 버퍼, 못 하면 tetra 폴백 — 바이트 같음). 🔴 컴파일 KAM 의 scipy.sparse.csgraph·ndimage 묶음을 빌드 dist 스모크(hex_core 설정)로 확인**
-- [ ] A37 v135 적대 리뷰 다시(체인·DTI, 강체벽) · M · v135/ck:18
+- [x] A37 v135 적대 리뷰 다시(체인·DTI, 강체벽) · M · v135/ck:18 → **리뷰 끝(main 6cf7e27·0c6513a) — 실제 실행으로 결함 13 확인, 재현 /data/koopark/Test_pre_deferred_20261128/a37_review(eNN_*.py) → A147~A159**
 
 ### 메인 — SIF·빌드·문서
 - [x] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S → **serviceApptainers/BuildAll.sh(백업 .bak-20261201-f6) — Post 날짜 KST, Post 판 해시·release.json, Pre·Post 따로 --release-json/--sums, SKIP_NOTIFY 는 ALL_SKIP_NOTIFY 로 따로. 문법·논리만 확인(굽기로 끝까지는 다음 통합 굽기 때)**
@@ -214,6 +214,21 @@
 - [ ] A145 (R4 발견) 모드가 옵션 값으로 쓰는 제어·DB 칸이 깎임(예: DROP tFinal 0.0012345 → ENDTIM 1.234e-03) — 되살리기가 바뀐 칸만 값 지키는 표기로 · S~M · M6
 - [ ] A146 (R4 발견) KooDynaInt 도 숫자 아닌 글을 조용히 기본값으로 — A82(B17 알림)와 같게 · S · M6
 
+### A37 리뷰가 찾은 것(체인·DTI·강체벽)
+- [ ] A147 (#1 e14, 🔴 조용한 손상) DTI 의 *DynamicRelaxation,True 가 사용자 *CONTROL_*·*DATABASE_* 를 모두 지움(질량 스케일링·HOURGLASS 사라짐) — 08ce963 부터 · F1
+- [ ] A148 (#2 e22, 🔴) DROP → IMPACT 체인 충격 위치 어긋남(DROP 이 모델을 가운데로 옮긴 좌표가 남음 — KCR 위치는 원래 model_file bbox) · F1
+- [ ] A149 (#4 e06·e15) DTI 가 지운 바닥판 세그먼트가 RobustContact 묶음·*BOUNDARY_NON_REFLECTING 에 남음(A29 로 생긴 쪽 포함) · F1
+- [ ] A150 (#5 e07) IncludeWallInGeneral 2단계에서 모델 자기 접촉이 두 벌(SINGLE_SURFACE + 새 GENERAL) · F1
+- [ ] A151 (#7 e11·e24, 🔴) dynain 에 없는 요소·절점을 DTI 가 그대로 둠(침식 요소 되살아남, 강체화 파트가 springback 묶음에서 빠짐) · F1
+- [ ] A152 (#12 e03) 지운 것이 없는데도 *SpecimenModified 를 적어 DTI rc 1 · F1
+- [ ] A153 (#3 e23, 🔴) *RIGIDWALL_PLANAR_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 한 블록 여러 벽의 둘째부터 소실(rc 0) · F2
+- [ ] A154 (#8 e04·e05·e01b) 강체벽 정의 차례가 바뀌어 덱 D2R CODE 1·3 ENTNO 가 다른 벽을 가리킴(해석 벽을 원문 벽보다 먼저, 여러 벽 블록 뒤 다른 종류, DROP 한 각도와 Fast 의 바닥 벽 자리) · F2
+- [ ] A155 (#9 e01·e04b·e18) DROP 원점 이동이 원문 강체벽·*DEFINE_BOX 를 안 옮김(알림 없음, BOXID 벽이 꺼짐) — _shift 를 move_coord_cards 로 · F2
+- [ ] A156 (#10 e12·e13) 열 이월 정책 구멍 — 한 단계 DROP·DWI DampingSpring 이 사용자 원래 *LOAD_THERMAL_VARIABLE 을 지움, DWI OutsideRigidElement·Part 는 정책을 안 탐 · F1
+- [ ] A157 (#11 e01b·e21) 번호 겹침 — 바닥 벽 RWID = 원문 강체벽 RWID, 바닥판 PID = FLAT_DISPLAY 의 DISPLAY PID · F2
+- [ ] A158 (#13 e10) IMPORT_MERGE_K 가 NSID 0 벽을 알림 없이 옮김(합친 모델 모든 절점 추적) · F2
+- [ ] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -288,6 +303,7 @@
 | B44 | (K5) 솔리드 RectangleTube 벽 두께가 1.5t(바깥 L+t, 안 L−2t — 셸 꼴은 가운데 선 L) — 고치면 STEP 출력이 바뀜 | t 로 고침 / 그대로 | 사용자 판단 |
 | B45 | (M5) *PART_TITLE(R16 에 없음 — 실제 덱 3개, 예제 생성 도구) 을 *PART 별칭으로 받을지 — 지금은 원문 그대로라 그 PID 요소 rc 3 + 까닭 ⚠️ | 별칭으로 받음 / 그대로 | 사용자 판단(LS-DYNA 확인 C-1) |
 | B46 | (R4) 셈하거나 돌린 값(TRANSFORM 이 돌린 *INITIAL_VELOCITY·IVG, RIGID_DROP_ENDTIME OMEGA)이 유효숫자 4자리 — 늘리면 DROP·DWI 출력이 바뀜 | 늘림 / 그대로 | 사용자 판단 |
+| B47 | (A37 #6 e08·e16) DTI 원복이 경우마다 다르게 틀림 — Plane 바닥은 기준점이 모두 바닥판이라 원복 안 됨, RigidWall 은 절점만 돌리고 응력은 안 돌림, DWI 는 기준점이 섞여 기울어짐. 원복을 할지·어떻게 할지 | 원복 끔 / 시편 절점 기준 + 응력도 돌림 / 그대로 | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
