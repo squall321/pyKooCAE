@@ -8386,6 +8386,8 @@ class KooDynaAdvancedModification:
             self.dynaImporter.initialManager.ClearInitial()
             self._CarryRawInitialStress(dynainImporter)
 
+        # dynain 경계 가운데 덱에 이미 있는 같은 경계는 합치지 않는다 — LS-DYNA dynain 은 덱 SPC 를 *BOUNDARY_SPC_NODE 로 다시 싣는다(미룬 일 A182)
+        self._DropDynainDuplicateBoundaries(dynainImporter)
         self.dynaImporter.OverwritefromManager(dynainImporter)
 
         # 방어적 재제거: dynain 이 CONTROL_DYNAMIC_RELAXATION 을 담고 있으면 위 병합이
@@ -8541,6 +8543,124 @@ class KooDynaAdvancedModification:
             print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 셋을 쓰던 초기 속도·바닥 벽·바닥 접촉은 지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 가리키는 카드가 있어 지우지 않는다")
+
+    def _DropDynainDuplicateBoundaries(self, dynainImporter):
+        """dynain 의 경계 가운데 덱에 이미 있는 같은 경계는 합치지 않는다(미룬 일 A182). LS-DYNA dynain(*INTERFACE_SPRINGBACK_LSDYNA 출력)은
+        springback 묶음(PSID) 파트 절점의 SPC 를 *BOUNDARY_SPC_NODE(절점마다 한 줄, CID·DOF 그대로)로 다시 싣는다 — 덱이 *BOUNDARY_SPC_SET(_ID)
+        로 준 구속도 절점마다 풀어 쓴다(실제 dynain 표본: 덱 *BOUNDARY_SPC_SET_ID 1 의 셋 절점 961 개 = dynain *BOUNDARY_SPC_NODE 961 줄, 같은
+        DOF — 바닥판 절점의 SPC_BottomFix 는 PSID 밖이라 싣지 않는다). 예전엔 경계 매니저 키(번호)가 같으면 dynain 쪽이 덮어 한 벌이 됐고(그
+        번호의 다른 경계를 지우기도 했다), A167 뒤로는 둘 다 남아 같은 구속이 두 벌이 됐다.
+        - *BOUNDARY_SPC_NODE(_ID) 줄: 덱 경계(SPC_NODE·SPC_NODE_ID·SPC_SET 의 셋 절점)가 그 절점에 같은 CID 로 거는 DOF 에 모두 든 줄은
+          뺀다. 덱에 없는 구속을 더하는 줄은 남기고 ⚠️.
+        - 그 밖의 경계(덱 전체를 dynain 으로 준 경우 등): 종류·대상·값이 같은(번호·제목 줄을 뺀 카드 글이 같은) 경계가 덱에 있으면 뺀다.
+          남는 것은 더하고 ⚠️ — 덱 경계와 종류·번호가 같은데 내용이 다르면 둘 다 둔다(A167 — 새 키에 담는다)."""
+        from KooCAEManager.KooBoundaryNode import KooBoundarySPCNode, KooBoundarySPCNodes, KooBoundarySPCNodeSet
+        deck = self.dynaImporter.boundaryNodeManager.boundaries
+        dyn = dynainImporter.boundaryNodeManager.boundaries
+        if not dyn:
+            return
+
+        def _flags(*v):
+            out = []
+            for x in v:
+                try:
+                    out.append(bool(int(float(str(x).strip() or 0))))
+                except (TypeError, ValueError):
+                    out.append(True)   # 읽지 못한 칸은 구속으로 본다(덱이 걸지 않았으면 남긴다)
+            return out
+
+        def _line(b, i):
+            return b.nodes[i].id, b.cids[i], _flags(b.dofxs[i], b.dofys[i], b.dofzs[i], b.dofrxs[i], b.dofrys[i], b.dofrzs[i])
+
+        cov = {}   # (절점, CID) → 덱 경계가 그 절점에 거는 DOF(합)
+
+        def _cover(nid, cid, fl):
+            cur = cov.setdefault((nid, cid), [False] * 6)
+            cov[(nid, cid)] = [a or b for a, b in zip(cur, fl)]
+        for b in deck.values():
+            if isinstance(b, KooBoundarySPCNodes):
+                for i in range(len(b.nodes)):
+                    _cover(*_line(b, i))
+            elif isinstance(b, KooBoundarySPCNode):
+                _cover(b.node.id, b.cid, _flags(b.dofx, b.dofy, b.dofz, b.dofrx, b.dofry, b.dofrz))
+            elif isinstance(b, KooBoundarySPCNodeSet) and b.nset is not None:
+                fl = _flags(b.dofx, b.dofy, b.dofz, b.dofrx, b.dofry, b.dofrz)
+                nids = list(getattr(b.nset, "nodes", None) or {})
+                for lo, hi in getattr(b.nset, "nodeidPairs", None) or []:   # *SET_NODE_LIST_GENERATE
+                    nids.extend(range(int(lo), int(hi) + 1))
+                for nid in nids:
+                    _cover(nid, b.cid, fl)
+
+        def _covered(nid, cid, fl):
+            have = cov.get((nid, cid))
+            return have is not None and all(h or not f for h, f in zip(have, fl))
+
+        def _text(b):
+            buf = StringIO()
+            try:
+                b.WriteStreamDynaKeyword(buf, 0)
+            except Exception:
+                pass
+            txt = buf.getvalue()
+            for fn in ("WritetoDynaKeyword", "GetDynaKeyword"):
+                if not txt and hasattr(b, fn):
+                    try:
+                        txt = getattr(b, fn)(0) or ""
+                    except Exception:
+                        txt = ""
+            return [ln.rstrip() for ln in txt.splitlines() if ln.strip() and not ln.startswith("$")]
+
+        def _sig(b):
+            rows = _text(b)
+            if len(rows) > 1 and rows[0].split()[0].upper().endswith("_ID"):
+                rows = rows[:1] + rows[2:]   # 번호·제목 줄은 뺀다
+            return type(b).__name__, "\n".join(rows)
+
+        def _name(b):
+            rows = _text(b)
+            kw = rows[0].split()[0] if rows else type(b).__name__
+            return f"{kw} {b.bid}" if getattr(b, "_deck_id", False) else kw
+        spc_types = (KooBoundarySPCNodes, KooBoundarySPCNode)
+        deck_sigs = {_sig(b) for b in deck.values() if not isinstance(b, spc_types)}
+        deck_ids = {(type(b).__name__, b.bid) for b in deck.values() if getattr(b, "_deck_id", False)}
+        n_lines, n_same, extra, added, clash = 0, [], [], [], []
+        for key in list(dyn):
+            b = dyn[key]
+            if isinstance(b, KooBoundarySPCNodes):
+                keep = [i for i in range(len(b.nodes)) if not _covered(*_line(b, i))]
+                n_lines += len(b.nodes) - len(keep)
+                if not keep:
+                    del dyn[key]
+                    continue
+                if len(keep) < len(b.nodes):
+                    for a in ("nodes", "cids", "dofxs", "dofys", "dofzs", "dofrxs", "dofrys", "dofrzs"):
+                        setattr(b, a, [getattr(b, a)[i] for i in keep])
+                extra.extend(n.id for n in b.nodes)
+            elif isinstance(b, KooBoundarySPCNode):
+                if _covered(b.node.id, b.cid, _flags(b.dofx, b.dofy, b.dofz, b.dofrx, b.dofry, b.dofrz)):
+                    n_lines += 1
+                    del dyn[key]
+                    continue
+                extra.append(b.node.id)
+            elif _sig(b) in deck_sigs:
+                n_same.append(_name(b))
+                del dyn[key]
+            else:
+                added.append(_name(b))
+                if (type(b).__name__, b.bid) in deck_ids and getattr(b, "_deck_id", False):
+                    clash.append(_name(b))
+        if n_lines or n_same:
+            what = "·".join(([f"*BOUNDARY_SPC_NODE {n_lines}줄"] if n_lines else []) + n_same)
+            print(f"  DTI: dynain 의 경계 가운데 덱에 이미 있는 같은 구속({what})은 한 벌만 둔다 — LS-DYNA dynain 은 springback 묶음 "
+                  f"절점의 SPC 를 *BOUNDARY_SPC_NODE 로 다시 싣는다(미룬 일 A182)")
+        if extra:
+            print(f"  ⚠️ DTI: dynain 의 *BOUNDARY_SPC_NODE {len(extra)}줄(절점 {sorted(set(extra))[:10]}"
+                  f"{' …' if len(set(extra)) > 10 else ''})은 덱 경계(SPC_NODE·SPC_SET)에 없는 구속이라 더한다 — 덱 SPC 가 KMM 이 해석하지 않는 "
+                  f"원문 키워드면 두 번 걸린다(덱 확인)")
+        if added:
+            print(f"  ⚠️ DTI: dynain 의 경계 {'·'.join(added)} 는 덱에 같은 경계가 없어 더한다"
+                  + (f" — {'·'.join(clash)} 는 덱 경계와 종류·번호가 같은데 내용이 달라 둘 다 둔다(같은 조건이 두 번 걸리지 않는지 덱 확인)"
+                     if clash else ""))
 
     def _CurveUses(self):
         """남은 카드가 쓰는 곡선 번호 {LCID: 무엇} — 해석한 카드(경계·하중·감쇠·재질·단면·제어·출력·접촉·초기 조건·구속·강체벽·인터페이스)에서

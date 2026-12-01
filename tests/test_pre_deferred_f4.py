@@ -10,6 +10,10 @@
          dynaintoinitial.txt 에 *RemoveCurvebyID 로 번호를 적고 DTI 가 남은 카드가 쓰지 않을 때만 지운다(F3 A165 와 같은 지시 줄 꼴)
   [A181] (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 번호를 자동 번호로 다시 매겼다(사라지지는 않았다) → 덱 번호를 그대로 쓴다(겹치면 A167
          규칙 — 자동 번호 쪽을 옮기고, 종류가 다른 덱 번호끼리는 둘 다 그 번호). 번호 칸이 비면 예전처럼 자동 번호
+  [A182] (F3 발견) DTI 가 dynain 의 경계를 합칠 때 — 예전엔 같은 번호면 덮어 한 벌이었는데(다른 경계를 지우기도 했다) A167 뒤로 같은
+         경계가 두 벌이 됐다. LS-DYNA dynain 은 springback 묶음 절점의 SPC 를 *BOUNDARY_SPC_NODE(절점마다 한 줄)로 다시 싣는다(덱
+         *BOUNDARY_SPC_SET 도 풀어 쓴다) → 덱이 같은 절점에 같은 CID·DOF 를 이미 걸면 그 줄을 빼고, 다른 경계는 종류·대상·값이 같으면 뺀다.
+         덱에 없는 것은 더하고 ⚠️(종류·번호가 같은데 내용이 다르면 둘 다)
 
 실행: venv312/bin/python tests/test_pre_deferred_f4.py [항목…]   (항목 없으면 모두 — 예: a179)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -320,9 +324,82 @@ def a181():
           rc == 0 and len(st) == 1 and st[0][1] == "imp100", f"rc={rc} {st} " + log[-300:])
 
 
+# ── A182 DTI 가 dynain 경계를 합칠 때 같은 경계 두 벌 ──────────────────────────────────────────────────────────────
+def spc_lines(nids, dofs=(1, 1, 1, 1, 1, 1), cid=0):
+    """LS-DYNA dynain 이 싣는 꼴 — *BOUNDARY_SPC_NODE 한 블록에 절점마다 한 줄(CID·DOF)."""
+    return "*BOUNDARY_SPC_NODE\n" + "".join(f10(n, cid, *dofs) for n in nids)
+
+
+def dyn_with(model, extra):
+    return C.dynain_of(model).replace("*END\n", extra + "*END\n")
+
+
+def ssid_dofs(i, dofs, nsid=5, title="fix"):
+    return "*BOUNDARY_SPC_SET_ID\n" + f"{i:10d}{title}\n" + f10(nsid, 0, *dofs)
+
+
+def spc_node_rows(t):
+    """*BOUNDARY_SPC_NODE(번호 없는 꼴) 블록마다 [(절점, CID, DOF…)]."""
+    return [[tuple(R.try_(lambda: R.ints(r, 10), [])) for r in rows] for kw, rows in C.blocks_like(t, "*BOUNDARY_SPC_NODE") if kw == "*BOUNDARY_SPC_NODE"]
+
+
+def dti_after_drop(tag, model, dyn):
+    d1, rc1, _ = R.run(f"f4_{tag}_s1", {"model.k": model}, R.drop([0], "DropSurface,RigidWall\nRunID,101\n"))
+    rs = C.runs_of(d1, "DropSet.k")
+    deck1, txt1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    _, rc2, log2, t2 = C.dti(f"f4_{tag}_dti", "DropSet.k", deck1, txt1, dyn)
+    return rc1, rc2, log2, t2
+
+
+def a182():
+    print("[A182] DTI 가 dynain 의 경계를 합칠 때 덱에 이미 있는 같은 구속은 한 벌만 둔다(LS-DYNA dynain 은 덱 SPC 를 절점마다 다시 싣는다)")
+    # 실제 dynain 꼴 — 덱 *BOUNDARY_SPC_SET_ID 1(셋 5 = 절점 5~8, 여섯 DOF)을 dynain 이 *BOUNDARY_SPC_NODE 네 줄로 다시 싣는다
+    model = R.cube_deck(F3.A167_SET + F3.a167_ssid(1))
+    rc1, rc2, log2, t2 = dti_after_drop("a182_set", model, dyn_with(model, spc_lines([5, 6, 7, 8])))
+    st = F3.bnd_state(t2)
+    check("[A182] 덱 SPC_SET_ID 1(셋 절점 5~8) + dynain 의 같은 구속 SPC_NODE 네 줄: _dti.k 에 SPC_SET_ID 1 하나만(예전엔 SPC_NODE 네 줄이 더해졌다)",
+          rc1 == rc2 == 0 and st == [("*BOUNDARY_SPC_SET_ID", 1, 5)] and spc_node_rows(t2) == [] and "한 벌" in log2, f"rc={rc1}/{rc2} {st} " + log2[-400:])
+    # 앞 단계 dynain 에서 온 SPC_NODE 가 덱에 있고, 이번 dynain 도 같은 줄 — 한 벌
+    model = R.cube_deck(spc_lines([1, 2], (1, 1, 1, 0, 0, 0)))
+    rc1, rc2, log2, t2 = dti_after_drop("a182_node", model, dyn_with(model, spc_lines([1, 2], (1, 1, 1, 0, 0, 0))))
+    check("[A182] 덱 SPC_NODE(절점 1·2) + dynain 의 같은 두 줄: _dti.k 에 SPC_NODE 블록 하나(두 줄)만(예전엔 두 블록)",
+          rc1 == rc2 == 0 and spc_node_rows(t2) == [[(1, 0, 1, 1, 1, 0, 0, 0), (2, 0, 1, 1, 1, 0, 0, 0)]], f"rc={rc1}/{rc2} {spc_node_rows(t2)} " + log2[-300:])
+    # 덱이 같은 절점에 SPC_SET 둘로 나눠 건 DOF(1~3·4~6)를 dynain 은 한 줄(여섯 DOF)로 싣는다 — 덱에 모두 걸려 있으니 뺀다
+    model = R.cube_deck(F3.A167_SET + ssid_dofs(1, (1, 1, 1, 0, 0, 0)) + ssid_dofs(2, (0, 0, 0, 1, 1, 1)))
+    rc1, rc2, log2, t2 = dti_after_drop("a182_union", model, dyn_with(model, spc_lines([5, 6, 7, 8])))
+    check("[A182] 덱 SPC_SET_ID 1(DOF 1~3)·2(DOF 4~6) + dynain 여섯 DOF 줄: 덱 구속을 합치면 모두 걸려 있어 SPC_NODE 를 더하지 않는다",
+          rc1 == rc2 == 0 and spc_node_rows(t2) == [] and len([1 for k, _, _ in F3.bnd_state(t2) if k == "*BOUNDARY_SPC_SET_ID"]) == 2,
+          f"rc={rc1}/{rc2} {F3.bnd_state(t2)} " + log2[-300:])
+    # dynain 에만 있는 구속(덱 SPC 에 없는 절점 1) — 그 줄만 더하고 알린다
+    model = R.cube_deck(F3.A167_SET + F3.a167_ssid(1))
+    rc1, rc2, log2, t2 = dti_after_drop("a182_extra", model, dyn_with(model, spc_lines([5, 6, 7, 8, 1])))
+    check("[A182] dynain 에만 있는 절점 1 구속: 그 한 줄만 더하고(덱 셋 절점 줄은 뺀다) ⚠️ 로 알린다",
+          rc1 == rc2 == 0 and spc_node_rows(t2) == [[(1, 0, 1, 1, 1, 1, 1, 1)]] and any("⚠️" in ln and "SPC_NODE" in ln for ln in log2.splitlines()),
+          f"rc={rc1}/{rc2} {spc_node_rows(t2)} " + log2[-400:])
+    # 덱 전체를 dynain 으로 준 경우 — 경계마다(SPC_NODE·SPC_SET_ID·PRESCRIBED_MOTION_NODE_ID) 한 벌
+    full = R.cube_deck(F3.A167_SET + F3.A167_SPCN + F3.a167_ssid(1) + F3.a167_pmnid(3) + F3.A167_CURVE)
+    rc1, rc2, log2, t2 = dti_after_drop("a182_full", full, map_nodes(full, lambda n, x, y, z: (x, y, z + 0.01)))
+    st = F3.bnd_state(t2)
+    check("[A182] 덱 전체를 dynain 으로: SPC_NODE·SPC_SET_ID 1·PRESCRIBED_MOTION_NODE_ID 3 이 한 벌씩(A167 뒤로 두 벌이었다)",
+          rc1 == rc2 == 0 and sorted(st) == sorted([("*BOUNDARY_SPC_NODE", None, 1), ("*BOUNDARY_SPC_SET_ID", 1, 5),
+                                                    ("*BOUNDARY_PRESCRIBED_MOTION_NODE_ID", 3, 3)]), f"rc={rc1}/{rc2} {st} " + log2[-300:])
+    # 번호가 같은데 내용이 다르다(덱 SPC_SET_ID 1 여섯 DOF, dynain SPC_SET_ID 1 DOF 2 만) — 둘 다 두고 ⚠️
+    other = map_nodes(R.cube_deck(F3.A167_SET + ssid_dofs(1, (0, 1, 0, 0, 0, 0), title="other")), lambda n, x, y, z: (x, y, z + 0.01))
+    rc1, rc2, log2, t2 = dti_after_drop("a182_diff", R.cube_deck(F3.A167_SET + F3.a167_ssid(1)), other)
+    st = F3.bnd_state(t2)
+    check("[A182] 같은 번호(SPC_SET_ID 1)·다른 내용: 둘 다 두고 ⚠️ — 번호·내용을 알린다",
+          rc1 == rc2 == 0 and len([1 for k, b, _ in st if k == "*BOUNDARY_SPC_SET_ID" and b == 1]) == 2
+          and any("⚠️" in ln and "SPC_SET_ID" in ln and "1" in ln for ln in log2.splitlines()), f"rc={rc1}/{rc2} {st} " + log2[-400:])
+    # 경계 없는 dynain(보통) — 예전 그대로
+    model = R.cube_deck(F3.A167_SET + F3.a167_ssid(1))
+    rc1, rc2, log2, t2 = dti_after_drop("a182_plain", model, C.dynain_of(model))
+    check("[A182] 경계 없는 dynain: 덱 SPC_SET_ID 1 그대로, 알림 없음", rc1 == rc2 == 0 and F3.bnd_state(t2) == [("*BOUNDARY_SPC_SET_ID", 1, 5)]
+          and "한 벌" not in log2, f"rc={rc1}/{rc2} {F3.bnd_state(t2)}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a179)
-    for f in (a179, a180, a181):
+    for f in (a179, a180, a181, a182):
         if only and f.__name__ not in only:
             continue
         try:

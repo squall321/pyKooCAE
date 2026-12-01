@@ -1373,7 +1373,11 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
                            "RemovePartIDList": [2, 3, 4], "RemoveMaterialIDList": [2, 3, 4], "RemoveSectionIDList": [2, 3, 4],
                            "RemoveCurveIDList": [1], "RemoveContactIDList": [1, 2]}})],
      notes=["dynain 에 요소가 하나라도 있는 파트의 빠진 요소는 앞 단계에서 침식(삭제)된 것으로 보고 뺀다(⚠️ — 그 요소만 쓰던 절점은 요소 없이 "
-            "앞 단계 자리로 남는다). dynain 에 요소가 하나도 없는 파트(springback 묶음 밖)는 그대로 두고 ⚠️. 요소 카드가 없는 dynain 은 가리지 않는다"],
+            "앞 단계 자리로 남는다). dynain 에 요소가 하나도 없는 파트(springback 묶음 밖)는 그대로 두고 ⚠️. 요소 카드가 없는 dynain 은 가리지 않는다",
+            "dynain 의 경계는 덱에 합친다 — LS-DYNA dynain 은 springback 묶음 절점의 SPC 를 *BOUNDARY_SPC_NODE(절점마다 한 줄)로 다시 싣는다(덱이 "
+            "*BOUNDARY_SPC_SET 으로 준 구속도). 덱 경계(SPC_NODE·SPC_NODE_ID·SPC_SET 셋 절점)가 그 절점에 같은 CID·DOF 를 이미 걸면 그 줄은 빼 한 "
+            "벌만 둔다. 그 밖의 경계(덱 전체를 dynain 으로 준 경우 등)는 종류·대상·값이 같으면(번호·제목 빼고) 뺀다. 덱에 없는 구속·경계는 더하고 "
+            "⚠️ — 종류·번호가 같은데 내용이 다르면 둘 다 둔다"],
      related=["DROP_ATTITUDE"])
 
 

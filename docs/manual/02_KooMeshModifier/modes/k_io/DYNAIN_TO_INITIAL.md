@@ -133,6 +133,7 @@ DYNAIN_TO_INITIAL,1
   올바르게 분기됩니다. 다만 사용자 정의 라인 작성 시 오타로 인한 silent miss(기본값 유지)에
   주의해야 합니다.
 - dynain 에 요소가 하나라도 있는 파트의 빠진 요소는 앞 단계에서 침식(삭제)된 것으로 보고 출력에서 뺀다(⚠️, 미룬 일 A151 — 예전엔 응력 없이 되살아났다). LS-DYNA 는 끝날 때의 상태와 PSID 파트의 요소만 dynain 에 쓴다(R16 *INTERFACE_SPRINGBACK·부록 X). 그 요소만 쓰던 절점은 절점 셋 등이 가리킬 수 있어 지우지 않고 요소 없이 앞 단계 자리로 남는다(⚠️). dynain 에 요소가 하나도 없는 파트(springback 묶음 밖이었거나 모두 침식)는 그대로 두고 알린다. 요소 카드가 없는 dynain(절점·응력만)은 요소를 가리지 않는다.
+- dynain 의 경계는 덱에 합친다. LS-DYNA dynain(`*INTERFACE_SPRINGBACK_LSDYNA` 출력)은 springback 묶음(PSID) 절점의 SPC 를 `*BOUNDARY_SPC_NODE`(절점마다 한 줄, CID·DOF 그대로)로 다시 싣는다 — 덱이 `*BOUNDARY_SPC_SET(_ID)` 로 준 구속도 절점마다 풀어 쓴다(실제 dynain 표본: 덱 `*BOUNDARY_SPC_SET_ID` 1 의 셋 절점 961 개 = dynain `*BOUNDARY_SPC_NODE` 961 줄). 덱 경계(SPC_NODE·SPC_NODE_ID·SPC_SET 셋 절점)가 그 절점에 같은 CID·DOF 를 이미 걸면 그 줄은 빼 한 벌만 둔다. 그 밖의 경계(덱 전체를 dynain 으로 준 경우 등)는 종류·대상·값이 같으면(번호·제목 빼고) 뺀다. 덱에 없는 구속·경계는 더하고 ⚠️ — 종류·번호가 같은데 내용이 다르면 둘 다 둔다(미룬 일 A182 — 예전엔 번호가 같으면 dynain 쪽이 덮었고, A167 뒤로는 두 벌이 됐다).
 - `IncludeStress=True`일 때는 원본 모델의 기존 초기조건이 제거되고 dynain의 초기응력만
   남습니다(`KooDynaAdvancedModification.py:6290`). 두 모델의 초기조건을 합성하지는 않습니다.
 - 원점 정렬은 세 노드(또는 자동 선정 노드)가 dynain 적용 전후로 동일 ID를 유지한다는 가정에
