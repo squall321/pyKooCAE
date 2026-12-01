@@ -130,8 +130,10 @@ def submit_part_validation(runner_config_path, args):
     print("=" * 80)
     print(f"  run.sh: {run_sh}")
 
-    # sbatch 제출
-    result = subprocess.run(["sbatch", run_sh], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    # sbatch 제출 (A101 — sbatch 는 한 곳에서)
+    from Runner.SlurmSubmit import submit_sbatch
+    result = submit_sbatch(["sbatch", run_sh], runner_config.get("environment"),
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
     if result.returncode == 0:
         print(f"✅ {result.stdout.strip()}")
     else:

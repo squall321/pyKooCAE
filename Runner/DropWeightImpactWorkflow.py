@@ -14,7 +14,6 @@ import re
 import shlex
 import sys
 import json
-import subprocess
 import numpy as np
 from pathlib import Path
 
@@ -190,7 +189,9 @@ def submit_drop_weight_impact(runner_config_path, args):
         print(f"❌ Error: run.sh 없음: {run_sh}")
         return
 
-    result = subprocess.run(["sbatch", run_sh], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    from Runner.SlurmSubmit import submit_sbatch   # A101 — sbatch 는 한 곳에서
+    result = submit_sbatch(["sbatch", run_sh], rc.get("environment"),
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
     if result.returncode == 0:
         print(f"✅ {result.stdout.strip()}")
         # jobs.json 기록 — 부모 드라이버의 잡ID 폴링과 리포트 dependent 제출(jobs.json 기반)이

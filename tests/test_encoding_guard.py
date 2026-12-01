@@ -57,7 +57,8 @@ def scan():
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
             mod = getattr(f.value, "id", "") if isinstance(f, ast.Attribute) else ""
             kw = {k.arg for k in n.keywords if k.arg}
-            if mod == "subprocess" and name in ("run", "check_output", "Popen", "call", "check_call"):
+            # submit_sbatch(A101) 는 이름 붙은 인자를 subprocess.run 에 그대로 넘긴다 — 같은 규칙으로 본다
+            if (mod == "subprocess" and name in ("run", "check_output", "Popen", "call", "check_call")) or name == "submit_sbatch":
                 captures = bool(kw & {"capture_output", "stdout", "stderr"}) or name == "check_output"
                 textual = bool(kw & {"text", "universal_newlines"})
                 if (captures or textual) and "encoding" not in kw:

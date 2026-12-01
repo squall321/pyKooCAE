@@ -22,7 +22,6 @@ import json
 import time
 import shutil
 import argparse
-import subprocess
 from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
 from datetime import datetime
@@ -912,9 +911,10 @@ class LargeScaleDOEManager:
 
         os.chmod(script_path, 0o755)
 
-        # sbatch 제출
-        result = subprocess.run(
-            ["sbatch", "--parsable", script_path],
+        # sbatch 제출 (A101 — sbatch 는 한 곳에서)
+        from Runner.SlurmSubmit import submit_sbatch
+        result = submit_sbatch(
+            ["sbatch", "--parsable", script_path], getattr(self, "environment", None),
             capture_output=True,
             text=True, encoding='utf-8', errors='replace'
         )

@@ -1107,8 +1107,10 @@ class CumulativeScenarioRunner:
             with open(sbatch_path, 'w', encoding='utf-8') as f:
                 f.write(sbatch_text)
             os.chmod(sbatch_path, 0o755)
-            result = subprocess.run(
-                ["sbatch", sbatch_path],
+            # A101 — sbatch 는 한 곳에서. 계산 노드 잡 안이라 제출 조절(submit_throttle)은 하지 않는다(기다리면 노드를 붙잡는다)
+            from Runner.SlurmSubmit import submit_sbatch
+            result = submit_sbatch(
+                ["sbatch", sbatch_path], throttle=False,
                 capture_output=True, text=True, check=True, timeout=60, encoding='utf-8', errors='replace',
             )
             jid = result.stdout.strip().split()[-1]

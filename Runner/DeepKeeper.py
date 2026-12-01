@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from Runner.CampaignStatus import campaign_status
+from Runner.SlurmSubmit import submit_sbatch
 
 STATE_FILE = ".deep_keeper.json"
 LOG_FILE = "keeper_log.jsonl"
@@ -274,7 +275,9 @@ def keeper_pass(config_path: str, dry_run: bool = False, viz_override: Optional[
                 f.write(build_array_sbatch(list_path, len(part), viz, out_dir, f"deep_keeper_{config.get('project', {}).get('name', '')}"))
             res["lists"].append(list_path)
             res["sbatches"].append(sb_path)
-            p = subprocess.run([sbatch_cmd, sb_path], capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
+            # A101 — sbatch 는 한 곳에서. keeper 는 제 큐 확인이 있고 .keeper.lock 을 쥔 채라 제출 조절은 하지 않는다
+            p = submit_sbatch([sbatch_cmd, sb_path], throttle=False, capture_output=True, text=True, timeout=60,
+                              encoding="utf-8", errors="replace")
             if p.returncode != 0:
                 res["error"] = (p.stderr or p.stdout or "").strip()[-300:]
                 for r, _ in part:

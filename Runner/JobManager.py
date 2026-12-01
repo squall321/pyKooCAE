@@ -404,6 +404,7 @@ class JobManager:
             doe_indices: 재제출할 DOE ��덱스 목록
             exclude_nodes: 제외��� 노드 목록 (sbatch --exclude에 전달)
         """
+        from Runner.SlurmSubmit import submit_sbatch   # A101 — sbatch 는 한 곳에서
         try:
             jobs_data = self.load_jobs()
         except FileNotFoundError as e:   # jobs.json 없이(KooChainRun 으로 내지 않은 덱) — 예전엔 여기서 죽었다. 기본 스크립트로 낸다
@@ -443,8 +444,8 @@ class JobManager:
             sbatch_cmd.append(script_path)
 
             try:
-                result = subprocess.run(
-                    sbatch_cmd,
+                result = submit_sbatch(
+                    sbatch_cmd, runner_config.get("environment"),
                     capture_output=True, text=True, encoding='utf-8', errors='replace'
                 )
                 if result.returncode == 0:
