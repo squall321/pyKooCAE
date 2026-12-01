@@ -13,7 +13,8 @@
   [F7]  읽지 못한 인클루드를 RIGID_DROP_ENDTIME 이 「질량 영향 없음」으로 알렸다 → 🔴 MISSING_INCLUDE
   [A8]  R16 규칙으로 센 식 값이 실수 계산과 다르면 ⚠️ 한 줄
   [43⑤] DROP 원점 이동에 원문 *_INERTIA 무게중심(NODEID 없는 것)이 따라간다
-  [E2R] ELASTIC_TO_RIGID 가 원문 재질 파트에서 AttributeError → 원인 🔴 종료 코드 1, 제외하면 rc 0
+  [E2R] ELASTIC_TO_RIGID 가 원문 재질 파트에서 AttributeError → 원인 🔴 종료 코드 1, 제외하면 rc 0. 미룬 일 A23 부터 카드 1 이
+        MID·RO·E·PR 인 원문 재질(*MAT_001 등)은 그 칸으로 강체화한다(tests/test_pre_deferred_m3.py [A23])
 
 실행: venv312/bin/python tests/test_remaining_review.py (KMM 스무 번 안팎, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -257,13 +258,14 @@ def e2r():
     deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.hex_row(3, 3, 17)
             + R.part(1) + R.part(2, mid=2) + R.part(3, mid=2) + R.SOLID1 + R.ELASTIC + "*MAT_001\n" + f10(2, "7.85E-09", 210000, 0.3)
             + "*END\n")
+    # 원문 *MAT_001 은 카드 1 이 MID·RO·E·PR 이라 그 칸으로 강체화한다(미룬 일 A23 — 예전엔 제외하지 않으면 🔴 rc 1)
     for tag, exc, want in (("none", "", 1), ("exc2", "*PIDExcept,2\n", 1), ("exc23", "*PIDExcept,2,3\n", 0)):
         opt = "*Inputfile\nmodel.k\n*Mode\nELASTIC_TO_RIGID,1\n**ElasticToRigid,1\n" + exc + "**EndElasticToRigid\n*End\n"
         d, rc, log = R.run("rv_e2r_" + tag, {"model.k": deck}, opt)
         t = R.read(d, "model_etor.k")
         if want == 1:
-            check(f"[E2R] {exc.strip() or '제외 없음'} — 🔴 원문 재질 파트를 강체로 바꿀 수 없다, 종료 코드 1(예전 AttributeError)",
-                  rc == 1 and "ELASTIC_TO_RIGID" in log and R.no_tb(log), f"rc={rc} " + log[-300:])
+            check(f"[E2R] {exc.strip() or '제외 없음'} — rc 0, 원문 *MAT_001 파트도 강체(예전 AttributeError → 🔴 rc 1 → A23 에서 강체화)",
+                  rc == 0 and "*MAT_RIGID" in t and ("*MAT_001" in t) == bool(exc) and R.no_tb(log), f"rc={rc} " + log[-300:])
         else:
             check("[E2R] *PIDExcept,2,3 — rc 0, 파트 1 은 강체, 원문 *MAT_001 은 그대로",
                   rc == 0 and "*MAT_RIGID" in t and "*MAT_001" in t, f"rc={rc} " + log[-300:])

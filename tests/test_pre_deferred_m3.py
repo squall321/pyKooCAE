@@ -11,6 +11,10 @@
         캐시한다. 각도마다 바뀌는 모델 묶음(IncludeWallInGeneral 대상)은 캐시에서 빼고 차분에 쓴다. 여러 각도 + IncludeWallInGeneral
         + RobustContact 의 종료 코드 1(A29 제한)을 푼다. 판정: 여러 각도 덱 = 같은 각도 한 각도 덱(Fast 는 블록 차례가 달라 키워드
         블록 집합으로, 비 Fast 는 바이트로)
+  [A23] ELASTIC_TO_RIGID 가 KMM 이 해석하지 않는 원문 재질(*MAT_001 같은 번호 꼴) 파트를 rc 1 로 멈췄다 → 카드 1 이 MID·RO·E·PR 인
+        꼴(R16 — *MAT_001·003·020·024 와 이름 꼴)은 원문 칸에서 RO·E·PR 을 읽어 강체 재질로 바꾸고 원문 블록을 뺀다(제외 파트와 같이
+        쓰는 번호면 원문은 두고 새 강체 번호). E < 0(|E| 는 영률 곡선 번호, 카드 1.1 EFUNC)은 영률로 쓰지 않고 rc 1 로 알린다. 그 밖 꼴·
+        한 블록에 개체가 여럿일 수 있는 블록은 예전처럼 rc 1
 
 실행: venv312/bin/python tests/test_pre_deferred_m3.py [a85 a86 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -247,9 +251,106 @@ def a86():
               rc == 0 and len(plate) == 1 and part_set(t, 9) == sorted([1] + plate) and n9 == 1, f"rc={rc} plate={plate} set9={part_set(t, 9)} n9={n9}")
 
 
+# ── A23 ELASTIC_TO_RIGID 원문 재질 강체화 ───────────────────────────────────────────────────────────────────────────
+def e2r_opt(exc=""):
+    return "*Inputfile\nmodel.k\n*Mode\nELASTIC_TO_RIGID,1\n**ElasticToRigid,1\n" + exc + "**EndElasticToRigid\n*End\n"
+
+
+def e2r_deck(raw):
+    """파트 1(*MAT_ELASTIC MID 1) + 파트 2·3(MID 2 — raw 가 정의) 정육면체 셋."""
+    return ("*KEYWORD\n" + R.node_block(R.cubes(3)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.hex_row(3, 3, 17)
+            + R.part(1) + R.part(2, mid=2) + R.part(3, mid=2) + R.SOLID1 + R.ELASTIC + raw + "*END\n")
+
+
+def mats(t):
+    """*MAT_xxx(_TITLE) → [(키워드, 제목, 카드 1 칸)] (*MAT_ADD_ 빼고) — 덱 차례."""
+    out = []
+    for head, rows in blocks(t):
+        kw = head.split()[0].upper()
+        if not kw.startswith("*MAT_") or kw.startswith("*MAT_ADD_"):
+            continue
+        k = 1 if kw.endswith("_TITLE") else 0
+        if len(rows) > k:
+            w = 20 if "+" in head.split()[1:] else 10
+            out.append((kw, rows[0].strip() if k else "", R.try_(lambda: R.floats(rows[k][:4 * w], w), [])))
+    return out
+
+
+def rigid_of(t, mid):
+    """MID 의 *MAT_RIGID(_TITLE) (제목, RO, E, PR) — 없거나 둘이면 None."""
+    got = [(ttl, f) for kw, ttl, f in mats(t) if kw.startswith("*MAT_RIGID") and len(f) >= 4 and int(f[0]) == mid]
+    return (got[0][0], got[0][1][1], got[0][1][2], got[0][1][3]) if len(got) == 1 else None
+
+
+def a23():
+    print("[A23] ELASTIC_TO_RIGID — 원문 재질(번호 꼴 *MAT_001·003·024)을 원문 칸 RO·E·PR 로 강체화 (예전엔 rc 1)")
+    want = (7.85e-9, 210000.0, 0.3)
+    near3 = lambda g, w: g is not None and all(R.near(a, b, 1e-4) for a, b in zip(g[1:], w))
+    cases = (
+        ("001", "*MAT_001\n" + f10(2, "7.85E-09", 210000, 0.3), ""),
+        ("003", "*MAT_003\n" + f10(2, "7.85E-09", 210000, 0.3, 250.0, 1000.0) + f10(0.0, 0.0), ""),
+        ("024t", "*MAT_024_TITLE\nsteel24\n" + f10(2, "7.85E-09", 210000, 0.3, 250.0) + f10(0.0, 0.0, 0, 0) + "\n\n", "Rigidsteel24"),
+        ("long", "*MAT_001 +\n" + "".join(f"{v:>20}" for v in (2, "7.85E-09", 210000.0, 0.3)) + "\n", ""),
+        ("comma", "*MAT_001\n2,7.85e-9,210000,0.3\n", ""),
+    )
+    for tag, raw, title in cases:
+        d, rc, log = R.run(f"m3_a23_{tag}", {"model.k": e2r_deck(raw)}, e2r_opt())
+        t = R.read(d, "model_etor.k")
+        rg = rigid_of(t, 2)
+        pc = R.part_cards(t)
+        rawk = [kw for kw, _, f in mats(t) if not kw.startswith("*MAT_RIGID") and f and int(f[0]) == 2]
+        check(f"[A23] {raw.split(chr(10))[0]} MID 2: rc 0, MID 2 = *MAT_RIGID(RO·E·PR 원문 값{', 제목 ' + title if title else ''}), "
+              f"원문 블록은 없다, 파트 2·3 은 MID 2",
+              rc == 0 and R.no_tb(log) and near3(rg, want) and (not title or rg[0] == title) and not rawk
+              and pc.get(2, (0, 0))[1] == 2 and pc.get(3, (0, 0))[1] == 2, f"rc={rc} rigid={rg} raw={rawk} parts={pc} " + log[-300:])
+    # 강체 몸체 하나로 묶는 카드(KMM 은 *CONSTRAINED_RIGID_BODY 로 쓴다)에 원문 재질이던 파트 2·3 도 든다
+    d, rc, log = R.run("m3_a23_001_crb", {"model.k": e2r_deck(cases[0][1])}, e2r_opt())
+    t = R.read(d, "model_etor.k")
+    crb = sorted({x for head, rows in blocks(t) if head.split()[0].upper() in ("*CONSTRAINED_RIGID_BODY", "*CONSTRAINED_RIGID_BODIES")
+                  for r in rows for x in R.try_(lambda: R.ints(r[:20], 10), [])})
+    check("[A23] *MAT_001: 강체 묶음(*CONSTRAINED_RIGID_BODY)이 파트 1·2·3 을 묶는다", rc == 0 and crb == [1, 2, 3], f"rc={rc} {crb}")
+    # 제외 파트 2 가 원문 MID 2 를 같이 쓴다 — 파트 2 는 원문 그대로, 파트 3 은 새 강체 번호(같은 RO·E·PR)
+    d, rc, log = R.run("m3_a23_shared", {"model.k": e2r_deck(cases[0][1])}, e2r_opt("*PIDExcept,2\n"))
+    t = R.read(d, "model_etor.k")
+    pc = R.part_cards(t)
+    m3 = pc.get(3, (0, 0))[1]
+    check("[A23] *PIDExcept,2(원문 MID 2 를 같이 씀): 파트 2 는 원문 *MAT_001 MID 2 그대로, 파트 3 은 새 강체 MID(원문 값)",
+          rc == 0 and pc.get(2, (0, 0))[1] == 2 and any(kw == "*MAT_001" and f and int(f[0]) == 2 for kw, _, f in mats(t))
+          and m3 not in (0, 1, 2) and near3(rigid_of(t, m3), want), f"rc={rc} parts={pc} mats={mats(t)} " + log[-300:])
+    # rc 1 로 남는 것 — E < 0(카드 1.1 EFUNC), RO·E·PR 꼴이 아닌 재질, 한 블록에 개체가 여럿일 수 있는 블록
+    for tag, raw, words in (
+            ("efunc", "*MAT_001\n" + f10(2, "7.85E-09", -7, 0.3) + f10("P"), ("EFUNC", "PIDExcept")),
+            ("rubber", "*MAT_SIMPLIFIED_RUBBER\n" + f10(2, "1.1E-09", 2000.0, 1.0, 0.0, 0.0, 0.0, 0.0) + f10(0.0, 0.0) + f10(0, 0.0),
+             ("RO·E·PR", "PIDExcept")),
+            ("two", "*MAT_001\n" + f10(2, "7.85E-09", 210000, 0.3) + f10(4, "2.7E-09", 70000, 0.33), ("개체", "PIDExcept"))):
+        d, rc, log = R.run(f"m3_a23_{tag}", {"model.k": e2r_deck(raw)}, e2r_opt())
+        check(f"[A23] {tag}: 예전처럼 🔴 종료 코드 1, 까닭({'·'.join(words)})을 알린다",
+              rc == 1 and R.no_tb(log) and "🔴" in log and all(w in log for w in words), f"rc={rc} " + log[-400:])
+    # 해석한 *MAT_ELASTIC 의 E < 0(카드 1.1) — 예전에도 rc 1, 까닭에 EFUNC 를 밝힌다
+    d, rc, log = R.run("m3_a23_elastic_efunc", {"model.k": e2r_deck("").replace(R.ELASTIC, "*MAT_ELASTIC\n" + f10(1, "7.85E-09", -7, 0.3)
+                                                                                + f10("P")).replace(R.part(2, mid=2) + R.part(3, mid=2),
+                                                                                                    R.part(2) + R.part(3))}, e2r_opt())
+    check("[A23] 해석한 *MAT_ELASTIC E<0(카드 1.1): 🔴 종료 코드 1, 까닭 EFUNC", rc == 1 and R.no_tb(log) and "EFUNC" in log, f"rc={rc} " + log[-300:])
+    # 통과 인클루드(*PreserveIncludes)의 재질 — 카드가 그 인클루드에 있어(읽기 전용 등록, 미룬 일 A02) 강체 사본을 주 출력에 쓰면 같은
+    # MID 가 둘이다. 쓰는 파트가 강체화 대상이면 🔴 rc 1, 제외하면 rc 0(쓰는 파트가 없는 재질 6 은 읽기 전용 등록도 안 된다)
+    keep = ("*KEYWORD\n*PART\nkeep2\n" + f10(2, 1, 5) + "*MAT_ELASTIC\n" + f10(5, "2.70E-09", 70000.0, 0.33)
+            + "*MAT_ELASTIC\n" + f10(6, "2.70E-09", 70000.0, 0.33) + "*END\n")
+    main = ("*KEYWORD\n" + R.node_block(R.cubes(2)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.part(1) + R.SOLID1
+            + R.ELASTIC + "*INCLUDE\nkeep.k\n*END\n")
+    po = lambda exc: e2r_opt(exc).replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode")
+    d, rc, log = R.run("m3_a23_keep", {"model.k": main, "keep.k": keep}, po(""))
+    check("[A23] 통과 인클루드 재질 5 를 쓰는 파트 2: 🔴 종료 코드 1, 까닭(통과 인클루드)·PIDExcept 안내",
+          rc == 1 and R.no_tb(log) and "통과 인클루드" in log and "PIDExcept" in log, f"rc={rc} " + log[-400:])
+    d, rc, log = R.run("m3_a23_keep_exc", {"model.k": main, "keep.k": keep}, po("*PIDExcept,2\n"))
+    t = R.read(d, "model_etor.k")
+    mids = sorted(int(f[0]) for _, _, f in mats(t) if f)
+    check("[A23] 통과 인클루드 + *PIDExcept,2: rc 0, 주 출력 재질은 강체 1 하나뿐(인클루드 재질 5·6 의 사본 없음), *INCLUDE keep.k 그대로",
+          rc == 0 and mids == [1] and rigid_of(t, 1) is not None and "keep.k" in t, f"rc={rc} mids={mids} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a85)
-    for f in (a85, a86):
+    for f in (a85, a86, a23):
         if only and f.__name__ not in only:
             continue
         try:

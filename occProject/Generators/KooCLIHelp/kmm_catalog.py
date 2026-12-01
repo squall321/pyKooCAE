@@ -631,7 +631,7 @@ mode("ELASTIC_TO_RIGID", "모든 변형체 파트를 강체(MAT_RIGID)로 — �
      category="파트·재료", aliases=["rigid", "강체", "강체화", "etor"],
      when=["관심 파트만 변형체로 남기고 나머지를 강체로 바꿔 해석을 가볍게 할 때"],
      syntax=["**ElastictoRigid,<ID>", "*PIDExcept,<pid>[,<pid>...]", "**EndElastictoRigid"],
-     keys=[K("*PIDExcept", "정수 리스트", "없음 (전부 강체)", "강체화에서 제외할 파트")],
+     keys=[K("*PIDExcept", "정수 리스트", "없음 (전부 강체)", "강체화에서 제외할 파트. KMM 이 해석하지 않는 원문 재질(*MAT_001 같은 번호 꼴)은 카드 1 이 MID·RO·E·PR 꼴(*MAT_001·003·020·024)이면 그 칸으로 강체화한다. 종료 코드 1: 제외하지 않은 파트의 재질이 그 밖 원문 꼴·E<0(|E| 는 영률 곡선 번호, 카드 1.1 EFUNC)·통과 인클루드 재질·밀도·영률을 읽지 못한 재질일 때(그 파트를 여기 넣을 것)")],
      examples=[Example("파트 5·7 만 변형체로 남김", _opt("model.k", "ELASTIC_TO_RIGID,1", """**ElastictoRigid,1
 *PIDExcept,5,7
 **EndElastictoRigid"""),

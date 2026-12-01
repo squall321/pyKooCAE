@@ -2997,33 +2997,63 @@ class KooMeshModifier(KooSimulationGenerator):
             if part.mid != 0:
                 curMIDExcept.append(part.mid)
             
-        # 강체로 바꿀 수 없는 파트 — 재질이 KMM 이 해석하지 않은 원문 재질(파트에 재질 객체가 없다)이거나 밀도·영률을 읽지 못한 재질
-        # (일반 KooMaterial 등 — 강체 사본이 RO 0·E 0 이 된다). 예전엔 원문 재질 파트가 하나라도 있으면 제외 여부와 상관없이
-        # AttributeError 로 죽었고, 밀도를 모르는 재질은 RO 0 강체가 됐다 → 원인을 밝혀 멈춘다. 제외 파트는 그대로라 괜찮다
-        bad = []
+        # 강체로 바꿀 수 없는 파트 — 밀도·영률을 읽지 못한 재질(일반 KooMaterial 등 — 강체 사본이 RO 0·E 0 이 된다)·E < 0(|E| 는 영률
+        # 곡선 번호, 카드 1.1 EFUNC)·통과 인클루드의 재질(카드가 그 인클루드에 있어 바꾸면 같은 MID 가 둘), 그리고 원문 재질 가운데 카드 1 이
+        # MID·RO·E·PR 꼴이 아니거나 읽지 못한 것. 예전엔 원문 재질 파트가 하나라도 있으면 제외 여부와 상관없이 AttributeError 로 죽었고,
+        # 밀도를 모르는 재질은 RO 0 강체가 됐다 → 원인을 밝혀 멈춘다. 제외 파트는 그대로라 괜찮다. 카드 1 이 MID·RO·E·PR 인 원문 재질
+        # (*MAT_001·*MAT_024 같은 번호 꼴 등)은 그 칸으로 강체 재질을 만든다(미룬 일 A23 — 예전엔 원문 재질이면 모두 rc 1)
+        bad, rawConv = [], {}   # rawConv = {원문 MID: (키워드, 블록 자리, 제목, RO, E, PR, None)}
         for pid, part in self.dynaImporter.partManager.parts.items():
             if pid in curPIDExcept or type(part).__name__ == "KooPartComposite" or not getattr(part, "mid", 0):
                 continue
             m = getattr(part, "material", None)
+            if m is None:
+                src = rawConv.get(part.mid) or self.advancedModification._RawMaterialRigidSource(part.mid)
+                if src is not None and src[-1] is None:
+                    rawConv[part.mid] = src
+                else:
+                    bad.append((pid, part.mid, src[-1] if src else "KMM 이 해석하지 않은 재질인데 덱 원문에서 그 MID 를 찾지 못했다"))
+                continue
+            if getattr(m, "external_include", None):
+                bad.append((pid, part.mid, f"통과 인클루드 {m.external_include} 의 재질 — 카드가 그 인클루드에 있어 바꾸면 같은 MID 가 둘이 된다"))
+                continue
             try:
-                ok = m is not None and float(m.GetRho()) > 0.0 and float(m.GetE()) > 0.0
+                E = float(m.GetE())
+                ok = float(m.GetRho()) > 0.0 and E > 0.0
             except Exception:
-                ok = False
+                E, ok = None, False
             if not ok:
-                bad.append((pid, part.mid))
+                bad.append((pid, part.mid, "E < 0 — |E| 는 영률 곡선 번호(카드 1.1 EFUNC)라 영률 값이 아니다" if E is not None and E < 0
+                            else "밀도·영률을 읽지 못한 재질이다(강체 사본이 RO 0 이 된다)"))
         if bad:
-            print(f"🔴 ELASTIC_TO_RIGID: (파트, 재질) {bad[:10]}{' …' if len(bad) > 10 else ''} 은 강체 재질로 바꿀 수 없다 — KMM 이 해석하지 "
-                  f"않은 원문 재질이거나 밀도·영률을 읽지 못한 재질이다(강체 사본이 RO 0 이 된다). 그 파트를 PIDExcept 에 넣거나 재질을 "
-                  f"*MAT_ELASTIC·*MAT_PIECEWISE_LINEAR_PLASTICITY 처럼 해석되는 꼴로 바꿀 것 (종료 코드 1)")
+            why = {}
+            for pid, mid, w in bad:
+                why.setdefault(w, []).append((pid, mid))
+            print(f"🔴 ELASTIC_TO_RIGID: (파트, 재질) {[b[:2] for b in bad[:10]]}{' …' if len(bad) > 10 else ''} 은 강체 재질로 바꿀 수 없다 — "
+                  + "; ".join(f"{w} {pm[:5]}{' …' if len(pm) > 5 else ''}" for w, pm in why.items())
+                  + ". 그 파트를 PIDExcept 에 넣거나 재질을 *MAT_ELASTIC·*MAT_PIECEWISE_LINEAR_PLASTICITY 처럼 RO·E·PR 을 읽는 꼴로 바꿀 것 (종료 코드 1)")
             sys.exit(1)
         # 제외 파트와 MID 를 같이 쓰는 강체화 대상 파트 — 그 MID 는 제외 파트용으로 그대로 둬야 하므로,
         # 대상 파트에는 강체 재질을 새 MID 로 따로 만들어 준다(예전에는 강체화도 보존도 안 돼 재질이 사라졌다).
         shared = {}
         for pid, part in self.dynaImporter.partManager.parts.items():
-            if pid not in curPIDExcept and part.mid in curMIDExcept:
+            if pid not in curPIDExcept and part.mid in curMIDExcept and part.mid not in rawConv:
                 shared.setdefault(part.mid, []).append(pid)
-        self.dynaImporter.matManager.ExchangetoRigid(curMIDExcept)     
-        self.dynaImporter.partManager.UpdateMaterial(self.dynaImporter.matManager)   
+        self.dynaImporter.matManager.ExchangetoRigid(curMIDExcept)
+        # 원문 재질 → 같은 MID 의 강체 재질, 원문 블록은 뺀다. 제외 파트와 같이 쓰는 MID 는 원문을 두고 아래에서 새 번호(미룬 일 A23)
+        drop = {}
+        for mid, (kw, bi, title, ro, e, pr, _) in rawConv.items():
+            if mid in curMIDExcept:
+                continue
+            rigid = KooMaterialRigid(mid, "Rigid" + title, ro, e, pr)
+            self.dynaImporter.matManager.AddMaterial(rigid)
+            for part in self.dynaImporter.partManager.parts.values():   # 재질 객체가 없던 파트라 UpdateMaterial 이 건너뛴다
+                if part.mid == mid and getattr(part, "material", None) is None and type(part).__name__ != "KooPartComposite":
+                    part.SetMaterial(rigid)
+            drop.setdefault(kw, set()).add(bi)
+            print(f"ELASTIC_TO_RIGID: 원문 *{kw} MID {mid}(RO {ro:g}·E {e:g}·PR {pr:g}) → *MAT_RIGID, 원문 블록은 뺀다")
+        self.advancedModification._DropRawBlocks(drop)
+        self.dynaImporter.partManager.UpdateMaterial(self.dynaImporter.matManager)
         for mid, pids in shared.items():
             src = self.dynaImporter.matManager.materials[mid]
             rigid = KooMaterialRigid(0, "Rigid" + src.name, src.GetRho(), src.GetE(), src.GetNu())
@@ -3031,6 +3061,16 @@ class KooMeshModifier(KooSimulationGenerator):
             for pid in pids:
                 self.dynaImporter.partManager.parts[pid].SetMaterial(rigid)
             print(f"ELASTIC_TO_RIGID: MID {mid} 를 제외 파트와 같이 쓰는 파트 {pids} → 새 강체 MID {rigid.id}")
+        for mid, (kw, bi, title, ro, e, pr, _) in rawConv.items():
+            if mid not in curMIDExcept:
+                continue
+            pids = [pid for pid, part in self.dynaImporter.partManager.parts.items() if pid not in curPIDExcept and part.mid == mid]
+            rigid = KooMaterialRigid(0, "Rigid" + title, ro, e, pr)
+            self.dynaImporter.matManager.AddMaterial(rigid)
+            for pid in pids:
+                self.dynaImporter.partManager.parts[pid].SetMaterial(rigid)
+            print(f"ELASTIC_TO_RIGID: 원문 *{kw} MID {mid} 를 제외 파트와 같이 쓰는 파트 {pids} → 새 강체 MID {rigid.id}"
+                  f"(RO {ro:g}·E {e:g}·PR {pr:g}), 원문은 제외 파트용으로 둔다")
         self.dynaImporter.constrainedManager.GenerageConstraintforAllRigidBodies(self.dynaImporter.partManager, 1)
         
     

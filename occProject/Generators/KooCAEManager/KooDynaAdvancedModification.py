@@ -4238,6 +4238,84 @@ class KooDynaAdvancedModification:
                         pass
         return out
 
+    # 카드 1 이 MID·RO·E·PR 인 재질(R16 — 이름 꼴과 번호 꼴) → 한 개체의 카드 수. ELASTIC_TO_RIGID 가 원문 재질의 이 칸을 읽어 강체로
+    # 바꾼다. 블록이 이보다 길면 한 블록에 개체가 여럿일 수 있어 건드리지 않는다(미룬 일 A23)
+    _RAW_RIGIDABLE_CARDS = {"MAT_ELASTIC": 1, "MAT_001": 1, "MAT_PLASTIC_KINEMATIC": 2, "MAT_003": 2,
+                            "MAT_RIGID": 3, "MAT_020": 3, "MAT_PIECEWISE_LINEAR_PLASTICITY": 4, "MAT_024": 4}
+
+    def _RawMaterialRigidSource(self, mid):
+        """ELASTIC_TO_RIGID 가 KMM 이 해석하지 않은 원문 재질 MID 를 강체로 바꿀 값 — (키워드, 블록 자리, 제목, RO, E, PR, None), 바꿀 수
+        없으면 (…, 까닭), 덱 원문에 그 MID 가 없으면 None. 카드 1 이 MID·RO·E·PR 인 꼴만 읽는다(_RAW_RIGIDABLE_CARDS — 그 밖 꼴은 둘째
+        칸이 E 가 아닐 수 있다). E < 0 은 |E| 가 영률 곡선 번호(카드 1.1 EFUNC, R16 *MAT_ELASTIC)라 영률로 쓰지 않는다(미룬 일 A23).
+        MID 는 _RawDeckMaterialIDs 와 같은 읽기."""
+        imp = self.dynaImporter
+        raw = getattr(imp.dynaManager, "_raw_keyword_dict", None) or {}
+        fmts_all = getattr(imp.dynaManager, "_block_formats", None) or {}
+        for kw, blocks in raw.items():
+            if (not isinstance(kw, str) or not kw.startswith("MAT_") or kw.startswith(RAW_MAT_NOT_MID)
+                    or getattr(imp, "keywordInterpreted", {}).get(kw, False)):
+                continue
+            k = 1 if kw.endswith("_TITLE") else 0
+            base = kw[:-len("_TITLE")] if k else kw
+            fmts = fmts_all.get(kw, [])
+            for bi, block in enumerate(blocks):
+                rows = [str(r).rstrip("\r\n") for r in block if not str(r).lstrip().startswith("$")]
+                while rows and not rows[-1].strip():   # 끝 빈 줄은 카드가 아니다
+                    rows.pop()
+                if len(rows) <= k:
+                    continue
+                c1 = rows[k]
+                tok = c1[:10].replace(",", " ").split() or c1[:20].replace(",", " ").split()
+                try:
+                    if int(round(float(tok[0]))) != mid:
+                        continue
+                except (IndexError, ValueError, OverflowError):
+                    continue
+                title = rows[0].strip() if k else ""
+                out = lambda ro, e, pr, why: (kw, bi, title, ro, e, pr, why)
+                if base not in self._RAW_RIGIDABLE_CARDS:
+                    return out(None, None, None, f"원문 *{kw} — 카드 1 이 MID·RO·E·PR 꼴인지 몰라 RO·E·PR 칸을 읽지 않는다")
+                w = 20 if (bi < len(fmts) and fmts[bi] == "long") else 10
+                v = ([x.strip() for x in c1.split(",")] if "," in c1 else [c1[j:j + w].strip() for j in range(0, 4 * w, w)]) + [""] * 4
+
+                def num(s, blank=None):
+                    try:
+                        return KooDynaFloat(s, None) if s else blank
+                    except ValueError:   # 잘린 수 등 — 까닭으로 알린다
+                        return None
+                ro, e, pr = num(v[1]), num(v[2]), num(v[3], 0.0)   # 빈 PR 은 R16 기본값 0
+                if e is not None and e < 0:
+                    return out(ro, e, pr, f"원문 *{kw} 의 E < 0 — |E| 는 영률 곡선 번호(카드 1.1 EFUNC)라 영률 값이 아니다")
+                if len(rows) - k > self._RAW_RIGIDABLE_CARDS[base]:
+                    return out(ro, e, pr, f"원문 *{kw} 블록에 카드 {len(rows) - k}줄 — 한 개체는 {self._RAW_RIGIDABLE_CARDS[base]}줄이라 "
+                                          f"한 블록에 개체가 여럿일 수 있다(개체마다 키워드 줄을 따로 쓸 것)")
+                if not (ro and ro > 0.0 and e and e > 0.0 and pr is not None):
+                    return out(ro, e, pr, f"원문 *{kw} 의 RO·E·PR 칸(RO {v[1] or '빈칸'}·E {v[2] or '빈칸'}·PR {v[3] or '빈칸'})을 "
+                                          f"양수로 읽지 못했다")
+                return out(ro, e, pr, None)
+        return None
+
+    def _DropRawBlocks(self, drop):
+        """원문 블록을 지운다 — drop = {키워드: {블록 자리…}}. 블록과 1:1 인 포맷·10칸 절점·출처 목록도 같이(_split_multi_entity_blocks
+        와 같은 목록, 길이가 블록 수와 같을 때만)."""
+        dm = self.dynaImporter.dynaManager
+        raw = getattr(dm, "_raw_keyword_dict", None) or {}
+        metas = [getattr(dm, a, None) for a in ("_block_formats", "_block_tennodes", "_include_sources")]
+        for kw, idx in drop.items():
+            blocks = raw.get(kw)
+            if not blocks or not idx:
+                continue
+            for meta in metas:
+                if isinstance(meta, dict) and isinstance(meta.get(kw), list) and len(meta[kw]) == len(blocks):
+                    meta[kw] = [m for bi, m in enumerate(meta[kw]) if bi not in idx]
+                    if not meta[kw]:
+                        meta.pop(kw)
+            keep = [b for bi, b in enumerate(blocks) if bi not in idx]
+            if keep:
+                raw[kw] = keep
+            else:
+                raw.pop(kw, None)
+
     def _NodeIDsReferencedOutsideElements(self):
         """파트 요소 밖에서 절점을 가리키는 카드의 절점 번호 — 뿌리 요소 매니저(PID 0 *ELEMENT_MASS 등)·절점 셋·절점을 든 경계
         (*BOUNDARY_SPC_NODE·처방 운동 _NODE 등). 요소를 지우며 그 절점까지 지우면 카드가 *NODE 에 없는 절점을 가리킨다(남은 결함 A25)."""
