@@ -207,8 +207,8 @@
 - [x] A140 (M5 발견) TRANSFORM 거울에서 요소·단면·복합재 층 각(BETA·B)을 안 옮김 · M · Z2 → **Z2 4cc94f9·a4d6fca·5f32fcf — R16 Remark 5 대로 층 각 B·요소 BETA 부호(AOPT 2·음수·3 등 조건), 정할 수 없는 꼴 ⚠️. 재질 카드 BETA 는 안 옮김(일부)**
 - [x] A141 (M5 발견) REMESH_TETRA 뒤 지운 절점을 가리키는 절점 셋을 정리 안 함 · S · Z2 → **Z2 9addb8a — _prune_node_sets(지운 절점 빼고 ⚠️, 비면 뺌, 원문 셋은 ⚠️ 만)**
 
-- [ ] A142 (C5 발견) part_doe.file 안의 enabled·apply_step 이 쓰이지 않음(get_apply_step 은 scenario.json 블록만, parse_part_doe 는 파일을 합치기 전에 enabled) · S
-- [ ] A143 (C5 발견, 🔴 조용한 실패) large-scale submit 에서 단계 배열 sbatch 가 실패하면 다음 단계에 --dependency=afterok:FAILED 를 쓴 채 내고 「✅ 모든 Array Job 제출 완료」·종료 0(LargeScaleDOEManager.run_large_scale_workflow, 조절 중 Ctrl-C 도) · S
+- [x] A142 (C5 발견) part_doe.file 안의 enabled·apply_step 이 쓰이지 않음(get_apply_step 은 scenario.json 블록만, parse_part_doe 는 파일을 합치기 전에 enabled) · S · C6 → **C6 fc350a8 — 차례는 scenario.json 블록 값 → 파일 값 → 기본값(true·1), 블록이 enabled false 면 파일을 읽지 않음. Designer 가 상대 경로 file 을 apply_step 에도 풀어 씀. 지금 있는 시나리오(file 을 쓰는 것 없음)는 그대로**
+- [x] A143 (C5 발견, 🔴 조용한 실패) large-scale submit 에서 단계 배열 sbatch 가 실패하면 다음 단계에 --dependency=afterok:FAILED 를 쓴 채 내고 「✅ 모든 Array Job 제출 완료」·종료 0(LargeScaleDOEManager.run_large_scale_workflow, 조절 중 Ctrl-C 도) · S · C6 → **C6 7f3eadb — 못 낸 단계부터(뒤 시나리오도) 내지 않고 낸 배열만 jobs.json(하나도 없으면 안 씀), 리포트 잡 없이 🔴 종료 1. 성공 제출은 C5 15 경로 GOLDEN 그대로**
 
 - [x] A144 (R4 발견) *BOUNDARY_PZEPOT·*CONTACT_ADD_WEAR 가 해석 표시를 세우고도 출력에 안 씀(rc 0 소실, 실제 덱 3450 개에는 없음) · S · M6 → **M6 aae0426 — 두 키워드 원문 그대로 통과. PZEPOT 덱 ID 가 경계 키와 겹쳐 SPC 와 PZEPOT 이 함께 사라지던 것도(같은 꼴 A167)**
 - [x] A145 (R4 발견) 모드가 옵션 값으로 쓰는 제어·DB 칸이 깎임(예: DROP tFinal 0.0012345 → ENDTIM 1.234e-03) — 되살리기가 바뀐 칸만 값 지키는 표기로 · S~M · M6 → **M6 1302efa — KooDeckEcho 가 모드가 바꾼 칸·새 카드 칸을 _keep10 으로(예전 꼴로 정확히 담기면 바이트 그대로)**
@@ -225,12 +225,12 @@
 - [x] A150 (#5 e07) IncludeWallInGeneral 2단계에서 모델 자기 접촉이 두 벌(SINGLE_SURFACE + 새 GENERAL) · F1 → **F1 09e1fc5 — 이어 온 SS_from_GENERAL 에 바닥판을 넣고 새 GENERAL 을 안 만듦**
 - [x] A151 (#7 e11·e24, 🔴) dynain 에 없는 요소·절점을 DTI 가 그대로 둠(침식 요소 되살아남, 강체화 파트가 springback 묶음에서 빠짐) · F1 → **F1 6a96957 — dynain 에 요소가 있는 파트에서 없는 요소(침식)를 빼고 ⚠️, DROP 강체화 파트를 springback PSID 에(R16 *INTERFACE_SPRINGBACK·부록 X 근거)**
 - [x] A152 (#12 e03) 지운 것이 없는데도 *SpecimenModified 를 적어 DTI rc 1 · F1 → **F1 77a018e — 실제로 자르거나 강체로 바꿨을 때만 충격점마다, 문구에 개수**
-- [ ] A153 (#3 e23, 🔴) *RIGIDWALL_PLANAR_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 한 블록 여러 벽의 둘째부터 소실(rc 0) · F2
-- [ ] A154 (#8 e04·e05·e01b) 강체벽 정의 차례가 바뀌어 덱 D2R CODE 1·3 ENTNO 가 다른 벽을 가리킴(해석 벽을 원문 벽보다 먼저, 여러 벽 블록 뒤 다른 종류, DROP 한 각도와 Fast 의 바닥 벽 자리) · F2
-- [ ] A155 (#9 e01·e04b·e18) DROP 원점 이동이 원문 강체벽·*DEFINE_BOX 를 안 옮김(알림 없음, BOXID 벽이 꺼짐) — _shift 를 move_coord_cards 로 · F2
+- [x] A153 (#3 e23, 🔴) *RIGIDWALL_PLANAR_MOVING_FORCES(_ID)·*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY(_ID) 한 블록 여러 벽의 둘째부터 소실(rc 0) · F2 → **F2 1d39d75 — R16 카드 세트대로 나눔(PLANAR_ID 도 — 예전 rc 3), FLAT_DISPLAY 는 끝 세트만 DISPLAY 카드 생략 가능, 세트로 안 맞으면 첫 벽만 + 🔴 rc 3**
+- [x] A154 (#8 e04·e05·e01b) 강체벽 정의 차례가 바뀌어 덱 D2R CODE 1·3 ENTNO 가 다른 벽을 가리킴(해석 벽을 원문 벽보다 먼저, 여러 벽 블록 뒤 다른 종류, DROP 한 각도와 Fast 의 바닥 벽 자리) · F2 → **F2 42156e5 — 리더의 벽 단위 차례(rigidwall_seq)대로 공용 기록기 셋이 씀, 덱에 없던 벽(바닥 벽·가져온 벽)은 덱 벽 뒤(한 각도·Fast 같은 자리). 예전 차례와 같은 덱은 바이트 그대로. DECOMPOSE_K 원문 벽 끼워 쓰기는 남김(A175)**
+- [x] A155 (#9 e01·e04b·e18) DROP 원점 이동이 원문 강체벽·*DEFINE_BOX 를 안 옮김(알림 없음, BOXID 벽이 꺼짐) — _shift 를 move_coord_cards 로 · F2 → **F2 49cc420 — DROP 이동을 평행 이동 Affine 으로 move_coord_cards 에(원문 벽 점·상자·관성 무게중심·해석 벽 XHEV 등 한 번만). TRANSFORM Translation 도 원문 벽이 따라감(회전·거울·배율은 덱 그대로 + ⚠️ — A172)**
 - [x] A156 (#10 e12·e13) 열 이월 정책 구멍 — 한 단계 DROP·DWI DampingSpring 이 사용자 원래 *LOAD_THERMAL_VARIABLE 을 지움, DWI OutsideRigidElement·Part 는 정책을 안 탐 · F1 → **F1 3d88ae1 — 낙하·충격은 KMM 램프 곡선 열하중만 지우고 사용자 원문은 두고 ⚠️, DWI 모든 생성 방식이 정책을 탐**
-- [ ] A157 (#11 e01b·e21) 번호 겹침 — 바닥 벽 RWID = 원문 강체벽 RWID, 바닥판 PID = FLAT_DISPLAY 의 DISPLAY PID · F2
-- [ ] A158 (#13 e10) IMPORT_MERGE_K 가 NSID 0 벽을 알림 없이 옮김(합친 모델 모든 절점 추적) · F2
+- [x] A157 (#11 e01b·e21) 번호 겹침 — 바닥 벽 RWID = 원문 강체벽 RWID, 바닥판 PID = FLAT_DISPLAY 의 DISPLAY PID · F2 → **F2 eedd3b9 — 원문 벽 RWID·표시 파트 PID 를 읽을 때 예약. IMPORT_MERGE_K 는 기준 덱 표시 파트가 있으면 가져온 파트 오프셋이 그 번호도 넘음(그런 덱은 파트 번호가 바뀜)**
+- [x] A158 (#13 e10) IMPORT_MERGE_K 가 NSID 0 벽을 알림 없이 옮김(합친 모델 모든 절점 추적) · F2 → **F2 7334394 — 가져온 벽·기준 덱 벽 가운데 NSID 0(·BOXID 0) 을 ⚠️ 한 줄로, 출력·종료 코드는 그대로**
 - [ ] A163 (F1 발견, 🔴) DWI OutsideRigidElement·Part 가 절점이 모두 경계 밖이면 「밖」 — BoundaryDistance 가 요소 크기보다 작으면 충격 바로 아래 요소까지 강체(S2 덱 판 전체 9요소) · S~M · F3
 - [ ] A164 (F1 발견) DampingSpring 이 지운 것이 없어도 빈 *SET_NODE_LIST 둘과 그것을 가리키는 *BOUNDARY_SPC_SET 을 씀 · S · F3
 - [ ] A165 (F1 발견) DTI 가 바닥판 파트를 지워도 *MAT·*SECTION 이 남아 단계마다 RigidWall 재질이 쌓임 · S · F3
@@ -240,6 +240,14 @@
 - [ ] A169 (M6 발견) KooDynaInt 가 정수 아닌 실수를 말없이 반올림('1.5' → 2, 은행가 반올림) · S
 - [ ] A170 (M6 발견) REMESH 가 대상 아닌 PID(없음·사면체 아님·재질 없음)를 건너뛸 때 🔴 없이 rc 0 · S
 - [ ] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR
+- [ ] A171 (F2 발견) DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM 점을 안 옮김(TRANSFORM 은 cs_trsf 로 옮김) — 국부 좌표계 원점이 제자리 · S
+- [ ] A172 (F2 발견) 원문 강체벽(KMM 이 해석 안 하는 꼴)의 회전·거울·배율은 덱 그대로 + ⚠️(ORTHO D1~D3·MOTION VX~VZ·DEFORM·PRISM/FINITE 거울 모서리) — 평행 이동만 옮김 · S~M
+- [ ] A173 (F2 발견) 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 안 씀 · S
+- [ ] A174 (F2 발견) IMPORT_MERGE_K M3 규칙(기준 덱에 원문 벽이 있으면 가져온 벽 🔴) 까닭 문구가 A154 뒤로 안 맞음 — 풀려면 _merge_raw_d2r 가 원문 벽 수까지 ENTNO 를 밀어야. _raw_blocks(…, "RIGIDWALL_") 가 FORCE_TRANSDUCER 도 원문 벽으로 셈 · S
+- [ ] A175 (F2 발견) DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 씀(원문 벽 끼워 쓰기 없음) — 원문 벽이 앞인 덱은 D2R ENTNO 차례가 다름 · S
+- [ ] A178 (F2 발견, 예전과 같은 한계) *INCLUDE 안의 강체벽은 덱 차례에서 본 파일 벽 뒤로 감 · S
+- [ ] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S
+- [ ] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -267,6 +275,8 @@
 - [x] Z2 → main
 - [x] F1 → main(ddd69e2)
 - [x] M6 → main(fc99745)
+- [x] F2 → main(7334394 — KooRawCoordTransform 요약 줄이 M6 A162 와 겹쳐 손으로 합침, 합친 뒤 f2·m1·m6·m5 통과)
+- [x] C6 → main(fc350a8, F2 와 다른 파일)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
