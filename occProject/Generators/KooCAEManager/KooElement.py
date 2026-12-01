@@ -195,6 +195,59 @@ def element_touches_ball(element, cx, cy, cz, r):
     return len(pts) >= 4 and any(_in_tet(p, a, b, c, d) for a, b, c, d in combinations(pts, 4))
 
 
+def element_top_z_at(element, x, y):
+    """요소 꼴(꼭짓점의 볼록 껍질 — element_touches_ball 과 같은 꼭짓점: 중간 절점·보 방향 절점 N3 은 뺀다)이 (x, y) 를 지나는 연직선과
+    만나는 가장 높은 z — 만나지 않으면 None. DWI 충격점을 충격 위치 아래 시편 윗면에 두는 데 쓴다(미룬 일 A179). 볼록 껍질과 연직선이
+    만나는 곳의 가장 높은 점은 선형 계획(Σλ=1·Σλx=x·Σλy=y 아래 Σλz 최대)의 기저 해라 꼭짓점 셋(xy 로 비춘 삼각형이 (x, y) 를 품는다)
+    이나 둘(비춘 선분이 (x, y) 를 지난다 — 곧추선 면·보)로 된 꼴 위에 있다 — 모두 본다. 그 꼴의 꼭짓점 z 가 모두 같으면 그 값을 그대로
+    (반올림 없이) 돌려준다 — 평평한 판은 절점 z 그대로다."""
+    nodes = [n for n in element.nodes if n is not None]
+    k = _BALL_CORNERS.get(getattr(element, "type", ""), len(nodes))
+    pts, seen = [], set()
+    for n in nodes[:k]:
+        if n.id not in seen:
+            seen.add(n.id)
+            pts.append((n.x, n.y, n.z))
+    if len(pts) < 2:
+        return None
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    span = max(max(xs) - min(xs), max(ys) - min(ys), max(abs(v) for v in xs + ys), 1e-300)
+    eps = 1e-9 * span   # 길이 허용치 — 경계 위 점(이웃 요소와 맞닿은 변 등)은 품는다
+    if x < min(xs) - eps or x > max(xs) + eps or y < min(ys) - eps or y > max(ys) + eps:
+        return None   # 비춘 상자 밖(대부분 여기서 끝난다)
+    from itertools import combinations
+
+    def _z(zs, z):
+        lo, hi = min(zs), max(zs)
+        return lo if lo == hi else min(max(z, lo), hi)
+    best = None
+    for a, b, c in combinations(pts, 3):
+        det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        if abs(det) <= eps * span:
+            continue   # 비춘 넓이 0(곧추선 꼴) — 아래 선분이 본다
+        lb = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det
+        lc = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det
+        la = 1.0 - lb - lc
+        if min(la, lb, lc) < -1e-9:
+            continue
+        z = _z((a[2], b[2], c[2]), la * a[2] + lb * b[2] + lc * c[2])
+        best = z if best is None else max(best, z)
+    for a, b in combinations(pts, 2):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L2 = dx * dx + dy * dy
+        if L2 <= eps * eps:   # 비추면 한 점(곧추선 선분)
+            if (x - a[0]) ** 2 + (y - a[1]) ** 2 <= eps * eps:
+                z = max(a[2], b[2])
+                best = z if best is None else max(best, z)
+            continue
+        t = ((x - a[0]) * dx + (y - a[1]) * dy) / L2
+        if t < -1e-9 or t > 1.0 + 1e-9 or (x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2 > eps * eps:
+            continue
+        z = _z((a[2], b[2]), a[2] + t * (b[2] - a[2]))
+        best = z if best is None else max(best, z)
+    return best
+
+
 class Element:
     def __init__(self,id=0):
         self.id = id

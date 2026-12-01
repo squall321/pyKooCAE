@@ -4936,7 +4936,10 @@ class KooDynaAdvancedModification:
             
              
                 
-            impactPoint = [locX[i], locY[i], zMax]
+            # 충격점(BoundaryDistance 공 중심) — 충격 위치 아래 시편 윗면. 예전엔 모델 전체 zMax 라 판보다 높은 파트가 있으면 공이 충격 자리에
+            # 닿지 않았다(미룬 일 A179). 공 판정을 할 때만 본다 — BoundaryDistance 0 이면 쓰지 않는다(예전 그대로)
+            impactPoint = [locX[i], locY[i], self._DwiImpactPointZ(locX[i], locY[i], boundaryBox, mode, velocity[2], tfinal)
+                           if stressWaveDistance != 0.0 else zMax]
             self.dynaImporter.SyncronizeMaxID()          
             if stressWaveDistance != 0.0:
                 exceptPIDs = {}
@@ -5076,6 +5079,43 @@ class KooDynaAdvancedModification:
         print(f"DROP_WEIGHT_IMPACT_TEST {mode}: 덱이 원래 모델 좌표에서 ({sh[0]:g}, {sh[1]:g}, {sh[2]:g}) 옮겨져 있다(앞 단계 DROP 원점 이동 — "
               f"*COMMENT {_ORIGIN_MARK}) — 충격점 LocationX·Y(원래 좌표)를 그만큼 옮겨 친다: {pairs}")
         return nx, ny
+
+    def _DwiImpactPointZ(self, x, y, box, mode, vz=0.0, tfinal=0.0):
+        """충격점(BoundaryDistance 공 중심) 높이 — 충격 위치 (x, y) 아래 시편 윗면: 시편 파트 요소 꼴이 (x, y) 연직선과 만나는 가장 높은 점
+        (KooElement.element_top_z_at — 절점 좌표, 셸은 중립면). (x, y) 는 충격체를 놓는 자리와 같은 목록(_DwiDeckLocations 로 옮긴 덱 좌표,
+        A148)이다 — 충격체는 그 위(구 중심 zMax + 반지름 + OffsetDistance, 원통 앞면 zMax + OffsetDistance)에 놓여 −z 로 떨어지므로 시편에
+        처음 닿는 곳이 (x, y) 아래 시편 윗면이다. 예전엔 모델 전체 zMax(box[5]) 라 판보다 높은 다른 파트가 있으면 공 중심이 충격 자리 위에
+        떠, BoundaryDistance 가 그 틈보다 작으면 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 시편 윗면이 zMax 와 같으면(반올림
+        안) zMax 그대로, (x, y) 아래에 시편 요소가 없으면(충격 위치가 시편 밖) zMax 그대로 두고 알린다. vz·tfinal 은 충격체가 더 떨어지는
+        틈을 알릴 때 쓴다(충격체 자리는 예전 그대로)."""
+        from KooCAEManager.KooElement import element_top_z_at
+        pm = self.dynaImporter.partManager
+        zMax = box[5]
+        top = None
+        for pid in (getattr(self, "_dwiSpecPIDs", None) or set(pm.parts)):
+            part = pm.parts.get(pid)
+            if part is None:
+                continue
+            for e in part.elementManager.elements.values():
+                z = element_top_z_at(e, x, y)
+                if z is not None and (top is None or z > top):
+                    top = z
+        if top is None:
+            print(f"  DWI {mode}: 충격 위치 ({x:g}, {y:g}) 아래에 시편 요소가 없다(시편 밖) — 충격점 높이는 예전처럼 모델 맨 위 z {zMax:g}")
+            return zMax
+        size = max(box[3] - box[0], box[4] - box[1], box[5] - box[2], abs(zMax), 1.0)
+        if top >= zMax - 1e-9 * size:
+            return zMax
+        print(f"  DWI {mode}: 충격점을 충격 위치 ({x:g}, {y:g}) 아래 시편 윗면 z {top:g} 에 둔다 — 모델 맨 위 z {zMax:g} 는 다른 자리(판보다 "
+              f"높은 파트 등)라 거기에 두면 BoundaryDistance 공이 충격 자리에 닿지 않는다(미룬 일 A179)")
+        gap, down = zMax - top, -float(vz)
+        if down > 0.0 and tfinal and gap / down >= tfinal:
+            print(f"  ⚠️ DWI {mode}: 충격체는 예전처럼 모델 맨 위(z {zMax:g}) 위에 놓여 충격 자리 시편 윗면까지 {gap:g} 를 더 떨어진다 — "
+                  f"초기 속도 {down:g} 로 {gap / down:g} 뒤라 TFinal {tfinal:g} 안에 닿지 않는다. 충격 위치·TFinal 을 확인할 것")
+        else:
+            print(f"  DWI {mode}: 충격체는 예전처럼 모델 맨 위(z {zMax:g}) 위에 놓여 충격 자리 시편 윗면까지 {gap:g} 를 더 떨어진다"
+                  + (f"(초기 속도 {down:g} 로 {gap / down:g} 뒤에 닿는다)" if down > 0.0 else ""))
+        return top
 
     def _DwiRigidifiedReason(self, mode, distance):
         """OutsideRigid* 가 이 충격점에서 강체로 바꾼 시편(시편 파트의 강체 짝 파트에 든 요소)을 세어 *SpecimenModified 까닭 글을 —
@@ -5627,7 +5667,9 @@ class KooDynaAdvancedModification:
             
              
                 
-            impactPoint = [locX[i], locY[i], zMax]
+            # 충격점 — 충격 위치 아래 시편 윗면(미룬 일 A179, OutsideRigid* 와 같다). 바깥 잘라 내기·댐퍼 방향이 이 점을 쓴다
+            impactPoint = [locX[i], locY[i], self._DwiImpactPointZ(locX[i], locY[i], boundaryBox, "DampingSpring", velocity[2], tfinal)
+                           if stressWaveDistance != 0.0 else zMax]
                     
             boundaryNodes = [] 
             removedElemList = {}

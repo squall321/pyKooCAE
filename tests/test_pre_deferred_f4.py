@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# 전처리 미룬 일 묶음 F4(DWI 충격점 높이·곡선 쌓임·경계 번호·DTI 경계 두 벌)를 작은 덱으로 판정하는 시험
+"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 F4 — F3 가 고치다 찾은 것.
+
+  [A179] (F3 발견) DWI 충격점(BoundaryDistance 공 중심) z 가 모델 전체 zMax 라, 판(시편)보다 높은 다른 파트가 있으면 공 중심이 충격
+         자리 위에 떠 BoundaryDistance 가 그 틈보다 작으면 충격 자리 요소까지 강체로 바뀌거나(OutsideRigidElement·Part) 지워졌다
+         (DampingSpring — 시편이 통째로 사라졌다) → 충격 위치 LocationX·Y(A148 로 옮긴 덱 좌표 — 충격체를 놓는 자리와 같은 목록) 아래
+         시편 윗면(시편 요소 꼴이 그 연직선과 만나는 가장 높은 점)을 충격점으로 쓴다. 시편 윗면이 zMax 이면 예전 그대로
+
+실행: venv312/bin/python tests/test_pre_deferred_f4.py [항목…]   (항목 없으면 모두 — 예: a179)
+수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
+LS-DYNA 없이 판정한다 — dynain 은 앞 단계 덱 절점을 옮기고 초기 응력 카드를 단 것으로 대신한다.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_v131_review as R   # noqa: E402 — 실행·읽기·덱 조각을 같이 쓴다
+import test_cumulative_chain as C   # noqa: E402 — DTI 실행·Run 폴더 읽기·DWI 옵션을 같이 쓴다
+import test_pre_deferred_f3 as F3   # noqa: E402 — 요소 PID 읽기·솔리드 판·사각형 거리를 같이 쓴다
+
+FAILS = []
+f10 = R.f10
+
+
+def check(name, cond, detail=""):
+    print("  %-104s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, detail))
+
+
+def child(code, timeout=600):
+    """KMM 모듈을 자식 프로세스로 — 옛 코드(KMM_GEN)로도 같은 시험을 돌린다. (종료 코드, RESULT json, 출력)."""
+    r = subprocess.run([R.PY, "-c", code, str(R.GEN)], capture_output=True, text=True, timeout=timeout, env=R.ENV)
+    got = None
+    for ln in r.stdout.splitlines():
+        if ln.startswith("RESULT "):
+            got = json.loads(ln[7:])
+    return r.returncode, got, r.stdout + r.stderr
+
+
+# ── A179 DWI 충격점 높이 ────────────────────────────────────────────────────────────────────────────────────────
+A179_UNIT = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+try:
+    from KooCAEManager.KooElement import element_top_z_at as T
+except ImportError:
+    print("RESULT " + json.dumps({"missing": True})); sys.exit(0)
+class N:
+    def __init__(s, i, x, y, z): s.id, s.x, s.y, s.z = i, x, y, z
+class E:
+    def __init__(s, typ, pts): s.type, s.nodes = typ, [N(k + 1, *p) for k, p in enumerate(pts)]
+sq = E("QUAD4", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])
+sq25 = E("QUAD4", [(0, 0, 2.5), (1, 0, 2.5), (1, 1, 2.5), (0, 1, 2.5)])
+tilt = E("QUAD4", [(0, 0, 0), (1, 0, 0.5), (1, 1, 0.5), (0, 1, 0)])
+warp = E("QUAD4", [(0, 0, 0), (1, 0, 0.3), (1, 1, 0), (0, 1, 0.3)])
+cube = E("HEXA8", [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
+tet = E("HEXA8", [(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2)] + [(0, 0, 2)] * 4)
+tet.nodes[4:] = [tet.nodes[3]] * 4                       # 퇴화 육면체 꼴 사면체(N4 = N5..N8)
+wall = E("QUAD4", [(1, 0, 0), (1, 1, 0), (1, 1, 2), (1, 0, 2)])   # 곧추선 셸(x = 1 면)
+beam = E("LINE3", [(0, 0, 1), (2, 0, 1), (1, 5, 9)])     # 보 — N3 은 방향 절점(요소 꼴이 아니다)
+tet10 = E("TETRA10", [(0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 2), (9, 9, 9), (9, 9, 9), (9, 9, 9), (9, 9, 9), (9, 9, 9), (9, 9, 9)])
+pt = E("POINT", [(0.5, 0.5, 3.0)])
+got = {
+    "sq_mid": T(sq, 0.5, 0.5), "sq_corner": T(sq, 0.0, 0.0), "sq_edge": T(sq, 1.0, 0.5), "sq_out": T(sq, 1.5, 0.5),
+    "sq25_exact": T(sq25, 0.3, 0.7), "tilt_mid": T(tilt, 0.5, 0.5), "warp_mid": T(warp, 0.5, 0.5),
+    "cube_top": T(cube, 0.5, 0.5), "tet_face": T(tet, 0.5, 0.5), "wall_on": T(wall, 1.0, 0.5), "wall_off": T(wall, 1.1, 0.5),
+    "beam_on": T(beam, 1.0, 0.0), "beam_off": T(beam, 1.0, 0.3), "beam_dir_node": T(beam, 1.0, 3.0),
+    "tet10_mid_nodes": T(tet10, 5.0, 5.0), "point": T(pt, 0.5, 0.5),
+}
+print("RESULT " + json.dumps(got))
+"""
+A179_WANT = {"sq_mid": 0.0, "sq_corner": 0.0, "sq_edge": 0.0, "sq_out": None, "sq25_exact": 2.5, "tilt_mid": 0.25, "warp_mid": 0.3,
+             "cube_top": 1.0, "tet_face": 1.0, "wall_on": 2.0, "wall_off": None, "beam_on": 1.0, "beam_off": None, "beam_dir_node": None,
+             "tet10_mid_nodes": None, "point": None}
+EXACT = ("sq_mid", "sq_corner", "sq_edge", "sq25_exact", "cube_top")   # 꼭짓점 z 가 모두 같은 꼴 — 반올림 없이 그 값 그대로
+
+
+def bump(x0, y0, h, size=0.4, nid0=200, eid=300, pid=3):
+    """판 위에 선 높은 육면체 파트(덱 조각) — (x0, y0)..(x0+size, y0+size), z 0..h."""
+    pts = [(x0, y0, 0.0), (x0 + size, y0, 0.0), (x0 + size, y0 + size, 0.0), (x0, y0 + size, 0.0),
+           (x0, y0, h), (x0 + size, y0, h), (x0 + size, y0 + size, h), (x0, y0 + size, h)]
+    return ("*NODE\n" + "".join(f"{nid0 + k:8d}{x:16.6f}{y:16.6f}{z:16.6f}\n" for k, (x, y, z) in enumerate(pts))
+            + "*ELEMENT_SOLID\n" + f"{eid:8d}{pid:8d}" + "".join(f"{nid0 + k:8d}" for k in range(8)) + "\n" + R.part(pid, 9, 1, "bump")
+            + "*SECTION_SOLID\n" + f10(9, 1))
+
+
+def map_nodes(deck, f):
+    """*NODE 블록 절점 줄(8칸 번호 + 16칸 x·y·z)만 f(번호, x, y, z) → (x, y, z) 로 바꾼 덱 글."""
+    out, inside = [], False
+    for ln in deck.splitlines():
+        if ln.startswith("*"):
+            inside = ln.split()[0].upper() == "*NODE"
+        elif inside and ln.strip() and not ln.startswith("$"):
+            x, y, z = f(int(ln[:8]), float(ln[8:24]), float(ln[24:40]), float(ln[40:56]))
+            ln = ln[:8] + f"{x:16.6f}{y:16.6f}{z:16.6f}" + ln[56:]
+        out.append(ln)
+    return "\n".join(out) + "\n"
+
+
+BUMP = C.PLATE.replace("*END\n", bump(2.6, 2.6, 2.0) + "*END\n")     # 3×3 판(z 0) + 판 구석 위 높이 2 의 파트
+TILT = map_nodes(C.PLATE, lambda n, x, y, z: (x, y, 0.5 * x))         # z = 0.5·x 로 기운 판
+
+
+def plate_el(t, kw="*ELEMENT_SHELL", n=9):
+    return {e: p for e, p in F3.pids(t, kw).items() if e <= n}
+
+
+def dwi_run(tag, model, mode, bd, x=1.5, y=1.5, deck="DropWeightImpactTestSet.k"):
+    o = C.dwi_opt(mode, C.IMPS[0][1], f"BoundaryDistance,{bd}\n").replace("LocationX,1.5\nLocationY,1.5\n", f"LocationX,{x}\nLocationY,{y}\n")
+    d, rc, log = R.run(tag, {"model.k": model}, o)
+    rs = C.runs_of(d, deck)
+    return rc, log, (rs[0][1] if rs else ""), (rs[0][2] if rs else "")
+
+
+def damper_nodes(t):
+    """DampingSpring 댐퍼 보(*ELEMENT_BEAM)의 경계 절점 N1 과 고정 끝 N2·가운데 N3 좌표 — 반올림한 (N1, N2, N3) 모음."""
+    nd = R.nodes(t)
+    xyz = lambda n: tuple(round(c, 6) for c in nd.get(n, (None,) * 3))
+    return sorted((xyz(v[0][1][0]), xyz(v[0][1][1]), xyz(v[0][1][2])) for e, v in R.elements(t, "*ELEMENT_BEAM").items()
+                  if e > 0 and len(v[0][1]) >= 3)
+
+
+def a179():
+    print("[A179] DWI 충격점(공 중심)은 충격 위치 아래 시편 윗면 — 판보다 높은 파트가 다른 자리에 있어도 충격 자리 요소가 남는다")
+    rc, got, log = child(A179_UNIT)
+    bad = {k: (got or {}).get(k) for k in A179_WANT
+           if not (got and ((A179_WANT[k] is None and got.get(k) is None) or
+                            (A179_WANT[k] is not None and got.get(k) is not None and abs(got[k] - A179_WANT[k]) <= 1e-12)))}
+    exact = got and all(got.get(k) == A179_WANT[k] for k in EXACT)
+    check("[A179] element_top_z_at — 셸 면·꼭짓점·변·밖, 기운·뒤틀린 셸, 솔리드 윗면, 퇴화 사면체, 곧추선 셸, 보(방향 절점 뺌), 중간 절점, 점",
+          rc == 0 and not bad and bool(exact), f"rc={rc} 틀림 {bad} 정확 {exact} " + log[-300:])
+    near = {2, 4, 5, 6, 8}   # 3×3 판 (1.5, 1.5)·0.6 — 충격 요소와 변 이웃(F3 A163 의 정답 셈)
+    # 판보다 높은 파트(2.6..3.0 위, 높이 2)가 있는 판 — 예전엔 공 중심 z 2 라 판에 닿지 않아 판 전체가 강체가 되거나 지워졌다
+    rc0, _, t0, _ = dwi_run("f4_a179_ref_ore", C.PLATE, "OutsideRigidElement", 0.6)
+    ref = plate_el(t0)
+    rc1, log1, t1, txt1 = dwi_run("f4_a179_ore", BUMP, "OutsideRigidElement", 0.6)
+    el = plate_el(t1)
+    bp = F3.pids(t1, "*ELEMENT_SOLID").get(300)
+    soft = lambda m: {e for e, p in m.items() if p == 1}
+    check("[A179] OutsideRigidElement 판 + 높은 파트(0.6): 판은 높은 파트 없는 판과 같이 충격 요소·변 이웃이 변형체, 구석·높은 파트만 강체",
+          rc0 == rc1 == 0 and len(el) == len(ref) == 9 and soft(el) == soft(ref) == near and bp not in (None, 3)
+          and "5개" in ",".join(C.directive(txt1, "SpecimenModified") or []), f"rc={rc0}/{rc1} {el} ref={ref} 높은 파트={bp} " + log1[-300:])
+    check("[A179] 충격점을 시편 윗면에 둔다고 알리고, 충격체가 TFinal 안에 닿지 않는다(예전 그대로 zMax 위)는 ⚠️ 를 낸다",
+          "미룬 일 A179" in log1 and any("⚠️" in ln and "TFinal" in ln for ln in log1.splitlines()), log1[-500:])
+    rc0, _, t0, _ = dwi_run("f4_a179_ref_ds", C.PLATE, "DampingSpring", 0.6)
+    rc1, log1, t1, txt1 = dwi_run("f4_a179_ds", BUMP, "DampingSpring", 0.6)
+    spec_nodes = set(range(1, 17)) | set(range(200, 208))
+    check("[A179] DampingSpring 판 + 높은 파트(0.6): 판 요소는 높은 파트 없는 판과 같이 5개 남고 높은 파트만 더 지운다(예전엔 시편이 통째로 사라졌다)",
+          rc0 == rc1 == 0 and set(plate_el(t1)) == set(plate_el(t0)) == near and 300 not in F3.pids(t1, "*ELEMENT_SOLID"),
+          f"rc={rc0}/{rc1} {plate_el(t1)} ref={plate_el(t0)} " + log1[-300:])
+    check("[A179] DampingSpring 댐퍼 보가 높은 파트 없는 판과 같은 자리(충격점에서 판 면 방향으로 — 예전엔 떠 있는 중심에서 아래로 기울었다)",
+          damper_nodes(t1) == damper_nodes(t0) and len(damper_nodes(t1)) > 0, f"{damper_nodes(t1)[:3]} ref={damper_nodes(t0)[:3]}")
+    rc1, log1, t1, txt1 = dwi_run("f4_a179_orp", BUMP, "OutsideRigidPart", 0.6)
+    el = plate_el(t1)
+    check("[A179] OutsideRigidPart 판 + 높은 파트(0.6): 판(충격 자리)은 그대로, 높은 파트만 강체 — *SpecimenModified(파트 3)",
+          rc1 == 0 and len(el) == 9 and all(p == 1 for p in el.values()) and F3.pids(t1, "*ELEMENT_SOLID").get(300) not in (None, 3)
+          and "파트 3" in ",".join(C.directive(txt1, "SpecimenModified") or []), f"rc={rc1} {el} {C.directive(txt1, 'SpecimenModified')} " + log1[-300:])
+    # 솔리드 판(윗면 z 1) 옆에 높이 3 의 파트 — 충격점은 솔리드 판 윗면
+    block = F3.hexblock(3, 3).replace("*END\n", bump(4.0, 0.0, 3.0) + "*END\n")
+    rc1, log1, t1, _ = dwi_run("f4_a179_solid", block, "OutsideRigidElement", 0.6)
+    el = {e: p for e, p in F3.pids(t1, "*ELEMENT_SOLID").items() if e <= 9}
+    check("[A179] OutsideRigidElement 솔리드 판 + 옆의 높은 파트(0.6): 윗면에 충격점이 든 육면체 5 와 변 이웃이 변형체(예전엔 모두 강체)",
+          rc1 == 0 and len(el) == 9 and {e for e, p in el.items() if p == 1} == near, f"rc={rc1} {el} " + log1[-300:])
+    # 기운 판(z = 0.5·x) — 충격 위치 (1.5, 1.5) 아래 시편 윗면 z 0.75. 예전엔 zMax 1.5 라 판 면까지 0.67 로 공(0.6)이 판에 닿지 않았다
+    s = 1.25 ** 0.5
+    near_t = {3 * i + j + 1 for i in range(3) for j in range(3) if F3.rect_d(1.5 * s, 1.5, j * s, i, (j + 1) * s, i + 1) <= 0.6}
+    rc1, log1, t1, _ = dwi_run("f4_a179_tilt", TILT, "OutsideRigidElement", 0.6)
+    el = plate_el(t1)
+    check("[A179] (정답 셈) 기운 판 (1.5, 1.5)·0.6 — 판 면 안 거리로 공에 닿는 요소 = 5·2·4·6·8", near_t == near, f"{near_t}")
+    check("[A179] OutsideRigidElement 기운 판(z = 0.5·x, 0.6): 충격점이 판 면 위(z 0.75) — 공에 닿는 요소가 변형체, 나머지 강체(예전엔 모두 강체)",
+          rc1 == 0 and len(el) == 9 and {e for e, p in el.items() if p == 1} == near_t, f"rc={rc1} {el} " + log1[-300:])
+    # 높은 파트 위를 친다 — 그 윗면이 zMax 라 예전 그대로(높은 파트만 변형체, 판은 공에 닿지 않아 강체)
+    rc1, log1, t1, _ = dwi_run("f4_a179_top", BUMP, "OutsideRigidElement", 0.6, 2.8, 2.8)
+    el = plate_el(t1)
+    check("[A179] 높은 파트 윗면(2.8, 2.8)을 친다: 충격점 = 그 윗면 = zMax(예전 그대로) — 높은 파트는 변형체, 판은 모두 강체, A179 알림 없음",
+          rc1 == 0 and F3.pids(t1, "*ELEMENT_SOLID").get(300) == 3 and len(el) == 9 and all(p != 1 for p in el.values()) and "미룬 일 A179" not in log1,
+          f"rc={rc1} {el} " + log1[-300:])
+    # 충격 위치가 시편 밖 — 예전처럼 zMax 를 쓰고 알린다
+    rc1, log1, t1, _ = dwi_run("f4_a179_out", BUMP, "OutsideRigidElement", 0.6, 10.0, 10.0)
+    el = plate_el(t1)
+    check("[A179] 충격 위치가 시편 밖(10, 10): 예전처럼 모델 맨 위 z 를 쓰고 「시편 밖」을 알린다 — 판 모두 강체(예전과 같다)",
+          rc1 == 0 and len(el) == 9 and all(p != 1 for p in el.values()) and "시편 밖" in log1, f"rc={rc1} {el} " + log1[-300:])
+    # A148 원점 이동 표지가 든 덱 — 충격체를 놓는 자리와 같은 옮긴 좌표 아래를 충격점으로(원래 좌표 (1.5, 1.5) → 덱 (0, 0))
+    moved = map_nodes(BUMP, lambda n, x, y, z: (x - 1.5, y - 1.5, z)).replace("*END\n", "*COMMENT\nKMM_ORIGIN_SHIFT -1.5 -1.5 0.0\n*END\n")
+    rc1, log1, t1, _ = dwi_run("f4_a179_mark", moved, "OutsideRigidElement", 0.6)
+    el = plate_el(t1)
+    nd = R.nodes(t1)
+    imp = [v for k, v in nd.items() if k not in spec_nodes and v[2] > 2.0 + 1e-6]
+    cx = ((min(v[0] for v in imp) + max(v[0] for v in imp)) / 2, (min(v[1] for v in imp) + max(v[1] for v in imp)) / 2) if imp else None
+    check("[A148·A179] 원점 이동 표지 덱(원래 (1.5, 1.5) → 덱 (0, 0)): 충격체 중심 x·y 와 충격점이 같은 자리 — 그 아래 판 요소 5·변 이웃이 변형체",
+          rc1 == 0 and cx is not None and abs(cx[0]) < 0.02 and abs(cx[1]) < 0.02 and {e for e, p in el.items() if p == 1} == near,
+          f"rc={rc1} 충격체 중심={cx} {el} " + log1[-300:])
+
+
+if __name__ == "__main__":
+    only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a179)
+    for f in (a179,):
+        if only and f.__name__ not in only:
+            continue
+        try:
+            f()
+        except Exception as e:   # 한 묶음이 죽어도 나머지는 본다(수정 전 코드로 돌릴 때)
+            import traceback
+            traceback.print_exc()
+            check(f"{f.__name__} 실행", False, repr(e))
+    print(f"\n판정 {'모두 통과' if not FAILS else str(len(FAILS)) + '건 실패'}")
+    for x in FAILS:
+        print("  FAIL", x[:500])
+    sys.exit(1 if FAILS else 0)
