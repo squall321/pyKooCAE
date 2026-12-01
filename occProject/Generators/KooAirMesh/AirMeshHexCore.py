@@ -16,7 +16,6 @@
 
 박스 벽은 모두 코어 육면체 면(사각형)이어야 한다 — 버퍼가 벽에 닿으면 폴백(패딩 하한 (buffer_layers+2)·h).
 """
-import math
 import time
 
 import gmsh
@@ -25,6 +24,8 @@ import trimesh
 from scipy import ndimage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+
+from KooAirMesh.AirMeshCore import _winding   # 감김수 — air.stl 방향 보정과 같은 것(미룬 일 A107)
 
 GMSH_TRI3, GMSH_QUAD4, GMSH_TET4, GMSH_HEX8, GMSH_PYR5 = 2, 3, 4, 5, 7
 BUFFER_MODEL = "airmesh_hexcore_buffer"
@@ -580,18 +581,6 @@ def _assert_closed_manifold(tris, what):
 def _signed_volume(xyz, tris):
     a, b, c = xyz[tris[:, 0]], xyz[tris[:, 1]], xyz[tris[:, 2]]
     return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6.0)
-
-
-def _winding(p, xyz, tris):
-    """점 p 의 감김수(닫힌·한결 방향 삼각형 면) — 안 ±1, 밖 0 (Van Oosterom–Strackee 입체각)."""
-    a = xyz[tris[:, 0]] - p
-    b = xyz[tris[:, 1]] - p
-    c = xyz[tris[:, 2]] - p
-    la, lb, lc = (np.linalg.norm(x, axis=1) for x in (a, b, c))
-    det = np.einsum("ij,ij->i", a, np.cross(b, c))
-    div = la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la \
-        + np.einsum("ij,ij->i", c, a) * lb
-    return float(np.arctan2(det, div).sum() * 2.0 / (4.0 * math.pi))
 
 
 # ---------------------------------------------------------------------------

@@ -334,7 +334,7 @@ python -c "import json;print(json.load(open('$OUT/airmesh_report.json'))['status
 
 ## 7. 주의사항 (실증 기반)
 
-- **P1 orientation.** gmsh가 쓰는 air STL의 cavity 법선은 솔리드-외향이라 signed volume이 틀어진다. `fix_orientation`(기본 on)이 중첩 깊이 홀짝 규칙으로 보정한다 — 밀폐 하우징의 내부 보이드, 분리 공기영역까지 처리한다. **끄지 말 것.**
+- **P1 orientation.** gmsh가 쓰는 air STL의 cavity 법선은 솔리드-외향이라 signed volume이 틀어진다. `fix_orientation`(기본 on)이 중첩 깊이 홀짝 규칙으로 보정한다 — 밀폐 하우징의 내부 보이드, 분리 공기영역까지 처리한다. 셸 포함은 감김수(입체각)로 본다(rtree 불필요 — 2026-12-01 전에는 rtree 가 없으면 bbox 로 근사해 bbox 만 겹치는 공동 셸의 법선이 틀렸다). **끄지 말 것.**
 - **`heal: "always"` 금지 권장.** 깨끗한 형상에 healShapes를 강제하면 구면이 주기면으로 재구성되어 메시가 불가능해진다(`Impossible to mesh periodic surface`). 기본 `auto`를 유지한다.
 - **불리언 재시도 사다리.** eps-pad(1e-3·diag, 형상 무손상) → 힐링(최후 수단) 순이다. 재시도 시 유효 bbox가 분류·리포트에 반영된다.
 - **체적 검증.** 이산 기대값(box − 이산 cavity) 대비로 판정하고 CAD 차이는 faceting 오차로 별도 보고한다. 조대 메시는 에러가 아니라 경고+클램프다.
@@ -371,4 +371,3 @@ cd /home/koopark/serviceApptainers/appt313/opt/pyKooCAE
 ## 10. 범위 밖 (v1 미구현)
 
 - `mesh.mode: "hex_core"` 는 2026-12-01 구현했다([E10](#e10-헥사-코어--피라미드-전이-meshmode-hex_core)·[§4](#meshmode-hex_core-헥사-코어)). 남은 범위 밖: 코어의 국부 세분(코어는 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 폴백).
-- ⚠ air.stl 방향 보정은 rtree 가 없으면 셸 포함을 bbox 로 근사한다 — bbox 가 겹치는 공동 셸(ECAD 트레이스 등)은 법선이 틀릴 수 있다(tetra·hex_core 같음, 체적 검증의 signed volume 이 틀어진다).

@@ -142,3 +142,20 @@ T1 골든예제 run.sh e2e / T2 밀폐 보이드 orientation / T3 다중 솔리�
 ### 남은 것
 - 코어 국부 세분(지금은 균일 칸), 버퍼가 박스 벽에 닿는 배치(패딩 부족 — 지금은 폴백), 컴파일 KAM(Nuitka) 스모크(scipy.sparse.csgraph 등 — 다음 빌드).
 - 매뉴얼 html(airmesh.html)은 표·§10 만 손봤다 — 새 §4 하위 절은 md 에만.
+
+## 2026-12-01 — air.stl 방향 보정의 셸 포함을 감김수로 (전처리 미룬 일 A107)
+
+시험 `tests/test_pre_deferred_k3.py` [A107].
+
+### 결정과 이유
+1. **포함 판정 = 감김수(입체각) > 0.5.** `trimesh.contains` 는 rtree 가 있어야 돈다 — venv312·컴파일 KAM 에는 없어 늘 예외 → bbox 근사였다. rtree 를 들이지 않고 numpy 만으로 본다.
+2. **`_winding` 을 AirMeshCore 로 옮기고 헥사 코어가 그것을 import 한다.** tetra 경로가 AirMeshHexCore(scipy.ndimage·csgraph)를 읽지 않게 — 컴파일 KAM 의 scipy 묶음은 아직 빌드 스모크 전이다. 함수 본문은 그대로(`math.pi` → `np.pi`, 같은 값).
+3. **탐침(셸의 첫 꼭짓점)과 bbox 앞 검사는 그대로.** 판정이 바뀌는 건 「bbox 안인데 감김수 0」인 셸뿐이라 bbox 가 맞던 입력은 산출이 바이트 같다(골든 예제 msh·STL 넷, 합성 형상 여덟 tetra·hex_core).
+
+### 실측
+- 합성: L 자 솔리드 홈 속 상자·틀 구멍 속 상자 — 예전 air.stl 부호 체적 +0.66%·+0.45%(상자 셸이 안 뒤집힘) → 해석값과 2e-8.
+- ECAD CU.stp(padding 0.7, h 0.15, size_guard 끔, delaunay): 셸 76 — 예전엔 공동 75 중 12 가 안 뒤집혀 air.stl 70.3159(+0.084%), 이제 75 모두 뒤집혀 70.256646 = .msh 사면체 체적 합 70.256630(상대 2e-7). 출력 단계 1.73 → 1.79초.
+
+### 찾은 기존 결함(고치지 않음 — 보고만)
+- **이산 기대값 대조(P2)가 방향 보정 안 한 cavity.stl 부호 체적을 쓴다.** cavity.stl 은 gmsh 가 쓴 그대로라 셸 부호·감김이 고르지 않다(CU.stp 75 셸 — 부호 반대 하나, 셸 안 감김이 엇갈린 것 하나). 그래서 `air_discrete_vs_expected_pct` 가 −1.9% 로 「이산 공기체적 불일치」 거짓 경고를 낸다(air.stl·.msh 는 일치, 옛 코드도 −1.85%).
+- **hex_core + algorithm3d delaunay + 꼭짓점이 맞닿은 상자 둘 → 버퍼 사면체화(`_mesh_buffer`)에서 gmsh segfault**(옛 코드도). 프로세스가 죽어 리포트·폴백이 없다. 기본 hxt 는 실패를 예외로 받아 사다리·폴백으로 간다.

@@ -628,7 +628,7 @@ def _fix_air_stl_orientation(path, binary, warnings):
         b.fix_normals()  # 각 셸을 자기 내부 기준 outward로 정렬
 
     def _depth(i):
-        probe = bodies[i].vertices[0].reshape(1, 3)
+        probe = bodies[i].vertices[0]
         d = 0
         for j, other in enumerate(bodies):
             if j == i:
@@ -636,11 +636,9 @@ def _fix_air_stl_orientation(path, binary, warnings):
             bmin, bmax = other.bounds
             if not (np.all(probe >= bmin - 1e-12) and np.all(probe <= bmax + 1e-12)):
                 continue  # bbox 밖이면 포함 불가
-            try:
-                inside = bool(other.contains(probe)[0])
-            except Exception:
-                inside = True  # ray 검사 실패 시 bbox 포함으로 근사
-            if inside:
+            # 포함은 감김수로 본다 — trimesh.contains 는 rtree 가 없으면 늘 실패해 bbox 포함으로 근사했고,
+            # bbox 만 겹치는 이웃 공동 셸을 세어 그 셸이 뒤집히지 않았다(미룬 일 A107)
+            if abs(_winding(probe, other.vertices, other.faces)) > 0.5:
                 d += 1
         return d
 
@@ -650,6 +648,18 @@ def _fix_air_stl_orientation(path, binary, warnings):
     merged = trimesh.util.concatenate(bodies)
     merged.export(path, file_type="stl" if binary else "stl_ascii")
     return True
+
+
+def _winding(p, xyz, tris):
+    """점 p 의 감김수(닫힌·한결 방향 삼각형 면) — 안 ±1, 밖 0 (Van Oosterom–Strackee 입체각). numpy 만 쓴다(헥사 코어도 이것)."""
+    a = xyz[tris[:, 0]] - p
+    b = xyz[tris[:, 1]] - p
+    c = xyz[tris[:, 2]] - p
+    la, lb, lc = (np.linalg.norm(x, axis=1) for x in (a, b, c))
+    det = np.einsum("ij,ij->i", a, np.cross(b, c))
+    div = la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la \
+        + np.einsum("ij,ij->i", c, a) * lb
+    return float(np.arctan2(det, div).sum() * 2.0 / (4.0 * np.pi))
 
 
 # ---------------------------------------------------------------------------
