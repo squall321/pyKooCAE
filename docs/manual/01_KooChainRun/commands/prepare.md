@@ -21,6 +21,7 @@
 |---|---|---|---|---|---|
 | `scenario` | 위치 인자 (positional) | 필수 | 없음 | `scenario.json` 파일 경로 | KooChainRun:68-71 |
 | `-o`, `--output` | 옵션 (값 1개) | 선택 | `None` → scenario 와 같은 디렉터리의 `runner_config.json` | 출력 `runner_config.json` 경로 | KooChainRun:72-76 |
+| `--yes` | 플래그 | 선택 | 없음 | 진동 DOE 가 `environment.max_doe_count`(기본 500)를 넘어도 묻지 않고 계속한다(2026-11-28 A61). 없으면 stdin 이 터미널일 때 한 번 묻고(기본 N), 아니면 종료 코드 2 | KooChainRun `prepare_parser` · CumulativeDesigner._confirm_doe_over_limit |
 
 서브파서 등록:
 

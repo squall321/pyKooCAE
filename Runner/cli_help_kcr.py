@@ -43,6 +43,7 @@ def _scenario(name, sim, scen, **top):
 TOPICS = [
     Topic("commands", "명령 목록과 순서 — prepare → submit → status → collect/postprocess", aliases=["명령", "command", "workflow", "순서"], body=[
         "  KooChainRun prepare scenario.json [-o runner_config.json]   시나리오 → runner_config.json (+ 모드별 준비물)",
+        "  KooChainRun prepare scenario.json --yes                     진동 DOE 가 environment.max_doe_count 를 넘어도 계속",
         "  KooChainRun submit runner_config.json [--nodes 2 --jobs-per-node 4 --ncpu-per-job N --partition P --sequential]",
         "                                                              Slurm 제출. jobs.json 에 잡 기록",
         "  KooChainRun status runner_config.json [--watch]             진행 상황",
@@ -467,7 +468,7 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
      when=["부품별 가진 하중 케이스를 만들 때"],
      syntax=['cumulative.mode_sequence: ["VIBRATION"] (또는 "VIB")', "scenarios[].vibration_source"],
      keys=[
-         K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다)", True),
+         K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다) | cap_combination(C(n,k) 조합마다)", True),
          K("vibration_source.direction / load_type", "문자", "- / Force", "X|Y|Z / Force|Acceleration"),
          K("vibration_source.relative_mode", "문자", "Explicit",
            "Explicit(계수 그대로) | VolumeProportional(별칭 volume_proportional — KMM 이 부피 비로 계수를 정한다. "
@@ -478,8 +479,10 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
          K("vibration_source.explicit_factors", "[[pid, 계수], ...]", "-", "explicit_factors 입력"),
          K("vibration_source.per_cap", "{cap_pids, amplitude}", "-", "per_cap 입력"),
          K("vibration_source.circuit_group.circuits", "{이름: {parts, amplitude}}", "-", "circuit_group 입력"),
+         K("vibration_source.cap_combination", "{cap_pool, select_k, amplitude}", "-",
+           "cap_combination 입력 — 조합 수 C(n,k) 를 먼저 세어 미리보기·가드(넘으면 조합을 만들지 않는다), 이름 VIB_COMB_<pid>-<pid>-…"),
          K("environment.max_doe_count", "정수 ≥ 1", "500", "진동 DOE 상한 — 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2. "
-           "없으면 기본 500 + ⚠️ 한 줄 (DROP·IMPACT·THERM 은 가드 밖)"),
+           "없으면 기본 500 + ⚠️ 한 줄 (DROP·IMPACT·THERM 은 가드 밖). 넘는데도 낼 것이면 prepare --yes (터미널이면 한 번 묻는다)"),
      ],
      examples=[Example("Z 방향 힘 펄스, 파트 1·2 계수 1.0·0.5", VIB,
                        verify={"kind": "cumulative", "doe_count": 1, "modes": ["VIBRATION"], "step": 1,
@@ -604,7 +607,8 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
      related=["IMPACT"])
 
 CMDS = [
-    ("prepare", "scenario.json → runner_config.json", "KooChainRun prepare scenario.json [-o runner_config.json]"),
+    ("prepare", "scenario.json → runner_config.json (진동 DOE 가 max_doe_count 를 넘으면 종료 2 — --yes 로 넘김)",
+     "KooChainRun prepare scenario.json [-o runner_config.json] [--yes]"),
     ("submit", "Slurm 제출", "KooChainRun submit runner_config.json --nodes 2 --jobs-per-node 4 [--ncpu-per-job 8] [--partition normal] [--sequential]"),
     ("status", "진행 상황", "KooChainRun status runner_config.json [--watch]"),
     ("collect", "결과 수집 — 정상 종료 + deep 리포트 Run 의 report/ 를 analysis_results/ 에 링크(sphere 입력, 복사 없음)",

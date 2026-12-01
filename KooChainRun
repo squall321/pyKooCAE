@@ -84,6 +84,11 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     prepare_parser.add_argument(
         '--sample', default='5', help='--check-impact 표본 수 또는 all (기본 5)'
     )
+    prepare_parser.add_argument(
+        '--yes', action='store_true',
+        help='진동 DOE 가 environment.max_doe_count(기본 500)를 넘어도 묻지 않고 계속한다 '
+             '(없으면 터미널에서는 한 번 묻고, 아니면 종료 코드 2 로 멈춘다)'
+    )
 
     # ========================================================================
     # KooChainRun submit: Submit jobs to Slurm
@@ -782,7 +787,8 @@ def cmd_prepare(args):
             return
 
         # Create designer and parse config
-        designer = CumulativeDesigner(user_config, scenario_dir=str(scenario_path.parent))
+        designer = CumulativeDesigner(user_config, scenario_dir=str(scenario_path.parent),
+                                      assume_yes=bool(getattr(args, "yes", False)))
         runner_config = designer.parse_user_config()
 
         # Save runner_config.json

@@ -331,8 +331,9 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 | `explicit_factors` | `explicit_factors`: `[[pid, factor], ...]` 또는 `{"part_factors": {pid: factor}}`, 선택 `case_name`(기본 `VIB_EXPLICIT`) | 1 | VibrationSource.py:324-417 |
 | `per_cap` | `per_cap`: `{"cap_pids": [...], "amplitude": 1.0}` | len(cap_pids) | VibrationSource.py:424-505 |
 | `circuit_group` | `circuit_group.circuits`: `{name: {"parts": [...], "amplitude": v}}` | 회로 수 | VibrationSource.py:507-594 |
+| `cap_combination` | `cap_combination`: `{"cap_pool": [pid, ...], "select_k": k, "amplitude": 1.0}` (최상위 `cap_pool`·`select_k` 도 받음). 조합 차례 = `itertools.combinations(cap_pool, k)`, 이름 `VIB_COMB_<pid>-<pid>-…`(80 자를 넘으면 `VIB_COMB_<번호>`). 조합 수를 먼저 세어 `[VIB] cap_combination: C(n, k) = N 조합` 한 줄을 찍고 가드를 부른다 — 넘으면 조합을 만들지 않는다(2026-11-28 A61) | C(len(cap_pool), select_k) | VibrationSource._parse_cap_combination |
 
-DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 500 + prepare ⚠️ 한 줄)를 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다(2026-11-28 A83, 사용자 결정 B12 — DECISIONS_OPEN Q8 의 「명시 강제」를 바꿈).
+DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 500 + prepare ⚠️ 한 줄)를 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다(2026-11-28 A83, 사용자 결정 B12 — DECISIONS_OPEN Q8 의 「명시 강제」를 바꿈). 그대로 낼 것이면 `KooChainRun prepare --yes`(⚠️ `[DOE Guard]` 한 줄 뒤 계속) — `--yes` 없이 stdin 이 터미널이면 한 번 묻고(기본 N), 잡·MCP·파이프처럼 터미널이 아니면 묻지 않고 멈춘다(2026-11-28 A61). prepare 는 소스마다 `[VIB] <source_type>: DOE N 개 × 스텝 S (상한 …)` 미리보기 한 줄을 찍는다.
 
 #### VIBRATION용 `simulation_params.vibration` (CumulativeScenarioRunner.py:1346-1385)
 

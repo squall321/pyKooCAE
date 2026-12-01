@@ -107,23 +107,34 @@ def drop_fib(tmp, n):
     return user
 
 
+@contextlib.contextmanager
+def no_tty():
+    """터미널에서 시험을 돌려도 가드 확인(input)이 묻지 않게 stdin 을 비 TTY 로 바꾼다 (designer_with_tty 만 TTY)."""
+    real = sys.stdin
+    sys.stdin = io.StringIO("")
+    try:
+        yield
+    finally:
+        sys.stdin = real
+
+
 def designer_prepare(tmp, user, **designer_kw):
     """prepare 의 Designer 부분 → (runner_config dict, 화면 출력, runner_config 글). 예외는 그대로 올린다."""
     from Runner.CumulativeDesigner import CumulativeDesigner
     rc_path = os.path.join(tmp, "runner_config.json")
     buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
+    with contextlib.redirect_stdout(buf), no_tty():
         des = CumulativeDesigner(copy.deepcopy(user), scenario_dir=tmp, **designer_kw)
         des.save_runner_config(des.parse_user_config(), rc_path)
     text = Path(rc_path).read_text(encoding="utf-8")
     return json.loads(text), buf.getvalue(), text
 
 
-def designer_error(tmp, user, **designer_kw):
-    """Designer 가 멈추는 경우 → (예외, 화면 출력). 멈추지 않으면 (None, 출력)."""
+def designer_error(tmp, user, tty=False, **designer_kw):
+    """Designer 가 멈추는 경우 → (예외, 화면 출력). 멈추지 않으면 (None, 출력). tty 면 stdin 을 그대로 둔다."""
     buf = io.StringIO()
     try:
-        with contextlib.redirect_stdout(buf):
+        with contextlib.redirect_stdout(buf), (contextlib.nullcontext() if tty else no_tty()):
             from Runner.CumulativeDesigner import CumulativeDesigner
             des = CumulativeDesigner(copy.deepcopy(user), scenario_dir=tmp, **designer_kw)
             des.save_runner_config(des.parse_user_config(), os.path.join(tmp, "runner_config.json"))
@@ -170,9 +181,9 @@ def load_kcr():
 
 
 def cli(args, cwd, timeout=300, stdin=None):
-    """KooChainRun 을 실제 명령으로 → (종료 코드, 출력)."""
+    """KooChainRun 을 실제 명령으로 → (종료 코드, 출력). stdin 은 늘 비 TTY(주지 않으면 빈 입력)."""
     r = subprocess.run([sys.executable, str(ROOT / "KooChainRun")] + list(args), cwd=cwd, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=timeout, input=stdin)
+                       text=True, encoding="utf-8", errors="replace", timeout=timeout, input=stdin or "")
     return r.returncode, r.stdout + r.stderr
 
 
@@ -526,6 +537,131 @@ def test_a62():
           f"{code} {by_pid} {log[-400:]}")
 
 
+# ── [A61] cap_combination·가드·미리보기 (P3) ────────────────────
+def comb_src(pool, k, **extra):
+    return {"source_type": "cap_combination", "direction": "Z", "load_type": "Force", "base_curve": CURVE,
+            "cap_combination": {"cap_pool": list(pool), "select_k": k, **extra}}
+
+
+def designer_with_tty(tmp, user, answer, assume_yes=False):
+    """TTY 인 척(stdin.isatty True)하고 input() 에 answer 를 준다 → (예외, 출력, 물은 글 목록)."""
+    import builtins
+
+    class _Tty(io.StringIO):
+        def isatty(self):
+            return True
+    asked = []
+    real_stdin, real_input = sys.stdin, builtins.input
+    sys.stdin = _Tty("")
+    builtins.input = lambda prompt="": asked.append(prompt) or answer
+    try:
+        err, out = designer_error(tmp, user, tty=True, assume_yes=assume_yes)
+    finally:
+        sys.stdin, builtins.input = real_stdin, real_input
+    return err, out, asked
+
+
+def test_a61():
+    import itertools
+    import math
+    print("[A61] cap_combination — C(n,k) 조합 DOE, 만들기 전에 수를 세어 가드·미리보기, --yes·TTY 확인")
+    pool = [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]
+    tmp = new_tmp("v1_a61_ok_")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 200}))
+        vib = rc["scenario"]["doe_vibrations"]
+        combos = [tuple(int(p) for p in vib[str(i + 1)]["1"]["factors"]) for i in range(len(vib))]
+        good = (rc["scenario"]["doe_count"] == 120 and combos == list(itertools.combinations(pool, 3))
+                and vib["1"]["1"]["case_name"] == "VIB_COMB_101-102-103"
+                and set(vib["1"]["1"]["factors"].values()) == {1.0})
+    except Exception as e:  # noqa: BLE001
+        good, out = False, repr(e)
+    check("C(10,3) → DOE 120 · itertools 차례 · 이름 VIB_COMB_101-102-103 · 계수 1.0", good, out[-300:])
+    check("미리보기 한 줄 'cap_combination: C(10, 3) = 120' · 상한 200 · ⚠️ 없음",
+          "cap_combination: C(10, 3) = 120" in out and "상한 200" in out and "⚠️" not in out, out[-300:])
+    tmp = new_tmp("v1_a61_amp_")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, comb_src([1, 2, 3], 2, amplitude=0.5), env={"max_doe_count": 10}))
+        t = runner_step_configs(rc)
+        good = rc["scenario"]["doe_count"] == 3 and all("PartFactors" in v for v in t.values()) \
+            and "PartFactors\n1,0.5\n2,0.5\nEndPartFactors" in t["step_config_doe001_s001.txt"]
+    except Exception as e:  # noqa: BLE001
+        good, t = False, {"e": repr(e)}
+    check("C(3,2) amplitude 0.5 → DOE 3 · step config PartFactors 1,0.5 / 2,0.5", good, str(t)[:400])
+    # 가드 — 같음 통과, 하나 넘으면 멈춤, C(50,5) 는 만들지 않고 멈춤(수만 센다)
+    tmp = new_tmp("v1_a61_eq_")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 120}))
+        good = rc["scenario"]["doe_count"] == 120
+    except Exception as e:  # noqa: BLE001
+        good = False
+    check("C(10,3)=120 == max_doe_count 120 → 통과", good)
+    tmp = new_tmp("v1_a61_over_")
+    err, out = designer_error(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 119}))
+    check("C(10,3)=120 > 119 → DOEExplosionError · 메시지에 120·119·--yes",
+          type(err).__name__ == "DOEExplosionError" and "120" in str(err) and "119" in str(err) and "--yes" in str(err),
+          f"{type(err).__name__}: {err}")
+    import time
+    tmp = new_tmp("v1_a61_c50_")
+    t0 = time.time()
+    err, out = designer_error(tmp, vib_user(tmp, comb_src(range(1, 51), 5), env={"max_doe_count": 200}))
+    check("C(50,5) = 2,118,760 → 만들지 않고 멈춤(1 초 안) · 미리보기에 2,118,760",
+          math.comb(50, 5) == 2118760 and type(err).__name__ == "DOEExplosionError" and "2,118,760" in str(err)
+          and "C(50, 5) = 2,118,760" in out and time.time() - t0 < 1.0, f"{type(err).__name__}: {err} {time.time() - t0:.2f}s")
+    # --yes · TTY 확인 · 비 TTY 는 묻지 않고 멈춤
+    tmp = new_tmp("v1_a61_yes_")
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 100}), assume_yes=True)
+        good = rc["scenario"]["doe_count"] == 120 and "--yes" in out and out.count("[DOE Guard]") == 1
+    except Exception as e:  # noqa: BLE001
+        good, out = False, repr(e)
+    check("assume_yes(--yes) → 120 > 100 이어도 계속 · ⚠️ [DOE Guard] 한 줄", good, out[-300:])
+    tmp = new_tmp("v1_a61_tty_y_")
+    err, out, asked = designer_with_tty(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 100}), "y")
+    check("TTY + 'y' → 계속(runner_config 생김) · 한 번만 묻는다", err is None and len(asked) == 1
+          and os.path.exists(os.path.join(tmp, "runner_config.json")), f"{err} {asked}")
+    tmp = new_tmp("v1_a61_tty_n_")
+    err, out, asked = designer_with_tty(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 100}), "")
+    check("TTY + 엔터(기본 N) → DOEExplosionError", type(err).__name__ == "DOEExplosionError" and len(asked) == 1, f"{err} {asked}")
+    tmp = new_tmp("v1_a61_tty_per_cap_")
+    err, out, asked = designer_with_tty(tmp, vib_user(tmp, per_cap_n(4), env={"max_doe_count": 3}), "y")
+    check("per_cap DOE 4 > 3 + TTY 'y' → 계속(가드는 모든 소스)", err is None and len(asked) == 1, f"{err} {asked}")
+    # 틀린 입력
+    bad = {"cap_pool 없음": {"source_type": "cap_combination", "direction": "Z", "base_curve": CURVE},
+           "select_k 0": comb_src([1, 2], 0), "select_k > 풀": comb_src([1, 2], 3), "select_k 2.5": comb_src([1, 2, 3], 2.5),
+           "풀 중복": comb_src([1, 2, 2], 2), "풀 빈": comb_src([], 1), "PID 글": comb_src([1, "x"], 1)}
+    res = {}
+    for label, src in bad.items():
+        tmp = new_tmp("v1_a61_bad_")
+        err, out = designer_error(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        res[label] = (isinstance(err, ValueError) and type(err).__name__ != "DOEExplosionError"
+                      and ("cap_pool" in str(err) or "select_k" in str(err))
+                      and "Unknown vibration source_type" not in str(err))
+    check("틀린 cap_combination(풀 없음·k 0·k>풀·k 실수·중복·빈 풀·PID 글) → ValueError(cap_pool·select_k)",
+          all(res.values()), str(res))
+    # 최상위 cap_pool·select_k (DESIGN·EXAMPLES 꼴)도 받는다
+    tmp = new_tmp("v1_a61_top_")
+    src = {"source_type": "cap_combination", "direction": "Z", "base_curve": CURVE, "cap_pool": [1, 2, 3], "select_k": 2}
+    try:
+        rc, out, _ = designer_prepare(tmp, vib_user(tmp, src, env={"max_doe_count": 10}))
+        good = rc["scenario"]["doe_count"] == 3
+    except Exception as e:  # noqa: BLE001
+        good = False
+    check("최상위 cap_pool·select_k(설계 문서 꼴) → C(3,2) = 3", good)
+    # CLI — --yes 없이 넘으면 종료 2, --yes 면 0
+    tmp = new_tmp("v1_a61_cli_")
+    write_scenario(tmp, vib_user(tmp, comb_src(pool, 3), env={"max_doe_count": 100}))
+    code1, out1 = cli(["prepare", "scenario.json"], tmp)
+    code2, out2 = cli(["prepare", "scenario.json", "--yes"], tmp)
+    rc = json.loads(Path(tmp, "runner_config.json").read_text(encoding="utf-8")) if code2 == 0 else {}
+    check("KooChainRun prepare → 종료 2(묻지 않음 — 비 TTY), prepare --yes → 종료 0 · DOE 120",
+          code1 == 2 and "--yes" in out1 and code2 == 0 and rc.get("scenario", {}).get("doe_count") == 120,
+          f"{code1} {out1[-300:]} | {code2} {out2[-300:]}")
+    # 등록 목록
+    from Runner.VibrationSource import list_registered_sources
+    check("등록 목록에 cap_combination", "cap_combination" in list_registered_sources(), str(list_registered_sources()))
+
+
 def print_golden():
     """바꾸기 전 코드에서만 뜻이 있다 — GOLDEN 값을 뽑는다."""
     out = {}
@@ -536,7 +672,7 @@ def print_golden():
     print(json.dumps(out, indent=1))
 
 
-TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62}
+TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61}
 
 
 def main():

@@ -111,16 +111,18 @@ class RunnerConfig:
 class CumulativeDesigner:
     """누적 시뮬레이션 Designer"""
 
-    def __init__(self, user_config: Dict[str, Any], scenario_dir: Optional[str] = None):
+    def __init__(self, user_config: Dict[str, Any], scenario_dir: Optional[str] = None, assume_yes: bool = False):
         """
         Parameters:
             user_config: 사용자 JSON 설정
             scenario_dir: scenario.json이 위치한 디렉토리 (template 상대경로 해석용)
+            assume_yes: 진동 DOE 가 environment.max_doe_count 를 넘어도 묻지 않고 계속 (prepare --yes)
         """
         self.user_config = user_config
         self.project_name = user_config.get("project_name", "CumulativeProject")
         self.base_dir = user_config.get("base_dir", os.getcwd())
         self.scenario_dir = scenario_dir or os.getcwd()
+        self.assume_yes = assume_yes
 
     def parse_user_config(self) -> RunnerConfig:
         """
@@ -585,6 +587,23 @@ class CumulativeDesigner:
             steps=steps
         )
 
+    def _confirm_doe_over_limit(self, n: int, limit: int, msg: str) -> bool:
+        """진동 DOE 가 상한을 넘을 때 계속할지 (보강 결정 H) — prepare --yes 면 ⚠️ 한 줄 뒤 계속, stdin 이 터미널이면
+        한 번 묻고(기본 N), 아니면(잡·MCP·파이프) 묻지 않고 멈춘다. 같은 수는 한 번만 묻는다(조합 수를 세고 만든 뒤 다시 본다)."""
+        ok_set = self.__dict__.setdefault("_doe_over_ok", set())
+        if n in ok_set:
+            return True
+        if self.assume_yes:
+            print(f"⚠️  [DOE Guard] {msg} — --yes 로 계속한다")
+            ok = True
+        elif sys.stdin is not None and sys.stdin.isatty():
+            ok = input(f"⚠️  [DOE Guard] {msg} — 계속할까요? [y/N] ").strip().lower() in ("y", "yes")
+        else:
+            ok = False
+        if ok:
+            ok_set.add(n)
+        return ok
+
     def _process_vibration_scenario(self, scenario_cfg: Dict[str, Any],
                                      scenario_name: str,
                                      cumulative_cfg: Dict[str, Any],
@@ -630,7 +649,8 @@ class CumulativeDesigner:
             print(f"⚠️  [VIB] environment.max_doe_count 가 없어 기본값 {max_doe} 을 쓴다 — 진동 DOE 가 이보다 많으면 "
                   f"prepare 가 멈춘다(바꾸려면 scenario 의 environment.max_doe_count)")
         ctx = VibrationContext(scenario_dir=self.scenario_dir, max_doe_count=max_doe,
-                               max_doe_count_is_default=max_doe_is_default)
+                               max_doe_count_is_default=max_doe_is_default,
+                               confirm_over_limit=self._confirm_doe_over_limit)
         spec = parse_vibration_source(vibration_source_cfg, ctx)
 
         if spec is None:
@@ -645,6 +665,9 @@ class CumulativeDesigner:
                 "(P1 explicit_factors 는 최소 1개 케이스를 생성해야 함)"
             )
         check_doe_count_guard(len(doe_factors_list), ctx)
+        # 미리보기 한 줄 (P3) — runner_config 는 그대로
+        print(f"[VIB] {vibration_source_cfg.get('source_type')}: DOE {len(doe_factors_list):,} 개 × 스텝 {num_steps} "
+              f"(상한 environment.max_doe_count {max_doe}{' 기본값' if max_doe_is_default else ''})")
 
         # 진동 spec 저장 (save_runner_config 에서 doe_vibrations 생성에 사용)
         # IMPACT의 self._impact_positions 와 동일한 상태 저장 패턴

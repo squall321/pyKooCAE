@@ -25,7 +25,7 @@ P1 범위 (IMPLEMENTATION.md):
     - components/curve/direction 헬퍼
 
 P2+ 범위 (본 파일 미구현 — TODO 주석으로 진입로만 표시):
-    - per_cap, circuit_group, cap_combination, curve_library resolver
+    - curve_library resolver (per_cap·circuit_group 은 P2, cap_combination 은 P3 로 구현됨)
     - csv kind materializer
     - components_ref 외부화
 
@@ -39,6 +39,7 @@ Nuitka 호환:
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -113,12 +114,15 @@ class VibrationContext:
         scenario_dir: scenario.json 의 위치 (상대 경로 해석용, 미사용 가능).
         max_doe_count: DOE 폭증 가드 상한 (environment.max_doe_count, 없으면 DEFAULT_MAX_DOE_COUNT).
         max_doe_count_is_default: 상한이 기본값인가 (가드 메시지에 적는다).
+        confirm_over_limit: 상한을 넘을 때 부르는 (후보 수, 상한, 메시지) → 계속할지. None 이면 늘 멈춘다
+            (Designer 가 prepare --yes·TTY 확인으로 채운다 — 보강 결정 H).
     """
 
     components: Dict[str, Any] = field(default_factory=dict)
     scenario_dir: Optional[str] = None
     max_doe_count: int = DEFAULT_MAX_DOE_COUNT
     max_doe_count_is_default: bool = True
+    confirm_over_limit: Optional[Callable[[int, int, str], bool]] = None
 
 
 class DOEExplosionError(ValueError):
@@ -141,13 +145,18 @@ def resolve_max_doe_count(environment: Optional[dict]) -> Tuple[int, bool]:
 
 
 def check_doe_count_guard(candidate_n: int, ctx: VibrationContext, what: str = "진동 DOE") -> None:
-    """DOE 폭증 가드 — candidate_n 이 ctx.max_doe_count 를 넘으면 DOEExplosionError."""
-    if candidate_n > ctx.max_doe_count:
-        src = " (기본값 — scenario environment.max_doe_count 가 없다)" if ctx.max_doe_count_is_default else ""
-        raise DOEExplosionError(
-            f"{what} {candidate_n:,} 개가 environment.max_doe_count {ctx.max_doe_count}{src} 를 넘는다 — "
-            f"케이스(캡·회로·조합) 수를 줄이거나 environment.max_doe_count 를 올릴 것"
-        )
+    """DOE 폭증 가드 — candidate_n 이 ctx.max_doe_count 를 넘으면 ctx.confirm_over_limit 에 묻고, 계속하지 않으면
+    DOEExplosionError. 만들기 전에 수만 세어 부를 수 있다(cap_combination 의 C(n, k))."""
+    if candidate_n <= ctx.max_doe_count:
+        return
+    src = " (기본값 — scenario environment.max_doe_count 가 없다)" if ctx.max_doe_count_is_default else ""
+    msg = f"{what} {candidate_n:,} 개가 environment.max_doe_count {ctx.max_doe_count}{src} 를 넘는다"
+    if ctx.confirm_over_limit is not None and ctx.confirm_over_limit(candidate_n, ctx.max_doe_count, msg):
+        return
+    raise DOEExplosionError(
+        f"{msg} — 케이스(캡·회로·조합) 수를 줄이거나 environment.max_doe_count 를 올리거나, "
+        f"그대로 낼 것이면 KooChainRun prepare --yes"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -724,11 +733,96 @@ def _parse_circuit_group(config: dict, ctx: VibrationContext) -> VibrationLoadSp
         doe_reference_parts=doe_refs,
     )
 
-# TODO(P3): cap_combination resolver — C(N, k) 조합 폭증 → max_doe_count 가드
-# @register_vibration_source("cap_combination")
-# def _parse_cap_combination(config, ctx) -> VibrationLoadSpec:
-#     """cap_pool + select_k → C(N, k) 조합. DOE 폭증 시 ctx.max_doe_count 로 abort."""
-#     ...
+_COMB_NAME_MAX = 80   # VIB_COMB_<pid>-<pid>-… 이 이보다 길면 VIB_COMB_<번호> (Run 폴더·alias 이름 길이)
+
+
+@register_vibration_source("cap_combination")
+def _parse_cap_combination(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
+    """`cap_combination` resolver — cap_pool 에서 select_k 개를 고르는 조합 C(N, k) 마다 DOE 1 개 (P3).
+
+    scenario.json 예시:
+        "vibration_source": {
+            "source_type": "cap_combination",
+            "direction": "Z",
+            "load_type": "Force",
+            "cap_combination": {"cap_pool": [101, 102, 103, 104], "select_k": 2, "amplitude": 1.0},
+            "base_curve": {"kind": "inline", "points": [[0, 0], [0.001, 1000], [0.02, 0]]}
+        }
+    설계 문서(DESIGN·EXAMPLES) 꼴인 최상위 cap_pool·select_k(·amplitude) 도 받는다.
+
+    조합 수 C(N, k) 를 먼저 세어 미리보기 한 줄을 찍고 DOE 폭증 가드를 부른다 — 넘으면(그리고 prepare --yes·TTY
+    확인이 없으면) 조합을 만들지 않고 멈춘다(C(50, 5) = 2,118,760 도 바로). 조합 차례는
+    itertools.combinations(cap_pool, k) 이고 조합 안 캡은 모두 같은 amplitude 로 동시에 가진된다.
+    case_name = VIB_COMB_<pid>-<pid>-… — 가장 긴 이름이 _COMB_NAME_MAX 자를 넘으면 모두 VIB_COMB_<번호>.
+
+    Raises:
+        ValueError: cap_pool·select_k 가 틀렸을 때. DOEExplosionError: 조합 수가 상한을 넘을 때.
+    """
+    direction = validate_direction(config.get("direction"))
+    load_type = config.get("load_type", "Force")
+    if load_type not in ("Force", "Acceleration"):
+        raise ValueError(
+            f"load_type must be 'Force' or 'Acceleration', got: {load_type!r}"
+        )
+    relative_mode = normalize_relative_mode(config.get("relative_mode"))
+
+    block = config.get("cap_combination")
+    if block is None and "cap_pool" in config:
+        block = {k: config[k] for k in ("cap_pool", "select_k", "amplitude") if k in config}
+    if not isinstance(block, dict):
+        raise ValueError(
+            "vibration_source.cap_combination object required for source_type='cap_combination' "
+            "(expected: {'cap_pool': [pid, ...], 'select_k': k, 'amplitude': float})"
+        )
+    pool_raw = block.get("cap_pool")
+    if not isinstance(pool_raw, list) or not pool_raw:
+        raise ValueError(f"cap_combination.cap_pool 은 비지 않은 PID 목록이어야 한다 (받은 값 {pool_raw!r})")
+    pool = [_as_pid(p, "cap_combination.cap_pool 원소") for p in pool_raw]
+    dup = sorted({p for p in pool if pool.count(p) > 1})
+    if dup:
+        raise ValueError(f"cap_combination.cap_pool 에 같은 PID 가 둘 이상 있다: {dup}")
+    k = block.get("select_k")
+    if (isinstance(k, bool) or not isinstance(k, (int, float)) or not math.isfinite(k) or float(k) != int(k)
+            or not 1 <= int(k) <= len(pool)):
+        raise ValueError(f"cap_combination.select_k 는 1 ~ {len(pool)}(cap_pool 크기) 정수여야 한다 (받은 값 {k!r})")
+    k = int(k)
+    amplitude = float(block.get("amplitude", 1.0))
+
+    # 만들기 전에 수부터 — 미리보기 + 가드 (보강 결정 H)
+    n = math.comb(len(pool), k)
+    print(f"[VIB] cap_combination: C({len(pool)}, {k}) = {n:,} 조합 (상한 {ctx.max_doe_count})")
+    check_doe_count_guard(n, ctx, f"cap_combination 조합 C({len(pool)}, {k})")
+
+    base_curve = config.get("base_curve")
+    if base_curve is None:
+        raise ValueError("vibration_source.base_curve is required")
+    load_curve = materialize_curve(base_curve, ctx)
+
+    longest = len("VIB_COMB_") + sum(sorted((len(str(p)) for p in pool), reverse=True)[:k]) + (k - 1)
+    by_index = longest > _COMB_NAME_MAX
+    if by_index:
+        print(f"[VIB] cap_combination: 이름이 {_COMB_NAME_MAX} 자를 넘어 VIB_COMB_<번호> 로 쓴다 "
+              f"(조합 캡은 runner_config doe_vibrations 의 factors)")
+    width = len(str(n))
+    doe_factors_list = tuple(
+        ((f"VIB_COMB_{i:0{width}d}" if by_index else "VIB_COMB_" + "-".join(str(p) for p in combo)),
+         tuple((p, amplitude) for p in combo))
+        for i, combo in enumerate(itertools.combinations(pool, k), 1)
+    )
+    first_factors: List[Tuple[int, float]] = list(doe_factors_list[0][1])
+    part_list, doe_refs, ref = _relative_mode_extras(config, relative_mode, doe_factors_list)
+
+    return VibrationLoadSpec(
+        direction=direction,
+        load_type=load_type,
+        relative_mode=relative_mode,
+        load_curve=load_curve,
+        part_factors=first_factors,
+        part_list=part_list,
+        reference_part=ref,
+        doe_factors_list=doe_factors_list,
+        doe_reference_parts=doe_refs,
+    )
 
 # TODO(P?+): curve_library resolver — 외부 곡선 사전 lookup
 # @register_vibration_source("curve_library")
