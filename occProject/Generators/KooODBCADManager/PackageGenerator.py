@@ -1277,10 +1277,19 @@ class PackageUserdefined:
                                 xLength = float(svector[3])
                                 yLength = float(svector[4])                               
                                 cutList = []
+                                lostLines = []   # 자름 줄·빈 줄·주석이 아닌 줄 — EndRectangleFilletCut 없이 파일 끝까지 가면 블록이 삼킨 줄로 짚는다(미룬 일 A130)
                                 while True:
                                     line = f.readline()
+                                    if not line:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A130)
+                                        if lostLines:   # 뒤 도형·절을 삼켰다 — 그대로 만들면 모델이 빠진다
+                                            print("🔴 RectangleFilletCut 블록(PSID {p}, 원점 {x},{y})이 EndRectangleFilletCut 없이 파일 끝까지 가 그 사이 줄 {n}개를 읽지 못했다(첫 줄: {l!r}) — 블록 끝에 EndRectangleFilletCut 를 넣을 것 (종료 코드 1)".format(p=curpsid, x=x, y=y, n=len(lostLines), l=lostLines[0]))
+                                            sys.exit(1)
+                                        print("⚠️ RectangleFilletCut 블록(PSID {p}, 원점 {x},{y})이 EndRectangleFilletCut 없이 파일 끝에서 끝났다 — 읽은 자름 {n}개로 만든다".format(p=curpsid, x=x, y=y, n=len(cutList)))
+                                        break
                                     svector2 = line.split(",")
-                                    if svector2[0] == "EndRectangleFilletCut":
+                                    # 끝 줄은 다른 블록 끝(EndCrackBox·**EndScript)처럼 소문자 포함 비교 — 예전 == 비교는 줄바꿈이 붙은
+                                    # "EndRectangleFilletCut\n" 을 몰라 바르게 쓴 블록도 끝나지 않았다(미룬 일 A130)
+                                    if "endrectanglefilletcut" in svector2[0].lower():
                                         break
                                     elif svector2[0] == "RFCFillet":
                                         posX_RFC = float(svector2[1])
@@ -1296,6 +1305,8 @@ class PackageUserdefined:
                                         lengthY_RFC = float(svector2[4])
                                         distance_RFC = float(svector2[5])
                                         cutList.append(["RFCChamfer",posX_RFC,posY_RFC,lengthX_RFC,lengthY_RFC,distance_RFC])
+                                    elif line.strip() and line.lstrip()[0] not in "#$":
+                                        lostLines.append(line.strip())
                                 if len(svector) >= 6:
                                     if "Shell" in svector[5]:
                                         layer.SetGeomGenerationType("Shell")
