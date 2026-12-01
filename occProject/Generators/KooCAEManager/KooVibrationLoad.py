@@ -277,6 +277,22 @@ def _apply_set_target(dynaImporter, option, target, direction, load_type, relati
 # ============================================================================
 # helpers
 # ============================================================================
+def _deck_real(value, pid, name):
+    """덱 칸 값 → 실수. 빈 칸·None 은 0, 수는 그대로, 글은 Fortran 이 받는 꼴(1.0-9·1.0D-9)도 읽는다(리포 공용 읽기 — R1 A10 의
+    KooDefine._curve_num 과 같다, 미룬 일 A138). 수가 아니면 🔴 종료 코드 1 — 예전엔 float() traceback 이었다(질량이 틀린 채 가지 않게)."""
+    from KooCAEManager.KooOperator import _fortran_float, _FORTRAN_D
+    if isinstance(value, (int, float)):
+        return float(value)
+    t = str(value or "").strip()
+    if not t:
+        return 0.0
+    try:
+        return float(t.replace("D", "E").replace("d", "E")) if _FORTRAN_D.match(t) else _fortran_float(t)
+    except ValueError:
+        print(f"🔴 VIBRATION_LOAD: PID {pid} 의 {name} '{t}' 를 수로 읽을 수 없다 — 덱의 그 파트 카드를 확인할 것 (종료 코드 1)")
+        raise SystemExit(1)
+
+
 def _material_density(dynaImporter, mid, pid):
     """재질 밀도 — 재질 GetRho(). 0 이거나 재질이 없으면 원문으로 나가는 읽기 전용 재질(무니-리블린 — passthroughMaterials, 미룬 일
     A09), 그다음 원문 *MAT 카드 1 RO(KooRigidBodyProperties 와 같은 규칙 — 리더가 해석하지 않는 *MAT_024 등·GetRho 가 0 인 재질).
@@ -362,12 +378,16 @@ def _mass_part_add(dynaImporter, pid, t):
         pids = list(getattr(ps, "pids", None) or [])
         if pid not in pids:
             continue
-        terms = {}
-        with contextlib.redirect_stdout(io.StringIO()):   # 셋의 다른 파트는 몫을 나누려고만 잰다(알림은 그 파트 차례에)
-            for p in pids:
-                tp = t if p == pid else _part_mass_terms(dynaImporter, p)
-                if tp is not None and tp["tm"] is None:
-                    terms[p] = tp
+        terms, quiet = {}, io.StringIO()
+        try:
+            with contextlib.redirect_stdout(quiet):   # 셋의 다른 파트는 몫을 나누려고만 잰다(알림은 그 파트 차례에)
+                for p in pids:
+                    tp = t if p == pid else _part_mass_terms(dynaImporter, p)
+                    if tp is not None and tp["tm"] is None:
+                        terms[p] = tp
+        except SystemExit:   # 다른 파트에서 멈춘 까닭(🔴 — 수가 아닌 MAREA 등, 미룬 일 A138)은 삼키지 않는다
+            print("\n".join(ln for ln in quiet.getvalue().splitlines() if "🔴" in ln))
+            raise
         key = "elem" if mwd == 1 else "geo"
         tot = sum(tp[key] for tp in terms.values())
         a = fin - sum(tp["elem"] for tp in terms.values()) if fin > 0 else a
@@ -417,8 +437,9 @@ def _part_mass_terms(dynaImporter, pid):
             ts = [float(t) for t in ts if t is not None and float(t) > 0]
             if ts:
                 shell_thickness = sum(ts) / len(ts)
-    # 셸 MAREA(넓이당 비구조 질량 — *SECTION_SHELL 카드 2·*PART_COMPOSITE 카드 1), 빔 단면적·NSM(KooRigidBodyProperties 와 같은 읽기)
-    marea = float(getattr(part if composite else section, "marea", 0.0) or 0.0)
+    # 셸 MAREA(넓이당 비구조 질량 — *SECTION_SHELL 카드 2·*PART_COMPOSITE 카드 1), 빔 단면적·NSM(KooRigidBodyProperties 와 같은 읽기).
+    # 복합재 MAREA 는 덱 글 그대로라 Fortran 꼴(1.0-9·1.0D-9)도 읽는다 — 예전엔 float() 가 ValueError traceback(미룬 일 A138)
+    marea = _deck_real(getattr(part if composite else section, "marea", 0.0), pid, "MAREA")
 
     # 요소 순회
     total_volume, point_mass, shell_area, solid_volume, beam_length = 0.0, 0.0, 0.0, 0.0, 0.0
