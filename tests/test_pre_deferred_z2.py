@@ -24,6 +24,7 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 Z2.
          (AOPT 0·재질 카드 BETA ≠ 0·두꺼운 셸 AOPT 2)은 덱 그대로 + ⚠️(까닭), 등방 재질은 그대로. 회전·거울 둘은 그대로
          (a140s — 이어서) 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴(d 0 이면 A1 = BETA, R16 *ELEMENT_SOLID Remark 5)도 거울에서 말없이 그대로였다
          → AOPT 3 은 부호를 바꾸고(c = 요소 법선), AOPT 2 는 c = a × d 도 뒤집혀 그대로 맞아 그대로, AOPT 0 은 ⚠️. a·d 꼴은 예전처럼 벡터로
+         (a140a — 이어서) *MAT_ANISOTROPIC_ELASTIC 층은 AOPT 2 라도 각만 뒤집어서는 거울상이 안 돼(직교 이방성이 아니다) 그대로 + ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_z2.py [항목…]   (항목 없으면 모두 — 예: a136)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> KMM_GEN=<옛 occProject/Generators> …
@@ -522,7 +523,22 @@ def a140s():
         check(f"[A140s] {plane} 거울: a·d 꼴(EID 404)은 예전처럼 벡터로 옮긴다", got.get(404) == tuple(ad), str(got.get(404)))
 
 
-ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141, "a140": a140, "a140s": a140s}
+def a140a():
+    print("[A140 이어서] 거울 — *MAT_ANISOTROPIC_ELASTIC 층은 AOPT 2 라도 각만 뒤집어서는 거울상이 안 된다(직교 이방성이 아니다)")
+    pts = {j + 1: (float(x), float(y), 0.0) for j, (x, y) in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)))}
+    aniso = ("*MAT_ANISOTROPIC_ELASTIC\n" + f10(31, "1.0E-09", 1e5, 1e4, 1e5, 1e4, 1e4, 1e5) + f10(0, 0, 0, 3e4, 0, 0, 0, 0)
+             + f10(3e4, 0, 0, 0, 0, 0, 3e4, 2.0) + f10(0.0, 0.0, 0.0, 0.0, 0.0, 1.0) + f10(0.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+    deck = ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SHELL\n" + "".join(f"{v:8d}" for v in (1, 51, 1, 2, 3, 4)) + "\n"
+            + "*PART_COMPOSITE\nlam51\n" + f10(51, 2, 0.8333, "", "", "", "", "") + f10(31, 0.5, 30.0, "") + aniso + "*END\n")
+    d, rc, log = R.run("z2_a140a", {"model.k": deck},
+                       "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\nMirror,XY\n**EndTransform\n*End\n")
+    got = a140_angles(R.read(d, "model_trans.k"))
+    warn = " ".join(ln for ln in log.splitlines() if "⚠️" in ln and "재질 각" in ln)
+    check("[A140a] XY 거울: 이방성 MID 31(AOPT 2) 층 B 30 은 그대로 + ⚠️(MID 31 · 이방성)",
+          rc == 0 and R.no_tb(log) and got.get("lam51") == [30.0] and "MID 31" in warn and "이방성" in warn, f"rc={rc} {got} {warn[:400]}")
+
+
+ITEMS = {"a136": a136, "a138": a138, "a139": a139, "a141": a141, "a140": a140, "a140s": a140s, "a140a": a140a}
 
 
 def main():

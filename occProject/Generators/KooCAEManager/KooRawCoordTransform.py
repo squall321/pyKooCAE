@@ -1144,7 +1144,8 @@ class _Mover:
           셸 — AOPT 2(a 를 셸 면에 투영 — a 는 A125 가 거울로 옮겼다)·AOPT 음수(좌표계 x 축 — 좌표계가 절점·점과 같이 간다)·
                AOPT 3(a0 = v × n → −M·a0, 재질 BETA 0 일 때 — 재질 카드 BETA 는 옮기지 않는다)
           두꺼운 셸 — AOPT 3(재질 BETA 0) 만(R16 이 c = 요소 법선이라 적은 꼴 — AOPT 2·음수의 두꺼운 셸 c 축은 정하지 않는다)
-        층의 TMID(열 재질)도 같은 규칙. 그 밖(AOPT 0 — 기준축이 요소 절점 N1·N2 라 거울이 바꾼 절점 차례·*CONTROL_ACCURACY INN 에 따라
+        층의 TMID(열 재질)도 같은 규칙. 그 밖(*MAT_ANISOTROPIC_ELASTIC — 직교 이방성이 아니라 각만으로는 거울상이 안 된다, AOPT 0 —
+        기준축이 요소 절점 N1·N2 라 거울이 바꾼 절점 차례·*CONTROL_ACCURACY INN 에 따라
         다르다, AOPT 3 의 재질 BETA ≠ 0, 카드 차례를 읽지 않는 AOPT 재질, 재질 방향을 옮기지 못한 재질, 덱에 없는 MID, 축마다 다른 배율)은
         덱 그대로 + ⚠️. 등방 재질(AOPT 칸이 없는 재질)은 각이 뜻이 없어 그대로 둔다. 예전엔 모두 덱 값 그대로였다(*ELEMENT_TSHELL_BETA 만 ⚠️).
         원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴(d 가 0 이면 A1 이 BETA — 재질 카드 BETA 를 덮고 AOPT 기준축의 c 축 둘레, R16 *ELEMENT_SOLID Remark 5)
@@ -1257,6 +1258,8 @@ class _Mover:
                 return "keep", v[1]
             _, name, aopt, beta = v
             a = int(round(aopt))
+            if name == "ANISOTROPIC_ELASTIC":   # 직교 이방성이 아니라 각만 뒤집어서는 거울상이 안 된다(A125 의 강성 ⚠️ 와 같은 까닭)
+                return "keep", f"{tag} {ident}(*MAT_ANISOTROPIC_ELASTIC) — 거울상 이방성 강성(c 축이 홀수 번인 항)을 각으로 나타낼 수 없다"
             if kind == "solid" and abs(aopt - a) <= 1e-9:
                 # *ELEMENT_SOLID_ORTHO 의 BETA 는 재질 카드 BETA 를 덮고(R16 *ELEMENT_SOLID Remark 5) AOPT 기준축의 c 축 둘레로 돈다 — AOPT 3 은
                 # c = 요소 법선(거울상 M·n)이라 뒤집히고, AOPT 2·음수는 c = a × d(좌표계 z)도 거울에서 −M·c 라 각이 그대로 맞는다

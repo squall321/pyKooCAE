@@ -1132,7 +1132,8 @@ Scale,0.001,0.001,0.001
             "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 덱 그대로 + ⚠️(종료 코드 0).",
             "거울(쌓인 변환의 행렬식 음수)은 셸·두꺼운 셸 재질 각의 부호도 바꾼다 — 층 각 B(*SECTION_SHELL·_TSHELL ICOMP 1, "
             "*PART_COMPOSITE·_TSHELL·_LONG·_CONTACT)와 요소 BETA(*ELEMENT_SHELL_THICKNESS·*ELEMENT_TSHELL_BETA). 층의 MID·TMID 가 기준축이 "
-            "거울상으로 가는 재질일 때만(셸 AOPT 2·음수·3, 두꺼운 셸 AOPT 3 — AOPT 3 은 재질 카드 BETA 0) — 그 밖(AOPT 0 등)은 덱 그대로 + ⚠️, "
+            "거울상으로 가는 재질일 때만(셸 AOPT 2·음수·3, 두꺼운 셸 AOPT 3 — AOPT 3 은 재질 카드 BETA 0) — 그 밖(AOPT 0·이방성 "
+            "*MAT_ANISOTROPIC_ELASTIC 등)은 덱 그대로 + ⚠️, "
             "등방 재질의 각은 그대로(R16 *ELEMENT_SHELL Remark 5: θ_i = BETA + B_i, 법선 둘레). 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴(d 0)은 "
             "재질 AOPT 3 이면 부호를 바꾸고 AOPT 2·음수면 그대로 맞아 그대로, 그 밖은 ⚠️.",
             "Mirror 는 원문 요소 줄의 절점 차례도 뒤집는다 — *ELEMENT_TSHELL, 8절점 *ELEMENT_SOLID_TET4TOTET10·H8TOH20/27/64·ORTHO, "
