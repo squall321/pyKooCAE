@@ -3,12 +3,12 @@ from __future__ import annotations
 if __name__ == "__main__":
     from KooDynaKeyword import *
     from KooOperator import KooDynaFloat, KooDynaInt, KooDynaString
-    from KooDefine import _real10
+    from KooDefine import _real10, _keep10
     from KooDeckEcho import write as _echo_write
 else:
     from KooCAEManager.KooDynaKeyword import *
     from KooCAEManager.KooOperator import KooDynaFloat, KooDynaInt, KooDynaString
-    from KooCAEManager.KooDefine import _real10   # DRFCTR 0.9995 를 >10.3f 로 쓰면 1.000(감쇠 없음), DRTOL 1E-4 → 0.000(기본값)
+    from KooCAEManager.KooDefine import _real10, _keep10   # _keep10: repr 로 쓰던 DT2MSF·SHLTRW 를 10칸 안에(미룬 일 A13). DRFCTR 0.9995 를 >10.3f 로 쓰면 1.000(감쇠 없음), DRTOL 1E-4 → 0.000(기본값)
     from KooCAEManager.KooDeckEcho import write as _echo_write   # 덱에만 있는 끝 칸·끝 카드를 되살려 쓴다(남은 결함 A1)
 
 class KooControlMppIONodump:
@@ -545,7 +545,7 @@ class KooControlTimeStep:
         keyword += format(self.MS1ST, ">10")
         keyword += "\n"
         keyword += "$$  DT2MSF    DT2MSLC     IMSCL     RMSCL      IHDO\n"
-        keyword += format(self.DT2MSF, ">10")
+        keyword += _keep10(self.DT2MSF, ">10")
         keyword += format(self.DT2MSLC, ">10")
         keyword += format(self.IMSCL, ">10")
         keyword += "          "
@@ -569,7 +569,7 @@ class KooControlTimeStep:
         stream.write(format(self.MS1ST, ">10"))
         stream.write("\n")
         stream.write("$$  DT2MSF    DT2MSLC     IMSCL     RMSCL      IHDO\n")
-        stream.write(format(self.DT2MSF, ">10"))
+        stream.write(_keep10(self.DT2MSF, ">10"))
         stream.write(format(self.DT2MSLC, ">10"))
         stream.write(format(self.IMSCL, ">10"))
         stream.write("          ")
@@ -824,7 +824,7 @@ class KooControlContact:
         keyword += format(self.TDCNOF, ">10")
         keyword += format(self.FTALL, ">10")
         keyword += "          "
-        keyword += format(self.SHLTRW, ">10")
+        keyword += _keep10(self.SHLTRW, ">10")
         keyword += format(self.IGACTC, ">10")
         keyword += "\n"
         return keyword     
@@ -889,7 +889,7 @@ class KooControlContact:
         stream.write(format(self.TDCNOF, ">10"))
         stream.write(format(self.FTALL, ">10"))
         stream.write("          ")
-        stream.write(format(self.SHLTRW, ">10"))
+        stream.write(_keep10(self.SHLTRW, ">10"))
         stream.write(format(self.IGACTC, ">10"))
         stream.write("\n")
         

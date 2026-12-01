@@ -23,7 +23,9 @@
            제어 OUTPUT·SHELL·SOLID·BULK_VISCOSITY·TERMINATION·TIMESTEP·HOURGLASS·DR·CONTACT, DB ASCII(RBDOUT 포함)·NODOUT·BINARY
              DT·OPTION1·DTCYCL ... 덱(안 바뀐 칸은 덱 글 되살리기 KooDeckEcho — 남은 결함 A1 — 가 덱 글 그대로 쓴다) + DROP 옵션
              (tFinal·dt·DTMIN·ControlTimestep·QH)·상수 ... 둔다: 기록기 꼴을 바꾸면 되살리던 덱 글(1.2345E+7)이 같은 값의 다른
-             표기(12345000)로 바뀐다. 모드가 옵션 값으로 쓰는 칸의 잘림(tFinal 0.0012345 → ENDTIM 1.234e-03)은 남는다(보고)
+             표기(12345000)로 바뀐다. 모드가 옵션 값으로 쓰는 칸의 잘림(tFinal 0.0012345 → ENDTIM 1.234e-03)은 남는다(보고).
+             다만 정밀도 없이 repr 로 쓰던 *CONTROL_TIMESTEP DT2MSF·*CONTROL_CONTACT SHLTRW 는 10자를 넘치면 다음 칸을 밀어
+             (되살리기가 첫 10자만 덮어 DT2MSLC 칸에 글자가 남는다) _keep10(v, '>10') — 10자에 드는 글은 예전 바이트 ......... 고침
            제어 THERMAL_SOLVER·THERMAL_TIMESTEP ....... 덱에서 읽지 않음(THERMAL_LOAD 옵션·상수) ................... 둔다
            초기 STRESS_SOLID(_SET) LARGE=0·VELOCITY(_NODE)·VELOCITY_GENERATION ... 덱 + DROP·DWI·RIGID_DROP_ENDTIME·잔류응력·
              TRANSFORM 이 셈한·돌린 값(10칸에 정확히 안 담겨 예전 꼴) ......................................... 고침
@@ -303,6 +305,19 @@ def a13_control():
           and got["*DATABASE_GLSTAT"][:1] and got["*DATABASE_GLSTAT"][0][0] == "1.2345E-5")
     check("[A13] 지킴: *CONTROL_TERMINATION·_TIMESTEP·*DATABASE_RBDOUT·_GLSTAT 의 덱 칸 글(예전 꼴이 깎는 값)이 덱 글 그대로", rc == 0 and ok,
           f"rc={rc} {got}")
+    # 정밀도 없이 repr 로 쓰던 실수 칸(*CONTROL_TIMESTEP 카드 2 DT2MSF·*CONTROL_CONTACT 카드 6 SHLTRW) — 글이 10자를 넘으면(1.23457e-06)
+    # 다음 칸을 밀었다: 덱 글 되살리기가 첫 10자만 덮어 DT2MSLC 칸에 '6' 이 남는 꼴(LS-DYNA 가 곡선 6 으로 읽는다)
+    extra = ("*CONTROL_TIMESTEP\n" + f10("0.0", "0.9", 0, "0.0", "0.0", 0, 0, 0) + f10("1.23457E-6", "", 0, "", "", "0.25", "", 0)
+             + "*CONTROL_CONTACT\n" + f10("0.1", "0.0", 1, 0, 1, 0, 1, 0) + f10(0, 0, 100, 0, "4.0", 0, 0, 0) + f10(*(["0.0"] * 7), "1.0")
+             + f10(0, 0, 0, 0, 0, 0, "0.0") + f10(0, 0, 0, "0.0", "1.0", 0, "0.0", 0) + f10(0, 0, 0, 0, 0, "", "1.23457E-6", 0))
+    d, rc, log = R.run("a13_ctrl_repr", {"model.k": R.cube_deck(extra)})
+    t = R.read(d, "model_trans.k")
+    ts, cc = P5.rows(t, "*CONTROL_TIMESTEP"), P5.rows(t, "*CONTROL_CONTACT")
+    c2 = cells(ts[0][1]) if ts and len(ts[0]) > 1 else []
+    c6 = cells(cc[0][5]) if cc and len(cc[0]) > 5 else []   # 카드 6(SHLEDG … SHLTRW IGACTC)
+    check("[A13] DT2MSF·SHLTRW 1.23457E-6 — 10칸 안에 값 그대로, 다음 칸(DT2MSLC·IGACTC)이 밀리지 않는다(예전 DT2MSLC 칸에 '6')",
+          rc == 0 and c2[:2] and R.near(float(c2[0]), 1.23457e-6, 0.0) and c2[1] in ("", "0") and len(c6) > 7
+          and R.near(float(c6[6]), 1.23457e-6, 0.0) and c6[7] == "0", f"rc={rc} {ts} {cc}")
 
 
 def a13_initial():
