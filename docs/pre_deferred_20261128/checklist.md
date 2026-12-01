@@ -239,7 +239,7 @@
 - [x] A168 (M6 발견) 얇은 셸 *PART_COMPOSITE 층 카드 B·TMID 일부 층만 적으면 목록 어긋남·기록기 IndexError · S · F3 → **F3 b55e600 — 빈 칸은 B 0.0·TMID 빈 칸·THICK 0.0 으로 자리를 지킴(모두 비거나 모두 적힌 덱은 바이트 그대로), MID 만 빈 층은 🔴 rc 1**
 - [ ] A169 (M6 발견) KooDynaInt 가 정수 아닌 실수를 말없이 반올림('1.5' → 2, 은행가 반올림) · S
 - [ ] A170 (M6 발견) REMESH 가 대상 아닌 PID(없음·사면체 아님·재질 없음)를 건너뛸 때 🔴 없이 rc 0 · S
-- [ ] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR
+- [x] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR → **C7 2df488b — 의심보다 넓었다: 배열 작업이 KMM 을 '--input=<옵션>' 으로 불러 KMM 이 그 글을 파일 이름으로 읽다 rc 1 — large-scale 은 1 단계부터 어느 작업도 돌 수 없었다(KMM 은 처음부터 --input 을 안 받음, git 기록 확인). 고침: 옵션 파일 이름으로 부르고, DROP 은 RunDirectoryMode·RunID 1 로 단계 폴더 Run_1 에, 2 단계부터 앞 단계 Run_1 의 KMM DTI 설정으로 만든 Output/DropSet_dti.k 를 입력으로(누적 러너와 같은 뜻 — 시험이 누적 러너 결과와 대조). F3 지시 줄·*OriginShift 도 이어짐. build_dynain_to_initial_config 는 쓰는 곳이 없어 지움(리포 밖 사용 없음 확인). 앞 단계 DTI 결과가 없으면 그 작업은 ❌(원본 모델로 돌아가지 않음)**
 - [ ] A171 (F2 발견) DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM 점을 안 옮김(TRANSFORM 은 cs_trsf 로 옮김) — 국부 좌표계 원점이 제자리 · S
 - [ ] A172 (F2 발견) 원문 강체벽(KMM 이 해석 안 하는 꼴)의 회전·거울·배율은 덱 그대로 + ⚠️(ORTHO D1~D3·MOTION VX~VZ·DEFORM·PRISM/FINITE 거울 모서리) — 평행 이동만 옮김 · S~M
 - [ ] A173 (F2 발견) 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 안 씀 · S
@@ -250,9 +250,14 @@
 - [ ] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S · F4
 - [ ] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S · F4
 - [ ] A182 (F3 발견) DTI 가 dynain 의 경계를 합침(예전부터) — 전체 덱을 dynain 으로 주면 A167 뒤로 같은 경계가 두 벌(예전엔 같은 번호면 덮어 한 벌) · S · F4
-- [ ] A183 (F3 발견) KCR StepConfigBuilder 가 따로 만드는 DTI 설정은 F3 의 *Remove…byID 지시 줄을 안 적음(누적 러너는 KMM 이 쓴 파일이라 괜찮음 — large-scale 은 C7 A159 와 같이), 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움 · S
-- [ ] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S
-- [ ] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M
+- [x] A183 (F3 발견) KCR StepConfigBuilder 가 따로 만드는 DTI 설정은 F3 의 *Remove…byID 지시 줄을 안 적음(누적 러너는 KMM 이 쓴 파일이라 괜찮음 — large-scale 은 C7 A159 와 같이), 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움 · S → **C7 2df488b(A159) — large-scale 도 KMM 이 쓴 DTI 설정을 써서 F3 지시 줄이 들어감(시험 확인). 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움(한계로 남김)**
+- [x] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S → **C7 ef280a6 — parts_from_scenario 가 C6 의 PartMoveDOE._with_file 로 prepare 와 같은 차례(블록 → 파일 → true, 상대 경로는 scenario.json 기준), 못 읽으면 🔴 파트 추출 실패 한 줄(종료 코드 1). 예전엔 블록 cases 와 file 이 함께면 harvest·prepare 가 다른 파트를 봄**
+- [x] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M → **C7 1a557ab — submit 실패 길에서 jobs.json 에 unsubmitted(못 낸 단계·자원·data_root·runner_config sha256)를 남기고, rerun 이 앞 단계가 끝난 뒤 같은 설정으로 스크립트·단계 폴더를 만들어 afterok 사슬로 냄. runner_config 가 바뀌었으면 🔴 로 멈춤, 옛 기록은 예전 그대로**
+- [ ] A184 (C7 발견, 🔴 조용한 실패) large-scale 이 시나리오의 THERM·IMPACT·VIB 단계도 말없이 DROP 설정으로 돈다 — submit 에서 막거나 알리기 · S
+- [ ] A185 (C7 발견) large-scale 이 preserve_includes·part_doe 이동을 단계 설정에 안 넘기고 상대 *INCLUDE 도 안 옮김 · S~M
+- [ ] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S
+- [ ] A187 (C7 발견, 보고만) Runner/DirectInputWorkflow.py(KCR 이 안 부르는 옛 도구)도 '--input=' 꼴이라 돌지 않음 · S
+- [ ] A188 (C7 발견) large-scale 에서 KooChainRun health 가 finish-step 기록이 없으면 덱 없이 판정 — 이제 Run_1/DropSet.k 로 잡을 수 있음 · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -283,6 +288,7 @@
 - [x] F2 → main(7334394 — KooRawCoordTransform 요약 줄이 M6 A162 와 겹쳐 손으로 합침, 합친 뒤 f2·m1·m6·m5 통과)
 - [x] C6 → main(fc350a8, F2 와 다른 파일)
 - [x] F3 → main(d5f8928 — KooDynaAdvancedModification·KooMeshImporter·kmm_catalog 가 F2 와 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 f3·f2·f1·cumulative_chain 등 통과)
+- [x] C7 → main(1a557ab — KCR 만, 다시 얹은 나무에서 KCR 시험 18개 통과)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
