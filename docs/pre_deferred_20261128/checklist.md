@@ -246,10 +246,10 @@
 - [ ] A174 (F2 발견) IMPORT_MERGE_K M3 규칙(기준 덱에 원문 벽이 있으면 가져온 벽 🔴) 까닭 문구가 A154 뒤로 안 맞음 — 풀려면 _merge_raw_d2r 가 원문 벽 수까지 ENTNO 를 밀어야. _raw_blocks(…, "RIGIDWALL_") 가 FORCE_TRANSDUCER 도 원문 벽으로 셈 · S
 - [ ] A175 (F2 발견) DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 씀(원문 벽 끼워 쓰기 없음) — 원문 벽이 앞인 덱은 D2R ENTNO 차례가 다름 · S
 - [ ] A178 (F2 발견, 예전과 같은 한계) *INCLUDE 안의 강체벽은 덱 차례에서 본 파일 벽 뒤로 감 · S
-- [ ] A179 (F3 발견) DWI 공 중심 z 가 모델 전체 zMax — 판보다 높은 다른 파트가 있으면 BoundaryDistance 가 그 틈보다 작을 때 충격 자리 요소가 여전히 강체(덱으로 재현) · S~M · F4
-- [ ] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S · F4
-- [ ] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S · F4
-- [ ] A182 (F3 발견) DTI 가 dynain 의 경계를 합침(예전부터) — 전체 덱을 dynain 으로 주면 A167 뒤로 같은 경계가 두 벌(예전엔 같은 번호면 덮어 한 벌) · S · F4
+- [x] A179 (F3 발견) DWI 공 중심 z 가 모델 전체 zMax — 판보다 높은 다른 파트가 있으면 BoundaryDistance 가 그 틈보다 작을 때 충격 자리 요소가 여전히 강체(덱으로 재현) · S~M · F4 → **F4 cf438bd — 충격점 = (LocationX·Y, 그 연직선 아래 시편 윗면 z — KooElement.element_top_z_at·_DwiImpactPointZ), OutsideRigidElement·Part·DampingSpring 셋. 시편 윗면이 zMax 와 같으면 바이트 그대로, 아래에 시편이 없으면 zMax + 알림. 충격체 자리는 예전대로 zMax 위(B50)**
+- [x] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S · F4 → **F4 f75e4c5 — DWI 가 *RemoveCurvebyID 를 적고(덱 곡선은 안 적음) DTI 는 남은 카드가 안 쓸 때만 지움(쓰면 ⚠). DROP 은 곡선을 안 만들고 THERM 램프는 이름으로 지워짐, THERM Ambient 는 쌓임(A190)**
+- [x] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S · F4 → **F4 e5cbc20 — CreateBoundarySPCNodewithID 로 덱 번호를 지킴(겹치면 A167 규칙, 빈 칸은 자동 번호). 뒤 자동 번호가 밀려 DROP SPC_BottomFix 2 → 101. OffsetID 는 CombineManager(리포 어디서도 안 불림)에서만 닿는 죽은 코드라 손대지 않음**
+- [x] A182 (F3 발견) DTI 가 dynain 의 경계를 합침(예전부터) — 전체 덱을 dynain 으로 주면 A167 뒤로 같은 경계가 두 벌(예전엔 같은 번호면 덮어 한 벌) · S · F4 → **F4 bb317ac — 실제 dynain 표본(Test_CumDrop2Step 1~3 단계: 덱 SPC_SET 961 절점이 *BOUNDARY_SPC_NODE 961 줄로 실림)을 근거로, 덱 경계가 같은 CID·DOF 를 이미 걸면 dynain SPC 줄을 빼고, 다른 경계는 내용이 같으면 뺌. 덱에 없는 것은 더하고 ⚠️, 번호가 같은데 내용이 다르면 둘 다 + ⚠️**
 - [x] A183 (F3 발견) KCR StepConfigBuilder 가 따로 만드는 DTI 설정은 F3 의 *Remove…byID 지시 줄을 안 적음(누적 러너는 KMM 이 쓴 파일이라 괜찮음 — large-scale 은 C7 A159 와 같이), 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움 · S → **C7 2df488b(A159) — large-scale 도 KMM 이 쓴 DTI 설정을 써서 F3 지시 줄이 들어감(시험 확인). 옛 판 _dti.k 에 이미 쌓인 찌꺼기는 못 지움(한계로 남김)**
 - [x] A176 (C6 발견) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 part_doe.file 을 안 읽음 — 파일로만 이동을 준 시나리오는 ValueError 로 멈춤 · S → **C7 ef280a6 — parts_from_scenario 가 C6 의 PartMoveDOE._with_file 로 prepare 와 같은 차례(블록 → 파일 → true, 상대 경로는 scenario.json 기준), 못 읽으면 🔴 파트 추출 실패 한 줄(종료 코드 1). 예전엔 블록 cases 와 file 이 함께면 harvest·prepare 가 다른 파트를 봄**
 - [x] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M → **C7 1a557ab — submit 실패 길에서 jobs.json 에 unsubmitted(못 낸 단계·자원·data_root·runner_config sha256)를 남기고, rerun 이 앞 단계가 끝난 뒤 같은 설정으로 스크립트·단계 폴더를 만들어 afterok 사슬로 냄. runner_config 가 바뀌었으면 🔴 로 멈춤, 옛 기록은 예전 그대로**
@@ -258,6 +258,8 @@
 - [ ] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S
 - [ ] A187 (C7 발견, 보고만) Runner/DirectInputWorkflow.py(KCR 이 안 부르는 옛 도구)도 '--input=' 꼴이라 돌지 않음 · S
 - [ ] A188 (C7 발견) large-scale 에서 KooChainRun health 가 finish-step 기록이 없으면 덱 없이 판정 — 이제 Run_1/DropSet.k 로 잡을 수 있음 · S
+- [ ] A189 (F4 발견, 예전부터) KMM 이 새로 매기는 곡선 번호(maxid+1)가 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE 번호를 비켜 가지 않아 같은 LCID 가 두 벌(probe: 곡선 1·5·6 + 원문 FUNCTION 7 → DWI 벽 곡선 7) · S
+- [ ] A190 (F4 발견, 물리 오류) THERM → THERM 에서 앞 단계 KMM Ambient(Ambient_temp_curve·*BOUNDARY_CONVECTION_SET·_TEMPERATURE_SET·그 셋)가 남아 2 단계부터 대류가 두 번 걸림(THERM → DROP 에도 남음) — 새 THERM 단계가 Ambient 를 걸면 앞 단계 KMM Ambient 를 지우는 보수적 규칙으로 · S~M
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -289,6 +291,7 @@
 - [x] C6 → main(fc350a8, F2 와 다른 파일)
 - [x] F3 → main(d5f8928 — KooDynaAdvancedModification·KooMeshImporter·kmm_catalog 가 F2 와 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 f3·f2·f1·cumulative_chain 등 통과)
 - [x] C7 → main(1a557ab — KCR 만, 다시 얹은 나무에서 KCR 시험 18개 통과)
+- [x] F4 → main(bb317ac — KMM 만, 다시 얹은 나무에서 f4·f3·f1·f2·cumulative_chain·thermal_chain 등 통과)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
@@ -343,6 +346,7 @@
 | B47 | (A37 #6 e08·e16) DTI 원복이 경우마다 다르게 틀림 — Plane 바닥은 기준점이 모두 바닥판이라 원복 안 됨, RigidWall 은 절점만 돌리고 응력은 안 돌림, DWI 는 기준점이 섞여 기울어짐. 원복을 할지·어떻게 할지 | 원복 끔 / 시편 절점 기준 + 응력도 돌림 / 그대로 | 사용자 판단 |
 | B48 | (Z2) REMESH_TETRA 뒤 파트 절점을 모두 담은 *SET_NODE 를 새 절점으로 바꿀지(요소 셋은 그렇게 함) — 지금은 지운 절점만 뺌 | 새 절점으로 / 빼기만(현행) | 사용자 판단 |
 | B49 | (F3) DWI DampingSpring 이 아무것도 자르지 않아도 경계 요소의 바깥 절점(판 둘레)에 댐퍼·SPC 를 닮, 같은 절점에 댐퍼가 경계 요소 수만큼 겹침 | 잘라 낸 경계에만·절점마다 하나 / 그대로 | 사용자 판단 |
+| B50 | (F4) DWI 충격체 자리는 모델 zMax 위 — 충격 자리 아닌 곳에 더 높은 파트가 있으면 충격체가 떠서 TFinal 안에 안 닿을 수 있음(probe: 틈 2, 1.43 ms 뒤 닿음 > TFinal 0.1 ms). 지금은 BoundaryDistance≠0 일 때만 ⚠️ | 충격 위치에서 처음 닿는 높이로 배치(옆 높은 파트와 첫 순간 겹침 검사 필요) / 그대로 + 늘 ⚠️ | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
