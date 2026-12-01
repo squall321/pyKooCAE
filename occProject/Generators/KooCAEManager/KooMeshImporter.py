@@ -3170,6 +3170,24 @@ class KooDynaImporter():
         for psid, ps in self.partManager.partSets.items():
             if psid not in base_state.get("part_set_keys", set()):
                 ps.WriteStreamDynaKeyword(stream)
+        # 8. 새 세그먼트 셋·절점 셋·경계·비반사 경계 — 각도마다 만드는 RobustContact 세그먼트 묶음·비반사 경계(바닥 세그먼트 묶음,
+        # 모서리 절점 셋과 SPC). 예전엔 빠져 접촉·경계가 덱에 없는 묶음을 가리킨 채 rc 0 이었다(미룬 일 A85). 베이스 판은 비반사 경계를
+        # 쓰지 않는다(exclude_d2r) — 캐시 뒤에 만든 것만 여기서
+        if "segset_keys" in base_state:
+            for sid, ss in self.segmentSetManager.segmentSetList.items():
+                if sid not in base_state["segset_keys"]:
+                    ss.WriteStreamDynaKeyword(stream, 0)
+        if "nodeset_keys" in base_state:
+            for nsid, ns in self.nodeSetManager.nodeSets.items():
+                if nsid not in base_state["nodeset_keys"]:
+                    ns.WriteStreamDynaKeyword(stream, 0)
+        if "boundary_keys" in base_state:
+            for bid, bd in self.boundaryNodeManager.boundaries.items():
+                if bid not in base_state["boundary_keys"]:
+                    bd.WriteStreamDynaKeyword(stream, 0)
+        if "nr_count" in base_state:
+            for nr in self.additionalManager.non_reflecting_boundaries[base_state["nr_count"]:]:
+                nr.WriteStreamDynaKeyword(stream)
         return stream.getvalue()
 
     def WriteStreamPreNodesKeyword(self):

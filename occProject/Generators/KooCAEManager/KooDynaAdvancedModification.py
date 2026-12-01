@@ -2045,6 +2045,15 @@ class KooDynaAdvancedModification:
             # 단일 실행과 다른 번호 — 남은 결함 A10)
             "max_cid": self.dynaImporter.contactManager.maxid,
             "max_iid": getattr(self.dynaImporter.initialManager, "maxid", None),
+            # 세그먼트 셋·절점 셋·경계·비반사 경계도 — 각도마다 만드는 것(RobustContact 세그먼트 묶음, 비반사 경계의 바닥 세그먼트 묶음·
+            # 모서리 절점 셋·SPC)은 차분에 쓰고 되돌릴 때 지운다. 예전엔 차분에 없어 덱에 없는 묶음을 가리켰다(미룬 일 A85)
+            "segset_keys": set(self.dynaImporter.segmentSetManager.segmentSetList.keys()),
+            "max_ssid": self.dynaImporter.segmentSetManager.maxid,
+            "nodeset_keys": set(self.dynaImporter.nodeSetManager.nodeSets.keys()),
+            "max_nsid": self.dynaImporter.nodeSetManager.maxID,
+            "boundary_keys": set(self.dynaImporter.boundaryNodeManager.boundaries.keys()),
+            "max_bid": self.dynaImporter.boundaryNodeManager.maxid,
+            "nr_count": len(self.dynaImporter.additionalManager.non_reflecting_boundaries),
         }
         return cached_base, base_state
 
@@ -2089,6 +2098,24 @@ class KooDynaAdvancedModification:
             for psid in [k for k in self.dynaImporter.partManager.partSets if k not in base_state["part_set_keys"]]:
                 del self.dynaImporter.partManager.partSets[psid]
             self.dynaImporter.partManager.maxSID = base_state["max_psid"]
+        # 6c. 각도마다 만든 세그먼트 셋·절점 셋·경계·비반사 경계 제거 — 다음 각도가 같은 번호로 다시 만든다(미룬 일 A85)
+        if "segset_keys" in base_state:
+            ssm = self.dynaImporter.segmentSetManager
+            for sid in [k for k in ssm.segmentSetList if k not in base_state["segset_keys"]]:
+                del ssm.segmentSetList[sid]
+            ssm.maxid = base_state["max_ssid"]
+        if "nodeset_keys" in base_state:
+            nsm = self.dynaImporter.nodeSetManager
+            for nsid in [k for k in nsm.nodeSets if k not in base_state["nodeset_keys"]]:
+                del nsm.nodeSets[nsid]
+            nsm.maxID = base_state["max_nsid"]
+        if "boundary_keys" in base_state:
+            bnm = self.dynaImporter.boundaryNodeManager
+            for bid in [k for k in bnm.boundaries if k not in base_state["boundary_keys"]]:
+                del bnm.boundaries[bid]
+            bnm.maxid = base_state["max_bid"]
+        if "nr_count" in base_state:
+            del self.dynaImporter.additionalManager.non_reflecting_boundaries[base_state["nr_count"]:]
         # 7. Max ID 복원 (SyncronizeMaxID 불필요) — 파트 번호도: 예전엔 되돌리지 않아 각도마다 바닥판 PID 가 달랐다(v131 리뷰 R2)
         if "max_pid" in base_state:
             self.dynaImporter.partManager.maxID = base_state["max_pid"]
