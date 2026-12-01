@@ -1496,22 +1496,21 @@ class KooDynaImporter():
                 tmidi = []
                 for i in range(len(laminates)):
                     lay = lambda k, f: f"PID {id} 층 {2 * i + 1 + k} {f}"   # 층 카드 한 줄에 층 둘(MID·THICK·B·TMID 두 벌)
-                    if len(laminates[i][0].lstrip())>0:
-                        midi.append(_composite_num(laminates[i][0], lay(0, "MID"), True))
-                    if len(laminates[i][1].lstrip())>0:
-                        thicki.append(_composite_num(laminates[i][1], lay(0, "THICK"), False))
-                    if len(laminates[i][2].lstrip())>0:
-                        bi.append(_composite_num(laminates[i][2], lay(0, "B"), False))
-                    if len(laminates[i][3].lstrip())>0:
-                        tmidi.append(_composite_num(laminates[i][3], lay(0, "TMID"), True))
-                    if len(laminates[i][4].lstrip())>0:
-                        midi.append(_composite_num(laminates[i][4], lay(1, "MID"), True))
-                    if len(laminates[i][5].lstrip())>0:
-                        thicki.append(_composite_num(laminates[i][5], lay(1, "THICK"), False))
-                    if len(laminates[i][6].lstrip())>0:
-                        bi.append(_composite_num(laminates[i][6], lay(1, "B"), False))
-                    if len(laminates[i][7].lstrip())>0:
-                        tmidi.append(_composite_num(laminates[i][7], lay(1, "TMID"), True))
+                    for k in (0, 1):
+                        f = [str(x) if x is not None else "" for x in list(laminates[i][4 * k:4 * k + 4]) + [""] * 4][:4]
+                        if not any(x.strip() for x in f):
+                            continue   # 빈 자리(층 수가 홀수면 마지막 줄 둘째 층)
+                        # 층 한 자리의 빈 칸은 R16 기본값으로 자리를 지킨다 — 예전엔 빈 칸을 목록에서 건너뛰어 B·TMID 를 일부 층에만 적으면
+                        # 층 목록이 어긋나 다른 층의 각·열 재질을 쓰거나 기록기가 IndexError 로 죽었다(미룬 일 A168). B 0.0·TMID 없음은 KMM 이
+                        # 쓰던 자리표("0.0"·"") 그대로라 모든 층이 비면 예전 바이트다. THICK 빈 칸은 0.0(실수 칸), MID 는 기본값이 없어 🔴
+                        if not f[0].strip():
+                            print(f"🔴 *PART_COMPOSITE {lay(k, 'MID')} 가 비었다 — 같은 층의 다른 칸(THICK·B·TMID)은 있는데 재질 번호가 없다. "
+                                  f"덱의 그 층 카드를 확인할 것 (종료 코드 1)")
+                            raise SystemExit(1)
+                        midi.append(_composite_num(f[0], lay(k, "MID"), True))
+                        thicki.append(_composite_num(f[1], lay(k, "THICK"), False) if f[1].strip() else 0.0)
+                        bi.append(_composite_num(f[2], lay(k, "B"), False) if f[2].strip() else "0.0")
+                        tmidi.append(_composite_num(f[3], lay(k, "TMID"), True) if f[3].strip() else "")
                  
                 
                 part = self.partManager.CreatePartComposite(id,name,elform, shrf,nloc,marea,hgid,adpopt,thshel,self.nodeManager)

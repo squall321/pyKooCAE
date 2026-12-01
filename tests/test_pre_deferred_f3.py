@@ -12,6 +12,8 @@
          가장 가까운 거리가 BoundaryDistance 이하면 밖이 아니다. 바꿀 것이 남지 않으면 F1 A152 규칙(*SpecimenModified 없음·알림)
   [A164] (F1 발견) DampingSpring 이 경계 절점이 없어 댐퍼를 하나도 달지 않아도(BoundaryDistance 가 시편보다 큼) 빈 *SET_NODE_LIST 둘과
          빈 셋을 가리키는 *BOUNDARY_SPC_SET 을 썼다 → 비면 쓰지 않는다(번호는 그대로)
+  [A168] (M6 발견) 얇은 셸 *PART_COMPOSITE 층 카드에서 B·TMID 를 일부 층에만 적으면 빈 칸을 목록에서 건너뛰어 층 목록이 어긋나고(다른 층
+         각) 기록기가 IndexError traceback → 층 한 자리의 빈 칸은 R16 기본값으로 자리를 지킨다(B 0.0·TMID 없음·THICK 0.0), MID 없는 층은 🔴
 
 실행: venv312/bin/python tests/test_pre_deferred_f3.py [항목…]   (항목 없으면 모두 — 예: a167)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -314,9 +316,38 @@ def a164():
           ok, f"rc={rc} {[(sorted(a), b) for a, b in got]} " + log[-300:])
 
 
+# ── A168 얇은 셸 *PART_COMPOSITE 층 카드 빈 칸 ─────────────────────────────────────────────────────────────────────
+def a168():
+    print("[A168] 얇은 셸 *PART_COMPOSITE — B·TMID 를 일부 층에만 적어도 층마다 자리를 지킨다(빈 칸 = R16 기본값), MID 없는 층은 🔴")
+    import test_pre_deferred_m6 as T6
+    cases = (
+        ("B 1·3층·TMID 2층만", f10(1, 0.5, 45.0, "", 1, 0.4, "", 3) + f10(1, 0.3, -30.0, "", "", "", "", ""),
+         [("1", 0.5, 45.0, ""), ("1", 0.4, 0.0, "3"), ("1", 0.3, -30.0, "")]),
+        ("B 2층만", f10(1, 0.5, "", "", 1, 0.5, 45.0, ""), [("1", 0.5, 0.0, ""), ("1", 0.5, 45.0, "")]),
+        ("TMID 1층만", f10(1, 0.5, 0.0, 2, 1, 0.5, 0.0, ""), [("1", 0.5, 0.0, "2"), ("1", 0.5, 0.0, "")]),
+        ("THICK 빈 칸", f10(1, "", 45.0, "", 1, 0.5, "", ""), [("1", 0.0, 45.0, ""), ("1", 0.5, 0.0, "")]),
+        ("그대로 — B 모두 빈 칸(예전에도 0.0)", f10(1, 0.5, "", "", 1, 0.5, "", ""), [("1", 0.5, 0.0, ""), ("1", 0.5, 0.0, "")]),
+    )
+    for tag, layers, want in cases:
+        d, rc, log = R.run("f3_a168", {"model.k": T6.a160_deck(layers=layers)})
+        got = T6.comp_layers(R.read(d, "model_trans.k"))
+        check(f"[A168] TRANSFORM 0 {tag}: 종료 코드 0·traceback 없음, 층마다 제 B·TMID(빈 칸 B 0.0·TMID 빈 칸)",
+              rc == 0 and R.no_tb(log) and got == want, f"rc={rc} {got} " + log[-400:])
+    lay3 = cases[0][1]
+    d, rc, log = R.run("f3_a168_drop", {"model.k": T6.a160_deck(layers=lay3)}, R.drop([0], "RunID,101\n"))
+    rs = C.runs_of(d, "DropSet.k")
+    got = T6.comp_layers(rs[0][1]) if rs else []
+    check("[A168] DROP B 1·3층·TMID 2층만: DropSet.k 의 층 세 개가 제자리(예전엔 기록기 IndexError traceback)",
+          rc == 0 and R.no_tb(log) and got == cases[0][2], f"rc={rc} {got} " + log[-400:])
+    d, rc, log = R.run("f3_a168_nomid", {"model.k": T6.a160_deck(layers=f10(1, 0.5, 45.0, "", "", 0.5, 30.0, ""))})
+    red = [ln for ln in log.splitlines() if "🔴" in ln]
+    check("[A168] 층 2 의 MID 가 비고 다른 칸은 있다 — 🔴 '*PART_COMPOSITE PID 7 층 2 MID'·(종료 코드 1), traceback 없음(예전엔 층이 어긋났다)",
+          rc == 1 and R.no_tb(log) and any("PID 7 층 2 MID" in ln and "(종료 코드 1)" in ln for ln in red), f"rc={rc} red={red} " + log[-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a167)
-    for f in (a167, a163, a164):
+    for f in (a167, a163, a164, a168):
         if only and f.__name__ not in only:
             continue
         try:
