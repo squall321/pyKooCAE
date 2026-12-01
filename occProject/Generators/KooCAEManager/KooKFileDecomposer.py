@@ -702,14 +702,15 @@ class KFileDecomposer:
         local_left = set().union(*[d for b, h, d, r in info if id(b) not in moved and 'LOCAL' in h[1]])
         if any(r & local_left for b, h, d, r in info if id(b) in moved):
             moved = set()
-        alts = getattr(dm, '_pt_block_alts', None) or {}
+        valid_alt = getattr(self.dynaImporter, '_pt_valid_alt', lambda b: {})   # 모드가 고친 줄은 고친 값 그대로(A21)
         out = []
         for kw, block in self._iter_uninterpreted_filtered(exclude_prefix="SECTION_"):
-            a = alts.get(id(block))
             if id(block) in moved:
                 out.append((kw, block, None))
-            elif a is not None and a[0] is block and not kw.startswith('PARAMETER'):
-                out.append((kw, block, a[1]))
+            elif not kw.startswith('PARAMETER'):
+                a = valid_alt(block)
+                if a:
+                    out.append((kw, block, a))
         out.sort(key=lambda x: not x[0].startswith('PARAMETER'))   # 식 블록을 먼저 — 뒤 블록의 &참조가 그 이름을 쓴다
         return {id(b) for _, b, _ in out}, out
 

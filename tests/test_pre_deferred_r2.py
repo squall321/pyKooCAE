@@ -136,6 +136,14 @@ def a03():
     fr2 = [b for b in rows(R.read(d, "model_trans.k"), "*DEFINE_FRICTION") if cell(b, 0) == "2"]
     check("[A03] 파생 이름 t2 를 본 파일이 다시 정의 — *DEFINE_FRICTION 2 는 숫자 5.0", rc == 0 and fr2
           and R.try_(lambda: float(cell(fr2[0], 1))) == 5.0, f"rc={rc} {fr2} " + log[-300:])
+    # 모드가 원문 줄을 고친 블록(TRANSFORM 이 옮긴 *DEFINE_BOX — A21) — 고친 줄은 &참조로 되돌리지 않는다(옮긴 값 그대로) + ⚠️
+    box = a03_deck(main_extra="*DEFINE_BOX\n" + f10(7, "&thk", 4.0, 0.0, 1.0, 0.0, 1.0))
+    d, rc, log = R.run("a03_box", {"model.k": box, "prm.k": PRM}, PRESERVE.replace("Translation,0,0,0", "Translation,10,0,0"))
+    t = R.read(d, "model_trans.k")
+    bx = rows(t, "*DEFINE_BOX")
+    check("[A03] TRANSFORM 이 옮긴 원문 *DEFINE_BOX(&thk 를 씀) — 옮긴 값 12.5·14.0 그대로(&thk 로 되돌리지 않는다), ⚠️ 에 *DEFINE_BOX",
+          rc == 0 and bx and R.try_(lambda: float(cell(bx[0], 1))) == 12.5 and R.try_(lambda: float(cell(bx[0], 2))) == 14.0
+          and "*DEFINE_BOX" in log.split("숫자로 들어갔다")[0].split("⚠️")[-1], f"rc={rc} {bx} " + log[-400:])
     # 보존 인클루드가 없는 덱 — 원문 블록은 예전처럼 숫자, 출력 차례 그대로
     plain = a03_deck().replace("*INCLUDE\nprm.k\n", "*PARAMETER\nR thk     2.5       R fric    0.15\n")
     d, rc, log = R.run("a03_plain", {"model.k": plain}, R.TRANS)

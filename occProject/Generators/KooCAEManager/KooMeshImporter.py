@@ -2949,11 +2949,9 @@ class KooDynaImporter():
                     if defer is not None and id(block) in pmoved:
                         defer.append((kw_name, block))
                         continue
-                    if defer is not None and alts and not kw_name.startswith('PARAMETER'):
-                        a = alts.get(id(block))
-                        if a is not None and a[0] is block:
-                            defer.append((kw_name, block))
-                            continue
+                    if defer is not None and alts and not kw_name.startswith('PARAMETER') and self._pt_valid_alt(block):
+                        defer.append((kw_name, block))
+                        continue
                     if not wrote_header:
                         stream.write("$\n$--- Uninterpreted keywords (raw, preserved) ---\n$\n")
                         wrote_header = True
@@ -2999,13 +2997,20 @@ class KooDynaImporter():
         except Exception:   # 알림만 — 덱 쓰기를 막지 않는다
             pass
 
+    def _pt_valid_alt(self, block):
+        """그 원문 블록의 &참조 판 가운데 지금도 읽을 때 글 그대로인 줄만 {블록 안 자리: (판, 이름들, 읽을 때 글)}. 모드가 고친 줄
+        (TRANSFORM 이 옮긴 좌표 카드 등 — 미룬 일 A21)은 고친 값을 쓴다 — &참조로 되돌리면 그 값이 사라진다."""
+        ent = (getattr(self.dynaManager, '_pt_block_alts', None) or {}).get(id(block))
+        if ent is None or ent[0] is not block:
+            return {}
+        return {k: a for k, a in ent[1].items() if k < len(block) and len(a) > 2 and block[k] == a[2]}
+
     def WritePassthroughParamBlocks(self, stream, deferred):
         """보존 인클루드 파라미터를 쓰는 원문 블록(WriteStreamRawTail 이 _pt_defer 에 옮겨 둔 것)을 그 *INCLUDE 뒤에 &참조 판으로
         쓴다(미룬 일 A03). 부르는 쪽이 보존 *INCLUDE 줄을 먼저 쓴다 — LS-DYNA 는 읽는 차례로 정의를 본다(R16)."""
         if not deferred:
             return
         from KooCAEManager.KooRawKeywordDedup import raw_keyword_line
-        alts = getattr(self.dynaManager, '_pt_block_alts', None) or {}
         # 식 블록을 먼저 — 뒤 블록의 &참조가 그 식이 센 이름을 쓴다(키워드별로 모인 원문 꼬리 차례로는 앞뒤가 바뀔 수 있다)
         deferred = sorted(deferred, key=lambda kb: not kb[0].startswith('PARAMETER'))
         n_expr = sum(1 for kw, _ in deferred if kw.startswith('PARAMETER'))
@@ -3014,8 +3019,7 @@ class KooDynaImporter():
                   f"정의를 본다 — 예전엔 *INCLUDE 앞이라 정의 전 참조였다)")
         stream.write("$\n$--- Raw keywords using parameters of preserved includes (&refs kept, read after *INCLUDE) ---\n$\n")
         for kw_name, block in deferred:
-            ent = alts.get(id(block))
-            alt = ent[1] if ent is not None and ent[0] is block else {}
+            alt = self._pt_valid_alt(block)
             stream.write(raw_keyword_line(self.dynaManager, kw_name, block))
             for k, line in enumerate(block):
                 s = alt[k][0] if k in alt else line
@@ -3037,10 +3041,12 @@ class KooDynaImporter():
         done = {id(b) for _, b in kept or ()}
         groups = {True: (set(), []), False: (set(), [])}
         for block, alt, kw in alts.values():
-            names, kws = groups[id(block) in done]
-            names.update(n for a in alt.values() for n in a[1])
-            if '*' + kw not in kws:
-                kws.append('*' + kw)
+            valid = self._pt_valid_alt(block) if id(block) in done else {}
+            for k, a in alt.items():   # &참조 판으로 쓴 줄 / 숫자로 남은 줄(해석하는 카드·모드가 고친 줄)
+                names, kws = groups[k in valid]
+                names.update(a[1])
+                if '*' + kw not in kws:
+                    kws.append('*' + kw)
 
         def desc(names, kws):
             files = sorted({os.path.basename(f) for n in names for f in defs.get(n, ())})
@@ -3054,7 +3060,7 @@ class KooDynaImporter():
         if groups[False][1]:
             src, kws = desc(*groups[False])
             print(f"  ⚠️ {src} 가 {where + '의 ' if where else ''}카드({kws})에는 숫자로 들어갔다 — "
-                  f"{'그 출력은 보존 인클루드보다 먼저 읽혀' if where else 'KMM 이 해석해 다시 쓰는 카드라'} &참조로 둘 수 없다. "
+                  f"{'그 출력은 보존 인클루드보다 먼저 읽혀' if where else 'KMM 이 해석해 다시 쓰거나 모드가 값을 바꾼 카드라'} &참조로 둘 수 없다. "
                   f"그 파일을 바꿔도 이 카드는 따라가지 않는다(덱 확인)")
 
     def WriteStreamBaseKeyword(self, exclude_nodeset_sids=None, exclude_d2r=True):

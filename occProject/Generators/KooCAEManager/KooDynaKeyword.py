@@ -13077,8 +13077,8 @@ class DynaManager():
                     continue
                 else:
                     curLines.append(line)
-                    if _ln in _alts:
-                        curAlt[len(curLines) - 1] = _alts[_ln]
+                    if _ln in _alts:   # (&참조 판, 이름들, 읽을 때 글) — 모드가 그 줄을 고치면 기록기가 판을 쓰지 않는다
+                        curAlt[len(curLines) - 1] = _alts[_ln] + (line,)
 
         # 파일 끝 — 블록은 다음 '*' 줄을 만날 때만 마감돼, *END 없이 끝나는 파일의 마지막 블록이
         # 사라졌다(마지막이 *INCLUDE 면 그 파일을 아예 읽지 않아 요소가 무증상으로 빠졌다).
