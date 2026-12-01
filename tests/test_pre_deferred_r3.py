@@ -7,6 +7,9 @@
         (N5 = N6 = N7 = N8)은 오면체 (N1~N5, N5) 로 읽어 N1 N2 N3 N3 N4 N5 N5 N5 로 망가뜨려 썼다(rc 0). KMM 이 만든 오면체는 셸 꼴로
         썼다 → 두 꼴 모두 오면체로 읽고 읽은 꼴 그대로 쓴다. KMM 이 만든 오면체는 *ELEMENT_SOLID 에 R16 꼴, *ELEMENT_TSHELL 에
         셸 꼴. 각뿔은 퇴화 육면체 그대로(5절점 요소가 없다). 오면체 아래 삼각형 면이 안쪽을 보던 것(다른 면·육면체는 바깥)도 바깥으로
+  [A87] 필수 카드 2 가 없는 *MAT_ADD_EROSION 을 리더 덤프 기록기가 쓸 때 IndexError(rc 1) → 있는 카드만 쓰고 ⚠️(출력은 덱 글
+        그대로). *INITIAL_STRESS_SOLID_SET 이 LARGE=0 꼴만 읽어 LARGE=1 덱이 ValueError traceback → *INITIAL_STRESS_SOLID 와 같은
+        카드 꼴(16칸 카드 2·3·HISV4~ 덧 카드·열 카드)로 읽고 그대로 쓴다
 
 실행: venv312/bin/python tests/test_pre_deferred_r3.py [a92 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
@@ -228,9 +231,66 @@ def a92():
               out.get("tshell", "").startswith("*ELEMENT_TSHELL") and ts == [1, 2, 3, 3, 4, 5, 6, 6], f"{out.get('tshell')!r}")
 
 
+# ── A87 남은 둘 — 카드 2 없는 *MAT_ADD_EROSION, *INITIAL_STRESS_SOLID_SET LARGE=1 ─────────────────────────────
+def e16(*v):
+    return "".join(f"{x:16.9E}" for x in v) + "\n"
+
+
+def a87():
+    print("[A87] 필수 카드 2 가 없는 *MAT_ADD_EROSION·*INITIAL_STRESS_SOLID_SET LARGE=1 — 죽지 않고 읽고 쓴다")
+    ero1 = "*MAT_ADD_EROSION\n" + f10(1, 0, 0.0, 0.0, 0.0, 0.0)
+    d, rc, log = R.run("a87_ero1", {"model.k": R.cube_deck(ero1)})
+    t, dump = R.read(d, "model_trans.k"), R.read(d, "model_dump.k")
+    ero = rows(t, "*MAT_ADD_EROSION")
+    check("[A87] 카드 2 없는 *MAT_ADD_EROSION — rc 0·traceback 없음(예전엔 리더 덤프 IndexError, rc 1), 출력은 덱 글 그대로 카드 1 만",
+          rc == 0 and R.no_tb(log) and len(ero) == 1 and len(ero[0]) == 1 and ero[0][0].split() == ["1", "0", "0.0", "0.0", "0.0", "0.0"],
+          f"rc={rc} {ero} " + log[-300:])
+    check("[A87] 카드 2 없음 ⚠️(MID 1·필수 카드 2) 한 번, 리더 덤프에도 카드 1",
+          log.count("필수 카드 2") == 1 and "MID 1" in log and any(b and b[0].split()[:2] == ["1", "0"] for b in rows(dump, "*MAT_ADD_EROSION")),
+          log[-400:])
+    # 예전에 맞던 꼴(카드 2·카드 1~5)은 리더 덤프·출력 그대로 — 알림 없음
+    ero5 = ("*MAT_ADD_EROSION\n" + f10(1, 0, 0.0, 0.0, 0.0, 0.0, 1, 1) + f10(0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0)
+            + f10(0) + f10(0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0) + f10(0.0, 0.5, 1.0e20, 1.0e-7))
+    d, rc, log = R.run("a87_ero5", {"model.k": R.cube_deck(ero5)})
+    dump = R.read(d, "model_dump.k")
+    want = [ln.rstrip() for ln in ero5.splitlines()[1:]]
+    got = [r for b in rows(dump, "*MAT_ADD_EROSION") for r in b if r.strip()]
+    check("[A87] 카드 5장 *MAT_ADD_EROSION — 리더 덤프의 카드 글이 덱과 같은 칸 값, 알림 없음, 출력 MXEPS 0.25 그대로",
+          rc == 0 and len(got) == 5 and all(g.split() == w.split() for g, w in zip(got, want)) and "필수 카드 2" not in log
+          and any(R.try_(lambda: float(b[1][30:40])) == 0.25 for b in rows(R.read(d, "model_trans.k"), "*MAT_ADD_EROSION") if len(b) > 1),
+          f"{got} " + log[-300:])
+    # *INITIAL_STRESS_SOLID_SET — LARGE=1(NHISV 0·NHISV 6 덧 카드·NTHINT 1 열 카드)과 LARGE=0 이 한 블록에
+    s7 = (12.3456789012, -23.4567890123, 34.5678901234, 4.56789012345, -5.67890123456)
+    iss = ("*SET_SOLID\n" + f10(7) + f10(1) + "*SET_SOLID\n" + f10(8) + f10(1) + "*SET_SOLID\n" + f10(9) + f10(1)
+           + "*INITIAL_STRESS_SOLID_SET\n"
+           + f10(7, 1, 0, 1, 0, 0, 0, 0) + e16(*s7) + e16(6.78901234567, 1.0e-3, 0.0, 0.0, 0.0)
+           + f10(8, 1, 6, 1, 0, 0, 1, 2) + e16(*s7) + e16(1.5, 2.0e-3, 0.11, 0.22, 0.33) + e16(0.44, 0.55, 0.66, 0.0, 0.0)
+           + e16(301.5, 302.5, 0.0, 0.0, 0.0)
+           + f10(9, 1, 0, 0, 0, 0, 0, 0) + f10(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.01))
+    d, rc, log = R.run("a87_iss", {"model.k": R.cube_deck(iss)})
+    t = R.read(d, "model_trans.k")
+    blk = [r for b in rows(t, "*INITIAL_STRESS_SOLID_SET") for r in b if r.strip()]
+
+    def nums(r, w):
+        return R.try_(lambda: [float(r[k:k + w]) for k in range(0, len(r.rstrip()), w)], [])
+    heads = [k for k, r in enumerate(blk) if R.try_(lambda: R.ints(r[:10], 10)[0]) in (7, 8, 9) and len(r.rstrip()) <= 80
+             and R.try_(lambda: int(r[30:40])) in (0, 1)]
+    ok = len(heads) == 3 and rc == 0 and R.no_tb(log)
+    if ok:
+        h7, h8, h9 = heads
+        c7, c8 = blk[h7 + 1:h8], blk[h8 + 1:h9]
+        ok = (len(c7) == 2 and len(c8) == 4 and all(R.near(a, b, 1e-9) for a, b in zip(nums(c7[0], 16), s7))
+              and R.near(nums(c7[1], 16)[0], 6.78901234567, 1e-9) and R.near(nums(c7[1], 16)[1], 1.0e-3, 1e-9)
+              and nums(c8[1], 16)[2:5] == [0.11, 0.22, 0.33] and nums(c8[2], 16)[:3] == [0.44, 0.55, 0.66]
+              and nums(c8[3], 16)[:2] == [301.5, 302.5]
+              and nums(blk[h9 + 1], 10) == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.01])
+    check("[A87] *INITIAL_STRESS_SOLID_SET LARGE=1(NHISV 0·6 덧 카드·열 카드)과 LARGE=0 — rc 0, 값이 그대로 왕복(16칸·10칸) "
+          "(예전엔 LARGE=0 꼴로 읽어 ValueError traceback)", ok, f"rc={rc} {blk} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a92", a92),):
+    for name, fn in (("a92", a92), ("a87", a87)):
         if not only or name in only:
             fn()
     print()

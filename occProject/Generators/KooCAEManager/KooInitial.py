@@ -208,7 +208,7 @@ class KooInitialStressSolidSet:
     def SetID(self, id):
         self.id = id
         
-    def WritetoDynaKeyword(self):
+    def WritetoDynaKeyword(self, starteid=0):
         keyword = "*INITIAL_STRESS_SOLID_SET\n"
         for i in range(len(self.sid)):
             if i == 0:    
@@ -223,6 +223,10 @@ class KooInitialStressSolidSet:
             keyword += format(self.nthint[i], '>10')
             keyword += format(self.nthhsv[i], '>10')
             keyword += "\n"
+            cards = (getattr(self, "large_cards", None) or {}).get(i)
+            if cards is not None:   # LARGE=1 — 읽은 16칸 카드 그대로(*INITIAL_STRESS_SOLID 기록기와 같은 자리수, 미룬 일 A87)
+                keyword += "".join("".join(format(v, '>16.3e') for v in c) + "\n" for c in cards)
+                continue
             keyword += "$$   SIGXX     SIGYY     SIGZZ     SIGXY     SIGYZ     SIGZX       EPS\n"
             if self.nint[i] > 0:
                 for j in range(self.nint[i]):
@@ -251,6 +255,11 @@ class KooInitialStressSolidSet:
             stream.write(format(self.nthint[i], '>10'))
             stream.write(format(self.nthhsv[i], '>10'))
             stream.write("\n")
+            cards = (getattr(self, "large_cards", None) or {}).get(i)
+            if cards is not None:   # LARGE=1 — 읽은 16칸 카드 그대로(*INITIAL_STRESS_SOLID 기록기와 같은 자리수, 미룬 일 A87)
+                for c in cards:
+                    stream.write("".join(format(v, '>16.9e') for v in c) + "\n")
+                continue
             stream.write("$$   SIGXX     SIGYY     SIGZZ     SIGXY     SIGYZ     SIGZX       EPS\n")
             if self.nint[i] > 0:
                 for j in range(self.nint[i]):
@@ -669,6 +678,7 @@ class KooInitialManager:
             sigyz = []
             sigzx = []
             eps = []
+            large_cards = {}   # 레코드 차례 → LARGE=1 데이터 카드(카드마다 5칸) — 미룬 일 A87
 
             i = 1  # 첫 줄은 헤더라고 가정
             while i < len(initKeyword):
@@ -694,6 +704,21 @@ class KooInitialManager:
                 sigzx.append([])
                 eps.append([])
 
+                if large[-1] == 1:
+                    # LARGE=1 — *INITIAL_STRESS_SOLID 와 같은 카드 꼴(R16 — SET 은 첫 칸이 SID 일 뿐): 적분점마다 카드 2(응력 5)·
+                    # 카드 3(SIGZX·EPS·HISV1~3)·HISV4~ 덧 카드, 요소 끝 열 카드. 카드마다 5칸을 그대로 담아 그대로 쓴다
+                    # (미룬 일 A87 — 예전엔 LARGE=0 꼴로 읽어 리더가 죽었다)
+                    per = 2 + (max(nhisv[-1] - 3, 0) + 4) // 5
+                    nrows = per * nint_val + max(nthint[-1], 0) * ((max(nthhsv[-1], 0) + 4) // 5)
+                    cards = [[KooDynaFloat(str(x)) for x in (list(r) + [""] * 5)[:5]] for r in initKeyword[i + 1:i + 1 + nrows]]
+                    large_cards[len(sid) - 1] = cards
+                    for j in range(0, per * nint_val, per):
+                        if j + 1 < len(cards):
+                            for lst, v in zip((sigxx, sigyy, sigzz, sigxy, sigyz, sigzx, eps), cards[j] + cards[j + 1][:2]):
+                                lst[-1].append(v)
+                    i += nrows + 1
+                    continue
+
                 for j in range(nint_val):
                     if i + j + 1 < len(initKeyword):  # 인덱스 초과 방지
                         svector2 = initKeyword[i + j + 1]
@@ -707,7 +732,8 @@ class KooInitialManager:
 
                 i += nint_val + 1  # 블록 단위로 점프
 
-            self.CreateInitialStressSolidSet(sid, nint, nhisv, large, iveflg, ialeg, nthint, nthhsv, sigxx, sigyy, sigzz, sigxy, sigyz, sigzx, eps)
+            obj = self.CreateInitialStressSolidSet(sid, nint, nhisv, large, iveflg, ialeg, nthint, nthhsv, sigxx, sigyy, sigzz, sigxy, sigyz, sigzx, eps)
+            obj.large_cards = large_cards
               
         elif initKeyword[0] == "*INITIAL_VELOCITY":
             svector = initKeyword[1]

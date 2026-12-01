@@ -7116,6 +7116,15 @@ class InitialStressSolidSet(DynaKeyword):
                 else:
                     nint = 1
 
+                if _dyna_int0(parameters1[3], 0) == 1:
+                    # LARGE=1 — *INITIAL_STRESS_SOLID 와 같은 카드 꼴(R16 — SET 은 첫 칸이 SID 일 뿐): 적분점마다 16칸 카드 2·3 +
+                    # HISV4~ 덧 카드, 요소 끝 열 카드. 예전엔 LARGE=0 꼴(10칸 카드 NINT 장)로 읽어 ValueError 로 죽었다(미룬 일 A87)
+                    nrows = _istress_large_rows(nint, _dyna_int0(parameters1[2], 0), parameters1)
+                    for k in range(j + 1, min(j + 1 + nrows, len(initialStressSolidSetKeywords[i]))):
+                        parameterList.append(self.parse_whole(initialStressSolidSetKeywords[i][k], [16, 16, 16, 16, 16]))
+                    j += nrows + 1
+                    continue
+
                 for k in range(j+1, j+1+nint):
                     parameter = self.parse_whole(initialStressSolidSetKeywords[i][k], [10]*8)
                     parameterList.append(parameter)
@@ -7162,6 +7171,12 @@ class InitialStressSolidSet(DynaKeyword):
                 stream.write(formatted_elements)
 
                 nint = int(parameter[j][1])
+                if _dyna_int0(parameter[j][3], 0) == 1:   # LARGE=1 — 읽은 16칸 카드 그대로(미룬 일 A87)
+                    nrows = _istress_large_rows(nint, _dyna_int0(parameter[j][2], 0), parameter[j])
+                    for k in range(j + 1, min(j + 1 + nrows, len(parameter))):
+                        stream.write("".join(f"{str(x):>16}" for x in parameter[k]) + "\n")
+                    j += nrows + 1
+                    continue
                 for k in range(j+1, j+1+nint):
                     formatted_elements = f"{str(parameter[k][0]):>10}{str(parameter[k][1]):>10}{str(parameter[k][2]):>10}{str(parameter[k][3]):>10}{str(parameter[k][4]):>10}{str(parameter[k][5]):>10}{str(parameter[k][6]):>10}\n"
                     stream.write(formatted_elements)
@@ -8001,7 +8016,10 @@ class MatAddErosion(DynaKeyword):
             # 2칸만 읽어 LCREGD(R16 8번째 칸)를 잃었고, 4·5번째 카드를 curMatErosion[i][3](i 번째 줄의 네 번째 글자)으로
             # 읽어 카드가 4장 이상이면 죽었다(리뷰 G). 빈 줄은 기본값 카드라 제자리에 둔다
             self.parameters.append([self.parse_whole(line, [10] * 8) for line in matAddErosionKeywords[i]])
-    
+            if len(self.parameters[-1]) == 1:   # R16 카드 2(MNPRES~FAILTM)는 필수 — 예전엔 리더 덤프가 IndexError 로 죽었다(미룬 일 A87)
+                print(f"  ⚠️ *MAT_ADD_EROSION MID {str(self.parameters[-1][0][0]).strip()}: 필수 카드 2(MNPRES SIGP1 SIGVM MXEPS …)가 "
+                      f"없다 — 빈 칸(기본값 0)으로 읽고 덱 글 그대로(카드 1 만) 쓴다. LS-DYNA 가 이 덱을 받는지 확인할 것")
+
     def AddMatAddErosion(self, MID, EXCL, MXPRES, MNEPS, EFFEPS, VOLEPS, NUMFIP, NCS, MNPRES, SIGP1, SIGVM, MXEPS, EPSSH, SIGTH, IMPULSE, FAILTM, IDAM, LCREGD, LCFLD, NSFF, EPSTHIN, ENGCRT, RADCRT, LCEPS12, LCEPS13, LCEPSMX, DTEFLT, VOLFRAC, MXTMP, DTMIN):
         parameterList = []
         parameterList.append([MID, EXCL, MXPRES, MNEPS, EFFEPS, VOLEPS, NUMFIP, NCS])    
@@ -8025,18 +8043,15 @@ class MatAddErosion(DynaKeyword):
             
             parameter = self.parameters[i]
             stream.write("*MAT_ADD_EROSION\n")
-            stream.write("$$     MID      EXCL    MXPRES     MNEPS    EFFEPS    VOLEPS    NUMFIP       NCS\n")
-            formatted_elements = f"{str(parameter[0][0]):>10}{str(parameter[0][1]):>10}{str(parameter[0][2]):>10}{str(parameter[0][3]):>10}{str(parameter[0][4]):>10}{str(parameter[0][5]):>10}{str(parameter[0][6]):>10}{str(parameter[0][7]):>10}\n"
-            stream.write(formatted_elements)
-            stream.write("$$  MNPRES     SIGP1     SIGVM     MXEPS     EPSSH     SIGTH   IMPULSE    FAILTM\n")
-            formatted_elements = f"{str(parameter[1][0]):>10}{str(parameter[1][1]):>10}{str(parameter[1][2]):>10}{str(parameter[1][3]):>10}{str(parameter[1][4]):>10}{str(parameter[1][5]):>10}{str(parameter[1][6]):>10}{str(parameter[1][7]):>10}\n"
-            stream.write(formatted_elements)
-            # 카드 3~ 은 가진 칸을 다 쓴다 — R16 카드 3 은 IDAM(1번째)·LCREGD(8번째) 이고, IDAM≠0 옛 GISSMO 카드가
-            # 더 붙을 수 있다(예전엔 카드 3 을 2칸만 써 LCREGD 를 잃었다 — 리뷰 G)
-            headers = {2: "$$    IDAM                                                                LCREGD\n",
+            # 카드마다 가진 칸을 다 쓴다 — R16 카드 3 은 IDAM(1번째)·LCREGD(8번째) 이고, IDAM≠0 옛 GISSMO 카드가
+            # 더 붙을 수 있다(예전엔 카드 3 을 2칸만 써 LCREGD 를 잃었다 — 리뷰 G). 필수 카드 2 가 없는 덱은 있는 카드만
+            # (예전엔 IndexError — 미룬 일 A87)
+            headers = {0: "$$     MID      EXCL    MXPRES     MNEPS    EFFEPS    VOLEPS    NUMFIP       NCS\n",
+                       1: "$$  MNPRES     SIGP1     SIGVM     MXEPS     EPSSH     SIGTH   IMPULSE    FAILTM\n",
+                       2: "$$    IDAM                                                                LCREGD\n",
                        3: "$$   LCFLD      NSFF   EPSTHIN   ENGCRT    RADCRT   LCEPS12   LCEPS13   LCEPSMX\n",
                        4: "$$  DTEFLT   VOLFRAC     MXTMP    DTMIN\n"}
-            for k in range(2, len(parameter)):
+            for k in range(len(parameter)):
                 if k in headers:
                     stream.write(headers[k])
                 stream.write("".join(f"{str(v):>10}" for v in parameter[k]) + "\n")
