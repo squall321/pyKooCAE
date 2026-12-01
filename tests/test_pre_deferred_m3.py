@@ -33,7 +33,8 @@
         마주 보는 면 위에 놓이고 법선이 마주 보면 Tied 면으로 더한다
   [A34] IMPORT_MERGE_K 가 가져온 덱의 구속·부분 감쇠·강체벽·D2R 를 옮기지 않고 🔴 rc 3 이었다(v131 M2 — 정수 참조를 밀지 못함) →
         PID·NID·NSID·PSID·SSID·접촉·벽 차례·SWSET 을 밀어 옮긴다(벽은 기준 덱 벽 뒤, D2R 원문은 칸 폭 그대로). BOXID 벽·기준 덱 원문
-        벽·옮기지 않은 것을 가리키는 D2R·KMM 이 읽지 못하는 *CONSTRAINED_RIGID_BODIES(_SET) 은 예전처럼 🔴 rc 3
+        벽·옮기지 않은 것을 가리키는 D2R 은 예전처럼 🔴 rc 3. *CONSTRAINED_RIGID_BODIES(_SET) 은 리더가 읽지 못해 🔴 rc 3 이었는데
+        M4(A105)부터 읽어서 번호를 밀어 옮긴다
 
 실행: venv312/bin/python tests/test_pre_deferred_m3.py [a85 a86 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -866,13 +867,16 @@ def a34():
     check("[A34] 가져온 강체벽에 BOXID: 그 벽을 옮기지 않고(🔴 rc 3) 벽 차례를 쓰는 D2R(CODE 3)도 옮기지 않는다 — 접촉 D2R 짝은 옮긴다",
           rc == 3 and "RIGIDWALL_PLANAR_ID" in log and [h.split()[0] for h, _ in blocks(t) if h.startswith("*RIGIDWALL")]
           == ["*RIGIDWALL_PLANAR", "*RIGIDWALL_PLANAR_MOVING_FORCES"] and sws == [1, 2, 3], f"rc={rc} sw={sws} " + log[-400:])
-    for kw, card in (("*CONSTRAINED_RIGID_BODIES", f10(2, 3)), ("*CONSTRAINED_RIGID_BODIES_SET", f10(2, 1))):
-        d, rc, log = R.run("m3_a34_rb", {"base.k": BASE34 + "*END\n", "imp.k": imp34(rb=kw + "\n" + card)}, R.IMO)
+    # 가져온 *CONSTRAINED_RIGID_BODIES(_SET) — 예전엔 리더가 읽지 못해(기존 결함) 🔴 rc 3. 미룬 일 A105(M4)부터 PID·파트 셋 번호를 밀어 옮긴다
+    # (_SET 의 PIDC 는 강체 파트 3 만 담은 셋 5 — 셋 1 은 탄성 파트 1 이라 강체 묶음이 될 수 없다)
+    for kw, card, want in (("*CONSTRAINED_RIGID_BODIES", f10(2, 3), [3, 4]),
+                           ("*CONSTRAINED_RIGID_BODIES_SET", f10(2, 5), [3, 6])):
+        pre = "*SET_PART_LIST\n" + f10(5) + f10(3) if kw.endswith("_SET") else ""
+        d, rc, log = R.run("m3_a34_rb", {"base.k": BASE34 + "*END\n", "imp.k": imp34(rb=pre + kw + "\n" + card)}, R.IMO)
         t = R.read(d, "base_imported.k")
-        check(f"[A34] 가져온 {kw}: KMM 이 구속으로 읽지 못해(기존 결함) 옮기지 않고 🔴 rc 3 — 조용히 빠지지 않는다",
-              rc == 3 and kw.lstrip("*") in log and "🔴" in log
-              and not rows_of(t, "*CONSTRAINED_RIGID_BODY", "*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_RIGID_BODIES_SET"),
-              f"rc={rc} " + log[-400:])
+        got = [int_fields(r)[:2] for rows in rows_of(t, kw) for r in rows]
+        check(f"[A34] 가져온 {kw}: 번호를 밀어 옮긴다(PIDL 2 → 3, PIDC → {want[1]}) — rc 0 (A105 전엔 🔴 rc 3)",
+              rc == 0 and got == [want], f"rc={rc} {got} " + log[-400:])
     bad = D2R34.replace(f10(1, 2, "", "", "", 1, 2, 1), f10(1, 2, "", "", "", 9, 2, 1))   # 없는 접촉 9 — 짝(SWSET 2)도 함께 남긴다
     d, rc, log = R.run("m3_a34_entno", {"base.k": BASE34 + "*END\n", "imp.k": imp34(d2r=bad)}, R.IMO)
     t = R.read(d, "base_imported.k")

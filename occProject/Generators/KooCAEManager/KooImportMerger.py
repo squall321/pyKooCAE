@@ -7,7 +7,7 @@
 - 경계 조건은 새 번호로 더한다. INTERFACE·하중·초기 조건·원문 블록은 옮기지 않고 🔴, CONTROL·DATABASE·DAMPING_GLOBAL 은
   기준 덱 설정을 쓴다(알림)(v131 M2)
 - 구속·부분 감쇠·강체벽·D2R(원문)은 지닌 번호(PID·NID·NSID·PSID·SSID·접촉·벽 차례)를 같이 밀어 옮긴다. 밀 번호를 정할 수
-  없는 것(BOXID 강체벽·KMM 이 읽지 못하는 *CONSTRAINED_RIGID_BODIES(_SET)·옮기지 않은 접촉을 가리키는 D2R 등)만 🔴(미룬 일 A34)
+  없는 것(BOXID 강체벽·옮기지 않은 접촉을 가리키는 D2R 등)만 🔴(미룬 일 A34). *CONSTRAINED_RIGID_BODIES(_SET)도 옮긴다(A105)
 - 새 파일의 *INCLUDE는 모두 인라인 (IGA passthrough 비활성)
 
 사용 케이스:
@@ -422,7 +422,7 @@ def _merge_constraints(target_importer, new_importer, off, handled):
     """구속 — 해석한 열 꼴(NODE_SET·NODAL_RIGID_BODY·INTERPOLATION·RIGID_BODIES·EXTRA_NODES·JOINT_SPHERICAL)을 옮긴다. NSID·
     NID·PID 는 오프셋만큼(PNODE 는 부호 그대로 — 음수는 전역 출력 뜻, R16), CNRB 의 PID 는 파트 번호 공간이라 PID 오프셋, 좌표계
     CID 는 보존(곡선처럼 번호를 지키는 공통 DB). 제 번호 CNSID·ICID·JID 는 기준 덱 최댓값 뒤로. *CONSTRAINED_RIGID_BODIES(_SET) 은
-    KMM 리더가 구속 매니저에 넣지 않아(기존 결함) 옮기지 않고 알린다 → 옮긴 CNRB PID."""
+    PIDL·PIDC 를 PID(_SET 의 PIDC 는 파트 셋 번호) 오프셋으로(미룬 일 A105) → 옮긴 CNRB PID."""
     tc, nc = target_importer.constrainedManager, new_importer.constrainedManager
     present = _present(new_importer, _CONS_KWS + ("CONSTRAINED_RIGID_BODIES_SET",))
     if not present:
@@ -457,21 +457,14 @@ def _merge_constraints(target_importer, new_importer, off, handled):
             pids.append(o.pid)
     move(nc.constrainedNodalRigidbodyList, tc.constrainedNodalRigidbodyList, top(tc.maxCNRBID, tc.constrainedNodalRigidbodyList), f_nrb)
     tc.maxCNRBID = top(tc.maxCNRBID, tc.constrainedNodalRigidbodyList)
-    # RIGID_BODIES — 구속 매니저가 덱 블록을 다 지니고 셋 꼴이 없을 때만 옮긴다. 지금 리더(SetConstrained)는 'RIGID_BODY' 로 이름을
-    # 견줘 *CONSTRAINED_RIGID_BODIES(_SET) 을 매니저에 넣지 않는다(해석 표시만 — 모든 출력에서 빠지는 기존 결함, 보고)
-    rb_kws = [k for k in present if k.startswith("CONSTRAINED_RIGID_BODIES")]
-    raw_n = getattr(new_importer.dynaManager, "_raw_keyword_dict", None) or {}
-    n_rb = sum(len(raw_n.get(k) or []) for k in rb_kws)
-    if rb_kws and ("CONSTRAINED_RIGID_BODIES_SET" in rb_kws or len(nc.constrainedRigidbodyList) != n_rb):
-        _lost("강체 묶음 구속", rb_kws, n_rb, "KMM 이 이 구속을 읽지 못한다(덱을 읽을 때부터 빠진다) — 셋 꼴은 PIDC 가 파트 셋인지 남지 "
-              "않는다. 밀 번호를 정할 수 없다")
-    else:
-        def f_rb(o, k):
-            o.icid = k
-            o.PIDLList = [_sh(p, off['pid']) for p in o.PIDLList]
-            o.PIDCList = [_sh(p, off['pid']) for p in o.PIDCList]
-        move(nc.constrainedRigidbodyList, tc.constrainedRigidbodyList, top(tc.maxCRBID, tc.constrainedRigidbodyList), f_rb)
-        tc.maxCRBID = top(tc.maxCRBID, tc.constrainedRigidbodyList)
+    # RIGID_BODIES(_SET) — PIDL 은 PID, PIDC 는 PID(_SET 은 파트 셋 번호, R16) 오프셋. 예전엔 리더가 'RIGID_BODY' 로 이름을 견줘 매니저에
+    # 넣지 않아(모든 출력에서 빠지던 결함) 옮기지 않고 🔴 였다(미룬 일 A105)
+    def f_rb(o, k):
+        o.icid = k
+        o.PIDLList = [_sh(p, off['pid']) for p in o.PIDLList]
+        o.PIDCList = [_sh(p, off['psid'] if type(o).__name__ == "KooConstrainedRigidBodySet" else off['pid']) for p in o.PIDCList]
+    move(nc.constrainedRigidbodyList, tc.constrainedRigidbodyList, top(tc.maxCRBID, tc.constrainedRigidbodyList), f_rb)
+    tc.maxCRBID = top(tc.maxCRBID, tc.constrainedRigidbodyList)
     # EXTRA_NODES_NODE·_SET
     def f_en(o, k):
         o.cnsid, o.pid, o.nid = k, _sh(o.pid, off['pid']), _sh(o.nid, off['nid'])

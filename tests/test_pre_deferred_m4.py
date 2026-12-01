@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# 전처리 미룬 일 묶음 M4(KMM — 강체 묶음 구속 소실·MIRROR 응집 꼴·TRANSFORM 방향 칸)의 결함을 작은 덱으로 판정하는 시험
+"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M4.
+
+  [A105] 덱의 *CONSTRAINED_RIGID_BODIES(_SET) 이 모든 KMM 출력에서 rc 0 으로 빠졌다 — 구속 매니저가 이름을 'RIGID_BODY' 부분
+         문자열로 견줘 BODIES 와 맞지 않았고, 해석 표시만 세워 원문으로도 나가지 않았다 → 읽은 이름 그대로 읽고 쓴다(PIDL·PIDC·
+         IFLAG, _SET 은 PIDC 가 파트 셋). IMPORT_MERGE_K 는 PID(_SET 의 PIDC 는 파트 셋 번호) 오프셋으로 옮기고, 모드가 지운 파트·
+         파트 셋이나 강체가 아닌 파트를 가리키는 줄은 빼고 알린다. ELASTIC_TO_RIGID 는 모든 강체 파트를 한 몸체로 묶으므로(KMM 의
+         *CONSTRAINED_RIGID_BODY) 덱 줄은 예전처럼 빼되 알린다. 다른 구속 이름은 그대로 제 종류로 읽힌다(같은 꼴의 결함 없음)
+
+실행: venv312/bin/python tests/test_pre_deferred_m4.py [a105 …] (KMM 수십 번, 몇 분 — 이름을 주면 그 묶음만)
+수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_v131_review as R   # noqa: E402 — 실행·읽기·덱 조각을 같이 쓴다
+import test_pre_deferred_m3 as M3   # noqa: E402 — 블록 읽기·A34 가져올 덱
+
+FAILS = []
+f10 = R.f10
+blocks, rows_of = M3.blocks, M3.rows_of
+
+
+def check(name, cond, detail=""):
+    print("  %-104s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, detail))
+
+
+def crb_rows(t, kw="*CONSTRAINED_RIGID_BODIES"):
+    """정확히 kw 인 블록마다 [(PIDL, PIDC, IFLAG)] — 덱 차례대로(빈 칸은 0)."""
+    return [[tuple(0 if x == "" else x for x in M3.int_fields(r, 3)) for r in rows] for rows in rows_of(t, kw)]
+
+
+# ── A105 *CONSTRAINED_RIGID_BODIES(_SET) ────────────────────────────────────────────────────────────────────────────
+RIG2 = "*MAT_RIGID\n" + f10(2, "7.85E-09", 210000.0, 0.3) + "\n\n"
+
+
+def rb_deck(extra, n=4):
+    """파트 1(탄성 MID 1) + 파트 2~n(강체 MID 2) 정육면체 n 개 + extra."""
+    return ("*KEYWORD\n" + R.node_block(R.cubes(n)) + "*ELEMENT_SOLID\n" + "".join(R.hex_row(k + 1, k + 1, 8 * k + 1) for k in range(n))
+            + R.part(1) + "".join(R.part(k, mid=2) for k in range(2, n + 1)) + R.SOLID1 + R.ELASTIC + RIG2 + extra + "*END\n")
+
+
+CRB = "*CONSTRAINED_RIGID_BODIES\n" + f10(2, 3, 1) + f10(2, 4)
+CRBS = "*SET_PART_LIST\n" + f10(7) + f10(3, 4) + "*CONSTRAINED_RIGID_BODIES_SET\n" + f10(2, 7)
+TRANS123 = R.TRANS.replace("Translation,0,0,0", "Translation,1,2,3")
+OTHER_CONS = ("*SET_NODE_LIST\n" + f10(11) + f10(1, 2) + "*SET_NODE_LIST\n" + f10(12) + f10(9, 10)
+              + "*CONSTRAINED_NODE_SET\n" + f10(11, 7) + "*CONSTRAINED_NODE_SET_ID\n" + f10(5) + f10(12, 3)
+              + "*CONSTRAINED_NODAL_RIGID_BODY\n" + f10(50, 0, 11) + "*CONSTRAINED_NODAL_RIGID_BODY_TITLE\n" + "cnrb51\n" + f10(51, 0, 12)
+              + "*CONSTRAINED_INTERPOLATION\n" + f10(4, 17, 123456) + f10(18, 123) + f10(19, 123)
+              + "*CONSTRAINED_EXTRA_NODES_NODE\n" + f10(2, 25) + "*CONSTRAINED_EXTRA_NODES_SET\n" + f10(3, 12)
+              + "*CONSTRAINED_JOINT_SPHERICAL\n" + f10(26, 27) + "*CONSTRAINED_JOINT_SPHERICAL_ID\n" + f"{3:10d}joint3\n" + f10(28, 29))
+
+
+def a105():
+    print("[A105] *CONSTRAINED_RIGID_BODIES(_SET) 을 읽은 이름 그대로 읽고 쓴다 (예전엔 모든 출력에서 rc 0 으로 빠짐)")
+    d, rc, log = R.run("m4_a105_tr", {"model.k": rb_deck(CRB)}, TRANS123)
+    t = R.read(d, "model_trans.k")
+    check("[A105] TRANSFORM 이동: *CONSTRAINED_RIGID_BODIES 두 줄(2←3 IFLAG 1, 2←4 IFLAG 0)이 그대로 남는다",
+          rc == 0 and R.no_tb(log) and crb_rows(t) == [[(2, 3, 1), (2, 4, 0)]], f"rc={rc} {crb_rows(t)} " + log[-300:])
+    d, rc, log = R.run("m4_a105_set", {"model.k": rb_deck(CRBS)}, TRANS123)
+    t = R.read(d, "model_trans.k")
+    check("[A105] TRANSFORM 이동: *CONSTRAINED_RIGID_BODIES_SET(PIDL 2, PIDC = 파트 셋 7)이 그 이름 그대로 남고 셋 7(3·4)도 있다",
+          rc == 0 and crb_rows(t, "*CONSTRAINED_RIGID_BODIES_SET") == [[(2, 7, 0)]] and M3.part_set(t, 7) == [3, 4]
+          and not crb_rows(t), f"rc={rc} {crb_rows(t, '*CONSTRAINED_RIGID_BODIES_SET')} set7={M3.part_set(t, 7)} " + log[-300:])
+    # 콤마 줄·빈 줄(빈 카드는 0 줄로 쓰지 않는다)·블록 둘
+    two = "*CONSTRAINED_RIGID_BODIES\n2,3\n\n*CONSTRAINED_RIGID_BODIES\n" + f10(4, 2, 1)
+    d, rc, log = R.run("m4_a105_comma", {"model.k": rb_deck(two)}, R.TRANS)
+    t = R.read(d, "model_trans.k")
+    check("[A105] 콤마 줄 '2,3'·빈 줄·블록 둘: 블록 둘이 차례대로 [(2,3,0)]·[(4,2,1)] — 빈 줄은 0 카드로 쓰지 않는다",
+          rc == 0 and crb_rows(t) == [[(2, 3, 0)], [(4, 2, 1)]], f"rc={rc} {crb_rows(t)} " + log[-300:])
+    # 다른 구속 이름은 제 종류로 읽힌다 — 이름 견주기 결함이 없다(*CONSTRAINED_NODE_SET 은 예전부터 _ID 꼴로, *CONSTRAINED_NODAL_RIGID_BODY
+    # 는 _TITLE 꼴로 쓴다)
+    d, rc, log = R.run("m4_a105_other", {"model.k": rb_deck(OTHER_CONS + CRB)}, R.TRANS)
+    t = R.read(d, "model_trans.k")
+    got = {kw: len(rows_of(t, kw)) for kw in ("*CONSTRAINED_NODE_SET", "*CONSTRAINED_NODE_SET_ID", "*CONSTRAINED_NODAL_RIGID_BODY_TITLE",
+                                              "*CONSTRAINED_INTERPOLATION", "*CONSTRAINED_EXTRA_NODES_NODE", "*CONSTRAINED_EXTRA_NODES_SET",
+                                              "*CONSTRAINED_JOINT_SPHERICAL", "*CONSTRAINED_JOINT_SPHERICAL_ID", "*CONSTRAINED_RIGID_BODIES")}
+    want = {"*CONSTRAINED_NODE_SET": 0, "*CONSTRAINED_NODE_SET_ID": 2, "*CONSTRAINED_NODAL_RIGID_BODY_TITLE": 2, "*CONSTRAINED_INTERPOLATION": 1,
+            "*CONSTRAINED_EXTRA_NODES_NODE": 1, "*CONSTRAINED_EXTRA_NODES_SET": 1, "*CONSTRAINED_JOINT_SPHERICAL": 1,
+            "*CONSTRAINED_JOINT_SPHERICAL_ID": 1, "*CONSTRAINED_RIGID_BODIES": 1}
+    check("[A105] 구속 열한 이름이 한 덱에: 모두 제 종류 블록으로 나온다(다른 이름엔 부분 문자열 견주기 결함 없음)",
+          rc == 0 and got == want, f"rc={rc} {got} " + log[-300:])
+    # DROP 한 각도 — 모델 덱에 남는다
+    d, rc, log = R.run("m4_a105_drop", {"model.k": rb_deck(CRB)}, R.drop([0], "RunID,101\n"))
+    t = M3.run_deck(d, 101)
+    check("[A105] DROP 한 각도: 각도 덱에 *CONSTRAINED_RIGID_BODIES 두 줄", rc == 0 and crb_rows(t) == [[(2, 3, 1), (2, 4, 0)]],
+          f"rc={rc} {crb_rows(t)} " + log[-300:])
+    # IMPORT_MERGE_K — 가져온 덱의 강체 묶음을 PID(셋 꼴의 PIDC 는 파트 셋 번호) 오프셋으로 옮긴다(M3 A34 에선 🔴 rc 3)
+    rb = "*CONSTRAINED_RIGID_BODIES\n" + f10(2, 3, 1) + "*SET_PART_LIST\n" + f10(5) + f10(3) + "*CONSTRAINED_RIGID_BODIES_SET\n" + f10(2, 5)
+    d, rc, log = R.run("m4_a105_imo", {"base.k": M3.BASE34 + "*END\n", "imp.k": M3.imp34(rb=rb)}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    check("[A105] IMPORT_MERGE_K: 가져온 *CONSTRAINED_RIGID_BODIES 2←3 → 3←4, _SET 2←셋 5 → 3←셋 6(셋 6 = 파트 4), 🔴 없이 rc 0",
+          rc == 0 and crb_rows(t) == [[(3, 4, 1)]] and crb_rows(t, "*CONSTRAINED_RIGID_BODIES_SET") == [[(3, 6, 0)]]
+          and M3.part_set(t, 6) == [4] and "RIGID_BODIES" not in "".join(l for l in log.splitlines() if "🔴" in l),
+          f"rc={rc} {crb_rows(t)} {crb_rows(t, '*CONSTRAINED_RIGID_BODIES_SET')} set6={M3.part_set(t, 6)} " + log[-400:])
+    # 모드가 지운 파트 — DTI *RemovePartbyID 3: 3 을 가리키는 줄과 셋 7(3 뿐)이 비어 그 _SET 줄을 뺀다, 알린다
+    dyn = ("*KEYWORD\n" + R.node_block({k: (x, y, z + 0.01) for k, (x, y, z) in R.cubes(4).items()}) + "*ELEMENT_SOLID\n"
+           + "".join(R.hex_row(k + 1, k + 1, 8 * k + 1) for k in range(4)) + "*END\n")
+    dti = ("*Inputfile\nmodel.k\n*Mode\nDYNAIN_TO_INITIAL,1\n**DynainToInitial,1\n*DynainPath,dynain\n*IncludeStress,False\n"
+           "*RemovePartbyID,3\n**EndDynainToInitial\n*End\n")
+    rm = "*CONSTRAINED_RIGID_BODIES\n" + f10(2, 3, 1) + f10(2, 4) + "*SET_PART_LIST\n" + f10(7) + f10(3) + "*CONSTRAINED_RIGID_BODIES_SET\n" + f10(4, 7)
+    d, rc, log = R.run("m4_a105_dti", {"model.k": rb_deck(rm), "dynain": dyn}, dti)
+    t = R.read(d, "model_dti.k")
+    check("[A105] DTI *RemovePartbyID,3: 2←3 줄과 빈 셋 7 의 _SET 줄은 빼고(⚠️) 2←4 는 남는다",
+          rc == 0 and crb_rows(t) == [[(2, 4, 0)]] and not crb_rows(t, "*CONSTRAINED_RIGID_BODIES_SET") and "⚠️" in log
+          and "RIGID_BODIES" in log, f"rc={rc} {crb_rows(t)} {crb_rows(t, '*CONSTRAINED_RIGID_BODIES_SET')} " + log[-400:])
+    # 강체가 아닌 파트를 묶는 줄(LS-DYNA 는 강체 파트만 묶는다) — 빼고 알린다
+    bad = "*CONSTRAINED_RIGID_BODIES\n" + f10(2, 1) + f10(2, 3)
+    d, rc, log = R.run("m4_a105_nonrigid", {"model.k": rb_deck(bad)}, R.TRANS)
+    t = R.read(d, "model_trans.k")
+    check("[A105] 탄성 파트 1 을 묶는 줄(2←1): 빼고 ⚠️, 2←3 은 남는다", rc == 0 and crb_rows(t) == [[(2, 3, 0)]] and "⚠️" in log,
+          f"rc={rc} {crb_rows(t)} " + log[-300:])
+    # ELASTIC_TO_RIGID — 모든 강체 파트를 KMM 의 *CONSTRAINED_RIGID_BODY 하나로 묶는다. 덱 줄은 그 묶음에 들어 예전처럼 빼되 알린다
+    d, rc, log = R.run("m4_a105_e2r", {"model.k": rb_deck(CRB)}, M3.e2r_opt())
+    t = R.read(d, "model_etor.k")
+    allm = [r for rows in rows_of(t, "*CONSTRAINED_RIGID_BODY") for r in rows]
+    check("[A105] ELASTIC_TO_RIGID: KMM 의 *CONSTRAINED_RIGID_BODY 하나(파트 1~4)만, 덱 *CONSTRAINED_RIGID_BODIES 는 빼고 ⚠️ 로 알린다",
+          rc == 0 and not crb_rows(t) and sorted({x for r in allm for x in M3.int_fields(r, 2)}) == [1, 2, 3, 4]
+          and "CONSTRAINED_RIGID_BODIES" in log and "⚠️" in log, f"rc={rc} {allm} {crb_rows(t)} " + log[-400:])
+
+
+if __name__ == "__main__":
+    only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a105)
+    for f in (a105,):
+        if only and f.__name__ not in only:
+            continue
+        try:
+            f()
+        except Exception as e:   # 한 묶음이 죽어도 나머지는 본다(수정 전 코드로 돌릴 때)
+            check(f"{f.__name__} 실행", False, repr(e))
+    print(f"\n판정 {'모두 통과' if not FAILS else str(len(FAILS)) + '건 실패'}")
+    for x in FAILS:
+        print("  FAIL", x[:600])
+    sys.exit(1 if FAILS else 0)

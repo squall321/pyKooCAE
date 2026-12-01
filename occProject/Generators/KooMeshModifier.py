@@ -3097,6 +3097,23 @@ class KooMeshModifier(KooSimulationGenerator):
                 self.dynaImporter.partManager.parts[pid].SetMaterial(rigid)
             print(f"ELASTIC_TO_RIGID: 원문 *{kw} MID {mid} 를 제외 파트와 같이 쓰는 파트 {pids} → 새 강체 MID {rigid.id}"
                   f"(RO {ro:g}·E {e:g}·PR {pr:g}), 원문은 제외 파트용으로 둔다")
+        # 덱의 *CONSTRAINED_RIGID_BODIES(_SET) — 아래 묶음이 모든 강체 파트를 한 몸체로 묶어 덱 줄과 겹친다(R16: 묶인 파트는 다시 다른 몸체의
+        # 머리가 될 수 없다). 예전엔 덱 줄이 읽을 때부터 빠졌다 — 그 동작대로 빼되 알린다(미룬 일 A105). 묶음에 없는 파트(통과 인클루드·강체
+        # 아님)를 가리키던 줄은 따로 밝힌다
+        cm = self.dynaImporter.constrainedManager
+        deckRB = {k: o for k, o in cm.constrainedRigidbodyList.items()
+                  if getattr(o, "keyword", "") in ("*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_RIGID_BODIES_SET")}
+        if deckRB:
+            pm = self.dynaImporter.partManager
+            rigidNow = {pid for pid, part in pm.parts.items() if type(part.material) is KooMaterialRigid}
+            rows = [(o.keyword, pl, pc) for o in deckRB.values() for pl, pc in zip(o.PIDLList, o.PIDCList)]
+            members = lambda pc: [KooDynaInt(str(p)) for p in pm.partSets[pc].pids] if pc in (pm.partSets or {}) else []
+            outside = sorted({p for kw, pl, pc in rows for p in [pl] + (members(pc) if kw.endswith("_SET") else [pc]) if p not in rigidNow})
+            for k in deckRB:
+                del cm.constrainedRigidbodyList[k]
+            print(f"  ⚠️ ELASTIC_TO_RIGID: 모든 강체 파트를 한 몸체로 묶는다 — 덱의 {', '.join(sorted({r[0] for r in rows}))} {len(rows)}줄은 "
+                  f"그 묶음에 들어 뺀다" + (f". 묶음에 없는 파트 {outside[:10]} 를 가리키던 줄도 빠졌다(통과 인클루드·강체 아닌 파트) — 확인할 것"
+                                      if outside else ""))
         self.dynaImporter.constrainedManager.GenerageConstraintforAllRigidBodies(self.dynaImporter.partManager, 1)
         
     

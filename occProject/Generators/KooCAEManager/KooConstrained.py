@@ -260,15 +260,18 @@ class KooConstrainedRigidbodyBasic:
         self.cnsType = None
 
 class KooConstrainedRigidbody(KooConstrainedInterpolationBasic):
-    def __init__(self, crbsid, PIDLList, PIDCList, IFLAGList):
+    # keyword — 쓸 키워드 이름. 덱에서 읽은 묶음은 *CONSTRAINED_RIGID_BODIES(미룬 일 A105), KMM 이 만드는 묶음(ELASTIC_TO_RIGID)은
+    # 예전 이름 그대로(R16 에 없는 이름 — LS-DYNA 확인 전에는 바꾸지 않는다)
+    def __init__(self, crbsid, PIDLList, PIDCList, IFLAGList, keyword="*CONSTRAINED_RIGID_BODY"):
         super(KooConstrainedRigidbody, self).__init__(crbsid)
         self.PIDLList = PIDLList
         self.PIDCList = PIDCList
         self.IFLAGList = IFLAGList
+        self.keyword = keyword
         self.cnsType = "CONSTRAINED_RIGID_BODY"
         
     def WritetoDynaKeyword(self, startID):
-        keyword = "*CONSTRAINED_RIGID_BODY\n"
+        keyword = self.keyword + "\n"
         keyword += "$$    PIDL      PIDC     IFLAG\n"
         for i in range(len(self.PIDLList)):
             pidlStr = format(self.PIDLList[i] + startID, ">10")
@@ -278,7 +281,7 @@ class KooConstrainedRigidbody(KooConstrainedInterpolationBasic):
         return keyword
     
     def WriteStreamDynaKeyword(self, stream, startID):
-        stream.write("*CONSTRAINED_RIGID_BODY\n")
+        stream.write(self.keyword + "\n")
         stream.write("$$    PIDL      PIDC     IFLAG\n")
         for i in range(len(self.PIDLList)):
             pidlStr = format(self.PIDLList[i] + startID, ">10")
@@ -287,15 +290,17 @@ class KooConstrainedRigidbody(KooConstrainedInterpolationBasic):
             stream.write(pidlStr + pidcStr + iflagStr + "\n")
             
 class KooConstrainedRigidBodySet(KooConstrainedRigidbodyBasic):
-    def __init__(self, crbsid, pidlList, pidcList, iflagList):
+    # PIDC 가 파트 셋 번호다(R16 *CONSTRAINED_RIGID_BODIES_SET). 덱에서 읽은 묶음은 keyword = *CONSTRAINED_RIGID_BODIES_SET(미룬 일 A105)
+    def __init__(self, crbsid, pidlList, pidcList, iflagList, keyword="*CONSTRAINED_RIGID_BODY_SET"):
         super(KooConstrainedRigidBodySet, self).__init__(crbsid)
         self.PIDLList = pidlList
         self.PIDCList = pidcList
         self.IFLAGList = iflagList
+        self.keyword = keyword
         self.cnsType = "CONSTRAINED_RIGID_BODY_SET"
         
     def WritetoDynaKeyword(self, startID):
-        keyword = "*CONSTRAINED_RIGID_BODY_SET\n"
+        keyword = self.keyword + "\n"
         keyword += "$$    PIDL      PIDC     IFLAG\n"
         for i in range(len(self.PIDLList)):
             pidlStr = format(self.PIDLList[i] + startID, ">10")
@@ -305,7 +310,7 @@ class KooConstrainedRigidBodySet(KooConstrainedRigidbodyBasic):
         return keyword
     
     def WriteStreamDynaKeyword(self, stream, startID):
-        stream.write("*CONSTRAINED_RIGID_BODY_SET\n")
+        stream.write(self.keyword + "\n")
         stream.write("$$    PIDL      PIDC     IFLAG\n")
         for i in range(len(self.PIDLList)):
             pidlStr = format(self.PIDLList[i] + startID, ">10")
@@ -440,15 +445,15 @@ class KooConstrainedManager:
         ci = KooConstrainedInterpolation(icid, dnid, ddof, cidd, ityp, idnsw, fgm, inid, idof, twghtx, twghty, twghtz, rwghtx, rwghty, rwghtz)
         self.constrainedInterpolationList[icid] = ci
         
-    def CreateConstrainedRigidbody(self, PIDLList, PIDCList, IFLAGList):
+    def CreateConstrainedRigidbody(self, PIDLList, PIDCList, IFLAGList, keyword="*CONSTRAINED_RIGID_BODY"):
         self.maxCRBID += 1
-        crb = KooConstrainedRigidbody(self.maxCRBID, PIDLList, PIDCList, IFLAGList)
+        crb = KooConstrainedRigidbody(self.maxCRBID, PIDLList, PIDCList, IFLAGList, keyword)
         self.constrainedRigidbodyList[self.maxCRBID] = crb
         return crb
     
-    def CreateConstrainedRigidbodySet(self, pidlList, pidcList, iflagList):
+    def CreateConstrainedRigidbodySet(self, pidlList, pidcList, iflagList, keyword="*CONSTRAINED_RIGID_BODY_SET"):
         self.maxCRBID += 1
-        crbs = KooConstrainedRigidBodySet(self.maxCRBID, pidlList, pidcList, iflagList)
+        crbs = KooConstrainedRigidBodySet(self.maxCRBID, pidlList, pidcList, iflagList, keyword)
         self.constrainedRigidbodyList[self.maxCRBID] = crbs
         return crbs
 
@@ -582,34 +587,24 @@ class KooConstrainedManager:
             damp = KooDynaFloat(firstLine[7], 1.0)
             self.CreateConstrainedJointSpherical(n1, n2, n3, n4, n5, n6, rps, damp)
 
-        elif "*CONSTRAINED_RIGID_BODY" in constrainedKeyword[0]:
+        elif constrainedKeyword[0] in ("*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_RIGID_BODIES_SET"):
+            # 덱의 *CONSTRAINED_RIGID_BODIES(_SET) — PIDL·PIDC·IFLAG 카드를 되풀이한다(R16, _SET 은 PIDC 가 파트 셋). 예전엔 이름을
+            # 'RIGID_BODY' 부분 문자열로 견줘 BODIES 와 맞지 않았고, 해석 표시만 서서 원문으로도 나가지 않아 모든 출력에서 rc 0 으로
+            # 빠졌다(미룬 일 A105). 읽은 이름 그대로 쓴다. 빈 줄(세 칸 모두 빈 칸)은 카드로 받지 않는다
             PIDList = [] 
             PIDCList = []
             IFLAGList = []
             for i in range(1, len(constrainedKeyword)):
                 line = constrainedKeyword[i]
-                pidl = KooDynaInt(line[0])
-                pidc = KooDynaInt(line[1])
-                iflag = KooDynaInt(line[2])
-                PIDList.append(pidl)
-                PIDCList.append(pidc)
-                IFLAGList.append(iflag)
-            
-            self.CreateConstrainedRigidbody(PIDList, PIDCList, IFLAGList)
-        elif "*CONSTRAINED_RIGID_BODY_SET" in constrainedKeyword[0]:
-            PIDList = [] 
-            PIDCList = []
-            IFLAGList = []
-            for i in range(1, len(constrainedKeyword)):
-                line = constrainedKeyword[i]
-                pidl = KooDynaInt(line[0])
-                pidc = KooDynaInt(line[1])
-                iflag = KooDynaInt(line[2])
-                PIDList.append(pidl)
-                PIDCList.append(pidc)
-                IFLAGList.append(iflag)
-            
-            self.CreateConstrainedRigidbodySet(PIDList, PIDCList, IFLAGList)         
+                if not "".join(str(x) for x in line[:3]).strip():
+                    continue
+                PIDList.append(KooDynaInt(line[0]))
+                PIDCList.append(KooDynaInt(line[1]))
+                IFLAGList.append(KooDynaInt(line[2]))
+            if constrainedKeyword[0].endswith("_SET"):
+                self.CreateConstrainedRigidbodySet(PIDList, PIDCList, IFLAGList, constrainedKeyword[0])
+            else:
+                self.CreateConstrainedRigidbody(PIDList, PIDCList, IFLAGList, constrainedKeyword[0])
         elif "*CONSTRAINED_EXTRA_NODES_NODE" in constrainedKeyword[0]:
             firstLine = constrainedKeyword[1]
             pid = KooDynaInt(firstLine[0])
@@ -699,6 +694,28 @@ class KooConstrainedManager:
     def RemoveAllConstrainedRigidBodies(self):
         self.constrainedRigidbodyList.clear()
         self.maxCRBID = 0 
+
+    def DropRigidBodyRows(self, bad_pid, bad_psid):
+        """강체 묶음 줄 가운데 bad_pid({PID: 까닭}) 파트나 — _SET 의 PIDC 는 — bad_psid({파트 셋 번호: 까닭})를 가리키는 줄을 뺀다(미룬
+        일 A105). 줄이 다 빠진 묶음은 지운다. 뺀 줄 [(키워드, PIDL, PIDC, 까닭)]."""
+        out = []
+        for k in list(self.constrainedRigidbodyList):
+            o = self.constrainedRigidbodyList[k]
+            is_set = isinstance(o, KooConstrainedRigidBodySet)
+            keep = []
+            for pl, pc, fl in zip(o.PIDLList, o.PIDCList, o.IFLAGList):
+                why = bad_pid.get(pl) or (bad_psid.get(pc) if is_set else bad_pid.get(pc))
+                if why:
+                    out.append((getattr(o, "keyword", o.cnsType), pl, pc, why))
+                else:
+                    keep.append((pl, pc, fl))
+            if len(keep) == len(o.PIDLList):
+                continue
+            if keep:
+                o.PIDLList, o.PIDCList, o.IFLAGList = (list(x) for x in zip(*keep))
+            else:
+                del self.constrainedRigidbodyList[k]
+        return out
         
     def RemoveAllConstrainedExtraNodesNodes(self):
         self.constrainedExtraNodesNodeList.clear()

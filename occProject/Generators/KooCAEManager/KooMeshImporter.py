@@ -2754,6 +2754,48 @@ class KooDynaImporter():
             constrained = constrainedJointSphericalIDKeyword.getConstrainedJointSphericalIDList()
             for constrain in constrained:
                 self.constrainedManager.SetConstrained(constrain)
+        # 강체 묶음 줄이 가리킬 수 있는 덱 파트·파트 셋 — 모드가 지우면 쓸 때 그 줄을 뺀다(미룬 일 A105, _PruneRigidBodies)
+        self._crb_parts0 = set(self.partManager.parts)
+        self._crb_psets0 = set(getattr(self.partManager, "partSets", None) or {})
+
+    def _PruneRigidBodies(self):
+        """강체 묶음 줄(덱 *CONSTRAINED_RIGID_BODIES(_SET)·KMM 이 만든 묶음)이 모드가 지운 파트·파트 셋이나 강체가 아닌 파트를 가리키면
+        뺀다 — LS-DYNA 는 *MAT_RIGID 파트만 묶고(R16) 없는 파트에서 멈춘다. 예전엔 덱 줄이 읽을 때부터 빠져(미룬 일 A105) 드러나지
+        않았다. 덱에 없던 번호(통과 인클루드 파트 등)와 재질을 모르는 파트(원문 재질)는 그대로 둔다. 쓰기 전에 부른다 — 뺀 줄은 남지
+        않으니 한 번만 알린다."""
+        cm = self.constrainedManager
+        if not cm.constrainedRigidbodyList:
+            return
+        parts = self.partManager.parts
+        psets = getattr(self.partManager, "partSets", None) or {}
+
+        def why_part(p):
+            if p not in parts:
+                return "모드가 지운 파트" if p in getattr(self, "_crb_parts0", ()) else None
+            part = parts[p]
+            mat = getattr(part, "material", None)
+            if type(part).__name__ == "KooPartComposite" or (mat is not None and type(mat).__name__ != "KooMaterialRigid"):
+                return "강체가 아닌 파트(LS-DYNA 는 *MAT_RIGID 파트만 묶는다)"
+            return None
+
+        ref_p, ref_s = set(), set()
+        for o in cm.constrainedRigidbodyList.values():
+            ref_p.update(o.PIDLList)
+            (ref_s if type(o).__name__ == "KooConstrainedRigidBodySet" else ref_p).update(o.PIDCList)
+        bad_pid = {p: w for p in ref_p for w in [why_part(p)] if w}
+        bad_psid = {}
+        for s in ref_s:
+            if s not in psets:
+                if s in getattr(self, "_crb_psets0", ()):
+                    bad_psid[s] = "모드가 지운(비게 된) 파트 셋"
+                continue
+            members = [KooDynaInt(str(p)) for p in psets[s].pids]
+            bad = [(p, why_part(p)) for p in members if why_part(p)]
+            if bad:
+                bad_psid[s] = f"셋 안 파트 {[p for p, _ in bad[:5]]} — {bad[0][1]}"
+        for kw, pl, pc, why in cm.DropRigidBodyRows(bad_pid, bad_psid):
+            print(f"  ⚠️ {kw} 줄(PIDL {pl} · PIDC {pc})을 뺀다 — {why}")
+
     def importAdditional(self):
         dynaKeyword = self.dynaManager.dynaKeywordMan.keywords
         if "TITLE" in dynaKeyword:
@@ -2940,6 +2982,7 @@ class KooDynaImporter():
         self.loadManager.WriteStreamDynaKeyword(stream,0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream,0)
         self.initialManager.WriteStreamDynaKeyword(stream,0)
+        self._PruneRigidBodies()
         self.constrainedManager.WriteStreamDynaKeyword(stream,0)
         self.additionalManager.WriteStreamDynaKeyword(stream)
 
@@ -3153,6 +3196,7 @@ class KooDynaImporter():
         self.loadManager.WriteStreamDynaKeyword(stream, 0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream, 0)
         self.initialManager.WriteStreamDynaKeyword(stream, 0)
+        self._PruneRigidBodies()
         self.constrainedManager.WriteStreamDynaKeyword(stream, 0)
         # additionalManager — exclude D2R if requested
         if exclude_d2r:
@@ -3256,6 +3300,7 @@ class KooDynaImporter():
         self.loadManager.WriteStreamDynaKeyword(stream, 0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream, 0)
         self.initialManager.WriteStreamDynaKeyword(stream, 0)
+        self._PruneRigidBodies()
         self.constrainedManager.WriteStreamDynaKeyword(stream, 0)
         self.additionalManager.WriteStreamDynaKeyword(stream)
         self.WriteStreamRawTail(stream, written_before)   # 원문 블록(v131 M3)

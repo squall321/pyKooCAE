@@ -669,6 +669,8 @@ mode("ELASTIC_TO_RIGID", "모든 변형체 파트를 강체(MAT_RIGID)로 — �
      when=["관심 파트만 변형체로 남기고 나머지를 강체로 바꿔 해석을 가볍게 할 때"],
      syntax=["**ElastictoRigid,<ID>", "*PIDExcept,<pid>[,<pid>...]", "**EndElastictoRigid"],
      keys=[K("*PIDExcept", "정수 리스트", "없음 (전부 강체)", "강체화에서 제외할 파트. KMM 이 해석하지 않는 원문 재질(*MAT_001 같은 번호 꼴)은 카드 1 이 MID·RO·E·PR 꼴(*MAT_001·003·020·024)이면 그 칸으로 강체화한다. 무니-리블린(*MAT_MOONEY-RIVLIN_RUBBER)은 RO·PR·작은 변형 E = 4(A+B)(1+ν) 로 강체화한다. 종료 코드 1: 제외하지 않은 파트의 재질이 그 밖 원문 꼴·E<0(|E| 는 영률 곡선 번호, 카드 1.1 EFUNC)·카드 2 시험 곡선 맞춤 무니-리블린·통과 인클루드 재질·밀도·영률을 읽지 못한 재질일 때(그 파트를 여기 넣을 것)")],
+     notes=["모든 강체 파트(덱에서 원래 강체인 파트 포함)를 한 몸체로 묶는 구속을 쓴다(KMM 이 쓰는 이름 *CONSTRAINED_RIGID_BODY, 머리 = 첫 강체 파트). "
+            "덱의 *CONSTRAINED_RIGID_BODIES(_SET) 은 그 묶음과 겹쳐 빼고 ⚠️ 로 알린다 — 묶음에 들지 않는 파트(통과 인클루드·강체 아님)를 가리키던 줄은 따로 밝힌다."],
      examples=[Example("파트 5·7 만 변형체로 남김", _opt("model.k", "ELASTIC_TO_RIGID,1", """**ElastictoRigid,1
 *PIDExcept,5,7
 **EndElastictoRigid"""),
@@ -1230,10 +1232,10 @@ mode("IMPORT_MERGE_K", "다른 .k 파일을 불러와 ID 충돌 없이 현재 �
      syntax=["**ImportMergeK,<ID>", "ImportFile,<파일.k>", "**End"],
      keys=[K("ImportFile", "경로", "-", "붙일 .k (파트·절점·요소·단면·셋·접촉 ID 는 기준 덱 뒤로 재번호)")],
      notes=["재질 MID·EOS·HOURGLASS·곡선 LCID·좌표계 CID 는 번호를 지킨다(공통 DB). 같은 번호에 내용이 다른 곡선·HOURGLASS 는 기준 덱 것을 남기고 🔴(종료 코드 3).",
-            "구속(*CONSTRAINED_NODE_SET·NODAL_RIGID_BODY·INTERPOLATION·EXTRA_NODES·JOINT_SPHERICAL)·부분 감쇠(*DAMPING_PART_*)·강체벽(*RIGIDWALL_PLANAR 네 꼴·"
+            "구속(*CONSTRAINED_NODE_SET·NODAL_RIGID_BODY·INTERPOLATION·RIGID_BODIES(_SET — PIDC 는 파트 셋 번호)·EXTRA_NODES·JOINT_SPHERICAL)·부분 감쇠(*DAMPING_PART_*)·강체벽(*RIGIDWALL_PLANAR 네 꼴·"
             "GEOMETRIC_FLAT_DISPLAY)·덱 D2R(*DEFORMABLE_TO_RIGID·_AUTOMATIC·_INERTIA)은 지닌 번호(PID·절점·셋·접촉·벽 차례·SWSET)를 같이 밀어 옮긴다. 가져온 벽은 기준 덱 벽 뒤에 붙는다.",
-            "밀 번호를 정할 수 없는 것(BOXID 강체벽, 기준 덱에 원문 강체벽이 있을 때의 가져온 벽, 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 과 그 짝, KMM 이 읽지 못하는 "
-            "*CONSTRAINED_RIGID_BODIES(_SET))과 INTERFACE·하중·초기 조건·KMM 이 해석하지 않는 원문 키워드는 옮기지 않고 🔴(종료 코드 3) — 로그 목록을 보고 병합 뒤 직접 넣을 것.",
+            "밀 번호를 정할 수 없는 것(BOXID 강체벽, 기준 덱에 원문 강체벽이 있을 때의 가져온 벽, 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 과 그 짝)과 "
+            "INTERFACE·하중·초기 조건·KMM 이 해석하지 않는 원문 키워드는 옮기지 않고 🔴(종료 코드 3) — 로그 목록을 보고 병합 뒤 직접 넣을 것.",
             "CONTROL·DATABASE·DAMPING_GLOBAL 설정은 기준 덱 것을 쓴다(가져온 설정은 알리기만 한다)."],
      examples=[Example("new_part.k 를 base_model 에 합침", _opt("base_model.k", "IMPORT_MERGE_K,1", """**ImportMergeK,1
 ImportFile,new_part.k

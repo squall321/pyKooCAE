@@ -538,6 +538,8 @@ class KFileDecomposer:
                 defMan.WriteStreamDynaKeyword(stream, 0)
             f.write(stream.getvalue())
             # LOAD/INITIAL/BOUNDARY/RIGIDWALL → loadManager, initialManager, boundaryNodeManager
+            if hasattr(self.dynaImporter, '_PruneRigidBodies'):
+                self.dynaImporter._PruneRigidBodies()   # 공용 기록기처럼 — 지운·강체 아닌 파트를 가리키는 강체 묶음 줄(미룬 일 A105)
             for mgr_name in ('loadManager', 'initialManager', 'boundaryNodeManager', 'constrainedManager', 'dampingManager', 'additionalManager'):
                 mgr = getattr(self.dynaImporter, mgr_name, None)
                 if mgr is None:
