@@ -15,6 +15,9 @@
         (하위 폴더·include 안의 include·한 블록 여러 이름·' +' 이어 쓴 이름 — DeckScan 이 둘째 이름부터 못 읽던 것도), 절대 경로는
         그대로, '../' 는 옮기지 않고 ⚠️, 생성 덱 폴더에도 없으면 ⚠️(A51). 관문의 '납작하게 복사' 경고는 '../' 경고로, submit 의 include
         점검도 DeckScan 으로(바이너리에서도 찍힌다)
+  [A97] DeckScan *ELEMENT_MASS — 둘째 칸(절점·절점 셋 번호)을 PID 로 읽어 파트 표에 절점 번호가 섞였다. R16 칸(EID·ID·MASS 16칸·PID,
+        I10 은 10·10·16·10, 쉼표 꼴)대로 PID, 빈 PID 는 파트 없음, _NODE_SET 같은 꼴, _MATRIX 는 4 줄 한 요소·PID 없음, _PART 는 요소
+        아님, 모르는 꼬리는 세지 않고 꼴 경고. '*PART 없는 요소' 표(A50)는 질량을 예전처럼 보지 않는다
 
       고치기 전 코드로 볼 때: C4_CODE=<git archive <rev> Runner KooChainRun 을 푼 폴더> (위 TMPDIR 그대로)
 """
@@ -293,7 +296,50 @@ def test_a94():
           out[:600])
 
 
-TESTS = {"A95": test_a95, "A94": test_a94}
+# ── [A97] DeckScan *ELEMENT_MASS 류의 PID 칸 ─────────────────────────────────────────────────────────
+def test_a97():
+    print("[A97] DeckScan *ELEMENT_MASS — R16 칸(EID·ID·MASS 16칸·PID)대로 PID, _NODE_SET 같은 꼴, _MATRIX 는 4 줄 한 요소·PID 없음,"
+          " _PART 는 요소 아님")
+    from Runner.DeckScan import scan_deck, elements_without_part
+    d = Path(tempfile.mkdtemp(prefix="c4_a97_", dir=WORK))
+
+    def solid(w):
+        return ("*NODE\n" + "".join(f"{i:>{w}}{0.0:>16}{0.0:>16}{float(i):>16}\n" for i in range(1, 9))
+                + "*PART\nbox\n" + f"{3:>10}{1:>10}{1:>10}\n" + "*ELEMENT_SOLID\n"
+                + "".join(f"{v:>{w}}" for v in (1, 3, 1, 2, 3, 4, 5, 6, 7, 8)) + "\n")
+    cases = [  # (이름, 덱 꼬리, 기대 mass 수, 기대 mass 파트 표)
+        ("*ELEMENT_MASS 8칸(PID 3 · 빈 PID)", "*ELEMENT_MASS\n" + f"{9:>8}{5:>8}{0.1:>16}{3:>8}\n" + f"{10:>8}{6:>8}{0.2:>16}\n",
+         2, {"3": 1}),
+        ("*ELEMENT_MASS % (I10 — 10·10·16·10)", "*ELEMENT_MASS %\n" + f"{9:>10}{5:>10}{0.1:>16}{3:>10}\n", 1, {"3": 1}),
+        ("*KEYWORD I10=Y 의 *ELEMENT_MASS", "*ELEMENT_MASS\n" + f"{9:>10}{5:>10}{0.1:>16}{3:>10}\n", 1, {"3": 1}),
+        ("쉼표 꼴", "*ELEMENT_MASS\n9,5,0.1,3\n10,6,0.2\n", 2, {"3": 1}),
+        ("*ELEMENT_MASS_NODE_SET(ID = 절점 셋)", "*ELEMENT_MASS_NODE_SET\n" + f"{11:>8}{100:>8}{0.5:>16}{3:>8}\n", 1, {"3": 1}),
+        ("*ELEMENT_MASS_MATRIX — 4 줄 한 요소, PID 칸 없음", "*ELEMENT_MASS_MATRIX\n" + f"{12:>10}{7:>10}{0:>10}\n"
+         + ("".join(f"{0.0:>10}" for _ in range(7)) + "\n") * 3, 1, {}),
+        ("*ELEMENT_MASS_PART — 파트에 얹는 질량(요소 아님)", "*ELEMENT_MASS_PART\n" + f"{3:>8}{2.0:>16}{0.0:>16}\n", 0, {}),
+    ]
+    for label, tail, n_mass, by_pid in cases:
+        i10 = "I10=Y" in label
+        p = d / f"m{len(list(d.iterdir()))}.k"
+        p.write_text(("*KEYWORD I10=Y\n" if i10 else "*KEYWORD\n") + solid(10 if i10 else 8) + tail + "*END\n")
+        info = scan_deck(str(p))
+        bk = (info.get("elements_by_kind_part") or {}).get("mass", {})
+        unc = [u for u in info["uncertain"] if "MASS" in u]
+        by_part = info["elements_by_part"]
+        check(f"{label}: 질량 요소 {n_mass} · 파트 {by_pid or '없음'} · 솔리드 파트 3 의 수에 절점 번호가 섞이지 않음 · 꼴 경고 없음",
+              info["elements"]["mass"] == n_mass and bk == by_pid and by_part.get("3") == 1 + by_pid.get("3", 0)
+              and not any(k in by_part for k in ("5", "6", "7", "100", "0")) and not unc,
+              f"mass={info['elements']['mass']} {bk} {by_part} {unc}")
+        miss, _why = elements_without_part(info)
+        check(f"{label}: '*PART 없는 요소' 표에 질량 요소가 들지 않음(예전 그대로 — PID 는 생략할 수 있는 칸)", not miss, f"{miss}")
+    p = d / "unknown.k"
+    p.write_text("*KEYWORD\n" + solid(8) + "*ELEMENT_MASS_SOMETHING\n" + f"{9:>8}{5:>8}{0.1:>16}{3:>8}\n" + "*END\n")
+    info = scan_deck(str(p))
+    check("모르는 *ELEMENT_MASS_ 꼬리 → 세지 않고 꼴 경고(짐작하지 않는다)",
+          info["elements"]["mass"] == 0 and any("MASS_SOMETHING" in u for u in info["uncertain"]), f"{info['elements']} {info['uncertain']}")
+
+
+TESTS = {"A95": test_a95, "A94": test_a94, "A97": test_a97}
 
 
 def main():

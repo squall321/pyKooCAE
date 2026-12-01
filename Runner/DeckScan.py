@@ -242,6 +242,9 @@ class _Scanner:
             if data:
                 self.warn(f"{kw}: 요소 종류를 모른다 — 세지 않음")
             return
+        if kind == "mass":
+            self._mass(kw, toks[1:], data, wide)
+            return
         iw = 10 if wide else 8
         extra = 0
         if kind == "solid":
@@ -302,6 +305,45 @@ class _Scanner:
                     self.part_nodes.setdefault(pid, set()).update(order)
                     self.part_elems.setdefault(pid, []).append((kind, tuple(order)))
             i += step + extra
+
+    def _mass(self, kw, opts, data, wide):
+        """*ELEMENT_MASS 류 — R16 칸이 다른 족(A97). 예전엔 둘째 칸(절점·절점 셋 번호)을 PID 로 세어 파트 표에 절점 번호가 섞였다.
+          (빈칸)·NODE_SET  : 줄마다 EID·ID·MASS(16칸)·PID — 8칸 표 [8,8,16,8], I10 [10,10,16,10]. PID 0·빈칸은 파트 없음(생략 가능)
+          MATRIX(_NODE_SET): 요소마다 4 줄(카드 1 EID·ID·CID, 카드 2~4 6×6 아래 삼각) — PID 칸이 없다
+          PART(_SET)       : 파트(셋)에 질량을 얹는 카드 — 요소가 아니다(세지 않는다)
+        그 밖 꼬리는 세지 않고 꼴 경고(짐작하지 않는다)."""
+        tail = "_".join(opts)
+        if tail in ("PART", "PART_SET"):
+            return
+        if tail not in ("", "NODE_SET", "MATRIX", "MATRIX_NODE_SET"):
+            if data:
+                self.warn(f"{kw}: 질량 요소 꼴을 모른다 — 세지 않음")
+            return
+        rows = [l for l in data if l.strip()]
+        if tail.startswith("MATRIX"):
+            self.info["elements"]["mass"] += len(rows) // 4
+            if len(rows) % 4:
+                self.warn(f"{kw}: 줄 수가 4 의 배수가 아니다 — 요소 수가 틀릴 수 있다")
+            return
+        iw = 10 if wide else 8
+        for l in rows:
+            if "," in l:
+                f = [x.strip() for x in l.split(",")]
+                eid, nid, pid = _int(f[0]), (_int(f[1]) if len(f) > 1 else None), (_int(f[3]) if len(f) > 3 else None)
+            else:
+                s = l.rstrip("\n")
+                eid, nid, pid = _int(s[:iw]), _int(s[iw:2 * iw]), _int(s[2 * iw + 16:3 * iw + 16])
+            if eid is None:
+                continue
+            self.info["elements"]["mass"] += 1
+            if not pid:
+                continue
+            key = str(pid)
+            self.info["elements_by_part"][key] = self.info["elements_by_part"].get(key, 0) + 1
+            by_kind = self.info["elements_by_kind_part"].setdefault("mass", {})
+            by_kind[key] = by_kind.get(key, 0) + 1
+            if pid in self.collect_parts and nid and not tail:      # 그 파트 절점 — _NODE_SET 의 ID 는 절점 셋이라 뺀다
+                self.part_nodes.setdefault(pid, set()).add(nid)
 
     # ── 파트 ────────────────────────────────────────────────────────────────
     def _parts(self, kw, data):
@@ -515,7 +557,8 @@ def part_ids_of_contact_side(info: DeckInfo, sid, styp) -> Optional[List[int]]:
 def elements_without_part(info: DeckInfo):
     """*PART 정의가 없는 파트를 가리키는 요소 → ({pid: 요소 수}, 확실하지 않은 까닭 목록).
 
-    *ELEMENT_MASS 류는 PID 가 둘째 칸이 아니라(EID·NID·MASS·PID) 훑개가 읽은 '파트' 가 절점 번호라 뺀다. 까닭 목록이 비어 있지 않으면
+    *ELEMENT_MASS 류는 뺀다 — R16 PID 는 생략할 수 있는 칸이라(기본 0) '*PART 없는 파트' 로 단정하지 않는다(예전 그대로. 예전엔
+    훑개가 둘째 칸 — 절점 번호 — 을 PID 로 읽기도 했다, A97 에서 바로잡음). 까닭 목록이 비어 있지 않으면
     빠진 파트가 찾지 못한 *INCLUDE·훑개가 읽지 않는 *PART_ 키워드(COMPOSITE 등)·칸 폭을 모르는 꼴 안에 있을 수 있다(REMAP 출력 검사 — A50)."""
     defined = set(info["parts"])
     missing = {}
