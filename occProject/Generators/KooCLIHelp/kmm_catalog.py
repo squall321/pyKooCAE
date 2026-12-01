@@ -1132,8 +1132,9 @@ Scale,0.001,0.001,0.001
             "*INITIAL_VELOCITY_GENERATION(점·방향·속도·돌림·길이·텐서를 R16 뜻대로, 값이 바뀐 칸만). 회전 뒤 축에 나란하지 않은 "
             "전역 *DEFINE_BOX 는 *DEFINE_BOX_LOCAL 로 바뀐다. 배율은 기하만 — 질량·속도 크기는 그대로.",
             "축마다 다른 배율에서 뜻이 갈리는 카드(법선·속도·텐서)와 *DEFINE_BOX_ADAPTIVE 같은 변형·원문 강체벽 변형은 덱 그대로 "
-            "두고 ⚠️ 로 알린다(종료 코드 0). 원문 강체벽 변형(*RIGIDWALL_PLANAR_FINITE·_MOVING·*RIGIDWALL_GEOMETRIC_* 등)은 평행 이동이면 "
-            "점 칸(꼬리·법선 머리·모서리 머리·CYLINDER DEFORM 점)을 옮긴다 — DROP_ATTITUDE 원점 이동도 같은 규칙. "
+            "두고 ⚠️ 로 알린다(종료 코드 0). 원문 강체벽 변형(*RIGIDWALL_PLANAR_FINITE·_MOVING·*RIGIDWALL_GEOMETRIC_* 등)은 평행 이동·회전·거울이면 "
+            "점 칸(꼬리·법선 머리·모서리 머리·CYLINDER DEFORM 점)과 방향(ORTHO d·MOTION VX~VZ)을 옮긴다 — 거울의 유한 평면은 원점을 LENM 쪽으로, "
+            "배율·거울의 DEFORM 돌림 곡선(LCIDA·LCIDG)은 덱 그대로 + ⚠️. DROP_ATTITUDE 원점 이동도 같은 규칙. "
             "*DEFINE_COORDINATE_SYSTEM_IGES(축을 IGES 파일에서 읽는다)는 덱 그대로 + ⚠️.",
             "DOF 9·10·11 처방 운동(카드 3 회전축)은 이동·배율·90° 배수 회전·좌표 평면 거울을 따라간다(축·DOF·SF 부호). "
             "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3.",

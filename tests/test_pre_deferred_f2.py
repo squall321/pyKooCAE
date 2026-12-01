@@ -203,7 +203,7 @@ def a155():
     check("[A155] DROP 원문 PLANAR_FINITE: 옮기고(점 -0.5) 옮긴 카드를 알린다, 「옮기지 않고」 알림 없음",
           rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_FINITE") == moved(fin0) and said and not any("옮기지 않" in s for s in said),
           f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_FINITE')} {said}")
-    # TRANSFORM 평행 이동도 같은 함수 — 원문 벽이 따라간다(예전엔 덱 그대로 + ⚠️), 회전은 예전처럼 덱 그대로 + ⚠️
+    # TRANSFORM 평행 이동도 같은 함수 — 원문 벽이 따라간다(예전엔 덱 그대로 + ⚠️), 회전도 R16 카드 세트대로 옮긴다(미룬 일 A172)
     d, rc, log = R.run("f2_a155_tr", {"model.k": R.cube_deck(FINID + CYLID)}, "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n"
                        "Translation,1,2,3\n**EndTransform\n*End\n")
     t = R.read(d, "model_trans.k")
@@ -215,8 +215,9 @@ def a155():
                        "Rotation,0,0,90\n**EndTransform\n*End\n")
     t = R.read(d, "model_trans.k")
     warn = [ln for ln in log.splitlines() if "⚠️ TRANSFORM" in ln and "RIGIDWALL_PLANAR_FINITE_ID" in ln]
-    check("[A155] TRANSFORM 회전: 원문 벽은 예전처럼 덱 그대로 + ⚠️(rc 0)", rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_FINITE_ID") == fin0
-          and len(warn) == 1, f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_FINITE_ID')} {warn}")
+    check("[A155] TRANSFORM 회전(z 90°): 원문 벽도 돈다 — 꼬리·법선 머리 (0,0,−2)·(0,0,−1), 모서리 머리 (1,0,−2) → (0,1,−2), ⚠️ 없음(A172 — 예전엔 "
+          "덱 그대로 + ⚠️)", rc == 0 and wall_pts(t, "*RIGIDWALL_PLANAR_FINITE_ID") == [0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.0, 1.0, -2.0]
+          and not warn, f"rc={rc} {wall_pts(t, '*RIGIDWALL_PLANAR_FINITE_ID')} {warn}")
     # 힘 변환기는 벽이 아니다 — 좌표 카드로 알리지 않는다
     d, rc, log = R.run("f2_a155_transd", {"model.k": R.cube_deck(PID7 + "*RIGIDWALL_FORCE_TRANSDUCER\n" + f10(1, 7) + "tr\n" + f10(1))},
                        R.drop([0], "DropSurface,RigidWall\n"))

@@ -20,6 +20,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
   [A173] 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 쓰지 않았다 → 쓴다(_ID 꼴은 그대로)
   [A169] KooDynaInt 가 정수로 읽는 칸의 정수 아닌 수를 말없이 반올림했다('1.5' → 2) → 값은 그대로 두고 A146·A82 와 같은 키워드별 ⚠️
          (같은 글이 다른 키워드에도 있으면 그 줄에 적는다). 정수값('2.0')은 알리지 않는다
+  [A172] 원문 강체벽(KMM 이 해석하지 않는 꼴)은 TRANSFORM 회전·거울에서 덱 그대로 + ⚠️ 였다 → R16 카드 세트대로 점(A·x + b)·방향
+         (ORTHO d·MOTION — Q·v)·거울의 유한 평면 모서리(원점을 LENM 쪽으로)를 옮긴다. 배율·거울의 DEFORM 돌림 곡선은 덱 그대로 + ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -396,7 +398,110 @@ print("RESULT " + json.dumps({"v": v, "log": buf.getvalue()}, ensure_ascii=False
           and "'-1.5' → -2" in lg and "3.0" not in lg and "1e3" not in lg, f"rc={rcf} {got} " + (logf or "")[-300:])
 
 
-ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174, "a173": a173, "a169": a169}
+# ---------------------------------------------------------------- A172
+def rot(axis, deg):
+    """전역 축(0 x·1 y·2 z) 둘레 deg 도 돌림 행렬(TRANSFORM Rotation 과 같은 오른손 규칙)."""
+    import math
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    m = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    i, j = [(1, 2), (2, 0), (0, 1)][axis]
+    m[i][i], m[i][j], m[j][i], m[j][j] = c, -s, s, c
+    return m
+
+
+def mat_pt(A, p):
+    return [sum(A[r][k] * p[k] for k in range(3)) for r in range(3)]
+
+
+def rect(T, H, HEV, L, M):
+    """LS-DYNA 가 보는 유한 평면 네 모서리 — n = H − T, l = HEV − T, m = n × l(R16 Figure 40-3)."""
+    import math
+    n = [H[k] - T[k] for k in range(3)]
+    l = [HEV[k] - T[k] for k in range(3)]
+    m = [n[1] * l[2] - n[2] * l[1], n[2] * l[0] - n[0] * l[2], n[0] * l[1] - n[1] * l[0]]
+    un = lambda v: [x / math.sqrt(sum(y * y for y in v)) for x in v]
+    l, m = un(l), un(m)
+    return sorted(tuple(round(T[k] + a * L * l[k] + b * M * m[k], 4) for k in range(3)) for a in (0, 1) for b in (0, 1))
+
+
+def a172():
+    print("[A172] 원문 강체벽(KMM 이 해석하지 않는 꼴)은 TRANSFORM 회전·거울에서 덱 그대로 + ⚠️ 였다 — R16 카드 세트대로 점·방향·거울 모서리를 옮긴다")
+    import test_pre_deferred_f2 as F2
+    T0, H0, HEV0 = [0.0, 0.0, -2.0], [0.0, 0.0, -1.0], [1.0, 0.0, -2.0]      # F2.FIN_C — n = +z, l = +x, LENL·LENM 3
+    corners0 = rect(T0, H0, HEV0, 3.0, 3.0)
+    warn = lambda log, kw: [ln for ln in log.splitlines() if "⚠️ TRANSFORM" in ln and kw in ln]
+
+    def fin_of(t, kw="*RIGIDWALL_PLANAR_FINITE"):
+        for k, rows in F2.rw_sets(t):
+            if k == kw:
+                off = 1 if kw.endswith("_ID") else 0
+                c2, c5 = R.floats(rows[off + 1], 10), R.floats(rows[off + 2], 10)
+                return c2[:3], c2[3:6], c5[:3], c5[3], c5[4]
+        return None
+    for name, line, A in (("회전 z 90°", "Rotation,0,0,90", rot(2, 90)), ("회전 (10,20,30)", "Rotation,10,20,30", None),
+                          ("거울 YZ", "Mirror,YZ", [[-1, 0, 0], [0, 1, 0], [0, 0, 1]]), ("거울 XY", "Mirror,XY", [[1, 0, 0], [0, 1, 0], [0, 0, -1]])):
+        if A is None:   # x → y → z 차례로 돈다(TRANSFORM Rotation 의 trsfX·trsfY·trsfZ 곱 — 절점과 같은 꼴)
+            Rx, Ry, Rz = rot(0, 10), rot(1, 20), rot(2, 30)
+            A = [[sum(Rx[i][k] * sum(Ry[k][m] * Rz[m][j] for m in range(3)) for k in range(3)) for j in range(3)] for i in range(3)]
+        d, rc, log = R.run("m7_a172_fin_" + line.split(",")[0] + str(abs(hash(line)) % 1000), {"model.k": R.cube_deck(F2.FIN)}, R.TRANS.replace(
+            "Translation,0,0,0", line))
+        t = R.read(d, "model_trans.k")
+        w = R.try_(lambda: fin_of(t), None)
+        want = sorted(tuple(round(x, 4) for x in mat_pt(A, c)) for c in corners0)
+        got = R.try_(lambda: rect(*w), None) if w else None
+        ok = got is not None and all(abs(a - b) <= 2e-3 for p, q in zip(got, want) for a, b in zip(p, q))
+        check(f"[A172] {name}: 원문 PLANAR_FINITE 네 모서리(LS-DYNA 가 m = n × l 로 보는 사각형)가 모델과 같이 옮겨진다 · ⚠️ 없음(예전엔 덱 그대로 + ⚠️)",
+              rc == 0 and ok and not warn(log, "RIGIDWALL_PLANAR_FINITE"), f"rc={rc} got={got} want={want} {warn(log, 'RIGIDWALL_PLANAR_FINITE')}")
+    # 방향 칸 — ORTHO 의 벡터 d(D1~D3)·MOTION 의 VX~VZ 는 Q·v, 구 중심(꼬리)·법선 머리는 점
+    ortho = ("*RIGIDWALL_PLANAR_ORTHO\n" + f10(0, 0, 0, 0.0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.1) + f10(0.2, 0.1, 0.2, 0.1)
+             + f10(0, 0, 1.0, 0.0, 0.0))
+    sphm = ("*RIGIDWALL_GEOMETRIC_SPHERE_MOTION\n" + f10(0, 0, 0) + f10(0.5, 0.5, 5.0, 0.5, 0.5, 6.0, 0.0) + f10(1.0) + f10(7, 1, 0.0, 0.0, -1.0))
+    d, rc, log = R.run("m7_a172_dir", {"model.k": R.cube_deck(ortho + sphm)}, R.TRANS.replace("Translation,0,0,0", "Rotation,90,0,0"))
+    t = R.read(d, "model_trans.k")
+    A = rot(0, 90)
+    ws = dict((k, rows) for k, rows in F2.rw_sets(t))
+    o, s = ws.get("*RIGIDWALL_PLANAR_ORTHO"), ws.get("*RIGIDWALL_GEOMETRIC_SPHERE_MOTION")
+    near3 = lambda a, b: a is not None and len(a) >= 3 and all(abs(x - y) <= 1e-6 for x, y in zip(a[:3], b))
+    check("[A172] 회전 x 90°: ORTHO 벡터 d (1,0,0) 그대로(축 위)·꼬리 (0,0,−2) → (0,2,0) · 구 중심 (0.5,0.5,5) → (0.5,−5,0.5) · MOTION 방향 (0,0,−1) → (0,1,0)",
+          rc == 0 and o and s and near3(R.try_(lambda: R.floats(o[3], 10)[2:5]), mat_pt(A, [1.0, 0.0, 0.0]))
+          and near3(R.try_(lambda: R.floats(o[1], 10)[:3]), mat_pt(A, [0.0, 0.0, -2.0]))
+          and near3(R.try_(lambda: R.floats(s[1], 10)[:3]), mat_pt(A, [0.5, 0.5, 5.0]))
+          and near3(R.try_(lambda: R.floats(s[3], 10)[2:5]), mat_pt(A, [0.0, 0.0, -1.0])) and not warn(log, "RIGIDWALL"),
+          f"rc={rc} {o} {s} " + log[-300:])
+    d, rc, log = R.run("m7_a172_dir_z", {"model.k": R.cube_deck(ortho)}, R.TRANS.replace("Translation,0,0,0", "Rotation,0,0,90"))
+    o = dict(F2.rw_sets(R.read(d, "model_trans.k"))).get("*RIGIDWALL_PLANAR_ORTHO")
+    check("[A172] 회전 z 90°: ORTHO 벡터 d (1,0,0) → (0,1,0)", rc == 0 and o and near3(R.try_(lambda: R.floats(o[3], 10)[2:5]), [0.0, 1.0, 0.0]),
+          f"rc={rc} {o}")
+    # 거울의 PRISM — 유한 평면과 같은 모서리 옮김, LENP 는 −n 쪽 그대로
+    prism = ("*RIGIDWALL_GEOMETRIC_PRISM\n" + f10(0, 0, 0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.0) + f10(1.0, 0.0, -2.0, 3.0, 2.0, 1.0))
+    d, rc, log = R.run("m7_a172_prism", {"model.k": R.cube_deck(prism)}, R.TRANS.replace("Translation,0,0,0", "Mirror,XZ"))
+    p = dict(F2.rw_sets(R.read(d, "model_trans.k"))).get("*RIGIDWALL_GEOMETRIC_PRISM")
+    Am = [[1, 0, 0], [0, -1, 0], [0, 0, 1]]
+    got = R.try_(lambda: rect(R.floats(p[1], 10)[:3], R.floats(p[1], 10)[3:6], R.floats(p[2], 10)[:3], R.floats(p[2], 10)[3],
+                              R.floats(p[2], 10)[4]), None) if p else None
+    want = sorted(tuple(round(x, 4) for x in mat_pt(Am, c)) for c in rect(T0, H0, HEV0, 3.0, 2.0))
+    check("[A172] 거울 XZ: 원문 PRISM 바닥 사각형이 거울상과 같다(원점을 LENM 쪽으로) · LENP 1 그대로",
+          rc == 0 and got == want and R.try_(lambda: R.floats(p[2], 10)[5]) == 1.0, f"rc={rc} got={got} want={want} {p}")
+    # 거울 + DEFORM 원기둥의 돌림 곡선(LCIDA) — 국부 y 가 뒤집혀 뜻이 바뀐다: 덱 그대로 + ⚠️. 돌림 곡선이 없으면 옮긴다(점 XP~ZP)
+    cyl = lambda lca: ("*RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM\n" + f10(0, 0, 0) + f10(0.0, 0.0, 3.0, 0.0, 0.0, 4.0, 0.0) + f10(0.5, 2.0, 0)
+                       + f10(1.0, 0.0, 3.0, 4, 8, 2) + f10(0, lca, 0, 0))
+    d, rc, log = R.run("m7_a172_deform_lc", {"model.k": R.cube_deck(cyl(7))}, R.TRANS.replace("Translation,0,0,0", "Mirror,YZ"))
+    c = dict(F2.rw_sets(R.read(d, "model_trans.k"))).get("*RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM")
+    check("[A172] 거울 + DEFORM 원기둥 LCIDA 7: 덱 그대로 + ⚠️(국부 y 축·돌림 뜻이 바뀐다)",
+          rc == 0 and c and near3(R.try_(lambda: R.floats(c[3], 10)[:3]), [1.0, 0.0, 3.0]) and warn(log, "RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM"),
+          f"rc={rc} {c} " + log[-300:])
+    d, rc, log = R.run("m7_a172_deform", {"model.k": R.cube_deck(cyl(0))}, R.TRANS.replace("Translation,0,0,0", "Mirror,YZ"))
+    c = dict(F2.rw_sets(R.read(d, "model_trans.k"))).get("*RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM")
+    check("[A172] 거울 + DEFORM 원기둥(돌림 곡선 없음): 국부 xz 평면 점 (1,0,3) → (−1,0,3), ⚠️ 없음",
+          rc == 0 and c and near3(R.try_(lambda: R.floats(c[3], 10)[:3]), [-1.0, 0.0, 3.0]) and not warn(log, "RIGIDWALL"), f"rc={rc} {c}")
+    # 배율 — 길이 칸까지 바꿔야 해 예전처럼 덱 그대로 + ⚠️
+    d, rc, log = R.run("m7_a172_scale", {"model.k": R.cube_deck(F2.FIN)}, R.TRANS.replace("Translation,0,0,0", "Scale,2,2,2"))
+    w = R.try_(lambda: fin_of(R.read(d, "model_trans.k")), None)
+    check("[A172] 그대로 — 배율(2,2,2): 원문 PLANAR_FINITE 덱 그대로 + ⚠️(길이 칸)",
+          rc == 0 and w and w[0] == T0 and warn(log, "RIGIDWALL_PLANAR_FINITE"), f"rc={rc} {w}")
+
+
+ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174, "a173": a173, "a169": a169, "a172": a172}
 
 
 def main():

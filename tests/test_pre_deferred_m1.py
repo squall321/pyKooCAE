@@ -299,7 +299,7 @@ def a21():
     check("[A21] CID 90 국부 벡터·ICID 90 IVG: 벡터·IVG 속도·회전축은 그대로(좌표계가 돈다), IVG 중심(전역)만 돈다",
           rc == 0 and close(got["vec"], BASE["vec"]) and close(got["ivg"], [2, 0, -3, -0.5, 0.5, 0.5, 1, 0, 0]), f"rc={rc} {got['vec']} {got['ivg']}")
     # 옮기지 않는 꼴 — 상자 변형 키워드는 덱 그대로 + ⚠️(예전과 같은 알림, rc 0). 원문 강체벽 변형은 평행 이동이면 점을 옮기고(미룬 일 A155 —
-    # 예전엔 이것도 덱 그대로 + ⚠️), 회전이면 예전처럼 덱 그대로 + ⚠️
+    # 예전엔 이것도 덱 그대로 + ⚠️), 회전도 옮긴다(미룬 일 A172 — 예전엔 덱 그대로 + ⚠️)
     odd = ("*DEFINE_BOX_ADAPTIVE\n" + f10(7, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0) + f10(1, 2)
            + "*RIGIDWALL_GEOMETRIC_SPHERE\n" + f10(0, 0, 0) + f10(0.0, 0.0, -5.0, 0.0, 0.0, -4.0) + f10(1.0))
     d, rc, log = R.run("m1_a21_odd", {"model.k": R.cube_deck(odd)}, trans("Translation,10,0,0"))
@@ -313,9 +313,9 @@ def a21():
     t = R.read(d, "model_trans.k")
     sp = rows(t, "*RIGIDWALL_GEOMETRIC_SPHERE")
     alarm = [ln for ln in log.splitlines() if "⚠️" in ln and "옮기지 않고" in ln]
-    check("[A21] 회전: 원문 강체벽 변형(*RIGIDWALL_GEOMETRIC_SPHERE)은 덱 그대로 + ⚠️(rc 0)",
-          rc == 0 and sp and close(R.floats(sp[0][1], 10)[:3], [0, 0, -5]) and len(alarm) == 1 and "*RIGIDWALL_GEOMETRIC_SPHERE" in alarm[0],
-          f"rc={rc} {alarm} " + log[-300:])
+    check("[A21] 회전(z 90°): 원문 강체벽 변형(*RIGIDWALL_GEOMETRIC_SPHERE)도 돈다(중심 (0,0,−5) 은 축 위라 그대로) — ⚠️ 는 상자 변형만(A172)",
+          rc == 0 and sp and close(R.floats(sp[0][1], 10)[:6], [0, 0, -5, 0, 0, -4]) and len(alarm) == 1
+          and "*DEFINE_BOX_ADAPTIVE" in alarm[0] and "*RIGIDWALL_GEOMETRIC_SPHERE" not in alarm[0], f"rc={rc} {alarm} " + log[-300:])
     # 원문 *BOUNDARY_PRESCRIBED_MOTION_SET — KMM 이 해석하지 않아 카드 3 이 평행 이동도 따라가지 않았다(알림 없음). 해석한 처방 운동과 같은
     # 규칙으로: 셋 11 DOF 9 축 (y, z) = (0.5, 0.25) · 셋 12 DOF −10 축 (z, x) = (0.25, 0.5), SF 2
     pmset = ("*SET_NODE_LIST\n" + f10(11) + f10(1, 2, 3, 4) + "*SET_NODE_LIST\n" + f10(12) + f10(5, 6, 7, 8)
