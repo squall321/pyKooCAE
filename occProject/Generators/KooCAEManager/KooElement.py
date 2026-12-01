@@ -1035,6 +1035,19 @@ class SolidElement(Element):
             self.nodes = [n5, n6, n7, n8, n1, n2, n3, n4, n13, n14, n15, n16, n9, n10, n11, n12, n20, n19, n18, n17]            
                              
     
+    def _mirror_penta8(self):
+        """8칸으로 읽은 오면체(*ELEMENT_TSHELL 셸 꼴 N1 N2 N3 N3 N4 N5 N6 N6·R16 꼴 N1 N2 N3 N4 N5 N5 N6 N6)를 MIRROR 할 때 그 꼴을 지켜
+        뒤집는다 — 원문 줄의 KooMeshImporter._penta_mirror_perm 과 같은 차례(미룬 일 A102 를 해석한 요소에도 — R6 뒤 복합재 TSHELL
+        요소가 해석 길로 온다). 반사는 어느 평면이든 방향을 뒤집어 차례 하나로 된다. 오면체가 아니면 False(예전 육면체 뒤집기)."""
+        if len(self.nodes) != 8:
+            return False
+        s = penta_shape([getattr(n, "id", n) for n in self.nodes])
+        if not s or s[0] != "PENTA6":
+            return False
+        perm = (1, 0, 3, 2, 4, 5, 6, 7) if s[2] == "solid" else (1, 0, 2, 3, 5, 4, 6, 7)
+        self.nodes = [self.nodes[i] for i in perm]
+        return True
+
     def SetMirrorConnectivityXYPlane(self):
         if self.type == "TETRA4":
             n1 = self.nodes[0]
@@ -1062,6 +1075,8 @@ class SolidElement(Element):
             n5 = self.nodes[4]
             n6 = self.nodes[5]
             self.nodes = [n1,n3,n2,n4,n6,n5]
+        elif self.type in ("HEXA8", "TSHELL8") and self._mirror_penta8():   # 8칸으로 읽은 오면체는 그 꼴 그대로 뒤집었다(미룬 일 A102 이어서)
+            pass
         elif self.type in ("HEXA8", "TSHELL8"):   # TSHELL8(*ELEMENT_TSHELL)도 같은 뒤집기 — 예전엔 건너뛰어 미러 뒤 요소가 뒤집혔다(v131 M6)
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1190,6 +1205,8 @@ class SolidElement(Element):
             n5 = self.nodes[4]
             n6 = self.nodes[5]
             self.nodes = [n2,n1,n3,n5,n4,n6]
+        elif self.type in ("HEXA8", "TSHELL8") and self._mirror_penta8():   # 8칸으로 읽은 오면체는 그 꼴 그대로 뒤집었다(미룬 일 A102 이어서)
+            pass
         elif self.type in ("HEXA8", "TSHELL8"):   # TSHELL8(*ELEMENT_TSHELL)도 같은 뒤집기 — 예전엔 건너뛰어 미러 뒤 요소가 뒤집혔다(v131 M6)
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1312,6 +1329,8 @@ class SolidElement(Element):
             n5 = self.nodes[4]
             n6 = self.nodes[5]
             self.nodes = [n4,n5,n6,n1,n2,n3]
+        elif self.type in ("HEXA8", "TSHELL8") and self._mirror_penta8():   # 8칸으로 읽은 오면체는 그 꼴 그대로 뒤집었다(미룬 일 A102 이어서)
+            pass
         elif self.type in ("HEXA8", "TSHELL8"):   # TSHELL8(*ELEMENT_TSHELL)도 같은 뒤집기 — 예전엔 건너뛰어 미러 뒤 요소가 뒤집혔다(v131 M6)
             n1 = self.nodes[0]
             n2 = self.nodes[1]
