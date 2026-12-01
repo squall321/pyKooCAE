@@ -886,9 +886,13 @@ def a34():
     fin = "*RIGIDWALL_PLANAR_FINITE\n" + f10(1, 0, 0) + f10(0.0, 0.0, -3.0, 0.0, 0.0, 1.0) + f10(1.0, 0.0, 0.0, 10.0, 10.0)
     d, rc, log = R.run("m3_a34_rawwall", {"base.k": BASE34 + fin + "*END\n", "imp.k": imp34()}, R.IMO)
     t = R.read(d, "base_imported.k")
-    check("[A34] 기준 덱에 원문 강체벽(*RIGIDWALL_PLANAR_FINITE): 가져온 벽을 옮기지 않는다(🔴 rc 3 — 원문 벽 차례가 밀린다)",
-          rc == 3 and "RIGIDWALL_PLANAR_ID" in log and [h.split()[0] for h, _ in blocks(t) if h.startswith("*RIGIDWALL")]
-          == ["*RIGIDWALL_PLANAR", "*RIGIDWALL_PLANAR_FINITE"], f"rc={rc} " + log[-400:])
+    d2r = [[int_fields(x) for x in r] for r in rows_of(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC")]
+    sw = {b[0][0]: b for b in d2r if b}
+    # 미룬 일 A174 — 공용 기록기가 기준 덱 벽(원문 벽 포함)을 덱 차례로 쓰고 가져온 벽은 그 뒤에 써서(A154) 원문 벽이 있어도 옮긴다(예전엔 🔴 rc 3)
+    check("[A34] 기준 덱에 원문 강체벽(*RIGIDWALL_PLANAR_FINITE): 가져온 벽을 기준 덱 벽 둘 뒤에 옮기고 강체벽 D2R ENTNO 2 → 4(원문 벽도 센다 — A174)",
+          rc == 0 and [h.split()[0] for h, _ in blocks(t) if h.startswith("*RIGIDWALL")]
+          == ["*RIGIDWALL_PLANAR", "*RIGIDWALL_PLANAR_FINITE", "*RIGIDWALL_PLANAR_ID", "*RIGIDWALL_PLANAR_MOVING_FORCES"]
+          and 4 in sw and sw[4][0][1:6] == [3, "", "", "", 4], f"rc={rc} {d2r} " + log[-400:])
 
 
 if __name__ == "__main__":

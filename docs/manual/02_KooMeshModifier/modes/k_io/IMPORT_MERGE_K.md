@@ -22,7 +22,7 @@
   - 하중: *LOAD_NODE_POINT 의 NID(원문으로 남는 DOF 4~8 줄은 NID·M1~M3 도), *LOAD_SEGMENT(_ID) 절점·*LOAD_SEGMENT_SET(_ID) 세그먼트 셋(객체라 오프셋을 따라간다). 하중 번호(_ID 의 ID)는 기준 덱 최댓값 뒤로. 몸체 하중(*LOAD_BODY_*)은 모델 전체에 걸려 옮기지 않는다 — 기준 덱에 같은 값이 모두 있으면 잃는 것이 없어 알리기만 하고, 다르면 🔴.
   - 초기 조건: *INITIAL_VELOCITY NSID·NSIDEX·IRIGID(≥ 1 — 파트 셋), *INITIAL_VELOCITY_NODE 절점, *INITIAL_VELOCITY_GENERATION ID(STYP 1 파트 셋·2 파트·3 절점 셋)·NX −999 의 회전축 절점 NY·NZ(IRIGID 는 0·1 플래그라 그대로), *INITIAL_STRESS_SOLID EID·_SET 의 요소 셋. 0(모든 절점·모든 속도)·BOXID·*INITIAL_VELOCITY IRIGID 음수(모든 강체)는 병합하면 기준 덱 모델에도 걸려 🔴.
   - 원문 *BOUNDARY_NON_REFLECTING: SSID(옮긴 *SET_SEGMENT 를 가리킬 때만). *INTERFACE_SPRINGBACK_LSDYNA: PSID — 기준 덱에 이미 있으면 기준 덱 것을 두고 🔴.
-- 밀 번호를 정할 수 없는 것은 **옮기지 않고** 🔴 + 종료 코드 3('카드 소실')으로 알린다 — BOXID 강체벽(*DEFINE_BOX 를 옮기지 않는다), 기준 덱에 KMM 이 해석하지 않는 원문 강체벽이 있을 때의 가져온 벽(원문 벽은 해석한 벽 뒤에 써서 넣으면 원문 벽 차례가 밀린다), 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 세트와 그 세트를 RELSW 로 가리키는 세트, 위 하중·초기 조건의 옮길 수 없는 꼴, 그 밖의 *INTERFACE_*·하중·초기 조건 키워드와 KMM 이 해석하지 않는 원문 키워드.
+- 밀 번호를 정할 수 없는 것은 **옮기지 않고** 🔴 + 종료 코드 3('카드 소실')으로 알린다 — BOXID 강체벽(*DEFINE_BOX 를 옮기지 않는다), 기준 덱 원문 강체벽 블록을 R16 카드 세트로 나눌 수 없을 때의 가져온 벽(기준 덱 벽 수를 몰라 가져온 벽의 정의 차례를 정할 수 없다 — 2026-12-01, 미룬 일 A174 전엔 기준 덱에 원문 벽만 있어도 옮기지 않았다), 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 세트와 그 세트를 RELSW 로 가리키는 세트, 위 하중·초기 조건의 옮길 수 없는 꼴, 그 밖의 *INTERFACE_*·하중·초기 조건 키워드와 KMM 이 해석하지 않는 원문 키워드.
 - 설정 카드(*CONTROL_*·*DATABASE_*·*DAMPING_GLOBAL·*TITLE·*PARAMETER)는 **기준 덱 것을 쓴다**(가져온 덱 설정은 옮기지 않고 알린다).
 - 새 파일의 `*INCLUDE` 는 모두 인라인하며, IGA passthrough 는 비활성화한다.
 
@@ -98,7 +98,7 @@ ImportFile,new_part.k
 - **MID 충돌 시 소스 재료가 무시됨**: 같은 MID 가 양쪽에 있으면 기존(타깃) 모델 재료가 유지되고, 가져온 모델의 동일 MID 재료는 추가되지 않는다. 두 모델이 서로 다른 재료에 같은 MID 를 쓰면 가져온 파트가 의도와 다른 재료를 참조하게 된다 — 사전 MID 정리 필요(곡선·HOURGLASS 는 내용이 다르면 🔴 로 알리지만 재질은 알리지 않는다).
 - **MAT/EOS/HG·곡선·좌표계는 ID 보존**, 파트·절점·요소·셋·접촉 ID 는 오프셋된다. 가져온 모델의 PID/NID/EID 등은 원본과 달라지므로, 절대 ID 로 참조하던 외부 스크립트/후처리와는 호환되지 않는다.
 - **종료 코드 3 이면 병합 결과에 빠진 카드가 있다**: 로그의 🔴 목록(밀 번호를 정할 수 없는 강체벽·D2R, 하중·초기 조건·원문 키워드·번호 충돌)을 확인하고, 가져올 덱에서 빼거나 병합 뒤 직접 넣는다.
-- **(2026-12-01, 미룬 일 A34) 벽 차례**: 가져온 강체벽은 기준 덱 벽 뒤에 붙으므로 가져온 D2R 의 CODE 1·3 ENTNO(벽 차례)는 기준 덱 벽 수만큼 밀린다. 가져온 벽 가운데 옮기지 못한 것(원문 벽·BOXID)이 있으면 차례를 맞출 수 없어 CODE 1·3 D2R 을 옮기지 않는다. *CONSTRAINED_RIGID_BODIES(_SET) 은 리더가 이름을 'RIGID_BODY' 로 견줘 모든 출력에서 빠지던 기존 결함이었다 — 미룬 일 A105 부터 읽어서 옮긴다.
+- **(2026-12-01, 미룬 일 A34) 벽 차례**: 가져온 강체벽은 기준 덱 벽 뒤에 붙으므로 가져온 D2R 의 CODE 1·3 ENTNO(벽 차례)는 기준 덱 벽 수만큼 밀린다. 가져온 벽 가운데 옮기지 못한 것(원문 벽·BOXID)이 있으면 차례를 맞출 수 없어 CODE 1·3 D2R 을 옮기지 않는다. (2026-12-01, 미룬 일 A174) 기준 덱 벽 수는 KMM 이 해석하지 않는 원문 벽까지(한 블록 여러 벽은 R16 카드 세트로) 센다 — 공용 기록기가 기준 덱 벽(원문 포함)을 덱 정의 차례로 쓰고 가져온 벽은 그 뒤에 쓴다(미룬 일 A154). 그래서 기준 덱에 원문 벽이 있어도 가져온 벽을 옮긴다(예전엔 🔴 종료 코드 3). *RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니라 세지 않는다(예전엔 원문 벽으로 세어 기준 덱에 힘 변환기만 있어도 가져온 벽을 옮기지 않았다). *CONSTRAINED_RIGID_BODIES(_SET) 은 리더가 이름을 'RIGID_BODY' 로 견줘 모든 출력에서 빠지던 기존 결함이었다 — 미룬 일 A105 부터 읽어서 옮긴다.
 - **substring 매칭 충돌 주의**: 모드/옵션 키워드는 부분 문자열 매칭(`if "<kw>" in ...`)이라 `import_merge_k` 를 `merge_k` 보다 먼저 검사하는 식의 순서 의존이 있다 (KooMeshModifier.py:330-336, 2381 vs 2402). 새 키워드 추가 시 충돌 주의.
 - **새 모델 로드 시 IGA 보존 비활성**: 가져올 파일의 `*INCLUDE` 는 전부 인라인되고 IGA passthrough 가 꺼진다 (KooImportMerger.py:39-40). IGA(`*PARAMETER_LOCAL` 스코프 의존) 모델을 가져오면 스코프가 깨질 수 있음 — 확인 필요.
 - **OffsetID/Overwrite 의존**: `OverwritefromXxx` 로 합치는 매니저(node/part/section/nodeset/segmentset/contact)는 메서드 부재나 예외 시 경고 뒤 skip 된다. 경계 조건·구속·감쇠·강체벽(additional)·덱 D2R 은 전용 함수로 합치고, control/database 는 합치지 않는다(설정) — 결과 검증 필요.

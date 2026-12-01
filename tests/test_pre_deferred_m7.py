@@ -14,6 +14,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
   [A178] *INCLUDE 안 강체벽이 덱 차례에서 본 파일 벽 뒤로 갔다(리더가 인클루드를 본 파일 뒤에 읽는다 — LS-DYNA 는 그 자리에서 읽는다)
          → 블록마다 덱 읽는 자리를 적어 인라인 인클루드 벽을 *INCLUDE 자리 차례로(겹친 인클루드도). 보존 인클루드는 *INCLUDE 줄이 출력
          끝이라 고칠 수 없어, 그 *INCLUDE 가 KMM 이 쓰는 벽보다 앞이고 덱에 D2R CODE 1·3 이 있으면 ⚠️
+  [A174] IMPORT_MERGE_K 가 기준 덱에 원문 강체벽이 있으면 가져온 벽을 🔴 로 옮기지 않았다(까닭이 A154 뒤로 맞지 않음)·힘 변환기도 원문
+         벽으로 셌다 → 기준 덱 벽 수를 원문 벽까지(카드 세트로) 세어 가져온 벽을 그 뒤에 옮기고 가져온 D2R CODE 1·3 ENTNO 를 민다. 원문
+         벽 블록을 카드 세트로 나눌 수 없으면 예전처럼 🔴(까닭을 맞게)
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -281,7 +284,44 @@ def a178():
     check("[A178]   보존 인클루드가 본 파일 벽 뒤면 차례가 같아 알리지 않는다", rc == 0 and not warn(log), f"rc={rc} {warn(log)}")
 
 
-ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178}
+# ---------------------------------------------------------------- A174
+def a174():
+    print("[A174] IMPORT_MERGE_K — 기준 덱에 원문 강체벽이 있으면 가져온 벽을 🔴 로 옮기지 않았다(A154 뒤로 까닭이 맞지 않음) · 힘 변환기도 벽으로 셌다")
+    import test_pre_deferred_f2 as F2
+    d2r = "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(5, 3, 0.0, 0.0, 0.0, 2, 0, 0) + f10(0, 0, 0, 0.0, 1, 0, 0.0) + f10(1, 0, "PART")
+    imp = F2.imp_deck(F2.IMP_MF + F2.IMP_PL0 + d2r)   # 가져온 벽 둘(MOVING_FORCES_ID 1·PLANAR) + D2R CODE 3 ENTNO 2(= 가져온 둘째 벽)
+    walls4 = lambda base: [base[0], base[1], ("PLANAR_MOVING_FORCES_ID", -1.0), ("PLANAR", -2.0)]
+    # 기준 덱 원문 PLANAR_FINITE(-2) + 해석한 PLANAR_ID 7(-9) — 가져온 벽은 기준 덱 벽 둘 뒤, 가져온 D2R ENTNO 2 → 4
+    d, rc, log = R.run("m7_a174_raw", {"base.k": R.cube_deck(F2.FIN + F2.PID7), "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    got = F2.order(t)
+    check("[A174] 기준 덱 원문 벽 + 가져온 벽 둘: 기준 덱 벽(원문 FINITE → PLANAR_ID 7) 뒤에 가져온 벽 둘, 종료 코드 0(예전엔 🔴 rc 3)",
+          rc == 0 and got == walls4([("PLANAR_FINITE", -2.0), ("PLANAR_ID", -9.0)]) and "옮기지 못했다" not in log,
+          f"rc={rc} {got} " + log[-400:])
+    check("[A174]   가져온 D2R CODE 3 ENTNO 2 → 4(기준 덱 벽 둘 — 원문 벽도 센다, R16 Remark 2)", F2.entno(t) == [4], f"{F2.entno(t)}")
+    # 기준 덱 *RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니다 — 해석한 벽 PLANAR_ID 7 하나 뒤, ENTNO 2 → 3
+    transd = "*RIGIDWALL_FORCE_TRANSDUCER\n" + f10(1, 7) + "transducer\n" + f10(1)
+    d, rc, log = R.run("m7_a174_transd", {"base.k": R.cube_deck(F2.PID7 + transd), "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    got = [g for g in F2.order(t) if g[0] != "FORCE_TRANSDUCER"]
+    check("[A174] 기준 덱 힘 변환기(벽 아님) + 가져온 벽: 옮긴다(예전엔 원문 벽으로 세어 🔴 rc 3) · ENTNO 2 → 3 · 변환기 블록 그대로",
+          rc == 0 and got[:1] == [("PLANAR_ID", -9.0)] and got[1:] == [("PLANAR_MOVING_FORCES_ID", -1.0), ("PLANAR", -2.0)]
+          and F2.entno(t) == [3] and "*RIGIDWALL_FORCE_TRANSDUCER" in t, f"rc={rc} {got} {F2.entno(t)} " + log[-300:])
+    # 카드 세트로 나눌 수 없는 원문 벽 블록(FINITE 세트 + 남는 줄) — 벽 수를 몰라 예전처럼 옮기지 않는다(🔴 rc 3, 까닭이 맞게)
+    odd = F2.FIN + f10(9.0)
+    d, rc, log = R.run("m7_a174_odd", {"base.k": R.cube_deck(odd), "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    check("[A174] 기준 덱 원문 벽 블록을 카드 세트로 나눌 수 없다: 가져온 벽을 옮기지 않는다(🔴 rc 3) — 까닭 '카드 세트로 나눌 수 없어'",
+          rc == 3 and "카드 세트로 나눌 수 없어" in log and F2.order(t) == [("PLANAR_FINITE", -2.0)], f"rc={rc} {F2.order(t)} " + log[-400:])
+    # 그대로 — 기준 덱에 원문 벽이 없으면 예전처럼(ENTNO 2 → 3)
+    d, rc, log = R.run("m7_a174_plain", {"base.k": R.cube_deck(F2.PID7), "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    check("[A174] 그대로 — 기준 덱 해석한 벽만: 가져온 벽 뒤에, ENTNO 2 → 3, 종료 코드 0",
+          rc == 0 and F2.order(t)[1:] == [("PLANAR_MOVING_FORCES_ID", -1.0), ("PLANAR", -2.0)] and F2.entno(t) == [3],
+          f"rc={rc} {F2.order(t)} {F2.entno(t)}")
+
+
+ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174}
 
 
 def main():
