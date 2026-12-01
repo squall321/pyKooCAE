@@ -656,6 +656,9 @@ DynainDynamicRelaxationTerm,0.005
             "ICPower pass1(Phase thermal)은 셸·솔리드 파트마다 Materials 줄이 있어야 한다 — 빠진 파트·hc·tc 가 0 인 파트를 "
             "알리고 종료 코드 1 (예전엔 0 카드를 말없이 썼다). 빔·이산 요소만 있는 파트는 보지 않는다(R16 *PART TMID). "
             "rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다. 칸이 모자란 Materials 줄은 ⚠️ 로 알린다.",
+            "하위 블록(Materials·HeatSources·PartCTE·TempCurve)에서 칸이 모자라거나 숫자가 아닌 줄은 옵션 파일 이름·줄 번호와 함께 ⚠️ "
+            "하고 그 줄만 뺀다 — 발열원은 빠지고, 그 파트 CTE 는 DefaultCTE, 곡선 점은 빠진다(예전엔 HeatSources·PartCTE·TempCurve 가 "
+            "말없이 버렸다).",
             "산출 메타 <Set>.json(ThermalSet.json·model_therm.json): scenario_mode ThermalLoad 와 thermal 블록 — 온도·덱에 쓴 곡선·"
             "tb/ts·파트별 CTE·ENDTIM(t_final_s)·출력 간격, ICPower 는 phase·초기 온도·발열 q·열물성(덱 단위)·Ambient. 덱은 그대로.",
             "입력이 앞 열 단계의 이월 덱(_dti.k)이면 그 단계 열하중을 지우고 이 단계가 온도를 새로 정한다 — KMM 램프 곡선"

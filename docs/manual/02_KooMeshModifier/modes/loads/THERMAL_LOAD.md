@@ -78,7 +78,7 @@ EndPartCTE
 ## 4. 동작 원리 (코드 근거)
 
 1. **모드 등록**: `*Mode` 섹션에서 `thermal_load` 토큰 → `modeList`에 `"THERMAL_LOAD"` 추가 (`KooMeshModifier.py:327-329`).
-2. **옵션 파싱**: `**ThermalLoad,<id>` 블록을 읽어 `curOptions` 딕셔너리 구성, `TempCurve`/`PartCTE`는 서브 블록(`in_curve`/`in_cte` 플래그)으로 파싱 (`KooMeshModifier.py:2316-2379`).
+2. **옵션 파싱**: `**ThermalLoad,<id>` 블록을 읽어 `curOptions` 딕셔너리 구성, `TempCurve`/`PartCTE`는 서브 블록(`in_curve`/`in_cte` 플래그)으로 파싱 (`KooMeshModifier.py:2316-2379`). 하위 블록(`Materials`·`HeatSources`·`PartCTE`·`TempCurve`)에서 칸이 모자라거나 숫자가 아닌 줄은 옵션 파일 이름·줄 번호(`opt.txt 21번째 줄`)와 함께 ⚠️ 하고 그 줄만 뺀다 — 발열원은 빠지고, 그 파트 CTE 는 `DefaultCTE`, 곡선 점은 빠진다. 예전엔 `HeatSources`·`PartCTE`·`TempCurve` 가 말없이 버렸다(2026-12-01 A113).
 3. **디스패치**: `elif mode == "THERMAL_LOAD":` → `self.GenerateThermalLoad(modeid)` 호출, `_skip_default_write = True`로 기본 write 우회 (`KooMeshModifier.py:2876-2878`).
 4. **핸들러**: `GenerateThermalLoad`가 `advancedModification.ThermalLoad(curOption, filePath)` 위임 (`KooMeshModifier.py:2453-2457`).
 5. **카드 적용** (`KooDynaAdvancedModification.py:5124-5133` → `KooThermalLoad.apply_thermal_load`):

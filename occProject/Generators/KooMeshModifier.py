@@ -80,6 +80,18 @@ class _OptionBlocks(dict):
         super().__setitem__(key, value)
 
 
+class _CountedLines:
+    """옵션 파일 읽기 — readline 마다 줄 번호(lineno, 1 부터)를 센다. 읽지 못한 줄 알림에 줄 번호를 붙인다(미룬 일 A113)."""
+    def __init__(self, f):
+        self._f, self.lineno = f, 0
+
+    def readline(self):
+        line = self._f.readline()
+        if line:
+            self.lineno += 1
+        return line
+
+
 class KooMeshModifier(KooSimulationGenerator):
     def __init__(self, dynaImporter : KooDynaImporter = None):
         if dynaImporter == None:
@@ -186,7 +198,8 @@ class KooMeshModifier(KooSimulationGenerator):
             print(f"🔴 *Recipe: {e}")
             sys.exit(1)
 
-        with open(filePath, "r") as f:
+        with open(filePath, "r") as optFile:
+            f = _CountedLines(optFile)   # f.lineno = 마지막으로 읽은 줄 번호(읽지 못한 줄 알림 — A113)
             line = f.readline().strip()
             line = line.replace('\n','')
             while True:
@@ -2682,21 +2695,34 @@ class KooMeshModifier(KooSimulationGenerator):
                             in_mat = True; continue
                         if low == "heatsources":
                             in_heat = True; continue
+                        # 하위 블록의 읽지 못한 줄은 줄 번호와 함께 알린다 — 예전엔 TempCurve·PartCTE·HeatSources 가 말없이 버렸다(미룬 일 A113)
+                        where = f"{os.path.basename(filePath)} {f.lineno}번째 줄"
                         if in_curve:
                             parts = [p.strip() for p in line.split(",")]
+                            point = None
                             if len(parts) >= 2:
                                 try:
-                                    curOptions["TempCurve"].append([float(parts[0]), float(parts[1])])
+                                    point = [float(parts[0]), float(parts[1])]
                                 except ValueError:
-                                    pass
+                                    point = None
+                            if point is None:
+                                print(f"  ⚠️ ThermalLoad TempCurve 줄을 읽지 못했다({where}) — '시간,값' 꼴이어야 한다: {line} — 이 점은 빠진다")
+                            else:
+                                curOptions["TempCurve"].append(point)
                             continue
                         if in_cte:
                             parts = [p.strip() for p in line.split(",")]
+                            cte = None
                             if len(parts) >= 2:
                                 try:
-                                    curOptions["PartCTE"][int(parts[0])] = float(parts[1])
+                                    cte = (int(parts[0]), float(parts[1]))
                                 except ValueError:
-                                    pass
+                                    cte = None
+                            if cte is None:
+                                print(f"  ⚠️ ThermalLoad PartCTE 줄을 읽지 못했다({where}) — 'PID,CTE' 꼴이어야 한다: {line} — "
+                                      f"그 파트는 DefaultCTE 를 쓴다")
+                            else:
+                                curOptions["PartCTE"][cte[0]] = cte[1]
                             continue
                         if in_mat:
                             parts = [p.strip() for p in line.split(",")]
@@ -2711,18 +2737,21 @@ class KooMeshModifier(KooSimulationGenerator):
                                     mat = None
                             if mat is None:
                                 # 예전엔 말없이 버려 그 파트가 열물성 0 카드가 됐다(미룬 일 A39 — 빠진 파트는 열해석 pass1 에서 종료 코드 1)
-                                print(f"  ⚠️ ThermalLoad Materials 줄을 읽지 못했다 — 'PID,rho,hc,tc[,cte]' 꼴이어야 한다: {line}")
+                                print(f"  ⚠️ ThermalLoad Materials 줄을 읽지 못했다({where}) — 'PID,rho,hc,tc[,cte]' 꼴이어야 한다: {line}")
                             continue
                         if in_heat:
                             parts = [p.strip() for p in line.split(",")]
+                            src = None
                             if len(parts) >= 3:
                                 try:
-                                    curOptions["heat_sources"].append({
-                                        "part": int(parts[0]),
-                                        "power_W": float(parts[1]),
-                                        "volume_mm3": float(parts[2])})
+                                    src = {"part": int(parts[0]), "power_W": float(parts[1]), "volume_mm3": float(parts[2])}
                                 except ValueError:
-                                    pass
+                                    src = None
+                            if src is None:
+                                print(f"  ⚠️ ThermalLoad HeatSources 줄을 읽지 못했다({where}) — 'PID,발열W,부피mm3' 꼴이어야 한다: {line} — "
+                                      f"이 발열원은 빠진다")
+                            else:
+                                curOptions["heat_sources"].append(src)
                             continue
                         if low.startswith("thermaltype,"):
                             curOptions["ThermalType"] = line.split(",", 1)[1].strip()

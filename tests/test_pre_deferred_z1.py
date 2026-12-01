@@ -16,6 +16,8 @@
   [A112] VIBRATION 이 THERM 뒤 — 넘겨받은 열하중(KMM 램프 *LOAD_THERMAL_VARIABLE·곡선·ICPower *LOAD_THERMAL_D3PLOT)이 진동 덱에
          남았다 → THERM 진입(A41)과 같은 규칙으로 지움(잔류응력만), 사용자 원문 열하중은 그대로 + ⚠️. VibrationSet.json scenario_mode
          가 '%DROP%' 그대로 → VibrationLoad. 열하중 없는 VIB 덱은 바이트 그대로(GOLDEN)
+  [A113] THERMAL_LOAD 하위 블록 HeatSources·PartCTE·TempCurve 의 칸 모자람·숫자 아닌 줄을 말없이 버렸다 → 옵션 파일 이름·줄 번호와
+         함께 ⚠️(T1 Materials 알림 꼴 — Materials 에도 줄 번호), 그 줄만 뺀다
 """
 import json
 import os
@@ -320,7 +322,50 @@ def test_a112():
           rc == 0 and m.get("scenario_mode") == "VibrationLoad", f"rc={rc} {m.get('scenario_mode')} {[p.name for p in js]}")
 
 
-TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112}
+# ── [A113] THERMAL_LOAD 하위 블록의 잘못된 줄 — 줄 번호와 함께 ⚠️ ─────────────────────────
+def line_no(opt, text):
+    """옵션 글에서 그 줄(앞뒤 공백 무시)이 처음 나오는 줄 번호(1 부터)."""
+    return next(i + 1 for i, ln in enumerate(opt.splitlines()) if ln.strip() == text)
+
+
+def warned(log, block, text, n):
+    """그 블록의 ⚠️ 한 줄에 원문 줄 글과 'opt.txt N번째 줄'이 함께 있나."""
+    return any("⚠️" in ln and block in ln and text in ln and f"opt.txt {n}번째 줄" in ln for ln in log.splitlines())
+
+
+def test_a113():
+    print("[A113] THERMAL_LOAD HeatSources·PartCTE·TempCurve·Materials 의 읽지 못한 줄 — 말없이 버리던 것을 옵션 파일 줄 번호와 함께 ⚠️")
+    ic = (t1.IC1_HEAD + "Materials\n" + "".join(v + "\n" for v in t1.MAT_FULL.values()) + "2,2330,700\nEndMaterials\n"
+          + "HeatSources\n2,2.0,1.0\n1,3.0\n3,abc,1.0\nEndHeatSources\n")
+    opt = t1.therm_opt(ic)
+    d, rc, log = t1.kmm("z1_a113_ic", opt)
+    deck = read(Path(d) / "model_therm.k")
+    check("(1) HeatSources 칸 모자람(1,3.0)·숫자 아님(3,abc,1.0) → 줄마다 ⚠️ + 그 줄 번호(예전엔 말없이 버려 발열원이 빠졌다)",
+          rc == 0 and warned(log, "HeatSources", "1,3.0", line_no(opt, "1,3.0"))
+          and warned(log, "HeatSources", "3,abc,1.0", line_no(opt, "3,abc,1.0")), f"rc={rc} " + log[-700:])
+    check("  읽은 발열원(2,2.0,1.0)은 그대로 — 덱의 *LOAD_HEAT_GENERATION_SET_SOLID 1 장",
+          t1.cards(deck).get("LOAD_HEAT_GENERATION_SET_SOLID", 0) == 1, str(t1.cards(deck)))
+    check("  Materials 의 읽지 못한 줄(2,2330,700)도 줄 번호 — 예전 알림(T1 A39)에 번호를 붙인다",
+          warned(log, "Materials", "2,2330,700", line_no(opt, "2,2330,700")), log[-500:])
+
+    uni = (UNI + "PartCTE\n1,2.0e-05\n2\nx,1e-05\nEndPartCTE\nTFinal,0.004\nTempCurve\n0.0,0.0\n0.002\n0.002,1.0\nq,1\n"
+           "0.004,1.0\nEndTempCurve\n")
+    opt = t1.therm_opt(uni)
+    d, rc, log = t1.kmm("z1_a113_uni", opt)
+    js = Path(d) / "model_therm.json"
+    th = (json.loads(js.read_text()) if js.exists() else {}).get("thermal") or {}
+    check("(2) PartCTE 칸 모자람(2)·숫자 아님(x,1e-05) → ⚠️ + 줄 번호, 그 파트는 DefaultCTE(예전엔 말없이)",
+          rc == 0 and warned(log, "PartCTE", "x,1e-05", line_no(opt, "x,1e-05"))
+          and any("⚠️" in ln and "PartCTE" in ln and f"opt.txt {line_no(opt, '2')}번째 줄" in ln for ln in log.splitlines())
+          and th.get("part_cte_1_K", {}).get("1") == 2e-05 and th.get("part_cte_1_K", {}).get("2") == 1.8e-05,
+          f"rc={rc} {th.get('part_cte_1_K')} " + log[-600:])
+    check("(3) TempCurve 칸 모자람(0.002)·숫자 아님(q,1) → ⚠️ + 줄 번호, 읽은 점 셋은 그대로",
+          warned(log, "TempCurve", "q,1", line_no(opt, "q,1"))
+          and any("⚠️" in ln and "TempCurve" in ln and f"opt.txt {line_no(opt, '0.002')}번째 줄" in ln for ln in log.splitlines())
+          and th.get("temp_curve") == [[0.0, 0.0], [0.002, 1.0], [0.004, 1.0]], f"{th.get('temp_curve')} " + log[-600:])
+
+
+TESTS = {"A115": test_a115, "A111": test_a111, "A112": test_a112, "A113": test_a113}
 
 
 def main():
