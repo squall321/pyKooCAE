@@ -105,6 +105,8 @@ THERM 에 `dynamic_relaxation` 이 배선돼 있지 않고 ENDTIM=ramp 라 램�
 - **ICPower 는 전 파트 열물성 필수** — `materials {pid: {rho, hc, tc}}` (SI 로 주면 코드가 ton-mm-s 로 환산).
   🔴 빠진 파트는 **예외 없이 0 으로 카드가 써지는 무증상 경로**다. 실행 로그의 `→ *MAT_THERMAL_ISOTROPIC TMID=…` 줄에서
   rho·hc·tc 가 0 인 파트가 없는지 반드시 확인한다.
+  → 2026-12-01(미룬 일 A39) 고침: 셸·솔리드 파트가 빠지거나 hc·tc 가 0 이면 KMM 이 파트와 빠진 값을 짚고 종료 코드 1.
+  rho 0 은 R16 TRO 0 = 구조 밀도라 알리기만 한다.
 - **발열원**: `heat_sources [{part, power_W, volume_mm3}]`. 부피는 직접 줘야 하고 0 이면 오류, 발열 파트는 솔리드여야 한다.
 
 ### 솔버·클러스터

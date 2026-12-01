@@ -2694,6 +2694,7 @@ class KooMeshModifier(KooSimulationGenerator):
                             continue
                         if in_mat:
                             parts = [p.strip() for p in line.split(",")]
+                            mat = None
                             if len(parts) >= 4:
                                 try:
                                     mat = {"rho": float(parts[1]), "hc": float(parts[2]), "tc": float(parts[3])}
@@ -2701,7 +2702,10 @@ class KooMeshModifier(KooSimulationGenerator):
                                         mat["cte"] = float(parts[4])
                                     curOptions["materials"][int(parts[0])] = mat
                                 except ValueError:
-                                    pass
+                                    mat = None
+                            if mat is None:
+                                # 예전엔 말없이 버려 그 파트가 열물성 0 카드가 됐다(미룬 일 A39 — 빠진 파트는 열해석 pass1 에서 종료 코드 1)
+                                print(f"  ⚠️ ThermalLoad Materials 줄을 읽지 못했다 — 'PID,rho,hc,tc[,cte]' 꼴이어야 한다: {line}")
                             continue
                         if in_heat:
                             parts = [p.strip() for p in line.split(",")]

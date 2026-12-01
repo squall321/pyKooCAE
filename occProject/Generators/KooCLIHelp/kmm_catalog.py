@@ -580,7 +580,8 @@ mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC �
          K("UnitSystem", "SI 등", "SI", "ICPower 단위계"),
          K("InitialTemperatureC", "실수", "25", "ICPower 초기 온도"),
          K("TimestepIts / TimestepTmax / TimestepDtemp", "실수", "-", "*CONTROL_THERMAL_TIMESTEP"),
-         K("Materials … EndMaterials", "PID, rho, hc, tc[, cte]", "{}", "ICPower 파트별 열물성 — 전 파트 필요"),
+         K("Materials … EndMaterials", "PID, rho, hc, tc[, cte]", "{}",
+           "ICPower 파트별 열물성 — 셸·솔리드 파트마다 필요(빠지거나 hc·tc 가 0 이면 pass1 종료 코드 1, rho 0 = 구조 밀도)"),
          K("HeatSources … EndHeatSources", "PID, 발열W, 부피mm3", "[]", "ICPower 발열원"),
      ],
      examples=[
@@ -622,7 +623,10 @@ EndHeatSources
                                    2: {"rho": 2.33e-09, "hc": 7.0e+08, "tc": 150.0}},
                      "heat_sources": [{"part": 2, "power_W": 1.5, "volume_mm3": 8.0}]}}),
      ],
-     notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.", "ICPower 는 전 파트 열물성(rho/hc/tc)이 없으면 열해석이 실패한다."],
+     notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.",
+            "ICPower pass1(Phase thermal)은 셸·솔리드 파트마다 Materials 줄이 있어야 한다 — 빠진 파트·hc·tc 가 0 인 파트를 "
+            "알리고 종료 코드 1 (예전엔 0 카드를 말없이 썼다). 빔·이산 요소만 있는 파트는 보지 않는다(R16 *PART TMID). "
+            "rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다. 칸이 모자란 Materials 줄은 ⚠️ 로 알린다."],
      related=["VIBRATION_LOAD"])
 
 

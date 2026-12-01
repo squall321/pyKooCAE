@@ -206,7 +206,8 @@ def main():
     # 리뷰 X 🟡3 — 요소 셋 계열도 예약: 원문 *SET_SOLID_GENERAL 1 이 있으면 THERMAL 발열원 *SET_SOLID 가 1 을 받지 않는다
     therm = ("*Inputfile\nmodel.k\n*RunDirectoryMode,True,out\n*Mode\nTHERMAL_LOAD,1\n**ThermalLoad,1\nThermalType,ICPower\n"
              "Phase,thermal\nAnalysisType,transient\nUnitSystem,SI\nInitialTemperatureC,25\nTimestepIts,0.01\nMaterials\n"
-             "1,7.85e-09,4.6e+08,50\n2,7.85e-09,4.6e+08,50\nEndMaterials\nHeatSources\n1,1.5,8.0\nEndHeatSources\n**EndThermalLoad\n*End\n")
+             "1,7.85e-09,4.6e+08,50\n2,7.85e-09,4.6e+08,50\n3,7.85e-09,4.6e+08,50\nEndMaterials\nHeatSources\n1,1.5,8.0\nEndHeatSources\n"
+             "**EndThermalLoad\n*End\n")   # 셸 파트 3 도 열물성이 있어야 한다(미룬 일 A39 — 빠지면 종료 코드 1)
     d, rc, log = run("x_solidset", base("*SET_SOLID_GENERAL\n" + f10(1) + f10("PART", 2)), therm)
     ts = sorted(d.rglob("ThermalSet.k"))
     t = ts[0].read_text(errors="replace") if ts else ""

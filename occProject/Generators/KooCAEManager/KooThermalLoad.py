@@ -214,6 +214,9 @@ def _apply_ic_power(dynaImporter, option):
     ctrl = dynaImporter.controlManager
     elemMan = partMan.elementManager
 
+    # 열물성이 빠진 셸·솔리드 파트 — 예전엔 rho·hc·tc 0 인 카드를 말없이 썼다(미룬 일 A39). 카드를 쓰기 전에 멈춘다
+    _check_ic_materials(getattr(partMan, "parts", {}), option.get("materials", {}) or {})
+
     analysis = str(option.get("analysis_type", "transient")).lower()
     atype = 0 if analysis == "steady" else 1
     if atype == 0:
@@ -319,6 +322,54 @@ def _apply_ic_structural(dynaImporter, option):
 # ============================================================================
 # helpers
 # ============================================================================
+def _check_ic_materials(parts, mats):
+    """ICPower pass1 — 셸·솔리드 파트마다 열물성(hc·tc > 0, rho ≥ 0)이 있는지 본다. 없으면 무엇이 빠졌는지 알리고 종료 코드 1.
+
+    R16 *PART TMID: 열해석에서는 솔리드·셸·두꺼운 셸 파트마다 열물성이 있어야 하고 빔·이산 요소는 열해석에 들지 않는다 — 셸·솔리드
+    요소가 없는 파트(빔·이산·질량만, 또는 요소 없음)는 보지 않는다(예전처럼 0 카드). rho 0 은 *MAT_THERMAL_ISOTROPIC TRO 0 = 구조
+    밀도라 알리기만 한다. 예전엔 Materials 에 없는 파트·0 값이 rho·hc·tc 0 인 카드로 말없이 들어가 열해석이 틀리거나 실패했다(A39)."""
+    from KooCAEManager.KooElement import FaceElement, SolidElement
+    problems, rho0 = [], []
+    for pid, part in parts.items():
+        elems = getattr(getattr(part, "elementManager", None), "elements", {}) or {}
+        if not any(isinstance(e, (FaceElement, SolidElement)) for e in elems.values()):
+            continue
+        m = mats.get(pid, mats.get(str(pid))) or {}
+        if not m:
+            problems.append(f"PID {pid}: 열물성 없음 — Materials 에 이 PID 가 없다")
+            continue
+        miss = [f"{label} 0 또는 없음" for key, label in (("hc", "hc(비열)"), ("tc", "tc(열전도도)"))
+                if float(m.get(key, 0.0) or 0.0) <= 0.0]
+        rho = float(m.get("rho", 0.0) or 0.0)
+        if rho < 0.0:
+            miss.append("rho(밀도) 음수")
+        elif rho == 0.0:
+            rho0.append(str(pid))
+        if miss:
+            problems.append(f"PID {pid}: " + ", ".join(miss))
+    if rho0:
+        print(f"  → PID {', '.join(rho0)}: rho 0 — TRO 0 은 구조 밀도를 쓴다(R16 *MAT_THERMAL_ISOTROPIC)")
+    if not problems:
+        return
+
+    def _as_pid(k):
+        try:
+            return int(str(k).strip())
+        except ValueError:
+            return k
+    extra = sorted(str(k) for k in mats if _as_pid(k) not in parts)
+    print("🔴 [THERMAL_LOAD] ICPower 열해석(pass1): 열물성이 빠진 셸·솔리드 파트가 있다 — 그대로 두면 rho·hc·tc 0 인 "
+          "*MAT_THERMAL_ISOTROPIC 이 말없이 써져 열해석이 틀리거나 실패한다")
+    for p in problems:
+        print(f"   {p}")
+    if extra:
+        print(f"   Materials 에 있지만 모델에 없는 PID: {', '.join(extra)} — 번호를 확인할 것")
+    print("   셸·솔리드 파트마다 Materials 블록에 'PID,rho,hc,tc[,cte]' 줄을 넣을 것"
+          "(KooChainRun: simulation_params.thermal.materials) (종료 코드 1)")
+    import sys
+    sys.exit(1)
+
+
 def _alloc_lcid(defineMan):
     """기존 LCID 중 max + 1."""
     existing = list(getattr(defineMan, 'defines', {}).keys())

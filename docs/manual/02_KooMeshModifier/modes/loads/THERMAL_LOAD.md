@@ -90,7 +90,8 @@ EndPartCTE
 
 ## 5. 주의사항 · 한계
 
-- **ThermalType 제약**: `UniformChamber` 외 값(예: `ICPower`)은 `NotImplementedError` 발생 — P2(IC 발열)는 미구현 (`KooThermalLoad.py:32-35`).
+- **ThermalType 제약**: `UniformChamber`·`ICPower`(2-pass, `Phase` thermal|structural) 외 값은 `NotImplementedError` (`KooThermalLoad.apply_thermal_load`).
+- **ICPower 열물성 (2026-12-01 미룬 일 A39)**: pass1(`Phase,thermal`)은 셸·솔리드 요소가 있는 파트마다 `Materials` 줄(`PID,rho,hc,tc[,cte]`)이 있어야 한다. 빠진 파트·hc 또는 tc 가 0 인 파트·rho 가 음수인 파트가 있으면 파트와 빠진 값을 짚고(모델에 없는 PID 도 힌트로) 덱을 쓰지 않고 종료 코드 1. 예전엔 rho·hc·tc 0 인 `*MAT_THERMAL_ISOTROPIC` 이 말없이 써졌다. 빔·이산 요소만 있는 파트는 보지 않고 예전처럼 0 카드를 쓴다(R16 `*PART` TMID — 빔·이산 요소는 열해석에 들지 않는다). rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다. 칸이 모자라거나 숫자가 아닌 `Materials` 줄은 ⚠️ 로 알린다(그 파트는 빠진 것으로 센다). pass2(`Phase,structural`)·UniformChamber 는 열물성을 쓰지 않아 그대로다 (`KooThermalLoad._check_ic_materials`).
 - **double precision SIF 필수**: 단정밀(single) 빌드는 thermal을 거부하므로 scenario.json `environment`의 LS-DYNA SIF는 `*_mpp_d.sif`여야 한다 (`KooThermalLoad.py:6-7`; `KooDynaAdvancedModification.py:5128-5129`).
 - **explicit only**: implicit 경로는 MPP_d 빌드의 `MPI_Comm_dup` 결함으로 회피하고 explicit 구조해석을 사용 (`KooThermalLoad.py:6`).
 - **균일 온도 가정**: 전 노드 동일 ΔT (NSID=0) — 비균일 발열 분포(T2/T3)는 본 모드 범위 밖 (`KooThermalLoad.py:72-75`; PLAN 문서 `docs/PLAN_ThermalStress_Automation.md:55-58`).

@@ -9,8 +9,10 @@ ICPower 는 **2-pass** 로 돈다: pass1(열전달 solve, SOLN=1) → 온도 d3p
 
 1. **배정밀 SIF.** `environment.lsdyna_apptainer_sif` = `..._mpp_d.sif`.
    단정밀(`_mpp_s.sif`)은 thermal solver 를 `Error 40343` 으로 거부한다.
-2. **전 파트 thermal 물성.** `simulation_params.thermal.materials` 에 **모델의 모든 파트 PID** 의
-   `rho/hc/tc` 를 넣는다. 누락 파트는 0 으로 들어가 열전도/밀도 0 → solve 실패/발산.
+2. **전 파트 thermal 물성.** `simulation_params.thermal.materials` 에 **모델의 셸·솔리드 파트 PID 전부** 의
+   `rho/hc/tc` 를 넣는다. 빠진 파트나 hc·tc 가 0 인 파트가 있으면 KMM 이 pass1 에서 그 파트와 빠진 값을 짚고
+   종료 코드 1 로 멈춘다(2026-12-01 미룬 일 A39 — 예전엔 0 카드가 말없이 들어가 solve 실패/발산).
+   빔·이산 요소만 있는 파트는 보지 않는다(R16 `*PART` TMID). rho 0 은 TRO 0 = 구조 밀도라 알리기만 한다.
    (CTE 는 미지정 시 `default_cte_1_K` 사용 — 열응력엔 영향, 열전달엔 무관.)
 3. **NFS 테스트 디렉토리.** `/data/koopark/Test_*` 에서 실행(컴퓨트 노드가 봐야 함). `/tmp` 금지.
 
