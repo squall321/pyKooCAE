@@ -394,6 +394,15 @@ class KooMaterialAddPZElectric(KooMaterial):
         keyword.AddMatAddPZElectric(self.id, self.dtype, self.gpt, self.aopt, self.DMat, self.PXMat, self.PYMat, self.PZMat, self.Pnt, self.AVec, self.DVec)
     
     def GenerateDynaKeyword(self):
+        if getattr(self, "raw_cards", None):
+            # 덱에서 온 카드는 원문 그대로 — MID 칸만 번호가 바뀌었을 때(IMPORT_MERGE_K·forcedid) 지금 번호로(미룬 일 A137)
+            keywordString = "*MAT_ADD_PZELECTRIC\n"
+            for idx, line in enumerate(self.raw_cards):
+                if idx == 0 and self.id != getattr(self, "raw_mid", self.id):
+                    line = "{:>10}".format(self.id) + line[10:]
+                keywordString += line + "\n"
+            self.SetDynaKeyword(keywordString)
+            return keywordString
         keywordString = "*MAT_ADD_PZELECTRIC\n"
         keywordString += "$$     MID     DTYPE       GPT      AOPT\n"
         keywordString += format(self.id, ">10")
@@ -1429,9 +1438,15 @@ class KooMaterialManager():
             Pnt = [XP,YP,ZP]
             AVec = [A1,A2,A3]
             DVec = [D1,D2,D3]
+            deck_mid = mid
             if forcedid != 0:
                 mid = forcedid
-            self.CreateAddPZElectricMaterial(mid, dtype, gpt, aopt, DMat, PXMat, PYMat, PZMat, Pnt, AVec, DVec)           
+            mat = self.CreateAddPZElectricMaterial(mid, dtype, gpt, aopt, DMat, PXMat, PYMat, PZMat, Pnt, AVec, DVec)
+            # 덱 카드 일곱은 원문 그대로 쓴다(MID 칸은 번호가 바뀌었을 때만 — *MAT_ADD_EROSION raw_cards 와 같은 규약). 예전엔 이 갈래가
+            # mat 을 정하지 않아 아래 'return mat' 이 UnboundLocalError 로 죽었다 — 이 키워드가 든 덱은 모든 모드가 traceback(미룬 일 A137)
+            from KooCAEManager.KooDynaKeyword import _join_card
+            mat.raw_cards = [_join_card(line) for line in curDynaMaterial]
+            mat.raw_mid = deck_mid
                 
         elif dynaMaterial[0] == "*MAT_ELASTIC_TITLE":
             if type(dynaMaterial[1]) == list:
@@ -2006,6 +2021,11 @@ class KooMaterialManager():
             eos = self.eos[eosid]
             eos.GenerateDynaKeyword()
             stream.write(eos.dynaKeywordString)            
+        # *MAT_ADD_PZELECTRIC — 문자열 기록기(WritetoDynaKeyword, KAM)만 쓰고 KMM 의 이 기록기는 빠뜨려 덱의 카드가 사라졌다(미룬 일 A137)
+        for pzid in self.addPZElectric:
+            pzz = self.addPZElectric[pzid]
+            pzz.GenerateDynaKeyword()
+            stream.write(pzz.dynaKeywordString)
     
     def WritetoNastranKeyword(self, startID):
         keywordString = ""

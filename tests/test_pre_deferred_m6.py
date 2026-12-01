@@ -12,6 +12,10 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M6.
   [A160] 얇은 셸 *PART_COMPOSITE 리더가 층 두께·B 를 float(), MID·TMID 를 int() 로 읽어 Fortran 꼴(2.5-1·1.0D-1)·숫자 아닌 글에서 모든 KMM
          모드가 traceback 이었다 → 실수 칸은 리포 공용 Fortran 꼴 읽기(R1 A10 _fortran_float·_FORTRAN_D), 정수 칸(MID·TMID·카드 3a PID·ELFORM)은
          정수값 실수('1.0')도 받고(*PART 와 같은 규칙), 수가 아니면 PID·층·칸·글을 짚고 🔴 종료 코드 1
+  [A137] *MAT_ADD_PZELECTRIC 가져오기가 UnboundLocalError 'mat'(그 갈래만 mat 을 정하지 않았다)로 모든 모드가 죽었고, KMM 기록기
+         (WriteStreamDynaKeyword)는 addPZElectric 을 쓰지도 않았다 → 읽고(한 블록 여러 개체 포함) 덱 카드 일곱을 원문 그대로 쓴다(MID 칸은
+         번호가 바뀌었을 때만 — *MAT_ADD_EROSION 과 같은 규약). IMPORT_MERGE_K 는 가져온 재질과 함께 옮긴다. TRANSFORM 은 AOPT 1·2 의
+         점·벡터를 옮기지 않고 ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m6.py [항목…]   (항목 없으면 모두 — 예: a161)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -54,6 +58,10 @@ def child(code, *args, timeout=600, cwd=None):
         if ln.startswith("RESULT "):
             got = json.loads(ln[7:])
     return r.returncode, got, r.stdout + r.stderr
+
+
+def trans(*lines):
+    return "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n" + "".join(l + "\n" for l in lines) + "**EndTransform\n*End\n"
 
 
 def solid_rows(t):
@@ -231,7 +239,53 @@ def a160():
           f"rc={rc} {got}")
 
 
-ITEMS = {"a161": a161, "a161f": a161f, "a160": a160}
+# ---------------------------------------------------------------- A137
+def pz_cards(mid, aopt=2, extra=""):
+    """*MAT_ADD_PZELECTRIC 카드 1~7(R16 — 카드 7 은 D1~D3 이 4~6 칸)."""
+    return (f10(mid, "S", 8, aopt) + f10(1.1, 1.2, 1.3, 0.1, 0.2, 0.3) + f10(11.0, 22.0, 33.0, 12.0, 13.0, 23.0, 44.0, "5.5+1")
+            + f10(66.0, 45.0, 46.0, 56.0, 77.0, 88.0, 99.0, "0.12345678") + f10(79.0, 89.0) + f10(0.5, 0.6, 0.7, 1.0, 0.0, 0.0)
+            + f10("", "", "", 0.0, 1.0, 0.0) + extra)
+
+
+def a137():
+    print("[A137] *MAT_ADD_PZELECTRIC — 가져오기가 UnboundLocalError 'mat' 로 모든 모드가 죽었고, 기록기도 쓰지 않았다")
+    pz = "*MAT_ADD_PZELECTRIC\n" + pz_cards(1)
+    d, rc, log = R.run("m6_a137", {"model.k": R.cube_deck(pz)})
+    t = R.read(d, "model_trans.k")
+    blk = R.kw_blocks(t, "*MAT_ADD_PZELECTRIC")
+    want = [r.rstrip() for r in pz_cards(1).splitlines()]
+    check("[A137] TRANSFORM 0 — 종료 코드 0(예전 UnboundLocalError traceback), *MAT_ADD_PZELECTRIC 한 블록이 덱 카드 일곱 그대로",
+          rc == 0 and R.no_tb(log) and len(blk) == 1 and [r.rstrip() for r in blk[0][1]] == want, f"rc={rc} {blk} " + log[-500:])
+    # 한 블록 두 개체(카드 일곱씩) — 둘 다 남는다
+    two = "*MAT_ADD_PZELECTRIC\n" + pz_cards(1) + pz_cards(2, 0)
+    deck2 = ("*KEYWORD\n" + R.node_block(R.cubes(2)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.part(1)
+             + R.part(2, 1, 2) + R.SOLID1 + R.ELASTIC + "*MAT_ELASTIC\n" + f10(2, "7.85E-09", 210000.0, 0.3) + two + "*END\n")
+    d, rc, log = R.run("m6_a137_two", {"model.k": deck2})
+    t = R.read(d, "model_trans.k")
+    rows = [r.rstrip() for _, rs in R.kw_blocks(t, "*MAT_ADD_PZELECTRIC") for r in rs]
+    check("[A137] 한 블록 두 개체(MID 1·2) — 종료 코드 0, 두 개체의 카드 열넷이 덱 그대로",
+          rc == 0 and R.no_tb(log) and rows == [r.rstrip() for r in (pz_cards(1) + pz_cards(2, 0)).splitlines()], f"rc={rc} {rows} " + log[-400:])
+    # TRANSFORM 회전 — AOPT 2 의 벡터 a·d 를 옮기지 않으면 알린다(카드는 덱 그대로)
+    d, rc, log = R.run("m6_a137_r90", {"model.k": R.cube_deck(pz)}, trans("Rotation,0,0,90"))
+    t = R.read(d, "model_trans.k")
+    blk = R.kw_blocks(t, "*MAT_ADD_PZELECTRIC")
+    check("[A137] TRANSFORM 회전(AOPT 2) — 종료 코드 0, 카드 덱 그대로 + ⚠️ '*MAT_ADD_PZELECTRIC'·AOPT 재질 방향(옮기지 않는다)",
+          rc == 0 and len(blk) == 1 and [r.rstrip() for r in blk[0][1]] == want
+          and any("⚠️" in ln and "*MAT_ADD_PZELECTRIC" in ln and "AOPT" in ln for ln in log.splitlines()), f"rc={rc} " + log[-600:])
+    # IMPORT_MERGE_K — 가져온 덱의 재질(MID 2)에 붙은 PZELECTRIC 은 그 재질과 함께 옮긴다(공통 재질 DB — MID 그대로)
+    base = R.cube_deck()
+    imp = ("*KEYWORD\n" + R.node_block({100 + j: (5.0 + x, float(y), float(z)) for j, (x, y, z) in enumerate(R.CUBE)}) + "*ELEMENT_SOLID\n"
+           + R.hex_row(100, 2, 100) + R.part(2, 1, 2) + R.SOLID1 + "*MAT_ELASTIC\n" + f10(2, "7.85E-09", 210000.0, 0.3)
+           + "*MAT_ADD_PZELECTRIC\n" + pz_cards(2) + "*END\n")
+    d, rc, log = R.run("m6_a137_imo", {"base.k": base, "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    blk = R.kw_blocks(t, "*MAT_ADD_PZELECTRIC")
+    check("[A137] IMPORT_MERGE_K — 가져온 재질 MID 2 의 *MAT_ADD_PZELECTRIC 이 병합 덱에 덱 카드 그대로(종료 코드 0)",
+          rc == 0 and R.no_tb(log) and len(blk) == 1 and [r.rstrip() for r in blk[0][1]] == [r.rstrip() for r in pz_cards(2).splitlines()],
+          f"rc={rc} {blk} " + log[-500:])
+
+
+ITEMS = {"a161": a161, "a161f": a161f, "a160": a160, "a137": a137}
 
 
 def main():

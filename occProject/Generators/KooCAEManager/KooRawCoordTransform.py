@@ -1135,6 +1135,11 @@ class _Mover:
                 continue
             self._mat_entity(kw, name, lay, lines, pos, rows, None, s, getattr(mat, "id", None))
             mat.dynaKeywordString = "\n".join(rows)
+        # *MAT_ADD_PZELECTRIC(KMM 이 읽어 덱 카드 그대로 쓴다)의 AOPT 1·2 점 P·벡터 a·d 는 옮기지 않는다 — 알린다(미룬 일 A137, 예전엔
+        # 그 덱을 읽지 못했다)
+        for pz in list((getattr(mm, "addPZElectric", None) or {}).values()):
+            if getattr(pz, "aopt", 0):
+                self.skip("MAT_ADD_PZELECTRIC", f"AOPT {pz.aopt} 의 점 P·벡터 a·d 를 옮기지 않는다")
 
     # ── 거울의 재질 각(미룬 일 A140) — 셸·두꺼운 셸의 층 각 B_i·요소 BETA ────────────────────────────────────────────────────
     def mirror_angles(self):
