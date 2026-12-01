@@ -18,6 +18,10 @@
         DYNAIN_TO_INITIAL 로 이월 덱에 *CONTROL_DYNAMIC_RELAXATION 한 장(IDRFLG 1), THERM 덱·키 없는 파일은 바이트 그대로, ICPower
         pass1 은 이월 입구 없음. 러너 simulation_params.thermal.dynamic_relaxation(true·객체, 스텝·조건마다) → 스텝 설정 줄(DROP 과
         같은 헬퍼), pass1 은 뺌, 전역 dynamic_relaxation 은 THERM 에 예전처럼 안 걸리고 prepare ⚠️
+  [A42] 러너 끝까지(prepare → CumulativeScenarioRunner.run_single_step, 실제 KMM 소스 + 합성 dynain 을 쓰는 가짜 LS-DYNA, 로컬
+        스크래치 stage-in/out) — 비최종 THERM 이 degraded 없이 Output/ThermalSet_dti.k, 다음 DROP 이 그것을 입력(열하중 0·초기응력),
+        끝난 THERM 은 다시 부르면 건너뜀, DROP→THERM→DROP 가운데 THERM, thermal.dynamic_relaxation 이면 DROP 덱에 DR 카드.
+        (THERM 이월 자체는 열 체인 P2 이후 이미 됐다 — 소스 수준 시험이 없던 것을 채움. DR 판정만 A40 전 나무에서 FAIL)
 """
 import contextlib
 import copy
@@ -636,7 +640,214 @@ def test_a40():
           and kv(st["DOE002_S001"], "DynainDynamicRelaxation") == "True", str({k: kv(v, "DynainDynamicRelaxation") for k, v in st.items()}))
 
 
-TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57, "A40": test_a40}
+# ── 러너 끝까지(실제 KMM 소스 + 가짜 LS-DYNA) ─────────────────────────────────
+FAKE_DYNA = r'''#!{py}
+# 가짜 LS-DYNA — 받은 인자를 적고, 입력 덱이 ICPower 열해석(pass1)이면 온도 d3plot 흉내, 아니면 합성 dynain(변형 좌표 + 초기응력)
+import os, sys
+sys.path.insert(0, {tests!r})
+from thermal_chain_sim import synth_dynain
+args = sys.argv[1:]
+inp = next(a[2:] for a in args if a.startswith("i="))
+deck = open(inp, errors="replace").read()
+with open(os.environ["T1_DYNA_LOG"], "a") as f:
+    f.write(os.path.basename(inp) + " " + " ".join(a for a in args if a.startswith("T=")) + "\n")
+open("d3hsp", "w").write(" N o r m a l    t e r m i n a t i o n\n")
+if "*MAT_THERMAL_ISOTROPIC" in deck:
+    open("d3plot", "wb").write(bytes(512))
+else:
+    synth_dynain(inp, "dynain")
+'''
+_RUNNER = {}
+
+
+def runner_env():
+    """러너 시험 준비(한 번) — 가짜 LS-DYNA·KMM 감싸개·가짜 pkill(러너 정리 경로는 가짜로만)·KCR_HEALTH off·로그 NullHandler."""
+    if _RUNNER:
+        return _RUNNER
+    import logging
+    logging.basicConfig(level=logging.INFO, handlers=[logging.NullHandler()])   # 러너의 basicConfig 가 화면에 쏟지 않게
+    base = Path(new_tmp("kcr_bin_"))
+    safe = base / "safe_bin"
+    safe.mkdir()
+    for n in ("pkill", "fusermount", "findmnt"):
+        (safe / n).write_text(f'#!/bin/bash\necho "$@" >> "{safe}/{n}.calls"\nexit 0\n')
+        os.chmod(safe / n, 0o755)
+    os.environ["PATH"] = f"{safe}:{os.environ['PATH']}"
+    os.environ["KCR_HEALTH"] = "off"
+    os.environ["T1_DYNA_LOG"] = str(base / "dyna_calls.txt")
+    dyna = base / "fake_lsdyna.py"
+    dyna.write_text(FAKE_DYNA.format(py=PY, tests=str(ROOT / "tests")))
+    os.chmod(dyna, 0o755)
+    kmm_wrap = base / "kmm.sh"
+    kmm_wrap.write_text(f'#!/bin/bash\nexec "{PY}" "{GEN / "KooMeshModifier.py"}" "$@"\n')
+    os.chmod(kmm_wrap, 0o755)
+    _RUNNER.update(dyna=str(dyna), kmm=str(kmm_wrap), safe=safe, log=base / "dyna_calls.txt")
+    return _RUNNER
+
+
+def model_stack():
+    """보드(PID 1) + 칩(PID 2) 2층 솔리드, ton-mm-s (test_thermal_chain 과 같은 꼴)."""
+    nx, ny, cell, zs = 6, 4, 5.0, [0.0, 1.0, 1.5]
+    idx, nodes, nid = {}, [], 0
+    for k, z in enumerate(zs):
+        for j in range(ny + 1):
+            for i in range(nx + 1):
+                nid += 1
+                idx[(i, j, k)] = nid
+                nodes.append(f"{nid:8d}{i * cell:16.6f}{j * cell:16.6f}{z:16.6f}")
+    elems, eid = [], 0
+    for k in range(2):
+        for j in range(ny):
+            for i in range(nx):
+                if k == 1 and not (2 <= i <= 3 and 1 <= j <= 2):
+                    continue
+                eid += 1
+                c = [idx[(i, j, k)], idx[(i + 1, j, k)], idx[(i + 1, j + 1, k)], idx[(i, j + 1, k)],
+                     idx[(i, j, k + 1)], idx[(i + 1, j, k + 1)], idx[(i + 1, j + 1, k + 1)], idx[(i, j + 1, k + 1)]]
+                elems.append(f"{eid:8d}{1 if k == 0 else 2:8d}" + "".join(f"{v:8d}" for v in c))
+    return "\n".join(["*KEYWORD", "*PART", "Board_FR4", f10(1, 1, 1).rstrip("\n"), "*PART", "Chip_Si", f10(2, 1, 2).rstrip("\n"),
+                      "*SECTION_SOLID", f10(1, 1).rstrip("\n"), "*MAT_ELASTIC", f10(1, "1.9e-9", "24000.0", "0.15").rstrip("\n"),
+                      "*MAT_ELASTIC", f10(2, "2.33e-9", "169000.0", "0.28").rstrip("\n"), "*NODE"]
+                     + nodes + ["*ELEMENT_SOLID"] + elems + ["*END"]) + "\n"
+
+
+def kcr_campaign(tag, user):
+    """시나리오 → prepare(Designer) → runner_config(가짜 LS-DYNA·KMM 소스). → (폴더, runner_config 경로, dict)."""
+    env = runner_env()
+    tmp = user["base_dir"]
+    Path(tmp, "model.k").write_text(model_stack())
+    user["environment"] = {"koomeshmodifier_path": env["kmm"], "lsdyna_path": env["dyna"], "ncpu": 1,
+                           "apptainer_tmpdir": os.path.join(tmp, "apptmp"), "timeout_dynain_seconds": 20,
+                           "timeout_per_step_seconds": 600, "timeout_koomeshmodifier_seconds": 900,
+                           **user.get("environment_extra", {})}
+    user.pop("environment_extra", None)
+    rc, out, text = designer_prepare(tmp, user)
+    return tmp, os.path.join(tmp, "runner_config.json"), rc
+
+
+class Cap:
+    """러너 로그(logging) 받기."""
+    def __init__(self):
+        import logging
+
+        class _H(logging.Handler):
+            def __init__(s):
+                super().__init__()
+                s.recs = []
+
+            def emit(s, r):
+                s.recs.append((r.levelname, r.getMessage()))
+        self.h = _H()
+
+    def text(self, level=None):
+        return "\n".join(m for lv, m in self.h.recs if level is None or lv == level)
+
+
+@contextlib.contextmanager
+def captured():
+    import logging
+    c = Cap()
+    logging.getLogger().addHandler(c.h)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            yield c
+    finally:
+        logging.getLogger().removeHandler(c.h)
+
+
+def new_runner(rc_path):
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    with contextlib.redirect_stdout(io.StringIO()):
+        return CumulativeScenarioRunner(str(rc_path))
+
+
+def runs_of(rc):
+    return json.loads(Path(rc["project"]["index_file"]).read_text(encoding="utf-8"))["scenarios"][0]["runs"]
+
+
+def alias_of(rc, doe, step):
+    st = rc["scenario"]["steps"][step - 1]
+    cond = rc["scenario"]["doe_angles"][str(doe)][str(step)]["angle_name"]
+    return f"{rc['project']['name']}_CUM{rc['scenario']['total_steps']:03d}_DOE{doe:03d}_S{step:03d}_{st['mode']}_{cond}"
+
+
+def run_folder(rc, rec):
+    return Path(rc["project"]["output_dir"]) / (rec.get("folder") or "_none_")
+
+
+# ── [A42] 러너 비최종 THERM 스텝 → _dti.k ─────────────────────────────────────
+def test_a42():
+    print("[A42] 러너 — 비최종 THERM 스텝이 degraded 없이 _dti.k 를 만들고 다음 DROP 이 그것을 입력으로 쓴다(실제 KMM + 가짜 LS-DYNA)")
+    for label, thermal_extra, want_dr in (("UniformChamber", {}, False),
+                                           ("UniformChamber + thermal.dynamic_relaxation(A40)", {"dynamic_relaxation": True}, True)):
+        tmp = new_tmp("a42_")
+        th = {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": -40, "ramp_time_s": 0.002,
+              "default_cte_1_K": 1.8e-05, "part_cte": {"1": 1.8e-05, "2": 2.6e-06}, **thermal_extra}
+        user = therm_user(tmp, ["COLD"], seq=("THERM", "DROP"), thermal=th)
+        user["simulation_params"].update({"height": 50, "tFinal": 0.001, "dt": 0.0001, "density": 1.9e-09,
+                                          "youngs_modulus": 24000.0, "poisson_ratio": 0.15})
+        tmp, rcp, rc = kcr_campaign("a42", user)
+        R = new_runner(rcp)
+        with captured() as cap1:
+            ok1 = R.run_single_step(1, rc["scenario"]["steps"][0])
+        rec1 = runs_of(rc).get(alias_of(rc, 1, 1), {})
+        run1 = run_folder(rc, rec1)
+        dti = sorted(run1.glob("Output/*_dti.k"))
+        dtxt = dti[0].read_text(errors="replace") if dti else ""
+        check(f"{label}: 비최종 THERM → completed · degraded 없음 · Output/ThermalSet_dti.k(초기응력·열하중 원문 그대로)",
+              ok1 and rec1.get("status") == "completed" and "degraded" not in rec1 and bool(dti)
+              and dti[0].name == "ThermalSet_dti.k" and "*INITIAL_STRESS_SOLID" in dtxt and "*LOAD_THERMAL_VARIABLE" in dtxt,
+              f"{ok1} {rec1} {[p.name for p in dti]} " + cap1.text("WARNING")[-300:] + cap1.text("ERROR")[-300:])
+        check(f"  {label}: 이월 덱의 *CONTROL_DYNAMIC_RELAXATION — {'한 장' if want_dr else '없음'}",
+              (dr_card(dtxt) is not None and isinstance(dr_card(dtxt), list)) == want_dr, str(dr_card(dtxt)))
+        with captured() as cap2:
+            ok2 = R.run_single_step(1, rc["scenario"]["steps"][1])
+        rec2 = runs_of(rc).get(alias_of(rc, 1, 2), {})
+        drop = run_folder(rc, rec2) / "DropSet.k"
+        t2 = drop.read_text(errors="replace") if drop.exists() else ""
+        c2 = cards(t2)
+        check(f"  {label}: 다음 DROP 이 _dti.k 를 입력으로 — 초기응력 있음·열하중 0(stress_only)·degraded_input 없음",
+              ok2 and rec2.get("status") == "completed" and "degraded_input" not in rec2 and c2.get("INITIAL_STRESS_SOLID", 0) >= 1
+              and c2.get("LOAD_THERMAL_VARIABLE", 0) == 0 and c2.get("INITIAL_VELOCITY", 0) == 1,
+              f"{ok2} {rec2} {c2} " + cap2.text("WARNING")[-300:])
+        if want_dr:
+            check(f"  {label}: DROP 덱이 넘겨받은 DR 카드 한 장을 싣는다(본 해석 전 DR 안정화)", isinstance(dr_card(t2), list),
+                  str(dr_card(t2)))
+        else:
+            with captured() as cap3:
+                ok3 = R.run_single_step(1, rc["scenario"]["steps"][0])
+            rec3 = runs_of(rc).get(alias_of(rc, 1, 1), {})
+            check(f"  {label}: 끝난 비최종 THERM(dynain·_dti.k 있음)을 다시 부르면 건너뛴다 — 같은 폴더·'이미 완료된 step 스킵'",
+                  ok3 and rec3.get("folder") == rec1.get("folder") and "이미 완료된 step 스킵" in cap3.text(), f"{ok3} {rec3}")
+
+    # DROP → THERM → DROP — 가운데 THERM 이 앞 DROP 의 _dti.k 를 받아(초기속도 정리) 자기 _dti.k 를 넘긴다
+    tmp = new_tmp("a42m_")
+    th = {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": 85, "ramp_time_s": 0.002}
+    user = therm_user(tmp, ["HOT"], seq=("DROP", "THERM", "DROP"), thermal=th)
+    user["simulation_params"].update({"height": 50, "tFinal": 0.001, "dt": 0.0001, "density": 1.9e-09,
+                                      "youngs_modulus": 24000.0, "poisson_ratio": 0.15})
+    tmp, rcp, rc = kcr_campaign("a42m", user)
+    R = new_runner(rcp)
+    oks = []
+    with captured() as cap:
+        for st in rc["scenario"]["steps"]:
+            oks.append(R.run_single_step(1, st))
+    recs = [runs_of(rc).get(alias_of(rc, 1, s), {}) for s in (1, 2, 3)]
+    therm_deck = run_folder(rc, recs[1]) / "ThermalSet.k"
+    tt = cards(therm_deck.read_text(errors="replace")) if therm_deck.exists() else {}
+    last = run_folder(rc, recs[2]) / "DropSet.k"
+    tl = cards(last.read_text(errors="replace")) if last.exists() else {}
+    check("DROP→THERM→DROP: 세 단계 completed·degraded 없음, 가운데 THERM 덱 = 앞 DROP 초기응력 + 초기속도 정리 + 열하중",
+          oks == [True, True, True] and all(r.get("status") == "completed" and "degraded" not in r and "degraded_input" not in r
+                                            for r in recs)
+          and tt.get("INITIAL_STRESS_SOLID", 0) >= 1 and tt.get("INITIAL_VELOCITY", 0) == 0 and tt.get("LOAD_THERMAL_VARIABLE") == 1,
+          f"{oks} {recs} {tt} " + cap.text("WARNING")[-300:])
+    check("  마지막 DROP 덱: 가운데 THERM 의 _dti.k(초기응력)를 받고 열하중은 0(stress_only)",
+          tl.get("INITIAL_STRESS_SOLID", 0) >= 1 and tl.get("LOAD_THERMAL_VARIABLE", 0) == 0 and tl.get("INITIAL_VELOCITY", 0) == 1,
+          str(tl))
+
+
+TESTS = {"A39": test_a39, "A38": test_a38, "A57": test_a57, "A40": test_a40, "A42": test_a42}
 
 
 def main():

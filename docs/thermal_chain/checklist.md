@@ -16,7 +16,8 @@
 ## P2. THERM 이월 입구 (B2)
 - [x] DynamicRelaxation/dynaintoinitial.txt 작성 (ThermalSet.k 기준)
 - [x] KMM DYNAIN_TO_INITIAL 로 실행 가능한 내용인지 직접 실행 확인
-- [ ] 러너 비최종 THERM 스텝이 degraded 없이 _dti.k 생성 (소스 레벨)
+- [x] 러너 비최종 THERM 스텝이 degraded 없이 _dti.k 생성 (소스 레벨) — 2026-12-01 tests/test_pre_deferred_t1.py [A42](prepare →
+  러너 run_single_step, 실제 KMM + 합성 dynain 가짜 LS-DYNA: THERM→DROP·DROP→THERM→DROP·건너뛰기)
 - [x] 시험 갱신·통과
 
 ## P3. 이월 정책 — 양방향 (B7 + DROP→THERM)
