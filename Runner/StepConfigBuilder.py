@@ -341,7 +341,12 @@ _VIB_KEYWORDS = {
     "sub_load_curve": "LoadCurve",     # LoadCurve ... EndLoadCurve
     "sub_part_factors": "PartFactors", # PartFactors ... EndPartFactors  (P1: explicit)
     "sub_part_list": "PartList",       # PartList ... EndPartList        (P2: volume-proportional)
+    "sub_set_factors": "SetFactors",   # SetFactors ... EndSetFactors    (P5: 절점·세그먼트 셋 대상)
+    "load_target": "LoadTarget",       # LoadTarget,NodeSet|SegmentSet  (P5 — Part(기본)면 줄 없음)
 }
+
+# P5 — KMM LoadTarget (Part 는 줄을 쓰지 않는다 — 예전 출력 그대로)
+_VIB_SET_TARGETS = ("NodeSet", "SegmentSet")
 
 # VibrationLoad 블록 내부 Key,Value 옵션 카탈로그
 # (config_key, sim_params_key 또는 직접 인자명, default)
@@ -433,6 +438,22 @@ def _serialize_volume_proportional(load_curve, part_factors, part_list, referenc
     return block
 
 
+def _serialize_set_factors(load_curve, set_factors) -> str:
+    """LoadTarget NodeSet·SegmentSet (P5): LoadCurve + SetFactors(셋 번호, 계수) 직렬화. 계수 규약은 KMM KooVibrationLoad
+    (곡선 = 대상 셋 하나의 합력 — 절점마다 계수 ÷ 절점 수, 압력 계수 ÷ 넓이)."""
+    if not load_curve:
+        raise ValueError("VibrationLoad/SetFactors: load_curve가 비어 있습니다.")
+    if not set_factors:
+        raise ValueError("VibrationLoad/SetFactors: 셋 계수(set_factors)가 비어 있습니다.")
+    block = "\n" + _format_load_curve_block(load_curve)
+    sf_open = _VIB_KEYWORDS["sub_set_factors"]
+    block += "\n" + sf_open
+    for sid, factor in set_factors:
+        block += f"\n{sid},{factor}"
+    block += "\nEnd" + sf_open
+    return block
+
+
 def build_vibration_load_config(
     model_file: str,
     output_dir: str,
@@ -449,6 +470,7 @@ def build_vibration_load_config(
     reference_part: int = None,
     run_directory_mode: bool = True,
     preserve_includes: list = None,
+    load_target: str = "Part",
 ) -> str:
     """VIBRATION_LOAD step_config 내용 생성 (build_drop_attitude_config와 대칭).
 
@@ -468,6 +490,8 @@ def build_vibration_load_config(
         reference_part: int — VolumeProportional mode 기준 파트 (P4, 없으면 KMM 이 첫 파트)
         run_directory_mode: RunDirectoryMode 활성화 여부
         preserve_includes: 보존할 include 패턴 리스트 (옵션)
+        load_target: "Part"(기본 — 줄 없음, 예전 출력 그대로) | "NodeSet" | "SegmentSet" (P5 — part_factors 의 번호가
+            셋 번호이고 `LoadTarget,…` 줄 + SetFactors 블록. relative_mode 는 Explicit 만)
 
     Returns:
         step_config 파일 내용 문자열
@@ -504,9 +528,19 @@ def build_vibration_load_config(
         option_lines.append(f"{config_key},{value}")
     options_block = "\n".join(option_lines)
 
-    # Relative mode 별 sub-block 직렬화 (LoadCurve + PartFactors/PartList 등)
-    serializer = _VIB_SERIALIZERS[relative_mode]
-    sub_block = serializer(load_curve, part_factors, part_list, reference_part)
+    target = str(load_target or "Part")
+    if target == "Part":
+        # Relative mode 별 sub-block 직렬화 (LoadCurve + PartFactors/PartList 등)
+        serializer = _VIB_SERIALIZERS[relative_mode]
+        sub_block = serializer(load_curve, part_factors, part_list, reference_part)
+    else:
+        # P5 — 절점·세그먼트 셋 대상: LoadTarget 줄 + SetFactors (KMM 이 *LOAD_NODE_SET·*LOAD_SEGMENT_SET_ID)
+        if target not in _VIB_SET_TARGETS:
+            raise ValueError(f"VibrationLoad: 지원하지 않는 load_target='{target}'. 가능: Part, {', '.join(_VIB_SET_TARGETS)}")
+        if relative_mode != "Explicit":
+            raise ValueError(f"VibrationLoad: load_target={target} 은 relative_mode Explicit 만 받는다 (받은 값 {relative_mode})")
+        options_block += f"\n{_VIB_KEYWORDS['load_target']},{target}"
+        sub_block = _serialize_set_factors(load_curve, part_factors)
 
     # RunDirectoryMode (build_drop_attitude_config와 동일 패턴)
     if run_directory_mode:

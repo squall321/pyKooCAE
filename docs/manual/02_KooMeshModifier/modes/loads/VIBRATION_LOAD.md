@@ -35,6 +35,22 @@ KooMeshModifier 옵션(step_config) 파일의 `**VibrationLoad,<modeID>` 블록�
 | `LoadCurve` … `EndLoadCurve` | 줄당 `t, value` | (필수) | 시간 곡선 데이터. 최소 2 points 필요 |
 | `PartFactors` … `EndPartFactors` | 줄당 `pid, factor` | (Explicit 필수) | Explicit 모드 파트별 상대값 |
 | `PartList` … `EndPartList` | 콤마 구분 PID 목록 | (VolumeProportional 필수) | VolumeProportional 적용 파트 목록 |
+| `LoadTarget` | `Part` / `NodeSet` / `SegmentSet` | `Part` | 하중 대상 (2026-11-28 A63, P5). `Part` 는 위 몸체 하중 그대로(출력 바이트 같음) |
+| `SetFactors` … `EndSetFactors` | 줄당 `셋 번호, factor` | (NodeSet·SegmentSet 필수) | 덱의 `*SET_NODE`·`*SET_SEGMENT` 번호와 상대값 |
+
+### LoadTarget NodeSet·SegmentSet (2026-11-28 A63)
+
+곡선은 **대상 셋 하나가 받는 합력**이다 — 파트 대상 Force 와 같은 규약(합력 = 곡선 × factor).
+
+| LoadTarget | 카드 | SF | 방향 |
+|---|---|---|---|
+| `NodeSet` | `*LOAD_NODE_SET` (셋마다 1 장, NSID·DOF·LCID·SF) | factor ÷ 셋 절점 수 (절점마다 SF × 곡선 힘) | `Direction` → DOF 1/2/3 |
+| `SegmentSet` | `*LOAD_SEGMENT_SET_ID` (셋마다 1 장, SSID·LCID·SF·AT 0) | factor ÷ 셋 넓이 (압력) | 면 법선 — 양의 압력은 법선(N1→N2→N3 오른손) 반대쪽으로 민다. `Direction` 은 쓰지 않고, 셋 평균 법선을 출력에 찍는다 |
+
+- `LoadType Acceleration`·`RelativeMode VolumeProportional` 은 받지 않는다(ValueError) — 셋에는 질량·부피가 없어 단위·가속도 규약이 정해지지 않았다(사용자 결정 B13 전).
+- 덱에 없는 셋·절점 0 개 셋·넓이 0 셋(선분만)·덱에 없는 절점을 가리키는 세그먼트·`SetFactors` 없음·모르는 `LoadTarget` 은 ValueError(종료 ≠ 0).
+- 곡선 `*DEFINE_CURVE_TITLE` 이름은 NodeSet `VibLoad_<방향>_curve`, SegmentSet `VibLoad_Pressure_curve`.
+- 부호 주의: `*LOAD_NODE_SET` 의 양의 힘은 +DOF 방향이다. 파트 대상 `*LOAD_BODY_GENERALIZED_SET_PART` 는 LS-DYNA 몸체 하중이라 양의 값이 음의 방향으로 작용한다(R16 *LOAD_BODY 예제 주석) — 같은 곡선이 대상에 따라 부호가 다를 수 있다. LS-DYNA 실행 확인은 라이선스 만료로 하지 못했다(C-1).
 
 근거:
 - 파싱 기본값 dict: `occProject/Generators/KooMeshModifier.py:2238-2245`

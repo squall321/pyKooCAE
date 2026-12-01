@@ -2312,9 +2312,10 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                 if factors_dict:
                     part_factors = [(int(pid), float(factor))
                                     for pid, factor in factors_dict.items()]
-            # TODO(P2): part_list / reference_part 추출 (VolumeProportional 모드용)
+            # VolumeProportional(P4) — part_list / reference_part, 절점·세그먼트 셋 대상(P5) — load_target
             part_list = _vib_get("part_list", None)
             reference_part = _vib_get("reference_part", None)
+            load_target = _vib_get("load_target", "Part")
 
             preserve_includes = self.config.get("preserve_includes", [])
             config_content = build_vibration_load_config(
@@ -2333,6 +2334,7 @@ DefaultCTE,{default_cte}{dtmin_block}{profile_block}{ambient_block}
                 reference_part=reference_part,
                 run_directory_mode=True,
                 preserve_includes=preserve_includes,
+                load_target=load_target,
             )
 
         else:

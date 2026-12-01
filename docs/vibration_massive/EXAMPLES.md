@@ -45,7 +45,7 @@ ssh node001 'ls -la $YOUR_BASE_DIR/runner_config.json'
 
 | 키 | 값 | 기본 | 뜻 |
 |---|---|---|---|
-| `source_type` | `explicit_factors` · `per_cap` · `circuit_group` · `cap_combination` · `curve_library` | (필수) | DOE 를 만드는 소스 (`KooChainRun list-vibration-sources`) |
+| `source_type` | `explicit_factors` · `per_cap` · `circuit_group` · `cap_combination` · `curve_library` · `node_set` · `segment_set` | (필수) | DOE 를 만드는 소스 (`KooChainRun list-vibration-sources`) — 셋 두 소스는 §7-1 |
 | `direction` | `X` · `Y` · `Z` (대소문자 무관) | (필수, circuit_group 만 Z) | 하중 방향 — KMM `*LOAD_BODY_GENERALIZED_SET_PART` 의 AX/AY/AZ |
 | `load_type` | `Force` · `Acceleration` | `Force` | Force 면 곡선 = 합력(SF = 계수 ÷ 파트 질량), Acceleration 이면 곡선 = 가속도(SF = 계수) |
 | `relative_mode` | `Explicit` · `VolumeProportional`(별칭 `volume_proportional`) | `Explicit` | §6 |
@@ -229,6 +229,24 @@ KMM 이 파트 계수를 부피 비(파트 부피 ÷ 기준 파트 부피)로 �
 - `t_col`·`v_col`·`skiprows` 는 모든 곡선에 같게 적용한다. `base_curve` 는 쓰지 않는다(⚠️). 곡선 수로 DOE 가드를 먼저 부른 뒤 파일을 읽는다.
 
 ---
+
+## 7-1. 절점·세그먼트 셋 하중 (`node_set`·`segment_set`, P5)
+
+```json
+"vibration_source": {
+  "source_type": "node_set",
+  "direction": "Z",
+  "load_type": "Force",
+  "node_set": {"cases": {"BondWire_A": {"sets": [201], "amplitude": 1.0},
+                          "BondWire_B": {"sets": [202, 203], "amplitude": 0.5}}},
+  "base_curve": {"kind": "inline", "points": [[0, 0], [0.001, 10], [0.002, 0]]}
+}
+```
+
+- 셋 번호는 모델 덱의 `*SET_NODE`·`*SET_SEGMENT` 다(예제 모델 MinimumModel.k 에는 절점 셋이 없어 예제 파일은 두지 않았다).
+- KMM 블록은 `LoadTarget,NodeSet` + `SetFactors`(셋 번호, 계수) → `*LOAD_NODE_SET`(절점마다 SF = 계수 ÷ 셋 절점 수, DOF = direction).
+  `segment_set` 이면 `*LOAD_SEGMENT_SET_ID` 압력(SF = 계수 ÷ 셋 넓이) — 면 법선 방향이라 direction 은 쓰지 않는다(양의 압력은 법선 반대쪽).
+- 곡선은 대상 셋 하나가 받는 합력(파트 대상 Force 와 같은 규약). `load_type` Force·`relative_mode` Explicit 만 — 셋 단위 규약은 사용자 결정 B13 전이다.
 
 ## 8. 산출물과 검증 명령
 

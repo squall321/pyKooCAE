@@ -10,6 +10,9 @@ LS-DYNA 카드 (Vol I 33-31~33-34):
     *DEFINE_CURVE  (1개, 시간-가속도)
     *SET_PART_LIST (파트당 1개, 단일 PID 포함)
     *LOAD_BODY_GENERALIZED_SET_PART (파트당 1개, SID + LCID + AX/AY/AZ)
+
+LoadTarget NodeSet·SegmentSet (P5, _apply_set_target) — 덱의 절점·세그먼트 셋에 *LOAD_NODE_SET·*LOAD_SEGMENT_SET_ID.
+기본 Part 는 위 그대로다.
 """
 import os
 import numpy as np
@@ -28,6 +31,8 @@ def apply_vibration_load(dynaImporter, option):
             - LoadCurve: list of [t, value] pairs
             - PartFactors: dict {pid: factor} (Explicit 모드)
             - PartList: list of PID (VolumeProportional 모드)
+            - LoadTarget: 'Part'(기본 — 아래 파트 몸체 하중, 예전 그대로) | 'NodeSet' | 'SegmentSet' (_apply_set_target)
+            - SetFactors: dict {셋 번호: factor} (NodeSet·SegmentSet 대상)
     """
     direction = option.get("Direction", "Z").upper()
     if direction not in ("X", "Y", "Z"):
@@ -37,6 +42,14 @@ def apply_vibration_load(dynaImporter, option):
     load_curve = option.get("LoadCurve", [])
     if not load_curve or len(load_curve) < 2:
         raise ValueError("[VIBRATION_LOAD] LoadCurve required (최소 2 points)")
+
+    # P5 — 절점·세그먼트 셋 대상은 따로 (Part 는 아래 예전 길 그대로라 덱 바이트 같음)
+    target = str(option.get("LoadTarget") or "Part").strip()
+    tkey = target.replace("_", "").lower()
+    if tkey != "part":
+        if tkey not in _SET_TARGETS:
+            raise ValueError(f"[VIBRATION_LOAD] LoadTarget 은 Part·NodeSet·SegmentSet 중 하나여야 한다 (받은 값: {target})")
+        return _apply_set_target(dynaImporter, option, _SET_TARGETS[tkey], direction, load_type, relative_mode, load_curve)
 
     # 1. 대상 파트 목록 결정
     if relative_mode.lower() == "explicit":
@@ -135,6 +148,128 @@ def apply_vibration_load(dynaImporter, option):
         rel = rel_factors[pid]
         m = part_props[pid]['mass']
         print(f"  → PSID={new_psid} (PID={pid}), SF={sf_map[pid]:.4e}, rel={rel:.3f}, mass={m:.4e}")
+
+
+# ============================================================================
+# P5 — 절점·세그먼트 셋 대상 (LoadTarget NodeSet·SegmentSet)
+# ============================================================================
+_SET_TARGETS = {"nodeset": "NodeSet", "segmentset": "SegmentSet"}
+_DOF = {"X": 1, "Y": 2, "Z": 3}
+
+
+class _VibLoadNodeSet:
+    """*LOAD_NODE_SET — 셋의 절점마다 SF × 곡선 힘, DOF 1/2/3 = X/Y/Z (R16 Vol I *LOAD_NODE). loadManager.bodyLoads 에 담는다."""
+
+    def __init__(self, nsid, dof, lcid, sf):
+        self.nsid, self.dof, self.lcid, self.sf = int(nsid), int(dof), int(lcid), float(sf)
+
+    def _card(self):
+        from KooCAEManager.KooLoad import _e10
+        return ("*LOAD_NODE_SET\n"
+                "$#    NSID       DOF      LCID        SF       CID        M1        M2        M3\n"
+                f"{self.nsid:>10d}{self.dof:>10d}{self.lcid:>10d}{_e10(self.sf)}{0:>10d}{0:>10d}{0:>10d}{0:>10d}\n")
+
+    def WriteStreamDynaKeyword(self, stream):
+        stream.write(self._card())
+
+    def WritetoDynaKeyword(self):
+        return self._card()
+
+
+def _segment_set_area(segment_set, nodes):
+    """세그먼트 셋 넓이 합과 평균 법선(N1→N2→N3 오른손, 넓이 가중) — 삼각(N4=N3)·사각, 선분은 넓이 0.
+    덱에 없는 절점을 가리키는 세그먼트 수도 준다."""
+    area, nsum, missing = 0.0, np.zeros(3), 0
+    for seg in getattr(segment_set, "segments", []):
+        ids = list(dict.fromkeys(int(n) for n in seg if n))
+        pts = []
+        for nid in ids:
+            node = nodes.get(nid)
+            if node is None:
+                break
+            pts.append([node.x, node.y, node.z])
+        if len(pts) != len(ids):
+            missing += 1
+            continue
+        if len(pts) < 3:
+            continue
+        p = np.array(pts, dtype=float)
+        v = sum(np.cross(p[i] - p[0], p[i + 1] - p[0]) for i in range(1, len(p) - 1)) / 2.0
+        area += float(np.linalg.norm(v))
+        nsum += v
+    norm = float(np.linalg.norm(nsum))
+    return area, (nsum / norm if norm > 0 else nsum), missing
+
+
+def _apply_set_target(dynaImporter, option, target, direction, load_type, relative_mode, load_curve):
+    """LoadTarget NodeSet·SegmentSet (docs/vibration_massive/PHASES.md P5).
+
+    곡선은 대상 셋 하나가 받는 합력이다 — 파트 대상 Force 와 같은 규약(합력 = 곡선 × 계수, 계수는 SetFactors).
+      NodeSet:    *LOAD_NODE_SET — 셋 절점마다 SF × 곡선, DOF = Direction. SF = 계수 ÷ 셋 절점 수.
+      SegmentSet: *LOAD_SEGMENT_SET_ID — 면 압력. SF = 계수 ÷ 셋 넓이. 양의 압력은 면 법선(N1→N2→N3 오른손) 반대쪽으로
+                  민다(R16 *LOAD_SEGMENT) — Direction 은 쓰지 않는다(평균 법선을 찍어 알린다).
+    LoadType Acceleration·RelativeMode VolumeProportional 은 받지 않는다 — 셋에는 질량·부피가 없어 단위 규약이 정해지지
+    않았다(사용자 결정 B13 전). 셋은 덱의 *SET_NODE·*SET_SEGMENT 번호로 가리킨다.
+    """
+    if str(load_type).lower() != "force":
+        raise ValueError(f"[VIBRATION_LOAD] LoadTarget {target} 은 LoadType Force 만 받는다 (받은 값: {load_type}) — "
+                         f"가속도는 절점 질량이 필요해 단위 규약(사용자 결정 B13) 전에는 받지 않는다")
+    if str(relative_mode).lower() != "explicit":
+        raise ValueError(f"[VIBRATION_LOAD] LoadTarget {target} 은 RelativeMode Explicit 만 받는다 (받은 값: {relative_mode})")
+    set_factors = option.get("SetFactors") or {}
+    if not set_factors:
+        raise ValueError(f"[VIBRATION_LOAD] LoadTarget {target} 은 SetFactors(셋 번호, 계수) 가 필요하다")
+
+    print(f"[VIBRATION_LOAD] Direction={direction}, LoadType={load_type}, Mode={relative_mode}, "
+          f"Target={target}, Sets={list(set_factors)}")
+    max_abs = max(abs(pt[1]) for pt in load_curve)
+    print(f"  LoadCurve: t=[{load_curve[0][0]}, {load_curve[-1][0]}], max |force|={max_abs:.4e} (대상 셋 하나의 합력)")
+
+    entries = []   # (셋 번호, 계수, 절점 수 또는 넓이, SF, 셋 객체, 평균 법선)
+    if target == "NodeSet":
+        sets = getattr(getattr(dynaImporter, "nodeSetManager", None), "nodeSets", {}) or {}
+        for sid, f in set_factors.items():
+            ns = sets.get(sid)
+            if ns is None:
+                raise ValueError(f"[VIBRATION_LOAD] 절점 셋 {sid} 가 덱에 없다 (*SET_NODE)")
+            n = len(getattr(ns, "nodes", {}) or {})
+            if n == 0:
+                raise ValueError(f"[VIBRATION_LOAD] 절점 셋 {sid} 에 절점이 없다")
+            entries.append((sid, float(f), n, float(f) / n, ns, None))
+    else:
+        sets = getattr(getattr(dynaImporter, "segmentSetManager", None), "segmentSetList", {}) or {}
+        nodes = getattr(dynaImporter.nodeManager, "nodes", {})
+        for sid, f in set_factors.items():
+            ss = sets.get(sid)
+            if ss is None:
+                raise ValueError(f"[VIBRATION_LOAD] 세그먼트 셋 {sid} 가 덱에 없다 (*SET_SEGMENT)")
+            area, normal, missing = _segment_set_area(ss, nodes)
+            if missing:
+                raise ValueError(f"[VIBRATION_LOAD] 세그먼트 셋 {sid} 의 세그먼트 {missing} 개가 덱에 없는 절점을 가리킨다")
+            if area <= 0:
+                raise ValueError(f"[VIBRATION_LOAD] 세그먼트 셋 {sid} 넓이가 0 이다 (삼각·사각 세그먼트가 없다)")
+            entries.append((sid, float(f), area, float(f) / area, ss, normal))
+
+    defineMan = dynaImporter.defineManager
+    new_lcid = _alloc_lcid(defineMan)
+    if not hasattr(defineMan, 'CreateDefineCurvewithID'):
+        raise RuntimeError("[VIBRATION_LOAD] DefineManager.CreateDefineCurvewithID not found")
+    curve_name = f"VibLoad_{direction}_curve" if target == "NodeSet" else "VibLoad_Pressure_curve"
+    defineMan.CreateDefineCurvewithID(LCID=new_lcid, A1=[pt[0] for pt in load_curve], O1=[pt[1] for pt in load_curve],
+                                      name=curve_name)
+    print(f"  → *DEFINE_CURVE LCID={new_lcid} ({len(load_curve)} points)")
+
+    loadMan = dynaImporter.loadManager
+    for sid, f, size, sf, obj, normal in entries:
+        if target == "NodeSet":
+            loadMan.bodyLoads.append(_VibLoadNodeSet(sid, _DOF[direction], new_lcid, sf))
+            print(f"  → *LOAD_NODE_SET NSID={sid} (절점 {size} 개), DOF={_DOF[direction]}, SF={sf:.4e} "
+                  f"(절점마다 계수 {f} × 곡선 ÷ 절점 수)")
+        else:
+            loadMan.CreateLoadSegmentSet(f"VibLoad_SSID_{sid}", obj, new_lcid, sf, 0.0)
+            print(f"  → *LOAD_SEGMENT_SET_ID SSID={sid}, 넓이={size:.4e}, SF={sf:.4e} (압력 = 계수 {f} × 곡선 ÷ 넓이), "
+                  f"평균 법선 ({normal[0]:.3f}, {normal[1]:.3f}, {normal[2]:.3f}) — 양의 압력은 법선 반대쪽으로 민다. "
+                  f"Direction({direction})은 쓰지 않는다")
 
 
 # ============================================================================

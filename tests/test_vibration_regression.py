@@ -176,7 +176,7 @@ def test_r4(kcr):
 def test_r5(kcr):
     print("[R5] Nuitka 빌드 산출물")
     skip("Nuitka 산출물에 VibrationSource·CircuitSuggester 포함", "이 시험은 빌드하지 않는다 — 메인 세션 빌드 뒤 "
-         "KooChainRun list-vibration-sources 로 소스 5 개 등록을 본다")
+         "KooChainRun list-vibration-sources 로 소스 7 개 등록을 본다")
 
 
 def test_r6(kcr):

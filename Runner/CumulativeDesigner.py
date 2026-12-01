@@ -1115,6 +1115,8 @@ class CumulativeDesigner:
                 "load_type": spec.load_type,
                 "relative_mode": spec.relative_mode,
                 "load_curve": load_curve_serialized,
+                # P5 — 절점·세그먼트 셋 대상만 (factors 의 번호가 셋 번호). 파트 대상(기본)은 키가 없어 바이트 그대로
+                **({"load_target": spec.load_target} if getattr(spec, "load_target", "Part") != "Part" else {}),
             }
             doe_refs = tuple(getattr(spec, "doe_reference_parts", ()) or ())
             doe_curves = tuple(getattr(spec, "doe_load_curves", ()) or ())

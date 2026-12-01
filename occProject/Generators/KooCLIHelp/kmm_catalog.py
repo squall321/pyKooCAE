@@ -478,6 +478,7 @@ mode("VIBRATION_LOAD", "진동 하중 — 하중곡선 × 파트별 계수로 LO
      syntax=["**VibrationLoad,<ID>", "Direction,X|Y|Z", "LoadType,Force|Acceleration",
              "RelativeMode,Explicit|VolumeProportional", "LoadCurve  (다음 줄부터 `시간, 값` … EndLoadCurve)",
              "PartFactors (다음 줄부터 `PID, 계수` … EndPartFactors)", "PartList (PID 나열 … EndPartList)",
+             "LoadTarget,Part|NodeSet|SegmentSet  + SetFactors (`셋 번호, 계수` … EndSetFactors)",
              "**EndVibrationLoad"],
      keys=[
          K("Direction", "X|Y|Z", "Z", "하중 방향"),
@@ -489,6 +490,11 @@ mode("VIBRATION_LOAD", "진동 하중 — 하중곡선 × 파트별 계수로 LO
          K("LoadCurve … EndLoadCurve", "시간, 값 줄들", "[]", "하중 곡선"),
          K("PartFactors … EndPartFactors", "PID, 계수 줄들", "{}", "파트별 배율 (Explicit)"),
          K("PartList … EndPartList", "PID 나열", "[]", "대상 파트 (VolumeProportional)"),
+         K("LoadTarget", "Part|NodeSet|SegmentSet", "Part",
+           "Part = 파트 몸체 하중(위). NodeSet = *LOAD_NODE_SET(절점마다 계수 ÷ 절점 수, DOF = Direction), "
+           "SegmentSet = *LOAD_SEGMENT_SET_ID(압력 계수 ÷ 넓이, 면 법선 방향 — Direction 안 씀). 곡선 = 대상 셋 하나의 합력, "
+           "LoadType Force·RelativeMode Explicit 만"),
+         K("SetFactors … EndSetFactors", "셋 번호, 계수 줄들", "{}", "NodeSet·SegmentSet 대상 — 덱의 *SET_NODE·*SET_SEGMENT 번호"),
      ],
      examples=[
          Example("Z 방향 힘, 파트별 계수", _opt("MinimumModel.k", "VIBRATION_LOAD,1", """**VibrationLoad,1
@@ -530,6 +536,24 @@ ReferencePart,1
                  verify={"mode": "VIBRATION_LOAD", "id": 1, "expect": {
                      "Direction": "X", "LoadType": "Acceleration", "RelativeMode": "VolumeProportional",
                      "PartList": [1, 2], "ReferencePart": 1}}),
+         Example("절점 셋 201 에 Z 방향 힘 (본드와이어 등 국소 하중)", _opt("model.k", "VIBRATION_LOAD,1", """**VibrationLoad,1
+Direction,Z
+LoadType,Force
+RelativeMode,Explicit
+LoadTarget,NodeSet
+LoadCurve
+0.0, 0.0
+0.001, 10.0
+0.002, 0.0
+EndLoadCurve
+SetFactors
+201, 1.0
+EndSetFactors
+**EndVibrationLoad"""),
+                 explain=["결과: *LOAD_NODE_SET (NSID 201, DOF 3, SF = 1.0 ÷ 셋 절점 수) — 곡선은 셋 전체의 합력. "
+                          "덱에 *SET_NODE 201 이 있어야 한다. SegmentSet 이면 *LOAD_SEGMENT_SET_ID 압력(SF = 계수 ÷ 넓이)."],
+                 verify={"mode": "VIBRATION_LOAD", "id": 1, "expect": {
+                     "LoadTarget": "NodeSet", "SetFactors": {201: 1.0}, "LoadType": "Force"}}),
      ],
      notes=["이 모드 블록은 빈 줄·`$` 줄을 건너뛴다.", "모르는 키는 Warning 을 찍고 무시한다."],
      related=["THERMAL_LOAD"])

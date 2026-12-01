@@ -26,7 +26,7 @@ P1 범위 (IMPLEMENTATION.md):
 
 P2+ 범위 (본 파일 미구현 — TODO 주석으로 진입로만 표시):
     - components_ref 외부화
-    (per_cap·circuit_group P2, cap_combination P3, csv·library_lookup kind 와 curve_library 는 구현됨)
+    (per_cap·circuit_group P2, cap_combination P3, csv·library_lookup kind 와 curve_library, node_set·segment_set(P5) 는 구현됨)
 
 DOE 폭증 가드 (보강 결정 H, 사용자 결정 B12): environment.max_doe_count — 없으면 DEFAULT_MAX_DOE_COUNT(500)
     + prepare ⚠️ 한 줄, 넘으면 DOEExplosionError (prepare 종료 코드 2). resolve_max_doe_count·check_doe_count_guard.
@@ -81,6 +81,7 @@ class VibrationLoadSpec:
             — KMM 이 첫 파트를 쓴다). Explicit 이면 빈 튜플.
         doe_load_curves: DOE 별 곡선 (doe_factors_list 와 같은 차례) — curve_library 처럼 DOE 마다 곡선이 다를 때.
             비면 모든 DOE 가 load_curve 를 쓴다.
+        load_target: "Part"(기본 — 파트 몸체 하중) | "NodeSet" | "SegmentSet" (P5 — doe_factors_list 의 번호가 셋 번호).
     """
 
     direction: str
@@ -94,6 +95,7 @@ class VibrationLoadSpec:
     doe_names: Optional[List[str]] = None
     doe_reference_parts: Any = ()
     doe_load_curves: Any = ()
+    load_target: str = "Part"
 
     @property
     def doe_count(self) -> int:
@@ -323,15 +325,15 @@ def normalize_relative_mode(value: Any) -> str:
 
 
 def _as_pid(value: Any, what: str) -> int:
-    """파트 번호(정수, 정수 값 실수·숫자 글 허용) — 아니면 ValueError."""
+    """파트·셋 번호(정수, 정수 값 실수·숫자 글 허용) — 아니면 ValueError."""
     if isinstance(value, bool):
-        raise ValueError(f"{what} 는 파트 번호(정수)여야 한다 (받은 값 {value!r})")
+        raise ValueError(f"{what} 는 정수 번호여야 한다 (받은 값 {value!r})")
     try:
         f = float(value)
     except (TypeError, ValueError):
-        raise ValueError(f"{what} 는 파트 번호(정수)여야 한다 (받은 값 {value!r})") from None
+        raise ValueError(f"{what} 는 정수 번호여야 한다 (받은 값 {value!r})") from None
     if not math.isfinite(f) or f != int(f):
-        raise ValueError(f"{what} 는 파트 번호(정수)여야 한다 (받은 값 {value!r})")
+        raise ValueError(f"{what} 는 정수 번호여야 한다 (받은 값 {value!r})")
     return int(f)
 
 
@@ -1030,3 +1032,76 @@ def _parse_curve_library(config: dict, ctx: VibrationContext) -> VibrationLoadSp
         doe_reference_parts=doe_refs,
         doe_load_curves=tuple(curves),
     )
+
+
+# ---------------------------------------------------------------------------
+# P5 — 절점·세그먼트 셋 하중 (KMM KooVibrationLoad LoadTarget NodeSet·SegmentSet)
+# ---------------------------------------------------------------------------
+
+_SET_SOURCE_TARGETS = {"node_set": "NodeSet", "segment_set": "SegmentSet"}
+
+
+def _parse_set_cases(config: dict, ctx: VibrationContext, source: str) -> VibrationLoadSpec:
+    """절점·세그먼트 셋 소스 — 사례(case)마다 DOE 1 개, 사례 안 셋은 모두 같은 amplitude (circuit_group 의 셋 판).
+
+    scenario.json 예시:
+        "vibration_source": {
+            "source_type": "node_set",                  # 또는 "segment_set"
+            "direction": "Z",
+            "load_type": "Force",
+            "node_set": {"cases": {"BondWire_A": {"sets": [201], "amplitude": 1.0},
+                                   "BondWire_B": {"sets": [202, 203], "amplitude": 0.5}}},
+            "base_curve": {"kind": "inline", "points": [[0, 0], [0.001, 10], [0.002, 0]]}
+        }
+    셋은 덱의 *SET_NODE·*SET_SEGMENT 번호다. 곡선은 대상 셋 하나가 받는 합력이다 — 파트 대상 Force 와 같은 규약
+    (KMM: 절점 셋은 절점마다 계수 ÷ 절점 수, 세그먼트 셋은 압력 계수 ÷ 넓이 — 압력은 면 법선 방향이라 direction 을 쓰지 않는다).
+    load_type Force·relative_mode Explicit 만 받는다 — 셋 하중의 단위·가속도 규약은 사용자 결정(B13, UNITS.md) 전이다.
+    """
+    target = _SET_SOURCE_TARGETS[source]
+    direction = validate_direction(config.get("direction"))
+    load_type = config.get("load_type", "Force")
+    if load_type != "Force":
+        raise ValueError(f"{source}: load_type 은 Force 만 받는다 (받은 값 {load_type!r}) — 셋 하중의 가속도·단위 규약은 "
+                         f"사용자 결정(B13) 전이다")
+    relative_mode = normalize_relative_mode(config.get("relative_mode"))
+    if relative_mode != "Explicit":
+        raise ValueError(f"{source}: relative_mode 는 Explicit 만 받는다 (받은 값 {relative_mode}) — 셋에는 부피가 없다")
+    block = config.get(source)
+    cases = block.get("cases") if isinstance(block, dict) else None
+    if not isinstance(cases, dict) or not cases:
+        raise ValueError(f"vibration_source.{source}.cases 가 필요하다 — "
+                         f"{{이름: {{\"sets\": [셋 번호, ...], \"amplitude\": 1.0}}}}")
+    pairs: List[Tuple[str, Tuple[Tuple[int, float], ...]]] = []
+    for name, case in cases.items():
+        sets = case.get("sets") if isinstance(case, dict) else None
+        if not isinstance(sets, list) or not sets:
+            raise ValueError(f"{source}.cases.{name}.sets 는 비지 않은 셋 번호 목록이어야 한다 (받은 값 {sets!r})")
+        amplitude = float(case.get("amplitude", 1.0))
+        pairs.append((f"VIB_{name}", tuple((_as_pid(s, f"{source}.cases.{name}.sets 원소"), amplitude) for s in sets)))
+    base_curve = config.get("base_curve")
+    if base_curve is None:
+        raise ValueError("vibration_source.base_curve is required")
+    load_curve = materialize_curve(base_curve, ctx)
+    doe_factors_list = tuple(pairs)
+    _relative_mode_extras(config, relative_mode, doe_factors_list)   # reference_part 를 주면 ⚠️ (쓰지 않는다)
+    return VibrationLoadSpec(
+        direction=direction,
+        load_type=load_type,
+        relative_mode=relative_mode,
+        load_curve=load_curve,
+        part_factors=list(doe_factors_list[0][1]),
+        doe_factors_list=doe_factors_list,
+        load_target=target,
+    )
+
+
+@register_vibration_source("node_set", keys=("node_set",))
+def _parse_node_set(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
+    """`node_set` resolver — 절점 셋 사례마다 DOE (KMM *LOAD_NODE_SET, P5). _parse_set_cases 참고."""
+    return _parse_set_cases(config, ctx, "node_set")
+
+
+@register_vibration_source("segment_set", keys=("segment_set",))
+def _parse_segment_set(config: dict, ctx: VibrationContext) -> VibrationLoadSpec:
+    """`segment_set` resolver — 세그먼트 셋 사례마다 DOE (KMM *LOAD_SEGMENT_SET_ID 압력, P5). _parse_set_cases 참고."""
+    return _parse_set_cases(config, ctx, "segment_set")

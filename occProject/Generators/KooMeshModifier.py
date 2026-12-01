@@ -2531,10 +2531,13 @@ class KooMeshModifier(KooSimulationGenerator):
                         "LoadCurve": [],
                         "PartFactors": {},
                         "PartList": [],
+                        "LoadTarget": "Part",   # P5 — Part(기본, 예전 그대로) | NodeSet | SegmentSet
+                        "SetFactors": {},       # NodeSet·SegmentSet 대상의 셋 번호 → 계수
                     }
                     in_curve = False
                     in_factors = False
                     in_partlist = False
+                    in_setfactors = False
                     while True:
                         line = f.readline()
                         if not line:
@@ -2552,6 +2555,8 @@ class KooMeshModifier(KooSimulationGenerator):
                             in_factors = False; continue
                         if low.startswith("endpartlist"):
                             in_partlist = False; continue
+                        if low.startswith("endsetfactors"):
+                            in_setfactors = False; continue
                         # 블록 진입
                         if low == "loadcurve":
                             in_curve = True; continue
@@ -2559,6 +2564,8 @@ class KooMeshModifier(KooSimulationGenerator):
                             in_factors = True; continue
                         if low == "partlist":
                             in_partlist = True; continue
+                        if low == "setfactors":
+                            in_setfactors = True; continue
                         # 블록 내부 데이터
                         if in_curve:
                             parts = [p.strip() for p in line.split(",")]
@@ -2585,6 +2592,14 @@ class KooMeshModifier(KooSimulationGenerator):
                                     except ValueError:
                                         pass
                             continue
+                        if in_setfactors:
+                            parts = [p.strip() for p in line.split(",")]
+                            if len(parts) >= 2:
+                                try:
+                                    curOptions["SetFactors"][int(parts[0])] = float(parts[1])
+                                except ValueError:
+                                    pass
+                            continue
                         # 단일 라인 옵션 (Key,Value)
                         if low.startswith("direction,"):
                             curOptions["Direction"] = line.split(",", 1)[1].strip()
@@ -2592,6 +2607,8 @@ class KooMeshModifier(KooSimulationGenerator):
                             curOptions["LoadType"] = line.split(",", 1)[1].strip()
                         elif low.startswith("relativemode,"):
                             curOptions["RelativeMode"] = line.split(",", 1)[1].strip()
+                        elif low.startswith("loadtarget,"):
+                            curOptions["LoadTarget"] = line.split(",", 1)[1].strip()
                         elif low.startswith("referencepart,"):
                             try:
                                 curOptions["ReferencePart"] = int(line.split(",", 1)[1].strip())

@@ -97,6 +97,8 @@
 
 **별도 PR 사유:** ① KooMeshModifier 재빌드 필요(~20분) ② SF 단위계 재설계는 사용자 검토 사이클 필요 ③ Runner layer 변경(P1-P4)과 의존 방향이 반대.
 
+> **구현 상태 (2026-11-28 A63)** — KMM `KooVibrationLoad` 에 `LoadTarget`(Part 기본 · NodeSet · SegmentSet)·`SetFactors` 블록, Runner 에 source_type `node_set`·`segment_set`(`{cases: {이름: {sets, amplitude}}}` — 사례마다 DOE), StepConfigBuilder `load_target`(줄 `LoadTarget,…` + `SetFactors`). 카드는 `*LOAD_NODE_SET`(이름 `*LOAD_NODE_SET_POINT` 는 R16 에 없다 — `*LOAD_NODE_OPTION` 의 SET)·`*LOAD_SEGMENT_SET_ID`. **SF 규약은 사용자 결정 B13 전이라 파트 대상 Force 와 같게 잡았다 — 곡선 = 대상 셋 하나의 합력**: NodeSet SF = 계수 ÷ 절점 수(절점마다 힘), SegmentSet SF = 계수 ÷ 넓이(압력, 면 법선 방향 — 양의 압력은 법선 반대쪽, direction 안 씀). LoadType Acceleration·VolumeProportional 은 받지 않는다. Part 대상은 출력이 바뀌지 않는다(R8 — KMM 덱 바이트 대조, 말뭉치 23 같음). UNITS.md 는 만들지 않았다 — 위 규약과 열린 질문(가속도 대상, 부호 — 몸체 하중은 양의 값이 음의 방향)은 B13 에서. KMM 재빌드·LS-DYNA 실행 확인(C-1)은 남음.
+
 ---
 
 ## P6. 회로 자동 제안 helper

@@ -471,7 +471,7 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
      when=["부품별 가진 하중 케이스를 만들 때"],
      syntax=['cumulative.mode_sequence: ["VIBRATION"] (또는 "VIB")', "scenarios[].vibration_source"],
      keys=[
-         K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다) | cap_combination(C(n,k) 조합마다) | curve_library(곡선 파일마다)", True),
+         K("vibration_source.source_type", "문자", "-", "explicit_factors(1 DOE) | per_cap(캡마다) | circuit_group(회로마다) | cap_combination(C(n,k) 조합마다) | curve_library(곡선 파일마다) | node_set·segment_set(셋 사례마다)", True),
          K("vibration_source.direction / load_type", "문자", "- / Force", "X|Y|Z / Force|Acceleration"),
          K("vibration_source.relative_mode", "문자", "Explicit",
            "Explicit(계수 그대로) | VolumeProportional(별칭 volume_proportional — KMM 이 부피 비로 계수를 정한다. "
@@ -489,6 +489,10 @@ mode("VIBRATION", "진동 시나리오 — 하중 곡선 × 파트 계수 (명�
            "cap_combination 입력 — 조합 수 C(n,k) 를 먼저 세어 미리보기·가드(넘으면 조합을 만들지 않는다), 이름 VIB_COMB_<pid>-<pid>-…"),
          K("vibration_source.curve_library", "{library_path, histories, parts|part_factors}", "-",
            "curve_library 입력 — 곡선 파일(<library_path>/<history>.csv, histories 없으면 *.csv 전부)마다 DOE, DOE 마다 그 곡선(base_curve 안 씀)"),
+         K("vibration_source.node_set / segment_set", "{cases: {이름: {sets, amplitude}}}", "-",
+           "덱의 *SET_NODE·*SET_SEGMENT 번호, 사례마다 DOE → KMM LoadTarget NodeSet(*LOAD_NODE_SET, 절점마다 계수 ÷ 절점 수)·"
+           "SegmentSet(*LOAD_SEGMENT_SET_ID 압력, 계수 ÷ 넓이, 면 법선 방향). 곡선 = 대상 셋 하나의 합력, load_type Force·relative_mode "
+           "Explicit 만(셋 단위 규약은 사용자 결정 B13 전)"),
          K("environment.max_doe_count", "정수 ≥ 1", "500", "진동 DOE 상한 — 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2. "
            "없으면 기본 500 + ⚠️ 한 줄 (DROP·IMPACT·THERM 은 가드 밖). 넘는데도 낼 것이면 prepare --yes (터미널이면 한 번 묻는다)"),
      ],

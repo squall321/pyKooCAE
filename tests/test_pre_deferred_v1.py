@@ -1062,6 +1062,140 @@ def test_a68():
     check("doe_index.jsonl 이 없으면 ValueError(파일 경로)", isinstance(err, ValueError) and "doe_index" in str(err), repr(err))
 
 
+# ── [A63] 절점·세그먼트 하중 (P5, KooVibrationLoad LoadTarget) ──
+TOP_NSID, TOP_SSID = 201, 301
+
+
+def box_model_with_sets(path):
+    """box_model(파트 2, z 0~2) + 윗면(z=2) 절점 셋 201(25 절점)·세그먼트 셋 301(10×10 사각 16 개, 넓이 1600, 법선 +Z)."""
+    box_model(path)
+    n = 4
+    top = [2 * (n + 1) ** 2 + j * (n + 1) + i + 1 for j in range(n + 1) for i in range(n + 1)]
+    f10 = lambda *v: "".join(f"{str(x):>10s}" for x in v)  # noqa: E731
+    lines = ["*SET_NODE_LIST", f10(TOP_NSID, "0.0", "0.0", "0.0", "0.0")]
+    for k in range(0, len(top), 8):
+        lines.append(f10(*top[k:k + 8]))
+    lines += ["*SET_SEGMENT", f10(TOP_SSID, "0.0", "0.0", "0.0", "0.0")]
+    base = 2 * (n + 1) ** 2
+    for j in range(n):
+        for i in range(n):
+            a = base + j * (n + 1) + i + 1
+            lines.append(f10(a, a + 1, a + 1 + (n + 1), a + (n + 1)))
+    text = Path(path).read_text(encoding="utf-8").replace("*END\n", "\n".join(lines) + "\n*END\n")
+    Path(path).write_text(text, encoding="utf-8")
+
+
+def kw_rows(deck, keyword):
+    """키워드 블록의 데이터 줄들(주석 뺌) — 블록마다 [줄…]."""
+    out, lines = [], deck.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.strip().upper() == keyword:
+            rows = []
+            for x in lines[i + 1:]:
+                if x.startswith("*"):
+                    break
+                if not x.startswith("$"):
+                    rows.append(x)
+            out.append(rows)
+    return out
+
+
+def set_opt(target, factors, load_type="Force", rel="Explicit", direction="Z"):
+    body = "".join(f"{sid},{f}\n" for sid, f in factors)
+    return (VIB_OPT_HEAD + f"Direction,{direction}\nLoadType,{load_type}\nRelativeMode,{rel}\nLoadTarget,{target}\n"
+            "LoadCurve\n0.0,0.0\n0.0005,500.0\n0.001,0.0\nEndLoadCurve\n"
+            f"SetFactors\n{body}EndSetFactors\n**EndVibrationLoad\n*End\n")
+
+
+def test_a63():
+    print("[A63] LoadTarget NodeSet·SegmentSet — *LOAD_NODE_SET·*LOAD_SEGMENT_SET_ID (곡선 = 대상 셋 합력, Force 만 — B13 전)")
+    tmp = new_tmp("v1_a63_kmm_")
+    # ① KMM — 절점 셋: 절점마다 SF = 계수 ÷ 절점 수, DOF 3(Z)
+    code, deck, log = kmm_run(tmp, set_opt("NodeSet", [(TOP_NSID, 2.0)]), model_writer=box_model_with_sets)
+    rows = kw_rows(deck or "", "*LOAD_NODE_SET")
+    try:
+        r = rows[0][0]
+        good = (code == 0 and len(rows) == 1 and int(r[0:10]) == TOP_NSID and int(r[10:20]) == 3
+                and abs(float(r[30:40]) - 2.0 / 25) < 1e-12 and "*LOAD_BODY_GENERALIZED" not in deck)
+    except Exception:  # noqa: BLE001
+        good = False
+    check("KMM NodeSet: *LOAD_NODE_SET NSID 201 · DOF 3 · SF 2/25 · 몸체 하중 없음", good, f"{code} {rows} {log[-400:]}")
+    # ② KMM — 세그먼트 셋: 압력 SF = 계수 ÷ 셋 넓이(1600)
+    code, deck, log = kmm_run(tmp, set_opt("SegmentSet", [(TOP_SSID, 1.0)], direction="X"), model_writer=box_model_with_sets)
+    rows = kw_rows(deck or "", "*LOAD_SEGMENT_SET_ID")
+    try:
+        r = rows[0][1]
+        good = (code == 0 and len(rows) == 1 and int(r[0:10]) == TOP_SSID and abs(float(r[20:30]) - 1.0 / 1600) < 1e-12
+                and "*LOAD_BODY_GENERALIZED" not in deck and "법선" in log)
+    except Exception:  # noqa: BLE001
+        good = False
+    check("KMM SegmentSet: *LOAD_SEGMENT_SET_ID SSID 301 · SF 1/1600 · 법선 안내(Direction 안 씀)", good,
+          f"{code} {rows} {log[-400:]}")
+    # ③ KMM 멈춤 — 가속도·VolumeProportional·없는 셋·모르는 대상·SetFactors 없음
+    bad = {"Acceleration": (set_opt("NodeSet", [(TOP_NSID, 1.0)], load_type="Acceleration"), "LoadType Force"),
+           "VolumeProportional": (set_opt("NodeSet", [(TOP_NSID, 1.0)], rel="VolumeProportional"), "RelativeMode Explicit"),
+           "없는 셋 999": (set_opt("NodeSet", [(999, 1.0)]), "999"),
+           "모르는 대상": (set_opt("Foo", [(TOP_NSID, 1.0)]), "LoadTarget"),
+           "SetFactors 없음": (set_opt("SegmentSet", []), "SetFactors")}
+    res = {}
+    for label, (opt, word) in bad.items():
+        code, deck, log = kmm_run(tmp, opt, model_writer=box_model_with_sets)
+        res[label] = (code != 0 and deck is None and word in log and "[VIBRATION_LOAD]" in log, code, log[-200:])
+    check("KMM 멈춤(가속도·VolumeProportional·없는 셋·모르는 대상·SetFactors 없음) → 종료 ≠ 0 · 덱 없음",
+          all(v[0] for v in res.values()), str({k: v for k, v in res.items() if not v[0]})[:500])
+    # ④ KMM 파서 — LoadTarget·SetFactors
+    p = os.path.join(tmp, "opt_parse.txt")
+    Path(p).write_text(set_opt("NodeSet", [(TOP_NSID, 2.0), (202, 0.5)]), encoding="utf-8")
+    modes, opt = kmm_parse_options(p)
+    check("KMM ImportOption: LoadTarget NodeSet · SetFactors {201: 2.0, 202: 0.5}",
+          opt.get("LoadTarget") == "NodeSet" and opt.get("SetFactors") == {201: 2.0, 202: 0.5}, str(opt)[:300])
+    # ⑤ 러너 — node_set·segment_set 소스 → runner_config load_target · step config LoadTarget·SetFactors
+    for st, target, block in (("node_set", "NodeSet", {"cases": {"TOP": {"sets": [TOP_NSID], "amplitude": 2.0},
+                                                                  "TOP2": {"sets": [TOP_NSID, 202]}}}),
+                              ("segment_set", "SegmentSet", {"cases": {"TOPFACE": {"sets": [TOP_SSID]}}})):
+        src = {"source_type": st, "direction": "Z", "load_type": "Force", "base_curve": CURVE, st: block}
+        tmp2 = new_tmp(f"v1_a63_{st}_")
+        try:
+            rc, out, _ = designer_prepare(tmp2, vib_user(tmp2, src, env={"max_doe_count": 10}))
+            e = rc["scenario"]["doe_vibrations"]["1"]["1"]
+            t = runner_step_configs(rc)["step_config_doe001_s001.txt"]
+            sid0 = block["cases"][next(iter(block["cases"]))]["sets"][0]
+            amp0 = block["cases"][next(iter(block["cases"]))].get("amplitude", 1.0)
+            good = (e.get("load_target") == target and rc["scenario"]["doe_count"] == len(block["cases"])
+                    and f"RelativeMode,Explicit\nLoadTarget,{target}\nLoadCurve" in t
+                    and f"SetFactors\n{sid0},{float(amp0)}\nEndSetFactors" in t and "PartFactors" not in t)
+        except Exception as ex:  # noqa: BLE001
+            good, t = False, repr(ex)
+        check(f"{st}: runner_config load_target {target} · step config LoadTarget·SetFactors", good, t[-400:])
+    # ⑥ 끝까지 — node_set 시나리오 → 러너 step config → KMM(RunDirectoryMode) → VibrationSet.k 에 *LOAD_NODE_SET
+    tmp3 = new_tmp("v1_a63_e2e_")
+    box_model_with_sets(os.path.join(tmp3, "model.k"))
+    src = {"source_type": "node_set", "direction": "Y", "load_type": "Force", "base_curve": CURVE,
+           "node_set": {"cases": {"TOP": {"sets": [TOP_NSID], "amplitude": 5.0}}}}
+    try:
+        rc, out, _ = designer_prepare(tmp3, vib_user(tmp3, src, env={"max_doe_count": 10}))
+        cfg = list(step_config_paths(rc).values())[0]
+        code, deck, log = kmm_run_config(cfg)
+        r = kw_rows(deck or "", "*LOAD_NODE_SET")[0][0]
+        good = code == 0 and int(r[10:20]) == 2 and abs(float(r[30:40]) - 5.0 / 25) < 1e-12
+    except Exception as ex:  # noqa: BLE001
+        good, code, log = False, None, repr(ex)
+    check("끝까지: node_set → KMM VibrationSet.k *LOAD_NODE_SET DOF 2 · SF 5/25", good, f"{code} {log[-300:]}")
+    # ⑦ prepare 멈춤 — 가속도(B13 전)·VolumeProportional·cases 없음
+    bad = {"Acceleration": {"source_type": "node_set", "direction": "Z", "load_type": "Acceleration", "base_curve": CURVE,
+                            "node_set": {"cases": {"A": {"sets": [1]}}}},
+           "VolumeProportional": {"source_type": "segment_set", "direction": "Z", "relative_mode": "VolumeProportional",
+                                  "base_curve": CURVE, "segment_set": {"cases": {"A": {"sets": [1]}}}},
+           "cases 없음": {"source_type": "node_set", "direction": "Z", "base_curve": CURVE, "node_set": {}}}
+    res = {}
+    for label, s in bad.items():
+        tmp4 = new_tmp("v1_a63_bad_")
+        err, out = designer_error(tmp4, vib_user(tmp4, s, env={"max_doe_count": 10}))
+        res[label] = (isinstance(err, ValueError) and "Unknown vibration source_type" not in str(err), str(err)[:150])
+    check("prepare 멈춤: node_set 가속도(B13 전)·segment_set VolumeProportional·cases 없음 → ValueError",
+          all(v[0] for v in res.values()), str({k: v for k, v in res.items() if not v[0]}))
+
+
 # ── [VIBALIAS] mode_sequence "VIB" (묶음 중 발견) ─────────────────
 def test_vib_alias():
     print("[VIBALIAS] mode_sequence 'VIB' — 도움말이 받는다고 적은 별칭을 러너가 VIBRATION 처럼(예전엔 KMM 이 모르는 'VIB,1')")
@@ -1093,7 +1227,7 @@ def print_golden():
 
 
 TESTS = {"GOLDEN": test_golden, "A83": test_a83, "A62": test_a62, "A61": test_a61, "A65": test_a65, "A66": test_a66,
-         "A64": test_a64, "VIBALIAS": test_vib_alias, "A68": test_a68}
+         "A64": test_a64, "VIBALIAS": test_vib_alias, "A68": test_a68, "A63": test_a63}
 
 
 def main():
