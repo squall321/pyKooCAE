@@ -4007,8 +4007,10 @@ class KooDynaAdvancedModification:
                             if drFctr and drFctr > 0.0:
                                 f.write("*DynamicRelaxationFctr," + str(drFctr) + "\n")
                             # bounded DR: 수렴 실패 시에도 예산 pseudo-time 후 transient 진입
-                            # (잔류응력 릴리즈 진동은 수렴비를 못 낮춰 무한 DR 이 될 수 있음)
-                            drTerm = option.get("DynainDynamicRelaxationTerm", 0.0) or option.get("TFinal", 0.0)
+                            # (잔류응력 릴리즈 진동은 수렴비를 못 낮춰 무한 DR 이 될 수 있음). 기본값은 이 낙하의 종료 시간 —
+                            # EndTimeTable 이면 그 각도 ENDTIM(미룬 일 A43, 예전엔 모든 각도에 옵션 tFinal)
+                            drTerm = option.get("DynainDynamicRelaxationTerm", 0.0) or (
+                                endtims[i] if endtims is not None else option.get("TFinal", 0.0))
                             if drTerm and drTerm > 0.0:
                                 f.write("*DynamicRelaxationTerm,")
                                 f.write(str(drTerm))
@@ -4068,6 +4070,12 @@ class KooDynaAdvancedModification:
         if plateShort:
             print(f"[EndTimeTable] WARNING plate too small for {len(plateShort)}/{len(RxList)} angles — 가장 긴 reach "
                   f"{max(plateShort):.4g}. DropSurface 판 한 변을 적어도 {2.0 * max(plateShort):.4g} 로 키울 것")
+        _rs = [r for r in (reaches or []) if r is not None]
+        if _rs and dropSurface[0] not in ("Plane", "PlaneGraded", "PlanewithRoughness"):
+            # 판 반폭은 메시 바닥판에만 잰다 — 다른 바닥은 까닭을 한 줄 남긴다(미룬 일 A43, 예전엔 말없이 건너뛰었다)
+            _why = ("무한 강체 평면(*RIGIDWALL_PLANAR_MOVING_FORCES)이라 판 크기와 무관" if dropSurface[0] == "RigidWall"
+                    else "판 반폭을 재지 않는 바닥")
+            print(f"[EndTimeTable] reach 최대 {max(_rs):.4g} — DropSurface {dropSurface[0]}: {_why}(판 반폭 검사 없음)")
         if outPathListFile is not None:
             outPathListFile.close()
 

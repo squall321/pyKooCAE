@@ -13,6 +13,8 @@
         두께·그 파트 PID 의 질량 요소·원문 RO·읽기 전용 재질 밀도·*PART_COMPOSITE 층·*PART_INERTIA TM. 솔리드 꼭짓점 부피·빔 무시는
         그대로(보통 덱 SF 바이트 같음). RIGIDIFY_SMALL_DT 는 파트 재질이 없는 무니-리블린 파트를 건너뛰었다 → 읽기 전용 객체의
         RO·PR·작은 변형 E 로 잰다(곡선 맞춤이면 ⚠️ 건너뜀)
+  [A43] DROP_ATTITUDE EndTimeTable — DR 끝 시간(DynainDynamicRelaxationTerm) 기본값이 모든 각도에 옵션 tFinal 이었다 → 그 각도
+        ENDTIM. DropSurface RigidWall 이면 표 reach 를 말없이 건너뛰었다 → 까닭 한 줄(무한 평면이라 판 크기와 무관)
 
 실행: venv312/bin/python tests/test_pre_deferred_r5.py [a01 …] (KMM 수십 번, 몇 분)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r5base)
@@ -20,6 +22,7 @@
 """
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -353,9 +356,53 @@ def a24():
           and "PID 10" in log and "곡선 맞춤" in log, log[-400:])
 
 
+# ── A43 RIGID_DROP_ENDTIME 작은 것들 ─────────────────────────────────────────────────────────────────────
+KCR_ROOT = Path(os.environ.get("KCR_ROOT", R.ROOT))   # 수정 전 KCR 로 볼 때: KCR_ROOT=<옛 나무 뿌리>(Runner/ 가 있는 곳)
+REF_THR02 = R.ROOT / "tests" / "data" / "rigid_drop_endtime_rule_check_thr0.2.csv"
+RDE_OPT = ("*Inputfile\nmodel.k\n*Mode\nRIGID_DROP_ENDTIME,1\n**RigidDropEndtime,1\nHeight,50\nAngle,A,30,20,10\nAngle,B,-40,15,0\n"
+           "Restitution,0.1,0.3\nWorkers,1\nPresimTMax,0.2\n{extra}**EndRigidDropEndtime\n*End\n")
+
+
+def read_table(text):
+    """<base>_endtime.csv 글 → (머리 칸, 줄 dict 목록) — '#' 메타 줄은 뺀다."""
+    import csv as _csv
+    body = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+    rd = _csv.DictReader(body)
+    return list(rd.fieldnames or []), list(rd)
+
+
+def num(s):
+    """표 칸 글 → 실수(빈 칸 nan)."""
+    return float(s) if str(s or "").strip() else math.nan
+
+
+def a43_drop():
+    print("[A43] DROP_ATTITUDE EndTimeTable 쪽 — DR 끝 시간(drterm) 기본값·RigidWall 바닥의 reach")
+    # (1) DR 끝 시간 기본값 — EndTimeTable 이면 그 각도 ENDTIM (예전엔 옵션 tFinal 0.001 이 모든 각도에)
+    table = "# format=rigid_drop_endtime/endtime v1\nname,roll,pitch,yaw,endtim\nA,0,0,0,0.002\nB,30,0,0,0.003\n"
+    d, rc, log = R.run("a43_drterm", {"model.k": R.cube_deck(), "table.csv": table},
+                       R.drop([0, 30], "EndTimeTable,table.csv\nDynainDynamicRelaxation,True\n"))
+    terms = sorted(R.try_(lambda p=p: re.search(r"\*DynamicRelaxationTerm,([^\n]+)", p.read_text()).group(1), "-")
+                   for p in Path(d).rglob("dynaintoinitial.txt"))
+    check("[A43] DROP EndTimeTable + DynainDynamicRelaxation — 각도마다 *DynamicRelaxationTerm = 그 각도 ENDTIM (0.002·0.003, 예전 0.001)",
+          rc == 0 and terms == ["0.002", "0.003"], f"rc={rc} {terms} " + log[-300:])
+    d, rc, log = R.run("a43_drterm_key", {"model.k": R.cube_deck(), "table.csv": table},
+                       R.drop([0], "EndTimeTable,table.csv\nDynainDynamicRelaxation,True\nDynainDynamicRelaxationTerm,0.5\n"))
+    terms = [R.try_(lambda p=p: re.search(r"\*DynamicRelaxationTerm,([^\n]+)", p.read_text()).group(1), "-")
+             for p in Path(d).rglob("dynaintoinitial.txt")]
+    check("[A43] DynainDynamicRelaxationTerm 를 직접 주면 그 값(0.5) 그대로", rc == 0 and terms == ["0.5"], f"rc={rc} {terms}")
+
+    # (5) reach — DropSurface RigidWall(무한 평면)이면 판 반폭 검사 대신 그 까닭을 한 줄
+    rtab = "# format=rigid_drop_endtime/endtime v1\nname,roll,pitch,yaw,endtim,reach\nA,0,0,0,0.002,5.0\n"
+    d, rc, log = R.run("a43_rwreach", {"model.k": R.cube_deck(), "table.csv": rtab},
+                       R.drop([0], "DropSurface,RigidWall\nEndTimeTable,table.csv\n"))
+    check("[A43] DROP RigidWall + 표 reach — reach 최대와 'RigidWall 무한 평면이라 판 크기와 무관' 한 줄(예전엔 말없이 건너뜀)",
+          rc == 0 and re.search(r"reach 최대 5\b.*RigidWall", log) is not None, f"rc={rc} " + log[-300:])
+
+
 def main():
     only = set(sys.argv[1:])
-    for name, fn in (("a01", a01), ("a24", a24)):
+    for name, fn in (("a01", a01), ("a24", a24), ("a43", a43_drop)):
         if not only or name in only:
             fn()
     print()
