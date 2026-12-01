@@ -108,9 +108,9 @@
 - [x] A57 thermal_conditions 가 이름뿐 → 조건마다 물리값 · M · TSD:21 · CumulativeDesigner.py:281 → **ae3acb6 — 조건 객체 {name, 열 키…, steps{}} → scenario.doe_thermals, 문자열 조건은 예전 그대로**
 
 ### R5 관성·강체 성질
-- [ ] A01 *PART_INERTIA 를 파트로 읽기(관성 칸 원문 그대로, RDE TM 더하기·32b9368 무게중심 이동과 두 번 세지 않게) · M · RDE/PLAN.md:268
-- [ ] A24 VIBRATION_LOAD 질량에 셸 두께·*ELEMENT_MASS·밀도 0 반영 · M · R21/cn:54
-- [ ] A43 RDE 작은 것 — drterm 전역 tFinal, PresimStrongContact 하한, strong_vn_max, 마지막 접촉 시각 칸, reach 가 RigidWall 을 안 봄, 0.2 기준 csv · S씩 · RDE/PLAN.md:275
+- [x] A01 *PART_INERTIA 를 파트로 읽기(관성 칸 원문 그대로, RDE TM 더하기·32b9368 무게중심 이동과 두 번 세지 않게) · M · RDE/PLAN.md:268 → **R5 — 리더 PartInertia(옵션 차례 무관·한 블록 여러 개체), 관성 카드는 원문 줄 보기로 그대로(TRANSFORM·DROP 무게중심 따라감), 질량특성은 카드 TM 한 번(R16 *PART Remark 3), MERGE_K 오프셋**
+- [x] A24 VIBRATION_LOAD 질량에 셸 두께·*ELEMENT_MASS·밀도 0 반영 · M · R21/cn:54 → **R5 — 셸 요소 두께·*ELEMENT_MASS·밀도 0 재질(원문 RO·무니-리블린)·*PART_COMPOSITE·*PART_INERTIA TM, RIGIDIFY_SMALL_DT 무니-리블린. 🔴 실제 배터리 덱 case_33 파트 20·21(JOHNSON_COOK) 진동 SF 0 → 3.49e7·1.58e7(하중이 조용히 빠지던 것)**
+- [x] A43 RDE 작은 것 — drterm 전역 tFinal, PresimStrongContact 하한, strong_vn_max, 마지막 접촉 시각 칸, reach 가 RigidWall 을 안 봄, 0.2 기준 csv · S씩 · RDE/PLAN.md:275 → **R5 — drterm 기본값 = 그 각도 ENDTIM, RigidWall reach 까닭 한 줄, PresimStrongContact 0.1 밑 경고, strong_vn_max_e·last_contact_ms 칸, 0.2 기준 csv**
 
 ### R6·K2·리뷰
 - [ ] A18 long('+') 블록 해석 확대(지금 rc 1) · L · v130/cn:22
@@ -169,6 +169,11 @@
 - [ ] A114 (T1 발견) thermal_carry 가 전역 키만, THERM 끼리 CTE 가 다르면 원문 CTE 카드 겹침, thermal.dynamic_relaxation 이 DTMIN 자동값(0.01)을 안 켬 · S씩
 - [ ] A115 (T1 발견) KMM 이 결정적 오류로 rc 1(예: A39 열물성 없음)을 내도 러너가 재시도 대상으로 봐 두 번 더 돎 · S
 
+- [ ] A116 (R5 발견) KooVibrationLoad._face_area 가 TRI6 셸의 앞 4절점(가운데 절점 포함)으로 넓이를 잼 · S · Z1
+- [ ] A117 (R5 발견) RDE e2e 하네스의 v132 sha 지킴 판정 둘(b 키 없는 덱, e impacts.csv 46줄)이 main 기준으로 낡음(474b83a 에서도 FAIL) · S · Z1
+- [ ] A118 (R5 남김) INERTIA 없는 *PART 변형(_PRINT·_REPOSITION·_ATTACHMENT_NODES·_AVERAGED·_FIELD)·*PART_COMPOSITE_TSHELL 은 여전히 요소가 빠짐 — A01 꼴로 넓히기. 파트를 새로 만드는 모드는 관성 카드를 잃음 · M
+- [ ] A119 (R5 남김) 진동 질량이 *ELEMENT_MASS_PART(_SET)·MAREA·빔을 안 셈 · S · Z1
+
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
 - [x] C3 → main(1974222)
@@ -182,6 +187,7 @@
 - [x] M3 → main
 - [x] K2 → main
 - [x] T1 → main
+- [x] R5 → main(KooDynaAdvancedModification·KooMeshModifier·카탈로그는 T1 과 다른 자리)
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
