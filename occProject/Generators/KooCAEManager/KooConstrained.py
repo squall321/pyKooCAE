@@ -1,6 +1,7 @@
 from __future__ import annotations
 from KooCAEManager.KooPart import *
 from KooCAEManager.KooOperator import *
+from KooCAEManager.KooDefine import _keep10   # 덱 값을 지키는 10칸 실수(미룬 일 A13)
 
 class KooConstrained:
     def __init__(self, cnsid):
@@ -21,7 +22,7 @@ class KooConstrainedNodeSet(KooConstrained):
         keyword += idStr + "\n"
         nsidStr = format(self.nsid + startID, ">10")
         dofStr = format(self.dof, ">10")
-        tfStr = format(self.tf, ">10.3e")
+        tfStr = _keep10(self.tf, ">10.3e")
         keyword +=  nsidStr + dofStr + tfStr + "\n"
         return keyword
     
@@ -31,7 +32,7 @@ class KooConstrainedNodeSet(KooConstrained):
         stream.write(idStr + "\n")
         nsidStr = format(self.nsid + startID, ">10")
         dofStr = format(self.dof, ">10")
-        tfStr = format(self.tf, ">10.3e")
+        tfStr = _keep10(self.tf, ">10.3e")
         stream.write(nsidStr + dofStr + tfStr + "\n")
 
 class KooConstrainedNodalRigidbody(KooConstrained):
@@ -118,12 +119,12 @@ class KooConstrainedInterpolation(KooConstrainedInterpolationBasic):
         for i in range(len(self.inid)):
             inidStr = format(self.inid[i] + startNID, ">10")
             idofStr = format(self.idof[i], ">10")
-            twghtxStr = format(self.twghtx[i], ">10.3e")
-            twghtyStr = format(self.twghty[i], ">10.3e")
-            twghtzStr = format(self.twghtz[i], ">10.3e")
-            rwghtxStr = format(self.rwghtx[i], ">10.3e")
-            rwghtyStr = format(self.rwghty[i], ">10.3e")
-            rwghtzStr = format(self.rwghtz[i], ">10.3e")
+            twghtxStr = _keep10(self.twghtx[i], ">10.3e")
+            twghtyStr = _keep10(self.twghty[i], ">10.3e")
+            twghtzStr = _keep10(self.twghtz[i], ">10.3e")
+            rwghtxStr = _keep10(self.rwghtx[i], ">10.3e")
+            rwghtyStr = _keep10(self.rwghty[i], ">10.3e")
+            rwghtzStr = _keep10(self.rwghtz[i], ">10.3e")
             keyword += inidStr + idofStr + twghtxStr + twghtyStr + twghtzStr + rwghtxStr + rwghtyStr + rwghtzStr + "\n"
         return keyword
 
@@ -141,27 +142,27 @@ class KooConstrainedInterpolation(KooConstrainedInterpolationBasic):
         for i in range(len(self.inid)):
             inidStr = format(self.inid[i] + startNID, ">10")
             idofStr = format(self.idof[i], ">10")
-            twghtxStr = format(self.twghtx[i], ">10.3e")
+            twghtxStr = _keep10(self.twghtx[i], ">10.3e")
             if self.twghty[i] == self.twghtx[i]:
                 twghtyStr = "          "
             else:
-                twghtyStr = format(self.twghty[i], ">10.3e")
+                twghtyStr = _keep10(self.twghty[i], ">10.3e")
             if self.twghtz[i] == self.twghtx[i]:
                 twghtzStr = "          "
             else:
-                twghtzStr = format(self.twghtz[i], ">10.3e")
+                twghtzStr = _keep10(self.twghtz[i], ">10.3e")
             if self.rwghtx[i] == self.twghtx[i]:
                 rwghtxStr = "          "
             else:
-                rwghtxStr = format(self.rwghtx[i], ">10.3e")
+                rwghtxStr = _keep10(self.rwghtx[i], ">10.3e")
             if self.rwghty[i] == self.twghtx[i]:
                 rwghtyStr = "          "
             else:
-                rwghtyStr = format(self.rwghty[i], ">10.3e")
+                rwghtyStr = _keep10(self.rwghty[i], ">10.3e")
             if self.rwghtz[i] == self.twghtx[i]:
                 rwghtzStr = "          "
             else:
-                rwghtzStr = format(self.rwghtz[i], ">10.3e")
+                rwghtzStr = _keep10(self.rwghtz[i], ">10.3e")
             stream.write(inidStr + idofStr + twghtxStr + twghtyStr + twghtzStr + rwghtxStr + rwghtyStr + rwghtzStr + "\n")   
 
 class KooConstrainedJointSpherical(KooConstrained):
@@ -186,8 +187,8 @@ class KooConstrainedJointSpherical(KooConstrained):
         n4Str = format(self.n4 + startID, ">10")
         n5Str = format(self.n5 + startID, ">10")
         n6Str = format(self.n6 + startID, ">10")
-        rpsStr = format(self.rps, ">10.3e")
-        dampStr = format(self.damp, ">10.3e")
+        rpsStr = _keep10(self.rps, ">10.3e")
+        dampStr = _keep10(self.damp, ">10.3e")
         keyword += n1Str + n2Str + n3Str + n4Str + n5Str + n6Str + rpsStr + dampStr + "\n"
         return keyword
     
@@ -200,8 +201,8 @@ class KooConstrainedJointSpherical(KooConstrained):
         n4Str = format(self.n4 + startID, ">10")
         n5Str = format(self.n5 + startID, ">10")
         n6Str = format(self.n6 + startID, ">10")
-        rpsStr = format(self.rps, ">10.3e")
-        dampStr = format(self.damp, ">10.3e")
+        rpsStr = _keep10(self.rps, ">10.3e")
+        dampStr = _keep10(self.damp, ">10.3e")
         stream.write(n1Str + n2Str + n3Str + n4Str + n5Str + n6Str + rpsStr + dampStr + "\n")
 
 class KooConstrainedJointSphericalID(KooConstrained):
@@ -232,8 +233,8 @@ class KooConstrainedJointSphericalID(KooConstrained):
         n4Str = format(self.n4 + startID, ">10")
         n5Str = format(self.n5 + startID, ">10")
         n6Str = format(self.n6 + startID, ">10")
-        rpsStr = format(self.rps, ">10.3e")
-        dampStr = format(self.damp, ">10.3e")
+        rpsStr = _keep10(self.rps, ">10.3e")
+        dampStr = _keep10(self.damp, ">10.3e")
         keyword += n1Str + n2Str + n3Str + n4Str + n5Str + n6Str + rpsStr + dampStr + "\n"
         return keyword
     
@@ -250,8 +251,8 @@ class KooConstrainedJointSphericalID(KooConstrained):
         n4Str = format(self.n4 + startID, ">10")
         n5Str = format(self.n5 + startID, ">10")
         n6Str = format(self.n6 + startID, ">10")
-        rpsStr = format(self.rps, ">10.3e")
-        dampStr = format(self.damp, ">10.3e")        
+        rpsStr = _keep10(self.rps, ">10.3e")
+        dampStr = _keep10(self.damp, ">10.3e")        
         stream.write(n1Str + n2Str + n3Str + n4Str + n5Str + n6Str + rpsStr + dampStr + "\n")
 
 class KooConstrainedRigidbodyBasic:

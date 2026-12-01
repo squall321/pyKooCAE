@@ -327,10 +327,21 @@ def a13_initial():
           and any(abs(float(v)) > 1.0 for v in vel[:3]), f"rc={rc} {iv} " + log[-300:])
 
 
+def a13_constrained():
+    print("[A13] 구속 — *CONSTRAINED_NODE_SET TF·*CONSTRAINED_JOINT_SPHERICAL RPS·DAMP·*CONSTRAINED_INTERPOLATION 가중치가 덱 값 그대로")
+    extra = ("*SET_NODE_LIST\n" + f10(11) + f10(1, 2) + "*CONSTRAINED_NODE_SET\n" + f10(11, 7, "0.0012345")
+             + "*CONSTRAINED_JOINT_SPHERICAL\n" + f10(1, 2, 3, 4, 5, 6, "1.23456", "0.12345")
+             + "*CONSTRAINED_INTERPOLATION\n" + f10(1, 8, 123456, 0, 1, 0, 0) + f10(1, 123456, "0.333333", "0.333333", "0.333333", "0.0", "0.0", "0.0"))
+    expect = [("*CONSTRAINED_NODE_SET_ID", 0, 1, 2, 0.0012345, 10), ("*CONSTRAINED_JOINT_SPHERICAL", 0, 0, 6, 1.23456, 10),
+              ("*CONSTRAINED_JOINT_SPHERICAL", 0, 0, 7, 0.12345, 10), ("*CONSTRAINED_INTERPOLATION", 0, 1, 2, 0.333333, 10)]
+    bad, t, log = a13_run("a13_constrained", extra, expect)
+    check("[A13] 구속 칸 — 덱 값 그대로(예전 1.234e-03·1.235e+00·1.235e-01·3.333e-01)", not bad, f"{bad}")
+
+
 def main():
     only = set(sys.argv[1:])
     for name, fn in (("a103", a103), ("a126", a126), ("a82", a82), ("a13d", a13_damping), ("a13c", a13_control),
-                     ("a13i", a13_initial)):
+                     ("a13i", a13_initial), ("a13k", a13_constrained)):
         if not only or name in only:
             fn()
     print()
