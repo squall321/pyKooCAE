@@ -226,6 +226,8 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   쓴다(예전엔 본 파일 벽 뒤로 갔다). 보존 인클루드(사용자 지정·IGA·*PARAMETER_LOCAL)는 KMM 이 읽지 않고 *INCLUDE 줄을 출력 끝에 써서 그 안 벽이
   KMM 이 쓰는 벽 뒤로 간다 — 고칠 수 없어, 덱에서 그 *INCLUDE 가 KMM 이 쓰는 벽보다 앞이고 덱(본 파일·인클루드)에 강체벽을 가리키는 D2R
   (CODE 1·3)이 있으면 ⚠️ 한 줄(출력·종료 코드 그대로).
+- **리더 덤프의 FLAT_DISPLAY(2026-12-01, 미룬 일 A173)**: `<모델>_dump.k` 가 번호 없는 `*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY` 의 DISPLAY 카드
+  (R16 Card 5 — PID RO E PR)도 쓴다. 예전엔 `_ID` 꼴과 같은 카드 수 조건으로 봐 빠졌다(모드 출력은 예전부터 썼다).
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임하므로, 본 카탈로그의 한줄 설명은
   KMM 측 호출부 기준이다. 각 모드의 세부 알고리즘·옵션 키는 해당 모듈 및 예제 .txt에서
   추가 확인이 필요하다 — **확인 필요**.

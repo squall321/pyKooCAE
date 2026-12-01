@@ -17,6 +17,7 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
   [A174] IMPORT_MERGE_K 가 기준 덱에 원문 강체벽이 있으면 가져온 벽을 🔴 로 옮기지 않았다(까닭이 A154 뒤로 맞지 않음)·힘 변환기도 원문
          벽으로 셌다 → 기준 덱 벽 수를 원문 벽까지(카드 세트로) 세어 가져온 벽을 그 뒤에 옮기고 가져온 D2R CODE 1·3 ENTNO 를 민다. 원문
          벽 블록을 카드 세트로 나눌 수 없으면 예전처럼 🔴(까닭을 맞게)
+  [A173] 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 쓰지 않았다 → 쓴다(_ID 꼴은 그대로)
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -321,7 +322,29 @@ def a174():
           f"rc={rc} {F2.order(t)} {F2.entno(t)}")
 
 
-ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174}
+# ---------------------------------------------------------------- A173
+def a173():
+    print("[A173] 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드(PID RO E PR)를 쓰지 않았다")
+    import test_pre_deferred_f2 as F2
+    flat = lambda disp: "*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY\n" + F2.FL(-3.0) + (F2.DISP(900) if disp else "")
+    for disp in (True, False):
+        d, rc, log = R.run("m7_a173_" + ("disp" if disp else "nodisp"), {"model.k": R.cube_deck(flat(disp))}, R.TRANS)
+        dump = R.kw_blocks(R.read(d, "model_dump.k"), "*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY")
+        rows = dump[0][1] if dump else []
+        cells = R.try_(lambda: rows[3].split(), []) if len(rows) > 3 else []
+        if disp:
+            check("[A173] 덤프에 DISPLAY 카드 PID 900·RO·E·PR(예전엔 카드 셋만 — 넷째 카드가 빠졌다), 종료 코드 0",
+                  rc == 0 and len(rows) == 4 and cells[:1] == ["900"] and R.try_(lambda: float(cells[1]), None) == 7.85e-09, f"rc={rc} {rows}")
+        else:
+            check("[A173] 그대로 — DISPLAY 카드 없는 덱은 덤프도 카드 셋", rc == 0 and len(rows) == 3, f"rc={rc} {rows}")
+    # 그대로 — _ID 꼴은 예전부터 다섯째 카드(DISPLAY)를 쓴다
+    d, rc, log = R.run("m7_a173_id", {"model.k": R.cube_deck(F2.FLATD)}, R.TRANS)
+    dump = R.kw_blocks(R.read(d, "model_dump.k"), "*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID")
+    check("[A173] 그대로 — _ID 꼴 덤프는 ID 카드 + 카드 셋 + DISPLAY 카드(PID 2)", rc == 0 and dump and len(dump[0][1]) == 5
+          and dump[0][1][4].split()[:1] == ["2"], f"rc={rc} {dump}")
+
+
+ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174, "a173": a173}
 
 
 def main():

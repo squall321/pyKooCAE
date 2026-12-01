@@ -11011,8 +11011,10 @@ class RigidWallGeometricFlatDisplay(DynaKeyword):
             stream.write("$$    XHEV      YHEV      ZHEV      LENL      LENM\n")
             formatted_elements = f"{str(parameters[2][0]):>10}{str(parameters[2][1]):>10}{str(parameters[2][2]):>10}{str(parameters[2][3]):>10}{str(parameters[2][4]):>10}\n"
             stream.write(formatted_elements)
-            if len(parameters) > 4:
-                stream.write("$$    XHEV      YHEV      ZHEV      LENL\n")
+            # DISPLAY 카드(R16 Card 5 — PID RO E PR)는 카드 셋 다음 넷째 카드다. 예전엔 _ID 꼴(ID 카드가 있어 다섯째)과 같은 '> 4' 로 봐
+            # 이 꼴에서는 쓰지 않았다(덤프만 — 미룬 일 A173)
+            if len(parameters) > 3:
+                stream.write("$$     PID        RO         E        PR\n")
                 formatted_elements = f"{str(parameters[3][0]):>10}{str(parameters[3][1]):>10}{str(parameters[3][2]):>10}{str(parameters[3][3]):>10}\n"
                 stream.write(formatted_elements)
 
