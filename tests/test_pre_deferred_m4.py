@@ -121,6 +121,15 @@ def a105():
     check("[A105] ELASTIC_TO_RIGID: KMM 의 *CONSTRAINED_RIGID_BODY 하나(파트 1~4)만, 덱 *CONSTRAINED_RIGID_BODIES 는 빼고 ⚠️ 로 알린다",
           rc == 0 and not crb_rows(t) and sorted({x for r in allm for x in M3.int_fields(r, 2)}) == [1, 2, 3, 4]
           and "CONSTRAINED_RIGID_BODIES" in log and "⚠️" in log, f"rc={rc} {allm} {crb_rows(t)} " + log[-400:])
+    # (이어서) 번호 없는 *CONSTRAINED_NODE_SET 은 자동 번호(1, 2, …)로 _ID 꼴로 쓰는데, 덱의 *CONSTRAINED_NODE_SET_ID 번호가 같으면 그 구속을
+    # 덮어써 하나가 rc 0 으로 빠졌다 → 자동 번호 쪽을 빈 번호로 옮긴다
+    cns = ("*SET_NODE_LIST\n" + f10(11) + f10(1, 2) + "*SET_NODE_LIST\n" + f10(12) + f10(9, 10)
+           + "*CONSTRAINED_NODE_SET\n" + f10(11, 7) + "*CONSTRAINED_NODE_SET_ID\n" + f10(1) + f10(12, 3))
+    d, rc, log = R.run("m4_a105_cnsid", {"model.k": rb_deck(cns)}, R.TRANS)
+    t = R.read(d, "model_trans.k")
+    got = sorted((M3.int_fields(rows[0], 1)[0], tuple(M3.int_fields(rows[1], 2))) for rows in rows_of(t, "*CONSTRAINED_NODE_SET_ID") if len(rows) > 1)
+    check("[A105] 번호 없는 *CONSTRAINED_NODE_SET(셋 11·DOF 7) + *CONSTRAINED_NODE_SET_ID 1(셋 12·DOF 3): 둘 다 남는다(번호 1 은 덱 것, "
+          "자동 번호는 2)", rc == 0 and got == [(1, (12, 3)), (2, (11, 7))], f"rc={rc} {got} " + log[-300:])
 
 
 if __name__ == "__main__":

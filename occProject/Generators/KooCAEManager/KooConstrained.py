@@ -417,10 +417,19 @@ class KooConstrainedManager:
         self.maxCNSID += 1
         cnsid = self.maxCNSID
         cns = KooConstrainedNodeSet(cnsid, nsid, dof, tf)
+        cns.auto_id = True   # 번호 없이 읽은(또는 KMM 이 만든) 구속 — 기록기는 _ID 꼴로 이 번호를 쓴다
         self.constrainedNodeSetList[cnsid] = cns
         return cns
     
     def CreateConstrainedNodeSetwithID(self, cnsid, nsid, dof, tf=1.0e20):       
+        # 덱 차례로 번호 없는 *CONSTRAINED_NODE_SET 이 먼저 자동 번호(1, 2, …)를 받아, 뒤의 *CONSTRAINED_NODE_SET_ID 가 같은 번호면 그
+        # 구속을 덮어썼다(rc 0 으로 하나가 빠졌다 — 미룬 일 A105 이어서). 자동 번호 쪽을 비어 있는 번호로 옮긴다(덱 차례는 그대로)
+        old = self.constrainedNodeSetList.get(cnsid)
+        if old is not None and getattr(old, "auto_id", False):
+            new = max([self.maxCNSID, cnsid] + list(self.constrainedNodeSetList)) + 1
+            old.cnsid = new
+            self.constrainedNodeSetList = {(new if k == cnsid else k): v for k, v in self.constrainedNodeSetList.items()}
+            self.maxCNSID = new
         self.maxCNSID = max(self.maxCNSID, cnsid)
         cns = KooConstrainedNodeSet(cnsid, nsid, dof, tf)
         self.constrainedNodeSetList[cnsid] = cns
