@@ -51,6 +51,17 @@ def _note_nonnumeric(text, default):
         NONNUMERIC_SEEN[text] = default
 
 
+# 정수로 읽는 칸의 정수 아닌 수 — KooDynaInt 가 반올림해 읽은 글 → 읽은 정수(처음 본 차례, 같은 글은 한 번). R16 은 I 형식 칸을 정수라고만
+# 하고 소수가 든 글을 어떻게 읽는지 적지 않는다 — LS-DYNA 가 KMM 과 다르게 읽을 수 있다. 읽기·출력은 그대로 두고 모으기만 한다 —
+# report_nonnumeric 이 덱 줄에서 찾아 키워드별로 ⚠️ 한 줄(미룬 일 A169, 사용자 결정 B17 「알림」과 같은 꼴). 정수값('2.0')은 모으지 않는다
+FRACTIONAL_SEEN = {}
+
+
+def _note_fractional(text, value):
+    if text not in FRACTIONAL_SEEN and len(FRACTIONAL_SEEN) < _NONNUMERIC_CAP:
+        FRACTIONAL_SEEN[text] = value
+
+
 def KooDynaFloat(value, default = 0.0):
     # 숫자 모양이 아닌 글('abc'·'1D' 등)은 예전처럼 기본값이다. 예전엔 D 지수(1.0D-3)도 조용히 기본값이 됐고,
     # '4.5+01' 같은 Fortran 꼴과 잘린 수('1.0000E+')는 원인 없는 ValueError 로 죽었다(2026-11-03)
@@ -81,7 +92,10 @@ def KooDynaInt(value, default = 0):
         # 기존에는 여기서 조용히 default(0)로 떨어져 SSID/SSTYP/SBOPT 등이 0 이 되는
         # 무언 손상이 있었다 → 정수값을 가진 실수 표기는 정수로 복원한다.
         try:
-            reValue = int(round(float(value)))
+            _f = float(value)
+            reValue = int(round(_f))
+            if _f != reValue:
+                _note_fractional(value.strip(), reValue)   # 정수 아닌 수를 반올림했다('1.5' → 2) — 알림 목록에(미룬 일 A169)
         except (TypeError, ValueError, OverflowError):
             reValue = default
             _note_nonnumeric(value.strip(), default)   # 조용한 기본값을 알림 목록에 — KooDynaFloat 와 같은 모음 알림(미룬 일 A146)

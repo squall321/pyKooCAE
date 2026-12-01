@@ -121,15 +121,8 @@ _NONNUM_KW_LINES = 20    # 키워드 줄 상한(넘으면 나머지는 키워드
 _NONNUM_PER_KW = 3       # 한 키워드 줄에 적는 글 수(넘으면 나머지는 개수만)
 
 
-def report_nonnumeric(dm, stage="덱 읽기"):
-    """KooDynaFloat·KooDynaInt(미룬 일 A146)가 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(KooOperator.NONNUMERIC_SEEN)을 dm(DynaManager)이 읽은 덱 줄에서 찾아
-    키워드별로 ⚠️ 한 줄 — 칸 번호·글·쓴 기본값·덱 줄(미룬 일 A82, 사용자 결정 B17 「알림」). 읽기·출력은 그대로다. 같은 키워드·글은
-    한 번, 키워드 줄은 _NONNUM_KW_LINES 까지. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다. 알린 글은 목록에서 뺀다."""
-    from KooCAEManager import KooOperator as _op
-    seen = dict(_op.NONNUMERIC_SEEN)
-    _op.NONNUMERIC_SEEN.clear()
-    if not seen:
-        return
+def _deck_cells(dm, seen):
+    """seen(글 → 값)의 글이 든 덱 칸 — ({키워드: {글: (칸 번호, 줄, 인클루드 파일)}}, 찾은 글 모음). 같은 키워드·글은 첫 칸만."""
     raw = getattr(dm, "_raw_keyword_dict", None) or {}
     fmts_all = getattr(dm, "_block_formats", None) or {}
     srcs = getattr(dm, "_include_sources", None) or {}
@@ -150,6 +143,25 @@ def report_nonnumeric(dm, stage="덱 읽기"):
                     if t in seen and t not in hits.setdefault(kw, {}):
                         hits[kw][t] = (j + 1, s.strip(), os.path.basename(str(sl[bi])) if bi < len(sl) and sl[bi] else "")
                         found.add(t)
+    return hits, found
+
+
+def report_nonnumeric(dm, stage="덱 읽기"):
+    """KooDynaFloat·KooDynaInt(미룬 일 A146)가 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(KooOperator.NONNUMERIC_SEEN)을 dm(DynaManager)이 읽은 덱 줄에서 찾아
+    키워드별로 ⚠️ 한 줄 — 칸 번호·글·쓴 기본값·덱 줄(미룬 일 A82, 사용자 결정 B17 「알림」). 읽기·출력은 그대로다. 같은 키워드·글은
+    한 번, 키워드 줄은 _NONNUM_KW_LINES 까지. 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등)은 한 줄로 모은다. 알린 글은 목록에서 뺀다.
+    KooDynaInt 가 정수로 읽는 칸의 정수 아닌 수를 반올림한 것(KooOperator.FRACTIONAL_SEEN — '1.5' → 2)도 같은 꼴로 알린다(미룬 일 A169) —
+    수는 실수 칸에도 흔해 같은 글이 여러 키워드에 있으면 그 줄에 적는다(정수로 읽은 칸이 어느 것인지 덱 확인)."""
+    from KooCAEManager import KooOperator as _op
+    seen = dict(_op.NONNUMERIC_SEEN)
+    _op.NONNUMERIC_SEEN.clear()
+    frac = dict(getattr(_op, "FRACTIONAL_SEEN", None) or {})
+    if frac:
+        _op.FRACTIONAL_SEEN.clear()
+        _report_fractional(dm, frac, stage)
+    if not seen:
+        return
+    hits, found = _deck_cells(dm, seen)
     rows = [(kw, ent) for kw, ent in hits.items() if ent]
     for kw, ent in rows[:_NONNUM_KW_LINES]:
         items = list(ent.items())
@@ -162,6 +174,30 @@ def report_nonnumeric(dm, stage="덱 읽기"):
     if rest:
         print(f"  ⚠️ 숫자 값 자리의 글을 기본값으로 읽었다({stage}) — 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등): "
               + ", ".join(f"'{t}' → {seen[t]}" for t in rest[:5]) + (f" 외 {len(rest) - 5}개" if len(rest) > 5 else ""))
+
+
+def _report_fractional(dm, frac, stage):
+    """KooDynaInt 가 정수로 읽는 칸의 정수 아닌 수를 반올림한 것(글 → 읽은 정수)을 키워드별로 ⚠️ 한 줄(미룬 일 A169). R16 은 I 형식 칸을
+    정수라고만 하고 소수가 든 글을 어떻게 읽는지 적지 않아 LS-DYNA 가 다르게 읽을 수 있다. 읽기·출력은 그대로(사용자 결정 B17 「알림」)."""
+    hits, found = _deck_cells(dm, frac)
+    many = {}
+    for ent in hits.values():
+        for t in ent:
+            many[t] = many.get(t, 0) + 1
+    rows = [(kw, ent) for kw, ent in hits.items() if ent]
+    for kw, ent in rows[:_NONNUM_KW_LINES]:
+        items = list(ent.items())
+        parts = [f"칸 {j} '{t}' → {frac[t]} ({src + ' ' if src else ''}줄 '{line[:80]}')"
+                 + (f" — 같은 글이 키워드 {many[t]}곳에 있다" if many[t] > 1 else "") for t, (j, line, src) in items[:_NONNUM_PER_KW]]
+        more = f" 외 {len(items) - _NONNUM_PER_KW}개" if len(items) > _NONNUM_PER_KW else ""
+        print(f"  ⚠️ *{kw}: 정수로 읽는 칸의 정수 아닌 수를 반올림해 읽었다({stage} — KMM 은 그 정수로 계산한다. R16 은 I 칸의 소수를 정하지 "
+              f"않아 LS-DYNA 는 다르게 읽을 수 있다 — 덱 확인) — " + " · ".join(parts) + more)
+    if len(rows) > _NONNUM_KW_LINES:
+        print(f"  ⚠️ … 정수로 읽는 칸의 정수 아닌 수가 든 키워드 {len(rows) - _NONNUM_KW_LINES}개 더(위 줄과 같은 꼴)")
+    rest = [t for t in frac if t not in found]
+    if rest:
+        print(f"  ⚠️ 정수로 읽는 값 자리의 정수 아닌 수를 반올림해 읽었다({stage}) — 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등): "
+              + ", ".join(f"'{t}' → {frac[t]}" for t in rest[:5]) + (f" 외 {len(rest) - 5}개" if len(rest) > 5 else ""))
 
 
 class _LongGuardMarks(dict):

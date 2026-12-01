@@ -18,6 +18,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
          벽으로 셌다 → 기준 덱 벽 수를 원문 벽까지(카드 세트로) 세어 가져온 벽을 그 뒤에 옮기고 가져온 D2R CODE 1·3 ENTNO 를 민다. 원문
          벽 블록을 카드 세트로 나눌 수 없으면 예전처럼 🔴(까닭을 맞게)
   [A173] 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 쓰지 않았다 → 쓴다(_ID 꼴은 그대로)
+  [A169] KooDynaInt 가 정수로 읽는 칸의 정수 아닌 수를 말없이 반올림했다('1.5' → 2) → 값은 그대로 두고 A146·A82 와 같은 키워드별 ⚠️
+         (같은 글이 다른 키워드에도 있으면 그 줄에 적는다). 정수값('2.0')은 알리지 않는다
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -344,7 +346,57 @@ def a173():
           and dump[0][1][4].split()[:1] == ["2"], f"rc={rc} {dump}")
 
 
-ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174, "a173": a173}
+# ---------------------------------------------------------------- A169
+def frac_lines(log, kw=None):
+    out = [ln for ln in log.splitlines() if "⚠️" in ln and "정수 아닌 수를 반올림해 읽었다" in ln]
+    return [ln for ln in out if f"*{kw}:" in ln] if kw else out
+
+
+def a169():
+    print("[A169] KooDynaInt 가 정수로 읽는 칸의 정수 아닌 수를 말없이 반올림했다('1.5' → 2, 은행가 반올림 '2.5' → 2) — A146·A82 와 같은 키워드별 ⚠️")
+    sec = lambda *v: "*SECTION_SOLID\n" + f10(1, *v)
+    deck = lambda s, extra="": ("*KEYWORD\n" + R.node_block(R.cubes(1)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + s + R.ELASTIC
+                                + extra + "*END\n")
+    d, rc, log = R.run("m7_a169", {"model.k": deck(sec("1.5", "2.5"))}, R.TRANS)
+    ss = frac_lines(log, "SECTION_SOLID")
+    check("[A169] *SECTION_SOLID ⚠️ 한 줄 — 칸 2 '1.5' → 2 · 칸 3 '2.5' → 2(은행가 반올림) · 덱 줄 · R16 근거(종료 코드 0, 읽기·출력 그대로)",
+          rc == 0 and len(ss) == 1 and "칸 2 '1.5' → 2" in ss[0] and "칸 3 '2.5' → 2" in ss[0] and "R16" in ss[0], f"rc={rc} {ss} " + log[-400:])
+    blk = R.kw_blocks(R.read(d, "model_trans.k"), "*SECTION_SOLID") or R.kw_blocks(R.read(d, "model_trans.k"), "*SECTION_SOLID_TITLE")
+    check("[A169]   출력은 그대로 — 단면 카드가 남는다", bool(blk), f"{blk}")
+    # 정수값 실수('2.0')·정수·숫자 아닌 글(A146 쪽 알림)은 이 알림을 내지 않는다
+    d, rc, log = R.run("m7_a169_whole", {"model.k": deck(sec("2.0", "0"))}, R.TRANS)
+    check("[A169] 그대로 — '2.0'(정수값 실수)·'0': 알림 없음", rc == 0 and not frac_lines(log), f"rc={rc} {frac_lines(log)}")
+    d, rc, log = R.run("m7_a169_text", {"model.k": deck(sec("x1", "q"))}, R.TRANS)
+    check("[A169] 그대로 — 숫자 아닌 글('x1')은 A146 알림만(기본값으로 읽었다), 반올림 알림 없음",
+          rc == 0 and not frac_lines(log) and any("기본값으로 읽었다" in ln for ln in log.splitlines()), f"rc={rc} {frac_lines(log)}")
+    # 같은 수가 실수 칸에도 있으면(ENDTIM 1.5) 두 키워드 줄에 '같은 글이 키워드 2곳' — 정수로 읽은 칸을 덱에서 확인하게
+    d, rc, log = R.run("m7_a169_many", {"model.k": deck(sec("1.5"), "*CONTROL_TERMINATION\n" + f10(1.5))}, R.TRANS)
+    ln2 = frac_lines(log)
+    check("[A169] 같은 글이 실수 칸(*CONTROL_TERMINATION ENDTIM)에도 있으면 그 줄에 '같은 글이 키워드 2곳에 있다'",
+          rc == 0 and len(ln2) == 2 and all("키워드 2곳" in ln for ln in ln2), f"rc={rc} {ln2}")
+    # 덱 밖 글(옵션 파일 값 등) — 함수 단위
+    code = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, os.environ.get("KMM_GEN") or sys.argv[1])
+from KooCAEManager.KooOperator import KooDynaInt
+from KooCAEManager.KooMeshImporter import report_nonnumeric
+class _D:
+    _raw_keyword_dict = {}
+v = [KooDynaInt("1.5"), KooDynaInt("2.5"), KooDynaInt("-1.5"), KooDynaInt("3.0"), KooDynaInt("1e3"), KooDynaInt("7")]
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    report_nonnumeric(_D(), "모드 처리")
+print("RESULT " + json.dumps({"v": v, "log": buf.getvalue()}, ensure_ascii=False))
+"""
+    rcf, got, logf = child(code)
+    got = got or {}
+    lg = got.get("log", "")
+    check("[A169] 덱 밖 값 — 읽은 값은 예전처럼(2·2·−2·3·1000·7), ⚠️ 한 줄에 '1.5' → 2·'2.5' → 2·'-1.5' → -2('3.0'·'1e3'·'7' 은 알리지 않는다)",
+          rcf == 0 and got.get("v") == [2, 2, -2, 3, 1000, 7] and lg.count("⚠️") == 1 and "'1.5' → 2" in lg and "'2.5' → 2" in lg
+          and "'-1.5' → -2" in lg and "3.0" not in lg and "1e3" not in lg, f"rc={rcf} {got} " + (logf or "")[-300:])
+
+
+ITEMS = {"a170": a170, "a171": a171, "a175": a175, "a178": a178, "a174": a174, "a173": a173, "a169": a169}
 
 
 def main():
