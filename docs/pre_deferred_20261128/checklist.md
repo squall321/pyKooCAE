@@ -237,15 +237,15 @@
 - [x] A166 (F1 발견) 1단계 AllNodes *SET_NODE_LIST 가 _dti.k 로 넘어가 단계마다 쌓임 · S · F3 → **F3 7d2b89f — DROP 이 *RemoveNodeSetbyID·*RemovePartSetbyID 를 적고 DTI 가 가리키는 카드가 없으면 지움(AllNodes 는 제목이 없어 이름 기준은 못 함). 바닥 접촉 파트 셋 DropContact_OuterParts 도 함께**
 - [x] A167 (M6 발견, 🔴 조용한 소실) *BOUNDARY_SPC_SET_ID(·PRESCRIBED_MOTION_NODE_ID·_RIGID_ID)가 덱 ID 를 경계 매니저 키로 — 같은 번호의 *BOUNDARY_SPC_NODE 가 rc 0 으로 사라짐 · S~M · F3 → **F3 669e834 — 겹치면 자동 번호 쪽을 새 번호로 옮기고 덱 번호·차례는 그대로, 덱 번호끼리는 새 키에 담음. DTI 가 dynain 경계를 합칠 때 덮던 길·IMPORT_MERGE_K 도. 겹친 덱의 DROP 은 뒤 SPC_BottomFix 번호가 하나 밀림**
 - [x] A168 (M6 발견) 얇은 셸 *PART_COMPOSITE 층 카드 B·TMID 일부 층만 적으면 목록 어긋남·기록기 IndexError · S · F3 → **F3 b55e600 — 빈 칸은 B 0.0·TMID 빈 칸·THICK 0.0 으로 자리를 지킴(모두 비거나 모두 적힌 덱은 바이트 그대로), MID 만 빈 층은 🔴 rc 1**
-- [ ] A169 (M6 발견) KooDynaInt 가 정수 아닌 실수를 말없이 반올림('1.5' → 2, 은행가 반올림) · S
-- [ ] A170 (M6 발견) REMESH 가 대상 아닌 PID(없음·사면체 아님·재질 없음)를 건너뛸 때 🔴 없이 rc 0 · S
+- [x] A169 (M6 발견) KooDynaInt 가 정수 아닌 실수를 말없이 반올림('1.5' → 2, 은행가 반올림) · S → **M7 50fb5199 — 값은 그대로, 키워드별 ⚠️('2.0' 은 안 알림, 같은 글이 여러 곳이면 「키워드 N곳」). R16 은 I 칸을 정수라고만 함. SBOPT 는 이미 _OptNum 이라 이 길 아님, 장치 437·실제 덱 25 에서 0건**
+- [x] A170 (M6 발견) REMESH 가 대상 아닌 PID(없음·사면체 아님·재질 없음)를 건너뛸 때 🔴 없이 rc 0 · S → **M7 b9d6bbb9 — 건너뛴 PID 마다 🔴, 하나도 못 하면(모두 건너뜀·*PID 없음) (종료 코드 1)·_remesh.k 안 씀(KCR 은 결정적 실패로 재시도 안 함 확인), 일부면 🔴 요약 + rc 0**
 - [x] A159 (의심 e17b) large-scale 누적이 이어지지 않는 듯 — Step2+ 의 dynaintoinitial.txt·*Inputfile 이 원래 model_file(LargeScaleDOEManager) · KCR → **C7 2df488b — 의심보다 넓었다: 배열 작업이 KMM 을 '--input=<옵션>' 으로 불러 KMM 이 그 글을 파일 이름으로 읽다 rc 1 — large-scale 은 1 단계부터 어느 작업도 돌 수 없었다(KMM 은 처음부터 --input 을 안 받음, git 기록 확인). 고침: 옵션 파일 이름으로 부르고, DROP 은 RunDirectoryMode·RunID 1 로 단계 폴더 Run_1 에, 2 단계부터 앞 단계 Run_1 의 KMM DTI 설정으로 만든 Output/DropSet_dti.k 를 입력으로(누적 러너와 같은 뜻 — 시험이 누적 러너 결과와 대조). F3 지시 줄·*OriginShift 도 이어짐. build_dynain_to_initial_config 는 쓰는 곳이 없어 지움(리포 밖 사용 없음 확인). 앞 단계 DTI 결과가 없으면 그 작업은 ❌(원본 모델로 돌아가지 않음)**
-- [ ] A171 (F2 발견) DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM 점을 안 옮김(TRANSFORM 은 cs_trsf 로 옮김) — 국부 좌표계 원점이 제자리 · S
-- [ ] A172 (F2 발견) 원문 강체벽(KMM 이 해석 안 하는 꼴)의 회전·거울·배율은 덱 그대로 + ⚠️(ORTHO D1~D3·MOTION VX~VZ·DEFORM·PRISM/FINITE 거울 모서리) — 평행 이동만 옮김 · S~M
-- [ ] A173 (F2 발견) 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 안 씀 · S
-- [ ] A174 (F2 발견) IMPORT_MERGE_K M3 규칙(기준 덱에 원문 벽이 있으면 가져온 벽 🔴) 까닭 문구가 A154 뒤로 안 맞음 — 풀려면 _merge_raw_d2r 가 원문 벽 수까지 ENTNO 를 밀어야. _raw_blocks(…, "RIGIDWALL_") 가 FORCE_TRANSDUCER 도 원문 벽으로 셈 · S
-- [ ] A175 (F2 발견) DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 씀(원문 벽 끼워 쓰기 없음) — 원문 벽이 앞인 덱은 D2R ENTNO 차례가 다름 · S
-- [ ] A178 (F2 발견, 예전과 같은 한계) *INCLUDE 안의 강체벽은 덱 차례에서 본 파일 벽 뒤로 감 · S
+- [x] A171 (F2 발견) DROP 원점 이동이 *DEFINE_COORDINATE_SYSTEM 점을 안 옮김(TRANSFORM 은 cs_trsf 로 옮김) — 국부 좌표계 원점이 제자리 · S → **M7 cf0cfe50 — *DEFINE_COORDINATE_SYSTEM(_TITLE) O·L·P 점을 옮김(CIDL 이 있으면 기준 좌표계를 따라감), _VECTOR 는 방향뿐(R16 원점 (0,0,0))·_NODES 는 절점을 따라가 그대로, _IGES 는 덱 그대로 + ⚠️**
+- [x] A172 (F2 발견) 원문 강체벽(KMM 이 해석 안 하는 꼴)의 회전·거울·배율은 덱 그대로 + ⚠️(ORTHO D1~D3·MOTION VX~VZ·DEFORM·PRISM/FINITE 거울 모서리) — 평행 이동만 옮김 · S~M → **M7 cd66e9d2 — 회전·거울에서 원문 벽 점은 A·x+b, ORTHO d·MOTION VX~VZ 는 Q·v, 거울은 유한 평면(FINITE·FLAT·PRISM)의 m = n × l 이 뒤집혀 원점을 LENM 쪽으로. 배율·거울 + DEFORM 원기둥 돌림 곡선은 덱 그대로 + ⚠️**
+- [x] A173 (F2 발견) 리더 덤프(_dump.k)가 번호 없는 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY 의 DISPLAY 카드를 안 씀 · S → **M7 d36961b2 — 덤프 조건 > 4 → > 3**
+- [x] A174 (F2 발견) IMPORT_MERGE_K M3 규칙(기준 덱에 원문 벽이 있으면 가져온 벽 🔴) 까닭 문구가 A154 뒤로 안 맞음 — 풀려면 _merge_raw_d2r 가 원문 벽 수까지 ENTNO 를 밀어야. _raw_blocks(…, "RIGIDWALL_") 가 FORCE_TRANSDUCER 도 원문 벽으로 셈 · S → **M7 759bc4f5 — 규칙을 풂: 기준 덱 벽 수를 원문 벽까지(R16 카드 세트) 세어 가져온 벽을 그 뒤에, 가져온 D2R CODE 1·3 ENTNO 도 그만큼 밈(예전 🔴 rc 3 → rc 0). FORCE_TRANSDUCER 는 벽으로 안 셈, 카드 세트로 못 나누는 원문 벽 블록만 🔴(문구 바로잡음)**
+- [x] A175 (F2 발견) DECOMPOSE_K(globals.k)가 해석한 벽 뒤에 원문 벽을 씀(원문 벽 끼워 쓰기 없음) — 원문 벽이 앞인 덱은 D2R ENTNO 차례가 다름 · S → **M7 5fb9315c — globals.k 도 A154 덱 차례 기록기, 덱 자리에 쓴 원문 블록은 원문 꼬리에서 뺌, globals_after.k 로 갈 원문 벽은 예전처럼 + ⚠️**
+- [x] A178 (F2 발견, 예전과 같은 한계) *INCLUDE 안의 강체벽은 덱 차례에서 본 파일 벽 뒤로 감 · S → **M7 f86a166f — 리더(ReadKeywordsfromFile)가 블록마다 덱 읽는 자리를 적어 인라인 인클루드 벽을 *INCLUDE 자리 차례로(겹친 인클루드도). 보존 인클루드는 *INCLUDE 줄이 출력 끝이라 못 고침 — KMM 벽보다 앞이고 덱에 D2R CODE 1·3 이 있을 때만 ⚠️**
 - [x] A179 (F3 발견) DWI 공 중심 z 가 모델 전체 zMax — 판보다 높은 다른 파트가 있으면 BoundaryDistance 가 그 틈보다 작을 때 충격 자리 요소가 여전히 강체(덱으로 재현) · S~M · F4 → **F4 cf438bd — 충격점 = (LocationX·Y, 그 연직선 아래 시편 윗면 z — KooElement.element_top_z_at·_DwiImpactPointZ), OutsideRigidElement·Part·DampingSpring 셋. 시편 윗면이 zMax 와 같으면 바이트 그대로, 아래에 시편이 없으면 zMax + 알림. 충격체 자리는 예전대로 zMax 위(B50)**
 - [x] A180 (F3 발견) DWI 벽 처방 운동 곡선 *DEFINE_CURVE 가 단계마다 하나씩 쌓임 · S · F4 → **F4 f75e4c5 — DWI 가 *RemoveCurvebyID 를 적고(덱 곡선은 안 적음) DTI 는 남은 카드가 안 쓸 때만 지움(쓰면 ⚠). DROP 은 곡선을 안 만들고 THERM 램프는 이름으로 지워짐, THERM Ambient 는 쌓임(A190)**
 - [x] A181 (F3 발견) *BOUNDARY_SPC_NODE_ID 의 덱 ID 가 자동 번호로 다시 매겨짐(사라지지는 않음) · KooBoundaryNodeManager.OffsetID 는 없는 속성 boundary.id 를 쓰는 죽은 코드 · S · F4 → **F4 e5cbc20 — CreateBoundarySPCNodewithID 로 덱 번호를 지킴(겹치면 A167 규칙, 빈 칸은 자동 번호). 뒤 자동 번호가 밀려 DROP SPC_BottomFix 2 → 101. OffsetID 는 CombineManager(리포 어디서도 안 불림)에서만 닿는 죽은 코드라 손대지 않음**
@@ -255,12 +255,21 @@
 - [x] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M → **C7 1a557ab — submit 실패 길에서 jobs.json 에 unsubmitted(못 낸 단계·자원·data_root·runner_config sha256)를 남기고, rerun 이 앞 단계가 끝난 뒤 같은 설정으로 스크립트·단계 폴더를 만들어 afterok 사슬로 냄. runner_config 가 바뀌었으면 🔴 로 멈춤, 옛 기록은 예전 그대로**
 - [x] A184 (C7 발견, 🔴 조용한 실패) large-scale 이 시나리오의 THERM·IMPACT·VIB 단계도 말없이 DROP 설정으로 돈다 — submit 에서 막거나 알리기 · S → **C8 6a993779 — large-scale 은 DROP 만 지원(코드 확인). DROP 아닌 스텝(THERM·IMPACT·VIBRATION·REMAP)이 있으면 submit --mode large-scale·LargeScaleDOEManager 홀로·validate-scenario --mode large-scale(새 옵션, 기본 cumulative) 이 🔴 한 줄(일반 submit --mode cumulative 안내) 뒤 종료 1, 아무것도 만들지 않음**
 - [x] A185 (C7 발견) large-scale 이 preserve_includes·part_doe 이동을 단계 설정에 안 넘기고 상대 *INCLUDE 도 안 옮김 · S~M → **C8 83fabc9c — 누적 러너와 대조해 빠진 셋(doe_part_moves·preserve_includes·스텝 thermal_carry)을 넘김 — 🔴 part_doe DOE 들이 이동 없이 같은 덱으로 돌던 조용한 중복. 상대 *INCLUDE 는 KMM 이 덱에 풀어 담아 옮길 것 없음**
-- [x] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S → **C8 701fb60c — 🔴 더 큰 것을 찾음: 모델 폴더가 읽기 전용이면 리더 덤프 쓰기에서 PermissionError 로 KMM 종료 1 → 누적 러너·large-scale 모두 1 단계 DOE 전부 실패. 부산물은 읽는 곳 없음(strace), 동시 쓰기는 해석 입력에 안 닿음(DOE 넷 동시 = 차례 실행과 같음). KMM: RunDirectoryMode 이고 마지막 모드가 DROP·DWI·THERM·VIB 면 덤프는 os.devnull, 기본 출력(인클루드 사본 포함)은 안 씀 — Run 폴더 파일은 바이트 같음. 노드에서 풀리려면 v143 빌드**
+- [ ] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S → **C8 701fb60c 고침은 12-02 되돌림 — 기본 출력(<모델>_drop.k)을 아예 안 쓰게 해서, 통과 인클루드 덱(IGA 등)의 *INCLUDE 를 지키는 유일한 출력(test_pre_deferred_r2 [A02]·[A87])을 없앴다(C8 회귀 목록에 r2 가 없어 놓침). 다시 할 때: 리더 덤프만 os.devnull 로, 기본 출력은 그대로 쓰되 RunDirectoryMode 에서 쓰기 실패(읽기 전용 폴더)는 ⚠️ 로 넘기는 쪽. 읽기 전용 모델 폴더에서 1 단계가 모두 실패하는 것은 v142 부터 있던 결함으로 그대로**
 - [x] A187 (C7 발견, 보고만) Runner/DirectInputWorkflow.py(KCR 이 안 부르는 옛 도구)도 '--input=' 꼴이라 돌지 않음 · S → **C8 보고만 — KooChainRun·Runner 어디서도 import 안 함, 빌드 스크립트 --include-module 로 묶여만 있음, 부르는 곳은 Examples 의 --dry-run 하나. .k 모델을 --input= 으로 넘기는 다른 꼴이라 C7 처럼 고칠 대상 아님. 뺄지는 B28(죽은 코드 — 보고만) 정책**
 - [x] A188 (C7 발견) large-scale 에서 KooChainRun health 가 finish-step 기록이 없으면 덱 없이 판정 — 이제 Run_1/DropSet.k 로 잡을 수 있음 · S → **C8 8bdeb4f8 — 덱은 provenance 덱 → 없으면 Run_1/DropSet.k → 둘 다 없으면 예전대로. health <runner_config>·runid/Step 둘 다, 판정 규칙(KCR_HEALTH) 그대로**
 - [ ] A189 (F4 발견, 예전부터) KMM 이 새로 매기는 곡선 번호(maxid+1)가 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE 번호를 비켜 가지 않아 같은 LCID 가 두 벌(probe: 곡선 1·5·6 + 원문 FUNCTION 7 → DWI 벽 곡선 7) · S
 - [ ] A190 (F4 발견, 물리 오류) THERM → THERM 에서 앞 단계 KMM Ambient(Ambient_temp_curve·*BOUNDARY_CONVECTION_SET·_TEMPERATURE_SET·그 셋)가 남아 2 단계부터 대류가 두 번 걸림(THERM → DROP 에도 남음) — 새 THERM 단계가 Ambient 를 걸면 앞 단계 KMM Ambient 를 지우는 보수적 규칙으로 · S~M
 - [ ] A191 (C8 발견) preserve_includes 를 Designer 가 runner_config 로 옮기지 않음(손으로 넣어야만 쓰임) · DROP RunDirectoryMode 에서 보존 인클루드 파트를 요소가 쓰면 KMM 종료 3(알려진 A87 한계, 누적·large-scale 같음) · REMESH_TETRA 오류 문구가 scenario.json 의 preserve_includes 를 고치라고 잘못 안내 · S
+- [ ] A192 (M7 발견, 예전부터) CIDL 이 *DEFINE_COORDINATE_VECTOR 좌표계를 가리키는 좌표계는 평행 이동을 따라가지 않음(TRANSFORM 도) · S
+- [ ] A193 (M7 발견) IMPORT_MERGE_K 에서 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER 블록은 여전히 못 옮김(🔴 rc 3) — RWID·TID 를 밀면 옮길 수 있음 · S
+- [ ] A194 (M7 발견) A172 원문 벽 등방 배율도 길이 칸(LENL·LENM·반지름·높이)을 함께 바꾸면 옮길 수 있음 — 지금은 덱 그대로 + ⚠️ · S
+- [ ] A195 (M7 발견, 주석만) _ID 꼴 FLAT_DISPLAY 덤프의 DISPLAY 카드 머리 주석이 틀림 · S
+- [ ] A196 (M7 발견, 미확인) REMESH 의 *PID 에 같은 PID 를 두 번 쓰는 경우 · S
+- [ ] A197 (KCR 리뷰 r03, 🔴 조용한 손상) large-scale 시나리오가 둘이면 runid 단계 폴더가 겹쳐 둘째 시나리오가 첫째의 step_config.txt 를 덮음 — 첫째 시나리오 배열이 둘째 설정(자세)으로 돈다, 지금은 ⚠️ 한 줄·종료 0 · S~M
+- [ ] A198 (KCR 리뷰 r01) scratch_run 켠 large-scale 단계 마무리(finish-step, A88)가 deep_report.sh RUN_DIR·provenance·health 에 scratch 경로를 박아 postprocess --deep 이 종료 1 · S
+- [ ] A199 (KCR 리뷰 r02) large-scale submit 이 단계 배열을 낸 뒤(조절 기다림 밖) Ctrl-C 를 받으면 jobs.json 이 없어 낸 배열이 기록 없이 돈다(stop·rerun 이 못 찾음) · S
+- [ ] A200 (KCR 리뷰 r04) harvest --from-scenario(A176)가 sampling.method 를 보지 않고 parts·cases 를 모두 읽어 prepare 가 옮기지 않는 파트도 기준 파트로(explicit: prepare [2] · harvest [9, 2]) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -293,7 +302,11 @@
 - [x] F3 → main(d5f8928 — KooDynaAdvancedModification·KooMeshImporter·kmm_catalog 가 F2 와 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 f3·f2·f1·cumulative_chain 등 통과)
 - [x] C7 → main(1a557ab — KCR 만, 다시 얹은 나무에서 KCR 시험 18개 통과)
 - [x] F4 → main(bb317ac — KMM 만, 다시 얹은 나무에서 f4·f3·f1·f2·cumulative_chain·thermal_chain 등 통과)
-- [x] C8 → main(8bdeb4f8 — KCR + KooMeshModifier.py 17줄·KooMeshImporter 1줄, 다시 얹은 나무에서 KCR·KMM 시험 38개 통과)
+- [x] C8 → main(8bdeb4f8 — KCR + KooMeshModifier.py 17줄·KooMeshImporter 1줄, 다시 얹은 나무에서 KCR·KMM 시험 38개 통과) — A186(701fb60c)은 12-02 되돌림(위 A186, r2 [A02]·[A87] 실패)
+- [x] M7 → main(3b41f30b — KooMeshImporter·kmm_catalog 가 C8 과 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 KMM 시험 43개·말뭉치 23 같음 — r2 는 A186 되돌림 뒤 다시 돌려 통과)
+- [ ] M8(A189·A190) — 12-02 주간 한도로 커밋 없이 멈춤(작업 트리 worktree-agent-ac39eebfc103d34ae, 사본 /data/koopark/Test_pre_deferred_20261128/m8_wip_20261202/). 12-05 01:00 UTC 뒤 같은 에이전트로 잇기
+- [ ] 둘째 차례 적대 리뷰 — KCR 은 r01~r05 까지 하고 한도로 멈춤(A197~A200, r05 대조는 맞음), KMM(리더 핵심 M7 A178 포함)은 아직. 12-05 뒤
+- [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
 
