@@ -143,21 +143,6 @@ class KooMeshModifier(KooSimulationGenerator):
         self.inputFileName = None
         self.inputObjFileName = None 
 
-    # RunDirectoryMode 면 결과 덱을 Run_<id>/ 에 쓰는 모드 (DropSet.k·DropWeightImpactTestSet.k·ThermalSet.k·VibrationSet.k)
-    RUN_FOLDER_MODES = ("DROP_ATTITUDE", "DROP_WEIGHT_IMPACT_TEST", "THERMAL_LOAD", "VIBRATION_LOAD")
-
-    def _RunFolderOnly(self):
-        """RunDirectoryMode 이고 마지막 모드가 Run 폴더에 결과 덱을 쓰면 True — 그때 입력 옆 리더 덤프(<모델>_dump.k)·기본 출력
-        (<모델><접미사>.k)은 읽는 곳이 없는 부산물이다. KCR 처럼 여러 작업이 같은 원래 모델을 입력으로 함께 돌면 같은 파일을 함께 썼고,
-        모델 폴더가 읽기 전용이면 그 쓰기에서 멈췄다(미룬 일 A186). 마지막 모드가 아니면(뒤 모드 결과는 기본 출력에만) 예전 그대로."""
-        return bool(self.advancedModification.runDirectoryMode and self.modeList
-                    and self.modeList[-1] in self.RUN_FOLDER_MODES)
-
-    def ImportBaseFile(self, fileName=""):
-        if self._RunFolderOnly():   # 리더 덤프를 입력 옆에 쓰지 않는다(A186 — 위 _RunFolderOnly)
-            self.dynaImporter.dumpPath = os.devnull
-        super().ImportBaseFile(fileName)
-
     def GenerateMetaData(self):
         metaData = self.advancedModification.dynaImporter.metaData
 
@@ -3664,8 +3649,6 @@ class KooMeshModifier(KooSimulationGenerator):
         import time
         if getattr(self, '_skip_default_write', False):
             print("Default WriteModifiedFile skipped (DECOMPOSE_K / MERGE_K mode handled output)")
-        elif self._RunFolderOnly():
-            print("RunDirectoryMode — 결과는 Run 폴더 덱이라 입력 옆 기본 출력(<모델>" + additionalword + ".k)은 쓰지 않는다")
         else:
             print("Write LS-Dyna Modified File")
             starttime = time.time()
