@@ -266,10 +266,17 @@
 - [ ] A194 (M7 발견) A172 원문 벽 등방 배율도 길이 칸(LENL·LENM·반지름·높이)을 함께 바꾸면 옮길 수 있음 — 지금은 덱 그대로 + ⚠️ · S
 - [ ] A195 (M7 발견, 주석만) _ID 꼴 FLAT_DISPLAY 덤프의 DISPLAY 카드 머리 주석이 틀림 · S
 - [ ] A196 (M7 발견, 미확인) REMESH 의 *PID 에 같은 PID 를 두 번 쓰는 경우 · S
-- [ ] A197 (KCR 리뷰 r03, 🔴 조용한 손상) large-scale 시나리오가 둘이면 runid 단계 폴더가 겹쳐 둘째 시나리오가 첫째의 step_config.txt 를 덮음 — 첫째 시나리오 배열이 둘째 설정(자세)으로 돈다, 지금은 ⚠️ 한 줄·종료 0 · S~M
-- [ ] A198 (KCR 리뷰 r01) scratch_run 켠 large-scale 단계 마무리(finish-step, A88)가 deep_report.sh RUN_DIR·provenance·health 에 scratch 경로를 박아 postprocess --deep 이 종료 1 · S
-- [ ] A199 (KCR 리뷰 r02) large-scale submit 이 단계 배열을 낸 뒤(조절 기다림 밖) Ctrl-C 를 받으면 jobs.json 이 없어 낸 배열이 기록 없이 돈다(stop·rerun 이 못 찾음) · S
-- [ ] A200 (KCR 리뷰 r04) harvest --from-scenario(A176)가 sampling.method 를 보지 않고 parts·cases 를 모두 읽어 prepare 가 옮기지 않는 파트도 기준 파트로(explicit: prepare [2] · harvest [9, 2]) · S
+- [ ] A197 (KCR 리뷰 r03, 🔴 조용한 손상) large-scale 시나리오가 둘이면 runid 단계 폴더가 겹쳐 둘째 시나리오가 첫째의 step_config.txt 를 덮음 — 첫째 시나리오 배열이 둘째 설정(자세)으로 돈다, 지금은 ⚠️ 한 줄·종료 0 · S~M · C9
+- [ ] A198 (KCR 리뷰 r01) scratch_run 켠 large-scale 단계 마무리(finish-step, A88)가 deep_report.sh RUN_DIR·provenance·health 에 scratch 경로를 박아 postprocess --deep 이 종료 1 · S · C9
+- [ ] A199 (KCR 리뷰 r02) large-scale submit 이 단계 배열을 낸 뒤(조절 기다림 밖) Ctrl-C 를 받으면 jobs.json 이 없어 낸 배열이 기록 없이 돈다(stop·rerun 이 못 찾음) · S · C9
+- [ ] A200 (KCR 리뷰 r04) harvest --from-scenario(A176)가 sampling.method 를 보지 않고 parts·cases 를 모두 읽어 prepare 가 옮기지 않는 파트도 기준 파트로(explicit: prepare [2] · harvest [9, 2]) · S · C9
+- [ ] A201 (KCR 리뷰 r10 (2) = K11, 문서) `health runner_config.json` 은 invalid 단계가 있어도 끝 코드 0 인데 매뉴얼 submit.md:188 이 1 처럼 읽힘 — 문구만(끝 코드 바꾸기는 B51) · S · C9
+- [ ] A202 (KCR 리뷰 r12 = K09, 🔴 조용한 손상·예전부터, C7 뒤 실제로 도는 길) scratch → NFS 복사가 실패해도 scratch 를 지우고 종료 0, NFS 엔 .lock 만(dynain 유실) — LargeScaleDOEManager 640-657·944·953 · S~M · C9
+- [ ] A203 (KCR 리뷰 r07 = K06, 🔴 조용한 실패) health 판정을 적용하는 캠페인에서 finish-step 이 rc 2·126·127 로 못 돌면 경고만 하고 .lock — 다음 단계 afterok 가 풀림 · S · C9
+- [ ] A204 (KCR 리뷰 r06 = K05) large-scale rerun(A177 길)이 배열을 낸 뒤 Ctrl-C 면 jobs.json 에 그 배열이 없고 다시 rerun 하면 겹쳐 돌며 rerun_r001_ 스크립트를 덮음(A199 와 뿌리 같음) · S · C9
+- [ ] A205 (KCR 리뷰 r10·r11 = K08) large-scale 판정 켜는 조건이 문서와 다름 — `"health": {}` 를 Designer 가 버림, KCR_HEALTH=on 을 finish-step 줄이 안 봄 · S · C9
+- [ ] A206 (KCR 리뷰 r09 = K07) 인클루드 읽기 순간 오류(EIO)를 A115 분류기가 결정적 실패로 봐 재시도 안 함(KMM 메시지에 [Errno 가 없음) · S · C9
+- [ ] A207 (KCR 리뷰 r11 b = K10) .report_root 보기 Run_* 에 health 를 주면 A188 덱을 안 씀(링크를 안 풂) · S · C9
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -305,7 +312,8 @@
 - [x] C8 → main(8bdeb4f8 — KCR + KooMeshModifier.py 17줄·KooMeshImporter 1줄, 다시 얹은 나무에서 KCR·KMM 시험 38개 통과) — A186(701fb60c)은 12-02 되돌림(위 A186, r2 [A02]·[A87] 실패)
 - [x] M7 → main(3b41f30b — KooMeshImporter·kmm_catalog 가 C8 과 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 KMM 시험 43개·말뭉치 23 같음 — r2 는 A186 되돌림 뒤 다시 돌려 통과)
 - [ ] M8(A189·A190) — 12-02 주간 한도로 커밋 없이 멈춤(작업 트리 worktree-agent-ac39eebfc103d34ae, 사본 /data/koopark/Test_pre_deferred_20261128/m8_wip_20261202/). 12-05 01:00 UTC 뒤 같은 에이전트로 잇기
-- [ ] 둘째 차례 적대 리뷰 — KCR 은 r01~r05 까지 하고 한도로 멈춤(A197~A200, r05 대조는 맞음), KMM(리더 핵심 M7 A178 포함)은 아직. 12-05 뒤
+- [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
+- [ ] 둘째 차례 KMM 적대 리뷰(리더 핵심 M7 A178 포함, 넓힌 실제 덱 대조) — 12-11 시작
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
@@ -362,6 +370,7 @@
 | B48 | (Z2) REMESH_TETRA 뒤 파트 절점을 모두 담은 *SET_NODE 를 새 절점으로 바꿀지(요소 셋은 그렇게 함) — 지금은 지운 절점만 뺌 | 새 절점으로 / 빼기만(현행) | 사용자 판단 |
 | B49 | (F3) DWI DampingSpring 이 아무것도 자르지 않아도 경계 요소의 바깥 절점(판 둘레)에 댐퍼·SPC 를 닮, 같은 절점에 댐퍼가 경계 요소 수만큼 겹침 | 잘라 낸 경계에만·절점마다 하나 / 그대로 | 사용자 판단 |
 | B50 | (F4) DWI 충격체 자리는 모델 zMax 위 — 충격 자리 아닌 곳에 더 높은 파트가 있으면 충격체가 떠서 TFinal 안에 안 닿을 수 있음(probe: 틈 2, 1.43 ms 뒤 닿음 > TFinal 0.1 ms). 지금은 BoundaryDistance≠0 일 때만 ⚠️ | 충격 위치에서 처음 닿는 높이로 배치(옆 높은 파트와 첫 순간 겹침 검사 필요) / 그대로 + 늘 ⚠️ | 사용자 판단 |
+| B51 | (KCR 리뷰 K11) `health runner_config.json`(캠페인 판정)이 invalid 단계가 있어도 끝 코드 0 — 단계 폴더 하나로 주면 1 | 캠페인도 invalid 면 1 / 그대로 0(문구만 고침) | 그대로 + 문구(현행) |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
