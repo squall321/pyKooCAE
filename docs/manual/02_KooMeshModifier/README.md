@@ -133,17 +133,17 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 등록부(`*Mode` 파서의 `self.modeList.append` 33곳)와 디스패치(`GenerateModifiedFile` 의 `if mode == "..."` 33 갈래) 기준 33개 모드다.
 한 줄 설명과 분류는 `KooMeshModifier --help`(정본, `occProject/Generators/KooCLIHelp/kmm_catalog.py` 의 `summary`·`category`)를 따르고,
 문서링크는 모드별 상세 문서(`modes/<카테고리>/<모드>.md`)다. 예전 판의 「31개」·「상세 문서 미작성」 은 낡은 표기다 —
-`RIGID_DROP_ENDTIME`(v132)·`PART_TRANSLATE` 가 뒤에 더해졌고, 이 둘은 아직 전용 페이지가 없어 `--help` 가 정본이다
+`RIGID_DROP_ENDTIME`(v132)·`PART_TRANSLATE` 가 뒤에 더해졌고, 이 둘의 전용 페이지는 2026-12-12(미룬 일 A226)에 썼다
 (`RIGID_DROP_ENDTIME` 의 설계·결정은 `docs/rigid_drop_endtime_20261107/`·`docs/rigid_drop_endtime_v133_20261107/`).
 
 | # | 모드명(`*Mode` 표기) | 카테고리 (도움말 분류) | 한줄 설명 (도움말) | 핸들러 | 문서링크 |
 |---|---|---|---|---|---|
 | 1 | `DROP_ATTITUDE` | drop_impact (낙하·충격) | 제품 낙하 해석 덱 생성 — 자세(오일러각)·높이·바닥판·접촉 자동 구성 | `GenerateDropAttitude` | [drop_impact/DROP_ATTITUDE.md](modes/drop_impact/DROP_ATTITUDE.md) |
 | 2 | `DROP_WEIGHT_IMPACT_TEST` | drop_impact (낙하·충격) | 낙추(충격추) 시험 덱 — 구·다단 실린더 충격추를 모델 위 지점에 떨어뜨림 | `GenerateDropWeightImpactTest` | [drop_impact/DROP_WEIGHT_IMPACT_TEST.md](modes/drop_impact/DROP_WEIGHT_IMPACT_TEST.md) |
-| 3 | `RIGID_DROP_ENDTIME` | drop_impact (낙하·충격) | 강체 낙하 사전 해석 — 질량특성·외곽면(OBJ)·볼록 껍질로 각도별 종료 시간(ENDTIM) 표를 만든다 | `GenerateRigidDropEndtime` | (전용 페이지 없음 — `--help` 정본) |
+| 3 | `RIGID_DROP_ENDTIME` | drop_impact (낙하·충격) | 강체 낙하 사전 해석 — 질량특성·외곽면(OBJ)·볼록 껍질로 각도별 종료 시간(ENDTIM) 표를 만든다 | `GenerateRigidDropEndtime` | [drop_impact/RIGID_DROP_ENDTIME.md](modes/drop_impact/RIGID_DROP_ENDTIME.md) |
 | 4 | `VIBRATION_LOAD` | loads (하중) | 진동 하중 — 하중곡선 × 파트별 계수로 LOAD_BODY/LOAD_NODE 생성 | `GenerateVibrationLoad` | [loads/VIBRATION_LOAD.md](modes/loads/VIBRATION_LOAD.md) |
 | 5 | `THERMAL_LOAD` | loads (하중) | 열 하중 — 균일 온도 변화 열응력 또는 IC 발열(ICPower) 2-pass | `GenerateThermalLoad` | [loads/THERMAL_LOAD.md](modes/loads/THERMAL_LOAD.md) |
-| 6 | `RIGIDIFY_SMALL_DT` | mesh_ops (메시) | stable dt 가 작은 요소를 강체 파트로 분리하고 접촉에서 제외 | `GenerateRigidifySmallDT` | [mesh_ops/RIGIDIFY_SMALL_DT.md](modes/mesh_ops/RIGIDIFY_SMALL_DT.md) |
+| 6 | `RIGIDIFY_SMALL_DT` | mesh_ops (메시) | stable dt 가 작은 요소를 강체 파트로 분리 (접촉·셋 정의는 그대로) | `GenerateRigidifySmallDT` | [mesh_ops/RIGIDIFY_SMALL_DT.md](modes/mesh_ops/RIGIDIFY_SMALL_DT.md) |
 | 7 | `ERODING_MIN_DT` | mesh_ops (메시) | 요소 삭제(erosion) 최소 dt 설정 — MAT_ADD_EROSION 류 | `GenerateErodingMinDT` | [mesh_ops/ERODING_MIN_DT.md](modes/mesh_ops/ERODING_MIN_DT.md) |
 | 8 | `REMESH_TETRA` | mesh_ops (메시) | 지정 파트를 품질 좋은 사면체로 재메시 (공유 절점 유지) | `GenerateRemeshTetra` | [mesh_ops/REMESH_TETRA.md](modes/mesh_ops/REMESH_TETRA.md) |
 | 9 | `DEFEATURE_MESH` | mesh_ops (메시) | 짧은 모서리(작은 형상) 제거로 메시 단순화 | `GenerateDefeatureMesh` | [mesh_ops/DEFEATURE_MESH.md](modes/mesh_ops/DEFEATURE_MESH.md) |
@@ -159,7 +159,7 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 | 19 | `WARPED_TO_INITIAL_STRESS_PART` | material_part (파트·재료) | 워피지를 형상 대신 초기 응력으로 부여 | `GenerateWarpedtoInitialStressPart` | [material_part/WARPED_TO_INITIAL_STRESS_PART.md](modes/material_part/WARPED_TO_INITIAL_STRESS_PART.md) |
 | 20 | `DIMENSIONAL_TOLERANCE` | material_part (파트·재료) | 파트 치수 공차 DOE — 목록/정규분포/LHS 로 파트 크기 변형 케이스 생성 | `GenerateDimensionalTolerance` | [material_part/DIMENSIONAL_TOLERANCE.md](modes/material_part/DIMENSIONAL_TOLERANCE.md) |
 | 21 | `TRANSFORM` | doe_transform (DOE·변환) | 모델 전체 이동·회전·스케일·미러 | `Transform` | [doe_transform/TRANSFORM.md](modes/doe_transform/TRANSFORM.md) |
-| 22 | `PART_TRANSLATE` | doe_transform (DOE·변환) | 특정 파트만 이동 (이동 유지 — 뒤 모드가 이동된 형상 사용) | `GeneratePartTranslate` | (전용 페이지 없음 — `--help` 정본) |
+| 22 | `PART_TRANSLATE` | doe_transform (DOE·변환) | 특정 파트만 이동 (이동 유지 — 뒤 모드가 이동된 형상 사용) | `GeneratePartTranslate` | [doe_transform/PART_TRANSLATE.md](modes/doe_transform/PART_TRANSLATE.md) |
 | 23 | `TRANSLATION_DOE` | doe_transform (DOE·변환) | 파트 위치 DOE — 파트별 이동량 목록마다 .k 한 개씩 (원복) | `GenerateTranslationDOE` | [doe_transform/TRANSLATION_DOE.md](modes/doe_transform/TRANSLATION_DOE.md) |
 | 24 | `PART_LOCATION_DOE` | doe_transform (DOE·변환) | 파트 배치 DOE — 마스크 파트 안 격자/샘플 위치에 파트 배치 | `GeneratePartLocationDOE` | [doe_transform/PART_LOCATION_DOE.md](modes/doe_transform/PART_LOCATION_DOE.md) |
 | 25 | `DECOMPOSE_K` | k_io (k 파일) | 모델을 그룹별 include 파일 세트로 분해 (master.k + groups/*.k) | `GenerateDecomposeK` | [k_io/DECOMPOSE_K.md](modes/k_io/DECOMPOSE_K.md) |
