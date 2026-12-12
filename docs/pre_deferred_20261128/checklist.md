@@ -265,7 +265,7 @@
 - [ ] A193 (M7 발견) IMPORT_MERGE_K 에서 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER 블록은 여전히 못 옮김(🔴 rc 3) — RWID·TID 를 밀면 옮길 수 있음 · S
 - [ ] A194 (M7 발견) A172 원문 벽 등방 배율도 길이 칸(LENL·LENM·반지름·높이)을 함께 바꾸면 옮길 수 있음 — 지금은 덱 그대로 + ⚠️ · S
 - [ ] A195 (M7 발견, 주석만) _ID 꼴 FLAT_DISPLAY 덤프의 DISPLAY 카드 머리 주석이 틀림 · S
-- [ ] A196 (M7 발견, 미확인) REMESH 의 *PID 에 같은 PID 를 두 번 쓰는 경우 · S
+- [ ] A196 (M7 발견, 미확인) REMESH 의 *PID 에 같은 PID 를 두 번 쓰는 경우 · S → **KMM 리뷰 M02 로 확인 — 같은 PID 를 두 번 리메시(알림 없이 「2/2 완료」), 요소 1251→1323. 고치는 방향 dict.fromkeys + ⚠️**
 - [ ] A197 (KCR 리뷰 r03, 🔴 조용한 손상) large-scale 시나리오가 둘이면 runid 단계 폴더가 겹쳐 둘째 시나리오가 첫째의 step_config.txt 를 덮음 — 첫째 시나리오 배열이 둘째 설정(자세)으로 돈다, 지금은 ⚠️ 한 줄·종료 0 · S~M · C9
 - [ ] A198 (KCR 리뷰 r01) scratch_run 켠 large-scale 단계 마무리(finish-step, A88)가 deep_report.sh RUN_DIR·provenance·health 에 scratch 경로를 박아 postprocess --deep 이 종료 1 · S · C9
 - [ ] A199 (KCR 리뷰 r02) large-scale submit 이 단계 배열을 낸 뒤(조절 기다림 밖) Ctrl-C 를 받으면 jobs.json 이 없어 낸 배열이 기록 없이 돈다(stop·rerun 이 못 찾음) · S · C9
@@ -277,6 +277,10 @@
 - [ ] A205 (KCR 리뷰 r10·r11 = K08) large-scale 판정 켜는 조건이 문서와 다름 — `"health": {}` 를 Designer 가 버림, KCR_HEALTH=on 을 finish-step 줄이 안 봄 · S · C9
 - [ ] A206 (KCR 리뷰 r09 = K07) 인클루드 읽기 순간 오류(EIO)를 A115 분류기가 결정적 실패로 봐 재시도 안 함(KMM 메시지에 [Errno 가 없음) · S · C9
 - [ ] A207 (KCR 리뷰 r11 b = K10) .report_root 보기 Run_* 에 health 를 주면 A188 덱을 안 씀(링크를 안 풂) · S · C9
+- [ ] A208 (KMM 리뷰 M01, 🔴 조용한 손상·09-22 부터) KMM 이 해석하지 않는 키워드의 같은 글 블록이 둘이면 출력에 하나만(rc 0) — *LOAD_SHELL_SET·*LOAD_NODE_SET 두 번이면 하중 절반, *ELEMENT_MASS·*DATABASE_HISTORY_NODE 도, 같은 원문 강체벽 둘이면 하나 빠져 D2R ENTNO 가 없는 벽을 가리킴(KooRawKeywordDedup.py:75 원문끼리 중복 거르기, _WriteStreamRigidWalls 예전 차례 길) · S~M
+- [ ] A209 (KMM 리뷰 M04, 1월부터) *HOURGLASS 빈 QB/VDC·QW 를 실수 칸에 글자 'QM' 으로 씀(KooDynaAdditional.py:496-497) — 말뭉치 194 중 26 덱(13%) 출력에 'QM'. R16 기본값은 QM 의 값, 빈 칸이 맞음. LS-DYNA 수용 여부는 C-1 · S
+- [ ] A210 (KMM 리뷰 M05) IMPORT_MERGE_K 의 ImportFile 이 하위 폴더 상대 경로면 FileNotFoundError traceback rc 1(KooDynaKeyword.py:13329 SetInputPath 상대 dirname + 15308 chdir 뒤 또 붙임) · S
+- [ ] A211 (KMM 리뷰 M03) *PART 의 MID·SECID '1.5' 가 알림 없이 0(KooMeshImporter.py:1412·1453 _part_int_or_blank — A169 KooDynaInt 알림 길을 안 탐) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -313,7 +317,7 @@
 - [x] M7 → main(3b41f30b — KooMeshImporter·kmm_catalog 가 C8 과 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 KMM 시험 43개·말뭉치 23 같음 — r2 는 A186 되돌림 뒤 다시 돌려 통과)
 - [ ] M8(A189·A190) — 12-02 주간 한도로 커밋 없이 멈춤(작업 트리 worktree-agent-ac39eebfc103d34ae, 사본 /data/koopark/Test_pre_deferred_20261128/m8_wip_20261202/). 12-05 01:00 UTC 뒤 같은 에이전트로 잇기
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
-- [ ] 둘째 차례 KMM 적대 리뷰(리더 핵심 M7 A178 포함, 넓힌 실제 덱 대조) — 12-11 시작
+- [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
