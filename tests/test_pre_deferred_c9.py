@@ -43,6 +43,9 @@
   [A200] (리뷰 r04) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 sampling.method 를 보지 않고 parts·cases 를 모두 읽어,
          쓰지 않는 쪽 목록이 남은 시나리오에서 prepare 가 옮기지 않는 파트도 기준으로 삼았다(explicit: prepare [2]·harvest [9, 2]) →
          prepare(PartMoveDOE.parse_part_doe)와 같은 규칙(explicit 은 cases, lhs·grid·기본 lhs 는 parts, 그 밖 method 는 같은 ValueError)
+  [A207] (리뷰 r11 b) health 에 .report_root 보기의 Run_*(Output → 단계 폴더 링크)를 주면 _is_ls_step_dir 가 이름만 봐 A188 덱(provenance
+         덱·없으면 Run_1/DropSet.k)을 쓰지 않았다(목표 시각 d3hsp·단위 모름) → 링크를 풀어 그 단계 폴더의 덱. 단계 폴더를 바로 주면 예전
+         그대로, 누적 Run_*(Output 진짜 폴더)도 그대로
 """
 import json
 import os
@@ -635,6 +638,68 @@ def test_a200():
           code == 1 and len(reds) == 1 and "sobol" in reds[0] and "Traceback" not in out, f"code={code} {out[-400:]}")
 
 
+# ── [A207] .report_root 보기의 Run_* 를 health 에 줘도 단계 폴더와 같은 덱(A188) ─────────────────────────
+def test_a207():
+    import shutil
+    print("[A207] health <.report_root 보기의 Run_*> 도 단계 폴더와 같은 덱(A188 — provenance 덱, 없으면 Run_1/DropSet.k)")
+    import test_pre_deferred_c8 as c8   # 실제 정상 런으로 만든 large-scale 단계 폴더(ls_step)·health 부르기
+    kcr = c5.load_kcr()
+    root = Path(new_tmp("c9_a207_"))
+    proj = root / "data" / "LsC9"
+    s_ok = c8.ls_step(proj, 0)
+    (root / "output").mkdir()
+    rcp = root / "runner_config.json"
+    rcp.write_text(json.dumps({"project": {"name": "LsC9", "output_dir": str(root / "output"),
+                                           "model_file": str(c8.REAL_RUN / "DropSet.k")},
+                               "environment": {"ncpu": 1}, "health": {"binout": False}}, indent=1), encoding="utf-8")
+    jobs = {"mode": "large-scale", "project_dir": str(proj), "jobs": {}}
+    (root / "jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+    from Runner.LargeScaleJobs import build_report_view
+    view = Path(build_report_view(jobs, rcp, json.loads(rcp.read_text(encoding="utf-8")))) / "Run_runid_00000_Step001"
+    c8.health_call(kcr, s_ok)
+    h_step = c8.hjson(s_ok)
+    o_v, c_v = c8.health_call(kcr, view)
+    h_view = c8.hjson(view)
+    key = ("target_end_time_source", "units", "target_end_time")
+    check("(1) 리뷰 r11 (b) — health <보기 Run_*> 의 목표 시각 출처·단위·목표 시각 = health <단계 폴더>(덱 ENDTIM·mm-t-s) · '생성 덱 없음' 없음 "
+          "(예전 보기는 d3hsp·단위 모름)",
+          h_step.get("target_end_time_source") == "덱 ENDTIM" and all(h_view.get(k) == h_step.get(k) for k in key)
+          and "생성 덱 없음" not in (h_view.get("missing") or []),
+          f"단계 { {k: h_step.get(k) for k in key} } · 보기 { {k: h_view.get(k) for k in key} } {h_view.get('missing')}")
+    check("  (1) health.json 자리는 예전처럼 준 폴더(보기 Run_* — 누적 Run_* 와 같은 꼴) · 끝 코드 0", (view / "health.json").is_file() and c_v == 0,
+          f"code {c_v} {o_v[-300:]}")
+    # (2) 단계 폴더를 가리키는 링크(이름이 runid/Step 꼴이 아님)도 풀어 같은 덱
+    link = root / "my_link"
+    os.symlink(s_ok, link)
+    c8.health_call(kcr, link)
+    h_link = c8.hjson(link)
+    check("(2) 단계 폴더 링크(이름 my_link) → 같은 덱(덱 ENDTIM)", h_link.get("target_end_time_source") == "덱 ENDTIM",
+          f"{h_link.get('target_end_time_source')} {h_link.get('missing')}")
+    # (3) provenance.json 의 덱이 있으면 그것이 먼저(A188) — 보기 Run_* 도
+    alt = root / "alt_deck.k"
+    shutil.copy(c8.REAL_RUN / "DropSet.k", alt)
+    text = alt.read_text(encoding="utf-8", errors="replace")
+    import re
+    m = re.search(r"^\*CONTROL_TERMINATION\s*\n(?:\$.*\n)*(.{10})", text, re.M)
+    if m:
+        alt.write_text(text[:m.start(1)] + f"{0.123:10.4f}" + text[m.end(1):], encoding="utf-8")
+    (s_ok / "provenance.json").write_text(json.dumps({"deck": {"path": str(alt)}}), encoding="utf-8")
+    c8.health_call(kcr, view)
+    h_view2 = c8.hjson(view)
+    check("(3) 단계 폴더 provenance.json 덱(ENDTIM 0.123)이 있으면 보기 Run_* 도 그 덱(A188 차례)",
+          bool(m) and h_view2.get("target_end_time") == 0.123, f"ENDTIM 줄 찾음 {bool(m)} · 목표 {h_view2.get('target_end_time')}")
+    # (4) 대조 — 누적 Run_*(Output 이 진짜 폴더)는 예전 그대로(덱 = 런 폴더 DropSet.k)
+    cum = root / "output" / "Run_cum"
+    (cum / "Output").mkdir(parents=True)
+    for n in ("d3hsp", "glstat", "mes0000"):
+        shutil.copy(c8.REAL_RUN / "Output" / n, cum / "Output" / n)
+    shutil.copy(c8.REAL_RUN / "DropSet.k", cum / "DropSet.k")
+    c8.health_call(kcr, cum)
+    h_cum = c8.hjson(cum)
+    check("(4) 대조 — 누적 Run_*(Output 진짜 폴더) → 런 폴더 DropSet.k 덱(덱 ENDTIM, 예전 그대로)",
+          h_cum.get("target_end_time_source") == "덱 ENDTIM", f"{h_cum.get('target_end_time_source')} {h_cum.get('missing')}")
+
+
 # ── [A206] KMM 인클루드 읽기 OS 오류(strerror 꼴)도 A115 분류기가 순간 오류로 — 재시도 ─────────────────────────
 EIO_LAUNCHER = r'''#!{py}
 # 시험 나무 KMM 소스를 부르되 첫 실행에서만 리더(ReadKeywordsfromFile)가 sub/parts.k 를 여는 순간 OSError(EIO) — NFS 순간 오류 흉내(리뷰 r09)
@@ -921,7 +986,7 @@ def test_a199():
 
 
 TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205, "A206": test_a206,
-         "A198": test_a198, "A200": test_a200}
+         "A198": test_a198, "A200": test_a200, "A207": test_a207}
 
 
 def main():

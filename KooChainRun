@@ -4412,6 +4412,19 @@ def _is_ls_step_dir(path):
     return bool(re.fullmatch(r"Step\d+", os.path.basename(p)) and re.fullmatch(r"runid_\d+", os.path.basename(os.path.dirname(p))))
 
 
+def _ls_step_dir_of(path):
+    """path 가 가리키는 large-scale 단계 폴더 — path 자신(링크면 푼 자리), 또는 종합 리포트 보기(.report_root/output/Run_runid_*_Step*)
+    처럼 path/Output 이 단계 폴더 링크면 그 폴더. 아니면 None(누적 Run_* 의 Output 은 진짜 폴더라 해당 없음). A207 — 예전엔 이름만
+    봐 보기 Run_*·링크를 주면 단계 폴더의 덱(A188)을 쓰지 않았다."""
+    if _is_ls_step_dir(path):
+        return os.path.abspath(path)          # 단계 폴더를 바로 주면 예전 그대로
+    for p in (path, os.path.join(path, "Output")):
+        rp = os.path.realpath(p)
+        if os.path.isdir(rp) and _is_ls_step_dir(rp):
+            return rp
+    return None
+
+
 def cmd_health(args):
     import csv
     import glob
@@ -4422,9 +4435,10 @@ def cmd_health(args):
         rc, _ = _rc_near_run(target, getattr(args, "config", None))
         th = load_thresholds(rc, args.thresholds)
         pp, hc = rc.get("postprocess") or {}, rc.get("health") or {}
+        ls_dir = _ls_step_dir_of(target)   # A207 — 보기 Run_*·링크도 그 단계 폴더
         H = evaluate_run(target, thresholds=th, use_binout=not args.no_binout,
                          post_sif=hc.get("post_sif") or pp.get("sif_path") or "/opt/apptainers/SmartTwinPostprocessor.sif",
-                         deck=getattr(args, "deck", None) or (_ls_step_deck(target) if _is_ls_step_dir(target) else None))   # A188
+                         deck=getattr(args, "deck", None) or (_ls_step_deck(ls_dir) if ls_dir else None))   # A188
         if not args.no_write:
             write_health(target, H)
         if args.json:
