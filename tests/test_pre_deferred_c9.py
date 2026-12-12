@@ -35,6 +35,11 @@
          결정적 실패로 보아 NFS 순간 오류(EIO·ESTALE)도 재시도하지 않았다 → 분류기가 표식 줄 근처의 '(<strerror>)' 꼴(errno 표의 모든 글)도
          OS 오류로 본다(KMM 은 손대지 않음 — 배포된 KMM 판도 그대로 맞는다). 판정: 첫 실행만 EIO 를 내는 실제 KMM 감싸개로 누적 러너
          run_all 이 재시도해 completed, 분류기 단위(EIO·ESTALE·EACCES·[Errno] → 재시도, OS 글 없는 표식 → 결정적 그대로)
+  [A198] (리뷰 r01) scratch_run 단계 마무리(finish-step)가 deep_report.sh RUN_DIR·provenance·health run_dir 에 scratch 경로를 남겨, 결과
+         복사·scratch 정리 뒤 postprocess --deep 이 없는 자리를 돌아 종료 1 이었다 → 배열 스크립트가 --final-dir "$ORIG_STEP_DIR" 를
+         넘기고 finish-step 이 판정·deep 은 scratch 에서 돈 뒤 기록(deep_report.sh RUN_DIR·provenance·health·extraction 의 run_dir 과 그
+         아래 경로)을 NFS 단계 폴더로 적는다. 판정: 실제 배열 작업(가짜 apptainer deep)·세 기록에 scratch 글 없음·postprocess --deep 이
+         NFS 단계 폴더를 돌아 종료 0, scratch 아닌 캠페인은 그대로
 """
 import json
 import os
@@ -442,6 +447,138 @@ def test_a205():
                       str(changed_lines(a, b))[:400])
 
 
+# ── [A198] scratch_run 단계 마무리 — 기록(deep_report.sh·provenance·health·extraction)의 자리는 NFS 단계 폴더 ─────────────────────────
+FAKE_APPTAINER = r'''#!/bin/bash
+# 가짜 apptainer — 부른 인자를 적는다. 'python3 -m koo_deep_report <RUN_DIR> -o <REPORT>' 면 RUN_DIR 에 d3hsp 가 있을 때만 리포트 JSON 둘을 쓰고
+# 0, 없으면 '결과 없음' 1(실제 도구가 산출물 없는 폴더에서 실패하는 것 흉내). 그 밖(python3 -c 확인 등)은 0
+echo "$*" >> "%s/apptainer_calls.txt"
+args=("$@")
+for ((i=0; i<${#args[@]}; i++)); do
+  if [ "${args[$i]}" = "koo_deep_report" ]; then
+    RUN="${args[$((i+1))]}"
+    for ((j=i; j<${#args[@]}; j++)); do [ "${args[$j]}" = "-o" ] && OUT="${args[$((j+1))]}"; done
+    if [ ! -f "$RUN/d3hsp" ]; then echo "koo_deep_report(가짜): 결과 없음 $RUN" >&2; exit 1; fi
+    mkdir -p "$OUT"; echo '{"ok": 1}' > "$OUT/result.json"; echo '{"ok": 1}' > "$OUT/analysis_result.json"
+    exit 0
+  fi
+done
+exit 0
+'''
+
+
+def fake_apptainer():
+    d = Path(new_tmp("c9_app_"))
+    (d / "apptainer").write_text(FAKE_APPTAINER % d)
+    os.chmod(d / "apptainer", 0o755)
+    (d / "post.sif").write_text("fake sif\n")
+    return d
+
+
+def strings_in(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from strings_in(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from strings_in(v)
+
+
+def deep_campaign(tag, scratch_base=None):
+    """각도 하나 · DROP 1 + postprocess(auto_deep inline·d3plot 지우기 관문)·health(기록만) [+ scratch_run] → submit --mode large-scale
+    → (폴더, runner_config, 프로젝트 폴더, 데이터 루트, 가짜 apptainer 폴더)."""
+    app = fake_apptainer()
+    env = {"koochainrun_path": kcr_tools()["real"]}
+    if scratch_base:
+        env["scratch_run"] = {"enabled": True, "scratch_base": scratch_base, "cleanup_on_success": True}
+    tmp, rcp, rc = c7.chain_campaign(f"c9{tag}", 1, env=env)
+    rc = json.loads(Path(rcp).read_text(encoding="utf-8"))
+    rc["postprocess"] = {"enabled": True, "auto_deep": True, "auto_sphere": False, "sif_path": str(app / "post.sif"),
+                         "delete_d3plot_after_deep": True}
+    rc["health"] = {"binout": False, "enforce": False}
+    Path(rcp).write_text(json.dumps(rc, indent=2, ensure_ascii=False), encoding="utf-8")
+    data, proj, out, code = c7.ls_submit(tmp, rcp)
+    return tmp, rcp, proj, data, app
+
+
+def records(step):
+    """단계 폴더의 기록 JSON 셋(provenance·health·extraction) → {이름: dict 또는 None}."""
+    return {n: (json.loads(read(Path(step, n))) if Path(step, n).is_file() else None)
+            for n in ("provenance.json", "health.json", "extraction.json")}
+
+
+def test_a198():
+    import re
+    print("[A198] scratch_run 단계 마무리(finish-step) — deep_report.sh RUN_DIR·provenance·health·extraction 의 run_dir 를 NFS 단계 폴더로")
+    sb = new_tmp("c9_a198_scratch_")
+    tmp, rcp, proj, data, app = deep_campaign("a198", scratch_base=sb)
+    sh = c7.ls_scripts(tmp)[0]
+    r = run_task(sh, 0, extra_env={"KCR_HEALTH": "record"}, path_front=str(app))
+    step = c7.step_dir(proj, 1, 0)
+    m = re.search(r'^RUN_DIR="([^"]*)"', read(step / "deep_report.sh"), re.M)
+    run_dir = m.group(1) if m else None
+    calls = read(app / "apptainer_calls.txt").splitlines()
+    first_deep = next((ln.split("koo_deep_report", 1)[1].split()[0] for ln in calls if "koo_deep_report" in ln and "--help" not in ln), None)
+    check("(1) 리뷰 r01 — 배열 작업 종료 0 · NFS 단계 폴더 deep_report.sh 의 RUN_DIR = NFS 단계 폴더(예전 scratch — 정리 뒤 없는 자리) · "
+          "단계 안 deep 은 scratch 에서 돌았다(로컬 산출물 그대로 읽기)",
+          r.returncode == 0 and run_dir == str(step) and bool(first_deep) and first_deep.startswith(sb.rstrip("/")),
+          f"rc {r.returncode} RUN_DIR={run_dir} 단계 deep 대상={first_deep} {r.stdout[-500:]}")
+    rec = records(step)
+    bad = {n: [s for s in strings_in(d) if s.startswith(sb.rstrip("/"))] for n, d in rec.items() if d}
+    check("(2) provenance.json·health.json·extraction.json(d3plot 관문) run_dir = NFS 단계 폴더 · 세 기록 어디에도 scratch 경로가 없다"
+          "(health 리포트 칸·provenance postprocess 로그 자리 포함)",
+          all(rec[n] and rec[n].get("run_dir") == str(step) for n in rec) and not any(bad.values()),
+          f"run_dir={ {n: (d or {}).get('run_dir') for n, d in rec.items()} } scratch 글={bad}")
+    # (3) 나중에 postprocess --deep(.report_root 보기의 Run_*/deep_report.sh 링크) — NFS 단계 폴더를 돌고 성공(예전 종료 1)
+    (app / "apptainer_calls.txt").unlink(missing_ok=True)
+    code, out = _kcr_cli(["postprocess", rcp, "--deep"], tmp, str(app))
+    targets = sorted({ln.split("koo_deep_report", 1)[1].split()[0] for ln in read(app / "apptainer_calls.txt").splitlines()
+                      if "koo_deep_report" in ln and "--help" not in ln})
+    check("(3) postprocess --deep → 종료 0 · koo_deep_report 대상 = NFS 단계 폴더(예전 지워진 scratch 를 돌아 종료 1)",
+          code == 0 and targets == [str(step)], f"code {code} 대상 {targets} {out[-400:]}")
+
+    # (4) scratch 가 아닌 캠페인 — finish-step 줄에 --final-dir 없음, 기록은 예전처럼 그 단계 폴더
+    tmp, rcp, proj, data, app = deep_campaign("a198_nfs")
+    sh = c7.ls_scripts(tmp)[0]
+    r = run_task(sh, 0, extra_env={"KCR_HEALTH": "record"}, path_front=str(app))
+    step = c7.step_dir(proj, 1, 0)
+    rec = records(step)
+    check("(4) scratch 아닌 캠페인 → finish-step 줄에 --final-dir 없음 · 종료 0 · 기록 run_dir = 단계 폴더(예전 그대로)",
+          "--final-dir" not in read(sh) and r.returncode == 0 and all(rec[n] and rec[n].get("run_dir") == str(step) for n in rec),
+          f"rc {r.returncode} { {n: (d or {}).get('run_dir') for n, d in rec.items()} }")
+    # (5) 배열 스크립트 바이트 — scratch + 단계 마무리: finish-step 줄은 고치기 전 나무 줄 끝에 --final-dir "$ORIG_STEP_DIR" 만 더했다
+    #     (나머지 바뀐 줄은 A202 EXIT trap·Lock 블록, A203 끝 코드 갈래 안뿐)
+    if os.environ.get("C9_ROOT"):
+        return
+    tmp, rcp, proj, data, app = deep_campaign("a198_bytes", scratch_base=new_tmp("c9_a198b_scratch_"))
+    a, b = script_pair(rcp, data, 1)
+    fa = [ln for ln in a.splitlines() if 'finish-step "$STEP_DIR"' in ln]
+    fb = [ln for ln in b.splitlines() if 'finish-step "$STEP_DIR"' in ln]
+    rem, add = changed_lines(a, b)
+    spans = [("cleanup() {", "trap cleanup EXIT"), ("# EXIT trap", "cleanup() {"), ("FINISH_RC=$?", "EXIT_CODE=0"),
+             ("EXIT_CODE=0", None)]
+    rest_rem = [x for x in rem if x[1] not in fa]
+    rest_add = [x for x in add if x[1] not in fb]
+    check("(5) scratch + 단계 마무리 배열 스크립트 — finish-step 줄 = 고치기 전 줄 + ' --final-dir \"$ORIG_STEP_DIR\"' · 그 밖 바뀐 줄은 "
+          "A202·A203 구간 안뿐",
+          len(fa) == len(fb) == 1 and fb[0] == fa[0] + ' --final-dir "$ORIG_STEP_DIR"' and within(rest_rem, a, spans)
+          and within(rest_add, b, spans), f"{fa} → {fb} · 그 밖 빠짐 {rest_rem[:4]} 들어옴 {rest_add[:4]}")
+
+
+def _kcr_cli(args, cwd, path_front=None, extra_env=None, timeout=600):
+    """시험 나무 KooChainRun 을 실제 명령으로(가짜 Slurm·pkill PATH 앞 + path_front) → (종료 코드, 출력)."""
+    import subprocess
+    b = c7.fake_bin()
+    path = f"{b['safe']}:{os.environ['PATH']}" if not path_front else f"{path_front}:{b['safe']}:{os.environ['PATH']}"
+    env = dict(os.environ, PATH=path, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg")
+    env.pop("SLURM_JOB_ID", None)
+    env.update(extra_env or {})
+    r = subprocess.run([PY, str(CODE / "KooChainRun")] + list(args), cwd=str(cwd), capture_output=True, text=True, env=env,
+                       timeout=timeout, encoding="utf-8", errors="replace", input="")
+    return r.returncode, r.stdout + r.stderr
+
+
 # ── [A206] KMM 인클루드 읽기 OS 오류(strerror 꼴)도 A115 분류기가 순간 오류로 — 재시도 ─────────────────────────
 EIO_LAUNCHER = r'''#!{py}
 # 시험 나무 KMM 소스를 부르되 첫 실행에서만 리더(ReadKeywordsfromFile)가 sub/parts.k 를 여는 순간 OSError(EIO) — NFS 순간 오류 흉내(리뷰 r09)
@@ -727,7 +864,8 @@ def test_a199():
           code10 == 1 and "⏹" in out10 and res == ["1", "4", "7", "10"] and red_lines(out10), f"code={code10} {res} {out10[-500:]}")
 
 
-TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205, "A206": test_a206}
+TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205, "A206": test_a206,
+         "A198": test_a198}
 
 
 def main():

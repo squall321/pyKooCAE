@@ -448,6 +448,9 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     fin_parser.add_argument('--doe', type=int, default=None, help='DOE 번호(배열 번호 + 1)')
     fin_parser.add_argument('--step', type=int, default=None, help='단계 번호')
     fin_parser.add_argument('--solver-rc', type=int, default=None, help='LS-DYNA 종료 코드')
+    fin_parser.add_argument('--final-dir', default=None,
+                            help='scratch_run 이면 결과가 돌아갈 NFS 단계 폴더 — 판정·deep 은 step_dir 에서 돌고 기록(deep_report.sh RUN_DIR·'
+                                 'provenance·health·extraction 의 run_dir)은 이 폴더로 적는다 (A198)')
 
     extract_parser = subparsers.add_parser(
         'extract', help='필수 추출(postprocess.required_extractions)을 돌리고 확인만 — 지우지 않는다 (KC-03)')
@@ -554,7 +557,7 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     elif args.command == 'finish-step':
         from Runner.LargeScaleStep import finish_step
         sys.exit(finish_step(args.step_dir, args.config, deck=args.deck, doe=args.doe, step=args.step,
-                             solver_rc=args.solver_rc))
+                             solver_rc=args.solver_rc, final_dir=args.final_dir))
     elif args.command == 'extract':
         cmd_extract(args)
     elif args.command == 'd3plot-delete':

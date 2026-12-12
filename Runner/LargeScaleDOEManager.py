@@ -1197,8 +1197,11 @@ class LargeScaleDOEManager:
             print("⚠️  large-scale 단계 마무리(출처·건강 판정·deep)를 넣지 못했다 — KooChainRun 경로를 모른다"
                   "(environment.koochainrun_path)")
             return None
+        # A198 — scratch_run 이면 판정·deep 은 산출물이 있는 scratch($STEP_DIR)에서 돌고, 기록(deep_report.sh RUN_DIR·provenance·health·
+        # extraction run_dir)의 자리는 결과가 돌아갈 NFS 단계 폴더로. 예전엔 scratch 경로가 남아 정리 뒤 postprocess --deep 이 종료 1
         return (f'{kcr} finish-step "$STEP_DIR" --config {shlex.quote(self.runner_config_path)} --deck "$OUTPUT_K" '
-                f'--doe $((DOE_INDEX + 1)) --step {step_number} --solver-rc $LSDYNA_EXIT')
+                f'--doe $((DOE_INDEX + 1)) --step {step_number} --solver-rc $LSDYNA_EXIT'
+                + (' --final-dir "$ORIG_STEP_DIR"' if self.scratch_enabled else ''))
 
     def _config_health_on(self) -> bool:
         """runner_config 만으로 건강 판정이 적용(on)인가 — finish-step health_mode 의 KCR_HEALTH 뺀 차례: health 블록이 있고 enabled·

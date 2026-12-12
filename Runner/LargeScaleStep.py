@@ -1,10 +1,15 @@
 # large-scale(배열 %N) 단계 하나를 LS-DYNA 뒤에 마무리 — 출처(provenance.json)·건강 판정(health.json)·deep 후처리 (A88)
 """
-KooChainRun finish-step <단계 폴더> --config runner_config.json --deck <생성 덱> --doe N --step S [--solver-rc R]
+KooChainRun finish-step <단계 폴더> --config runner_config.json --deck <생성 덱> --doe N --step S [--solver-rc R] [--final-dir D]
 
 배열 스크립트(LargeScaleDOEManager)가 LS-DYNA 가 끝난 뒤, .lock 을 쓰기 전에 부른다 — runner_config 에 health 블록(빈 {} 도)이나
-postprocess.enabled 가 있을 때, 또는 submit 셸의 KCR_HEALTH 가 on 일 때만(A205 — 없으면 배열 스크립트는 예전 바이트 그대로). 누적 러너의 단계 마무리(CumulativeScenarioRunner
-_start/_finish_provenance·_evaluate_health·_generate_and_maybe_run_deep_report)와 같은 모듈을 쓴다.
+postprocess.enabled 가 있을 때, 또는 submit 셸의 KCR_HEALTH 가 on 일 때만(A205 — 없으면 배열 스크립트는 예전 바이트 그대로).
+누적 러너의 단계 마무리(CumulativeScenarioRunner _start/_finish_provenance·_evaluate_health·_generate_and_maybe_run_deep_report)와
+같은 모듈을 쓴다.
+
+--final-dir — scratch_run 이면 판정·deep 은 산출물이 있는 scratch 단계 폴더에서 돌고, 결과가 돌아갈 NFS 단계 폴더를 기록의 자리로
+적는다(A198): deep_report.sh 의 RUN_DIR, provenance·health·extraction.json 의 run_dir 과 그 아래 경로. 예전엔 scratch 경로가 남아
+결과 복사·scratch 정리 뒤 postprocess --deep 이 없는 자리를 돌았다(종료 1).
 
 건강 판정 모드 — 환경 변수 KCR_HEALTH(off|record|on)가 앞서고, 그다음 health.enabled false(또는 health: false) → off,
 health.enforce false → record, health 블록이 있으면(빈 {} 도) on. 블록이 없으면(postprocess 만으로 불렸을 때) record — 배열은
@@ -83,8 +88,58 @@ def _deep(step_dir: str, config: Dict[str, Any], config_path: str, run_key: str)
     return rec
 
 
+RECORDS = ("provenance.json", "health.json", "extraction.json")   # finish-step·그 안 deep(d3plot 관문)이 단계 폴더에 쓰는 기록
+
+
+def _relocate_records(step_dir: str, record_dir: str) -> None:
+    """기록의 단계 폴더 자리를 step_dir(scratch)에서 record_dir(NFS 단계 폴더)로 바꿔 다시 쓴다(A198) — deep_report.sh 의
+    RUN_DIR 줄(postprocess --deep·keeper 가 나중에 그 스크립트를 돈다), 기록 JSON 의 경로 글 가운데 step_dir 이거나 그 아래인 것.
+    없거나 못 읽는 파일은 그대로 둔다. 쓰기는 각 기록을 쓰는 함수와 같은 꼴(임시 파일 → 바꿔 놓기)."""
+    from Runner.D3plotGate import write_extraction
+    from Runner.RunProvenance import read_json
+    sh = os.path.join(step_dir, "deep_report.sh")
+    if os.path.isfile(sh):
+        with open(sh, encoding="utf-8") as f:
+            text = f.read()
+        new = text.replace(f'\nRUN_DIR="{step_dir}"\n', f'\nRUN_DIR="{record_dir}"\n', 1)
+        if new != text:
+            with open(sh, "w", encoding="utf-8") as f:
+                f.write(new)
+    writers = {"provenance.json": write_provenance, "health.json": write_health, "extraction.json": write_extraction}
+
+    def move(v):
+        if isinstance(v, str):
+            return record_dir + v[len(step_dir):] if v == step_dir or v.startswith(step_dir + os.sep) else v
+        if isinstance(v, list):
+            return [move(x) for x in v]
+        if isinstance(v, dict):
+            return {k: move(x) for k, x in v.items()}
+        return v
+    for name in RECORDS:
+        doc = read_json(os.path.join(step_dir, name))
+        if doc is not None:
+            moved = move(doc)
+            if moved != doc:
+                writers[name](step_dir, moved)
+
+
 def finish_step(step_dir: str, config_path: str, deck: Optional[str] = None, doe: Optional[int] = None,
-                step: Optional[int] = None, solver_rc: Optional[int] = None) -> int:
+                step: Optional[int] = None, solver_rc: Optional[int] = None, final_dir: Optional[str] = None) -> int:
+    """단계 마무리 → 끝 코드(머리말). final_dir 를 주면(scratch_run) 기록의 자리를 그 폴더로 적는다(A198)."""
+    record_dir = os.path.abspath(final_dir) if final_dir else None
+    if record_dir == os.path.abspath(step_dir):
+        record_dir = None
+    rc = _finish_step(step_dir, config_path, deck, doe, step, solver_rc)
+    if record_dir and os.path.isdir(step_dir):
+        try:
+            _relocate_records(os.path.abspath(step_dir), record_dir)
+        except Exception as e:  # noqa: BLE001 — 기록 자리 바꾸기는 보조다(판정·끝 코드는 그대로)
+            print(f"⚠️ 기록의 단계 폴더 자리를 {record_dir} 로 바꾸지 못했다(판정은 그대로): {type(e).__name__}: {e}")
+    return rc
+
+
+def _finish_step(step_dir: str, config_path: str, deck: Optional[str], doe: Optional[int], step: Optional[int],
+                 solver_rc: Optional[int]) -> int:
     step_dir = os.path.abspath(step_dir)
     if not os.path.isdir(step_dir):
         print(f"🔴 단계 폴더가 없다: {step_dir}")

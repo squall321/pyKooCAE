@@ -710,7 +710,8 @@ CMDS = [
      "없음·runner_config 못 읽음). 판정이 적용이면 배열 스크립트는 이 명령을 못 돌린 끝 코드(옛 KCR 2·경로 없음 127 …)도 실패로 둔다"
      "(.lock 안 씀). health 블록(빈 {} 도)이 없으면 판정은 기록만(KCR_HEALTH 가 앞선다 — submit 셸이 on 이면 블록이 없어도 "
      "배열 스크립트에 finish-step 을 넣는다)",
-     "KooChainRun finish-step runid_XXXXX/StepYYY --config runner_config.json [--deck 덱.k] [--doe N] [--step S] [--solver-rc R]"),
+     "KooChainRun finish-step runid_XXXXX/StepYYY --config runner_config.json [--deck 덱.k] [--doe N] [--step S] [--solver-rc R] "
+     "[--final-dir NFS단계폴더]"),
     ("extract", "필수 추출만 돌리고 확인(지우지 않음)", "KooChainRun extract Run_* [--config runner_config.json] [--spec 목록.json]"),
     ("d3plot-delete", "관문을 지난 런만 d3plot 삭제 — 끝 코드 0 지움 · 2 보존 · 1 오류", "KooChainRun d3plot-delete Run_* [--config …] [--require-clearance] [--dry-run]"),
     ("budget", "제출 전 디스크 예산 — 끝 코드 0 통과 · 2 축소/삭제 켜기 · 1 거절", "KooChainRun budget runner_config.json --pilot Run_* [--concurrency N] [--threshold 90]"),
