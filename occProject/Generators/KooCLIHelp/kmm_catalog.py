@@ -814,7 +814,7 @@ mode("WARPED_PART", "워피지(휨) 측정 데이터를 파트 형상에 반영"
            K("*Location", "x,y,z", "0,0,0", "데이터 원점"),
            K("*XLength / *YLength", "실수", "0 (자동)", "데이터 영역 크기"),
            K("*Direction", "x,y,z", "0,0,1", "변위 방향"),
-           K("*WarpageFileTop / *WarpageFileBottom", "파일", "warpage.dat / 없음", "워피지 격자 데이터"),
+           K("*WarpageFileTop / *WarpageFileBottom", "파일", "warpage.dat / 없음", "워피지 격자 데이터(탭 구분, 9999 = 빈 칸 — 이웃 평균으로 채움, 모두 9999 면 🔴 종료 코드 1)"),
            K("*PIDs", "정수 리스트", "[]", "대상 파트")],
      examples=[Example("파트 1~4 에 윗면 워피지 0.1 배", _opt("model.k", "WARPED_PART,1", """**WarpedPart,1
 *UnitScale,Microm

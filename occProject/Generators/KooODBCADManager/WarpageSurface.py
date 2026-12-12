@@ -79,6 +79,12 @@ class WarpageSurface:
                 prevWarpageMatrix[i].append(self.WarpageMatrix[i][j])
                 curWarpageMatrix[i].append(self.WarpageMatrix[i][j]) 
 
+        # 값이 모두 9999(빈 칸 표시)면 채울 이웃 값이 없어 아래 반복이 끝나지 않았다(미룬 일 A217) — 측정값이 없는 휨 자료는 쓸 수 없다
+        vals = [v for row in self.WarpageMatrix for v in row]
+        if vals and all(v == 9999 for v in vals):
+            print(f"🔴 휨 자료 {self.WarpageFile}: 값이 모두 9999(빈 칸 표시)라 빈 칸을 채울 측정값이 없다 — 휨 자료 파일을 확인할 것 (종료 코드 1)")
+            sys.exit(1)
+        nPrev = vals.count(9999)   # (이 함수는 sum 을 지역 변수로 쓴다) 한 바퀴 돌아도 빈 칸이 줄지 않으면 더 채울 수 없다 — 거기서 멈춘다
         n9999 = 1
         while n9999 > 0:
 
@@ -131,6 +137,9 @@ class WarpageSurface:
                 for j in range(len(self.WarpageMatrix[i])):
                     if curWarpageMatrix[i][j] == 9999:
                         n9999 += 1
+            if n9999 >= nPrev:
+                break
+            nPrev = n9999
         self.WarpageMatrix = curWarpageMatrix
         with open('tmpWarpageFixed.txt','w') as f:
             for i in range(len(self.WarpageMatrix)):

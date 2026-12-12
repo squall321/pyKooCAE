@@ -144,7 +144,7 @@ WARPED_TO_INITIAL_STRESS_PART,2
 - **PID 존재 검사**: `PIDs`에 지정된 파트가 모델에 없으면 조용히 건너뛴다 (`KooDynaAdvancedModification.py:5781-5782`).
 - **경계 요소 응력 완화**: 인접 요소 수가 3 초과인 경계 요소의 응력은 0.5배로 스케일된다. 코드 내 주석으로 다른 완화 규칙(boundary==1 → 0.5배)은 비활성화되어 있다 (`KooPart.py:461-465`).
 - **단위계**: warpage 데이터 단위는 `UnitScale`로 제어한다 — 대소문자를 가리지 않고 `Microm` ×1e-3, `mm` ×1, `cm` ×10, `m` ×1000, `inch` ×25.4 를 곱하고(모델 길이를 mm 로 보는 배율), 그 밖의 글은 알림 없이 ×1 이다 (`KooWarpage.SetWarpageUnit`).
-- **warpage.dat의 `9999` 값**: 데이터가 없는 칸 표시다 — 이웃 평균으로 채운 뒤 쓴다(3절 「warpage.dat 형식」, `WarpageSurface.RemoveEmptySpace`).
+- **warpage.dat의 `9999` 값**: 데이터가 없는 칸 표시다 — 이웃 평균으로 채운 뒤 쓴다(3절 「warpage.dat 형식」, `WarpageSurface.RemoveEmptySpace`). 값이 모두 `9999` 면 채울 값이 없어 🔴 종료 코드 1(2026-12-12 미룬 일 A217 전엔 무한 루프).
 - **AmplitudeBottom 기본값 차이**: 옵션 파싱 기본값은 `0.0`(`KooMeshModifier.py:667`)이지만, 상·하면 분리 경로에서만 의미를 가진다.
 
 ## 6. 개발 현황
