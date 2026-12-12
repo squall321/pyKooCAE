@@ -17,7 +17,7 @@ KooMeshModifier 는 LS-DYNA `.k` 모델 파일을 입력으로 받아, 별도의
 
 즉 "KooMeshModifier 가 읽는 커스텀 블록 문법"은 사실상 **옵션 파일(.txt) 문법**이며, 본 문서는 그 블록 문법(공통 표기법 + `*Mode` 트리거 + `**<mode>` 옵션 블록)을 코드 파서 기준으로 설명한다.
 
-> 확인 필요: 제목은 "입력 .k 블록 문법"이나 코드상 옵션 파일은 `.txt` 확장자로 다루어진다(로그 파일명 변환 로직). 옵션 파일을 `.k` 로 넘겨도 파싱은 라인 기반이라 동작하지만, 로그 파일명 치환은 동작하지 않는다. 운영 표준 확장자는 코드 근거상 `.txt` 이다.
+> 🔴 옵션 파일 이름은 반드시 소문자 `.txt` 로 끝나야 한다. 제목은 "입력 .k 블록 문법"이지만 코드는 옵션 파일을 `.txt` 로 다룬다 — 로그 파일 이름을 `optionName.replace(".txt", ".log")` 로 만들고 옵션을 읽기 **전에** 그 이름으로 로그를 연다(`KooMeshModifier.py` 의 `__main__`). 그래서 `.k`·확장자 없음·`.TXT` 처럼 `.txt` 가 아닌 이름을 주면 로그 파일 이름이 옵션 파일 이름과 같아져 **옵션 파일이 로그로 덮어써지고**, 이어서 읽은 옵션에는 `*Inputfile` 이 없어 traceback(종료 코드 1)으로 멈춘다 — 원래 옵션 파일 내용은 사라진다(`.k` 이름의 옵션 파일로 실행해 확인). 도움말(`KooMeshModifier --help format`)도 「옵션 파일(.txt)」·「로그는 <옵션파일>.log」 로 적는다.
 
 전체 실행 흐름 (KooMeshModifier.py:3157-3167):
 `ImportOption()` (옵션 파싱) → `ImportBaseFile()` (입력 .k 로드) → `GenerateMetaData()` → `GenerateModifiedFile()` (등록된 모드 순차 실행).
@@ -76,7 +76,7 @@ KooMeshModifier 는 LS-DYNA `.k` 모델 파일을 입력으로 받아, 별도의
 | `eroding_min_dt` | ERODING_MIN_DT | `**ErodingMinDT` |
 | `part_exchange` | PART_EXCHANGE | `**PartExchange` |
 | `part_morphing` | PART_MORPHING | `**PartMorphing` |
-| `weak_coupling` | WEAK_COUPLING | (전용 블록 — 확인 필요) |
+| `weak_coupling` | WEAK_COUPLING | `**WeakCoupling` (파서 매칭은 `*weakcoupling` 부분 문자열 — `*WeakCoupling` 도 걸린다) |
 | `defeature_mesh` | DEFEATURE_MESH | `**DefeatureMesh` |
 | `drop_attitude` | DROP_ATTITUDE | `**DropAttitude` (파서 매칭은 `*dropattitude`) |
 | `translation_doe` | TRANSLATION_DOE | `**Translation_DOE` |
@@ -98,8 +98,11 @@ KooMeshModifier 는 LS-DYNA `.k` 모델 파일을 입력으로 받아, 별도의
 | `thermal_load` | THERMAL_LOAD | `**ThermalLoad` |
 | `import_merge_k` | IMPORT_MERGE_K | `**ImportMergeK` |
 | `merge_k` | MERGE_K | `**MergeK` |
+| `part_translate` | PART_TRANSLATE | `**PartTranslate` |
+| `rigid_drop_endtime` | RIGID_DROP_ENDTIME | `**RigidDropEndtime` (다른 모드와 같은 `*Mode` 에 두면 🔴 종료 코드 1 — 혼자만 돈다) |
 
 > 매칭 순서 주의: `import_merge_k` 를 `merge_k` 보다 먼저 검사한다 (substring 충돌 방지, KooMeshModifier.py:330-336).
+> 위 표는 등록부의 33 모드다 — 예전 판은 31 행이라 `PART_TRANSLATE`·`RIGID_DROP_ENDTIME` 이 빠져 있었다(키·사례는 `KooMeshModifier --help part_translate`·`--help rigid_drop_endtime`).
 
 ### 2.4 `**<mode>` 옵션 블록 — 파서 헤더 목록
 
@@ -367,8 +370,8 @@ KooMeshModifier drop_attitude.txt
 - 실제 동작하는 입력 예제가 리포지토리에 존재: `Examples/alldropangles/drop_attitude.txt`, `Examples/alldropangles/DynainToInitial.txt`, `Examples/alldropangles/simulation_automation.txt`, `Examples/vibration_load/vibration_acceleration.txt` (및 `vibration_volume.txt`, `vibration_explicit.txt`).
 - 최근 커밋 이력(`THERMAL_LOAD`, `VIBRATION_LOAD`, IMPACT 관련 e2e PASS)이 신형 블록의 동작 검증을 시사.
 
-**부분 / 확인 필요**
+**예전 판이 열어 둔 점의 지금 상태**
 
-- `WEAK_COUPLING` 트리거는 `*Mode` 에 등록되나 (KooMeshModifier.py:270-272) 전용 `**weakcoupling` 옵션 블록 헤더는 `grep elif "**"` 결과에 없음 — 옵션 블록 없이 디스패치만 되는지 **확인 필요**.
-- 옵션 파일 표준 확장자(`.txt` vs `.k`) — 코드는 `.txt` 전제, 제목은 `.k`. 운영 컨벤션 **확인 필요**.
-- 각 `**<mode>` 블록의 전체 옵션 라인은 대표 블록만 표로 정리함. 나머지 블록의 세부 옵션은 2.4 표의 코드 위치에서 직접 확인 필요.
+- `WEAK_COUPLING` 옵션 블록은 있다 — 파서가 `"*weakcoupling" in line.lower()` 로 찾아 `**WeakCoupling,<id>`(도움말 꼴)와 `*WeakCoupling,<id>` 를 모두 받는다. 예전 판은 `elif "**…"` 꼴만 grep 해 못 찾았다. 도움말 사례를 `tests/test_cli_help.py` 가 파싱해 확인한다.
+- 옵션 파일 확장자는 `.txt` 여야 한다 — 그 밖의 이름은 옵션 파일이 로그로 덮어써진다(1절 🔴).
+- 각 `**<mode>` 블록의 전체 옵션 라인은 대표 블록만 표로 정리했다. 모드마다 키·기본값·사례는 `KooMeshModifier --help <모드>`(정본, 사례는 `tests/test_cli_help.py` 가 파서로 확인)와 모드별 문서를 볼 것.

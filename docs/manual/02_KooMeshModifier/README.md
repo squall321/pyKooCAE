@@ -128,60 +128,59 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 
 ---
 
-## 4. 전체 모드 카탈로그 (~31개)
+## 4. 전체 모드 카탈로그 (33개)
 
-등록부(`*mode` 파서) L242–L336 / 디스패치 L2786–L2878 기준. 총 31개 모드.
-"문서링크"는 카테고리별 상세 문서 디렉토리(`modes/<카테고리>/`, 현재 미작성)를 가리킨다.
+등록부(`*Mode` 파서의 `self.modeList.append` 33곳)와 디스패치(`GenerateModifiedFile` 의 `if mode == "..."` 33 갈래) 기준 33개 모드다.
+한 줄 설명과 분류는 `KooMeshModifier --help`(정본, `occProject/Generators/KooCLIHelp/kmm_catalog.py` 의 `summary`·`category`)를 따르고,
+문서링크는 모드별 상세 문서(`modes/<카테고리>/<모드>.md`)다. 예전 판의 「31개」·「상세 문서 미작성」 은 낡은 표기다 —
+`RIGID_DROP_ENDTIME`(v132)·`PART_TRANSLATE` 가 뒤에 더해졌고, 이 둘은 아직 전용 페이지가 없어 `--help` 가 정본이다
+(`RIGID_DROP_ENDTIME` 의 설계·결정은 `docs/rigid_drop_endtime_20261107/`·`docs/rigid_drop_endtime_v133_20261107/`).
 
-| # | 모드명(`*Mode` 표기) | 카테고리 | 한줄 설명 | 핸들러 (file:line) | 문서링크 |
+| # | 모드명(`*Mode` 표기) | 카테고리 (도움말 분류) | 한줄 설명 (도움말) | 핸들러 | 문서링크 |
 |---|---|---|---|---|---|
-| 1 | `DROP_ATTITUDE` | drop_impact | 낙하 자세(각도/높이/바닥면)로 모델 회전·초기속도 부여 | `GenerateDropAttitude` (L2471) | [drop_impact/](modes/drop_impact/) |
-| 2 | `DROP_WEIGHT_IMPACT_TEST` | drop_impact | 충격추(구/실린더) 생성 + 낙하 충격 시험 셋업 | `GenerateDropWeightImpactTest` (L2478) | [drop_impact/](modes/drop_impact/) |
-| 3 | `TRANSLATION_DOE` | drop_impact | 낙하/이동 위치 DOE 변형 생성 | `GenerateTranslationDOE` (L2491) | [drop_impact/](modes/drop_impact/) |
-| 4 | `VIBRATION_LOAD` | loads | 진동(base motion) 하중 카드 생성 | `GenerateVibrationLoad` (L2447) | [loads/](modes/loads/) |
-| 5 | `THERMAL_LOAD` | loads | 고온 열응력(THERMAL_LOAD/온도곡선·CTE) 하중 생성 | `GenerateThermalLoad` (L2453) | [loads/](modes/loads/) |
-| 6 | `WEAK_COUPLING` | loads | 약결합(weak coupling) 하중 전달 셋업 | `GenerateWeakCoupling` (L2463) | [loads/](modes/loads/) |
-| 7 | `DEFEATURE_MESH` | mesh_ops | 메시 디피처링(미세 특징 제거) | `GenerateDefeatureMesh` (L2467) | [mesh_ops/](modes/mesh_ops/) |
-| 8 | `REMESH_TETRA` | mesh_ops | 사면체 외곽면 리메시(gmsh) + 최소 dt 개선 | `GenerateRemeshTetra` (L2552) | [mesh_ops/](modes/mesh_ops/) |
-| 9 | `ERODING_MIN_DT` | mesh_ops | 최소 시간간격 이하 요소 erosion 처리 | `GenerateErodingMinDT` (L2532) | [mesh_ops/](modes/mesh_ops/) |
-| 10 | `RIGIDIFY_SMALL_DT` | mesh_ops | stable dt 이하 요소를 MAT_RIGID로 강체화 | `GenerateRigidifySmallDT` (L2537) | [mesh_ops/](modes/mesh_ops/) |
-| 11 | `DIMENSIONAL_TOLERANCE` | mesh_ops | 치수 공차(절점 위치) DOE 변형 | `GenerateDimensionalTolerance` (L2577) | [mesh_ops/](modes/mesh_ops/) |
-| 12 | `PART_MORPHING` | mesh_ops | 파트 형상 모핑(+선택적 재메시) | `GeneratePartMorphing` (L2615) | [mesh_ops/](modes/mesh_ops/) |
-| 13 | `WARPED_PART` | mesh_ops | 휨(warpage) 형상을 파트에 반영 | `GenerateWarpedPart` (L2569) | [mesh_ops/](modes/mesh_ops/) |
-| 14 | `WARPED_TO_INITIAL_STRESS_PART` | mesh_ops | 휨 형상→초기응력 파트로 변환 | `GenerateWarpedtoInitialStressPart` (L2573) | [mesh_ops/](modes/mesh_ops/) |
-| 15 | `ELASTIC_TO_RIGID` | material_part | 탄성 재료 파트를 MAT_RIGID로 교체 + 강체 구속 | `GenerateElasticToRigid` (L2501) | [material_part/](modes/material_part/) |
-| 16 | `MATERIAL_EXCHANGE` | material_part | 파트 재료 카드 교체 | `GenerateMaterialExchange` (L2518) | [material_part/](modes/material_part/) |
-| 17 | `PART_EXCHANGE` | material_part | 파트 단면/재료/요소 형식 교체(solid↔shell/tshell 등) | `GeneratePartExchange` (L2626) | [material_part/](modes/material_part/) |
-| 18 | `CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM` | material_part | CNRB(절점 강체 구속)를 beam 요소로 변환 | `GenerateConstrainedNodalRigidBodyToBeam` (L2561) | [material_part/](modes/material_part/) |
-| 19 | `CONVERT_CNRB_TO_SOLID` | material_part | CNRB를 솔리드(실린더)로 변환 | `GenerateConvertCNRBtoSolid` (L2565) | [material_part/](modes/material_part/) |
-| 20 | `COHESIVE_BETWEEN_CONFORMAL_MESHES` | material_part | 정합 메시 사이 cohesive 요소 삽입 | `GenerateCohesiveBetweenConformalMeshes` (L2583) | [material_part/](modes/material_part/) |
-| 21 | `FEM_TO_IGA` | material_part | FEM 메시를 IGA(등기하해석)로 변환 | `GenerateFEMtoIGA` (L2611) | [material_part/](modes/material_part/) |
-| 22 | `PART_LOCATION_DOE` | doe_transform | 파트 위치 DOE 변형 생성 | `GeneratePartLocationDOE` (L2525) | [doe_transform/](modes/doe_transform/) |
-| 23 | `TRANSFORM` | doe_transform | 모델 좌표 변환(회전/이동/스케일) | `Transform` (L2497) | [doe_transform/](modes/doe_transform/) |
-| 24 | `DECOMPOSE_K` | k_io | .k 파일을 분할(별도 출력, 기본 write 생략) | `GenerateDecomposeK` (L2435) | [k_io/](modes/k_io/) |
-| 25 | `MERGE_K` | k_io | 분할된 .k들을 병합(별도 출력) | `GenerateMergeK` (L2439) | [k_io/](modes/k_io/) |
-| 26 | `IMPORT_MERGE_K` | k_io | 외부 .k를 import해 현재 모델에 병합 | `GenerateImportMergeK` (L2443) | [k_io/](modes/k_io/) |
-| 27 | `DYNAIN_TO_INITIAL` | k_io | dynain(결과 응력/변형)을 초기상태 카드로 변환 | `GenerateDynainToInitial` (L2605) | [k_io/](modes/k_io/) |
-| 28 | `PART_VALIDATION_SPLIT` | validation_contact | 파트별 독립 .k 분할 + 0도 낙하 검증용 | `GeneratePartValidationSplit` (L2556) | [validation_contact/](modes/validation_contact/) |
-| 29 | `REMOVE_DUPLICATE_TIED_CONTACTS` | validation_contact | 중복된 tied 접촉 제거 | `GenerateRemoveDuplicateTiedContacts` (L2459) | [validation_contact/](modes/validation_contact/) |
-| 30 | `CONTACT_AUTO_DECOMPOSITION` | validation_contact | 접촉 기반 도메인 자동 분해 | `GenerateContactAutoDecomposition` (L2587) | [validation_contact/](modes/validation_contact/) |
-| 31 | `SIMULATION_AUTOMATION` | automation | scenario JSON 기반 다단계 시뮬레이션 자동화 | `GenerateSimulationAutomation` (L2591) | [automation/](modes/automation/) |
+| 1 | `DROP_ATTITUDE` | drop_impact (낙하·충격) | 제품 낙하 해석 덱 생성 — 자세(오일러각)·높이·바닥판·접촉 자동 구성 | `GenerateDropAttitude` | [drop_impact/DROP_ATTITUDE.md](modes/drop_impact/DROP_ATTITUDE.md) |
+| 2 | `DROP_WEIGHT_IMPACT_TEST` | drop_impact (낙하·충격) | 낙추(충격추) 시험 덱 — 구·다단 실린더 충격추를 모델 위 지점에 떨어뜨림 | `GenerateDropWeightImpactTest` | [drop_impact/DROP_WEIGHT_IMPACT_TEST.md](modes/drop_impact/DROP_WEIGHT_IMPACT_TEST.md) |
+| 3 | `RIGID_DROP_ENDTIME` | drop_impact (낙하·충격) | 강체 낙하 사전 해석 — 질량특성·외곽면(OBJ)·볼록 껍질로 각도별 종료 시간(ENDTIM) 표를 만든다 | `GenerateRigidDropEndtime` | (전용 페이지 없음 — `--help` 정본) |
+| 4 | `VIBRATION_LOAD` | loads (하중) | 진동 하중 — 하중곡선 × 파트별 계수로 LOAD_BODY/LOAD_NODE 생성 | `GenerateVibrationLoad` | [loads/VIBRATION_LOAD.md](modes/loads/VIBRATION_LOAD.md) |
+| 5 | `THERMAL_LOAD` | loads (하중) | 열 하중 — 균일 온도 변화 열응력 또는 IC 발열(ICPower) 2-pass | `GenerateThermalLoad` | [loads/THERMAL_LOAD.md](modes/loads/THERMAL_LOAD.md) |
+| 6 | `RIGIDIFY_SMALL_DT` | mesh_ops (메시) | stable dt 가 작은 요소를 강체 파트로 분리하고 접촉에서 제외 | `GenerateRigidifySmallDT` | [mesh_ops/RIGIDIFY_SMALL_DT.md](modes/mesh_ops/RIGIDIFY_SMALL_DT.md) |
+| 7 | `ERODING_MIN_DT` | mesh_ops (메시) | 요소 삭제(erosion) 최소 dt 설정 — MAT_ADD_EROSION 류 | `GenerateErodingMinDT` | [mesh_ops/ERODING_MIN_DT.md](modes/mesh_ops/ERODING_MIN_DT.md) |
+| 8 | `REMESH_TETRA` | mesh_ops (메시) | 지정 파트를 품질 좋은 사면체로 재메시 (공유 절점 유지) | `GenerateRemeshTetra` | [mesh_ops/REMESH_TETRA.md](modes/mesh_ops/REMESH_TETRA.md) |
+| 9 | `DEFEATURE_MESH` | mesh_ops (메시) | 짧은 모서리(작은 형상) 제거로 메시 단순화 | `GenerateDefeatureMesh` | [mesh_ops/DEFEATURE_MESH.md](modes/mesh_ops/DEFEATURE_MESH.md) |
+| 10 | `COHESIVE_BETWEEN_CONFORMAL_MESHES` | mesh_ops (메시) | 절점 공유 두 파트 사이에 코히시브 요소층 삽입 | `GenerateCohesiveBetweenConformalMeshes` | [mesh_ops/COHESIVE_BETWEEN_CONFORMAL_MESHES.md](modes/mesh_ops/COHESIVE_BETWEEN_CONFORMAL_MESHES.md) |
+| 11 | `CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM` | mesh_ops (메시) | CNRB(절점 강체) 연결을 빔 요소로 치환 | `GenerateConstrainedNodalRigidBodyToBeam` | [mesh_ops/CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM.md](modes/mesh_ops/CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM.md) |
+| 12 | `CONVERT_CNRB_TO_SOLID` | mesh_ops (메시) | 원통 배치 CNRB(나사 등)를 솔리드 원통으로 치환 | `GenerateConvertCNRBtoSolid` | [mesh_ops/CONVERT_CNRB_TO_SOLID.md](modes/mesh_ops/CONVERT_CNRB_TO_SOLID.md) |
+| 13 | `FEM_TO_IGA` | mesh_ops (메시) | FEM 파트를 IGA(NURBS) 파트로 변환 | `GenerateFEMtoIGA` | [mesh_ops/FEM_TO_IGA.md](modes/mesh_ops/FEM_TO_IGA.md) |
+| 14 | `ELASTIC_TO_RIGID` | material_part (파트·재료) | 모든 변형체 파트를 강체(MAT_RIGID)로 — 지정 PID 만 제외 | `GenerateElasticToRigid` | [material_part/ELASTIC_TO_RIGID.md](modes/material_part/ELASTIC_TO_RIGID.md) |
+| 15 | `MATERIAL_EXCHANGE` | material_part (파트·재료) | 재료 카드 치환 + 변수 스윕 — 값 목록마다 .k 한 개씩 | `GenerateMaterialExchange` | [material_part/MATERIAL_EXCHANGE.md](modes/material_part/MATERIAL_EXCHANGE.md) |
+| 16 | `PART_EXCHANGE` | material_part (파트·재료) | 파트의 재료·단면·요소 형식 교체 (솔리드→TShell, 비정렬→정렬 격자 등) | `GeneratePartExchange` | [material_part/PART_EXCHANGE.md](modes/material_part/PART_EXCHANGE.md) |
+| 17 | `PART_MORPHING` | material_part (파트·재료) | 파트 형상 국부 변형 — 박스/파트 영역을 밀거나 당김 | `GeneratePartMorphing` | [material_part/PART_MORPHING.md](modes/material_part/PART_MORPHING.md) |
+| 18 | `WARPED_PART` | material_part (파트·재료) | 워피지(휨) 측정 데이터를 파트 형상에 반영 | `GenerateWarpedPart` | [material_part/WARPED_PART.md](modes/material_part/WARPED_PART.md) |
+| 19 | `WARPED_TO_INITIAL_STRESS_PART` | material_part (파트·재료) | 워피지를 형상 대신 초기 응력으로 부여 | `GenerateWarpedtoInitialStressPart` | [material_part/WARPED_TO_INITIAL_STRESS_PART.md](modes/material_part/WARPED_TO_INITIAL_STRESS_PART.md) |
+| 20 | `DIMENSIONAL_TOLERANCE` | material_part (파트·재료) | 파트 치수 공차 DOE — 목록/정규분포/LHS 로 파트 크기 변형 케이스 생성 | `GenerateDimensionalTolerance` | [material_part/DIMENSIONAL_TOLERANCE.md](modes/material_part/DIMENSIONAL_TOLERANCE.md) |
+| 21 | `TRANSFORM` | doe_transform (DOE·변환) | 모델 전체 이동·회전·스케일·미러 | `Transform` | [doe_transform/TRANSFORM.md](modes/doe_transform/TRANSFORM.md) |
+| 22 | `PART_TRANSLATE` | doe_transform (DOE·변환) | 특정 파트만 이동 (이동 유지 — 뒤 모드가 이동된 형상 사용) | `GeneratePartTranslate` | (전용 페이지 없음 — `--help` 정본) |
+| 23 | `TRANSLATION_DOE` | doe_transform (DOE·변환) | 파트 위치 DOE — 파트별 이동량 목록마다 .k 한 개씩 (원복) | `GenerateTranslationDOE` | [doe_transform/TRANSLATION_DOE.md](modes/doe_transform/TRANSLATION_DOE.md) |
+| 24 | `PART_LOCATION_DOE` | doe_transform (DOE·변환) | 파트 배치 DOE — 마스크 파트 안 격자/샘플 위치에 파트 배치 | `GeneratePartLocationDOE` | [doe_transform/PART_LOCATION_DOE.md](modes/doe_transform/PART_LOCATION_DOE.md) |
+| 25 | `DECOMPOSE_K` | k_io (k 파일) | 모델을 그룹별 include 파일 세트로 분해 (master.k + groups/*.k) | `GenerateDecomposeK` | [k_io/DECOMPOSE_K.md](modes/k_io/DECOMPOSE_K.md) |
+| 26 | `MERGE_K` | k_io (k 파일) | *INCLUDE 로 나뉜 모델을 한 .k 로 합침 | `GenerateMergeK` | [k_io/MERGE_K.md](modes/k_io/MERGE_K.md) |
+| 27 | `IMPORT_MERGE_K` | k_io (k 파일) | 다른 .k 파일을 불러와 ID 충돌 없이 현재 모델에 합침 | `GenerateImportMergeK` | [k_io/IMPORT_MERGE_K.md](modes/k_io/IMPORT_MERGE_K.md) |
+| 28 | `DYNAIN_TO_INITIAL` | k_io (k 파일) | 이전 해석 dynain(변형 형상+응력)을 다음 해석 초기 상태로 | `GenerateDynainToInitial` | [k_io/DYNAIN_TO_INITIAL.md](modes/k_io/DYNAIN_TO_INITIAL.md) |
+| 29 | `CONTACT_AUTO_DECOMPOSITION` | validation_contact (접촉·검증) | 큰 접촉을 근접 파트 쌍 접촉으로 자동 분해 | `GenerateContactAutoDecomposition` | [validation_contact/CONTACT_AUTO_DECOMPOSITION.md](modes/validation_contact/CONTACT_AUTO_DECOMPOSITION.md) |
+| 30 | `REMOVE_DUPLICATE_TIED_CONTACTS` | validation_contact (접촉·검증) | 같은 면을 중복으로 묶은 TIED 접촉 제거 | `GenerateRemoveDuplicateTiedContacts` | [validation_contact/REMOVE_DUPLICATE_TIED_CONTACTS.md](modes/validation_contact/REMOVE_DUPLICATE_TIED_CONTACTS.md) |
+| 31 | `WEAK_COUPLING` | validation_contact (접촉·검증) | 전체 모델 결과(d3plot) 경계 변위로 부분 모델 구동 (서브모델링) | `GenerateWeakCoupling` | [validation_contact/WEAK_COUPLING.md](modes/validation_contact/WEAK_COUPLING.md) |
+| 32 | `PART_VALIDATION_SPLIT` | validation_contact (접촉·검증) | 파트별 독립 .k 분할 + 0° 낙하 검증 모델 일괄 생성 | `GeneratePartValidationSplit` | [validation_contact/PART_VALIDATION_SPLIT.md](modes/validation_contact/PART_VALIDATION_SPLIT.md) |
+| 33 | `SIMULATION_AUTOMATION` | automation (자동화) | 시나리오 JSON 으로 여러 해석 모델을 일괄 생성 | `GenerateSimulationAutomation` | [automation/SIMULATION_AUTOMATION.md](modes/automation/SIMULATION_AUTOMATION.md) |
 
-> 위 표는 등록부(L244–L335)의 31개 고유 모드와 1:1 일치한다(`DIMENSIONAL_TOLERANCE`는 #11에 한 번만 등재).
-> 31개 목록 확인: DROP_ATTITUDE, DROP_WEIGHT_IMPACT_TEST, TRANSLATION_DOE, VIBRATION_LOAD,
-> THERMAL_LOAD, WEAK_COUPLING, DEFEATURE_MESH, REMESH_TETRA, ERODING_MIN_DT, RIGIDIFY_SMALL_DT,
-> DIMENSIONAL_TOLERANCE, PART_MORPHING, WARPED_PART, WARPED_TO_INITIAL_STRESS_PART, ELASTIC_TO_RIGID,
-> MATERIAL_EXCHANGE, PART_EXCHANGE, CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM, CONVERT_CNRB_TO_SOLID,
-> COHESIVE_BETWEEN_CONFORMAL_MESHES, FEM_TO_IGA, PART_LOCATION_DOE, TRANSFORM, DECOMPOSE_K, MERGE_K,
-> IMPORT_MERGE_K, DYNAIN_TO_INITIAL, PART_VALIDATION_SPLIT, REMOVE_DUPLICATE_TIED_CONTACTS,
-> CONTACT_AUTO_DECOMPOSITION, SIMULATION_AUTOMATION = **31개** (`grep self.modeList.append` L244–L335 일치).
+> 위 표는 도움말 카탈로그의 33 모드와
+> 디스패치 33 갈래가 1:1 이다 — `tests/test_cli_help.py` [KMM] 가 등록부(`self.modeList.append`)의 모드와 카탈로그 모드가 서로 빠짐없이 같은지 본다. 핸들러 칸은 `KooMeshModifier` 의 메서드 이름이다(대부분 `self.advancedModification` 에 위임).
 
-### 카테고리 분류 근거(확인 필요 표기)
+### 카테고리 분류 근거
 
-- 카테고리(drop_impact / loads / mesh_ops / material_part / doe_transform / k_io /
-  validation_contact / automation)는 **문서 디렉토리 구조**(`modes/<카테고리>/`, L: docs 트리)와
-  모드 핸들러 동작에 근거해 분류했다. 코드 자체에는 카테고리 enum이 없으므로(등록부는 평면 리스트, L242~)
-  일부 경계(예: `TRANSLATION_DOE`를 drop_impact vs doe_transform)는 동작 의미 기준 판단이다 — **확인 필요**.
+- 카테고리는 도움말 카탈로그의 `category` 가 정본이다 — 낙하·충격 = `drop_impact`, 하중 = `loads`, 메시 = `mesh_ops`,
+  파트·재료 = `material_part`, DOE·변환 = `doe_transform`, k 파일 = `k_io`, 접촉·검증 = `validation_contact`, 자동화 = `automation`.
+  문서 디렉토리(`modes/<카테고리>/`)도 같은 분류다. 예전 판 표는 `TRANSLATION_DOE`·`WEAK_COUPLING`·워피지·모핑·공차·CNRB·코히시브·IGA 모드를
+  지금 문서 폴더와 다른 칸에 적었었다(코드에는 카테고리 enum 이 없고 등록부는 평면 리스트다).
 
 ---
 
@@ -237,9 +236,9 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   반올림 — `2.5` → 2) 키워드별 ⚠️ 한 줄로 알린다(칸·글·읽은 정수·덱 줄 — 숫자 아닌 글을 기본값으로 읽는 알림 A82·A146 과 같은 꼴, 사용자 결정 B17
   「알림」). R16 은 I 형식 칸을 정수라고만 하고 소수가 든 글을 어떻게 읽는지 적지 않아 LS-DYNA 가 다르게 읽을 수 있다. 수는 실수 칸에도 흔해 같은
   글이 여러 키워드에 있으면 그 줄에 「같은 글이 키워드 N곳에 있다」(정수로 읽은 칸을 덱에서 확인). 정수값(`2.0`)은 알리지 않는다.
-- 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임하므로, 본 카탈로그의 한줄 설명은
-  KMM 측 호출부 기준이다. 각 모드의 세부 알고리즘·옵션 키는 해당 모듈 및 예제 .txt에서
-  추가 확인이 필요하다 — **확인 필요**.
+- 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임한다. 각 모드의 옵션 키·기본값·사례는
+  `KooMeshModifier --help <모드>`(정본 — 사례는 `tests/test_cli_help.py` 가 파서로 읽어 확인)를,
+  세부 동작은 4절 표의 모드별 문서를 볼 것.
 
 ---
 
@@ -248,12 +247,12 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 **구현됨.**
 
 근거:
-- 31개 모드 전부 `*mode` 등록부(L244–L335)와 디스패치(L2786–L2878)에 코드로 존재하며,
-  각각 대응하는 `Generate*` 핸들러(L2435–L2780)가 정의되어 있다.
+- 33개 모드 전부 `*mode` 등록부와 디스패치에 코드로 존재하며,
+  각각 대응하는 `Generate*` 핸들러가 정의되어 있다(4절 표).
 - 실제 옵션 파일 예제가 `occProject/Generators/dist/Examples/5.SimulationModify/`에 다수 존재한다
   (DropWeightImpactTest.txt, ElasticToRigidOption.txt 등, §3 발췌).
 - 일부 신규 모드(`REMESH_TETRA`, `VIBRATION_LOAD`, `THERMAL_LOAD`)는 최근 커밋 이력
   (git log: vibration/thermal feat 커밋)에서 활성 개발 중임이 확인된다.
 
-단, 본 카탈로그의 **카테고리 분류**와 **모드별 세부 옵션 사양**은 코드 카테고리 enum 부재로
-일부 동작 의미 기반 추정이 포함되어 있어 모드별 상세 문서(`modes/<카테고리>/`)에서 확정이 필요하다.
+카테고리 분류와 모드별 옵션 사양은 도움말 카탈로그(`kmm_catalog.py`)가 정본이다(4절). `RIGID_DROP_ENDTIME`·`PART_TRANSLATE` 는
+아직 전용 문서가 없다.

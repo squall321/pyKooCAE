@@ -23,7 +23,7 @@ KMM은 옵션 파일(`*Mode` 블록)에 나열된 모드를 순서대로 동일 
 - **구현됨**: 디스패치 분기 + 핸들러 + 실제 변환 로직(또는 위임 대상 모듈/메서드 본체)이 모두 존재.
 - **부분구현**: 동작하나 보조 경로가 주석/미연결이거나, 별도 PLAN 에서 "고도화" 항목이 계획 단계로 남아 있음.
 - **계획**: 디스패치에 등록되지 않았고 PLAN 문서만 존재.
-- **미확인**: 코드만으로 동작 여부를 단정할 수 없음(런타임 의존, 확인 필요).
+- **미확인**: 코드만으로 동작 여부를 단정할 수 없음(런타임 의존 — 실행해야 정할 수 있음).
 
 ---
 
@@ -135,8 +135,11 @@ python KooMeshModifier.py <option.txt> [working_dir]
   구버전 분기(`SimulationAutomationPrevious`)는 `run_*` 호출이 주석 처리되어
   `print`만 한다(KooDynaAdvancedModification.py:6396–6437) — 이 구버전 경로는
   사용하지 말 것.
-- `REMESH_TETRA`/`PART_VALIDATION_SPLIT` 등 외부 의존(gmsh) 모드는 gmsh 바이너리
-  탐색에 의존한다(KooTetraRemesher.py:91, `_find_linux_gmsh`). 실행 환경 확인 필요.
+- `REMESH_TETRA`·DWI 충격체 메시·`DEFEATURE_MESH`·`PART_MORPHING`(재메시) 등 gmsh 를 쓰는 길은 gmsh 바이너리
+  탐색에 의존한다(`KooMeshManagerGMSH._find_linux_gmsh` — `KooPart._find_linux_gmsh` 는 같은 함수, 미룬 일 A120).
+  찾는 차례는 `/opt/gmsh-4.14.1-Linux64/bin/gmsh` → 작업 폴더와 그 위 네 단계의 `Library/gmsh-4.14.1-Linux64/bin/gmsh` →
+  번들(리포 `occProject/Generators/Library`·컴파일 설치본·`/opt`·`/data` 의 SmartTwinPreprocessor) → PATH(떨어지면 ⚠️ 한 번)이고,
+  없으면 🔴 종료 코드 1 이다(미룬 일 A109). `PART_VALIDATION_SPLIT` 은 gmsh 를 쓰지 않는다(`KooPartValidator.py` 에 gmsh 없음).
 
 ---
 
@@ -187,7 +190,7 @@ python KooMeshModifier.py <option.txt> [working_dir]
 |---|---|---|
 | Conformal Mesh Generation (Hexa Core + Tetra Buffer) | 계획 | `PLAN_ConformalMeshGeneration.md`. 대상은 **KooAutomatedModeller PKG 모드**이며 KMM 디스패치 모드가 아님(L6 "KooAutomatedModeller의 PKG 모드에 추가"). KMM 측 `COHESIVE_BETWEEN_CONFORMAL_MESHES`(별개 모드)와 혼동 주의 |
 | REMESH_TETRA 고도화 | 계획 | PLAN_AutomationInventory_ThermalSimulation.md:66 "계획 단계", `project_remesh_tetra_plan.md` (외곽면 품질 + 최소 dt 보장) |
-| vibration `cap_combination` / `curve_library` | 계획(미연결) | PLAN_AutomationInventory_ThermalSimulation.md:65 "registry 주석 상태" (확인 필요 — 본 작업에서 registry 본체 미열람) |
+| vibration `cap_combination` / `curve_library` | 구현됨(KooChainRun 쪽) | 2026-11-28~30 미룬 일 A61(`75bd17b` — C(n,k) 조합, 넘으면 조합을 만들지 않음, `prepare --yes`)·A65(`66683bf` — `source_type curve_library`, CSV 곡선). KMM 디스패치 모드가 아니라 `Runner/VibrationSource.py` 의 진동 소스다(`KooChainRun --help VIBRATION`). 예전 판의 「registry 주석 상태」 는 낡은 표기 |
 
 ### 6.3 최근 작업 반영 요약 (git log 근거)
 
@@ -202,10 +205,11 @@ python KooMeshModifier.py <option.txt> [working_dir]
 
 ---
 
-## 7. 확인 필요
+## 7. 남은 열린 점
 
-- `vibration` registry의 `cap_combination`/`curve_library` 주석 상태는 PLAN 문서
-  표기에 의존했으며, registry 본체 코드는 본 작업에서 직접 열람하지 않았다(확인 필요).
-- 각 위임 메서드의 **런타임 정상 동작**(gmsh 등 외부 의존 포함)은 정적 코드 존재로만
-  판정했다. e2e PASS가 git 메시지에 명시된 모드(VIBRATION_LOAD, THERMAL_LOAD, IMPACT)
-  외 모드의 실행 검증은 본 문서 범위를 벗어난다.
+- `vibration` 의 `cap_combination`/`curve_library` 는 구현됐다(6.2 표 — `Runner/VibrationSource.py`, 시험 `tests/test_pre_deferred_v1.py`).
+- 각 위임 메서드의 **런타임 정상 동작**은 이 문서 처음 판(2026-06)엔 정적 코드 존재로만 판정했다. 그 뒤 모드마다 작은 덱 실행 시험이
+  늘었다(`tests/test_pre_deferred_*`·`tests/test_v131_*` 등 — 모드별 문서의 「개발 현황」 절에 시험 이름을 적었다). 만든 덱을 LS-DYNA 로
+  돌려 보는 확인은 라이선스 만료로 C-1 에 남아 있다.
+- 이 문서의 표(6.1)는 2026-06 판 그대로라 `RIGID_DROP_ENDTIME`·`PART_TRANSLATE` 행이 없고 `M:`·`A:` 줄 번호는 지금 코드와 맞지 않는다 —
+  모드 목록·분류는 [README 4절](README.md)(도움말 기준 33 모드)을 볼 것.
