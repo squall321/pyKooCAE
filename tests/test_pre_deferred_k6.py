@@ -24,6 +24,10 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
         int(float()) 와 Component.SetRotation 의 int() 로 잘림 → 실수로 읽고 정수 값은 예전처럼 int. PKG(메시 절점 변환)·CAP 은
         OCC 변환으로 임의 각도를 돌리지만 PCB·ArrayPCB·ODB++ 윤곽 부품(Polygon2D 좌표 변환)은 0·90·180·270 만 돌리므로 그 밖의
         각도에는 ⚠️. 판정은 KAM PKG 메시 덱 절점 폭(30.5° 돈 판 2×1)
+  [a230_arc] ODB++ 피처(PCB·ArrayPCB FileName — ImportEdgeFeature·ImportArrayFeature): A 줄 호 방향 조건이 줄 머리를 Y 와
+        견줘(늘 거짓) PCB 는 모든 호를 반시계, ArrayPCB 는 모든 호를 시계로 만들었다(ArrayPCB 는 뜻도 거꾸로) → cw 칸(11번째)을
+        읽어 Y 면 시계. PCB 윤곽 OC 는 Y 를 반시계로 거꾸로 읽었다 → 바로. U 줄은 MM 조건이 죽어 있었고 윤곽(OB·OS·OC) 좌표에는
+        단위 배율이 안 먹었다 → 둘 다. 판정은 만든 OCC 원호 길이(90° = π/2, 방향이 틀리면 3π/2)
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -496,7 +500,85 @@ def a230_rot():
           got is not None and got["log"].count("⚠️ 부품 1개가 0·90·180·270 이 아닌 회전(첫째 45.5°)") == 1, (got or {}).get("log", log)[-400:])
 
 
-ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot}
+# ---------------------------------------------------------------- A230 ODB++ 피처 호 방향·U 줄
+ARC_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.ODBPPImporter import ODBPPImporter
+from KooODBCADManager.PolygonManager import PolygonManager2D
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepGProp import brepgprop
+imp = ODBPPImporter(1.0)
+pm = PolygonManager2D()
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    with open(sys.argv[2]) as f:
+        if sys.argv[3] == "edge":
+            groups = {"unit": imp.ImportPCBFeature(pm, f)}
+        else:
+            u, a, h, b = imp.ImportArrayFeature(pm, f)
+            groups = {"unit": u, "array": a, "hole": h}
+out = {}
+for g, polys in groups.items():
+    for k, poly in polys.items():
+        arcs = []
+        for e in poly.edges:
+            if e.type == "Arc":
+                p = GProp_GProps()
+                brepgprop.LinearProperties(e.Generate(), p)
+                arcs.append(round(p.Mass(), 6))
+        out["%s:%s" % (g, k)] = {"arcs": arcs, "pts": [[round(v.x, 6), round(v.y, 6)] for v in poly.vertices]}
+print("RESULT " + json.dumps(out))
+"""
+QUARTER, THREE_QUARTER = round(math.pi / 2, 6), round(3 * math.pi / 2, 6)
+FEAT_HEAD = "#\n#Units\n#\nU MM\n#\n#Layer features\n#\n"
+
+
+def arc_run(d, name, text, kind):
+    p = write(d, name, text)
+    rc, got, log = child(ARC_CHILD, p, kind, timeout=60, cwd=d)
+    return got if rc == 0 else None, log
+
+
+def a230_arc():
+    print("[A230 a230_arc] ODB++ 피처(PCB·ArrayPCB FileName) — 호 방향 조건이 줄 머리를 Y 와 견줘 죽어 있었다 · U 줄 MM 조건도")
+    d = BASE / "a230_arc"
+    d.mkdir()
+    # 중심 (1,1) 반지름 1 — (1,2)→(2,1) 은 시계 90°, (2,1)→(1,2) 는 반시계 90°. 방향이 틀리면 270°(3π/2)
+    got, log = arc_run(d, "pcb_arcs.txt", FEAT_HEAD + "A 1.0 2.0 2.0 1.0 1.0 1.0 1 P 0 Y;0 1\nA 2.0 1.0 1.0 2.0 1.0 1.0 1 P 0 N;0 1\n"
+                       "L 0 0 1 0 1 P 101\n", "edge")
+    arcs = [v["arcs"] for v in (got or {}).values() if v["arcs"]]
+    check("PCB 피처 A 줄 cw=Y(시계) (1,2)→(2,1): 호 길이 π/2 (예전엔 늘 반시계라 3π/2 — 판 모서리가 270° 로 부풂)",
+          got is not None and arcs[:1] == [[QUARTER]], (json.dumps(got) if got else log)[-500:])
+    check("PCB 피처 A 줄 cw=N(반시계) (2,1)→(1,2): 호 길이 π/2 (옛 코드도 같음)", got is not None and arcs[1:2] == [[QUARTER]],
+          (json.dumps(got) if got else log)[-500:])
+    got, log = arc_run(d, "pcb_oc.txt", FEAT_HEAD + "S P 0\nOB 1.0 2.0 I\nOC 2.0 1.0 1.0 1.0 Y\nOE\nSE\n", "edge")
+    arcs = [v["arcs"] for v in (got or {}).values() if v["arcs"]]
+    check("PCB 피처 윤곽 OC cw=Y: 호 길이 π/2 (예전엔 Y 를 반시계로 읽어 거꾸로 — 3π/2)", got is not None and arcs == [[QUARTER]],
+          (json.dumps(got) if got else log)[-500:])
+    got, log = arc_run(d, "array_arcs.txt", FEAT_HEAD + "A 1.0 2.0 2.0 1.0 1.0 1.0 1 P 0 Y;0 1\nA 2.0 1.0 1.0 2.0 1.0 1.0 1 P 0 N;0 2\n",
+                       "array")
+    check("ArrayPCB 피처 A 줄 cw=Y: 호 길이 π/2 (실제 어레이 피처의 모서리 꼴 — 옛 코드도 같음)",
+          got is not None and got.get("array:1", {}).get("arcs") == [QUARTER], (json.dumps(got) if got else log)[-500:])
+    check("ArrayPCB 피처 A 줄 cw=N: 호 길이 π/2 (예전엔 늘 시계라 3π/2)",
+          got is not None and got.get("array:2", {}).get("arcs") == [QUARTER], (json.dumps(got) if got else log)[-500:])
+    # U 줄
+    got, log = arc_run(d, "inch_contour.txt", "U INCH\nS P 0\nOB 0.0 0.0 I\nOS 1.0 0.0\nOS 1.0 1.0\nOE\nSE\n", "edge")
+    pts = [p for v in (got or {}).values() for p in v["pts"]]
+    check("PCB 피처 U INCH 윤곽(OB·OS): 좌표 ×25.4 → 꼭짓점 (25.4, 25.4) (예전엔 A·L 줄에만 배율 — 윤곽은 인치 값 그대로)",
+          got is not None and [25.4, 25.4] in pts and [1.0, 1.0] not in pts, (json.dumps(got) if got else log)[-500:])
+    got, log = arc_run(d, "two_units.txt", "U INCH\nL 0 0 1 0 1 P 101\nU MM\nL 0 0 2 0 1 P 101\n", "edge")
+    pts = [p for v in (got or {}).values() for p in v["pts"]]
+    check("U INCH 뒤 U MM: 뒤 L 줄은 mm 그대로 (2, 0) (예전엔 MM 조건이 죽어 ×25.4 → (50.8, 0))",
+          got is not None and [2.0, 0.0] in pts and [50.8, 0.0] not in pts and [25.4, 0.0] in pts, (json.dumps(got) if got else log)[-500:])
+    feat = (GEN / "KooODBCADManager" / "feature.txt").read_text()
+    got, log = arc_run(d, "feature.txt", feat, "edge")
+    pts = sorted({tuple(p) for v in (got or {}).values() for p in v["pts"]})
+    check("리포 예제 feature.txt(U MM, 50×50 윤곽 — 옛 꼴): 꼭짓점 (0,0)·(50,0)·(50,50)·(0,50) 그대로",
+          pts == [(0.0, 0.0), (0.0, 50.0), (50.0, 0.0), (50.0, 50.0)], (json.dumps(got) if got else log)[-500:])
+
+
+ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc}
 
 
 def main():

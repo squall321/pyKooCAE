@@ -2,6 +2,11 @@ import os
 from KooODBCADManager.Polygon import Polygon2D as Poly
 from KooODBCADManager.PolygonManager import PolygonManager2D as PolygonManager
 
+def _arc_clockwise(svector):
+    """ODB++ 피처 A 줄(A xs ys xe ye xc yc sym pol dcode cw[;속성] …)의 cw 칸(11번째)이 Y 인가 — Y 면 시계."""
+    return len(svector) > 10 and svector[10].split(';')[0].strip().upper() == "Y"
+
+
 class ODBPPImporter():
     
     def __init__(self,unitamp = 25.4):
@@ -164,8 +169,9 @@ class ODBPPImporter():
             if svector[0].find('#') == 0:
                 continue
             elif svector[0].find("U") == 0:
-                if sline.find("MM") == 0:
+                if sline.find("MM") >= 0:   # "U MM"·"UNITS=MM" — 예전엔 줄 머리를 MM 과 견줘(늘 거짓) MM 줄이 배율을 1 로 되돌리지 못했다(미룬 일 A230)
                     unit = "MM"
+                    unitamp = 1.0
                 elif sline.find("INCH") >= 0:
                     unit = "INCH"
                     unitamp = 25.4
@@ -176,8 +182,8 @@ class ODBPPImporter():
                 y2 = round(float(svector[4])*unitamp,6)
                 x3 = round(float(svector[5])*unitamp,6)
                 y3 = round(float(svector[6])*unitamp,6)
-                clk = 1
-                if sline.find("Y") == 0:
+                clk = 1   # 1 = 반시계(RawEdgeListtoPolygons → CreateArc 의 counterclockwise)
+                if _arc_clockwise(svector):   # cw 칸이 Y 면 시계 — 예전엔 줄 머리를 Y 와 견줘(늘 거짓) 시계 호도 반시계로 만들었다(미룬 일 A230)
                     clk = 0          
                 if curKey in edgesUnitList:
                     pass
@@ -196,16 +202,16 @@ class ODBPPImporter():
                     edgesUnitList[curKey] = []
                 edgesUnitList[curKey].append([x1,y1,x2,y2])
                 curKey = curKey + 1
-            elif sline.find('OB') == 0:
-                x = float(svector[1])
-                y = float(svector[2])
+            elif sline.find('OB') == 0:   # 윤곽 좌표에도 단위 줄 배율 — 예전엔 A·L 줄에만 먹어 INCH 파일의 윤곽이 인치 값 그대로였다(미룬 일 A230)
+                x = float(svector[1])*unitamp
+                y = float(svector[2])*unitamp
                 xprev = x
                 yprev = y
                 curKey = curKey + 1
 
             elif sline.find('OS') == 0:
-                x = float(svector[1])
-                y = float(svector[2])
+                x = float(svector[1])*unitamp
+                y = float(svector[2])*unitamp
                 print(xprev,yprev,x,y)
                 if curKey in edgesUnitList:
                     pass
@@ -217,13 +223,13 @@ class ODBPPImporter():
                 yprev = y
 
             elif sline.find('OC') == 0:
-                xEnd = float(svector[1])
-                yEnd = float(svector[2])
-                xCenter = float(svector[3])
-                yCenter = float(svector[4])
-                clk = 0
+                xEnd = float(svector[1])*unitamp
+                yEnd = float(svector[2])*unitamp
+                xCenter = float(svector[3])*unitamp
+                yCenter = float(svector[4])*unitamp
+                clk = 1   # OC 의 cw 가 Y 면 시계(clk 0) — 예전엔 거꾸로(Y 면 반시계) 만들었다(미룬 일 A230, ImportPolygon·Layer 와 같은 뜻)
                 if svector[5].strip().lower() == 'y':
-                    clk = 1
+                    clk = 0
                 if curKey in edgesUnitList:
                     pass
                 else:
@@ -256,8 +262,9 @@ class ODBPPImporter():
             if svector[0].find('#') == 0:
                 continue
             elif svector[0].find("U") == 0:
-                if sline.find("MM") == 0:
+                if sline.find("MM") >= 0:   # "U MM"·"UNITS=MM" — 예전엔 줄 머리를 MM 과 견줘(늘 거짓) MM 줄이 배율을 1 로 되돌리지 못했다(미룬 일 A230)
                     unit = "MM"
+                    unitamp = 1.0
                 elif sline.find("INCH") >= 0:
                     unit = "INCH"
                     unitamp = 25.4
@@ -277,9 +284,9 @@ class ODBPPImporter():
                 y2 = round(float(svector[4])*unitamp,6)
                 x3 = round(float(svector[5])*unitamp,6)
                 y3 = round(float(svector[6])*unitamp,6)
-                clk = 0
-                if sline.find("Y") == 0:
-                    clk = 1             
+                clk = 1   # 1 = 반시계(RawEdgeListtoPolygons → CreateArc 의 counterclockwise)
+                if _arc_clockwise(svector):   # cw 칸이 Y 면 시계 — 예전엔 줄 머리를 Y 와 견줘(늘 거짓) 모든 호를 시계로 만들었다. 뜻도 거꾸로(Y 면 1)였다(미룬 일 A230)
+                    clk = 0             
                 if curKey >= 10000:
                     ## hole 
                     if curKey in edgesHoleList:
