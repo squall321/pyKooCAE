@@ -238,6 +238,7 @@ class CumulativeDesigner:
         # VIBRATION을 IMPACT보다 먼저 분기 (혼합 시퀀스는 P2에서 정책 결정).
         # P1 범위: 시퀀스 전체가 VIB-only일 때만 vibration 처리 진입.
         if has_vibration:
+            self._warn_vibration_mix(scenario_cfg, cumulative_cfg, mode_sequence)
             return self._process_vibration_scenario(scenario_cfg, scenario_name,
                                                      cumulative_cfg, num_steps, mode_sequence)
         elif has_thermal:
@@ -499,6 +500,30 @@ class CumulativeDesigner:
                 else "이 시나리오엔 낙하·충격 스텝이 없어 파트 이동을 쓸 수 없다")
         print(f"  ⚠️  part_doe.apply_step {k} 은 {where}이라 파트 이동이 어느 스텝 설정에도 들어가지 않는다 — 러너는 낙하(DROP)·"
               f"충격(IMPACT) 스텝 설정에만 이동을 넣고, 뒤 스텝은 앞 스텝 형상(_dti.k)을 이어받아 다시 넣지 않는다. {hint}")
+
+    @staticmethod
+    def _warn_vibration_mix(scenario_cfg: Dict[str, Any], cumulative_cfg: Dict[str, Any], mode_sequence: List[SimulationMode]):
+        """진동(VIB·VIBRATION)이 다른 모드와 섞인 시퀀스는 진동 처리가 시퀀스 전체를 맡는다 — DOE 는 진동 케이스뿐이고 낙하 스텝 자세는
+        0/0/0, 충격 스텝 위치는 러너 기본 (0,0), 각도·공차·각도 섞기·파트 이동·충격 위치·열 조건 키는 쓰지 않는다. 섞기를 허용할지 막을지는
+        사용자 결정(B35) 전이라 동작은 그대로 두고 한 줄로 알린다 — 쓰지 않는 키가 있으면 🔴, 없으면 ⚠️(미룬 일 A224). REMAP 만 섞이면
+        빠지는 것이 없어 알리지 않는다."""
+        vib = (SimulationMode.VIB, SimulationMode.VIBRATION)
+        others = list(dict.fromkeys(m.value for m in mode_sequence if m not in vib and m != SimulationMode.REMAP))
+        if not others:
+            return
+        effects = []
+        if SimulationMode.DROP in mode_sequence:
+            effects.append("DROP 스텝 자세는 0/0/0")
+        if SimulationMode.IMPACT in mode_sequence:
+            effects.append("IMPACT 스텝 충격 위치는 러너 기본 (0,0)")
+        lost = [k for k in ("angle_source", "tolerance") if scenario_cfg.get(k)]
+        lost += ["cumulative.angle_mixing"] if cumulative_cfg.get("angle_mixing") else []
+        lost += [k for k in ("part_doe", "position_source", "thermal_conditions") if scenario_cfg.get(k)]
+        seq = [m.value for m in mode_sequence]
+        print(f"  {'🔴' if lost else '⚠️'} [VIB] mode_sequence {seq} 에 진동(VIBRATION)과 다른 모드({'·'.join(others)})가 섞여 있다 — "
+              f"진동 처리가 시퀀스 전체를 맡아 DOE 는 진동 케이스뿐이" + (f"고 {' · '.join(effects)} 이다" if effects else "다")
+              + (f". 쓰지 않는 키: {', '.join(lost)}" if lost else "")
+              + ". 섞는 시퀀스를 허용할지 막을지 정해지기 전이라 예전 그대로 돈다(runner_config·종료 코드 그대로)")
 
     @staticmethod
     def _warn_step_thermal_carry(step_params: Dict[str, Any], mode_sequence: List[SimulationMode]):

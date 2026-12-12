@@ -15,6 +15,11 @@
          값이 같으면 environment.ncpu 그대로, 못 읽는 값), submit·--sequential·rerun --sequential 잡 스크립트의 --ntasks 를 Slurm 처럼
          SLURM_NTASKS 로 준 러너의 실제 실행 인자(ncpu=·-np)가 같다, 잡 스크립트 바이트(GOLDEN — environment.ncpu 가 있는 캠페인·
          --ncpu-per-job 캠페인·없는 캠페인 모두 고치기 전과 같다)
+  [A224] mode_sequence 에 VIBRATION(VIB)이 하나라도 있으면 진동 처리가 시퀀스 전체를 가져가 DOE 는 진동 케이스뿐이고 DROP 스텝 자세는
+         0/0/0, IMPACT 충격 위치는 러너 기본 (0,0), angle_source·tolerance·angle_mixing·part_doe·position_source·thermal_conditions 는
+         말없이 빠졌다 → 섞기 정책(사용자 결정 B35) 전이라 동작은 그대로 두고 prepare·validate-scenario 가 한 줄로 알린다 — 쓰지 않는 키가
+         있으면 🔴, 없으면 ⚠️(낙하·충격 스텝의 기본값만). 판정: 섞인 꼴 다섯(DROP·IMPACT·THERM, 키 있음·없음), 대조 셋(진동만·진동 + REMAP·
+         낙하만 — 알림 없음), runner_config 바이트(GOLDEN — 고치기 전과 같다), 명령 validate-scenario·prepare 종료 코드 0
 """
 import contextlib
 import json
@@ -44,6 +49,15 @@ GOLDEN = {   # 고치기 전 나무(c10_base = 9c7f1e05)에서 --print-golden �
     "a218_ncpu32_flag8_sequential": "f82c7ddde9db0684eeb8b5102cbf1fbea5c84cea7c3aa54248df50686fbdc7ea",
     "a218_ncpu12_submit": "25b3d7def67605b9b906d75999eb6df748435748f2d643f48231723a7766e402",
     "a218_ncpu12_sequential": "35fb35c4768d25ad4553aad880c15e2b6a5589bcdd42858576aa533c294e7352",
+    # A224 — prepare(Designer) runner_config 글(임시 폴더는 자리표). drop_vib·drop_vib_bare 가 같은 것은 angle_source 가 빠져서다
+    "a224_drop_vib_rc": "214aa2bf8f2d37f3bf9efc56ae1a71f805025d00e07c3e56ae39233ef9571d6f",
+    "a224_vib_drop_all_rc": "e5c9fb8992b2ef9c1f4db75db50d704012dff811ab706c53f990c3265628da03",
+    "a224_therm_vib_rc": "6b642bb51a07f927a55d017dc459b6bcaa77f4974e88638d7687570160388aef",
+    "a224_impact_vib_rc": "523f066233bae879021ab3e8937d8fedcff7b2d422db55b9d764ece9479c0f19",
+    "a224_drop_vib_bare_rc": "214aa2bf8f2d37f3bf9efc56ae1a71f805025d00e07c3e56ae39233ef9571d6f",
+    "a224_vib_only_rc": "693d2d9c8b8bcb30ce0058033fd284549500d9fbcdff3b344ca590b1c932aa87",
+    "a224_vib_remap_rc": "97ea6b8bd6ee53f3413ffdbdf7a82d21b20120408579ca0ac8682b2b9c709064",
+    "a224_drop_only_rc": "9435955c13a05e18d74474de3eb14df2d2bda0d6e5d02c90fb5f0eb234cebb17",
 }
 
 
@@ -200,7 +214,84 @@ def test_a218():
           f"code={code3} n={len(rs)} argv={argv} {out3[-300:]}")
 
 
-TESTS = {"A218": test_a218}
+# ── [A224] 진동이 섞인 mode_sequence — 진동 처리가 시퀀스 전체를 가져간다(동작은 그대로, 알림만) ─────────────────────────
+VIB_SRC = {"source_type": "explicit_factors", "direction": "Z", "load_type": "Force", "relative_mode": "Explicit",
+           "base_curve": {"kind": "inline", "points": [[0, 0], [0.0005, 500], [0.001, 0]]},
+           "explicit_factors": [[1, 1.0], [2, 0.5]]}
+FIB26 = {"source_type": "fibonacci_lattice", "fibonacci_lattice": {"num_points": 26}}
+MIX_MARK = "진동(VIBRATION)과 다른 모드"
+
+
+def vib_user(tmp, seq, **scen):
+    """진동 explicit_factors(DOE 하나) + 주어진 mode_sequence. scen 은 시나리오 키(angle_source 등) 덧붙임."""
+    sc = {"scenario_name": "Mix", "template": "model.k", "vibration_source": json.loads(json.dumps(VIB_SRC)),
+          "cumulative": {"num_steps": len(seq), "mode_sequence": list(seq)}}
+    sc.update(scen)
+    return {"project_name": "C10Mix", "base_dir": tmp, "environment": dict(t1.ENV),
+            "simulation_params": {"height": 100, "tFinal": 0.001, "dt": 1e-6,
+                                  "thermal": {"thermal_type": "UniformChamber", "base_temp_C": 25, "target_temp_C": 85,
+                                              "ramp_time_s": 0.002}},
+            "scenarios": [sc]}
+
+
+def mix_lines(out):
+    return [ln for ln in out.splitlines() if MIX_MARK in ln]
+
+
+def test_a224():
+    print("[A224] 진동이 섞인 mode_sequence — 낙하 스텝 자세 0/0/0·angle_source 등이 말없이 빠졌다 → prepare·validate-scenario 가 "
+          "한 줄로 알린다(runner_config·종료 코드 그대로)")
+    pd = {"sampling": {"method": "explicit"}, "cases": [{"name": "MA", "moves": [{"pid": 2, "dx": 1.5}]}]}
+    tol = {"roll": {"tolerance": 5}, "doe_type": "lhs", "doe_count": 3, "seed": 1}
+    pos = {"source_type": "grid_nxm", "grid_nxm": {"nx": 2, "ny": 2, "bbox": [0, 0, 20, 20]}}
+    cases = (
+        ("drop_vib", ("DROP", "VIBRATION"), {"angle_source": FIB26}, "🔴", ["DROP", "0/0/0", "angle_source"]),
+        ("vib_drop_all", ("VIBRATION", "DROP"),
+         {"angle_source": FIB26, "tolerance": tol, "part_doe": pd}, "🔴",
+         ["DROP", "0/0/0", "angle_source", "tolerance", "cumulative.angle_mixing", "part_doe"]),
+        ("therm_vib", ("THERM", "VIBRATION"), {"thermal_conditions": ["HOT85", "COLD"]}, "🔴", ["THERM", "thermal_conditions"]),
+        ("impact_vib", ("IMPACT", "VIBRATION"), {"position_source": pos}, "🔴", ["IMPACT", "(0,0)", "position_source"]),
+        ("drop_vib_bare", ("DROP", "VIBRATION"), {}, "⚠️", ["DROP", "0/0/0"]),
+    )
+    for tag, seq, scen, mark, words in cases:
+        tmp = new_tmp(f"c10_a224_{tag}_")
+        user = vib_user(tmp, seq, **scen)
+        if "cumulative.angle_mixing" in words:
+            user["scenarios"][0]["cumulative"]["angle_mixing"] = {"strategy": "cyclic"}
+        rc, out, text = t1.designer_prepare(tmp, user)
+        ml = mix_lines(out)
+        other = "🔴" if mark == "⚠️" else "⚠️"
+        check(f"(1) {tag} {list(seq)} → {mark} 한 줄 — {', '.join(words)}",
+              len(ml) == 1 and ml[0].lstrip().startswith(mark) and other not in ml[0] and all(w in ml[0] for w in words),
+              f"{ml} {out[-500:]}")
+        if tag == "therm_vib":
+            check("  (1) 낙하·충격 스텝이 없으면 자세 0/0/0 은 적지 않는다", ml and "0/0/0" not in ml[0], str(ml))
+        check(f"  (1) {tag} runner_config — DOE 1(진동 케이스) · 스텝 모드 {list(seq)} (예전 그대로)",
+              rc["scenario"]["doe_count"] == 1 and [s["mode"] for s in rc["scenario"]["steps"]] == list(seq),
+              f"doe={rc['scenario'].get('doe_count')} modes={[s['mode'] for s in rc['scenario']['steps']]}")
+        golden(f"a224_{tag}_rc", text.replace(tmp, "<TMP>"), f"{tag} runner_config 바이트(고치기 전과 같다)")
+    # 대조 — 진동만·진동 + REMAP(빠지는 것 없음)·낙하만은 알림 없음
+    for tag, seq, scen in (("vib_only", ("VIBRATION",), {}), ("vib_remap", ("VIBRATION", "REMAP"), {}),
+                           ("drop_only", ("DROP",), {"angle_source": FIB26})):
+        tmp = new_tmp(f"c10_a224_{tag}_")
+        user = vib_user(tmp, seq, **scen)
+        if tag == "drop_only":
+            user["scenarios"][0].pop("vibration_source")
+        rc, out, text = t1.designer_prepare(tmp, user)
+        check(f"  (2) 대조 {tag} {list(seq)} → 알림 없음", not mix_lines(out), str(mix_lines(out)))
+        golden(f"a224_{tag}_rc", text.replace(tmp, "<TMP>"), f"{tag} runner_config 바이트(고치기 전과 같다)")
+    # (3) 명령 — validate-scenario·prepare 가 같은 한 줄, 종료 코드 0(예전 그대로)
+    tmp = new_tmp("c10_a224_cli_")
+    Path(tmp, "model.k").write_text(t1.model_stack())
+    Path(tmp, "mix.json").write_text(json.dumps(vib_user(tmp, ("DROP", "VIBRATION"), angle_source=FIB26), ensure_ascii=False))
+    code, out = t1.cli(["validate-scenario", "mix.json"], cwd=tmp)
+    check("(3) validate-scenario → 종료 0 · 🔴 한 줄 · 통과 줄", code == 0 and len(mix_lines(out)) == 1 and "✅" in out, f"code={code} {out[-500:]}")
+    code, out = t1.cli(["prepare", "mix.json"], cwd=tmp)
+    check("  (3) prepare → 종료 0 · 🔴 한 줄 · runner_config 씀", code == 0 and len(mix_lines(out)) == 1
+          and Path(tmp, "runner_config.json").exists(), f"code={code} {out[-500:]}")
+
+
+TESTS = {"A218": test_a218, "A224": test_a224}
 
 
 def main():
