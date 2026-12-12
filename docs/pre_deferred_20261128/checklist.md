@@ -285,10 +285,10 @@
 - [x] A213 (M8 발견, 🔴 예전부터) 옵션 없는 *DEFINE_TABLE 이 그 곡선과 떨어져 나감 — KMM 은 *DEFINE_CURVE 를 곡선 매니저로, 표는 원문 꼬리에 써서 표끼리 붙고 곡선은 앞에 남음(R16 *DEFINE_TABLE Remark 6 은 표 바로 뒤에 곡선). 모든 KMM 출력(TRANSFORM 0 포함), 실제 덱 3450 중 48 파일·말뭉치 19번(표 8개). 재현 /data/battery_study/case_05b_phase2_pouch_elastic/04_materials_tempdep.k TRANSFORM 0 · S~M → **M9 93846c59 — R16 Remark 6 대로 옵션 없는 표·_TITLE 만 곡선 바로 앞 자리로(_2D~_9D·_COMPACT·_MATRIX 그대로). 넓힌 대조 바뀐 덱 = 옵션 없는 표 덱 12 전부이자 그것뿐**
 - [x] A214 (M8 발견) IMPORT_MERGE_K 가 가져온 *DEFINE_CURVE 3 과 기준 덱 원문 *DEFINE_CURVE_FUNCTION 3 을 함께 써서 LCID 3 이 두 벌(rc 0·알림 없음) — 알림으로 할지 rc 3 으로 할지 B52 · S → **M9 29833640 — ⚠️ 만(B52 전), 출력 그대로**
 - [ ] A215 (M10 발견) CIDL 부모가 점 좌표계·_NODES 일 때 거울(국부 z 뒤집힘)·배율에서는 자식 좌표계가 정확히 따라가지 않음(A192 범위 밖) · S
-- [ ] A216 (D1 발견, 🔴 파괴적) KMM 옵션 파일 이름이 .txt 가 아니면 로그가 옵션 파일을 덮어씀 · S
-- [ ] A217 (D1 발견, 멈춤) KMM RemoveEmptySpace 가 값이 모두 9999 면 무한 루프 · KAM 블록 끝 EOF 무한 루프(→ A230) · S (KAM 몫 끝 — K6 cb8b0747. RemoveEmptySpace 는 KAM WarpageSurface.py:67 에 정의, M11 이 고침)
+- [x] A216 (D1 발견, 🔴 파괴적) KMM 옵션 파일 이름이 .txt 가 아니면 로그가 옵션 파일을 덮어씀 · S → **M11 — 로그 경로가 옵션 파일과 같을 때만 이름 뒤에 .log(opt.k.log·OPT.TXT.log), .txt 는 예전대로 <이름>.log(KCR·EndTimePresim 이 기대)**
+- [x] A217 (D1 발견, 멈춤) KMM RemoveEmptySpace 가 값이 모두 9999 면 무한 루프 · KAM 블록 끝 EOF 무한 루프(→ A230) · S (KAM 몫 끝 — K6 cb8b0747. RemoveEmptySpace 는 KAM WarpageSurface.py:67 에 정의, M11 이 고침) → **M11 — 값이 모두 9999 면 🔴 rc 1(측정값 없는 휨을 입히면 절점이 9999 만큼 밀림), 그 밖엔 한 바퀴에 빈 칸이 안 줄면 멈춤, 측정값이 하나라도 있으면 바이트 그대로(KAM WarpageSurface 한 함수 — KAM 도 같은 동작)**
 - [x] A218 (D1 발견) KCR 러너 LS-DYNA ncpu 기본 32 대 submit --ntasks 기본 16, --ncpu-per-job 이 러너로 안 감 — environment.ncpu 가 없으면 코어 과할당 · S → **C10 3615ab6c — 정본은 submit 이 정한 잡 코어 수(--ncpu-per-job > environment.ncpu > 16 = #SBATCH --ntasks). 러너가 KooChainRun 잡 스크립트 안이면 SLURM_NTASKS 를 LS-DYNA ncpu·-np 로(다르면 로그 한 줄), 잡 스크립트·runner_config 는 바이트 그대로. 실제 클러스터에서 SLURM_NTASKS 확인은 못 함(C-2)**
-- [ ] A219 (D1 발견) KMM 소스 결함 묶음 — CNRB_SOLID PID 덮어쓰기, DECOMPOSE SeparateMaterials True 면 재질 빠짐, DIMTOL 셸 AttributeError·WEIBULL 을 LIST 로, MORPH 셸 ValueError, CNRB_BEAM &param → 0, WEAK_COUPLING 절점 겹치면 nan, TRANSFORM 'mirror' 뒤 공백이면 무시, CAD ContactKeyword 없으면 traceback, DEFEATURE 사각면 반쪽, MEX 다중 변수, RDC 셋 종류 무시, PVS 바닥판·g 가 ton-mm-s 고정, VIBRATION 뒤 이월 없음 · M
+- [ ] A219 (D1 발견) KMM 소스 결함 묶음 — CNRB_SOLID PID 덮어쓰기, DECOMPOSE SeparateMaterials True 면 재질 빠짐, DIMTOL 셸 AttributeError·WEIBULL 을 LIST 로, MORPH 셸 ValueError, CNRB_BEAM &param → 0, WEAK_COUPLING 절점 겹치면 nan, TRANSFORM 'mirror' 뒤 공백이면 무시, CAD ContactKeyword 없으면 traceback, DEFEATURE 사각면 반쪽, MEX 다중 변수, RDC 셋 종류 무시, PVS 바닥판·g 가 ton-mm-s 고정, VIBRATION 뒤 이월 없음 · M → **M11 355a4735 — CNRB_SOLID(PID 0·겹칠 때만 새 번호 + ⚠️), DECOMPOSE SeparateMaterials(공통 materials.k + ⚠️), Mirror 공백, WEAK_COUPLING 거리 0 이웃, DIMTOL 셸 🔴·WEIBULL ⚠️ 후 LIST·' NORM', MORPH 셸만 🔴, CAD *ContactKeyword 없으면 🔴 끝. CNRB_BEAM &param 은 B59. 나머지(DEFEATURE·MEX·RDC·PVS·VIB 이월·CAD 숫자 ID·DROP 재질 키)는 M12**
 - [ ] A220 (D1 발견) KMM 도움말 결함 — FEM_TO_IGA 9~14 인자 누락, DIMTOL NORM 셋째 값, RIGIDIFY 제목 「접촉에서 제외」, MORPH *MorphPID 모호, CAD 사례 S2S 안 나뉨, DECOMPOSE EmitGroupSets·GroupBoundaryPolicy 무동작인데 뜻이 적힘, kmm_catalog ICPower 사례가 UnitSystem,SI 에 ton-mm-s 값(두 번 환산 — tests/test_v131_modes.py:474 도) · S
 - [x] A221 (D1 발견) KCR 도움말·주석 — --help environment 에 time_limit·scratch_run·strict_accumulation 없음, --help submit 에 --time-limit 없음, CumulativeScenarioRunner 머리 주석의 SIMULATION_AUTOMATION 낡음 · S → **C10 90b15ca1 — --help environment(time_limit·scratch_run·strict_accumulation)·--help submit --time-limit·러너 머리 주석·매뉴얼 표**
 - [x] A222 (D1 발견) simulation_params.remesh_tetra 를 KCR 이 안 읽음(Examples/remesh_tetra README 의 scenario.json 발췌가 연결 안 된 꼴) · S → **C10 c2ff4c45 — 키를 잇지 않고 ⚠️ 한 줄 + 문서(리메시는 DOE 무관 모델 손질·초기 응력을 잃음). Examples README 발췌는 그대로**
@@ -304,7 +304,7 @@
 - [ ] A232 (C10 발견) submit --mode large-scale 은 --time-limit 을 받고도 안 씀(배열 --time 은 environment.timeout) — 도움말·매뉴얼에만 적음 · S
 - [x] A233 (C10 발견) KC-03 d3plot 삭제 관문이 analysis_result.json·result.json 만 보고 motion/ 을 안 봄 — flat DOE impact 리포트는 motion/part_*_motion.csv 가 있어야 deep 산출을 다시 씀 · S → **C11 f892d2a6 — impact 런(health 와 같은 판정)이면 충격체 파트(초기 속도 카드)마다 Output/report/motion/part_<id>_motion.csv 에 줄이 있어야 지우고, 없으면 d3plot 을 남기고 까닭(retained_reasons)·d3plot-delete 끝 코드 2. 충격체를 못 찾으면 지우지 않음. 낙하 런 extraction.json 바이트 그대로**
 - [x] A234 (C11 발견) DWI 틀(DropWeightImpactWorkflow deep_report_case.sh)은 kcr 관문 없이 리포트 JSON 둘만 보고 d3plot 을 지움 — delete_d3plot_after_deep 을 켜면 motion/ 없는 DWI 런의 d3plot 도 지워짐 · S → **C12 — DWI 도 삭제를 켜면 build_deep_report_sh 를 kcr_cmd·config_path 와 함께 불러 KooChainRun d3plot-delete 관문을 거침(충격체 판정·필수 추출·extraction.json 이 관문에만 있어 셸로 두 벌 안 만듦), 관문 명령을 못 찾으면 삭제를 끄고 알림. 삭제 끈 DWI·DROP 생성 파일은 바이트 그대로(GOLDEN 34)**
-- [ ] A235 (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로 빠짐(R16 「A unique number is recommended」 — 겹쳐도 됨) · S
+- [x] A235 (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로 빠짐(R16 「A unique number is recommended」 — 겹쳐도 됨) · S → **M11 — 같은 EID 질량은 덮지 않고 그 요소에 붙여 앞 줄 바로 뒤에 같은 EID 로 쓰고 ⚠️, 질량 성질·VIB 질량·IMPORT_MERGE_K 밀기·쓰는 절점 계산도 붙인 줄을 셈(재현 질량 합 42.5 → 63.5). 실제 덱 4개는 같은 EID 없어 바이트 그대로**
 - [ ] A236 (M9 발견) *HOURGLASS 빈 IHQ 를 5 로 씀 — R16 Remark 9 기본은 *CONTROL_HOURGLASS 를 따르거나 고체 2(말뭉치 52 줄 중 빈 IHQ 0) · S
 - [ ] A237 (M9 발견, 문구) 빈 칸이 기본값인 칸에서 A82 알림이 「'QM' → 」 처럼 끝이 비어 보임 · S
 - [x] A238 (K6 발견) KAM PCB·ArrayPCB 블록에서 PatternFeatures 밖 키를 하나라도 빠뜨리면 IndexError(문서·도움말에만 적음) · S → **K7 b69ee461 — 형상 전에 빠진 키를 짚는 🔴 한 줄·종료 코드 1(FileName 빠지면 예전엔 말없이 rc 0), 필수 키를 선택으로 풀지는 B58**
@@ -312,6 +312,8 @@
 - [x] A240 (K6 발견) KAM ImportEdgeFeature 가 첫 OE 에서 읽기를 멈춰 PCB 피처 파일 하나에 윤곽 하나만 읽음 · S → **K7 bbea284f — 파일 끝까지 모든 윤곽(OE 는 윤곽 끝), 구멍은 같은 면 섬에서 뺌, 점 둘 이하 윤곽 ⚠️. 실제 top 층 윤곽 1 → 21, 예전 segfault(rc −11) → 솔리드 6·부피 1e-6 일치**
 - [x] A241 (K6 발견) PackageLayer.py:65·PackageGenerator.py:54 잘못된 이스케이프 "\G" SyntaxWarning(Python 3.12) · 죽은 길 ODBPPImporter.ImportFeature·Symbol.ImportSymbols 에 EOF 같은 꼴(보고만) · S → **K7 f17a535a — \G 둘 + Capacitor.py:90 같은 꼴(AST 같음), 죽은 길 둘은 보고만**
 - [ ] A242 (K7 발견, 다음 판 후보) KAM PCB 피처 형식의 뜻 — PCB.Generate 가 호를 현으로(OC 모서리 부피 4.9 대 4.957), 선(L·A 줄)으로 그린 외곽은 이어 붙이지 않아 형상이 안 됨, 면 극성(S N)을 안 봄, 한 블록 안 같은 키 두 번은 말없이 어긋남, Module.py·Modules.py·ModulesConnector.py 의 \G(KAM 이 안 가져옴) · M
+- [ ] A243 (M11 발견, 예전부터) IMPORT_MERGE_K 가 가져온 덱의 *ELEMENT_MASS PID 를 밀지 않음(가져온 파트 2 인데 질량 PID 는 1 — 기준 덱 파트) · S
+- [ ] A244 (M11 발견) 같은 파트의 *ELEMENT_SHELL·_SHELL_THICKNESS·_BEAM 은 EID 가 겹치면 뒤 요소가 말없이 덮음(rc 0 — SOLID·TSHELL 은 이미 🔴 rc 3) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -357,6 +359,7 @@
 - [x] C12 → main(A234 — M9 위로 얹어 c12·c11·cli_help 다시 통과)
 - [x] K6 → main(KAM 11 커밋 — 시험 k6·k1~k5·airmesh 29·kam_fixes·cli_help 통과)
 - [x] K7 → main(b69ee461 — KAM 4건, 시험 k7 56·k1~k6·airmesh 29 통과)
+- [x] M11 → main(KMM 4 커밋 — K6·K7 위로 얹어 m11·k6·k7·airmesh·m9·cli_help 다시 통과, 바이트 578·말뭉치·넓힌 194 바뀐 덱 0)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
@@ -423,6 +426,7 @@
 | B56 | (K6) KAM CAP 압전(PZELECTRIC) 0 행렬 카드 — 사양 없음, 지금 ⚠️ 만 | 뺌 / 그대로 | LS-DYNA 수용 확인(C-1) 뒤 |
 | B57 | (K7) KAM PKG STEP 에 *Translation·*Mirror·*IsTop 도 넣을지 — 지금은 회전만(메시 덱·PBA 경로는 셋 다 적용, PBA 내보내기는 늘 *Translation 있음) | 셋 다 넣음(STEP 바뀜) / 회전만(현행) | 사용자 판단 |
 | B58 | (K7) KAM PCB·ArrayPCB 의 Layup·MaterialFileName·SymbolsFolder — 형상에 안 쓰는데 빠지면 rc 1 | 선택 키로 풂 / 필수(현행) | 사용자 판단 |
+| B59 | (M11) 옵션 파일 값에 덱 *PARAMETER(&이름)를 쓰는 것 — 지금 CNRB_BEAM 등은 0.0 + ⚠️(B17). 풀려면 모든 모드에 걸리는 새 문법 | 지원 / 그대로(알림) | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
