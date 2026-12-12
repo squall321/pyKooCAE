@@ -331,9 +331,30 @@ def vib():
           and "*SET_SEGMENT" in t2.upper() and R.no_tb(log2), f"rc {rc}/{rc2} " + log2[-300:])
 
 
+# ── A236 *HOURGLASS 빈 IHQ ─────────────────────────────────────────────────────────────────────────────────────
+def hg_rows(t):
+    """출력 *HOURGLASS 카드 1 → {HGID: IHQ 칸 글(10칸 그대로)}."""
+    out = {}
+    for h, rows in R.kw_blocks(t, "*HOURGLASS"):
+        for r in rows:
+            out[int(r[:10])] = r[10:20]
+    return out
+
+
+def a236():
+    print("[A236] *HOURGLASS 빈 IHQ 는 빈 칸으로(R16 Remark 9 — *CONTROL_HOURGLASS 또는 고체 2), 숫자는 그대로")
+    hg = ("*HOURGLASS\n" + f10(1, "", 0.1) + "*HOURGLASS\n" + f10(2, 0, 0.1) + "*HOURGLASS\n" + f10(3, 6, 0.1)
+          + "*HOURGLASS\n1,,0.05\n")
+    for name, extra in (("ctrl", "*CONTROL_HOURGLASS\n" + f10(4, 0.05)), ("noctrl", "")):
+        d, rc, log = R.run(f"m12_a236_{name}", {"model.k": R.cube_deck(extra + hg.replace("1,,0.05", "4,,0.05"))})
+        got = hg_rows(R.read(d, "model_trans.k"))
+        check(f"[A236] ({'*CONTROL_HOURGLASS 있음' if extra else '없음'}) 빈 IHQ(10칸·쉼표) → 빈 칸(예전 '5'), 0·6 은 그대로",
+              rc == 0 and got == {1: " " * 10, 2: f"{0:>10}", 3: f"{6:>10}", 4: " " * 10}, f"rc {rc} {got}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236):
         if only and f.__name__ not in only:
             continue
         try:

@@ -488,7 +488,10 @@ class KooDynaAdditionalManager:
         elif additionalKeyword[0] == "*HOURGLASS":
             firstLine = additionalKeyword[1] 
             HGID = KooDynaInt(firstLine[0])
-            IHQ = KooDynaInt(firstLine[1],5)
+            # IHQ 빈 칸은 빈 칸으로 — R16 *HOURGLASS IHQ 기본 「Rem 9」(EQ.0: See Remark 9): *CONTROL_HOURGLASS 의 IHQ, 없으면 셸 1=2=3·
+            # 솔리드 2(explicit)·6(implicit)·tshell 1 은 2. 예전엔 5(Flanagan-Belytschko 강성 + 정확 부피)로 써 덱에 *CONTROL_HOURGLASS 가
+            # 있든 없든 그 파트의 모래시계 제어를 바꿨다(미룬 일 A236). 숫자를 적은 덱(0 포함)은 그 값 그대로
+            IHQ = KooDynaInt(firstLine[1],"")
             QM = KooDynaFloat(firstLine[2],0.1)
             IBQ = KooDynaInt(firstLine[3],"")
             Q1 = KooDynaFloat(firstLine[4],1.5)
