@@ -17,6 +17,8 @@
   [A220] KMM 도움말 — FEM_TO_IGA 9~14 인자·DIMTOL NORM 셋째 값·RIGIDIFY 제목·*MorphPID·CAD 사례(분해되는 꼴)·DECOMPOSE 무동작 키·
          ICPower 사례 SI 값(두 번 환산)
   [A243] (M11 발견) IMPORT_MERGE_K 가 가져온 덱의 *ELEMENT_MASS PID(파트 매니저 질량)를 밀지 않아 기준 덱 파트에 붙었다 → 파트처럼 민다
+  [A244] (M11 발견) 같은 파트의 *ELEMENT_SHELL·_SHELL_THICKNESS·_BEAM EID 중복을 뒤 요소가 말없이 덮었다(rc 0) → SOLID 와 같은 규칙
+         (똑같으면 알림만, 다르면 🔴 종료 코드 3 + 개수, 질량을 덮으면 질량 소실)
 
 실행: venv312/bin/python tests/test_pre_deferred_m12.py [항목…]   (항목 없으면 모두 — 예: rdc)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -453,9 +455,50 @@ def a243():
           f"{nrows}")
 
 
+# ── A244 같은 파트 셸·빔 EID 중복 ──────────────────────────────────────────────────────────────────────────────
+SHELL_SEC = "*SECTION_SHELL\n" + f10(2, 2) + f10(0.1, 0.1, 0.1, 0.1) + R.part(2, 2)
+BEAM_SEC = "*SECTION_BEAM\n" + f10(3, 1) + f10(1.0, 1.0) + R.part(3, 3)
+shell_row = lambda eid, pid, *ns: f"{eid:8d}{pid:8d}" + "".join(f"{n:8d}" for n in ns) + "\n"
+
+
+def a244_run(name, extra):
+    d, rc, log = R.run(name, {"model.k": R.cube_deck(extra)})
+    t = R.read(d, "model_trans.k")
+    return rc, log, t
+
+
+def a244():
+    print("[A244] 같은 파트 안 *ELEMENT_SHELL·_SHELL_THICKNESS·_BEAM EID 중복 — 다르면 🔴 종료 코드 3 + 개수, 똑같으면 알림만(SOLID 와 같은 규칙)")
+    rc, log, t = a244_run("m12_a244_sh", SHELL_SEC + "*ELEMENT_SHELL\n" + shell_row(11, 2, 1, 2, 3, 4) + shell_row(11, 2, 5, 6, 7, 8)
+                          + shell_row(12, 2, 1, 2, 6, 5))
+    n = sum(len(rows) for _, rows in R.kw_blocks(t, "*ELEMENT_SHELL"))
+    check("[A244] *ELEMENT_SHELL EID 11 두 줄(다른 절점) → 🔴 EID 중복 1개·종료 코드 3(예전 rc 0 말없이 뒤 요소만), 값은 지어내지 않음(셸 2개)",
+          rc == 3 and "🔴 ELEMENT_SHELL: 같은 파트 안 EID 중복 1개" in log and n == 2 and R.no_tb(log), f"rc {rc} n={n} " + log[-400:])
+    rc, log, t = a244_run("m12_a244_same", SHELL_SEC + "*ELEMENT_SHELL\n" + shell_row(11, 2, 1, 2, 3, 4) + shell_row(11, 2, 1, 2, 3, 4))
+    check("[A244] 똑같은 셸 두 줄(EID·절점 같음) → 알림만·rc 0(잃은 것이 없다)",
+          rc == 0 and "똑같은 셸이 1개 겹친다" in log and "🔴 ELEMENT_SHELL" not in log, f"rc {rc} " + log[-300:])
+    thick = lambda eid, ns, th: shell_row(eid, 2, *ns) + "".join(f"{v:16.4f}" for v in th) + "\n"
+    rc, log, t = a244_run("m12_a244_th", SHELL_SEC + "*ELEMENT_SHELL_THICKNESS\n" + thick(11, (1, 2, 3, 4), (0.5,) * 4)
+                          + thick(11, (1, 2, 3, 4), (0.7,) * 4))
+    check("[A244] *ELEMENT_SHELL_THICKNESS 같은 EID·절점에 두께가 다름 → 🔴 EID 중복 1개·종료 코드 3",
+          rc == 3 and "🔴 ELEMENT_SHELL_THICKNESS: 같은 파트 안 EID 중복 1개" in log, f"rc {rc} " + log[-400:])
+    beam = lambda eid, a, b: f"{eid:8d}{3:8d}{a:8d}{b:8d}{0:8d}\n"
+    rc, log, t = a244_run("m12_a244_bm", BEAM_SEC + "*ELEMENT_BEAM\n" + beam(21, 1, 2) + beam(21, 3, 4))
+    check("[A244] *ELEMENT_BEAM EID 21 두 줄(다른 절점) → 🔴 EID 중복 1개·종료 코드 3", rc == 3 and "🔴 ELEMENT_BEAM: 같은 파트 안 EID 중복 1개" in log,
+          f"rc {rc} " + log[-400:])
+    rc, log, t = a244_run("m12_a244_bms", BEAM_SEC + "*ELEMENT_BEAM\n" + beam(21, 1, 2) + beam(21, 1, 2))
+    check("[A244] 똑같은 빔 두 줄 → 알림만·rc 0", rc == 0 and "똑같은 빔이 1개 겹친다" in log, f"rc {rc} " + log[-300:])
+    rc, log, t = a244_run("m12_a244_ms", SHELL_SEC + "*ELEMENT_MASS\n" + mass(11, 5, 2.0, 2) + "*ELEMENT_SHELL\n" + shell_row(11, 2, 1, 2, 3, 4))
+    check("[A244] 같은 파트 질량(EID 11)을 셸 EID 11 이 덮음 → 🔴 질량 소실 1개·종료 코드 3(예전 알림 없이 질량이 빠짐 — 솔리드와 같은 규칙)",
+          rc == 3 and "🔴 ELEMENT_MASS: 같은 파트 셸과 EID 가 같아 질량 요소 1개가 덮였다" in log, f"rc {rc} " + log[-400:])
+    sh3 = "*SECTION_SHELL\n" + f10(4, 2) + f10(0.1, 0.1, 0.1, 0.1) + R.part(4, 4)
+    rc, log, t = a244_run("m12_a244_xp", SHELL_SEC + sh3 + "*ELEMENT_SHELL\n" + shell_row(11, 2, 1, 2, 3, 4) + shell_row(31, 4, 5, 6, 7, 8))
+    check("[A244] EID 가 다른 셸 — 알림 없음·rc 0(예전과 같다)", rc == 0 and "EID 중복" not in log and "겹친다" not in log, f"rc {rc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237, a220, a243):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237, a220, a243, a244):
         if only and f.__name__ not in only:
             continue
         try:

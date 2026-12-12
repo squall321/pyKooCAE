@@ -37,6 +37,39 @@ def _undefined_node(nodeManager, nids):
     return any(n and nodeManager.FindNodefromID(n) is None for n in nids)
 
 
+def _elem_signature(e):
+    """같은 EID 로 덮인 요소가 지금 요소와 같은가를 볼 때 견주는 것 — 종류·절점 번호·셸 두께(theta)·beta·빔 해제(constraints)·LOCAL."""
+    return (getattr(e, "type", None), [getattr(n, "id", None) for n in (getattr(e, "nodes", None) or ())],
+            getattr(e, "theta", None), getattr(e, "beta", None), getattr(e, "constraints", None), getattr(e, "local", None))
+
+
+def _report_eid_dups(kw, what, dups):
+    """같은 파트 안 EID 중복(파트 요소 매니저는 EID 열쇠라 뒤 요소가 앞 요소를 덮는다)을 *ELEMENT_SOLID 와 같은 규칙으로 알린다 —
+    덮인 요소가 지금 요소와 똑같으면(같은 요소를 두 번 읽음 — 자기 *INCLUDE 등) 잃은 것이 없어 알림만, 다르면 🔴 + 읽기 소실 장부
+    (KMM 이 끝에서 종료 코드 3), 덮인 것이 질량 요소면 질량 소실로 따로 센다. 값을 지어내지 않는다 — 뒤 요소가 남는 것은 예전과
+    같다(미룬 일 A244, 예전엔 셸·빔은 말없이 rc 0). dups = [(파트, EID, 덮인 요소)]."""
+    lost = mass = same = 0
+    for part, eid, prev in dups:
+        cur = part.elementManager.elements.get(eid)
+        if getattr(prev, "type", "") in ("POINT", "POINT_NSET"):
+            mass += 1 + len(getattr(prev, "same_eid", None) or ())
+        elif cur is not None and _elem_signature(prev) == _elem_signature(cur):
+            same += 1
+        else:
+            lost += 1
+    if same:
+        print(f"  Warning: 같은 파트 안에 똑같은 {what}이 {same}개 겹친다(EID·절점·칸 같음) — 하나만 쓴다")
+    if mass:
+        print(f"  🔴 ELEMENT_MASS: 같은 파트 {what}과 EID 가 같아 질량 요소 {mass}개가 덮였다")
+        note_import_loss(f"ELEMENT_MASS — 같은 파트 {what}과 EID 가 같아 덮임", mass)
+    if lost:
+        eids = sorted({eid for part, eid, prev in dups if getattr(prev, "type", "") not in ("POINT", "POINT_NSET")
+                       and _elem_signature(prev) != _elem_signature(part.elementManager.elements.get(eid))})
+        print(f"  🔴 {kw}: 같은 파트 안 EID 중복 {lost}개 — 뒤 요소가 앞 요소를 덮어 앞 요소가 빠졌다(EID {', '.join(map(str, eids[:10]))}"
+              f"{' …' if len(eids) > 10 else ''}). 결과를 신뢰하기 전에 확인 필요")
+        note_import_loss(f"{kw} — 같은 파트 안 EID 중복(뒤 요소가 앞을 덮음)", lost)
+
+
 # 통과 인클루드 파트(external_include — 카드가 KMM 이 읽지 않는 *INCLUDE 파일에 있다)를 쓰는 출력이 그 인클루드도 함께 쓰는가.
 # 주 출력·MERGE_K·DECOMPOSE_K 가 켠다. 꺼진 출력(모드 덱 DropSet.k 등 — 그 인클루드가 들어가지 않는다)에 그 파트 요소가 나가면
 # 파트 카드가 어디에도 없다 → 🔴 카드 소실(종료 코드 3, 미룬 일 A02 — 예전엔 읽을 때 그 요소를 버려 역시 종료 코드 3)
@@ -2393,6 +2426,7 @@ class KooPartManager():
     def AddBeamElementsfromDyna(self, parametersBeam):
         _pid_miss = 0
         _node_miss = 0   # *NODE 에 없는 절점을 가리켜 버린 수
+        _dups = []       # 같은 파트 안 EID 중복 (파트, EID, 덮인 요소) — 끝에서 _report_eid_dups(미룬 일 A244)
         for i in range(len(parametersBeam)):
             parameters = parametersBeam[i]
             for j in range(len(parameters)):
@@ -2421,6 +2455,8 @@ class KooPartManager():
                     if _undefined_node(part.nodeManager, nids):
                         _node_miss += 1
                         continue
+                    if eid in part.elementManager.elements:
+                        _dups.append((part, eid, part.elementManager.elements[eid]))
                     if len(nids)<3 or nids[2] == 0:
                         n1 = part.nodeManager.FindNodefromID(nids[0])
                         n2 = part.nodeManager.FindNodefromID(nids[1])
@@ -2437,12 +2473,15 @@ class KooPartManager():
         if _node_miss:
             print(f"  🔴 ELEMENT_BEAM: *NODE 에 없는 절점(정의 안 된 절점)을 가리키는 빔 {_node_miss}개를 버렸다")
             note_import_loss("ELEMENT_BEAM — 정의 안 된 절점", _node_miss)
+        _report_eid_dups("ELEMENT_BEAM", "빔", _dups)
 
     def AddShellElementsfromDyna(self, parametersShell, thickness=False):
         # thickness=True: *ELEMENT_SHELL_THICKNESS 블록(카드 1 + 두께 카드 2장, 8절점이면 3장). 행 길이로만 추측하면
         # 요소 하나짜리 블록(행 2개)을 일반 셸로 읽어 두께 줄에서 죽었다(리뷰 H)
         _pid_miss = 0
         _node_miss = 0   # *NODE 에 없는 절점을 가리켜 버린 수
+        _dups = []       # 같은 파트 안 EID 중복 (파트, EID, 덮인 요소) — 끝에서 _report_eid_dups(미룬 일 A244)
+        _kw = "ELEMENT_SHELL_THICKNESS" if thickness else "ELEMENT_SHELL"   # 아래 꼴 2·3 이 thickness 이름을 두께 목록으로 덮는다
         for i in range(len(parametersShell)):
             parameters = parametersShell[i]
             mode = 1
@@ -2480,6 +2519,8 @@ class KooPartManager():
                         if _undefined_node(part.nodeManager, nids):
                             _node_miss += 1
                             continue
+                        if eid in part.elementManager.elements:
+                            _dups.append((part, eid, part.elementManager.elements[eid]))
                         if len(nids) == 3 or nids[3] == 0:
                             n1 = part.nodeManager.FindNodefromID(nids[0])
                             n2 = part.nodeManager.FindNodefromID(nids[1])
@@ -2531,6 +2572,8 @@ class KooPartManager():
                         if _undefined_node(part.nodeManager, nids):
                             _node_miss += 1
                             continue
+                        if eid in part.elementManager.elements:
+                            _dups.append((part, eid, part.elementManager.elements[eid]))
                         if len(nids) == 3 or nids[3] == 0:
                             n1 = part.nodeManager.FindNodefromID(nids[0])
                             n2 = part.nodeManager.FindNodefromID(nids[1])
@@ -2568,6 +2611,8 @@ class KooPartManager():
                         if _undefined_node(part.nodeManager, nids):
                             _node_miss += 1
                             continue
+                        if eid in part.elementManager.elements:
+                            _dups.append((part, eid, part.elementManager.elements[eid]))
                         if len(nids) == 6 or nids[6] == 0:
                             n1 = part.nodeManager.FindNodefromID(nids[0])
                             n2 = part.nodeManager.FindNodefromID(nids[1])
@@ -2592,6 +2637,7 @@ class KooPartManager():
         if _node_miss:
             print(f"  🔴 ELEMENT_SHELL: *NODE 에 없는 절점(정의 안 된 절점)을 가리키는 셸 {_node_miss}개를 버렸다")
             note_import_loss("ELEMENT_SHELL — 정의 안 된 절점", _node_miss)
+        _report_eid_dups(_kw, "셸", _dups)
 
     def AddSolidElementsfromDynaAdvanced(self, parametersSolid):
         # 개수 불변식: 조용한 요소 소실을 막기 위해 '입력 레코드 vs 실제 등록' 을 집계한다.

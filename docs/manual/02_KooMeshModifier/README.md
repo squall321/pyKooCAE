@@ -245,7 +245,8 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 - **같은 EID 질량 줄(2026-12-12, 미룬 일 A235)**: `*ELEMENT_MASS`·`*ELEMENT_MASS_NODE_SET` 에 EID 가 같은 줄이 여럿이면(R16 EID 「A unique
   number is recommended」 — 겹쳐도 된다) 모두 읽고 같은 EID 로 앞 줄 바로 뒤에 쓴다(⚠️ 한 줄). 예전엔 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 줄
   질량이 rc 0 으로 빠졌다. 질량 성질(`RIGID_DROP_ENDTIME`·`RigidAngularVelocity`)·`VIBRATION_LOAD` 질량·`IMPORT_MERGE_K` 번호 밀기도 그 줄을 센다.
-  같은 파트의 `*ELEMENT_SHELL`·`*ELEMENT_BEAM` 이 질량과 EID 가 같으면 지금도 질량이 덮인다(알림 없음 — 솔리드·TSHELL 은 🔴 종료 코드 3).
+  같은 파트의 `*ELEMENT_SHELL`·`*ELEMENT_BEAM` 이 질량과 EID 가 같으면 질량이 덮인다 — 2026-12-12(미룬 일 A244)부터 솔리드·TSHELL 처럼 🔴 질량 소실 + 종료 코드 3 으로 알린다(아래 줄).
+- **같은 파트 안 셸·빔 EID 중복(2026-12-12, 미룬 일 A244)**: 같은 파트의 `*ELEMENT_SHELL`·`*ELEMENT_SHELL_THICKNESS`·`*ELEMENT_BEAM` 에 EID 가 같은 요소가 둘이면(파트 요소 매니저는 EID 열쇠라 뒤 요소가 앞을 덮는다) `*ELEMENT_SOLID` 와 같은 규칙으로 알린다 — 덮인 요소가 지금 요소와 똑같으면(종류·절점·셸 두께·beta·빔 해제·LOCAL 같음 — 같은 파일을 두 번 읽은 꼴) 잃은 것이 없어 알림만, 다르면 「🔴 ELEMENT_SHELL: 같은 파트 안 EID 중복 N개」 와 읽기 소실 장부(KMM 끝 종료 코드 3), 덮인 것이 질량이면 질량 소실로 센다. 값을 지어내지 않는다(뒤 요소가 남는 것은 예전과 같다). 예전엔 셸·빔은 말없이 rc 0 이었다. 파트가 다르면 EID 가 같아도 이 규칙에 걸리지 않는다.
 - **옵션 없는 `*DEFINE_TABLE` 과 그 곡선(2026-12-12, 미룬 일 A213)**: 옵션 없는 `*DEFINE_TABLE`(`_TITLE`)은 덱에서 그 표 바로 뒤에 읽은
   곡선(점 카드 수만큼의 `*DEFINE_CURVE(_TITLE)`)을 표 차례대로 붙여 표 바로 뒤에 쓴다 — R16 `*DEFINE_TABLE` 「the curves … must be defined … in a
   collection of *DEFINE_CURVE sections that directly follow the *DEFINE_TABLE section … paired … by list position」, Remark 6 「No keyword commands may
