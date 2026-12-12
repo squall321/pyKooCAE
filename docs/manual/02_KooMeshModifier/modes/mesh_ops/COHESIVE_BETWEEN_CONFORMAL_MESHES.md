@@ -46,7 +46,7 @@
 
 물성을 생략하면 위 기본값이 사용된다(기본값은 블록 진입 시 `curOptions["CohesiveMat"]`에 미리 세팅됨, `KooMeshModifier.py:518-536`).
 
-> 주의 (파서 한계, 확인 필요): 옵션 키 매칭이 대소문자 무시 + `in` 기반 부분문자열 비교로 이뤄진다(`KooMeshModifier.py:556-606`). 단문자 키 `T`(`"t" in line`)·`S`(`"s" in line`)는 다른 키 라인의 부분문자열과 충돌할 소지가 있으나, 코드에서 더 구체적인 키(`gamma/und/utd/roflag/intfail/gic/giic/en/et/xmu`)를 먼저 검사하고 각 분기마다 `continue`로 빠지므로 위 표의 키들을 정확한 토큰으로 사용하면 의도대로 파싱된다. 표에 없는 임의 라인을 추가하면 오매칭될 수 있다.
+> 주의 (파서 한계): 옵션 키 매칭이 대소문자 무시 + `in` 기반 부분문자열 비교로 이뤄진다(`KooMeshModifier.py` 의 `**cohesivebetweenconformalmeshes` 파서). 단문자 키 `T`(`"t" in line`)·`S`(`"s" in line`)는 다른 키 라인의 부분문자열과 충돌할 소지가 있으나, 코드에서 더 구체적인 키(`pair/gamma/und/utd/roflag/intfail/gic/giic/en/et/xmu`)를 먼저 검사하고 `ro` 를 맨 끝에 보므로 위 표의 키들을 정확한 토큰으로 쓰면 의도대로 읽힌다 — 도움말 사례(`RO`·`EN`·`ET`·`GIC`·`GIIC`·`T`·`S`·`Pair`)를 시험 `tests/test_cli_help.py` 가 이 파서로 읽어 값을 확인한다. 표에 없는 임의 라인은 경고 없이 엉뚱한 키에 들어갈 수 있다(`#`·`$` 로 시작하는 줄은 주석으로 건너뛴다).
 
 ## 3. 사용 예제
 
@@ -114,7 +114,7 @@ dispatch → 래퍼 → 실제 구현 순서로 호출된다.
 
 - **conformal(절점 공유) 메시 전제**: 동작의 핵심은 두 파트가 동일 절점 ID를 공유하는 정합 계면이라는 점이다. 공유 절점이 식별되지 않으면(`sharedNodes`가 비면) cohesive 요소가 생성되지 않는다(`KooDynaAdvancedModification.py:6161-6183`). 비정합(non-conformal) 계면에는 적용되지 않는다.
 - **tied contact 기반 결합**: cohesive 층은 노드 병합이 아니라 `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`로 양쪽에 묶인다. 따라서 tie 접촉 파라미터(고정값 `VDC=5.0` 등)와 cohesive 물성이 결과에 함께 영향을 준다.
-- **물성 단위계는 입력값에 의존**: 기본값(`RO=2.3e-9`, `EN=1000.0` 등)은 특정 단위계(예: mm-tonne-s)를 가정한 값으로 보이나 코드상 단위 변환·검증은 없다. 모델 단위계에 맞는 값을 직접 입력해야 한다(확인 필요 — 단위계 검증 로직 미발견).
+- **물성 단위계는 입력값에 의존**: 값은 단위 변환·검증 없이 그대로 `*MAT_COHESIVE_MIXED_MODE` 칸에 들어간다(`KooDynaAdvancedModification.CohesiveBetweenConformalMeshes` → `CreateCohesiveMixedModeMaterial`). 기본값 `RO=2.3e-9` 는 ton-mm-s 로 읽으면 2300 kg/m³ 에 해당하는 크기다. 모델 단위계에 맞는 값을 직접 입력해야 한다(KMM 은 단위를 바꾸지 않는다 — `KooMeshModifier --help units`).
 - **`Pair` 필수**: `Pair` 라인이 없으면 `partAList`가 비어 cohesive가 전혀 생성되지 않는다(`KooDynaAdvancedModification.py:6145-6149`).
 - **단문자 키 파서 충돌 가능성**: 2-2절 표 하단 주의 참조. 옵션 키는 정확한 토큰으로만 사용할 것.
 - **고정 tie 파라미터**: tie 접촉의 `SSTYP/MSTYP/VDC/DT` 등은 코드에 하드코딩되어 있어 입력으로 조정 불가(`KooDynaAdvancedModification.py:6192-6214`).
@@ -127,4 +127,4 @@ dispatch → 래퍼 → 실제 구현 순서로 호출된다.
 - 입력 트리거·옵션 파서·dispatch·실제 동작이 모두 존재: `KooMeshModifier.py:303-305, 514-608, 2583-2585, 2849-2851`, `KooDynaAdvancedModification.py:6126-6218`.
 - 빌드 산출물에 **실제 입력(.txt)과 산출물(.k) 예제가 동봉**되어 있고, 산출물 `Impact_1_00000001_cbcm.k`에 `*MAT_COHESIVE_MIXED_MODE_TITLE`, `*SECTION_SHELL_TITLE`(ELFORM=20), `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID` 2건이 정상 생성됨을 확인했다(경로: `occProject/Generators/dist/Examples/5.SimulationModify/CohesiveBetweenConformalMeshes/`). 실행 로그(`CohesiveBetweenConformalMeshes.log`)에도 외곽 경계 추출·파일 기록·`Done`이 기록되어 있다.
 
-> 비고: `KooMeshModifier.py:3102-3107`에 이 모드용 예제 실행 경로가 (주석 처리된 형태로) 남아 있어, KooMeshModifier 단독 실행 시의 표준 예제로 의도되었음을 확인할 수 있다. scenario.json 기반 KooChainRun 워크플로우에서의 직접 노출 여부는 본 조사 범위에서 확인되지 않았다(확인 필요).
+> 비고: `KooMeshModifier.py:3102-3107`에 이 모드용 예제 실행 경로가 (주석 처리된 형태로) 남아 있어, KooMeshModifier 단독 실행 시의 표준 예제로 의도되었음을 확인할 수 있다. KooChainRun 시나리오에는 이 모드를 부르는 스텝이 없다 — `Runner/`·`KooChainRun` 에 cohesive 를 다루는 코드가 없고, 시나리오 `mode_sequence` 의 모드(`TemplateManager.SimulationMode` — DROP·IMPACT·THERM·STAT·VIB(RATION)·DWI·COMB·REMAP)에도 없다. 옵션 파일로 KooMeshModifier 를 직접 실행해 쓴다.

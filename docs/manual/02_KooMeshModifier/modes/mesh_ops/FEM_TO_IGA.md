@@ -61,16 +61,15 @@ IGA 변환은 원본 FEM 솔리드의 테트메시를 그대로 임베딩하는 
 
 선택 인자는 위치 기반이므로 뒤쪽 인자를 쓰려면 앞쪽 인자를 모두 채워야 합니다.
 
-### 코드 디폴트로만 노출되는 추가 옵션 (입력 .k 미노출 — 확인 필요)
+### 코드 디폴트로만 정해지는 옵션 (`*IGA` 줄로 못 바꿈)
 
-`*IGA` 줄로는 위 8개만 지정 가능하며, 아래 파라미터는 `DEFAULT_OPTIONS`(`KooIGAPart.py:11~66`)의 고정 디폴트로만 적용됩니다. 현재 입력 .k 파서(`KooMeshModifier.py:2145~2169`)는 이 값들을 사용자로부터 받지 않습니다.
+`*IGA` 줄로는 위 14개만 지정할 수 있다(차수 `pr/ps/pt`·적분점 `nisr/niss/nist` 는 2026-08-28 `9f4036b1` 부터 9~14번째 인자). 아래 파라미터는 `KooIGAPart.DEFAULT_OPTIONS` 의 고정 디폴트로만 적용된다 — 입력 파서(`KooMeshModifier.py` 의 `**femtoiga` 블록)가 받지 않고 `KooDynaAdvancedModification.FEMtoIGA` 도 넘기지 않는다. 15번째 뒤 인자는 읽지 않고 버린다.
 
-- `stabilization`: `styp=4`, `tollg=1.0e-3` (`KooIGAPart.py:24`)
-- `nurbs_params`: `nr/ns/nt=2`, `pr/ps/pt=1`, `unir/unis/unit=1` (`KooIGAPart.py:35`)
-- `iga_solid_params`: `nisr/niss/nist=1` (`KooIGAPart.py:42`)
-- `refine_params`: `rtyp=2`, `hrtyp=2`, `itr/its/itt=2` (`KooIGAPart.py:49`)
-- `volume_params`: `tetmsh=-1` (FE embedding 고정) (`KooIGAPart.py:59`)
-- `part_name_template`: `'Nurbs-Solid_{source_name}'` (`KooIGAPart.py:65`)
+- `stabilization`: `styp=4`, `tollg=1.0e-3`
+- `nurbs_params`: `nr/ns/nt` = `max(2, 차수+1)` 자동, `unir/unis/unit=1` 고정 (`pr/ps/pt` 는 9~11번째 인자)
+- `refine_params`: `rtyp=2`, `hrtyp=2`, `itr/its/itt=2`
+- `volume_params`: `tetmsh=-1` (FE embedding 고정)
+- `part_name_template`: `'Nurbs-Solid_{source_name}'`
 
 ---
 
@@ -153,7 +152,7 @@ FEM_TO_IGA,22
    - `*SECTION_IGA_SOLID`: `KooIGAPart.py:294-299`
    - `*IGA_DEV_VOLUME_XYZ` (TETMSH=-1, FE solid PID 임베딩): `KooIGAPart.py:301-310`
    - `*IGA_SOLID`: `KooIGAPart.py:312-320`
-   - `*IGA_3D_NURBS_XYZ` (8개 박스 코너 제어점): `KooIGAPart.py:322-348`
+   - `*IGA_3D_NURBS_XYZ` (제어점 `nr×ns×nt` 격자 — 1차 기본이면 박스 코너 8개): `KooIGAPart.py:322-348`
    - `*IGA_REFINE_SOLID`: `KooIGAPart.py:350-360`
    - 전체 순서: `KooIGAPart.py:201-237`
 
@@ -167,13 +166,13 @@ FEM_TO_IGA,22
 
 ## 5. 주의사항·한계
 
-- **솔리드 임베딩 전제**: `*IGA_DEV_VOLUME_XYZ`의 `TETMSH = -1` 고정으로, 원본 FEM 솔리드 메시를 임베딩하는 방식입니다 (`KooIGAPart.py:59`, `:305`). 셸/빔 등 비솔리드 파트에 대한 동작은 코드상 명시되어 있지 않습니다 — **확인 필요**.
-- **bounding box = 박스 코너만 사용**: NURBS 제어점이 bbox의 8개 코너로 구성되며(`KooIGAPart.py:338~346`), 곡면/복잡 형상의 정밀 재현이 아니라 박스형 NURBS 패치에 FEM 메시를 임베딩하는 방식입니다.
+- **솔리드 임베딩 전제**: `*IGA_DEV_VOLUME_XYZ`의 `TETMSH = -1` 고정으로, 원본 FEM 솔리드 메시를 임베딩하는 방식입니다 (`KooIGAPart.py:59`, `:305`). 코드는 원본 파트의 요소 종류를 검사하지 않는다 — 셸·빔 파트를 주어도 멈추지 않고 그 파트 번호로 같은 IGA 카드를 쓴다(`KooPartManager.CreateIGAPart` 는 파트 존재·IGAID 겹침·재질만 본다). 비솔리드 파트를 LS-DYNA 가 받아 주는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
+- **bounding box 형 NURBS 패치**: NURBS 제어점이 bbox 를 덮는 `nr×ns×nt` 격자로 구성되며(1차 기본이면 8개 코너, 2026-08 전에는 차수와 상관없이 8개 코너로 고정돼 고차 패치가 성립하지 않았다), 곡면/복잡 형상의 정밀 재현이 아니라 박스형 NURBS 패치에 FEM 메시를 임베딩하는 방식입니다.
 - **선택 인자는 위치 기반**: `ratio`(7번)만 바꾸려 해도 `rr/rs/rt`(4~6번)를 먼저 채워야 합니다 (`KooMeshModifier.py:2154~2157`).
 - **PID 중복 / 원본 부재 시 오류**: `IGAID`가 기존 part 또는 igaParts와 겹치거나(`KooPart.py:3122-3123`), 원본 `PID`가 없으면(`KooPart.py:3109-3110`) `ValueError`로 중단됩니다.
 - **Material 필수**: 원본 파트의 material ID가 MaterialManager에 없으면 `ValueError` (`KooPart.py:3126-3127`).
 - **보존 include 충돌 검사**: `*PreserveIncludes`로 보존 지정된 include 안의 PID를 변환 대상으로 삼으면 `_check_pids_not_in_preserved_includes`에서 제지됩니다 (`KooDynaAdvancedModification.py:6472-6474`, `KooTetraRemesher.py:18`).
-- **고정 디폴트 파라미터**: NURBS 차수/세분화/stabilization 등은 입력 .k에서 조정할 수 없고 코드 디폴트에 의존합니다(섹션 2 참조). 다른 형상/해상도가 필요하면 코드 수정이 필요할 수 있습니다 — **확인 필요**.
+- **고정 디폴트 파라미터**: 세분화(`*IGA_REFINE_SOLID`)·stabilization·`TETMSH`·파트 이름은 입력 .k에서 조정할 수 없고 코드 디폴트에 의존합니다(섹션 2 참조). 바꾸려면 코드 수정이 필요하다 — 파서와 `FEMtoIGA` 가 이 키를 넘기지 않는다. 차수·적분점은 `*IGA` 9~14번째 인자로 조정한다.
 - **`**End` 종료 판정**: 블록 종료는 `**end` 문자열 포함 여부로 판정하므로(`KooMeshModifier.py:2139`), `**EndFEMtoIGA` 외에 `**end`를 포함하는 표기면 종료됩니다.
 
 ---
@@ -184,5 +183,5 @@ FEM_TO_IGA,22
 
 근거:
 - 모드 등록·파싱·dispatch·변환·키워드 생성·파일 출력·include 연결까지 전 경로가 코드에 구현되어 있음: `KooMeshModifier.py:318` / `:2125` / `:2861` / `:2611`, `KooDynaAdvancedModification.py:6447`, `KooPart.py:3079` / `:3218`, `KooIGAPart.py:201` / `:362`.
-- 단, 입력 .k 인터페이스로 노출되는 옵션은 8개(PID/IGAID/File/rr/rs/rt/ratio/ir)로 제한되며, NURBS 차수·세분화·stabilization 등은 `KooIGAPart.DEFAULT_OPTIONS` 고정 디폴트에만 의존(`KooIGAPart.py:11~66`) → 이 측면에서 **부분구현**.
-- `Examples/` 디렉토리에서 실제 `**FEMtoIGA` 입력 .k 예제 파일은 발견되지 않음(grep 무결과). 예제는 설계 문서 `docs/fem_to_iga_mode.md`의 코드 블록에만 존재 → 실모델 검증 자료는 **확인 필요**.
+- 단, 입력 .k 인터페이스로 노출되는 옵션은 14개(PID/IGAID/File/rr/rs/rt/ratio/ir/pr/ps/pt/nisr/niss/nist)이고, 세분화·stabilization 등은 `KooIGAPart.DEFAULT_OPTIONS` 고정 디폴트에만 의존 → 이 측면에서 **부분구현**.
+- `Examples/` 에는 `**FEMtoIGA` 예제가 없다(git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/FEMtoIGA/` 에 2025-10 판 입력·IGA 파일이 남아 있으나 차수 인자 전의 판이다). 시험은 `tests/iga_tests/`(합성 박스 FEM 파트를 IGA 파트로 바꿔 파일을 쓰는 `test_iga_part.py`, 키워드 형식 `test_iga_standalone.py`, 입력 예 `FEMtoIGA_Test.txt`)와 도움말 사례 파싱(`tests/test_cli_help.py`)이다. 실제 모델에서 LS-DYNA 가 IGA 패치를 받아 해석하는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).

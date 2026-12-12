@@ -49,13 +49,13 @@
 - `*Width` → 단면 `SetWidth`(TS1/TS2 동시 설정), `*Height` → `SetHeight`(TT1/TT2 동시 설정) (`KooSection.py:42-48`, 호출은 `KooDynaAdvancedModification.py:5208-5209`).
 - 단면 ELFORM은 코드에서 **고정 13**으로 강제 설정 (`KooDynaAdvancedModification.py:5210`). 사용자가 옵션으로 바꿀 수 없음.
 
-값은 `KooDynaFloat` / `KooDynaInt` 로 파싱되므로 파라미터 치환(예: `&param`) 표기를 그대로 쓸 수 있다 (`KooMeshModifier.py:801, 805` 등). 구체적 파라미터 문법은 별도 입력 포맷 문서 참조 — 본 모드 한정으로는 숫자/파라미터 둘 다 허용된다는 점만 확인됨. (확인 필요: 파라미터 표기 상세는 본 모드 코드 범위 밖)
+값은 `KooDynaFloat` / `KooDynaInt` 로 파싱된다. 이 함수들은 `&param` 같은 파라미터 이름을 치환하지 않는다 — 숫자 모양이 아닌 글은 함수 기본값(실수 0.0, 정수 0)으로 읽으므로 `*E,&youngs` 는 블록 기본값 1.0E6 이 아니라 영률 0.0 이 된다(`KooOperator.KooDynaFloat`·`KooDynaInt`). 숫자로 적을 것.
 
 ---
 
 ## 3. 사용 예제
 
-> 전용 예제 파일 없음. `Examples/` 및 저장소 전체 grep 결과 이 모드의 실제 입력 예제 `.k`/`.txt`는 존재하지 않음(확인: `grep -rln "constrainednodalrigidbodytobeam"` → 코드와 매뉴얼 문서만 매칭). 아래는 **파서 코드(`KooMeshModifier.py:776-819`)에서 역산한 최소 블록 형태**이며, 실측 예제가 아니다(확인 필요).
+> 전용 예제 파일 없음. `Examples/` 에 이 모드의 입력 예제 `.k`/`.txt` 는 없다. 아래는 **파서 코드(`KooMeshModifier.py:776-819`)에서 역산한 최소 블록 형태**다. 같은 꼴의 도움말 사례(`KooMeshModifier --help CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM` — `*PID,ALL`·`*E`·`*PR`·`*RHO`·`*Width`·`*Height`)는 `tests/test_cli_help.py` 가 파서로 읽어 값을 확인한다(덱에 돌리는 시험은 없다). git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/ConstrainedNodalRigidBodytoBeam/`(2025-10 판, 서버 작업 트리에만 있음)에 같은 입력과 산출 `Connector_crb.k` 가 남아 있다 — 지금 코드로 다시 돌린 기록은 아니다.
 
 옵션 파일(`.txt`) 발췌 (코드 기반 재구성):
 
@@ -126,11 +126,11 @@ KooMeshModifier <옵션파일.txt>
 
 ## 5. 주의사항 · 한계
 
-- **ELFORM 고정(13)**: 빔 정식은 코드에서 13으로 강제되며 옵션으로 변경 불가 (`KooDynaAdvancedModification.py:5210`). Width/Height는 단면 카드에 기록되지만 ELFORM 13(트러스/케이블 계열)에서의 실제 단면 해석 의미는 LS-DYNA 정식 정의에 따른다. (확인 필요: ELFORM 13에서 TS/TT 단면이 의도대로 반영되는지는 솔버 동작 영역)
+- **ELFORM 고정(13)**: 빔 정식은 코드에서 13으로 강제되며 옵션으로 변경 불가 (`KooDynaAdvancedModification.py:5210`). ELFORM 13 이면 KMM 은 카드 2 에 TS/TT 가 아니라 Width(W)·Height(H) 직사각형에서 셈한 단면 성질을 쓴다 — A = W·H, ISS = W·H³/12, ITT = H·W³/12, J = (긴 변)·(짧은 변)³/3, SA = 5/6·W·H, IST·ITORM 0 (`KooSectionBeam.GenerateDynaKeyword` 의 `elform == 13` 분기). 이 단면 성질로 LS-DYNA 빔 응답이 의도대로 나오는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
 - **강체 → 탄성 치환**: 변환 후 구속은 더 이상 강체가 아니라 탄성 빔 강성이 된다. `E`/`Width`/`Height`로 강성을 조절해야 하며, 너무 작으면 모델이 헐거워지고 너무 크면 시간스텝(stable dt)이 작아질 수 있다. 기본값(E=1.0E6, W=H=1.0)은 임의 기본값이므로 단위계/모델 규모에 맞춰 조정 필요.
 - **재료/단면 공유**: 대상 CNRB가 여러 개여도 단일 `BeamMaterial`/`BeamSection`을 공유한다 (`KooDynaAdvancedModification.py:5206-5214` — 루프 밖 1회 생성). CNRB별 다른 강성을 주는 기능은 없음.
 - **중심과 겹치는 절점**: 중심과 정확히 같은 위치의 절점은 빔이 생성되지 않고 skip 된다 (`KooConstrained.py:744-745`).
-- **방향 절점(n3) 생성**: 빔마다 orientation용 제3절점을 추가 생성하므로 절점 수가 늘어난다. Z축 기준 수직 성분으로 방향을 잡으므로 Z축에 평행/수직인 특수 배치에서의 강건성은 코드상 별도 분기 없음(확인 필요).
+- **방향 절점(n3) 생성**: 빔마다 orientation용 제3절점을 추가 생성하므로 절점 수가 늘어난다. 방향은 전역 Z 축에서 빔 방향 성분을 뺀 수직 성분이다 — 빔이 Z 축에 수직이면 방향 절점은 Z 쪽에 놓이고, Z 축과 (거의) 평행하면 별도 분기가 빔에 수직인 임의 벡터(빔이 정확히 Z 축이면 X 축)를 쓴다 (`KooConstrainedManager.ChangeConstrainedNodalRigidBodytoBeam` → `KooOperator.find_perpendicular_component`).
 - **PNODE 미사용**: `ConvertCNRBtoSolidCylinder`와 달리 이 모드는 CNRB의 PNODE를 중심으로 쓰지 않고 항상 노드셋 centroid를 중심으로 한다 (`KooConstrained.py:726-739`).
 - **전용 예제 부재**: 저장소에 검증된 입력 예제가 없어, 위 예제는 파서 코드 기반 재구성이다.
 

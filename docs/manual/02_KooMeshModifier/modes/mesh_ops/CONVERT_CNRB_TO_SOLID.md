@@ -41,8 +41,9 @@
 | `AxisDirection` | `AxisDirection,<Auto\|X\|Y\|Z>` | `Auto` | 실린더 축 방향. `Auto`는 노드 분포 PCA(최대 분산 방향) 사용 | `KooMeshModifier.py:832, 863-865`; `KooDynaAdvancedModification.py:5238, 5299-5311` |
 | `InnerRadiusRatio` | `InnerRadiusRatio,<value>` | `0.3` | O-grid 코어(중앙 사각 격자) 크기 비율 | `KooMeshModifier.py:833, 866-868`; `KooDynaAdvancedModification.py:5239, 5405` |
 | `ZTolerance` | `ZTolerance,<value>` | `0.01` | 축 방향(Z) 레벨 그룹화 허용오차(mm) | `KooMeshModifier.py:834, 869-871`; `KooDynaAdvancedModification.py:5240, 5325` |
+| `RTolerance` | `RTolerance,<value>` | `0.5` | 반경 방향 클러스터링 허용오차 | `KooMeshModifier.py` 의 `**convertcnrbtosolid` 파서(`rtolerance` 분기); `ConvertCNRBtoSolidCylinder` 의 `option.get("RTolerance", 0.5)` |
 
-추가 참고: `RTolerance`(반경 방향 클러스터링 허용오차, 기본 `0.5`)는 옵션 파서에서 별도로 노출되지 않으나 동작 코드에서 `option.get("RTolerance", 0.5)`로 읽는다(`KooDynaAdvancedModification.py:5342`). 즉 `**ConvertCNRBtoSolid` 블록 파서(`KooMeshModifier.py:821-873`)에는 `RTolerance` 분기가 없어 사실상 항상 기본값 `0.5`가 적용된다(확인 필요 — 파서 측 노출 누락으로 보임).
+`RTolerance` 는 파서가 읽어 동작 코드로 넘긴다(도움말 `ZTolerance / RTolerance` 와 같다). 2026-06-19 `3e27e8af` 전에는 파서 분기가 없어 늘 기본값 `0.5` 였다.
 
 ## 3. 사용 예제
 
@@ -149,8 +150,8 @@ ConvertCNRBtoSolidCylinder completed
 - **대상 형상**: 본 모드는 CNRB 노드 분포가 **원통(실린더) 형상**임을 가정한다. 단면을 O-grid(butterfly) hexa로 메싱하므로 비원통/판상 분포에는 적합하지 않다 (`KooDynaAdvancedModification.py:5313-5403`).
 - **skip 조건**: 노드 3개 미만(`5276`), Z 레벨 2개 미만(`5337`), 유효 실린더 체인 없음(`5372`)일 경우 해당 CNRB는 변환되지 않고 건너뛴다. 노드셋(`nsid`)을 찾지 못해도 skip된다(`5270-5272`).
 - **재료/단면 공유**: 모든 변환 대상이 동일한 `*MAT_ELASTIC`/`*SECTION_SOLID`를 공유한다. CNRB별 개별 재료 지정은 불가 (`5254-5255`).
-- **PID 재사용**: 신규 실린더 파트가 원본 CNRB의 PID를 그대로 사용한다(`5418-5426`). 동일 PID가 다른 용도로 쓰이고 있다면 충돌 가능 (확인 필요).
-- **`RTolerance` 미노출**: 위 2절 참고. 옵션 블록 파서에 분기가 없어 입력으로 조정할 수 없으며 항상 `0.5`가 적용된다 (확인 필요).
+- **PID 재사용**: 신규 실린더 파트가 원본 CNRB의 PID를 그대로 사용한다. 같은 번호의 `*PART` 가 덱에 이미 있으면 겹침을 검사하지 않고 그 파트 자리에 새 실린더 파트를 넣는다(`KooPartManager.AddPart` 는 같은 번호면 덮어쓴다) — CNRB PID 가 다른 `*PART` 번호와 겹치지 않는지 덱을 볼 것 (`ConvertCNRBtoSolidCylinder` 의 「Part 생성 (CNRB PID 재사용)」).
+- **`RTolerance`**: 위 2절 표대로 `RTolerance,<값>` 으로 조정한다(2026-06-19 `3e27e8af` 부터).
 - **단위계**: `ZTolerance`/`RadiusScale` 등은 모델 단위(주석상 mm 가정)를 따른다. 단위가 다르면 그룹화/스케일이 부적절해질 수 있다 (`5240`).
 - **`E` 키 파싱**: `E` 옵션은 `line.lower().startswith("e,")`로 매칭한다(`KooMeshModifier.py:848`). 다른 옵션 키가 `e,`로 시작하지 않으므로 충돌은 없으나, 키 표기는 정확히 `E,`로 시작해야 한다.
 

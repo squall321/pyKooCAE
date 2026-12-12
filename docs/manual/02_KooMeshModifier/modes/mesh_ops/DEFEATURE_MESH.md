@@ -30,12 +30,12 @@ KooMeshModifier 입력 옵션 파일(.txt) 안에서 `*Mode` 블록에 `defeatur
 주의 사항:
 - 블록 종료는 `**end` 마커로 한다 (`KooMeshModifier.py:1625-1626`). 종료 마커가 없으면 파일 끝(`if not line: break`)까지 읽는다.
 - `PIDS` / `PID` 모두 동일한 `curOptions["PIDS"]` 리스트에 누적된다. 두 카드를 섞어 써도 무방하다.
-- `MinLength` 카드가 없으면 `DefeatureMesh`에서 `option["MinLength"]` 접근 시 KeyError가 난다 (`KooDynaAdvancedModification.py:173`) — 반드시 지정할 것. (확인 필요: 기본값 fallback 없음)
-- 라인 매칭은 부분 문자열 검사이며 순서상 `pids`를 먼저 검사하므로(`KooMeshModifier.py:1627`), `pids`가 `pid`보다 우선 매칭된다.
+- `MinLength` 카드가 없으면 `DefeatureMesh`에서 `option["MinLength"]` 접근 시 KeyError가 난다 — 기본값 fallback 이 없어(파서는 키를 넣지 않고 `DefeatureMesh` 가 `option["MinLength"]` 로 바로 읽는다) traceback 과 함께 종료 코드 1. 반드시 지정할 것.
+- 라인 매칭은 부분 문자열 검사이며 순서상 `pids`를 먼저 검사하므로(`KooMeshModifier.py:1627`), `pids`가 `pid`보다 우선 매칭된다. 도움말(`KooMeshModifier --help DEFEATURE_MESH`)은 `*PIDS,5`·`*MinLength,0.05` 처럼 `*` 를 붙여 적는데, 부분 문자열로 찾으므로 `*` 가 있든 없든 같게 읽힌다.
 
 ## 3. 사용 예제
 
-전용 예제 파일은 저장소에 존재하지 않는다(`Examples/` 하위에 `defeaturemesh`/`DEFEATURE_MESH` 참조 없음 — grep 확인). 아래는 코드 파서(`KooMeshModifier.py:234-275`, `1616-1644`) 기준으로 재구성한 최소 옵션 블록이다.
+전용 예제 파일은 저장소에 존재하지 않는다(`Examples/` 하위에 `defeaturemesh`/`DEFEATURE_MESH` 참조 없음 — grep 확인). git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/Defeature.txt`(2025-10 판, 서버 작업 트리에만 있음)에 입력 예가 남아 있다 — 지금 코드로 다시 돌린 기록은 아니다. 아래는 코드 파서(`KooMeshModifier.py:234-275`, `1616-1644`) 기준으로 재구성한 최소 옵션 블록이다.
 
 KooMeshModifier 옵션 파일(.txt) 발췌:
 
@@ -58,7 +58,7 @@ MinLength,0.5
 
 단일 파트만 처리하려면 `PIDS,101` 또는 `PID,101` 한 줄을 쓰면 된다.
 
-확인 필요: 위 블록의 정확한 동작은 코드 파서 기준으로 재구성한 것이며, 실제 검증된 예제로 확인된 것은 아니다.
+도움말 사례(`*PIDS,5` / `*MinLength,0.05`)는 `tests/test_cli_help.py` 가 이 파서로 읽어 값을 확인한다. 덱에 돌려 보는 시험·예제는 없어 메시 결과(STL 추출·gmsh 재메시)는 실행으로 확인되지 않았다 — 덱 실행 시험을 더해야 정할 수 있다.
 
 ## 4. 동작 원리 (코드 근거)
 
@@ -74,19 +74,19 @@ MinLength,0.5
 
 4. **3차 루프 — 가늘고 긴 삼각형 edge flip** — Heron 공식으로 면적/내접원 반지름(`radius = area/semiperimeter`)을 구해, `radius < minLength/2`이고 가장 긴 변이 `6*radius`보다 길면 인접 삼각형과 공유 변을 flip(대각선 교체)하여 sliver를 개선한다 (`KooDynaAdvancedModification.py:433-490`).
 
-5. **STL 내보내기** — 정리된 segment들을 삼각형 좌표 배열로 변환해 `numpy-stl`(`from stl import mesh`)로 현재 작업 디렉터리에 `output.stl`로 저장한다 (`KooDynaAdvancedModification.py:499-520`).
+5. **STL 내보내기** — 정리된 segment들을 삼각형 좌표 배열로 변환해 `numpy-stl`(`from stl import mesh`)로 현재 작업 디렉터리(`os.getcwd()`)에 `output_pid<PID>.stl`로 저장한다 (`KooDynaAdvancedModification.DefeatureMesh`. 2026-06-19 `3e27e8af` 전에는 파트와 상관없이 `output.stl`).
 
-6. **gmsh 재메시** — `KooMeshManagerGMSH`를 만들고, 대상 파트의 기존 요소를 모두 제거(`RemoveAllElements`)하고 요소가 쓰던 노드만 남긴 뒤(`RemoveNodesExceptNodes`), `mesh_shape_from_stl("output.stl", minLength, curMaxLength, None, nodeMan.maxID+1, elemMan.maxID+1)`로 STL 형상을 다시 메싱한다 (`KooDynaAdvancedModification.py:522-530`). 즉 `minLength`/`curMaxLength`가 gmsh의 최소/최대 요소 크기로, 기존 max ID 이후 번호로 새 노드/요소를 부여한다 (`mesh_shape_from_stl` 시그니처: `KooMeshManagerGMSH.py:765`).
+6. **gmsh 재메시** — `KooMeshManagerGMSH`를 만들고, 대상 파트의 기존 요소를 모두 제거(`RemoveAllElements`)하고 요소가 쓰던 노드만 남긴 뒤(`RemoveNodesExceptNodes`), `mesh_shape_from_stl("output_pid<PID>.stl", minLength, curMaxLength, None, nodeMan.maxID+1, elemMan.maxID+1)`로 STL 형상을 다시 메싱한다 (`KooDynaAdvancedModification.DefeatureMesh`). 즉 `minLength`/`curMaxLength`가 gmsh의 최소/최대 요소 크기로, 기존 max ID 이후 번호로 새 노드/요소를 부여한다 (`mesh_shape_from_stl` 시그니처: `KooMeshManagerGMSH.py:765`).
 
-출력: dispatch 후 메인 루프에서 `additionalword += "_def"`가 붙은 이름으로 수정 모델이 기록된다 (`KooMeshModifier.py:2818`, `WriteModifiedFile`: `KooMeshModifier.py:2886-2888`). 부산물로 작업 디렉터리에 `output.stl`이 생성된다 (`KooDynaAdvancedModification.py:519`).
+출력: dispatch 후 메인 루프에서 `additionalword += "_def"`가 붙은 이름으로 수정 모델이 기록된다 (`KooMeshModifier.py:2818`, `WriteModifiedFile`: `KooMeshModifier.py:2886-2888`). 부산물로 작업 디렉터리에 파트마다 `output_pid<PID>.stl`이 생성된다.
 
 ## 5. 주의사항 · 한계
 
-- **솔리드 파트 + 삼각 외곽면 가정**: 알고리즘이 외곽면 segment를 3-노드 삼각형으로 다루므로(`segment[0..2]`, `KooDynaAdvancedModification.py:198-204`), 외곽면이 삼각형으로 추출되는 파트를 전제로 한다. 임의 메시에서의 일반성은 코드상 보장되지 않는다 (확인 필요).
-- **`MinLength` 필수**: 미지정 시 KeyError로 실패한다 (`KooDynaAdvancedModification.py:173`). fallback 기본값이 없다.
-- **`output.stl` 작업 디렉터리 의존**: `os.getcwd()` 기준으로 `output.stl`을 쓰고 다시 읽는다 (`KooDynaAdvancedModification.py:518-530`). 동시 실행/다중 파트 시 동일 파일명을 공유하므로 충돌·덮어쓰기 가능성 (확인 필요).
+- **솔리드 파트 + 삼각 외곽면 가정**: 알고리즘이 외곽면 segment의 앞 세 절점만 쓴다(`segment[0..2]` — 길이 계산·collapse·STL 삼각형 모두). `GetExternalBoundary` 는 요소 면을 그대로 돌려주므로 사면체 파트(삼각 외곽면)는 그대로 들어가지만, 육면체 파트의 사각 외곽면은 네 번째 절점이 빠진 삼각형 하나로 STL 에 들어가 면의 반쪽이 비게 된다 (`KooDynaAdvancedModification.DefeatureMesh`, `ElementManager.GetExternalBoundary`). 사면체 파트에만 쓸 것.
+- **`MinLength` 필수**: 미지정 시 KeyError로 실패한다 (`DefeatureMesh` 의 `option["MinLength"]`). fallback 기본값이 없다.
+- **STL 작업 디렉터리 의존**: `os.getcwd()` 기준으로 `output_pid<PID>.stl`을 쓰고 다시 읽는다(`DefeatureMesh`). 여러 파트를 한 번에 돌려도 파트마다 이름이 달라 서로 덮어쓰지 않는다(2026-06-19 `3e27e8af`, 그 전엔 모든 파트가 `output.stl`). 같은 작업 폴더에서 같은 PID 를 두 실행이 동시에 다루면 같은 파일을 쓴다.
 - **의존성**: `numpy-stl`(`from stl import mesh`)과 gmsh(`KooMeshManagerGMSH`)가 필요하다 (`KooDynaAdvancedModification.py:499, 522`).
-- **edge flip의 평균화 코드는 비활성**: collapse 시 이웃 평균 좌표 계산 블록은 대부분 주석 처리되어 있어(`numNeighbors`가 항상 0) 실제로는 단순 node merge로 동작한다 (`KooDynaAdvancedModification.py:283-298, 301-304` 등). 코드 내 `n3.z = zNeighbor/...` 등 일부 좌표 갱신은 비활성 분기라 실 영향은 없으나 의도와 다를 수 있다 (확인 필요).
+- **collapse 의 이웃 평균화 코드는 비활성**: 이웃 평균 좌표를 모으는 블록이 주석(`'''…'''`) 안에 있어 `numNeighbors` 가 늘 0 이고, `if numNeighbors > 0:` 아래 좌표 갱신(`n1.x`·`n1.y`·`n3.z = …Neighbor/…`)은 실행되지 않는다. 실제 동작은 짧은 변의 두 끝을 한 절점으로 합치는 단순 node merge 뿐이다 (`KooDynaAdvancedModification.DefeatureMesh` 2차 루프).
 - **결과 품질 비결정성**: 휴리스틱 collapse/flip 순서가 segment 순회·정렬에 의존하므로(`KooDynaAdvancedModification.py:237-239`), 입력에 따라 결과 메시 품질 편차가 클 수 있다.
 
 ## 6. 개발 현황
@@ -95,5 +95,5 @@ MinLength,0.5
 
 근거:
 - 모드 등록(`KooMeshModifier.py:273-275`), 옵션 블록 파서(`KooMeshModifier.py:1616-1644`), dispatch(`KooMeshModifier.py:2816-2818`), 구현 메서드 본체(`KooDynaAdvancedModification.py:171-547`)가 모두 존재하고 STL 추출 + gmsh 재메시까지 연결되어 있다.
-- 다만 (a) collapse 시 이웃 평균화 로직이 주석 처리되어 단순 merge 로만 동작하고(`KooDynaAdvancedModification.py:283-304` 등), (b) `output.stl`을 고정 파일명으로 쓰고 읽으며, (c) `MinLength` fallback이 없는 등 운영 견고성·검증이 미흡하다.
-- 전용 예제(`Examples/`)와 검증 케이스가 없어 실제 동작 검증 여부는 **확인 필요**.
+- 다만 (a) collapse 시 이웃 평균화 로직이 주석 처리되어 단순 merge 로만 동작하고(`KooDynaAdvancedModification.py:283-304` 등), (b) 사각 외곽면(육면체 파트)을 삼각형 하나로 다루며, (c) `MinLength` fallback이 없는 등 운영 견고성·검증이 미흡하다. (STL 고정 파일명 `output.stl` 은 2026-06-19 `3e27e8af` 에 파트별 이름으로 고쳤다.)
+- 전용 예제(`Examples/`)와 덱 실행 시험이 없다(시험은 도움말 사례 파싱 `tests/test_cli_help.py` 뿐). 메시 결과의 실제 동작은 덱 실행 시험을 더해야 확인할 수 있다.

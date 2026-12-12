@@ -26,16 +26,16 @@
 | 옵션 | 형식 | 기본값 | 필수 | 설명 | 근거 |
 |------|------|--------|------|------|------|
 | 블록 헤더 | `**ErodingMinDt,<modeID>` | — | 예 | `<modeID>`는 `*mode`에서 등록한 ID와 일치해야 함 | `KooMeshModifier.py:1779-1781` |
-| `*DT` | `*DT,<value>` | — (확인 필요) | 사실상 예 | `*MAT_ADD_EROSION`의 `DTMIN` 값. 파싱 실패 시 `1.0e-9`로 대체 | `KooMeshModifier.py:1791-1794` |
+| `*DT` | `*DT,<value>` | `1.0e-9` | 아니오 | `*MAT_ADD_EROSION`의 `DTMIN` 값. 줄이 없거나 파싱 실패 시 `1.0e-9` | `KooMeshModifier.py` 의 `**erodingmindt` 파서, `GenerateErodingMinDT` 의 `curOption.get("DT", 1.0e-9)` |
 | 블록 종료 | `**end` | — | 예 | 옵션 블록 종료 마커. 빈 줄도 종료로 처리됨 | `KooMeshModifier.py:1789` |
 
-주의 (확인 필요): 옵션 블록에서 `*DT` 라인이 전혀 없으면 `curOptions["DT"]`가 설정되지 않는다(`KooMeshModifier.py:1782, 1791-1794`). 이 경우 dispatch 단계의 `dt = curOption["DT"]`(`KooMeshModifier.py:2534`)에서 `KeyError`가 발생할 수 있다. 따라서 `*DT` 라인은 사실상 필수로 보아야 한다.
+옵션 블록에 `*DT` 라인이 없으면 `curOptions["DT"]` 는 비어 있지만 핸들러가 `curOption.get("DT", 1.0e-9)` 로 읽어 `DTMIN = 1.0e-9` 로 진행한다(`KooMeshModifier.GenerateErodingMinDT`). 2026-06-19 `3e27e8af` 전에는 `curOption["DT"]` 직접 인덱싱이라 `KeyError` 로 멈췄다. 기본값은 도움말(`KooMeshModifier --help ERODING_MIN_DT`)의 `1e-9` 와 같다.
 
 `*DT` 값 파싱은 `KooDynaFloat(svector[1], 1.0e-9)`을 사용한다. 즉 값이 비었거나 숫자로 해석 불가하면 `1.0e-9`로 대체된다 (`KooMeshModifier.py:1793`, `KooOperator.py:23-31`).
 
 ## 3. 사용 예제
 
-> 전용 예제 없음. `Examples/` 디렉터리에서 `ERODING_MIN_DT` / `ErodingMinDt` 사용 사례는 검색되지 않았다(확인 필요 — grep 결과 없음). 아래 예제는 코드의 파서 구조(`KooMeshModifier.py:234-263, 1779-1799`)에 근거해 재구성한 최소 입력이다.
+> `Examples/` 에는 전용 예제가 없다. 도움말 사례(`KooMeshModifier --help ERODING_MIN_DT` — `**ErodingMinDT,1` / `*DT,1.0e-8` / `**EndErodingMinDT`)는 시험 `tests/test_cli_help.py` 가 KMM 파서로 읽어 `DT` 값을 확인한다(덱 출력까지 보는 시험은 없다). 같은 입력과 산출 `_emdt.k` 가 git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/Eroding_Dtmin/`(2025-10 판, 서버 작업 트리에만 있음)에 남아 있다 — 지금 코드로 다시 돌린 기록은 아니다. 아래는 코드의 파서 구조(`KooMeshModifier.py:234-263, 1779-1799`)에 근거해 재구성한 최소 입력이다.
 
 KooMeshModifier 입력 .k 파일에 다음과 같이 작성한다.
 
@@ -88,10 +88,10 @@ eroding_min_dt,1
 
 - **전역(全 재료) 적용**: 특정 파트/재료만 선택할 수 없다. `GenerateAddErosionusingDtmin`은 `self.materials`의 **모든** 재료에 일괄 적용한다 (`KooMaterial.py:936-941`). 파트 선택 옵션은 코드상 존재하지 않는다.
 - **기존 에로전 보존**: 이미 `*MAT_ADD_EROSION`이 있는 재료(`self.addErosions`에 존재)는 건너뛴다. 기존 카드의 `DTMIN`은 변경되지 않는다 (`KooMaterial.py:938-939`).
-- **`*DT` 누락 위험**: 옵션 블록에 `*DT` 라인이 없으면 `curOption["DT"]`가 없어 `KeyError` 가능성이 있다 (`KooMeshModifier.py:1782` vs `2534`). 항상 `*DT`를 명시할 것 (확인 필요 — 예외 처리 코드 미발견).
+- **`*DT` 누락**: 옵션 블록에 `*DT` 라인이 없으면 알림 없이 `DTMIN = 1.0e-9` 가 들어간다(`GenerateErodingMinDT` 의 `.get("DT", 1.0e-9)`, 2026-06-19 `3e27e8af` 부터 — 그 전엔 `KeyError`). 의도한 값이 있으면 `*DT` 를 명시할 것.
 - **잘못된 `*DT` 값**: 숫자 파싱 실패 시 조용히 `1.0e-9`로 대체된다(`KooMeshModifier.py:1793`). 의도치 않은 매우 작은 임계값이 들어갈 수 있으므로 값 형식에 유의.
 - **고정된 에로전 기준**: `DTMIN`만 설정 가능하며, 변형률·압력 등 다른 에로전 기준(EFFEPS, MXPRES 등)은 본 모드로 설정할 수 없다(모두 기본값 0.0). 다른 기준이 필요하면 별도로 `*MAT_ADD_EROSION`을 작성해야 한다.
-- **단위계 의존성**: `DTMIN`은 시간 단위에 의존한다(예: ton-mm-s 계에서 초 단위). 모델 단위계에 맞는 값을 입력해야 한다 (확인 필요 — 코드 내 단위 변환 없음).
+- **단위계 의존성**: `DTMIN`은 시간 단위에 의존한다(예: ton-mm-s 계에서 초 단위). 코드는 단위를 바꾸지 않고 입력값을 그대로 `DTMIN` 칸에 쓰므로(`ErodingMinDT` → `KooMaterialManager.GenerateAddErosionusingDtmin`) 모델 단위계에 맞는 값을 입력해야 한다.
 
 ## 6. 개발 현황
 
@@ -99,4 +99,4 @@ eroding_min_dt,1
 
 근거: 입력 트리거 등록부(`KooMeshModifier.py:261-263`), dispatch 분기(`KooMeshModifier.py:2795-2797`), 옵션 파서(`KooMeshModifier.py:1779-1799`), 핸들러(`KooMeshModifier.py:2532-2535`), 위임(`KooDynaAdvancedModification.py:5186-5190`), 카드 생성(`KooMaterial.py:936-941, 1065-1068, 215-254`)까지 전체 체인이 코드로 연결되어 있다.
 
-단, 전용 예제 파일은 발견되지 않았다(`Examples/` grep 결과 없음). 실제 입력 .k 검증 사례는 확인 필요.
+단, 전용 예제 파일은 없고(`Examples/`), 시험은 옵션 파싱만 본다(`tests/test_cli_help.py`). 덱에 돌려 카드를 대조하는 시험은 없으며, LS-DYNA 에서 이 `DTMIN` 으로 요소가 지워지는지는 실행 확인 필요(C-1, 라이선스 만료).
