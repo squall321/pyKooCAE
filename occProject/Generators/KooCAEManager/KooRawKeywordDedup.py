@@ -11,7 +11,12 @@ DATABASE_* 계열)로 매니저에 실려 **출력은 되는데 표시가 안 �
 
 그래서 키워드 이름이 아니라 **내용**으로 판단한다. 매니저가 이미 같은 내용을 썼으면 raw 를 건너뛰고,
 내용이 다르면 그대로 보존한다(유실 방지는 유지).
+
+거르는 것은 **매니저(덱 자리 강체벽 기록기 포함)가 이미 쓴 수만큼**이다. 원문끼리 같은 글은 거르지 않는다 — 덱에 같은
+*LOAD_NODE_SET 이 두 번이면 LS-DYNA 는 둘 다 건다(하중 두 배). 예전엔 원문끼리 같은 글도 한 번만 써서 하중이 절반이 되고,
+같은 글 원문 강체벽 둘 중 하나가 빠져 덱 D2R CODE 1·3 ENTNO 가 없는 벽을 가리켰다(rc 0 — 미룬 일 A208).
 """
+from collections import Counter
 
 
 CASE_MARKER_PREFIXES = ("CASE_BEGIN", "CASE_END")
@@ -34,45 +39,59 @@ def _normalize(lines):
     return tuple(out)
 
 
-def index_written_blocks(text, keywords):
-    """이미 쓰인 텍스트에서 `keywords` 에 해당하는 카드 블록을 뽑아 {키워드: {정규화본문}} 으로 돌려준다.
-
-    한 번만 훑는다. 대상 키워드만 담으므로 큰 덱(*NODE 등)에서도 메모리를 쓰지 않는다."""
-    want = set(keywords)
-    found = {k: set() for k in want}
+def _iter_written_blocks(text, want):
+    """이미 쓰인 텍스트에서 `want` 키워드 블록마다 (키워드, 정규화본문) — 한 번만 훑는다. 대상 키워드만 담으므로 큰 덱(*NODE 등)에서도
+    메모리를 쓰지 않는다."""
     cur_kw, cur_body = None, []
     for line in text.splitlines():
         if line.startswith("*"):
             if cur_kw is not None:
-                found[cur_kw].add(_normalize(cur_body))
+                yield cur_kw, _normalize(cur_body)
             name = line[1:].strip().split()[0].upper() if len(line) > 1 else ""
             cur_kw = name if name in want else None
             cur_body = []
         elif cur_kw is not None:
             cur_body.append(line)
     if cur_kw is not None:
-        found[cur_kw].add(_normalize(cur_body))
+        yield cur_kw, _normalize(cur_body)
+
+
+def index_written_blocks(text, keywords):
+    """이미 쓰인 텍스트에서 `keywords` 에 해당하는 카드 블록을 뽑아 {키워드: {정규화본문}} 으로 돌려준다."""
+    want = set(keywords)
+    found = {k: set() for k in want}
+    for kw, body in _iter_written_blocks(text, want):
+        found[kw].add(body)
+    return found
+
+
+def count_written_blocks(text, keywords):
+    """index_written_blocks 와 같되 같은 본문이 몇 번 쓰였는지 센다 — {키워드: Counter(정규화본문)}."""
+    want = set(keywords)
+    found = {k: Counter() for k in want}
+    for kw, body in _iter_written_blocks(text, want):
+        found[kw][body] += 1
     return found
 
 
 def filter_duplicate_raw_blocks(raw_dict, interpreted, written_text, skip_keywords):
     """raw_dict 에서 실제로 써야 하는 (키워드, 블록) 목록만 돌려준다.
 
-    건너뛰는 것: SKIP 목록, 해석 완료 표시된 키워드, **매니저가 같은 내용으로 이미 쓴 블록**.
-    돌려주는 순서는 raw_dict 순서 그대로 (기존 출력 순서 유지)."""
+    건너뛰는 것: SKIP 목록, 해석 완료 표시된 키워드, **매니저가 같은 내용으로 이미 쓴 블록 — 쓴 수만큼**.
+    원문끼리 같은 글은 모두 돌려준다(미룬 일 A208). 돌려주는 순서는 raw_dict 순서 그대로 (기존 출력 순서 유지)."""
     candidates = [(k, v) for k, v in raw_dict.items()
                   if k not in skip_keywords and not interpreted.get(k, False)]
     if not candidates:
         return []
-    already = index_written_blocks(written_text, [k for k, _ in candidates])
+    already = count_written_blocks(written_text, [k for k, _ in candidates])
     result = []
     for kw_name, blocks in candidates:
-        seen = already.get(kw_name, set())
+        left = already.get(kw_name) or Counter()
         for block in blocks:
             key = _normalize(block)
-            if key in seen:
-                continue          # 매니저가 같은 카드를 이미 썼다 → 중복
-            seen.add(key)         # raw 끼리의 중복도 한 번만
+            if left[key] > 0:
+                left[key] -= 1    # 매니저가 같은 카드를 이미 썼다 → 그 한 벌만 건너뛴다
+                continue
             result.append((kw_name, block))
     return result
 
