@@ -180,11 +180,12 @@ KooChainRun - DOE 상태 확인
    - **다시 내기.** DOE 를 끝나지 않은 첫 단계부터(다 끝난 DOE 를 `--does` 로 주면 1 단계부터) 마지막 단계까지, 단계마다 배열 작업 하나로 낸다. 처음 낸 단계 스크립트의 사본 `rerun_rNNN_<원래 이름>` 에서 `#SBATCH --array=<목록>%N`(N = 처음 낸 동시 수)만 바꾸고, 다음 단계는 앞에 다시 낸 배열에 `afterok`(첫 단계는 의존 줄을 뺀다). `sbatch --parsable [--exclude …]`. `jobs.json` 의 `arrays` 에 `rerun: true`·`rerun_round` 로 붙이고, DOE 마다 단계별 작업 번호·`job_id`(예전 것은 `prev_job_id`)·`status: resubmitted` 를 고친다. 어느 단계든 못 내면 그 뒤 단계는 내지 않고 🔴 종료 코드 1.
    - (2026-12-01 A143) submit 이 단계 배열을 못 내고 멈춘 캠페인은 못 낸 단계가 `arrays` 에 없어 rerun 이 그 단계부터 낼 스크립트를 모른다 — `단계 k: 처음 낸 배열 스크립트가 없다(None) — 이 단계부터 내지 않는다` 뒤 🔴 종료 코드 1. 그 캠페인은 `stop` 뒤 `submit --mode large-scale` 을 다시 한다(`commands/submit.md` 4-3).
    - (2026-12-01 A177) 위 실패 기록에 다시 낼 자리 `unsubmitted` 가 있으면(이 판의 submit 이 첫 시나리오에서 실패하면 남긴다) 못 낸 단계부터는 원래 스크립트 대신 처음 submit 과 같은 설정(노드 수·노드당 수·ncpu·data_root·runner_config)으로 그 단계의 배열 스크립트·runid 단계 폴더(DOE 모두)를 만들어 위와 같이 낸다 — `단계 k: 처음 submit 에서 못 낸 단계 — 같은 설정으로 배열 스크립트·runid 단계 폴더를 만들었다(…)` 한 줄, 다음 단계는 앞에 낸 배열에 `afterok`. 앞 단계 배열이 끝나 `.lock` 이 있어야 그 DOE 가 대상(`not_started`)이 된다. 처음 submit 뒤 runner_config 가 바뀌었으면(sha256) 만들지 않고 `🔴 runner_config(…)가 처음 submit 뒤 바뀌었다 …` 뒤 종료 코드 1 — 그때는 `stop` 뒤 submit 다시. `unsubmitted` 가 없는 옛 기록은 위 줄 그대로다.
+   - (2026-12-11 A204) 다시 내는 중 Ctrl-C(단계 runid 폴더를 만들거나 sbatch 가 도는 중 — 조절 기다림 밖)도 실패처럼 그 단계부터 내지 않는다 — `⏹ Ctrl-C — 단계 k 부터 내지 않는다(…). sbatch 가 도는 중이었으면 그 배열이 기록 없이 났을 수 있다 — squeue -u $USER 로 확인할 것` 뒤, 낸 배열은 `jobs.json` `arrays`(`rerun_round`)·DOE 기록에 적고 🔴 종료 코드 1. 예전엔 traceback 으로 죽어 낸 배열이 `jobs.json` 에 없었고, 다음 rerun 이 같은 `rerun_r001_…` 이름으로 그 스크립트를 덮고 아직 도는 배열과 같은 단계를 또 냈다. 이제 다음 rerun 은 그 배열 상태를 보고(대기·실행이면 대상 아님) 차례 번호를 하나 올린다.
    - `--sequential`·`--nodes`·순서 계획(`environment.schedule`)·`--cleanup-stale` 은 쓰지 않는다(`--sequential`·`--cleanup-stale` 은 한 줄로 알린다). `--dry-run`·`--force`·`--exclude-nodes` 는 그대로다.
 
 11. **(2026-12-01 A101) 제출 조절 `environment.submit_throttle`** — 기본·`--sequential`·large-scale 다시 내기의 sbatch 도 submit 과 같은 한 함수(`Runner/SlurmSubmit.py`)를 지나, 키가 있으면 내 잡이 큐에 `max_queued` 개 아래일 때만·`interval_seconds` 를 띄워 낸다(`commands/submit.md` 4-6). 키가 없으면 예전 그대로다.
    - 틀린 값이면 대상이 정해진 바로 뒤, 확인 묻기·`--cleanup-stale` 삭제 전에 `❌` 후 종료 1(`--dry-run` 도). 모르는 키는 ⚠️ 한 줄.
-   - 기다리다 Ctrl-C 면 그 DOE·칸부터 내지 않는다 — 낸 것만 `jobs.json` 에 `resubmitted` 로 적고(기본 모드는 끝에 한 번에 쓰므로 Ctrl-C 를 실패로 바꿔 끝까지 간다) 🔴 종료 코드 1. 다시 rerun 하면 나머지를 낸다.
+   - 기다리다 Ctrl-C 면 그 DOE·칸부터 내지 않는다 — 낸 것만 `jobs.json` 에 `resubmitted` 로 적고(기본 모드는 끝에 한 번에 쓰므로 Ctrl-C 를 실패로 바꿔 끝까지 간다) 🔴 종료 코드 1. 다시 rerun 하면 나머지를 낸다. (2026-12-11 A204) 조절 기다림 밖의 Ctrl-C(sbatch 가 도는 중 등)도 기본·`--sequential` 모두 같다 — `⏹` 한 줄(그 잡이 기록 없이 났을 수 있으니 squeue 로 확인) 뒤 낸 DOE·칸만 `jobs.json` 에 적고 🔴 종료 코드 1. 예전엔 traceback 으로 죽어 다시 낸 잡이 `jobs.json` 에 없었다.
 
 ---
 

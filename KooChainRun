@@ -1942,6 +1942,8 @@ def _submit_large_scale(args, config_path):
             jobs_per_node=args.jobs_per_node,
             ncpu_per_job=ncpu
         )
+        # A199 — 단계 배열 sbatch 가 될 때마다 낸 배열을 jobs.json 에(뒤에서 Ctrl-C·터미널 끊김이 와도 stop·rerun 이 찾는다)
+        manager.on_array_submitted = lambda: _write_large_scale_jobs(manager, config_path)
         manager.run()
         if manager.submit_failure:   # A143 — 못 낸 단계 배열이 있다: 낸 것만 jobs.json, 🔴 종료 1(종합 리포트 잡은 내지 않는다)
             _large_scale_submit_failed(manager, config_path)
@@ -1964,6 +1966,14 @@ def _submit_large_scale(args, config_path):
         if manager is not None and manager.submitted_arrays:   # 낸 배열은 돈다 — stop·rerun 이 찾게 적어 둔다
             _write_large_scale_jobs(manager, config_path)
         sys.exit(1)
+    except KeyboardInterrupt:   # A199 — 단계 배열 밖 Ctrl-C(jobs.json 을 쓰는 중·끝 안내 줄) — 낸 배열을 적고 🔴 종료 1
+        if manager is not None and manager.submitted_arrays:
+            _write_large_scale_jobs(manager, config_path)
+            print(f"\n🔴 large-scale 제출을 Ctrl-C 로 멈췄다 — 낸 배열 {len(manager.submitted_arrays)}개는 jobs.json 에 적었다"
+                  f"(`KooChainRun status {config_path}` 로 확인) (종료 코드 1)")
+        else:
+            print("\n🔴 large-scale 제출을 Ctrl-C 로 멈췄다 — 낸 배열이 없어 jobs.json 은 쓰지 않았다 (종료 코드 1)")
+        sys.exit(1)
 
 
 def _large_scale_submit_failed(manager, config_path):
@@ -1977,8 +1987,12 @@ def _large_scale_submit_failed(manager, config_path):
     steps = f"Step {k}" if k == n else f"Step {k}~{n}"
     sids = [s.get("scenario_id") for s in manager.scenarios or []]
     left = len(sids) - 1 - sids.index(f["scenario_id"]) if f["scenario_id"] in sids else 0
-    head = (f"🔴 large-scale 제출 실패 — 시나리오 {f['scenario_id']} Step {k} 배열을 내지 못했다(위 ❌ 줄). {steps}"
-            + (f"·뒤 시나리오 {left}개" if left else "") + " 배열은 내지 않았다(afterok 로 이을 앞 단계 배열이 없다). ")
+    if f.get("interrupted"):   # A199 — 조절 기다림 밖 Ctrl-C(위 ⏹ 줄)
+        head = (f"🔴 large-scale 제출을 Ctrl-C 로 멈췄다 — 시나리오 {f['scenario_id']} {steps}"
+                + (f"·뒤 시나리오 {left}개" if left else "") + " 배열은 내지 않았다. ")
+    else:
+        head = (f"🔴 large-scale 제출 실패 — 시나리오 {f['scenario_id']} Step {k} 배열을 내지 못했다(위 ❌ 줄). {steps}"
+                + (f"·뒤 시나리오 {left}개" if left else "") + " 배열은 내지 않았다(afterok 로 이을 앞 단계 배열이 없다). ")
     print()
     if manager.submitted_arrays:
         unsub = _ls_unsubmitted_record(manager, config_path)
@@ -1999,18 +2013,22 @@ def _large_scale_submit_failed(manager, config_path):
 def _write_large_scale_jobs(manager, config_path, unsubmitted=None):
     """A45 — large-scale 로 낸 단계 배열 작업을 jobs.json(mode large-scale)에 적는다(있던 것은 jobs.json.bak). stop·rerun·harvest
     가 이것으로 캠페인을 찾는다. 형식은 Runner/LargeScaleJobs.py. unsubmitted 는 못 낸 단계를 rerun 이 다시 낼 자리(A177 — 실패
-    길에서만, 없으면 키도 없다)."""
+    길에서만, 없으면 키도 없다). A199 — sbatch 마다 다시 부르므로 .bak 은 이 submit 이 처음 쓸 때 한 번만(submit 전에 있던 jobs.json),
+    쓰기는 임시 파일 → 바꿔 놓기(쓰는 중 Ctrl-C 에도 깨진 jobs.json 이 남지 않는다)."""
     import json
     import shutil
     from Runner.LargeScaleJobs import build_jobs
     jobs_file = Path(config_path).parent / "jobs.json"
-    if jobs_file.exists():
+    if jobs_file.exists() and not getattr(manager, "_jobs_backed_up", False):
         shutil.copy2(str(jobs_file), str(jobs_file) + ".bak")
+    manager._jobs_backed_up = True
     doc = build_jobs(manager, config_path)
     if unsubmitted:
         doc["unsubmitted"] = unsubmitted
-    with open(jobs_file, 'w', encoding='utf-8') as jf:
+    tmp_file = Path(str(jobs_file) + ".tmp")
+    with open(tmp_file, 'w', encoding='utf-8') as jf:
         json.dump(doc, jf, indent=2, ensure_ascii=False)
+    os.replace(tmp_file, jobs_file)
     return jobs_file
 
 
@@ -3697,7 +3715,6 @@ echo "========================================"
             )
             if result.returncode == 0:
                 job_id = result.stdout.strip().split()[-1]
-                print(f"  Slot {node_idx:2d}: submitted (job {job_id}) — {len(doe_list)} DOEs")
                 for doe_idx in doe_list:
                     jobs_data["jobs"][str(doe_idx)] = {
                         "job_id": job_id,
@@ -3709,10 +3726,16 @@ echo "========================================"
                         "rerun": True
                     }
                 submitted_jobs += 1
+                print(f"  Slot {node_idx:2d}: submitted (job {job_id}) — {len(doe_list)} DOEs")
             else:
                 print(f"  Slot {node_idx:2d}: FAILED - {result.stderr.strip()}")
         except (subprocess.TimeoutExpired, FileNotFoundError) as e:
             print(f"  Slot {node_idx:2d}: FAILED - {e}")
+        except KeyboardInterrupt:
+            # A204 — 조절 기다림 밖 Ctrl-C(sbatch 가 도는 중 등)도 이 칸부터 내지 않고 낸 칸만 아래에서 jobs.json 에(🔴 종료 1)
+            print(f"\n  ⏹ Ctrl-C — 칸 {node_idx} 부터 내지 않는다(낸 칸 {submitted_jobs}개는 jobs.json 에 적는다). sbatch 가 도는 "
+                  f"중이었으면 그 잡이 기록 없이 났을 수 있다 — squeue -u $USER 로 확인할 것")
+            break
 
     # jobs.json 저장 (atomic write: tmpfile → rename)
     try:
@@ -3754,44 +3777,58 @@ def _rerun_large_scale(manager, jobs, status_map, target_does, exclude_list):
     prev, new_ids, failed = None, {}, None
     unsub, regen = jobs.get("unsubmitted") or {}, {}   # A177 — submit 이 처음에 못 낸 단계(그 실패 기록이 있을 때만)
     for step, tasks in plan.items():
-        src = sources.get(step)
-        if (not src or not os.path.isfile(src)) and unsub and step >= int(unsub.get("from_step") or 0):
-            src, why = _ls_prepare_unsubmitted(jobs, unsub, step, regen)
-            print(f"  단계 {step}: {why}")
-            if src is None:
+        try:
+            src = sources.get(step)
+            if (not src or not os.path.isfile(src)) and unsub and step >= int(unsub.get("from_step") or 0):
+                src, why = _ls_prepare_unsubmitted(jobs, unsub, step, regen)
+                print(f"  단계 {step}: {why}")
+                if src is None:
+                    failed = step
+                    break
+            if not src or not os.path.isfile(src):
+                print(f"  단계 {step}: 처음 낸 배열 스크립트가 없다({src}) — 이 단계부터 내지 않는다")
                 failed = step
                 break
-        if not src or not os.path.isfile(src):
-            print(f"  단계 {step}: 처음 낸 배열 스크립트가 없다({src}) — 이 단계부터 내지 않는다")
-            failed = step
+            path = os.path.join(os.path.dirname(src), f"rerun_r{rnd:03d}_{os.path.basename(src)}")
+            with open(src, encoding='utf-8') as f:
+                text = LS.rerun_script(f.read(), tasks, limit, prev)
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+            cmd = ["sbatch", "--parsable"] + (["--exclude", ",".join(exclude_list)] if exclude_list else []) + [path]
+            try:
+                r = submit_sbatch(cmd, _env, capture_output=True, text=True, timeout=30, encoding='utf-8', errors='replace')
+            except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+                r, err = None, str(e)
+            else:
+                err = r.stderr.strip()
+            if r is None or r.returncode != 0 or not r.stdout.strip():
+                print(f"  단계 {step}: FAILED - {err}")
+                failed = step
+                break
+            jid = r.stdout.strip().split(";")[0]
+            spec = LS.compress_tasks(tasks)
+            orig = next((a for a in jobs["arrays"] if int(a["step"]) == step and not a.get("rerun")), {})
+            jobs["arrays"].append({"scenario_id": orig.get("scenario_id"), "step": step, "job_id": jid,
+                                   "job_name": orig.get("job_name"), "tasks": spec, "limit": limit, "script_path": path,
+                                   "dependency": prev, "submitted_at": now, "rerun": True, "rerun_round": rnd})
+            new_ids[step] = jid          # A204 — 기록이 먼저(아래 줄을 찍는 사이 Ctrl-C 가 와도 남는다)
+            print(f"  단계 {step}: submitted (job {jid}) — 배열 {spec}%{limit} (DOE {len(tasks)}개)"
+                  + (f" · afterok:{prev}" if prev else ""))
+            prev = jid
+        except KeyboardInterrupt:
+            # A204 — 조절 기다림 밖 Ctrl-C(단계 폴더를 만들거나 sbatch 가 도는 중)도 실패처럼 그 단계부터 내지 않고, 낸 배열은 아래에서
+            # jobs.json 에 적는다. 예전엔 traceback 으로 죽어 낸 배열이 기록 없이 돌았고, 다음 rerun 이 같은 rerun_r001 이름으로
+            # 스크립트를 덮고 그 단계를 또 냈다
+            last = jobs["arrays"][-1] if jobs.get("arrays") else {}
+            if last.get("rerun_round") == rnd and int(last.get("step", 0)) == step:
+                new_ids[step] = last["job_id"]
+            failed = step + 1 if step in new_ids else step
+            print(f"\n  ⏹ Ctrl-C — 단계 {failed} 부터 내지 않는다(낸 배열은 jobs.json 에 적는다). sbatch 가 도는 중이었으면 그 배열이 "
+                  f"기록 없이 났을 수 있다 — squeue -u $USER 로 확인할 것")
+            if failed > max(plan):
+                failed = None
             break
-        path = os.path.join(os.path.dirname(src), f"rerun_r{rnd:03d}_{os.path.basename(src)}")
-        with open(src, encoding='utf-8') as f:
-            text = LS.rerun_script(f.read(), tasks, limit, prev)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(text)
-        os.chmod(path, 0o755)
-        cmd = ["sbatch", "--parsable"] + (["--exclude", ",".join(exclude_list)] if exclude_list else []) + [path]
-        try:
-            r = submit_sbatch(cmd, _env, capture_output=True, text=True, timeout=30, encoding='utf-8', errors='replace')
-        except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-            r, err = None, str(e)
-        else:
-            err = r.stderr.strip()
-        if r is None or r.returncode != 0 or not r.stdout.strip():
-            print(f"  단계 {step}: FAILED - {err}")
-            failed = step
-            break
-        jid = r.stdout.strip().split(";")[0]
-        spec = LS.compress_tasks(tasks)
-        print(f"  단계 {step}: submitted (job {jid}) — 배열 {spec}%{limit} (DOE {len(tasks)}개)"
-              + (f" · afterok:{prev}" if prev else ""))
-        orig = next((a for a in jobs["arrays"] if int(a["step"]) == step and not a.get("rerun")), {})
-        jobs["arrays"].append({"scenario_id": orig.get("scenario_id"), "step": step, "job_id": jid,
-                               "job_name": orig.get("job_name"), "tasks": spec, "limit": limit, "script_path": path,
-                               "dependency": prev, "submitted_at": now, "rerun": True, "rerun_round": rnd})
-        new_ids[step] = jid
-        prev = jid
     LS.apply_rerun(jobs, plan, new_ids, now)
     manager._save_jobs(jobs)
     print(f"\n재제출 완료: 배열 {len(new_ids)}개 / DOE {len(target_does)}개 (large-scale)")

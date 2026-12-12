@@ -416,57 +416,63 @@ class JobManager:
 
         resubmitted = {}
 
-        for doe_idx in doe_indices:
-            doe_key = str(doe_idx)
-            job_info = jobs_data.get("jobs", {}).get(doe_key, {})
-            script_path = job_info.get("script_path")
+        try:
+            for doe_idx in doe_indices:
+                doe_key = str(doe_idx)
+                job_info = jobs_data.get("jobs", {}).get(doe_key, {})
+                script_path = job_info.get("script_path")
 
-            if job_info.get("sequential_slot") is not None:
-                # --sequential 칸 스크립트(run_seq_NNN.sh)는 칸의 DOE 를 모두 돈다 — DOE 마다 다시 내면 같은 칸이 DOE 수만큼 겹쳐
-                # 돌았다. DOE 하나짜리 기본 스크립트가 있을 때만 그것으로 낸다
-                script_path = None
-            if not script_path or not os.path.exists(script_path):
-                # slurm script가 없으면 기본 경로 시도
-                script_path = os.path.join(output_dir, "slurm_scripts", f"run_doe_{doe_idx:03d}.sh")
-
-            if not os.path.exists(script_path):
                 if job_info.get("sequential_slot") is not None:
-                    print(f"  DOE {doe_idx:3d}: --sequential 칸 {job_info['sequential_slot']} 으로 낸 DOE 다 — "
-                          f"`KooChainRun rerun --sequential` 로 다시 낼 것(DOE 하나짜리 스크립트 없음)")
-                else:
-                    print(f"  DOE {doe_idx:3d}: slurm script 없음 ({script_path})")
-                continue
+                    # --sequential 칸 스크립트(run_seq_NNN.sh)는 칸의 DOE 를 모두 돈다 — DOE 마다 다시 내면 같은 칸이 DOE 수만큼 겹쳐
+                    # 돌았다. DOE 하나짜리 기본 스크립트가 있을 때만 그것으로 낸다
+                    script_path = None
+                if not script_path or not os.path.exists(script_path):
+                    # slurm script가 없으면 기본 경로 시도
+                    script_path = os.path.join(output_dir, "slurm_scripts", f"run_doe_{doe_idx:03d}.sh")
 
-            # sbatch 재제출 (실패 노드 제외)
-            sbatch_cmd = ["sbatch"]
-            if exclude_nodes:
-                sbatch_cmd.extend(["--exclude", ",".join(exclude_nodes)])
-            sbatch_cmd.append(script_path)
+                if not os.path.exists(script_path):
+                    if job_info.get("sequential_slot") is not None:
+                        print(f"  DOE {doe_idx:3d}: --sequential 칸 {job_info['sequential_slot']} 으로 낸 DOE 다 — "
+                              f"`KooChainRun rerun --sequential` 로 다시 낼 것(DOE 하나짜리 스크립트 없음)")
+                    else:
+                        print(f"  DOE {doe_idx:3d}: slurm script 없음 ({script_path})")
+                    continue
 
-            try:
-                result = submit_sbatch(
-                    sbatch_cmd, runner_config.get("environment"),
-                    capture_output=True, text=True, encoding='utf-8', errors='replace'
-                )
-                if result.returncode == 0:
-                    new_job_id = result.stdout.strip().split()[-1]
-                    resubmitted[doe_idx] = new_job_id
+                # sbatch 재제출 (실패 노드 제외)
+                sbatch_cmd = ["sbatch"]
+                if exclude_nodes:
+                    sbatch_cmd.extend(["--exclude", ",".join(exclude_nodes)])
+                sbatch_cmd.append(script_path)
 
-                    # jobs.json 업데이트
-                    jobs_data["jobs"][doe_key] = {
-                        "job_id": new_job_id,
-                        "job_name": job_info.get("job_name", f"DOE{doe_idx:03d}"),
-                        "status": "resubmitted",
-                        "submitted_at": datetime.now().isoformat(),
-                        "script_path": script_path,
-                        "prev_job_id": job_info.get("job_id")
-                    }
-                    print(f"  DOE {doe_idx:3d}: 재제출 완료 (job {new_job_id})")
-                else:
-                    print(f"  DOE {doe_idx:3d}: 재제출 실패 - {result.stderr.strip()}")
-            except FileNotFoundError:
-                print(f"  DOE {doe_idx:3d}: sbatch 명령어 없음")
-                break
+                try:
+                    result = submit_sbatch(
+                        sbatch_cmd, runner_config.get("environment"),
+                        capture_output=True, text=True, encoding='utf-8', errors='replace'
+                    )
+                    if result.returncode == 0:
+                        new_job_id = result.stdout.strip().split()[-1]
+                        resubmitted[doe_idx] = new_job_id
+
+                        # jobs.json 업데이트
+                        jobs_data["jobs"][doe_key] = {
+                            "job_id": new_job_id,
+                            "job_name": job_info.get("job_name", f"DOE{doe_idx:03d}"),
+                            "status": "resubmitted",
+                            "submitted_at": datetime.now().isoformat(),
+                            "script_path": script_path,
+                            "prev_job_id": job_info.get("job_id")
+                        }
+                        print(f"  DOE {doe_idx:3d}: 재제출 완료 (job {new_job_id})")
+                    else:
+                        print(f"  DOE {doe_idx:3d}: 재제출 실패 - {result.stderr.strip()}")
+                except FileNotFoundError:
+                    print(f"  DOE {doe_idx:3d}: sbatch 명령어 없음")
+                    break
+        except KeyboardInterrupt:
+            # A204 — 조절 기다림 밖 Ctrl-C(sbatch 가 도는 중 등)도 그 DOE 부터 내지 않고, 낸 DOE 는 아래에서 jobs.json 에 적는다(부른
+            # 쪽이 내지 못한 수로 🔴 종료 1). 예전엔 traceback 으로 죽어 다시 낸 잡이 jobs.json 에 없었다
+            print(f"\n  ⏹ Ctrl-C — 남은 DOE 는 내지 않는다(다시 낸 {len(resubmitted)}개는 jobs.json 에 적는다). sbatch 가 도는 중이었으면 "
+                  f"그 잡이 기록 없이 났을 수 있다 — squeue -u $USER 로 확인할 것")
 
         # jobs.json 저장
         self._save_jobs(jobs_data)

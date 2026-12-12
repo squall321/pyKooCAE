@@ -21,6 +21,12 @@
          argparse 2, koochainrun_path 가 틀림 — 127) ⚠️ 한 줄 뒤 판정 없이 .lock·종료 0 이었다 → 판정 적용(작업 KCR_HEALTH 가 앞서고, 없으면
          health 블록이 있고 enabled·enforce 가 false 아님 — finish-step health_mode 와 같은 차례)이면 ❌ 한 줄 뒤 그 끝 코드로 실패·.lock
          없음. 기록만·postprocess 만·KCR_HEALTH=record 면 예전 그대로. 배열 스크립트 바이트(고치기 전 나무와 — finish-step 끝 코드 갈래 줄만)
+  [A199·A204] (리뷰 r02·r06) large-scale submit·rerun 이 배열을 낸 뒤(조절 기다림 밖) Ctrl-C 를 받으면 traceback 으로 죽어 jobs.json 에 그
+         배열이 없었다(stop·rerun 이 못 찾고, rerun 은 다음 차례가 다시 r001 이라 스크립트를 덮고 같은 단계를 또 냈다). 누적 rerun
+         (JobManager.resubmit_does·--sequential)도 끝에 한 번 써 같았다 → Ctrl-C 를 sbatch 실패처럼(그 단계·DOE·칸부터 내지 않고 ⏹ 한 줄 —
+         sbatch 가 도는 중이었으면 squeue 로 확인) 받아 낸 것을 jobs.json 에 적고 🔴 종료 1, large-scale submit 은 첫 시나리오면 unsubmitted
+         (A177)를 남기고 sbatch 마다 jobs.json 을 고쳐 쓴다(.bak 은 처음 한 번 — submit 전 것). 판정: 단계 폴더 만드는 중·sbatch 도는 중
+         (가로채기)·실제 하위 프로세스 SIGINT, 그 뒤 rerun 이 잇는다·겹쳐 내지 않는다·r001 을 덮지 않는다, 누적 rerun·--sequential
 """
 import json
 import os
@@ -366,7 +372,227 @@ def test_a203():
                   and within(add, b, [("FINISH_RC=$?", "EXIT_CODE=0")]), f"빠짐 {rem[:5]} 들어옴 {add[:8]}")
 
 
-TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203}
+# ── [A199·A204] submit·rerun 이 배열·잡을 낸 뒤(조절 기다림 밖) Ctrl-C — 낸 것은 jobs.json 에 ─────────────────────────
+class Interrupting:
+    """가짜 Slurm 감싸개 — at 번째 sbatch 에서 KeyboardInterrupt(sbatch 가 도는 중 Ctrl-C). sbatch 마다 그 순간 jobs.json 글을 적어 둔다."""
+
+    def __init__(self, fake, at=None, jobs_path=None):
+        self.fake, self.at, self.n, self.jobs_path, self.seen = fake, at, 0, jobs_path, []
+
+    def __call__(self, cmd, *a, **k):
+        if os.path.basename(str(cmd[0])) == "sbatch":
+            self.n += 1
+            if self.jobs_path:
+                self.seen.append(read(self.jobs_path))
+            if self.n == self.at:
+                raise KeyboardInterrupt
+        return self.fake(cmd, *a, **k)
+
+
+def kcall_ki(fn, args, rec):
+    """c5.kcall 과 같되 KeyboardInterrupt 가 명령 밖으로 나오면(고치기 전 판) 시험이 죽지 않게 판정용 글로."""
+    try:
+        return c5.kcall(fn, args, rec)
+    except KeyboardInterrupt:
+        return "<KeyboardInterrupt 가 명령 밖으로 나왔다>", "KeyboardInterrupt"
+
+
+def arrays_of(tmp):
+    return [(a["step"], a["job_id"], a.get("tasks"), a.get("dependency"), a.get("rerun_round")) for a in c7.jobs_json(tmp).get("arrays", [])]
+
+
+def slurm_dir(tag, sleep_at=None, fail_at=None, base=5000):
+    """PATH 앞에 둘 가짜 Slurm — sbatch(번호 base + 차례, sleep_at 차례는 30 초 잔다 — 도는 중에 Ctrl-C, fail_at 차례는 rc 1)·sinfo·
+    squeue·sacct(빈 출력)·scontrol·scancel·pkill(기록만)."""
+    d = Path(new_tmp(f"c9_{tag}_slurm_"))
+    (d / "sbatch").write_text(f'''#!/bin/bash
+echo "$*" >> "{d}/sbatch.log"
+n=$(wc -l < "{d}/sbatch.log")
+if [ "$n" = "{sleep_at}" ]; then sleep 30; fi
+if [ "$n" = "{fail_at}" ]; then echo "sbatch: error: 가짜 실패" >&2; exit 1; fi
+jid=$(({base} + n))
+case " $* " in *" --parsable "*) echo "$jid";; *) echo "Submitted batch job $jid";; esac
+''')
+    (d / "sinfo").write_text('#!/bin/bash\necho "7-00:00:00"\n')
+    for n in ("squeue", "sacct", "scontrol", "scancel", "pkill"):
+        (d / n).write_text(f'#!/bin/bash\necho "$*" >> "{d}/{n}.log"\nexit 0\n')
+    for p in d.iterdir():
+        os.chmod(p, 0o755)
+    return d
+
+
+def kcr_interrupt(args, cwd, slurm, when):
+    """시험 나무 KooChainRun 을 하위 프로세스로(가짜 Slurm PATH 앞) — when(slurm 폴더) 이 참이 되면 그 프로세스에만 SIGINT →
+    (종료 코드, 화면, SIGINT 보냈나)."""
+    import signal
+    import subprocess
+    import time
+    env = dict(os.environ, PATH=f"{slurm}:{c7.fake_bin()['safe']}:{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
+    env.pop("SLURM_JOB_ID", None)
+    log = Path(cwd, f"kcr_{args[0]}_{time.time_ns()}.out")
+    sent = False
+    with open(log, "w") as f:
+        p = subprocess.Popen([PY, str(CODE / "KooChainRun")] + args, cwd=str(cwd), stdout=f, stderr=subprocess.STDOUT, env=env)
+        t0 = time.time()
+        while p.poll() is None and time.time() - t0 < 300:
+            if not sent and when(Path(slurm)):
+                p.send_signal(signal.SIGINT)
+                sent = True
+            time.sleep(0.02)
+        if p.poll() is None:
+            p.kill()
+        rc = p.wait()
+    return rc, read(log), sent
+
+
+def n_lines(p):
+    return len(read(p).splitlines())
+
+
+def test_a199():
+    import Runner.LargeScaleDOEManager as LSM
+    print("[A199·A204] large-scale submit·rerun·누적 rerun 이 배열·잡을 낸 뒤(조절 기다림 밖) Ctrl-C — 낸 것은 jobs.json 에 남고 🔴 종료 1")
+    kcr = c5.load_kcr()
+    LS = c7.LS3_ID
+    # (1) submit — Step 1 배열을 낸 뒤 Step 2 runid 단계 폴더를 만드는 중 Ctrl-C(리뷰 r02 의 자리). 예전: traceback·종료 -2·jobs.json 없음
+    tmp, rcp, data = c7.ls3_campaign("c9_a199_dirs")
+    orig = LSM.LargeScaleDOEManager._create_step_dirs
+
+    def boom(self, scenario, step_num):
+        if step_num == 2:
+            raise KeyboardInterrupt
+        return orig(self, scenario, step_num)
+    LSM.LargeScaleDOEManager._create_step_dirs = boom
+    try:
+        rec = c5.Rec(C1.FakeSlurmLS(1001))
+        out, code = kcall_ki(kcr.cmd_submit, c5.submit_args(rcp, mode="large-scale", nodes=2, jobs_per_node=3, data_root=data), rec)
+    finally:
+        LSM.LargeScaleDOEManager._create_step_dirs = orig
+    j = c7.jobs_json(tmp)
+    un = j.get("unsubmitted") or {}
+    reds = red_lines(out)
+    check("(1) Step 2 runid 폴더를 만드는 중 Ctrl-C → 종료 1 · ⏹ 줄 · 🔴 한 줄(Ctrl-C·rerun 이 Step 2~3 을 낸다) · sbatch 1 번",
+          code == 1 and "⏹" in out and len(reds) == 1 and "Ctrl-C" in reds[0] and "Step 2~3" in reds[0] and "rerun" in reds[0]
+          and len(rec.sbatches()) == 1, f"code={code} reds={reds} sbatch={len(rec.sbatches())} {out[-500:]}")
+    check("  (1) jobs.json — 낸 Step 1 배열(1001) · unsubmitted{from_step 2 · steps_total 3}(A177 — 앞 단계가 끝나면 rerun 이 낸다)",
+          [a[:2] for a in arrays_of(tmp)] == [(1, "1001")] and (un.get("from_step"), un.get("steps_total"), un.get("scenario_id"))
+          == (2, 3, LS), f"{arrays_of(tmp)} {un}")
+    for t in range(6):
+        C1.lock(data, t, 1)
+    rec = c5.Rec(C1.FakeSlurmLS(2001, {f"1001_{t}": "COMPLETED" for t in range(6)}))
+    out2, code2 = c7.ls3_rerun(tmp, rec)
+    check("  (1) Step 1 이 끝난 뒤 rerun → Step 2(의존 없음)·Step 3(afterok) 을 낸다 · 종료 0",
+          code2 == 0 and [os.path.basename(c[-1]) for c in rec.sbatches()] == [f"rerun_r001_slurm_{LS}_S002_Array.sh",
+                                                                           f"rerun_r001_slurm_{LS}_S003_Array.sh"],
+          f"code={code2} {[c[-1] for c in rec.sbatches()]} {out2[-400:]}")
+
+    # (2) submit — Step 2 sbatch 가 도는 중 Ctrl-C · sbatch 마다 jobs.json 을 고쳐 쓴다 · 있던 jobs.json(다른 캠페인)은 처음 한 번만 .bak
+    tmp, rcp, data = c7.ls3_campaign("c9_a199_inflight")
+    Path(tmp, "jobs.json").write_text('{"jobs": {"1": {"job_id": "777"}}}\n', encoding="utf-8")
+    ki = Interrupting(C1.FakeSlurmLS(1001), at=2, jobs_path=Path(tmp, "jobs.json"))
+    rec = c5.Rec(ki)
+    out, code = kcall_ki(kcr.cmd_submit, c5.submit_args(rcp, mode="large-scale", nodes=2, jobs_per_node=3, data_root=data), rec)
+    j = c7.jobs_json(tmp)
+    seen2 = json.loads(ki.seen[1]) if len(ki.seen) > 1 and ki.seen[1].strip().startswith("{") else {}
+    check("(2) Step 2 sbatch 가 도는 중 Ctrl-C → 종료 1 · ⏹ 줄에 'squeue 로 확인'(그 배열이 기록 없이 났을 수 있다) · jobs.json Step 1 배열 · "
+          "unsubmitted from_step 2",
+          code == 1 and "squeue" in out and [a[:2] for a in arrays_of(tmp)] == [(1, "1001")]
+          and (j.get("unsubmitted") or {}).get("from_step") == 2, f"code={code} {arrays_of(tmp)} {out[-500:]}")
+    check("  (2) Step 2 sbatch 를 부르는 순간 jobs.json 에 이미 Step 1 배열(1001)이 있다(sbatch 마다 고쳐 쓴다 — Ctrl-C 밖 끊김에도 남는다) · "
+          "jobs.json.bak = submit 전에 있던 jobs.json",
+          seen2.get("mode") == "large-scale" and [a.get("job_id") for a in seen2.get("arrays", [])] == ["1001"]
+          and read(Path(tmp, "jobs.json.bak")) == '{"jobs": {"1": {"job_id": "777"}}}\n',
+          f"그 순간 jobs.json {str(seen2)[:300]} · .bak {read(Path(tmp, 'jobs.json.bak'))[:200]!r}")
+
+    # (3) 대조 — 끊김 없는 submit 은 jobs.json·화면이 예전과 같다(C5 large_scale_submit GOLDEN) · 마지막 jobs.json 에 unsubmitted 없음
+    tmp, rcp, data = c7.ls3_campaign("c9_a199_ok")
+    rec = c5.Rec(C1.FakeSlurmLS(1001))
+    out, code = c7.ls3_submit(rcp, data, rec)
+    j = c7.jobs_json(tmp)
+    check("(3) 대조 — 끊김 없는 submit → 종료 0 · 배열 셋 · unsubmitted 없음 · ⏹ 없음", code == 0 and len(arrays_of(tmp)) == 3
+          and "unsubmitted" not in j and "⏹" not in out, f"code={code} {arrays_of(tmp)} {out[-300:]}")
+
+    # (4) 리뷰 r02 — 실제 KooChainRun 하위 프로세스에 SIGINT(Step 2 sbatch 가 도는 중)
+    tmp, rcp, data = c7.ls3_campaign("c9_a199_sig")
+    sl = slurm_dir("a199sig", sleep_at=2)
+    rc4, out4, sent = kcr_interrupt(["submit", rcp, "--mode", "large-scale", "--nodes", "2", "--jobs-per-node", "3", "--data-root", data],
+                                    tmp, sl, lambda d: n_lines(d / "sbatch.log") >= 2)
+    j = c7.jobs_json(tmp)
+    check("(4) 리뷰 r02 — 실제 SIGINT(Step 2 sbatch 가 도는 중) → 종료 1(예전 -2·traceback) · jobs.json Step 1 배열(5001) · unsubmitted "
+          "from_step 2 · traceback 없음",
+          sent and rc4 == 1 and [a[:2] for a in arrays_of(tmp)] == [(1, "5001")] and (j.get("unsubmitted") or {}).get("from_step") == 2
+          and "Traceback" not in out4, f"rc {rc4} sent {sent} {arrays_of(tmp)} {out4[-600:]}")
+
+    # (5) 리뷰 r06 — rerun 이 처음 submit 에서 못 낸 Step 2 를 낸 뒤 Step 3 을 만드는 중 Ctrl-C. 예전: jobs.json 에 그 배열 없음 →
+    #     다시 rerun 이 같은 r001 이름으로 스크립트를 덮고 Step 2 를 또 냈다
+    tmp, rcp, data = c7.ls3_campaign("c9_a204")
+    c7.ls3_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001), fail={2}))
+    for t in range(6):
+        C1.lock(data, t, 1)
+    real_prep = kcr._ls_prepare_unsubmitted
+
+    def boom3(jobs, unsub, step, cache):
+        if step == 3:
+            raise KeyboardInterrupt
+        return real_prep(jobs, unsub, step, cache)
+    kcr._ls_prepare_unsubmitted = boom3
+    try:
+        rec = c5.Rec(C1.FakeSlurmLS(2001, {f"1001_{t}": "COMPLETED" for t in range(6)}))
+        out5, code5 = kcall_ki(kcr.cmd_rerun, c5.rerun_args(tmp, nodes=None), rec)
+    finally:
+        kcr._ls_prepare_unsubmitted = real_prep
+    reds = red_lines(out5)
+    r001 = Path(tmp, f"rerun_r001_slurm_{LS}_S002_Array.sh")
+    r001_text = read(r001)
+    check("(5) 리뷰 r06 — rerun 이 Step 2(2001)를 낸 뒤 Step 3 을 만드는 중 Ctrl-C → 종료 1 · ⏹ 줄 · 🔴 한 줄(단계 3 부터) · jobs.json arrays 에 "
+          "Step 2 rerun(2001·rerun_round 1)",
+          code5 == 1 and "⏹" in out5 and len(reds) == 1 and "단계 3" in reds[0] and (2, "2001", "0-5", None, 1) in arrays_of(tmp),
+          f"code={code5} {arrays_of(tmp)} {reds} {out5[-500:]}")
+    rec = c5.Rec(C1.FakeSlurmLS(3001, {**{f"1001_{t}": "COMPLETED" for t in range(6)}, **{f"2001_{t}": "PENDING" for t in range(6)}}))
+    out6, code6 = c7.ls3_rerun(tmp, rec)
+    check("  (5) 그 뒤 rerun(2001 이 아직 대기) → 대상 없음 · sbatch 없음 — 예전엔 기록 없는 2001 과 같은 Step 2 를 또 냈다",
+          code6 == 0 and not rec.sbatches() and "재실행 대상 DOE가 없습니다" in out6, f"code={code6} {rec.sbatches()} {out6[-300:]}")
+    for t in range(6):
+        C1.lock(data, t, 2)
+    rec = c5.Rec(C1.FakeSlurmLS(4001, {**{f"1001_{t}": "COMPLETED" for t in range(6)}, **{f"2001_{t}": "COMPLETED" for t in range(6)}}))
+    out7, code7 = c7.ls3_rerun(tmp, rec)
+    check("  (5) Step 2 가 끝난 뒤 rerun → Step 3 만 rerun_r002 이름으로 낸다 · rerun_r001 Step 2 스크립트는 그대로(덮지 않음) · 종료 0",
+          code7 == 0 and [os.path.basename(c[-1]) for c in rec.sbatches()] == [f"rerun_r002_slurm_{LS}_S003_Array.sh"]
+          and read(r001) == r001_text and r001_text, f"code={code7} {[c[-1] for c in rec.sbatches()]} {out7[-400:]}")
+
+    # (6) rerun — Step 3 sbatch 가 도는 중 Ctrl-C(하위 프로세스 SIGINT)
+    tmp, rcp, data = c7.ls3_campaign("c9_a204_sig")
+    c7.ls3_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001), fail={2}))
+    for t in range(6):
+        C1.lock(data, t, 1)
+    sl = slurm_dir("a204sig", sleep_at=2, base=7000)
+    rc8, out8, sent = kcr_interrupt(["rerun", tmp, "--force"], tmp, sl, lambda d: n_lines(d / "sbatch.log") >= 2)
+    check("(6) rerun 하위 프로세스 SIGINT(Step 3 sbatch 가 도는 중) → 종료 1 · jobs.json Step 2 rerun(7001) · traceback 없음",
+          sent and rc8 == 1 and (2, "7001") in [a[:2] for a in arrays_of(tmp)] and "Traceback" not in out8,
+          f"rc {rc8} sent {sent} {arrays_of(tmp)} {out8[-500:]}")
+
+    # (7) 누적 rerun(JobManager.resubmit_does) — 셋째 DOE sbatch 가 도는 중 Ctrl-C → 낸 DOE 1·2 만 resubmitted 로 적고 🔴 종료 1
+    ctmp, crc = c5.cum_campaign("c9_a204_cum")
+    c5.kcall(kcr.cmd_submit, c5.submit_args(crc), c5.Rec(c5.sched().FakeSlurm(1001)))
+    rec = c5.Rec(Interrupting(c5.sched().FakeSlurm(2001), at=3))
+    out9, code9 = kcall_ki(kcr.cmd_rerun, c5.rerun_args(ctmp), rec)
+    jj = c7.jobs_json(ctmp).get("jobs") or {}
+    res = sorted((k for k, v in jj.items() if v.get("status") == "resubmitted"), key=int)
+    check("(7) 누적 rerun 셋째 DOE sbatch 중 Ctrl-C → 종료 1 · ⏹ 줄 · jobs.json DOE 1·2 만 resubmitted(나머지 예전 기록) · 🔴 재제출 실패",
+          code9 == 1 and "⏹" in out9 and res == ["1", "2"] and len(jj) == 10 and any("재제출 실패" in r for r in red_lines(out9)),
+          f"code={code9} resubmitted={res} n={len(jj)} {out9[-500:]}")
+    # (8) 누적 rerun --sequential — 둘째 칸 sbatch 중 Ctrl-C → 칸 0 의 DOE 만 resubmitted · 🔴 종료 1
+    ctmp, crc = c5.cum_campaign("c9_a204_seq")
+    c5.kcall(kcr.cmd_submit, c5.submit_args(crc), c5.Rec(c5.sched().FakeSlurm(1001)))
+    rec = c5.Rec(Interrupting(c5.sched().FakeSlurm(2001), at=2))
+    out10, code10 = kcall_ki(kcr.cmd_rerun, c5.rerun_args(ctmp, sequential=True, nodes=3), rec)
+    jj = c7.jobs_json(ctmp).get("jobs") or {}
+    res = sorted((k for k, v in jj.items() if v.get("status") == "resubmitted"), key=int)
+    check("(8) 누적 rerun --sequential 둘째 칸 sbatch 중 Ctrl-C → 종료 1 · ⏹ 줄 · 칸 0 DOE(1·4·7·10)만 resubmitted · 🔴",
+          code10 == 1 and "⏹" in out10 and res == ["1", "4", "7", "10"] and red_lines(out10), f"code={code10} {res} {out10[-500:]}")
+
+
+TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199}
 
 
 def main():

@@ -154,7 +154,10 @@ class LargeScaleDOEManager:
         # 낸 단계 배열 작업 기록 — KooChainRun 이 jobs.json(mode large-scale)에 옮긴다 (A45, Runner/LargeScaleJobs.py)
         self.submitted_arrays = []
         # 못 낸 단계 배열 {scenario_id, step, steps_total} — 그 단계부터 내지 않았다. KooChainRun 이 낸 것만 jobs.json, 🔴 종료 1 (A143)
+        # (조절 기다림 밖 Ctrl-C 면 interrupted: True — A199)
         self.submit_failure = None
+        # 단계 배열 sbatch 가 될 때마다 부를 것 — KooChainRun 이 그때까지 낸 배열을 jobs.json 에 적는다(A199, 없으면 None)
+        self.on_array_submitted = None
 
     # ========================================================================
     # Apptainer Helper
@@ -1028,11 +1031,13 @@ class LargeScaleDOEManager:
             return "FAILED"
 
         job_id = result.stdout.strip()
-        print(f"✅ Job ID: {job_id}")
         self.submitted_arrays.append({
             "scenario_id": scenario_id, "step": step_number, "job_id": job_id.split(";")[0], "job_name": job_name,
             "tasks": f"{doe_start}-{doe_end}", "limit": concurrent_limit, "script_path": script_path,
             "dependency": dependency_job_id, "submitted_at": datetime.now().isoformat()})
+        print(f"✅ Job ID: {job_id}")
+        if self.on_array_submitted:   # A199 — 낸 배열을 바로 jobs.json 에(뒤에서 Ctrl-C·끊김이 와도 stop·rerun 이 찾는다)
+            self.on_array_submitted()
 
         return job_id
 
@@ -1091,25 +1096,37 @@ class LargeScaleDOEManager:
         prev_job_id = None
 
         for step_num in range(1, num_steps + 1):
-            print(f"\n{'─'*100}")
-            print(f"Step {step_num} 처리")
-            print(f"{'─'*100}")
+            try:
+                print(f"\n{'─'*100}")
+                print(f"Step {step_num} 처리")
+                print(f"{'─'*100}")
 
-            # 1. runid 디렉토리 생성
-            print(f"\n1️⃣  runid 디렉토리 생성 중...")
-            self._create_step_dirs(scenario, step_num)
+                # 1. runid 디렉토리 생성
+                print(f"\n1️⃣  runid 디렉토리 생성 중...")
+                self._create_step_dirs(scenario, step_num)
 
-            print(f"✅ runid 디렉토리 생성 완료: {doe_count}개")
+                print(f"✅ runid 디렉토리 생성 완료: {doe_count}개")
 
-            # 2. Array Job 제출
-            print(f"\n2️⃣  Array Job 제출 중...")
-            job_id = self.submit_step_array_job(
-                scenario,
-                step_num,
-                doe_start=min(doe_indices),
-                doe_end=max(doe_indices),
-                dependency_job_id=prev_job_id
-            )
+                # 2. Array Job 제출
+                print(f"\n2️⃣  Array Job 제출 중...")
+                job_id = self.submit_step_array_job(
+                    scenario,
+                    step_num,
+                    doe_start=min(doe_indices),
+                    doe_end=max(doe_indices),
+                    dependency_job_id=prev_job_id
+                )
+            except KeyboardInterrupt:
+                # A199 — 조절 기다림 밖 Ctrl-C(단계 폴더를 만들거나 sbatch 가 도는 중)도 sbatch 실패처럼 그 단계부터 내지 않는다.
+                # 예전엔 traceback 으로 죽어 낸 앞 단계 배열이 jobs.json 없이 돌았다(stop·rerun 이 못 찾음)
+                sent = any(a.get("scenario_id") == scenario_id and a.get("step") == step_num for a in self.submitted_arrays)
+                k = step_num + 1 if sent else step_num
+                print(f"\n⏹ Ctrl-C — Step {k} 배열부터 내지 않는다(낸 배열은 jobs.json 에 적는다). sbatch 가 도는 중이었으면 그 배열이 "
+                      f"기록 없이 났을 수 있다 — squeue -u $USER 로 확인할 것")
+                if k > num_steps:      # 마지막 단계까지 다 냈다 — 못 낸 단계가 없다
+                    return True
+                self.submit_failure = {"scenario_id": scenario_id, "step": k, "steps_total": num_steps, "interrupted": True}
+                return False
 
             # A143 — 못 낸 단계 뒤는 내지 않는다(afterok 로 이을 앞 단계 배열이 없다). 예전엔 다음 단계를
             # '--dependency=afterok:FAILED' 로 내려 했고 끝에 '✅ 모든 Array Job 제출 완료'·종료 코드 0 이었다(조절 중 Ctrl-C 도)
