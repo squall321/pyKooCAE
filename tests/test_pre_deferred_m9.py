@@ -7,6 +7,10 @@
          가리켰다. 원문 꼬리의 중복 거르기(KooRawKeywordDedup)가 매니저 판과의 중복(0aa1ef7e 가 막은 두 벌 출력)뿐 아니라 원문끼리의
          같은 글도 한 번만 썼다 → 매니저(덱 자리 강체벽 기록기 포함)가 이미 쓴 만큼만 개수로 거르고, 원문끼리는 거르지 않는다
 
+  [A213] (M8 발견, 🔴 예전부터) 옵션 없는 *DEFINE_TABLE(_TITLE) 이 그 곡선과 떨어져 나갔다 — 곡선은 곡선 매니저 자리에, 표는 원문 꼬리에
+         써서 표끼리 붙었다(R16 *DEFINE_TABLE Remark 6: 표 바로 뒤에 그 곡선이 차례로) → 덱에서 그 표 바로 뒤에 읽은 곡선을 표 차례로 붙여
+         표 바로 뒤에 쓴다(_2D·_3D 등 번호로 가리키는 꼴은 그대로)
+
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
 LS-DYNA 없이 판정한다.
@@ -133,9 +137,95 @@ def a208():
     check("[A208] 거르기: 해석 표시된 키워드는 예전처럼 건너뛴다", flt(raw, {"LOAD_NODE_SET": True}, "", set()) == [])
 
 
+
+# ── A213 옵션 없는 *DEFINE_TABLE 과 그 곡선 ───────────────────────────────────────────────────────────────────────────
+def tcurve(lcid, title=None, y=1.0):
+    return (f"*DEFINE_CURVE_TITLE\n{title}\n" if title else "*DEFINE_CURVE\n") + f10(lcid) + f"{0.0:>20}{0.0:>20}\n{1.0:>20}{y:>20}\n"
+
+
+def table(tbid, values, title=None):
+    return (f"*DEFINE_TABLE_TITLE\n{title}\n" if title else "*DEFINE_TABLE\n") + f10(tbid) + "".join(f"{v:>20}\n" for v in values)
+
+
+def defseq(t):
+    """출력의 곡선·표 블록 차례 [(키워드, 번호)] — *DEFINE_CURVE(_TITLE)·*DEFINE_TABLE…, 사이에 다른 키워드가 끼면 ('*', 키워드)."""
+    out, lines = [], t.splitlines()
+    for i, ln in enumerate(lines):
+        if not ln.startswith("*"):
+            continue
+        kw = ln.split()[0].upper()
+        if not kw.startswith(("*DEFINE_CURVE", "*DEFINE_TABLE")):
+            out.append(("*", kw))
+            continue
+        rows = [x for x in lines[i + 1:i + 6] if not x.startswith("$")]
+        rows = [x for x in (rows[1:] if kw.endswith("_TITLE") else rows) if x.strip()]   # _TITLE 첫 줄은 빈 줄이어도 제목
+        out.append((kw, R.try_(lambda: int(rows[0][:10]), -1)))
+    return out
+
+
+def follows(t, tbid, lcids):
+    """표 tbid 바로 뒤에 곡선 lcids 가 그 차례로 붙어 있는가(사이에 다른 키워드 없음), 표는 한 번만."""
+    s = defseq(t)
+    at = [i for i, (kw, n) in enumerate(s) if kw.startswith("*DEFINE_TABLE") and kw[13:16] not in ("_2D", "_3D") and n == tbid]
+    if len(at) != 1:
+        return False
+    nxt = s[at[0] + 1:at[0] + 1 + len(lcids)]
+    return [n for kw, n in nxt if kw in ("*DEFINE_CURVE", "*DEFINE_CURVE_TITLE")] == list(lcids)
+
+
+TBL = (tcurve(9, "free") + table(100, [0.0, 100.0]) + tcurve(101) + tcurve(102, "rate100", 2.0)
+       + table(200, [20.0, 80.0, 150.0], title="temp") + tcurve(201, "t20") + tcurve(202) + tcurve(203, "t150", 3.0)
+       + "*DEFINE_TABLE_2D\n" + f10(300) + f"{0.0:>20}{9:>20}\n{1.0:>20}{101:>20}\n" + tcurve(8))
+
+
+def a213():
+    print("[A213] 옵션 없는 *DEFINE_TABLE(_TITLE) — 그 곡선이 표 바로 뒤에, 표 차례로(R16 *DEFINE_TABLE Remark 6)")
+    d, rc, log = R.run("a213_t0", {"model.k": R.cube_deck(TBL)})
+    out = R.read(d, "model_trans.k")
+    check("[A213] TRANSFORM 0: 표 100 바로 뒤 곡선 101·102, 표 200(_TITLE) 바로 뒤 곡선 201·202·203",
+          rc == 0 and follows(out, 100, [101, 102]) and follows(out, 200, [201, 202, 203]), f"rc {rc} {defseq(out)}")
+    n2d = sum(1 for kw, _ in defseq(out) if kw == "*DEFINE_TABLE_2D")
+    check("[A213] 표·곡선이 한 벌씩(원문 꼬리에 표가 다시 나가지 않는다), *DEFINE_TABLE_2D 는 그대로 하나",
+          [kw for kw, _ in defseq(out)].count("*DEFINE_TABLE") == 1 and [kw for kw, _ in defseq(out)].count("*DEFINE_TABLE_TITLE") == 1
+          and n2d == 1 and sorted(n for kw, n in defseq(out) if kw.startswith("*DEFINE_CURVE")) == [8, 9, 101, 102, 201, 202, 203],
+          f"{defseq(out)}")
+    # 왕복 — 다시 읽어도 그대로
+    d2, rc2, log2 = R.run("a213_rt", {"model.k": out})
+    rt = R.read(d2, "model_trans.k")
+    check("[A213] 왕복: 표·곡선 차례 그대로, 표 한 벌", rc2 == 0 and follows(rt, 100, [101, 102]) and follows(rt, 200, [201, 202, 203])
+          and defseq(rt) == defseq(out), f"{defseq(rt)}")
+    # 낙하(RigidWall 두 각도 — Fast 캐시 길)·MERGE_K·DECOMPOSE_K(globals.k)
+    d, rc, log = R.run("a213_drop", {"model.k": R.cube_deck(TBL)}, R.drop([0, 30], "DropSurface,RigidWall\n"))
+    decks = R.dropsets(d)
+    check("[A213] DROP 두 각도: 단계 덱마다 표 바로 뒤 그 곡선", rc == 0 and len(decks) == 2
+          and all(follows(t, 100, [101, 102]) and follows(t, 200, [201, 202, 203]) for t in decks), f"rc {rc} {[defseq(t) for t in decks]}")
+    mopt = "*Inputfile\nmodel.k\n*Mode\nMERGE_K,1\n**MergeK,1\n**EndMergeK\n*End\n"
+    d, rc, log = R.run("a213_merge", {"model.k": R.cube_deck(TBL)}, mopt)
+    mg = R.read(d, "model_merged.k")
+    check("[A213] MERGE_K: 표 바로 뒤 그 곡선, 표 한 벌", rc == 0 and follows(mg, 100, [101, 102]) and follows(mg, 200, [201, 202, 203]),
+          f"rc {rc} {defseq(mg)}")
+    dopt = "*Inputfile\nmodel.k\n*Mode\nDECOMPOSE_K,1\n**DecomposeK,1\nOutputDir,dec\n**EndDecomposeK\n*End\n"
+    d, rc, log = R.run("a213_dec", {"model.k": R.cube_deck(TBL)}, dopt)
+    gl = R.read(Path(d) / "dec", "globals.k")
+    check("[A213] DECOMPOSE_K globals.k: 표 바로 뒤 그 곡선, 표 한 벌", rc == 0 and follows(gl, 100, [101, 102])
+          and follows(gl, 200, [201, 202, 203]), f"rc {rc} {defseq(gl)}")
+    # 빈 제목 줄(_TITLE 의 첫 줄은 빈 줄이어도 제목이다) — 표·곡선 모두
+    blank = ("*DEFINE_TABLE_TITLE\n\n" + f10(600) + f"{0.0:>20}\n{1.0:>20}\n" + "*DEFINE_CURVE_TITLE\n\n" + f10(601)
+             + f"{0.0:>20}{0.0:>20}\n{1.0:>20}{1.0:>20}\n" + tcurve(602) + tcurve(7))
+    d, rc, log = R.run("a213_blank", {"model.k": R.cube_deck(blank)})
+    out = R.read(d, "model_trans.k")
+    check("[A213] 빈 제목 줄 표·곡선: 표 600 바로 뒤 곡선 601·602", rc == 0 and follows(out, 600, [601, 602]), f"rc {rc} {defseq(out)}")
+    # 덱부터 규칙에 맞지 않는 표(바로 뒤가 곡선이 아님) — 예전처럼(원문 꼬리), 멈추지 않는다
+    bad = table(400, [0.0, 1.0]) + "*DEFINE_TABLE_2D\n" + f10(401) + f"{0.0:>20}{9:>20}\n" + tcurve(9) + tcurve(10)
+    d, rc, log = R.run("a213_bad", {"model.k": R.cube_deck(bad)})
+    out = R.read(d, "model_trans.k")
+    check("[A213] 바로 뒤가 곡선이 아닌 표(덱부터 R16 에 어긋남): 예전처럼 쓰고 rc 0", rc == 0 and R.no_tb(log)
+          and [kw for kw, _ in defseq(out)].count("*DEFINE_TABLE") == 1, f"rc {rc} {defseq(out)}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208,):
+    for f in (a208, a213):
         if only and f.__name__ not in only:
             continue
         try:

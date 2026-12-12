@@ -534,7 +534,11 @@ class KFileDecomposer:
             # DEFINE_*
             defMan = self.dynaImporter.defineManager
             stream = StringIO()
-            if hasattr(defMan, 'WriteStreamDynaKeyword'):
+            if hasattr(self.dynaImporter, '_WriteStreamDefines'):
+                # 옵션 없는 *DEFINE_TABLE 원문 블록은 공용 기록기처럼 그 곡선 바로 앞에(R16 *DEFINE_TABLE Remark 6 — 미룬 일 A213). 쓴 표는
+                # 아래 원문 꼬리가 거른다. globals_after.k 로 가는 표는 예전처럼
+                self._table_raw_written = self.dynaImporter._WriteStreamDefines(stream, held=getattr(self, '_after_ids', ())) or set()
+            elif hasattr(defMan, 'WriteStreamDynaKeyword'):
                 defMan.WriteStreamDynaKeyword(stream, 0)
             f.write(stream.getvalue())
             # LOAD/INITIAL/BOUNDARY/RIGIDWALL → loadManager, initialManager, boundaryNodeManager
@@ -634,6 +638,8 @@ class KFileDecomposer:
                 if id(block) in getattr(self, '_after_ids', ()):   # globals_after.k 에 쓴다(보존 인클루드 뒤에 읽는다)
                     continue
                 if id(block) in getattr(self, '_rw_raw_written', ()):   # 강체벽을 덱 차례로 쓸 때 그 자리에 썼다(미룬 일 A175)
+                    continue
+                if id(block) in getattr(self, '_table_raw_written', ()):   # 옵션 없는 *DEFINE_TABLE — 그 곡선 앞에 썼다(미룬 일 A213)
                     continue
                 if not wrote_header:
                     f.write("$\n$--- Uninterpreted keywords (raw, preserved) ---\n$\n")

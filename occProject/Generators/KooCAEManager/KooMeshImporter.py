@@ -843,6 +843,7 @@ class KooDynaImporter():
         self._reserve_raw_contact_ids()
         self._reserve_rigidwall_ids()
         self._reserve_raw_curve_ids()
+        self._index_table_curves()
         self._check_long_blocks()
         report_nonnumeric(self.dynaManager)   # 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(미룬 일 A82)
         print("Import Completed")
@@ -1119,6 +1120,69 @@ class KooDynaImporter():
             dm.reservedLCID = top
         if top > (dm.maxid or 0):
             dm.maxid = top
+
+    def _index_table_curves(self):
+        """옵션 없는 *DEFINE_TABLE(_TITLE) 원문 블록마다 덱에서 바로 뒤에 읽은 곡선 번호(점 카드 수만큼)를 적어 둔다 — R16 *DEFINE_TABLE: 「The
+        curves … must be defined as lists of (x, y) pairs in a collection of *DEFINE_CURVE sections that directly follow the *DEFINE_TABLE section.
+        Each *DEFINE_CURVE section is paired to its corresponding si value by list position」, Remark 6 「No keyword commands may come between
+        *DEFINE_TABLE and the *DEFINE_CURVE commands that feed the table」. KMM 은 곡선을 곡선 매니저로 쓰고 표는 원문 꼬리에 써서 표가 곡선과
+        떨어졌다(미룬 일 A213) — 기록기가 표를 그 곡선 바로 앞에 쓴다(_WriteStreamDefines). _2D·_3D·_4D~_9D 는 곡선·표를 번호로 가리키고
+        (「the curves may be defined anywhere」) _COMPACT·_MATRIX 는 곡선을 따로 두지 않아 그대로다. 덱 읽는 차례(_block_deckpos)로 바로 뒤
+        블록이 점 카드 수만큼 모두 해석한 *DEFINE_CURVE(_TITLE) 일 때만 적는다 — 아니면 예전처럼 원문 꼬리에(덱부터 그 규칙에 맞지 않는다)."""
+        from KooCAEManager.KooDynaKeyword import _first_int
+        self._table_curves = []
+        dm = self.dynaManager
+        raw = getattr(dm, "_raw_keyword_dict", None) or {}
+        kinds = [k for k in ("DEFINE_TABLE", "DEFINE_TABLE_TITLE") if raw.get(k) and not self.keywordInterpreted.get(k, False)]
+        if not kinds:
+            return
+        dp = getattr(dm, "_block_deckpos", None) or {}
+        fmts_all = getattr(dm, "_block_formats", None) or {}
+        order = sorted((pos, kw, bi) for kw, blocks in raw.items() if isinstance(dp.get(kw), list) and len(dp[kw]) == len(blocks)
+                       for bi, pos in enumerate(dp[kw]) if pos is not None)
+        at = {(kw, bi): k for k, (_, kw, bi) in enumerate(order)}
+        curve_kws = ("DEFINE_CURVE", "DEFINE_CURVE_TITLE")
+        # 제목(_TITLE 은 첫 줄 — 빈 줄이어도 제목) 다음 카드들, 빈 줄은 뺀다(주석 줄은 리더가 이미 뺐다)
+        cards = lambda kw, block: [str(l) for l in (list(block)[1:] if kw.endswith("_TITLE") else list(block)) if str(l).strip()]
+        for kw in kinds:
+            for bi, block in enumerate(raw[kw]):
+                npts = len(cards(kw, block)) - 1   # 카드 1(TBID SFA OFFA) 다음 점 카드 수 = 그 표를 먹이는 곡선 수
+                k = at.get((kw, bi))
+                nxt = order[k + 1:k + 1 + npts] if k is not None and npts > 0 else []
+                if not nxt or len(nxt) != npts or any(c not in curve_kws or not self.keywordInterpreted.get(c, False) for _, c, _ in nxt):
+                    continue
+                lcids = []
+                for _, c, cbi in nxt:
+                    cc, fmts = cards(c, raw[c][cbi]), fmts_all.get(c) or []
+                    lcids.append(_first_int(cc[0], fmts[cbi] if cbi < len(fmts) else None) if cc else None)
+                if all(isinstance(l, int) and l > 0 for l in lcids) and len(set(lcids)) == len(lcids):
+                    self._table_curves.append((kw, block, lcids))
+
+    def _WriteStreamDefines(self, stream, held=()):
+        """곡선·좌표계(define 매니저)를 쓴다 — 옵션 없는 *DEFINE_TABLE(_TITLE) 원문 블록은 덱에서 그 표를 먹이던 곡선들 바로 앞에 쓰고 곡선은
+        표 차례로 붙인다(R16 *DEFINE_TABLE Remark 6 — 미룬 일 A213, _index_table_curves). 쓴 표 블록 id 모음을 돌려준다 — 공용 원문 꼬리는
+        같은 글을 쓴 수만큼 거르고(KooRawKeywordDedup), DECOMPOSE_K 는 id 로 거른다. 표가 없으면 예전과 같다. 그 곡선이 모델에 다 없거나
+        (모드가 지움) 표가 다른 자리로 가야 하면(보존 인클루드 파라미터 &참조 — held·_pt_defer) 예전처럼 원문 꼬리에 두고 알린다."""
+        from KooCAEManager.KooRawKeywordDedup import raw_keyword_line
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        defs = self.defineManager.defines
+        tables, done, left = [], set(), []
+        for kw, block, lcids in getattr(self, "_table_curves", None) or []:
+            if self.keywordInterpreted.get(kw, False) or not any(b is block for b in raw.get(kw) or []):
+                continue
+            if not all(l in defs for l in lcids) or id(block) in held \
+                    or (getattr(self, "_pt_defer", None) is not None and self._pt_valid_alt(block)):
+                left.append(f"{lcids}")
+                continue
+            tables.append((raw_keyword_line(self.dynaManager, kw, block)
+                           + "".join(l if l.endswith("\n") else l + "\n" for l in block), lcids))
+            done.add(id(block))
+        if left and not getattr(self, "_table_left_noted", False):
+            self._table_left_noted = True
+            print(f"  ⚠️ 옵션 없는 *DEFINE_TABLE {len(left)}개(곡선 {', '.join(left[:3])}{' …' if len(left) > 3 else ''})는 곡선이 모델에 다 없거나 "
+                  f"보존 인클루드 파라미터를 써서 예전처럼 원문 끝에 쓴다 — 표 바로 뒤에 그 곡선이 와야 한다(R16 *DEFINE_TABLE Remark 6, 덱 확인)")
+        self.defineManager.WriteStreamDynaKeyword(stream, 0, tables)
+        return done
 
     def _reserve_raw_set_ids(self):
         """KMM 이 해석하지 않는 *SET_* 원문 블록(GENERAL·ADD 등)의 번호를 셋 매니저에 예약한다 — KMM 이 새로 만드는 셋
@@ -3310,7 +3374,7 @@ class KooDynaImporter():
             self.partManager.elementManager.WriteStreamDynaKeyword(stream,0,0,0)
         self.nodeSetManager.WriteStreamDynaKeyword(stream,0)   
         self.segmentSetManager.WriteStreamDynaKeyword(stream,0)         
-        self.defineManager.WriteStreamDynaKeyword(stream,0)  
+        self._WriteStreamDefines(stream)   # 옵션 없는 *DEFINE_TABLE 은 그 곡선 바로 앞에(미룬 일 A213)
         self.loadManager.WriteStreamDynaKeyword(stream,0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream,0)
         self.initialManager.WriteStreamDynaKeyword(stream,0)
@@ -3630,7 +3694,7 @@ class KooDynaImporter():
                     ss.WriteStreamDynaKeyword(stream, 0)
         else:
             self.segmentSetManager.WriteStreamDynaKeyword(stream, 0)
-        self.defineManager.WriteStreamDynaKeyword(stream, 0)
+        self._WriteStreamDefines(stream)   # 옵션 없는 *DEFINE_TABLE 은 그 곡선 바로 앞에(미룬 일 A213)
         self.loadManager.WriteStreamDynaKeyword(stream, 0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream, 0)
         self.initialManager.WriteStreamDynaKeyword(stream, 0)
@@ -3733,7 +3797,7 @@ class KooDynaImporter():
             self.partManager.elementManager.WriteStreamDynaKeyword(stream, 0, 0, 0)
         self.nodeSetManager.WriteStreamDynaKeyword(stream, 0)
         self.segmentSetManager.WriteStreamDynaKeyword(stream, 0)
-        self.defineManager.WriteStreamDynaKeyword(stream, 0)
+        self._WriteStreamDefines(stream)   # 옵션 없는 *DEFINE_TABLE 은 그 곡선 바로 앞에(미룬 일 A213)
         self.loadManager.WriteStreamDynaKeyword(stream, 0)
         self.boundaryNodeManager.WriteStreamDynaKeyword(stream, 0)
         self.initialManager.WriteStreamDynaKeyword(stream, 0)

@@ -241,6 +241,13 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   절반이 되고, 같은 글 원문 강체벽(같은 파일을 두 번 인클루드한 덱 등) 둘 중 하나가 빠져 덱 D2R CODE 1·3 ENTNO 가 없는 벽을 가리켰다. 매니저가
   같은 카드를 이미 쓴 것은 예전처럼 그 수만큼 거른다(왕복마다 카드가 두 벌로 늘던 것을 막은 규칙, 2026-09). 공용 기록기·여러 각도 Fast 캐시·
   `MERGE_K` 모두 같다(`DECOMPOSE_K` 는 예전부터 둘 다 썼다).
+- **옵션 없는 `*DEFINE_TABLE` 과 그 곡선(2026-12-12, 미룬 일 A213)**: 옵션 없는 `*DEFINE_TABLE`(`_TITLE`)은 덱에서 그 표 바로 뒤에 읽은
+  곡선(점 카드 수만큼의 `*DEFINE_CURVE(_TITLE)`)을 표 차례대로 붙여 표 바로 뒤에 쓴다 — R16 `*DEFINE_TABLE` 「the curves … must be defined … in a
+  collection of *DEFINE_CURVE sections that directly follow the *DEFINE_TABLE section … paired … by list position」, Remark 6 「No keyword commands may
+  come between *DEFINE_TABLE and the *DEFINE_CURVE commands that feed the table」. 예전엔 곡선은 곡선 매니저 자리에, 표는 원문 보존 꼬리에 써서
+  표끼리 붙고 곡선과 떨어졌다(모든 모드·TRANSFORM 0). `_2D`(곡선을 번호로)·`_3D`~`_9D`(표를 번호로)·`_COMPACT`·`_MATRIX` 는 그대로다. 덱부터 그
+  규칙에 맞지 않는 표(바로 뒤가 곡선이 아님)는 예전처럼, 그 곡선이 모델에 다 없거나 보존 인클루드 파라미터를 쓰는 표는 예전처럼 쓰고 ⚠️.
+  표가 없는 덱은 바이트 그대로.
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임한다. 각 모드의 옵션 키·기본값·사례는
   `KooMeshModifier --help <모드>`(정본 — 사례는 `tests/test_cli_help.py` 가 파서로 읽어 확인)를,
   세부 동작은 4절 표의 모드별 문서를 볼 것.

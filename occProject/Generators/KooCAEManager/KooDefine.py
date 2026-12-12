@@ -459,9 +459,23 @@ class KooDefineManager:
             keyword += self.defineCoordinateSystems[key].WritetoDynaKeyword(startID)
         return keyword
         
-    def WriteStreamDynaKeyword(self, stream, startID):
+    def WriteStreamDynaKeyword(self, stream, startID, tables=None):
+        # tables = [(표 원문 글, [곡선 번호…])] — 옵션 없는 *DEFINE_TABLE 은 덱에서 그 표를 먹이던 곡선들 바로 앞에 쓰고 곡선은 표 차례로
+        # 붙인다(R16 *DEFINE_TABLE Remark 6 「No keyword commands may come between *DEFINE_TABLE and the *DEFINE_CURVE commands that feed
+        # the table」 — 미룬 일 A213). 그 무리의 곡선 가운데 이 차례로 가장 먼저 오는 곡선 자리에 쓴다. 없으면 예전과 같다
+        group = {lcid: g for g in tables or () for lcid in g[1]}
+        done = set()
         for key in self.defines:
-            self.defines[key].WriteStreamDynaKeyword(stream, startID)
+            if key in done:
+                continue
+            if key not in group:
+                self.defines[key].WriteStreamDynaKeyword(stream, startID)
+                continue
+            text, lcids = group[key]
+            stream.write(text)
+            for lcid in lcids:
+                self.defines[lcid].WriteStreamDynaKeyword(stream, startID)
+                done.add(lcid)
         for key in self.defineCoordinateSystems:   # 좌표계도 쓴다(v131 리뷰 R3)
             self.defineCoordinateSystems[key].WriteStreamDynaKeyword(stream, startID)
     
