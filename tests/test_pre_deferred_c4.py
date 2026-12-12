@@ -541,12 +541,13 @@ def test_a88_finish():
     v = next(iter(sh1.values()))
     blk = v[v.index("# 단계 마무리(A88)"):]
     blk = blk[:blk.index("\nfi\n") + 4]
-    for frc, want_exit, word in (("1", 1, "health invalid"), ("3", 0, "deep 후처리 실패"), ("0", 0, ""), ("2", 0, "rc 2")):
+    # rc 2(finish-step 을 못 돌림) — health 블록이 판정 적용이라 C9 A203 부터 그 끝 코드로 실패(예전엔 ⚠️ 뒤 .lock)
+    for frc, want_exit, word in (("1", 1, "health invalid"), ("3", 0, "deep 후처리 실패"), ("0", 0, ""), ("2", 2, "rc 2")):
         r = subprocess.run(["bash", "-c", blk + "\necho REACHED_LOCK\n"], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{SAFE_BIN}:/usr/bin:/bin", "STEP_DIR": str(base), "OUTPUT_K": "./x.k", "DOE_INDEX": "4",
                                 "LSDYNA_EXIT": "0", "FAKE_FINISH_RC": frc, "FAKE_KCR_LOG": str(base / "kcr.log")})
         reached = "REACHED_LOCK" in r.stdout
-        check(f"(11) 마무리 블록 — finish-step rc {frc} → " + ("exit 1·.lock 줄에 닿지 않음" if want_exit else "다음(.lock)으로"),
+        check(f"(11) 마무리 블록 — finish-step rc {frc} → " + (f"exit {want_exit}·.lock 줄에 닿지 않음" if want_exit else "다음(.lock)으로"),
               r.returncode == want_exit and reached == (want_exit == 0) and word in r.stdout, f"rc={r.returncode} {r.stdout[-200:]}")
     check("(11) 가짜 KCR 이 받은 인자 — --doe 5(배열 4 + 1)·--deck ./x.k", "--doe 5" in (base / "kcr.log").read_text()
           and "--deck ./x.k" in (base / "kcr.log").read_text(), (base / "kcr.log").read_text()[-200:])

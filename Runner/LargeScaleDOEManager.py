@@ -967,6 +967,16 @@ class LargeScaleDOEManager:
                 f.write('elif [ $FINISH_RC -eq 3 ]; then\n')
                 f.write('    echo "⚠️  deep 후처리 실패 — 해석은 정상이라 단계는 마친다(로그 $STEP_DIR/deep_report.log)"\n')
                 f.write('elif [ $FINISH_RC -ne 0 ]; then\n')
+                # A203 — finish-step 을 못 돌렸다(옛 KCR 2·경로 없음 127 …). 판정 적용이면 판정 없이 .lock 을 쓰지 않는다 — 판정 모드는
+                # finish-step health_mode 와 같은 차례(작업의 KCR_HEALTH 가 앞서고, 없으면 runner_config). 예전엔 늘 ⚠️ 뒤 .lock
+                f.write('    case "$(printf \'%s\' "$KCR_HEALTH" | tr -d \'[:space:]\' | tr \'[:upper:]\' \'[:lower:]\')" in\n')
+                f.write(f'        on) HEALTH_ON=1 ;; off|record) HEALTH_ON=0 ;; *) HEALTH_ON={1 if self._config_health_on() else 0} ;;\n')
+                f.write('    esac\n')
+                f.write('    if [ $HEALTH_ON -eq 1 ]; then\n')
+                f.write('        echo "❌ 단계 마무리(finish-step) rc $FINISH_RC — 건강 판정을 하지 못했다(판정 적용 — .lock 을 쓰지 않는다). '
+                        'KooChainRun 경로·판(finish-step 을 아는지)을 확인할 것: environment.koochainrun_path"\n')
+                f.write('        exit $FINISH_RC\n')
+                f.write('    fi\n')
                 f.write('    echo "⚠️  단계 마무리(finish-step) rc $FINISH_RC — 출처·건강 판정을 끝내지 못했다(단계는 그대로)"\n')
                 f.write('fi\n')
                 f.write("\n")
@@ -1170,6 +1180,15 @@ class LargeScaleDOEManager:
             return None
         return (f'{kcr} finish-step "$STEP_DIR" --config {shlex.quote(self.runner_config_path)} --deck "$OUTPUT_K" '
                 f'--doe $((DOE_INDEX + 1)) --step {step_number} --solver-rc $LSDYNA_EXIT')
+
+    def _config_health_on(self) -> bool:
+        """runner_config 만으로 건강 판정이 적용(on)인가 — finish-step health_mode 의 KCR_HEALTH 뺀 차례: health 블록이 있고 enabled·
+        enforce 가 false 아님(객체가 아닌 값도 on — health_settings 가 빈 블록으로 본다). 배열 작업이 finish-step 을 못 돌렸을 때
+        KCR_HEALTH 가 없으면 이것으로 실패 여부를 정한다(A203)."""
+        h = self.runner_config.get("health")
+        if h is None or h is False:
+            return False
+        return not (isinstance(h, dict) and (h.get("enabled") is False or h.get("enforce") is False))
 
     def _array_time_limit(self, step_number: int, doe_start: int, doe_end: int) -> str:
         """배열 작업 --time — 종료 시간 표가 tFinal 보다 길면 이 배열 DOE 들 가운데 최대 배율 ceil(endtim ÷ tFinal) 만큼

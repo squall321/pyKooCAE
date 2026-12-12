@@ -17,6 +17,10 @@
          지웠다 — NFS 엔 .lock 만(scratch 에 쓴 .lock 이 함께 복사) → 복사 성공을 보고 실패면 ❌ 한 줄·scratch 유지·종료 1, .lock 은 복사가
          된 뒤 trap 이 NFS 에(같은 글 꼴). 판정: 복사 실패·성공·cleanup_on_success false·앞에서 실패, 배열 스크립트 바이트(고치기 전 나무와
          — scratch 는 trap·Lock 블록 줄만, scratch 아닌 것은 같다)
+  [A203] (리뷰 r07) health 판정이 적용인 캠페인에서 배열 작업이 finish-step 을 못 돌리면(노드 KCR 이 finish-step 을 모르는 옛 판 —
+         argparse 2, koochainrun_path 가 틀림 — 127) ⚠️ 한 줄 뒤 판정 없이 .lock·종료 0 이었다 → 판정 적용(작업 KCR_HEALTH 가 앞서고, 없으면
+         health 블록이 있고 enabled·enforce 가 false 아님 — finish-step health_mode 와 같은 차례)이면 ❌ 한 줄 뒤 그 끝 코드로 실패·.lock
+         없음. 기록만·postprocess 만·KCR_HEALTH=record 면 예전 그대로. 배열 스크립트 바이트(고치기 전 나무와 — finish-step 끝 코드 갈래 줄만)
 """
 import json
 import os
@@ -257,7 +261,112 @@ def test_a202():
               str(changed_lines(a, b))[:600])
 
 
-TESTS = {"A197": test_a197, "A202": test_a202}
+# ── [A203] health 판정 적용 캠페인 — finish-step 을 못 돌리면(0·1·3 밖) 실패로 ─────────────────────────
+def run_task(script, task=0, extra_env=None, path_front=None):
+    """배열 작업 하나를 bash 로(배열 번호 task) — PATH 앞 = 가짜 Slurm·pkill(c7) (+ path_front), SLURM_JOB_ID 없음. KCR_HEALTH 는 이
+    시험 프로세스 값(t1 이 off 로 둔다)을 넘기지 않는다 — extra_env 로 준 값만(없으면 runner_config 를 따른다)."""
+    import subprocess
+    b = c7.fake_bin()
+    path = f"{b['safe']}:{os.environ['PATH']}" if not path_front else f"{path_front}:{b['safe']}:{os.environ['PATH']}"
+    env = dict(os.environ, PATH=path, SLURM_ARRAY_TASK_ID=str(task), SLURM_ARRAY_JOB_ID="1001", PYTHONDONTWRITEBYTECODE="1",
+               MPLBACKEND="Agg")
+    for k in ("SLURM_JOB_ID", "KCR_HEALTH"):
+        env.pop(k, None)
+    env.update(extra_env or {})
+    return subprocess.run(["bash", str(script)], cwd=str(Path(script).parent), capture_output=True, text=True, env=env, timeout=1800,
+                          encoding="utf-8", errors="replace")
+
+
+_TOOLS = {}
+
+
+def kcr_tools():
+    """environment.koochainrun_path 로 쓸 실행 파일(한 번) — 시험 나무 KooChainRun 감싸개, finish-step 을 모르는 옛 KCR 흉내(argparse
+    'invalid choice' 와 같은 끝 코드 2), 없는 경로(셸 127)."""
+    if not _TOOLS:
+        d = Path(new_tmp("c9_kcr_tools_"))
+        real = d / "kcr.sh"
+        real.write_text(f'#!/bin/bash\nexec "{PY}" "{CODE / "KooChainRun"}" "$@"\n')
+        old = d / "KooChainRun_old.sh"
+        old.write_text('#!/bin/bash\n# finish-step 을 모르는 옛 KooChainRun 흉내\necho "usage: KooChainRun [-h] {prepare,submit,...} ..." >&2\n'
+                       'echo "KooChainRun: error: argument command: invalid choice: \'$1\'" >&2\nexit 2\n')
+        for p in (real, old):
+            os.chmod(p, 0o755)
+        _TOOLS.update(dir=d, real=str(real), old=str(old), missing=str(d / "no_such_KooChainRun"))
+    return _TOOLS
+
+
+def health_campaign(tag, kcr_path, health=None, postprocess=None, steps=1):
+    """각도 하나 · DROP × steps 캠페인 + runner_config health·postprocess 블록(None 이면 키 없음) → submit --mode large-scale →
+    (폴더, runner_config, 프로젝트 폴더, 데이터 루트, 화면, 종료 코드)."""
+    tmp, rcp, rc = c7.chain_campaign(f"c9{tag}", steps, env={"koochainrun_path": kcr_path})
+    rc = json.loads(Path(rcp).read_text(encoding="utf-8"))
+    if health is not None:
+        rc["health"] = health
+    if postprocess is not None:
+        rc["postprocess"] = postprocess
+    Path(rcp).write_text(json.dumps(rc, indent=2, ensure_ascii=False), encoding="utf-8")
+    data, proj, out, code = c7.ls_submit(tmp, rcp)
+    return tmp, rcp, proj, data, out, code
+
+
+def finish_case(tag, kcr_path, health=None, postprocess=None, run_env=None):
+    """캠페인 → 배열 작업 하나(가짜 LS-DYNA — d3hsp 에 Problem time 이 없어 health invalid 가 되는 런) → (종료 코드, NFS .lock 있음,
+    health.json verdict, 화면)."""
+    tmp, rcp, proj, data, out, code = health_campaign(tag, kcr_path, health, postprocess)
+    r = run_task(c7.ls_scripts(tmp)[0], 0, extra_env=run_env)
+    step = c7.step_dir(proj, 1, 0)
+    hj = json.loads(read(step / "health.json") or "{}")
+    return r.returncode, (step / ".lock").is_file(), hj.get("verdict"), r.stdout
+
+
+def test_a203():
+    print("[A203] health 판정 적용 캠페인 — 배열 작업이 finish-step 을 못 돌리면(끝 코드 0·1·3 밖 — 옛 KCR 2·경로 없음 127) 실패로(.lock 안 씀)")
+    T = kcr_tools()
+    on = {"binout": False}                       # enforce 기본(true) → 판정 적용
+    rec_ = {"binout": False, "enforce": False}   # 기록만
+    # (대조) 같은 invalid 런 — 시험 나무 KCR 은 finish-step 끝 코드 1 → 실패·.lock 없음(예전 그대로)
+    rc0, lk0, v0, o0 = finish_case("a203_real", T["real"], health=on)
+    check("(대조) 판정 적용 + 시험 나무 KCR → health invalid · 배열 종료 1 · .lock 없음(예전 그대로)", rc0 == 1 and not lk0 and v0 == "invalid",
+          f"rc {rc0} lock {lk0} verdict {v0} {o0[-400:]}")
+    # (1)(2) 리뷰 r07 — 예전엔 ⚠️ 한 줄 뒤 .lock·종료 0(판정 없이 다음 단계가 풀렸다)
+    for i, (label, path, want_rc) in enumerate((("finish-step 을 모르는 KCR(끝 코드 2)", T["old"], 2),
+                                                ("없는 koochainrun_path(셸 끝 코드 127)", T["missing"], 127)), 1):
+        rc1, lk1, v1, o1 = finish_case(f"a203_{i}", path, health=on)
+        lines = [ln for ln in o1.splitlines() if "finish-step" in ln]
+        check(f"({i}) 판정 적용 + {label} → 배열 종료 {want_rc}(그 끝 코드) · .lock 없음 · ❌ 줄(판정 못 함·KooChainRun 경로·판 확인)",
+              rc1 == want_rc and not lk1 and any(ln.startswith("❌") and f"rc {want_rc}" in ln and "koochainrun_path" in ln for ln in lines),
+              f"rc {rc1} lock {lk1} {lines[-2:]} {o1[-300:]}")
+    # (3) 판정이 적용되지 않는 캠페인은 예전 그대로 — ⚠️ 한 줄 뒤 .lock·종료 0
+    rc3, lk3, v3, o3 = finish_case("a203_rec", T["old"], health=rec_)
+    check("(3) health.enforce false(기록만) + 끝 코드 2 → ⚠️ 한 줄 · .lock · 종료 0(예전 그대로)",
+          rc3 == 0 and lk3 and "⚠️  단계 마무리(finish-step) rc 2" in o3, f"rc {rc3} lock {lk3} {o3[-300:]}")
+    sif = Path(T["dir"], "post.sif")
+    sif.write_text("fake\n")
+    rc4, lk4, v4, o4 = finish_case("a203_pp", T["missing"], postprocess={"enabled": True, "auto_deep": False, "auto_sphere": False,
+                                                                         "sif_path": str(sif)})
+    check("  (3) health 블록 없이 postprocess 만(기록만) + 끝 코드 127 → ⚠️ · .lock · 종료 0(예전 그대로)",
+          rc4 == 0 and lk4 and "⚠️  단계 마무리(finish-step) rc 127" in o4, f"rc {rc4} lock {lk4} {o4[-300:]}")
+    # (4) KCR_HEALTH 가 앞선다(finish-step health_mode 와 같은 차례) — 배열 작업의 환경 변수로
+    rc5, lk5, v5, o5 = finish_case("a203_envrec", T["old"], health=on, run_env={"KCR_HEALTH": "record"})
+    check("(4) 판정 적용 블록 + 작업 KCR_HEALTH=record + 끝 코드 2 → ⚠️ · .lock · 종료 0", rc5 == 0 and lk5, f"rc {rc5} lock {lk5} {o5[-300:]}")
+    rc6, lk6, v6, o6 = finish_case("a203_envon", T["old"], health=rec_, run_env={"KCR_HEALTH": "On"})
+    check("  (4) 기록만 블록 + 작업 KCR_HEALTH=On(대소문자 무시) + 끝 코드 2 → 종료 2 · .lock 없음", rc6 == 2 and not lk6,
+          f"rc {rc6} lock {lk6} {o6[-300:]}")
+    # (5) 배열 스크립트 바이트 — 고치기 전 나무와: health·postprocess 캠페인은 finish-step 끝 코드 갈래 줄만, 둘 다 없는 캠페인은 같다
+    if os.environ.get("C9_ROOT"):
+        return
+    for label, h, pp in (("판정 적용", on, None), ("기록만", rec_, None), ("postprocess 만", None, {"enabled": True, "sif_path": str(sif)})):
+        tmp, rcp, proj, data, out, code = health_campaign("a203_bytes", T["real"], h, pp, steps=2)
+        for s in (1, 2):
+            a, b = script_pair(rcp, data, s)
+            rem, add = changed_lines(a, b)
+            check(f"(5) {label} Step {s} 배열 스크립트 — 바뀐 줄은 finish-step 끝 코드 갈래(FINISH_RC … EXIT_CODE=0) 안뿐"
+                  f"(빠짐 {len(rem)}·들어옴 {len(add)})", add and within(rem, a, [("FINISH_RC=$?", "EXIT_CODE=0")])
+                  and within(add, b, [("FINISH_RC=$?", "EXIT_CODE=0")]), f"빠짐 {rem[:5]} 들어옴 {add[:8]}")
+
+
+TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203}
 
 
 def main():

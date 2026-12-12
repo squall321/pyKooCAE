@@ -705,8 +705,9 @@ CMDS = [
      "기록·없으면 Run_1/DropSet.k)",
      "KooChainRun health Run_* | runner_config.json [--thresholds 문턱.json] [--no-binout] [--json] [--config rc.json] [--deck 덱.k]"),
     ("finish-step", "large-scale 단계 하나를 LS-DYNA 뒤에 마무리 — 출처·건강 판정·deep 후처리(배열 스크립트가 부른다, health 블록·"
-     "postprocess.enabled 가 있을 때). 끝 코드 0 · 1 health invalid(적용 — .lock 안 씀) · 3 deep 만 실패 · 2 인자 오류. health 블록이 "
-     "없으면 판정은 기록만(KCR_HEALTH 가 앞선다)",
+     "postprocess.enabled 가 있을 때). 끝 코드 0 · 1 health invalid(적용 — .lock 안 씀) · 3 deep 만 실패 · 2 인자·설정 오류(단계 폴더 "
+     "없음·runner_config 못 읽음). 판정이 적용이면 배열 스크립트는 이 명령을 못 돌린 끝 코드(옛 KCR 2·경로 없음 127 …)도 실패로 둔다"
+     "(.lock 안 씀). health 블록이 없으면 판정은 기록만(KCR_HEALTH 가 앞선다)",
      "KooChainRun finish-step runid_XXXXX/StepYYY --config runner_config.json [--deck 덱.k] [--doe N] [--step S] [--solver-rc R]"),
     ("extract", "필수 추출만 돌리고 확인(지우지 않음)", "KooChainRun extract Run_* [--config runner_config.json] [--spec 목록.json]"),
     ("d3plot-delete", "관문을 지난 런만 d3plot 삭제 — 끝 코드 0 지움 · 2 보존 · 1 오류", "KooChainRun d3plot-delete Run_* [--config …] [--require-clearance] [--dry-run]"),

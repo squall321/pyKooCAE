@@ -12,7 +12,9 @@ health.enforce false → record, health 블록이 있으면(빈 {} 도) on. 블�
 이 통째로 막혀, 사용자가 켜지 않은 판정으로 막지 않는다(판정은 health.json 에 남긴다).
 
 끝 코드: 0 마무리됨(record 면 invalid 여도 0) · 1 health invalid 이고 on(배열 스크립트는 .lock 을 쓰지 않고 그 작업을 실패로)
-         · 3 deep 후처리만 실패(해석은 정상 — 배열 스크립트는 단계를 마친다) · 2 인자·설정 오류
+         · 3 deep 후처리만 실패(해석은 정상 — 배열 스크립트는 단계를 마친다) · 2 인자·설정 오류(argparse·단계 폴더 없음·runner_config
+         못 읽음). 배열 스크립트는 이 명령을 못 돌린 끝 코드(옛 KCR 의 2·경로 없음 127 …)도 판정이 적용(위 차례 — 작업의 KCR_HEALTH,
+         없으면 runner_config)이면 그 끝 코드로 실패시키고 .lock 을 쓰지 않는다 — 기록만·끔이면 ⚠️ 뒤 단계를 마친다(A203)
 """
 import os
 import subprocess
