@@ -303,7 +303,7 @@
 - [ ] A231 (D1 발견, 문서) 매뉴얼의 file:line 인용 대부분이 옛 판 기준(전면 갱신 안 함) · M
 - [ ] A232 (C10 발견) submit --mode large-scale 은 --time-limit 을 받고도 안 씀(배열 --time 은 environment.timeout) — 도움말·매뉴얼에만 적음 · S
 - [x] A233 (C10 발견) KC-03 d3plot 삭제 관문이 analysis_result.json·result.json 만 보고 motion/ 을 안 봄 — flat DOE impact 리포트는 motion/part_*_motion.csv 가 있어야 deep 산출을 다시 씀 · S → **C11 f892d2a6 — impact 런(health 와 같은 판정)이면 충격체 파트(초기 속도 카드)마다 Output/report/motion/part_<id>_motion.csv 에 줄이 있어야 지우고, 없으면 d3plot 을 남기고 까닭(retained_reasons)·d3plot-delete 끝 코드 2. 충격체를 못 찾으면 지우지 않음. 낙하 런 extraction.json 바이트 그대로**
-- [ ] A234 (C11 발견) DWI 틀(DropWeightImpactWorkflow deep_report_case.sh)은 kcr 관문 없이 리포트 JSON 둘만 보고 d3plot 을 지움 — delete_d3plot_after_deep 을 켜면 motion/ 없는 DWI 런의 d3plot 도 지워짐 · S
+- [x] A234 (C11 발견) DWI 틀(DropWeightImpactWorkflow deep_report_case.sh)은 kcr 관문 없이 리포트 JSON 둘만 보고 d3plot 을 지움 — delete_d3plot_after_deep 을 켜면 motion/ 없는 DWI 런의 d3plot 도 지워짐 · S → **C12 — DWI 도 삭제를 켜면 build_deep_report_sh 를 kcr_cmd·config_path 와 함께 불러 KooChainRun d3plot-delete 관문을 거침(충격체 판정·필수 추출·extraction.json 이 관문에만 있어 셸로 두 벌 안 만듦), 관문 명령을 못 찾으면 삭제를 끄고 알림. 삭제 끈 DWI·DROP 생성 파일은 바이트 그대로(GOLDEN 34)**
 - [ ] A235 (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로 빠짐(R16 「A unique number is recommended」 — 겹쳐도 됨) · S
 - [ ] A236 (M9 발견) *HOURGLASS 빈 IHQ 를 5 로 씀 — R16 Remark 9 기본은 *CONTROL_HOURGLASS 를 따르거나 고체 2(말뭉치 52 줄 중 빈 IHQ 0) · S
 - [ ] A237 (M9 발견, 문구) 빈 칸이 기본값인 칸에서 A82 알림이 「'QM' → 」 처럼 끝이 비어 보임 · S
@@ -349,6 +349,7 @@
 - [x] C10 → main(27daeea2 — KCR·시험·문서, 회귀 24·GOLDEN 그대로)
 - [x] C11 → main(f892d2a6 — A233)
 - [x] M9 → main(e89cbb17 — KMM 9건, 회귀 51·바이트 578·말뭉치·넓힌 대조 194(바뀐 덱 = 결함 덱뿐), D1 과 KMM README 겹침 손으로 합침)
+- [x] C12 → main(A234 — M9 위로 얹어 c12·c11·cli_help 다시 통과)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
