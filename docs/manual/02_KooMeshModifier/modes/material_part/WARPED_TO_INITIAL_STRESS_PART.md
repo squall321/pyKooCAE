@@ -102,7 +102,7 @@ WARPED_TO_INITIAL_STRESS_PART,2
 
 ### warpage.dat 형식
 
-`warpage.dat`는 공백 구분 격자형 z값 2D 배열이다. 값 `9999`는 무효(마스크) 영역을 표현하는 것으로 보인다 (정확한 의미는 KooWarpage 파서 확인 필요).
+`warpage.dat`는 **탭 구분** 격자형 z값 2D 배열이다 — 파서가 줄을 `\t` 로 나눠 `float` 로 읽으므로 공백·쉼표 구분이면 `ValueError` 로 멈춘다(`WarpageSurface.ImportWarpageFile`). 값 `9999`는 데이터가 없는 칸 표시다. 단위 배율은 `9999` 칸을 건너뛰고, 읽은 뒤 `RemoveEmptySpace` 가 `9999` 칸을 상하좌우 이웃 가운데 `9999` 가 아닌 값의 평균으로 채우기를 남은 칸이 없을 때까지 되풀이한다. 채운 격자는 작업 폴더에 `tmpWarpageFixed.txt` 로 남는다. 모든 칸이 `9999` 면 채울 값이 없어 이 반복이 끝나지 않는다(탈출 조건 없음) (`KooODBCADManager/WarpageSurface.py` 의 `ImportWarpage`·`RemoveEmptySpace`).
 
 ```
 0.043227271  0.084565303  ... 1.17804E-16
@@ -140,11 +140,11 @@ WARPED_TO_INITIAL_STRESS_PART,2
 
 - **Z방향 전용**: `Direction`은 `(0,0,1)`일 때만 실제 처리된다. 그 외 방향은 분기 조건 미충족으로 아무 작업도 수행되지 않는다 (`KooDynaAdvancedModification.py:5784,5802`).
 - **솔리드 요소 한정**: 응력 계산은 `tetra4`/`hexa8` 솔리드 요소에 대해서만 수행된다 (`KooPart.py:426,453`). 셸 등 다른 요소 타입은 건너뜀.
-- **재료 E/nu 의존**: 대상 파트에 유효한 재료(E, nu 조회 가능)가 연결되어 있어야 한다 (`KooPart.py:439-440`). 미연결 시 동작은 확인 필요.
+- **재료 E/nu 의존**: 대상 파트에 유효한 재료(E, nu 조회 가능)가 연결되어 있어야 한다 (`KooPart.py:439-440`). KMM 재질 클래스로 읽지 않는 재질(읽을 때 `references MID … with no loaded material` 경고 — 원문 그대로 나가는 재질)이면 `part.material` 이 없어 `self.material.GetE()` 에서 `AttributeError`(종료 코드 1)가 나고, `GetE` 를 따로 두지 않은 재질 클래스는 E = 0 이라 응력 0 카드가 써진다 (`KooPart.WarpZdirectionParttoInitialStress`·`WarpZdirectionPartfromTopBottomtoInitialStress`, 기본 `KooMaterial.GetE` = 0.0).
 - **PID 존재 검사**: `PIDs`에 지정된 파트가 모델에 없으면 조용히 건너뛴다 (`KooDynaAdvancedModification.py:5781-5782`).
 - **경계 요소 응력 완화**: 인접 요소 수가 3 초과인 경계 요소의 응력은 0.5배로 스케일된다. 코드 내 주석으로 다른 완화 규칙(boundary==1 → 0.5배)은 비활성화되어 있다 (`KooPart.py:461-465`).
-- **단위계**: warpage 데이터 단위는 `UnitScale`로 제어하며 `Microm` 분기가 있다 (`KooWarpage.py:25-28`). 그 외 단위 문자열 처리는 확인 필요.
-- **warpage.dat의 `9999` 값**: 무효/마스크 영역으로 추정되나 파서 동작은 확인 필요.
+- **단위계**: warpage 데이터 단위는 `UnitScale`로 제어한다 — 대소문자를 가리지 않고 `Microm` ×1e-3, `mm` ×1, `cm` ×10, `m` ×1000, `inch` ×25.4 를 곱하고(모델 길이를 mm 로 보는 배율), 그 밖의 글은 알림 없이 ×1 이다 (`KooWarpage.SetWarpageUnit`).
+- **warpage.dat의 `9999` 값**: 데이터가 없는 칸 표시다 — 이웃 평균으로 채운 뒤 쓴다(3절 「warpage.dat 형식」, `WarpageSurface.RemoveEmptySpace`).
 - **AmplitudeBottom 기본값 차이**: 옵션 파싱 기본값은 `0.0`(`KooMeshModifier.py:667`)이지만, 상·하면 분리 경로에서만 의미를 가진다.
 
 ## 6. 개발 현황
@@ -153,7 +153,7 @@ WARPED_TO_INITIAL_STRESS_PART,2
 
 근거:
 - 모드 등록·옵션 파싱·디스패치·핵심 로직이 모두 존재하고 서로 연결됨 (`KooMeshModifier.py:297-299, 661-718, 2843-2845, 2573-2575`; `KooDynaAdvancedModification.py:5744-5818`; `KooPart.py:372-477`).
-- 동작하는 전용 예제 세트와 실행 산출물 존재: `occProject/Generators/dist/Examples/5.SimulationModify/WarpedtoInitialStressPart/`에 입력 `.txt` 3종(상면/상하면/타이), `PlateSolid*.k`, `warpage.dat`, LS-DYNA 실행 결과(`d3plot`, `*_w2is_w2is.k`, `messag`, `status.out` 등)가 포함됨.
+- 동작하는 전용 예제 세트와 실행 산출물 존재(git 이 추적하지 않는 옛 배포 폴더, 2025-10 판): `occProject/Generators/dist/Examples/5.SimulationModify/WarpedtoInitialStressPart/`에 입력 `.txt` 3종(상면/상하면/타이), `PlateSolid*.k`, `warpage.dat`, LS-DYNA 실행 결과(`d3plot`, `*_w2is_w2is.k`, `messag`, `status.out` 등)가 포함됨.
 - **부분구현 성격**: 적용 방향이 Z(`0,0,1`)로 한정되어 있어 임의 방향 warpage는 미지원 (`KooDynaAdvancedModification.py:5784,5802`).
 
-확인 필요 항목: warpage.dat의 `9999` 마스크 의미, `Microm` 외 단위 문자열 처리, 재료 미연결 시의 거동.
+코드로 정한 것(예전에 열어 둔 셋): `9999` 는 빈 칸 표시로 이웃 평균으로 채운다, `UnitScale` 은 `Microm`·`mm`·`cm`·`m`·`inch` 밖이면 ×1, 재료가 없으면 `AttributeError` 로 멈춘다(5절). 시험은 도움말 사례 파싱(`tests/test_cli_help.py`)뿐이고 덱 실행 시험은 없다 — 위 옛 배포 폴더의 실행 산출물은 2025-10 판이다.

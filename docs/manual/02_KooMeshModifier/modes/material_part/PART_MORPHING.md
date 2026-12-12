@@ -15,9 +15,9 @@
 
 세 종류의 변형 영역 정의 방식을 지원한다.
 - `morphbox` — 사용자가 박스의 위치·크기·방향을 모두 직접 지정 (`Type="Box"`).
-- `morphpid` / `morphfrompidbox` — 대상 파트의 바운딩 박스를 박스로 사용 (`Type="PIDBOX"`). 위치/크기는 파트 경계상자에서 자동 계산.
+- `morphpid` / `morphfrompidbox` — 대상 파트(또는 `TargetPID` 파트)의 바운딩 박스를 박스로 사용 (`Type="PIDBOX"`). 위치/크기는 파트 경계상자에서 자동 계산.
 
-> 참고: 전용 예제 파일 없음. 본 문서는 코드 근거로만 작성됨. (Examples 디렉터리에 `part_morphing` / `**partmorphing` 관련 입력·시나리오 파일 부재 확인.) 아래 "사용 예제"는 코드 파서가 기대하는 형식을 근거로 재구성한 최소 골격이며, 실측 예제로 검증된 것은 아니다 — **확인 필요**.
+> 참고: `Examples/` 에 전용 예제 파일은 없다(git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/Morph/` 에 2025-10 판 `PartMorph*.txt` 입력과 `_pm.k` 산출이 남아 있으나 지금 코드로 다시 돌린 기록은 아니다). 도움말 사례(`KooMeshModifier --help PART_MORPHING` 의 `*MorphBox`)는 `tests/test_cli_help.py` 가 파서로 읽어 `Morph.1` 값(Type Box·Mode Pull·PushDistance·ZLength·ZDir)을 확인한다. 덱에 돌리는 시험은 없어 모핑 결과 형상은 실행으로 확인되지 않았다 — 덱 실행 시험을 더해야 정할 수 있다. 아래 "사용 예제"는 코드 파서가 기대하는 형식을 근거로 재구성한 최소 골격이다.
 
 ## 2. 입력 옵션·인자 (표)
 
@@ -69,24 +69,24 @@
 | 인덱스 | 토큰 | 의미 |
 |--------|------|------|
 | svector[1] | `pid` | 변형 대상 파트 ID |
-| svector[2] | `ptargetid` | TargetPID (`morphOption["TargetPID"]`) — 파서에 저장되나 PartMorphingPIDBox 동작에서는 미사용. 확인 필요 |
+| svector[2] | `ptargetid` | TargetPID (`morphOption["TargetPID"]`) — 0 이 아니고 대상 PID 와 다르며 모델에 있으면 그 파트의 바운딩 박스를 박스로 쓴다. 0·자기 자신·없는 PID 면 대상 파트 자신의 바운딩 박스 (`PartMorphingPIDBox`, 2026-06-19 `b1250d53` 부터) |
 | svector[3-5] | `xdirX,xdirY,xdirZ` | x축 방향(정규화) |
 | svector[6-8] | `zdirX,zdirY,zdirZ` | z축(변형) 방향(정규화) |
 | svector[9] | `pushDistance` | 변형량(부호로 Push/Pull 결정, 절댓값 저장) |
 | svector[10] | `EffectRadius` | 영향 반경 |
 | svector[11] | `angle` | 경계 절점 선택 각도 |
-| svector[12] | `numX` | `NumberofBoxXDirection` (저장되나 동작에서 미사용. 확인 필요) |
-| svector[13] | `numY` | `NumberofBoxYDirection` (저장되나 동작에서 미사용. 확인 필요) |
+| svector[12] | `numX` | `NumberofBoxXDirection` — 박스를 xDir 방향으로 numX 칸으로 나눠 칸마다 모핑(1 이하면 1, `PartMorphingPIDBox`, 2026-06-19 `b1250d53` 부터) |
+| svector[13] | `numY` | `NumberofBoxYDirection` — yDir(= zDir × xDir) 방향 칸 수. numX = numY = 1 이면 예전처럼 박스 하나 |
 
-> 위치(`Location`)와 박스 크기(`XLength/YLength/ZLength`)는 `morphpid`/`morphfrompidbox` 에서 파서상 모두 `0.0` 으로 들어가며 (line 905-910), 실제 값은 동작 단계에서 파트 바운딩 박스로 채워진다 (KooDynaAdvancedModification.py:5587-5601).
+> 위치(`Location`)와 박스 크기(`XLength/YLength/ZLength`)는 `morphpid`/`morphfrompidbox` 에서 파서상 모두 `0.0` 으로 들어가며 (line 905-910), 실제 값은 동작 단계에서 파트(또는 `TargetPID` 파트) 바운딩 박스로 채워진다 (`PartMorphingPIDBox`). numX·numY 격자의 뜻(칸마다 같은 변형을 되풀이)은 코드가 옵션 이름에서 정한 것이라고 코드 주석에 적혀 있다 — 원래 의도와 같은지는 사용자 확인 필요.
 
-`morphfrompidbox` (KooMeshModifier.py:946-989): `morphpid` 와 동일한 `Type="PIDBOX"` 옵션을 만들되 `numX/numY` 인자가 없는 11-토큰 형식이다.
+`morphfrompidbox` (KooMeshModifier.py:946-989): `morphpid` 와 동일한 `Type="PIDBOX"` 옵션을 만들되 `numX/numY` 인자가 없는 11-토큰 형식이다(격자 1×1).
 
 형식: `morphfrompidbox,<pid>,<ptargetid>,<xdirX>,<xdirY>,<xdirZ>,<zdirX>,<zdirY>,<zdirZ>,<pushDistance>,<EffectRadius>,<angle>`
 
 ## 3. 사용 예제
 
-> 전용 예제 파일이 없어 아래는 코드 파서 형식을 근거로 한 **최소 골격**이다 (검증되지 않음 — 확인 필요).
+> 전용 예제 파일이 없어 아래는 코드 파서 형식을 근거로 한 **최소 골격**이다. 파싱은 도움말 사례와 같은 길(`tests/test_cli_help.py`)이고, 모핑 결과는 덱 실행 시험이 없어 확인되지 않았다(1절 참고).
 
 ```
 *Inputfile
@@ -124,13 +124,13 @@ morphbox,3,0.0,0.0,10.0,20.0,20.0,5.0,1.0,0.0,0.0,0.0,0.0,1.0,2.0,8.0,360
 ## 5. 주의사항·한계
 
 - **부호 규약 혼동**: `pushDistance>0` → Pull, `≤0` → Push. 직관과 반대이므로 의도한 방향 검증 필수 (KooMeshModifier.py:934-937; KooPart.py:757-758).
-- **저장만 되고 미사용인 인자**: `morphpid` 의 `TargetPID`, `numX`/`numY` 는 옵션에 저장되지만 PIDBOX 동작 경로에서 사용되지 않음 (KooDynaAdvancedModification.py:5579-5638). 동작에 영향 없음 — 확인 필요.
+- **`TargetPID`·`numX`/`numY`**: 2026-06-19 `b1250d53` 부터 PIDBOX 동작에 쓰인다 — `TargetPID` 는 박스를 정할 파트, `numX`/`numY` 는 박스 격자 칸 수다(2-2절 표). 그 전에는 저장만 되고 쓰이지 않았다.
 - **블록 종료 조건**: 옵션 블록 루프는 빈 줄 또는 `**end` 에서 종료된다 (KooMeshModifier.py:888-891). 영역 라인 사이에 빈 줄을 넣으면 그 시점에 블록이 조기 종료되니 주의.
 - **PID 미존재**: `PartMorphingPIDBox` 에서 대상 PID 가 파트에 없으면 `"Part ID is not found"` 출력 후 해당 영역을 건너뜀 (KooDynaAdvancedModification.py:5581-5585).
 - **remesh 부작용**: `meshsize` 지정 시 솔리드 절점/요소가 제거되고 표면 메시로부터 재생성되므로, 기존 요소 ID/물성 매핑·세트 참조가 영향을 받을 수 있다 (KooDynaAdvancedModification.py:5619-5632). 임시 파일 `temp.stl` 이 작업 디렉터리에 생성됨.
-- **대상 요소 타입**: 솔리드 경계(`GetExternalTriBoundary`)·바운딩 박스 기반 로직이며 (KooPart.py:808-817), 셸 단독 파트 등에 대한 동작은 코드상 명확치 않음 — 확인 필요.
-- **예제 부재**: Examples/시나리오에 실사용 입력이 없어 실측 검증이 어려움 — 확인 필요.
+- **대상 요소 타입 — 솔리드 파트 전용**: 경계 절점을 솔리드 외곽면(`GetExternalTriBoundary` — 3·4절점 면)에서 고른다 (KooPart.py:808-817). 셸 요소의 경계는 2절점 모서리라 셸만 있는 파트는 경계 절점이 비고, 빈 점 목록으로 `distance_from_prism_edge` 를 부르는 단계에서 `ValueError` 가 나 종료 코드 1 로 멈춘다 (`KooPart.MorphwithBox`·`SetBoundaryNodes`, `ElementManager.GetBoundaryNodesWithVectorwithAngle`).
+- **예제 부재**: Examples/시나리오에 실사용 입력이 없고 덱 실행 시험도 없어, 모핑 결과 형상은 실행으로 확인되지 않았다(파싱만 `tests/test_cli_help.py`).
 
 ## 6. 개발 현황
 
-**구현됨.** 트리거 등록(KooMeshModifier.py:267-269), 디스패치(KooMeshModifier.py:2831-2833), 옵션 파서(KooMeshModifier.py:875-1035), 핸들러 `PartMorphing`/`PartMorphingPIDBox`/`PartMorphingBox`(KooDynaAdvancedModification.py:5570-5690), 모핑 코어 `MorphwithBox`(KooPart.py:721-796)까지 전체 경로가 코드에 존재한다. 다만 `morphpid` 의 `TargetPID`/`numX`/`numY` 인자는 파서에만 존재하고 동작에서 사용되지 않아 일부 입력 파라미터는 미연동 상태이며, 전용 예제·테스트가 없어 실측 검증은 미확인이다.
+**구현됨.** 트리거 등록(KooMeshModifier.py:267-269), 디스패치(KooMeshModifier.py:2831-2833), 옵션 파서(KooMeshModifier.py:875-1035), 핸들러 `PartMorphing`/`PartMorphingPIDBox`/`PartMorphingBox`(KooDynaAdvancedModification.py:5570-5690), 모핑 코어 `MorphwithBox`(KooPart.py:721-796)까지 전체 경로가 코드에 존재한다. `morphpid` 의 `TargetPID`/`numX`/`numY` 인자도 2026-06-19 `b1250d53` 부터 동작에 연동됐다. 전용 예제와 덱 실행 시험이 없어 모핑 결과는 실행으로 확인되지 않았다(파싱은 `tests/test_cli_help.py`).

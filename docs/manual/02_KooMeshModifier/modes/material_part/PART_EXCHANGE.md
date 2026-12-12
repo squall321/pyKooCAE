@@ -68,7 +68,7 @@
 
 ## 3. 사용 예제
 
-> 전용 예제 파일이 저장소에 없어, 아래는 **파서(KooMeshModifier.py:1907-2123)와 핸들러(2626-2761)에서 역산한 최소 형식 개념 예시**이다. 실제 입력 작성 시 카드 본문 칼럼 폭(10) 정렬과 괄호 표기에 주의할 것. 모든 필드/동작이 실모델에서 검증된 것은 아니다(확인 필요).
+> 전용 예제 파일이 저장소에 없어, 아래는 **파서(KooMeshModifier.py:1907-2123)와 핸들러(2626-2761)에서 역산한 최소 형식 개념 예시**이다. 실제 입력 작성 시 카드 본문 칼럼 폭(10) 정렬과 괄호 표기에 주의할 것. 도움말 사례(`KooMeshModifier --help PART_EXCHANGE` — 단면·재료 교체, `*ConvertHexato,TShell`)는 `tests/test_cli_help.py` 가 파싱해 확인하고, 변환들은 작은 덱 실행 시험이 본다(6절). 변환한 덱으로 LS-DYNA 가 도는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
 
 ### 예시 A — 파트의 Solid 를 Shell 로 변환
 
@@ -136,7 +136,7 @@ part_exchange,1
 
 - **하나의 모드 블록에서 여러 종류 변환이 조건부로 결합**된다(섹션/재료 교체 + part_composite + layup + converthexato + unstructuredtostructured). 의도치 않은 옵션 조합 시 동작이 복잡해질 수 있으므로 필요한 변환만 단일 목적으로 두는 것을 권장.
 - **part 가 None 이면** (PID 미존재) 섹션/재료 교체는 건너뛰고 `"Invalid part ID"` 만 출력된다 (KooMeshModifier.py:2694-2695). 단 이후 `mats`/`eoss`/`hgids` 등록 루프는 그대로 실행되므로 부분 동작에 주의. (2026-11-30) `*pids` 파트가 있으면 섹션·재료 교체는 그 파트들에 하고 이 문구는 나오지 않는다. 예전엔 `*pids` 는 정렬격자 변환에만 쓰여 `*pids` 만 준 섹션·재료 카드는 어느 파트에도 붙지 않았다.
-- **카드 본문은 10폭×8 고정폭 필드**로 파싱된다 (line 2079, 2112). `*MAT`/`*EOS`/`*HGID` 및 layup 토큰 치환은 토큰 문자열 일치에 의존하므로, 토큰 이름이 카드 필드와 정확히 매칭되도록 작성해야 한다. **확인 필요** (폭/공백 정렬은 사용자 입력 책임).
+- **카드 본문은 10폭×8 고정폭 필드**로 파싱된다 (line 2079, 2112). 칸마다 10칼럼 자리를 지켜야 한다(`parse_whole` 이 10글자씩 자른다). 카드 첫 칸(SID·MID·EOSID·HGID 자리)이 숫자가 아니면(`SID`·`MID` 같은 글자나 빈칸) 새 번호를 받는다 — `AddSectionfromDyna`·`AddMaterialfromDyna` 등이 그 칸을 `KooDynaInt(…, 0)` 로 읽어 0 이면 새로 만든다(도움말 「ID 칸에 SID/MID 등 문자를 쓰면 새 ID 로 채운다」). `*PART_COMPOSITE`·`*Layup` 안의 토큰(`PID`·두께·재료·EOS·HGID·요소 수 이름)은 칸 폭과 상관없이 **부분 문자열**로 바꾼다(`GeneratePartExchange` 의 `in`·`str.replace`) — 한 토큰 이름이 다른 토큰 이름 안에 들어 있으면(예: `MID1` 과 `MID10`) 엉뚱하게 바뀌니 서로 겹치지 않는 이름을 쓸 것.
 - **`*desiredlengthratiostatistics` 필드 수가 6 미만이면 `exit()`** 로 프로그램이 종료된다 (line 2003-2005). 입력 오류 시 즉시 중단됨.
 - `converthexato` 의 `Type` 이 `solid` 면 변환이 일어나지 않는다(pass) (KooDynaAdvancedModification.py:999-1000).
 - `ConvertSolidtoStructuredSolidwithZSlack` (2026-12-01 구현, 미룬 일 A27 — 예전엔 격자 인덱싱까지만 있어 종료 코드 1): 8절점 육면체 파트를 방향 벡터(`Vector`)에 수직인 가장 긴 축(절점 좌표 주축 = 길이 축)을 따라 방향 벡터 쪽으로 휜다. 양 끝 단면은 그대로(기울기 0), 단면마다 h(s) = A·(1 − cos 2π(s−s0)/L)/2 만큼 옮겨 곡선 길이 = 곧은 길이 L × 길이 비(`*DesiredLengthRatioSamples`·`Statistics`, SolidwithSlack 과 같은 옵션). 요소 연결은 그대로(정형 격자 유지), 단면은 옮기기만 한다(방향 벡터 쪽 두께 그대로). 길이 비마다 `<입력>_SolidStructuredZSlack_<k>_<실제 비>.k`, 주 출력은 마지막 길이 비 판(SolidwithSlack 과 같다). `ToleranceAngle` 은 쓰지 않는다. 종료 코드 1: 8절점 육면체가 아닌 요소, 길이 비 < 1, 길이 비 없음. 다른 파트 요소도 쓰는 가운데 절점은 ⚠️(그 요소도 끌려간다). **사양 문서가 없어 원래 미완성 코드(정형 격자 가장 긴 축)와 이름(Z 방향 슬랙)으로 뜻을 정했다 — 다른 뜻이면 알려 달라.**
@@ -144,8 +144,8 @@ part_exchange,1
 
 ## 6. 개발 현황
 
-**구현됨 (단, 일부 하위 변환은 부분구현/확인 필요).**
+**구현됨 (단, `SolidStructuredZSlack` 의 뜻은 사용자 확인 대기 — B37).**
 
 근거: `*mode` 등록부(KooMeshModifier.py:264-266), 옵션 블록 파서(1907-2123), 디스패치 분기(2807-2809), 핸들러 본체(2626-2761), 위임 변환 메서드들(KooDynaAdvancedModification.py:550, 801, 988-1008, 1862; KooMaterial.py:1112, 1156; KooSection.py:407)이 모두 존재하며 호출 경로가 연결되어 있다.
 
-다만 (1) `SolidStructuredZSlack` 은 2026-12-01 에 위 뜻으로 구현했고(사양 문서 없음), (2) **전용 예제/시나리오 파일이 저장소에 없어 실사용 검증 근거가 미확인**이다. 본문 "확인 필요" 표기 항목 참조.
+다만 (1) `SolidStructuredZSlack` 은 2026-12-01 에 위 뜻으로 구현했고(사양 문서 없음 — 뜻 확인은 사용자 결정 B37), (2) **전용 예제/시나리오 파일은 저장소에 없다**. 시험은 작은 덱 실행으로 변환·교체를 본다 — `tests/test_layer_split.py`(SolidComp 층 경계 절점 공유, UnstructuredtoStructured + LayerThickness), `tests/test_pre_deferred_m1.py`(`*PIDS` 단면·재료 교체 A33), `tests/test_pre_deferred_m3.py`(`SolidStructuredZSlack` A27), `tests/test_v131_modes.py` M7(`ConvertHexato,TShell` 뒤 다른 모드), `tests/test_section_card_sets.py`·`tests/test_remaining_crashes.py`·`tests/test_v131_review.py`·`tests/test_pre_deferred_r1.py`·`tests/test_pre_deferred_m6.py`, 그리고 도움말 사례 파싱(`tests/test_cli_help.py`). LS-DYNA 실행 확인은 C-1(라이선스 만료)로 남는다.

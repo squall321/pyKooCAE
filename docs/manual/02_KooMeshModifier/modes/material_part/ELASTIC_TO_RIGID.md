@@ -8,7 +8,7 @@
 
 1. 재료 매니저의 모든 재료를 강체로 교체 (`ExchangetoRigid`)
 2. 파트가 새 강체 재료를 참조하도록 갱신 (`UpdateMaterial`)
-3. 모든 강체 파트를 하나의 강체 그룹으로 묶는 `*CONSTRAINED_RIGID_BODIES` 자동 생성 (`GenerageConstraintforAllRigidBodies`)
+3. 모든 강체 파트를 하나의 강체 그룹으로 묶는 강체 묶음 카드 자동 생성 (`GenerageConstraintforAllRigidBodies` — KMM 이 쓰는 이름은 `*CONSTRAINED_RIGID_BODY`(단수), 5절 A105)
 
 `*PIDExcept` 옵션으로 지정한 파트는 치환 대상에서 제외할 수 있다.
 
@@ -31,7 +31,7 @@ KooMeshModifier는 옵션 텍스트 파일(예: `ElasticToRigidOption.txt`)을 `
 
 옵션 파싱 결과는 `curOptions["PIDExcept"] = exceptPidList` 형태의 딕셔너리로 저장된다 (`KooMeshModifier.py:1345-1346`). `*PIDExcept` 줄이 없으면 `PIDExcept`는 빈 리스트가 되어 **모든 재료가 강체로 치환**된다.
 
-> 확인 필요: 위 옵션 파일은 KooMeshModifier 단독 실행 시의 입력 형식이다. scenario.json / KooChainRun 워크플로우에서 이 모드를 직접 노출하는지는 본 파일 범위 밖이라 확인되지 않음.
+> 위 옵션 파일은 KooMeshModifier 단독 실행 시의 입력 형식이다. KooChainRun 시나리오에는 이 모드를 만드는 스텝이 없다(`Runner/`·`KooChainRun` 에 `ELASTIC_TO_RIGID` 를 쓰는 코드가 없다). 옵션 파일로 직접 실행하거나 KMM `*Recipe`(MCP 레시피 — `tests/test_kmm_recipe.py` 가 `ELASTIC_TO_RIGID` + `*PIDExcept` 레시피를 펼쳐 확인)로 부른다.
 
 ---
 
@@ -139,11 +139,11 @@ for matid in self.materials:
 
 ### 4.4 파트 재료 갱신: `UpdateMaterial`
 
-`KooPart.py:3027-3035` — 각 파트의 `material.id`(MID)가 강체화된 재료 목록에 있으면 해당 강체 재료로 `SetMaterial` 한다. 동일 MID를 재사용하므로 파트는 자동으로 강체 재료를 가리키게 된다. (`KooPartComposite`는 별도 분기로 두지만 본문에서 추가 처리는 없음 — 확인 필요)
+`KooPart.py:3027-3035` — 각 파트의 `material.id`(MID)가 강체화된 재료 목록에 있으면 해당 강체 재료로 `SetMaterial` 한다. 동일 MID를 재사용하므로 파트는 자동으로 강체 재료를 가리키게 된다. `KooPartComposite` 분기는 아무것도 하지 않는다(빈 분기) — 복합 파트는 재질을 다시 걸지 않고, `GenerateElasticToRigid` 의 「강체로 바꿀 수 없는 재질」 검사에서도 빠진다. 복합 파트의 층 재질이 출력에서 어떻게 되는지는 덱 실행 시험이 없어 확인되지 않았다(5절).
 
 ### 4.5 강체 통합: `GenerageConstraintforAllRigidBodies`
 
-`KooConstrained.py:675-697` — 파트 매니저를 순회하여 재료 타입이 `KooMaterialRigid`인 파트를 모두 모은 뒤(`rigidList`), 첫 번째 파트를 마스터(`pidL`)로 삼고 나머지 파트를 종속(`pidC`)으로 하는 `*CONSTRAINED_RIGID_BODIES`를 `iflag=1`로 생성한다. 즉 **모든 강체 파트가 하나의 강체로 묶인다**. 강체 파트가 없으면 메시지만 출력하고 종료한다.
+`KooConstrained.py:675-697` — 파트 매니저를 순회하여 재료 타입이 `KooMaterialRigid`인 파트를 모두 모은 뒤(`rigidList`), 첫 번째 파트를 마스터(`pidL`)로 삼고 나머지 파트를 종속(`pidC`)으로 하는 강체 묶음 카드(`*CONSTRAINED_RIGID_BODY` — `KooConstrainedRigidbody` 의 기본 키워드)를 `iflag=1`로 생성한다. 즉 **모든 강체 파트가 하나의 강체로 묶인다**. 강체 파트가 없으면 메시지만 출력하고 종료한다.
 
 ### 4.6 출력
 
@@ -159,12 +159,12 @@ for matid in self.materials:
 - **(2026-12-01, A104) 통과 인클루드 재질은 강체 사본을 만들지 않는다**: 읽기 전용으로 등록한 통과 인클루드 재질은 그 인클루드가 카드를 쓴다. 예전엔 앞 모드가 그 파트를 지워 아무도 쓰지 않는 재질도 강체 사본을 만들어 주 출력에 같은 MID 의 `*MAT_RIGID` 가 써졌다(인클루드 카드와 MID 둘).
 - **(2026-12-01, 미룬 일 A105) 덱의 강체 묶음**: 이 모드가 쓰는 묶음 카드 이름은 `*CONSTRAINED_RIGID_BODY`(단수 — R16 에는 `*CONSTRAINED_RIGID_BODIES`·`_BODY_INSERT`·`_BODY_STOPPERS` 만 있다, LS-DYNA 확인 전에는 바꾸지 않는다)다. 덱에 `*CONSTRAINED_RIGID_BODIES(_SET)` 이 있으면 모든 강체 파트를 묶는 이 묶음과 겹치므로(R16 Remark 1 — 묶인 머리는 다른 몸체에 다시 묶일 수 없다) 덱 줄은 빼고 ⚠️ 로 알린다(출력은 예전과 같다 — 예전엔 리더가 덱 줄을 읽을 때부터 조용히 뺐다). 묶음에 들지 않는 파트(통과 인클루드·강체 아닌 파트)를 가리키던 줄은 따로 밝힌다.
 
-- **전체 강체화 + 단일 통합**: 제외 파트를 빼면 모델 내 모든 재료가 강체가 되고, 모든 강체 파트가 하나의 `*CONSTRAINED_RIGID_BODIES`로 묶인다 (`KooConstrained.py:692-697`). 부분적으로만 강체화하려면 `*PIDExcept`로 남길 파트를 명시해야 한다.
-- **제외 단위는 재료(MID)**: 입력은 PID이지만 내부적으로 그 파트의 MID로 변환되어 제외된다 (`KooMeshModifier.py:2504-2511`). **동일 MID를 공유하는 다른 파트도 함께 제외**되는 점에 유의.
+- **전체 강체화 + 단일 통합**: 제외 파트를 빼면 모델 내 모든 재료가 강체가 되고, 모든 강체 파트가 하나의 강체 묶음(`*CONSTRAINED_RIGID_BODY`)으로 묶인다 (`KooConstrained.py:692-697`). 부분적으로만 강체화하려면 `*PIDExcept`로 남길 파트를 명시해야 한다.
+- **제외는 파트 단위(공유 MID 는 나눔)**: 입력 PID 를 그 파트의 MID 로 바꿔 제외 재질을 정한다 (`KooMeshModifier.py:2504-2511`). 제외 파트와 MID 를 같이 쓰는 제외되지 않은 파트는 새 MID 의 강체 재질로 나뉘고, 제외 파트는 원래 재질을 그대로 쓴다(2026-10-13 `7711e107` 부터 — 그 전엔 공유 파트가 재질을 잃었다. 시험 `tests/test_elastic_to_rigid_except.py` 의 shared_exc).
 - **존재하지 않는 PID / mid==0 무시**: 잘못된 PID나 재료가 없는 파트는 조용히 건너뛴다 (경고 없음) (`KooMeshModifier.py:2507-2510`).
 - **물성 보존 범위 제한**: E/nu/rho만 원본에서 가져오며, 그 외 `*MAT_RIGID` 옵션은 기본값으로 생성된다 (`KooMaterial.py:973`, `402-420`). 특정 강체 구속(CMO/CON) 설정이 필요하면 후처리가 필요하다.
-- **Composite 파트**: `UpdateMaterial`에서 `KooPartComposite`는 별도 분기로 갈라지지만 강체 재료 재할당 로직이 보이지 않는다 — composite 파트의 강체화 동작은 확인 필요 (`KooPart.py:3029-3035`).
-- **scenario.json 노출 여부 확인 필요**: 본 모드의 정식 입력 경로는 옵션 텍스트 파일이며, 상위 워크플로우(KooChainRun scenario.json)에서의 직접 노출 여부는 본 파일 근거만으로 확정 불가.
+- **Composite 파트**: `UpdateMaterial` 의 `KooPartComposite` 분기는 비어 있어 복합 파트에는 강체 재료를 다시 걸지 않고, 강체로 바꿀 수 없는 재질 검사에서도 복합 파트는 건너뛴다 (`KooPartManager.UpdateMaterial`, `GenerateElasticToRigid`). 복합 파트의 층 재질이 출력에서 강체가 되는지는 덱 실행 시험이 없어 확인되지 않았다 — 복합 파트는 `*PIDExcept` 로 빼 두는 편이 안전하다.
+- **KooChainRun 노출 없음**: 본 모드의 입력 경로는 옵션 텍스트 파일(또는 KMM `*Recipe`)이다 — KooChainRun 시나리오에는 이 모드를 만드는 스텝이 없다(2절).
 
 ---
 
@@ -177,4 +177,4 @@ for matid in self.materials:
 - 하위 처리 `ExchangetoRigid`/`GenerateRigidMaterials` (`KooMaterial.py:958-979`), `UpdateMaterial` (`KooPart.py:3027-3035`), `GenerageConstraintforAllRigidBodies` (`KooConstrained.py:675-697`) 구현 확인.
 - 동작 가능한 샘플 옵션 파일 2종 존재 (`dist/Examples/5.SimulationModify/ElasticToRigid_Test.txt`, `ElasticToRigidOption.txt`).
 
-단, 전용 회귀 예제(`Examples/` 하위)와 자동화/CI 검증 흔적은 발견되지 않았다 — 검증 커버리지는 확인 필요.
+전용 예제(`Examples/` 하위)는 없지만 회귀 시험이 있다 — `tests/test_elastic_to_rigid_except.py`(제외 재질 보존·공유 MID 분리·제외 없음 바이트 동일), `tests/test_pre_deferred_m3.py` [A23](원문 재질 강체화)·[A104](통과 인클루드 재질), `tests/test_remaining_review.py` [E2R], `tests/test_pre_deferred_m4.py`(덱 강체 묶음 A105), `tests/test_kmm_recipe.py`(레시피). LS-DYNA 가 `*CONSTRAINED_RIGID_BODY`(단수) 이름을 받는지는 LS-DYNA 실행 확인 필요(C-1, 사용자 결정 B41).
