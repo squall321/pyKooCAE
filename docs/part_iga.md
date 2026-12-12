@@ -890,34 +890,34 @@ iga_parts/iga_part_15_id104.k
 
 ### Phase 1: 기본 구조 (1단계)
 - [x] KooIGAPart 클래스 골격 생성
-- [ ] KooSectionIGASolid 클래스 구현
-- [ ] 바운딩박스 계산 알고리즘 구현
-- [ ] 단위 테스트 작성
+- [x] KooSectionIGASolid 클래스 구현
+- [x] 바운딩박스 계산 알고리즘 구현
+- [x] 단위 테스트 작성
 
 ### Phase 2: 복제 및 키워드 생성 (2단계)
-- [ ] 재료 복제 함수 구현
-- [ ] IGA 키워드 블록 생성 함수 구현
-  - [ ] PARAMETER_LOCAL
-  - [ ] PARAMETER_EXPRESSION_LOCAL
-  - [ ] IGA_DEV_STABILIZATION
-  - [ ] PART
-  - [ ] SECTION_IGA_SOLID
-  - [ ] IGA_DEV_VOLUME_XYZ
-  - [ ] IGA_SOLID
-  - [ ] IGA_3D_NURBS_XYZ
-  - [ ] IGA_REFINE_SOLID
-- [ ] 문자열 포맷팅 검증
+- [x] 재료 복제 함수 구현
+- [x] IGA 키워드 블록 생성 함수 구현
+  - [x] PARAMETER_LOCAL
+  - [x] PARAMETER_EXPRESSION_LOCAL
+  - [x] IGA_DEV_STABILIZATION
+  - [x] PART
+  - [x] SECTION_IGA_SOLID
+  - [x] IGA_DEV_VOLUME_XYZ
+  - [x] IGA_SOLID
+  - [x] IGA_3D_NURBS_XYZ
+  - [x] IGA_REFINE_SOLID
+- [x] 문자열 포맷팅 검증
 
 ### Phase 3: 파일 출력 (3단계)
-- [ ] WriteToFile() 메서드 구현
-- [ ] WriteStreamIGAKeyword() 메서드 구현
-- [ ] GenerateInclude() 메서드 구현
-- [ ] 파일 경로 처리 (상대/절대)
+- [x] WriteToFile() 메서드 구현
+- [x] WriteStreamIGAKeyword() 메서드 구현
+- [x] GenerateInclude() 메서드 구현
+- [x] 파일 경로 처리 (상대/절대)
 
 ### Phase 4: 통합 및 테스트 (4단계)
-- [ ] KooPartManager 통합
+- [x] KooPartManager 통합
 - [ ] 다중 파트 처리 테스트
-- [ ] ID 충돌 방지 로직
+- [x] ID 충돌 방지 로직
 - [ ] 예외 처리 강화
 - [ ] 실제 템플릿과 출력 비교 검증
 
@@ -926,7 +926,9 @@ iga_parts/iga_part_15_id104.k
 - [ ] bbox 시각화 기능
 - [ ] 배치 처리 인터페이스
 - [ ] 설정 파일 import/export
-- [ ] 문서화 및 예제 코드
+- [x] 문서화 및 예제 코드
+
+> 2026-12-12 확인(체크 근거): `KooSection.KooSectionIGASolid`, `KooIGAPart.CalculateBoundingBox`·`GenerateIGAKeywords`(아홉 블록 `_Generate*`)·`WriteToFile`·`WriteStreamIGAKeyword`·`GenerateInclude(relative_path)`, `KooMaterial.CloneMaterial`, `KooPartManager.CreateIGAPart`(PID 겹침이면 ValueError)·`CreateIGAPartWithAutoID`. 단위 시험 `tests/iga_tests/test_iga_standalone.py`(키워드 형식)·`test_logic_validation.py` 통과. 다중 파트·예외 처리·템플릿 대조는 근거를 찾지 못해 열어 둔다(통합 시험 `test_iga_part.py` 는 없는 `ElementSolid` import 로 ImportError). 문서는 `README_IGA.md`·`docs/manual/02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md`.
 
 ---
 

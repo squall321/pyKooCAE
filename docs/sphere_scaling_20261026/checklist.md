@@ -36,5 +36,5 @@
 - [x] SIF e2e — 10절점·파일끝 8 ALL PASS, SIF 안 KMM 시험 10종 152 검사 통과
 - [x] 헤드 /opt/apptainers 를 v125 로(사용자 승인, v124 는 하드 링크 SmartTwinPreprocessor_backup_20261026_193039.sif) — apptainer exec 로 10절점·파일끝 8·KMM 시험 2종 통과
 - [ ] 노드 배포(VM 꺼짐 — 보류): 켜면 compute-node-images 의 v125 를 deploy_apptainers.sh 로
-- [ ] 다음 판(사용자 결정 10-26): 내보내기에서 요소가 빠지면 🔴 + 비 0 종료, part_yield MAT_017 은 min(SIGY, FS)
-- [ ] a9 — ② 0건 비 0 종료 ③ --parallel-runs(선행 캐시 채우기) ④ --yield-map → Post v42
+- [x] 다음 판(사용자 결정 10-26): 내보내기에서 요소가 빠지면 🔴 + 비 0 종료, part_yield MAT_017 은 min(SIGY, FS) → v126 에서 했다(요소 소실 종료 코드 3 `4612cee`, MAT_017 `631eaf6` — docs/kmm_bundle_20261027/checklist.md)
+- [x] a9 — ② 0건 비 0 종료 ③ --parallel-runs(선행 캐시 채우기) ④ --yield-map → Post v42 → KooD3plotReader `845e3ab`(전멸이면 exit 3)·`eccde7f`(--parallel-runs)·`99c1047`(--yield-map), 헤드 Post SIF(v56)의 `koo_sphere_report --help` 에 두 옵션이 있다(2026-12-12 확인)

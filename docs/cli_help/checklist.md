@@ -26,10 +26,10 @@
 - [x] compat 빌드(GLIBC_2.34) → opt/kooremapper/bin, SIF 안에서 사례 46개 통과
 ## P5 배포
 - [x] 전체 빌드 · SIF v95 · tar · node001 · 배포본 help e2e (KMM·KAM·KooChainRun help all, KooChainRun prepare DOE 26)
-- [ ] KAM CAP 주의 문구 수정분은 다음 빌드에 반영
+- [x] KAM CAP 주의 문구 수정분은 다음 빌드에 반영 — 10-27 KAM 빌드(NFS 배포본·SIF v142 와 같은 바이너리)의 `--help CAP` 에 Evolver 찾는 차례 문구가 나온다(2026-12-12 확인)
 
 ## 도중 발견
 - [x] DROP_ATTITUDE `dt` 부분일치가 RigidifySmallDtThreshold·DropContact.DTSTIF/DTPCHK 를 삼킴 → 17226d6 수정·회귀시험
-- [ ] drop_weight_impact 워크플로우 충격 속도 이중 가산 (Height + InitialVelocityZ) — 사용자 결정 필요, help 에 경고만 반영
-- [ ] Height ≤ 100 을 m 로 간주하는 g 추정 (DROP/IMPACT) — 사용자 결정 필요, help 에 🔴 경고
-- [ ] KooRemapper restack 숫자 MID → PART mid=0 · matswap 이 generate box 모델에서 PID not found — 보고만
+- [x] drop_weight_impact 워크플로우 충격 속도 이중 가산 (Height + InitialVelocityZ) — 사용자 결정 필요, help 에 경고만 반영 → 2026-09-17 `5baae8d5` 에서 고침(속도는 KMM 이 Height 로만, Gravity 를 명시해 넘김), 시험 tests/test_fall_gravity.py
+- [x] Height ≤ 100 을 m 로 간주하는 g 추정 (DROP/IMPACT) — 사용자 결정 필요, help 에 🔴 경고 → 2026-09-17 `b77f95d7` 에서 Gravity 키 > 재질 밀도 단위계 판정으로(옛 추정은 판정 불가일 때만, WARNING)
+- [x] KooRemapper restack 숫자 MID → PART mid=0 · matswap 이 generate box 모델에서 PID not found — 보고만 → KooRemapper 2026-09-17 `a25481d6`(restack mid 칸 라벨)·`b25985fc`(matswap 3필드 PART)에서 고침, 시험 KooRemapper tools/regress/test_restack_matswap.py

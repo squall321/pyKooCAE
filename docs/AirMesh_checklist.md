@@ -41,13 +41,13 @@
 - [x] build_all_python312.sh 동일 반영
 - [x] initialize() try/except → E_GMSH_INIT 명확 메시지
 - [x] dist 바이너리 스모크 통과 (grep "Complete AIRMESH")
-- [ ] `/data/SmartTwinPreprocessor` 배포본 스모크 통과
-- [ ] 커밋+푸시 (기존 관례: tar까지 세트면 sudo 필요)
+- [x] `/data/SmartTwinPreprocessor` 배포본 스모크 통과 — SIF v142 안 KAM(10-27 빌드, NFS 배포본과 sha 같음)으로 예제 사다리 여섯 설정 `LADDER OK`(Examples/automatedmodeller/airmesh_ladder/README.md 「배포본 스모크」, tests/test_pre_deferred_k1.py K1_SIF=1)
+- [x] 커밋+푸시 (기존 관례: tar까지 세트면 sudo 필요) — AIRMESH 커밋(8d4a5a4 등)이 origin/main 에 있다(2026-12-12 확인)
 
 ## Phase 4 — 문서/예제
-- [ ] docs/manual/03_KooAutomatedModeller/에 AIRMESH 모드 문서 + README 모드 표 갱신
-- [ ] 예제 사다리 4종(단일/다중/조대/고장 주입)
-- [ ] dev_status.md 갱신
+- [x] docs/manual/03_KooAutomatedModeller/에 AIRMESH 모드 문서 + README 모드 표 갱신 — generators/airmesh.md, README 모드 표 `AIRMESH` 행
+- [x] 예제 사다리 4종(단일/다중/조대/고장 주입) — Examples/automatedmodeller/airmesh_ladder/(01_single·02_multi·03_coarse·04_fault)
+- [x] dev_status.md 갱신 — 03_KooAutomatedModeller/dev_status.md 모드 표 `AIRMESH` 행
 
 ## Phase 5 — 헥사코어+오면체 (옵트인, 계약 고정)
 - [x] 선행: KooElement.AddElementsfromMSH 5절점(피라미드) 분기 추가 또는 우회 확정 — PYRAMID5 요소·R16 *ELEMENT_SOLID 꼴 기록기, KMM 리더의 덱 각뿔은 퇴화 육면체 그대로(2026-12-01, 미룬 일 A71)

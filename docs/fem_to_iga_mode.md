@@ -288,23 +288,25 @@ FEMtoIGA_Test.log    # 로그
 ## 4. 체크리스트
 
 ### 구현
-- [ ] KooMeshModifier.py: 모드 등록 추가
-- [ ] KooMeshModifier.py: 옵션 파싱 블록 추가
-- [ ] KooMeshModifier.py: GenerateFEMtoIGA 메서드 추가
-- [ ] KooMeshModifier.py: 모드 디스패치 추가
-- [ ] KooMeshModifier.py: WriteModifiedFile IGA include 추가
-- [ ] KooDynaAdvancedModification.py: FEMtoIGA 메서드 추가
+- [x] KooMeshModifier.py: 모드 등록 추가
+- [x] KooMeshModifier.py: 옵션 파싱 블록 추가
+- [x] KooMeshModifier.py: GenerateFEMtoIGA 메서드 추가
+- [x] KooMeshModifier.py: 모드 디스패치 추가
+- [x] KooMeshModifier.py: WriteModifiedFile IGA include 추가
+- [x] KooDynaAdvancedModification.py: FEMtoIGA 메서드 추가
 
 ### 테스트
-- [ ] 테스트 옵션 파일 작성
-- [ ] 테스트 FEM 모델 준비
-- [ ] 실행 및 파일 생성 확인
-- [ ] 생성된 IGA 키워드 검증
+- [x] 테스트 옵션 파일 작성
+- [x] 테스트 FEM 모델 준비
+- [x] 실행 및 파일 생성 확인
+- [x] 생성된 IGA 키워드 검증
 
 ### 문서
-- [ ] KooMeshModifier_Manual.md 업데이트 (MODE 22 설명 추가)
-- [ ] README_IGA.md에 KooMeshModifier 사용법 추가
-- [ ] 예제 파일 추가: `occProject/Generators/dist/Examples/5.SimulationModify/FEMtoIGA.txt`
+- [x] KooMeshModifier_Manual.md 업데이트 (MODE 22 설명 추가)
+- [x] README_IGA.md에 KooMeshModifier 사용법 추가
+- [x] 예제 파일 추가: `occProject/Generators/dist/Examples/5.SimulationModify/FEMtoIGA.txt`
+
+> 2026-12-12 확인(체크 근거): 구현은 `KooMeshModifier.py`(`modeList.append("FEM_TO_IGA")`·`**femtoiga` 파싱·`GenerateFEMtoIGA`·디스패치·WriteModifiedFile 의 IGA include)와 `KooDynaAdvancedModification.FEMtoIGA`. 시험 옵션 파일은 `tests/iga_tests/FEMtoIGA_Test.txt`, 키워드 검증은 `tests/iga_tests/test_iga_standalone.py`(통과). FEM 모델·실행 산출은 git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/FEMtoIGA/`(2026-01-24 — `MinimumModel.k` 로 IGA 파트 10 개, `FEMtoIGA.log` 「Complete」, 예제는 `FEMtoIGA.txt` 가 그 폴더 안에 있다). 문서는 `occProject/Generators/KooMeshModifier_Manual.md`(FEM_TO_IGA 절)·`README_IGA.md`(방법 1)·`docs/manual/02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md`. 합성 모델 통합 시험 `tests/iga_tests/test_iga_part.py` 는 지금 없는 `ElementSolid` import 로 ImportError 다.
 
 ## 5. 디폴트 값 정리
 

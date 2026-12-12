@@ -15,7 +15,7 @@
 - [x] 사전 해석 무진행 감시(작업자 멈춤 600 초) (31bc924)
 - [x] F KMM 강체 회전 — `RigidAngularVelocityX/Y/Z` → *INITIAL_VELOCITY_GENERATION(STYP 3·IVATN 1·무게중심), Fast DOE, 표 time_unit 확인, 시험 95 (9d04533)
 - [x] 사용자 결정 — 심각도 지표 J × vn/v0 (1차 충격은 모두 vn = v0 라 vn 으로는 못 가름)
-- [ ] G KCR 충격 조건 — `angle_source impact_conditions`(고르기·DOE·index.json), `harvest --impact-map` → per_angle_risk.csv
+- [x] G KCR 충격 조건 — `angle_source impact_conditions`(고르기·DOE·index.json), `harvest --impact-map` → per_angle_risk.csv (739e2d71, 시험 tests/test_kcr_impact_conditions.py — 2026-12-12 확인)
 - [ ] H Post 계약서 — 구면 보고서가 per_angle_risk.csv·index.json 을 그리도록 KooD3plotReader 세션에 요청
 - [x] 적대 리뷰 R1(물리)·R2(KMM 회귀·패키징) — 회귀 없음, 결함 약 25건
 - [x] 리뷰 수정 B(사전 해석: 1 ms·고아·미해결·도달 거리, 8440f64)·A(질량특성·모드: SPC 10%·밀도·키·BOM·메타, 27de66c)

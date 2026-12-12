@@ -38,12 +38,12 @@
 - [x] thermal.temp_curve 직렬화
 - [x] thermal.tFinal 분리 (미지정 시 기존 동작)
 - [x] KMM help TempCurve 종축 설명 정정
-- [ ] 시험 갱신·통과
+- [x] 시험 갱신·통과 — tests/test_thermal_chain.py [7] 프로파일(2026-12-12 ALL PASS)
 
 ## P6. 조건축 × 각도축 (B6)
 - [x] Designer 분기 수정 — THERM 은 조건, DROP 은 각도
 - [x] THERM-only 시나리오 기존 동작 불변 확인
-- [ ] 시험 갱신·통과
+- [x] 시험 갱신·통과 — tests/test_thermal_chain.py [8] 조건축 × 각도축(2026-12-12 ALL PASS)
 
 ## P7. 통합·배포
 - [x] 양방향 시나리오 3종 prepare 검증 (THERM→DROP, DROP→THERM, THERM→DROP→THERM)
