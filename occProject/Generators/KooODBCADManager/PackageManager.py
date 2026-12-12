@@ -3,7 +3,7 @@ from KooODBCADManager.Package import Package
 from KooODBCADManager.PCB import PCB
 from KooODBCADManager.Polygon import Polygon2D as Polygon
 from KooODBCADManager.PolygonManager import PolygonManager2D as PolygonManager
-from KooODBCADManager.ODBPPImporter import ODBPPImporter
+from KooODBCADManager.ODBPPImporter import ODBPPImporter, declared_unit_amp
 import random
 
 class PackageManager():
@@ -44,6 +44,7 @@ class PackageManager():
     def ImportPackagesfromODB(self,stream):
         
         print("Import Packages from ODB++")
+        undefinedAmp = self.odbpImporter.unitAmp   # 파일이 단위를 적지 않으면 이 배율(UndefinedUnitAmps)
         sline = stream.readline()
         isByte = False
         if isinstance(sline, bytes):
@@ -65,6 +66,11 @@ class PackageManager():
                     #self.CreatePCB(self.maxPCBID,svector)
                 if len(sline) == 0:
                     pass
+                elif declared_unit_amp(sline) is not None:   # UNITS=MM|INCH — 파일이 적은 단위로(미룬 일 A230 — 예전엔 이 줄을 건너뛰고 늘 UndefinedUnitAmps 를 곱했다)
+                    amp = declared_unit_amp(sline)
+                    if amp != undefinedAmp:
+                        print("ODB++ eda/data 가 단위를 적었다({u}) — 좌표 배율 {a} (UndefinedUnitAmps {b} 는 단위를 적지 않은 파일에만)".format(u=sline.strip(), a=amp, b=undefinedAmp))
+                    self.odbpImporter.SetUnitAmp(amp)
                 elif sline.find("# PKG") ==0:
                     svector = sline.split(' ')
                     id = int(svector[2])
@@ -111,6 +117,7 @@ class PackageManager():
             ii = ii + 1 
             if ii%1000 == 0:
                 print(ii,"th line is read")
+        self.odbpImporter.SetUnitAmp(undefinedAmp)   # 다음 파일은 다시 UndefinedUnitAmps 로
     
     def WritePackagestoJSON(self,path):
         for aPackage in self.packages.values():

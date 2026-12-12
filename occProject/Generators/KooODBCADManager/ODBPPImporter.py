@@ -7,6 +7,18 @@ def _arc_clockwise(svector):
     return len(svector) > 10 and svector[10].split(';')[0].strip().upper() == "Y"
 
 
+def declared_unit_amp(line):
+    """ODB++ 단위 줄(UNITS=MM|INCH, U MM|INCH)이면 mm 배율(1.0·25.4), 아니면 None — eda/data·components 가 적은 단위를 따른다."""
+    s = line.strip().upper()
+    if s.startswith("UNITS="):
+        s = s[6:].strip()
+    elif s.startswith("U "):
+        s = s[2:].strip()
+    else:
+        return None
+    return {"MM": 1.0, "INCH": 25.4}.get(s)
+
+
 class ODBPPImporter():
     
     def __init__(self,unitamp = 25.4):

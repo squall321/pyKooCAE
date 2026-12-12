@@ -295,7 +295,7 @@ mode("PBA", "ODB++ 압축파일(.zip/.tgz)에서 PCB + 부품 실장 보드(PBA)
          K("ExportPackage", "True|False[,폴더]", "False, PackageExported", "부품별 패키지 .txt 내보내기"),
          K("SkipLayer", "층 이름", "-", "건너뛸 층 (여러 줄)"),
          K("PKG", "부품명,패키지명", "-", "사용자 패키지 매핑"),
-         K("UndefinedUnitAmps", "실수", "25.4", "단위 미정 값 배율"),
+         K("UndefinedUnitAmps", "실수", "25.4", "ODB++ eda/data·components 가 UNITS 줄을 적지 않았을 때의 좌표 배율 (적었으면 그 단위 — MM ×1, INCH ×25.4)"),
      ],
      examples=[Example("보드 일부 영역 상세 + 패키지 내보내기", ODB_PBA,
                        explain=["실행: KooAutomatedModeller PBA pba.txt → pba_total.step, PackageExported/*.txt"],

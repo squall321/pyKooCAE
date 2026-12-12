@@ -1,6 +1,7 @@
 import os
 from KooODBCADManager.Component import PCBComponent, PackageComponent
 from KooODBCADManager.PackageManager import PackageManager
+from KooODBCADManager.ODBPPImporter import declared_unit_amp
 
 class ComponentManager():
     #unitamp = 25.4
@@ -58,6 +59,7 @@ class ComponentManager():
         sline = sline.lstrip()
 
         oddRotations = []   # 0·90·180·270 이 아닌 회전(알림용)
+        amp = self.unitamp   # 파일이 단위를 적지 않으면 이 배율(UndefinedUnitAmps)
         #for pcbid  in self.packageManager.pcb:
         #    self.CreatePCBComponent(pcbid,0,0,0,False,pcbid)
 
@@ -73,8 +75,8 @@ class ComponentManager():
                 sline = sline.lstrip()
                 svector = sline.split(' ')
                 pkg_ref = int(svector[1])
-                xcoord = float(svector[2])*self.unitamp
-                ycoord = float(svector[3])*self.unitamp
+                xcoord = float(svector[2])*amp
+                ycoord = float(svector[3])*amp
                 zcoord = 0.0
                 rotangle = float(svector[4])   # 실수 각도를 자르지 않는다 — 예전엔 int() 로 45.5° 를 45° 로(미룬 일 A230). 정수 값은 예전처럼 int
                 rotangle = int(rotangle) if rotangle.is_integer() else rotangle
@@ -102,8 +104,10 @@ class ComponentManager():
                         comp_height = float(svector[2].replace('\'','').replace("\n","").replace("mm",""))                                                
                     elif "PRP COMP_HEIGHT_UNITS " in sline:
                         svector = sline.split(' ')                        
-                        if svector[2].replace('\'','') == 'inch':
+                        if svector[2].strip().replace('\'','').lower() == 'inch':   # 줄 끝 \n 을 떼고 견준다 — 예전엔 "inch\n" 이라 늘 거짓(미룬 일 A230)
                             comp_height = comp_height * 25.4                        
+                            comp_height_max = comp_height_max * 25.4   # 위에서 읽은 _MAX·_MIN 도 — 뒤에서 이 둘이 높이를 정한다
+                            comp_height_min = comp_height_min * 25.4
                     elif "PRP COMP_HEIGHT_MAX " in sline:
                         svector = sline.split(' ')                        
                         comp_height_max = float(svector[2].replace('\'','').replace("\n","").replace("mm",""))                                                
@@ -187,6 +191,10 @@ class ComponentManager():
                 print("Import Component {id} {name} {pkg} {x} {y} {z} {rot} {mir}".format(id=id,name=package.pkg.name, pkg=pkg_ref,x=xcoord,y=ycoord,z=zcoord,rot=rotangle,mir=mirror))
                 continue
 
+            elif declared_unit_amp(sline) is not None:   # UNITS=MM|INCH — 파일이 적은 단위로(미룬 일 A230 — 예전엔 이 줄을 건너뛰고 늘 UndefinedUnitAmps 를 곱했다)
+                if declared_unit_amp(sline) != amp:
+                    print("ODB++ components 가 단위를 적었다({u}) — 좌표 배율 {a} (UndefinedUnitAmps {b} 는 단위를 적지 않은 파일에만)".format(u=sline.strip(), a=declared_unit_amp(sline), b=self.unitamp))
+                amp = declared_unit_amp(sline)
             elif sline[0] =="#":
                 sline = stream.readline()
                 if isinstance(sline, bytes):

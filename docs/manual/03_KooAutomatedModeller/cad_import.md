@@ -74,7 +74,7 @@ ECAD(ODB++)를 입력으로 쓰는 모드는 `PBA`(`GeneratePBA`, L796)다. `PBA
 | `BoundaryBox` | xmin,ymin,xmax,ymax | 상세화 영역 박스 지정 시 `detailOption=True` (값 ×1000) | L304–L312 |
 | `MinimumSize` | float | 최소 형상/메시 크기 (×1000) | L335–L338 |
 | `DetailPAD` | 이름 | 상세 모델링할 PAD 이름(`ALL` 가능) | L331–L334 |
-| `UndefinedUnitAmps` | float | 단위 미정의 시 amp 값 | L339–L342 |
+| `UndefinedUnitAmps` | float | `eda/data`·`components` 가 단위 줄(`UNITS=MM\|INCH`, `U MM\|INCH`)을 적지 않았을 때의 좌표 배율(기본 25.4 — 인치→mm). 적었으면 그 단위를 따른다(2026-12-12 전에는 늘 곱함) | L359–L362 |
 | `ExportPackage` | true/false[,폴더명] | 부품별 패키지 정의 `.txt`(PKG 모드 입력) 내보내기 여부 및 출력 폴더(기본 `PackageExported`). STEP 이 아니다 | L343–L356, `PackageManager.ExportPackage`·`ComponentManager.ExportComponent`, kam_catalog.py PBA |
 | `SkipLayer` | 레이어명 | 처리에서 제외할 레이어 | L360–L362 |
 | `PKG` | 인스턴스명,정의txt | 지정 패키지를 사용자 정의 txt로 대체 | L363–L367 |
@@ -178,8 +178,13 @@ cadMan = ImportCADManager(
 단위 환산: `Thickness`, `BoundaryBox`, `MinimumSize`, 솔더 두께 등은 파서에서 입력값에
 `×1000` 또는 `×1000.0` 을 곱한다(예: L151, L306–L309, L328, L336) → 입력은 m 단위(예 `2.5e-5`),
 내부 처리는 mm 단위다. ODB++ 형상도 mm 로 읽는다 — 층 파일의 단위 줄이 `MM` 이면 그대로, 아니면(INCH) ×25.4,
-`eda/data`·`components` 좌표는 `UndefinedUnitAmps`(기본 25.4 — 인치→mm) 배다 (Layer.py `Layer.ImportPatternfromODBStream`,
-ODBPPImporter.py·ComponentManager.py 의 `unitamp`, kam_catalog.py PBA 키 표 「m, ×1000」).
+`eda/data`·`components` 좌표는 파일이 단위 줄(`UNITS=MM|INCH`, `U MM|INCH`)을 적었으면 그 단위로(×1·×25.4), 적지 않았으면
+`UndefinedUnitAmps`(기본 25.4 — 인치→mm) 배다 (Layer.py `Layer.ImportPatternfromODBStream`, ODBPPImporter.py `declared_unit_amp`,
+PackageManager.py·ComponentManager.py 의 단위 줄 분기, kam_catalog.py PBA 키 표 「m, ×1000」). 단위 줄이 UndefinedUnitAmps 와 다르면
+「ODB++ eda/data(components) 가 단위를 적었다 …」 알림을 낸다. 2026-12-12 전에는 단위 줄을 건너뛰고 늘 UndefinedUnitAmps 를 곱해
+`UNITS=MM` 파일이 25.4 배로 부풀었다. 서버의 실제 원본 둘(Mentor·Altium 보드)은 단위 줄이 없다 — mm 좌표인 Altium 쪽은 옵션 파일에
+`UndefinedUnitAmps,1.0` 을 주어 돌렸다. 부품 높이 `PRP COMP_HEIGHT_UNITS 'inch'` 면 그 앞에서 읽은 `COMP_HEIGHT`·`_MAX`·`_MIN` 을 ×25.4
+한다(2026-12-12 전에는 비교가 줄 끝 `\n` 때문에 늘 거짓이라 인치 값을 mm 로 썼다).
 
 ---
 

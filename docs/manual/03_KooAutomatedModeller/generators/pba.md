@@ -45,7 +45,7 @@ PBA 입력 파일은 `*ODB ... *End` 블록으로 구성되며 `ImportModellingO
 | `BoundaryBox` | 상세 처리 영역 (xmin,ymin,xmax,ymax) | 각 값 ×1000, `detailOption=True` | `:304-312` |
 | `MinimumSize` | 최소 형상 크기 임계값 | ×1000 | `:335-338` |
 | `DetailPAD` | 상세 PAD 이름(예: `ALL`) | `detailPADName[값]=1` | `:331-334` |
-| `UndefinedUnitAmps` | 미정의 단위 amp 값(기본 25.4) | `float` | `:339-342` |
+| `UndefinedUnitAmps` | `eda/data`·`components` 가 단위 줄(`UNITS=`)을 적지 않았을 때의 좌표 배율(기본 25.4). 적었으면 그 단위(2026-12-12 전에는 늘 곱함) | `float` | `:359-362` |
 | `ExportPackage` | 부품별 패키지 정의 `.txt`(PKG 모드 입력) 내보내기 여부/폴더 — STEP 이 아니다 | `true`→옵션 on, 3번째 값=폴더명(기본 `PackageExported`) | `:343-356`, `PackageManager.ExportPackage`·`ComponentManager.ExportComponent`, kam_catalog.py PBA |
 | `SkipLayer` | 건너뛸 레이어명 | 리스트 누적 | `:360-362` |
 | `PKG` | 사용자 지정 패키지 매핑 | `udPKGName[값1]=값2` (3토큰 필요) | `:363-367` |
@@ -142,7 +142,7 @@ DetailPAD,ALL
 - **모드 토큰은 정확히 `PBA`** 여야 한다. `PKG`/`PCB`/`ArrayPCB`/`CAPACITOR|CAP`/`LSDYNADOE`와 별개 분기이며 대소문자/철자 불일치 시 어떤 분기에도 매칭되지 않아 「Unknown mode」 와 함께 종료 코드 1 이다(2b523813 — 예전엔 아무것도 안 하고 0) (근거: `KooAutomatedModeller.py:789-799`, `__main__` 의 `else`).
 - **인자 부족 시 동작**: `len(sys.argv) < 3`이면 소스에 하드코딩된 디버그 `sys.argv` 블록으로 분기한다(대부분 주석 처리됨). 정상 CLI 사용에는 `PBA <txt>` 두 인자가 필수 (근거: `:391`, `:774-775`).
 - **displayMode 인자 무효**: `GeneratePBA`는 `displayMode`를 받지만 화면 표시 분기에 쓰지 않으며 `start_display()`를 무조건 호출한다. KAM 은 환경과 상관없이 모듈 첫머리에서 `QT_QPA_PLATFORM=offscreen` 을 설정하므로 `start_display` 는 더미이고 `update_shape` 는 형상 디스플레이를 건너뛴다 (근거: `:241-256`). → GUI 는 어느 환경에서도 뜨지 않는다(KooAutomatedModeller.py 모듈 첫머리, 첫 커밋 08ce9639 부터).
-- **단위 변환**: `Thickness`, `BoundaryBox`, `MinimumSize` 등은 파싱 시 ×1000 처리된다 — 입력은 m, 내부는 mm 다(도움말 PBA 키 표 「m, ×1000」·「길이 값은 m 단위로 넣고 내부에서 mm 로 바꾼다」). ODB++ 형상도 mm 로 읽는다 — 층 파일 단위 줄이 `MM` 이면 그대로, 아니면 ×25.4, `eda/data`·`components` 좌표는 `UndefinedUnitAmps`(기본 25.4) 배 (근거: `ODBCADManager.py:306-336`, Layer.py `Layer.ImportPatternfromODBStream`, ODBPPImporter.py·ComponentManager.py 의 `unitamp`, kam_catalog.py).
+- **단위 변환**: `Thickness`, `BoundaryBox`, `MinimumSize` 등은 파싱 시 ×1000 처리된다 — 입력은 m, 내부는 mm 다(도움말 PBA 키 표 「m, ×1000」·「길이 값은 m 단위로 넣고 내부에서 mm 로 바꾼다」). ODB++ 형상도 mm 로 읽는다 — 층 파일 단위 줄이 `MM` 이면 그대로, 아니면 ×25.4, `eda/data`·`components` 좌표는 파일이 `UNITS=MM|INCH` 를 적었으면 그 단위로, 적지 않았으면 `UndefinedUnitAmps`(기본 25.4) 배 (근거: Layer.py `Layer.ImportPatternfromODBStream`, ODBPPImporter.py `declared_unit_amp`, PackageManager.py `:69-73`·ComponentManager.py `:194-197`, kam_catalog.py). 2026-12-12 전에는 단위 줄을 건너뛰고 늘 UndefinedUnitAmps 를 곱했다.
 - **`ODBFile` 입력 존재 필요**: `.zip`(또는 `.tgz`)로 지정한 ODB++ 데이터 파일(예: `P3_EUR_REV03.zip`)이 작업 디렉터리에 실제로 있어야 하며, 예제 txt만으로는 재현 불가. 예제가 가리키는 `P3_EUR_REV03.zip` 은 `.gitignore` 의 `*.zip` 규칙으로 리포(git)에 없다 — ODB++ 원본 자료(.zip)가 리포에 없어 e2e 확인 필요.
 - **IP/라이선스 게이트**: `__main__` 진입부에 등록 IP 화이트리스트 검사와 라이선스 만료일(`2027-12-31`) 검사가 있어, 비등록 IP에서는 「Access denied」 와 함께 종료 코드 1 로 즉시 끝난다(2026-09-17 전에는 `exit(0)`, 310f3688) (근거: `__main__` 의 `registered_ips` 검사).
 

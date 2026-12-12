@@ -28,6 +28,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
         견줘(늘 거짓) PCB 는 모든 호를 반시계, ArrayPCB 는 모든 호를 시계로 만들었다(ArrayPCB 는 뜻도 거꾸로) → cw 칸(11번째)을
         읽어 Y 면 시계. PCB 윤곽 OC 는 Y 를 반시계로 거꾸로 읽었다 → 바로. U 줄은 MM 조건이 죽어 있었고 윤곽(OB·OS·OC) 좌표에는
         단위 배율이 안 먹었다 → 둘 다. 판정은 만든 OCC 원호 길이(90° = π/2, 방향이 틀리면 3π/2)
+  [a230_units] inch 배율 — ODB++ eda/data·components 가 UNITS=MM|INCH(U MM 꼴)를 적어도 그 줄을 건너뛰고 늘 UndefinedUnitAmps
+        (기본 25.4 — 인치→mm)를 곱했다(키 이름·도움말은 「단위 미정 값 배율」) → 적은 단위로, 단위 줄이 없을 때만 UndefinedUnitAmps.
+        PRP COMP_HEIGHT_UNITS 'inch' 비교는 줄 끝 \n 때문에 늘 거짓 → 떼고 견주고 위에서 읽은 _MAX·_MIN 도 mm 로
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -578,7 +581,71 @@ def a230_arc():
           pts == [(0.0, 0.0), (0.0, 50.0), (50.0, 0.0), (50.0, 50.0)], (json.dumps(got) if got else log)[-500:])
 
 
-ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc}
+# ---------------------------------------------------------------- A230 inch 배율(UndefinedUnitAmps·COMP_HEIGHT_UNITS)
+UNITS_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.ODBCADManager import ODBCADManager
+m = ODBCADManager()
+m.zLocationODBFile = [0.0]
+m.thicknessODBFile = [[1.0]]
+m.unitamp = float(sys.argv[3])
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    m.ImportODBZipforPackage(0, sys.argv[2])
+pk = {p.name: [[round(v.x, 6), round(v.y, 6)] for v in p.polygons[0].vertices] for p in m.packageManager.packages.values()}
+cp = {str(c.id): [round(c.origin_x, 6), round(c.origin_y, 6), round(c.package_thickness, 6)]
+      for cm in m.componentManager for c in cm.components.values()}
+print("RESULT " + json.dumps({"pk": pk, "cp": cp, "log": buf.getvalue()}, ensure_ascii=False))
+"""
+
+
+def odb_zip(path, eda, comp):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("steps/pcb/eda/data", eda)
+        z.writestr("steps/pcb/layers/comp_+_top/components", comp)
+    return path
+
+
+def a230_units():
+    print("[A230 a230_units] inch 배율 — ODB++ eda/data·components 가 UNITS 줄을 적어도 늘 UndefinedUnitAmps(기본 25.4)를 곱했다 · "
+          "COMP_HEIGHT_UNITS 'inch' 비교가 줄 끝 \\n 때문에 죽어 있었다")
+    d = BASE / "a230_units"
+    d.mkdir()
+    eda = "# PKG 0\nPKG R1608 1.6 -0.8 -0.4 0.8 0.4\nRC -0.8 -0.4 1.6 0.8\n#\n"
+    comp = "# CMP 0\nCMP 0 25.0 10.0 0.0 N R1 R1608\nPRP COMP_HEIGHT '0.5'\n#\n"
+    mm_box = [[-0.8, -0.4], [0.8, -0.4], [0.8, 0.4], [-0.8, 0.4], [-0.8, -0.4]]
+    for why, z, amp, want_box, want_cp, note in (
+            ("UNITS=MM 을 적은 mm 파일 · UndefinedUnitAmps 기본 25.4", odb_zip(d / "mm.zip", "UNITS=MM\n" + eda, "UNITS=MM\n" + comp), 25.4,
+             mm_box, [25.0, 10.0, 0.5], True),
+            ("U MM 꼴 단위 줄", odb_zip(d / "umm.zip", "U MM\n" + eda, "U MM\n" + comp), 25.4, mm_box, [25.0, 10.0, 0.5], True),
+            ("UNITS=INCH 를 적은 파일 · UndefinedUnitAmps 1.0", odb_zip(d / "inch.zip", "UNITS=INCH\n" + eda.replace("1.6 -0.8 -0.4 0.8 0.4", "0.063 -0.0315 -0.0157 0.0315 0.0157")
+                                                                .replace("RC -0.8 -0.4 1.6 0.8", "RC -0.5 -0.25 1.0 0.5"),
+                                                                "UNITS=INCH\n" + comp.replace("25.0 10.0", "1.0 0.5")), 1.0,
+             [[-12.7, -6.35], [12.7, -6.35], [12.7, 6.35], [-12.7, 6.35], [-12.7, -6.35]], [25.4, 12.7, 0.5], True)):
+        rc, got, log = child(UNITS_CHILD, z, amp, timeout=60, cwd=d)
+        ok = rc == 0 and got is not None
+        check(f"{why}: 패키지 윤곽·부품 원점이 파일이 적은 단위로(예전엔 UndefinedUnitAmps {amp} 를 곱했다)",
+              ok and got["pk"].get("R1608") == want_box and got["cp"].get("0") == want_cp, (json.dumps(got, ensure_ascii=False) if got else log)[-600:])
+        if ok:
+            check("  알림 둘(eda/data·components 「단위를 적었다 … UndefinedUnitAmps 는 단위를 적지 않은 파일에만」)",
+                  (got["log"].count("가 단위를 적었다(") == 2) == note, got["log"][-500:])
+    z = odb_zip(d / "none.zip", eda, comp)
+    rc, got, log = child(UNITS_CHILD, z, 25.4, timeout=60, cwd=d)
+    check("단위 줄 없는 파일(실제 Mentor·Altium 원본 꼴): 예전처럼 UndefinedUnitAmps 25.4 배 · 알림 없음",
+          rc == 0 and got is not None and got["pk"].get("R1608") == [[round(x * 25.4, 6), round(y * 25.4, 6)] for x, y in mm_box]
+          and got["cp"].get("0") == [635.0, 254.0, 0.5] and "단위를 적었다" not in got["log"], (json.dumps(got) if got else log)[-500:])
+    z = odb_zip(d / "height.zip", eda, comp.replace("PRP COMP_HEIGHT '0.5'\n", "PRP COMP_HEIGHT '0.02'\nPRP COMP_HEIGHT_MAX '0.025'\n"
+                                                    "PRP COMP_HEIGHT_MIN '0.015'\nPRP COMP_HEIGHT_UNITS 'inch'\n"))
+    rc, got, log = child(UNITS_CHILD, z, 25.4, timeout=60, cwd=d)
+    check("PRP COMP_HEIGHT 0.02·_MAX 0.025·_MIN 0.015 + COMP_HEIGHT_UNITS 'inch': 부품 두께 = (0.025+0.015)/2 × 25.4 = 0.508 mm "
+          "(예전엔 비교가 'inch\\n' 이라 늘 거짓 — 0.02)", rc == 0 and got is not None and got["cp"].get("0") == [635.0, 254.0, 0.508],
+          (json.dumps(got) if got else log)[-500:])
+
+
+ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc,
+         "a230_units": a230_units}
 
 
 def main():
