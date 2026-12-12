@@ -287,20 +287,22 @@
 - [ ] A215 (M10 발견) CIDL 부모가 점 좌표계·_NODES 일 때 거울(국부 z 뒤집힘)·배율에서는 자식 좌표계가 정확히 따라가지 않음(A192 범위 밖) · S
 - [ ] A216 (D1 발견, 🔴 파괴적) KMM 옵션 파일 이름이 .txt 가 아니면 로그가 옵션 파일을 덮어씀 · S
 - [ ] A217 (D1 발견, 멈춤) KMM RemoveEmptySpace 가 값이 모두 9999 면 무한 루프 · KAM 블록 끝 EOF 무한 루프(→ A230) · S
-- [ ] A218 (D1 발견) KCR 러너 LS-DYNA ncpu 기본 32 대 submit --ntasks 기본 16, --ncpu-per-job 이 러너로 안 감 — environment.ncpu 가 없으면 코어 과할당 · S
+- [x] A218 (D1 발견) KCR 러너 LS-DYNA ncpu 기본 32 대 submit --ntasks 기본 16, --ncpu-per-job 이 러너로 안 감 — environment.ncpu 가 없으면 코어 과할당 · S → **C10 3615ab6c — 정본은 submit 이 정한 잡 코어 수(--ncpu-per-job > environment.ncpu > 16 = #SBATCH --ntasks). 러너가 KooChainRun 잡 스크립트 안이면 SLURM_NTASKS 를 LS-DYNA ncpu·-np 로(다르면 로그 한 줄), 잡 스크립트·runner_config 는 바이트 그대로. 실제 클러스터에서 SLURM_NTASKS 확인은 못 함(C-2)**
 - [ ] A219 (D1 발견) KMM 소스 결함 묶음 — CNRB_SOLID PID 덮어쓰기, DECOMPOSE SeparateMaterials True 면 재질 빠짐, DIMTOL 셸 AttributeError·WEIBULL 을 LIST 로, MORPH 셸 ValueError, CNRB_BEAM &param → 0, WEAK_COUPLING 절점 겹치면 nan, TRANSFORM 'mirror' 뒤 공백이면 무시, CAD ContactKeyword 없으면 traceback, DEFEATURE 사각면 반쪽, MEX 다중 변수, RDC 셋 종류 무시, PVS 바닥판·g 가 ton-mm-s 고정, VIBRATION 뒤 이월 없음 · M
 - [ ] A220 (D1 발견) KMM 도움말 결함 — FEM_TO_IGA 9~14 인자 누락, DIMTOL NORM 셋째 값, RIGIDIFY 제목 「접촉에서 제외」, MORPH *MorphPID 모호, CAD 사례 S2S 안 나뉨, DECOMPOSE EmitGroupSets·GroupBoundaryPolicy 무동작인데 뜻이 적힘, kmm_catalog ICPower 사례가 UnitSystem,SI 에 ton-mm-s 값(두 번 환산 — tests/test_v131_modes.py:474 도) · S
-- [ ] A221 (D1 발견) KCR 도움말·주석 — --help environment 에 time_limit·scratch_run·strict_accumulation 없음, --help submit 에 --time-limit 없음, CumulativeScenarioRunner 머리 주석의 SIMULATION_AUTOMATION 낡음 · S
-- [ ] A222 (D1 발견) simulation_params.remesh_tetra 를 KCR 이 안 읽음(Examples/remesh_tetra README 의 scenario.json 발췌가 연결 안 된 꼴) · S
-- [ ] A223 (D1 발견, 보고만) 정의만 있고 안 쓰이는 것 — fibonacci angle_spacing·SEQ 별칭(generate_alias_sequential) — B28 정책 · S
-- [ ] A224 (D1 발견) VIBRATION 이 섞인 mode_sequence 는 진동 처리가 시퀀스 전체를 가져가 DROP 스텝이 자세 0/0/0·angle_source 말없이 무시 — B35 와 같이 · S
+- [x] A221 (D1 발견) KCR 도움말·주석 — --help environment 에 time_limit·scratch_run·strict_accumulation 없음, --help submit 에 --time-limit 없음, CumulativeScenarioRunner 머리 주석의 SIMULATION_AUTOMATION 낡음 · S → **C10 90b15ca1 — --help environment(time_limit·scratch_run·strict_accumulation)·--help submit --time-limit·러너 머리 주석·매뉴얼 표**
+- [x] A222 (D1 발견) simulation_params.remesh_tetra 를 KCR 이 안 읽음(Examples/remesh_tetra README 의 scenario.json 발췌가 연결 안 된 꼴) · S → **C10 c2ff4c45 — 키를 잇지 않고 ⚠️ 한 줄 + 문서(리메시는 DOE 무관 모델 손질·초기 응력을 잃음). Examples README 발췌는 그대로**
+- [x] A223 (D1 발견, 보고만) 정의만 있고 안 쓰이는 것 — fibonacci angle_spacing·SEQ 별칭(generate_alias_sequential) — B28 정책 · S → **C10 보고만 — 둘 다 사실, 더해서 AliasManager 모듈 전체를 KCR 어디서도 import 안 함(빌드 --include-module 로 묶여만 있음) — B28 정책**
+- [x] A224 (D1 발견) VIBRATION 이 섞인 mode_sequence 는 진동 처리가 시퀀스 전체를 가져가 DROP 스텝이 자세 0/0/0·angle_source 말없이 무시 — B35 와 같이 · S → **C10 2f71da06 — 동작 그대로, prepare·validate-scenario 가 한 줄(안 쓰는 키가 적혔으면 🔴, 없으면 ⚠️) — B35 결정 대기**
 - [ ] A225 (D1 발견) IMPORT_MERGE_K 로 IGA 덱을 가져오면 원문 IGA 카드가 🔴 rc 3 으로 빠짐 — 지원할지 B54 · M
 - [ ] A226 (D1 발견) RIGID_DROP_ENDTIME·PART_TRANSLATE 모드 문서 페이지 없음 · S
-- [ ] A227 (D1 발견, 시험) tests/iga_tests/test_iga_part.py 가 없는 ElementSolid 를 import 해 ImportError · tests/test_cli_help.py [KCR] 정규식 '(\w+)' 가 하이픈 명령 5 개를 놓쳐 25 중 20 만 봄·머리말 「32 모드」(지금 33) · S
+- [x] A227 (D1 발견, 시험) tests/iga_tests/test_iga_part.py 가 없는 ElementSolid 를 import 해 ImportError · tests/test_cli_help.py [KCR] 정규식 '(\w+)' 가 하이픈 명령 5 개를 놓쳐 25 중 20 만 봄·머리말 「32 모드」(지금 33) · S → **C10 27daeea2 — test_iga_part.py 를 지금 API(SolidElement·SetXYZ·KooPart)로 고치고 판정 더함, test_cli_help 정규식 [\w-]+ 로 25 명령 모두·머리말 33 모드**
 - [ ] A228 (D1 발견, 문서) KooRemapper 문서를 어느 SIF 판에 맞출지(extract-surface --thickness 필수 여부가 판마다 다름), explicit 제거 목록이 정본 §32 와 소스 runExplicit 에서 다름 · S
 - [x] A229 (D1 발견, 다른 리포) KooD3plotReader — d3plot 을 지운 런은 load_impactor_trajectory 가 궤적을 잃음 → bf 세션에 전달 · S → **bf 판단(12-12): 지금 꼴(flat DOE output/Run_*)은 궤적을 deep_report 산출(motion/part_<충격체>_motion.csv)에서 지어 d3plot 이 지워져도 산다(load_issues deep-output-unverified). load_impactor_trajectory 는 옛 면별 폴더 꼴(F1~F6) 경로이고 지금 자료에 없음 — 고치지 않음(binout matsum 강체 속도 적분으로 대체 가능, 그 꼴 자료가 생기면). KCR 매뉴얼 규칙은 「impact 런은 d3plot 또는 deep_reports/<런> 중 하나를 남긴다」 로 C10 이 바로잡음**
 - [ ] A230 (D1 발견, KAM) 소스 결함 13 — ImportCADManager 가 문자열을 리스트로 돌며 파일을 엶·Capacitor 경로 '\\'·meshGenerationMode 무시·0 행렬 PZELECTRIC·블록 끝 EOF 무한 루프·Rotation int()·ODB++ 호 방향 조건·U 줄 죽은 조건·안 쓰는 키·inch 배율·update_thread·import 시 re-exec·기한 0시. 문서 결정 — :NNN 줄 번호 일괄 갱신, aptest·conformal 입력 커밋, *End 필수 주의, airmesh 「종료 코드 늘 0」 표현, ImportCADManager 예시 · M
 - [ ] A231 (D1 발견, 문서) 매뉴얼의 file:line 인용 대부분이 옛 판 기준(전면 갱신 안 함) · M
+- [ ] A232 (C10 발견) submit --mode large-scale 은 --time-limit 을 받고도 안 씀(배열 --time 은 environment.timeout) — 도움말·매뉴얼에만 적음 · S
+- [ ] A233 (C10 발견) KC-03 d3plot 삭제 관문이 analysis_result.json·result.json 만 보고 motion/ 을 안 봄 — flat DOE impact 리포트는 motion/part_*_motion.csv 가 있어야 deep 산출을 다시 씀 · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -340,6 +342,7 @@
 - [x] S1(PK-RL1·PK-RL3, 별도 문서 docs/design_study_20261212) → main(0e1ed40d)
 - [x] M10 → main(02c0a333 — S1 위로 얹음, cli_help_kcr 한 곳 손으로 합침, 회귀 51·바이트 대조 예상 밖 0·말뭉치)
 - [x] D1(A78 문서) → main(fa4b5de6 — 문서만 19 커밋)
+- [x] C10 → main(27daeea2 — KCR·시험·문서, 회귀 24·GOLDEN 그대로)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
