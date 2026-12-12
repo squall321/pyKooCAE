@@ -136,28 +136,18 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 
 ## 4. 동작 원리 (코드 근거)
 
-### 4-1. 자유낙하 속도와 중력 단위 자동 추정
+### 4-1. 자유낙하 속도와 중력 g 결정
 
-낙하 모드는 입력 `height`로부터 자유낙하 속도 `v = √(2·g·h)`를 계산해 초기속도로 부여한다. 이때 **`height` 값이 100보다 크면 mm 단위(g=9810 mm/s²), 100 이하면 m 단위(g=9.81 m/s²)로 자동 추정**한다.
+낙하 모드는 입력 `height`로부터 자유낙하 속도 `v = √(2·g·h)`를 계산해 초기속도로 부여한다. g 는 2026-09-17 `b77f95d7` 부터 아래 차례로 정한다 — `KooDynaAdvancedModification._ResolveFallGravity`, DROP_ATTITUDE 와 DROP_WEIGHT_IMPACT_TEST(원통 충격추 포함)가 부른다. 도움말 `KooMeshModifier --help units` 가 정본이다.
 
-- DROP_ATTITUDE 경로: `KooDynaAdvancedModification.py:2231-2234`
-  ```python
-  if height > 100:
-      velocity_from_height = [0.0, 0.0, -np.sqrt(2.0*9810.0*height)]
-  else:
-      velocity_from_height = [0.0, 0.0, -np.sqrt(2.0*9.81*height)]
-  ```
-- 실린더 충격추 경로(`g_fall`): `KooDynaAdvancedModification.py:3438-3440` 및 동일 패턴 `:3926-3928`
-  ```python
-  # height>100이면 mm(g=9810 mm/s²), 이하면 m(g=9.81 m/s²) 자동 추정.
-  g_fall = 9810.0 if height > 100 else 9.81
-  velocity = [Vx, Vy, Vz - np.sqrt(2.0 * g_fall * height)]
-  ```
-- DropWeightImpactWorkflow (non-cumulative IMPACT 경로): `DropWeightImpactWorkflow.py:490-491` — 여기서는 **항상 g=9810 mm/s² 고정**(추정 없음)
-  ```python
-  g = 9810.0  # mm/s^2
-  vz = -math.sqrt(2.0 * g * imp_height)
-  ```
+1. 옵션 `Gravity` 키(모델 단위 g — ton-mm-s 면 9810).
+2. 없으면 모델 재질 밀도 중앙값으로 단위계를 판정한다 — `< 1e-7` 이면 ton-mm-s(g = 9810), `100 ~ 1e5` 면 kg-m-s(g = 9.81). kg-mm-ms·g-cm-s 등은 판정하지 않는다.
+3. 그래도 정하지 못하면 WARNING 을 찍고 옛 추정(`height > 100` 이면 mm·g = 9810, 이하면 m·g = 9.81)을 쓴다.
+
+예전 판이 적은 「`height` 값만으로 mm/m 추정」(옛 `KooDynaAdvancedModification.py:2231`·`:3439` 코드)은 지금은 3번 마지막 수단이다. 시험 `tests/test_fall_gravity.py`.
+
+- KooChainRun 누적 시나리오는 `simulation_params.gravity`(IMPACT 는 `simulation_params.impact.gravity` 가 앞선다)를 KMM 의 `Gravity` 줄로 넘긴다(없으면 줄 없음 — `StepConfigBuilder.build_drop_attitude_config`, 러너 IMPACT 분기).
+- `mode: drop_weight_impact` 워크플로우(`Runner/DropWeightImpactWorkflow.py` 의 단계 설정 작성)는 속도를 따로 계산하지 않고 `Height` 와 함께 `Gravity` 를 `simulation_params.gravity` > `impactor.gravity` > 9810 차례로 정해 넘긴다 — mm 단위를 전제해 KMM 의 단위 판정에 맡기지 않는다(2026-09-17 `5baae8d5` — 예전엔 `InitialVelocityZ` 로도 줘 속도가 두 번 더해졌다).
 
 ### 4-2. 재료값 deck 기록 (변환 없음 + 기본값 단위)
 
@@ -173,8 +163,8 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 ## 5. 주의사항·한계
 
 - **자동 변환 없음**: scenario.json 입력값은 그대로 deck로 들어간다. SI로 입력하면 단위 혼용이 발생한다(`README.md:30-31`). 입력 전 반드시 ton-mm-s로 환산할 것.
-- **g 자동 추정의 경계값 함정**: 낙하높이를 mm로 입력해야 하나, `height ≤ 100`이면 코드가 m로 오인해 g=9.81을 써서 속도가 약 31배 작게 계산된다(√1000). 즉 **100 mm 이하의 짧은 낙하(예: 50 mm)는 의도와 달리 m로 해석**된다 — 이 경계 동작은 `KooDynaAdvancedModification.py:2231`, `:3439`에 명시된 자동 추정 로직의 한계다.
-- `DropWeightImpactWorkflow` 경로는 g 추정 없이 **항상 9810 고정**이므로(`:490`), 이 경로에서는 height를 반드시 mm로 입력해야 한다(m 입력 시 속도가 1000배 과다).
+- **g 옛 추정의 경계값 함정(판정 불가일 때만)**: 재질 밀도로 단위계를 정하지 못하면(4-1 의 3번) `height ≤ 100` 을 m 로 보고 g=9.81 을 써서, mm 모델의 100 mm 이하 낙하는 속도가 약 31배(√1000) 작게 들어간다. 2026-09-17 `b77f95d7` 전에는 이 추정이 늘 쓰였다. 로그에 `단위계 판정 불가` WARNING 이 보이면 `Gravity` 키를 줄 것.
+- `drop_weight_impact` 워크플로우는 g 를 판정하지 않고 `simulation_params.gravity`/`impactor.gravity`(없으면 9810)를 쓰므로, height 를 반드시 mm 로 입력해야 한다(m 로 넣고 g 9810 이면 속도가 √1000 ≈ 31.6배 과다 — 예전 판의 「1000배」 는 틀린 값).
 - **시나리오의 SUS 밀도는 등가 질량 보정값**일 수 있다(4단원 주석 참조). 실제 SUS 물성(보통 7.9e-9~8.0e-9)과 다를 수 있으므로, 목표 질량 맞춤이 아닌 경우 표준값을 직접 입력할 것.
 - **구버전 빌드 silent miss**: 옛 KooChainRun은 IMPACT 키 이름 mismatch로 입력 단위를 무시하고 하드코딩 SI default를 deck에 박는 버그가 있었다(`impact_example.json:5` fix history). 현 빌드에서 deck의 ρ/E가 입력값과 일치하는지 검증 권장(`README.md:62-66`).
 - VIBRATION의 `base_curve.points` 진폭 단위는 하중 타입에 따른다(Force=N, Acceleration=mm/s²) — `vibration_example.json:2`.
@@ -186,8 +176,8 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 **구현됨.**
 
 근거:
-- ton-mm-s 단위계 정책 + g=9810 처리: `KooDynaAdvancedModification.py:2231-2234`, `:3438-3440`, `:3926-3928`, `DropWeightImpactWorkflow.py:490-491`.
+- ton-mm-s 단위계 정책 + g 결정: `KooDynaAdvancedModification._ResolveFallGravity`(Gravity 키 > 재질 밀도 > 옛 추정), `Runner/DropWeightImpactWorkflow.py` 의 `Gravity` 줄, 시험 `tests/test_fall_gravity.py`.
 - ton-mm-s 기본값(강철/Wall): `DropWeightImpactWorkflow.py:482-486, 550-552`, `StepConfigBuilder.py:40-45`, `CumulativeScenarioRunner.py:1266-1267`.
 - 검증된 예제 3 mode + 실린더 충격추 2종: `Examples/scenario_examples/*.json` (README.md "2026-06 fix 후 검증된 단위계/키 이름 일관", `README.md:3`).
 
-**확인 필요**: g 단위 자동 추정(`height>100`)은 DROP/실린더 경로에만 있고 `DropWeightImpactWorkflow`(고정 9810)와 동작이 다르다. 두 경로의 height 입력 규약이 통일되어 있는지(또는 통일 계획이 있는지)는 코드 주석만으로는 불명확하다.
+예전 판이 열어 둔 「두 경로의 height·g 규약 통일」 은 2026-09-17 에 정리됐다 — KMM 은 `Gravity` 키 > 재질 밀도 > 옛 추정(`b77f95d7`), `drop_weight_impact` 워크플로우는 `Gravity` 를 늘 명시해 넘긴다(`5baae8d5`). 남은 차이는 워크플로우가 재질 밀도를 보지 않고 mm 를 전제한다는 것뿐이다(5절).

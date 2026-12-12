@@ -203,7 +203,7 @@ HTML 문서는 파트 이름 5필드에서 다음을 자동 추론한다고 기�
   마지막 필드를 통째로 가져가므로 단일 condition은 안전하지만, mode 그룹은 `[A-Z]+`라서
   **mode는 반드시 대문자**여야 파싱된다(`AliasManager.py:33`). 소문자 모드는 파싱 실패(`parse_alias` → None).
 - **별칭은 폴더명이 아니다.** 디스크 폴더는 `Run_{run_id}`이고, 별칭→폴더 매핑은 index를 거쳐야 한다(`AliasManager.get_folder`).
-- **SEQ 패턴은 파서/생성기에는 있으나** 현재 `CumulativeDesigner`가 출력하는 `scenario.type`은 `"cumulative"`(CUM)다(`CumulativeDesigner.py:805`). SEQ 경로의 실제 사용처는 확인 필요.
+- **SEQ 패턴은 파서/생성기에는 있으나 쓰는 곳이 없다.** `CumulativeDesigner`가 출력하는 `scenario.type`은 늘 `"cumulative"`(CUM)이고, `generate_alias_sequential` 을 부르는 코드는 리포 어디에도 없다(2026-12-12 리포 전체 grep — 정의 `AliasManager.py` 뿐). `--sequential` 제출의 잡 이름 `<project>_SEQ<칸 번호>`(`KooChainRun` 의 `_submit_cumulative`, rerun 은 `_RSEQ`)는 Slurm 잡 이름일 뿐 별칭이 아니다 — 그 잡이 도는 런의 별칭도 CUM 꼴이다.
 - CAD/BOM 표준의 자동 추론(재질/요소/서브셋)은 **현재 파이프라인에 연결되어 있지 않다**(6절).
 
 ---
@@ -213,7 +213,7 @@ HTML 문서는 파트 이름 5필드에서 다음을 자동 추론한다고 기�
 | 항목 | 상태 | 근거 |
 |------|------|------|
 | CUM 별칭 생성·파싱·역참조 | **구현됨** | `CumulativeScenarioRunner.py:651-676`, `AliasManager.py:30-198`, `JobManager.py:105-123`; 실제 별칭 `/data/koopark/Test_010_Sequential_Quick/output/simulation_index.json` 에 존재 |
-| SEQ 별칭 생성·파싱 | **부분구현** | 생성기/파서는 존재(`AliasManager.py:35`, `73`)하나 Designer 출력은 cumulative 고정(`CumulativeDesigner.py:805`), 실사용 경로 확인 필요 |
+| SEQ 별칭 생성·파싱 | **부분구현**(쓰는 곳 없음) | 생성기/파서는 존재(`AliasManager.py` 의 `generate_alias_sequential`·`parse_alias`)하나 부르는 곳이 없고 Designer 출력은 cumulative 고정(`CumulativeDesigner.py` 의 `"type": "cumulative"`) — 5절 |
 | CAD/BOM/CAE 파트 이름 표준 (5필드, 재질·요소·서브셋 자동 추론) | **계획** | 설계 문서(`docs/CAD_BOM_CAE_Automation_NamingStandard.html`)에만 존재. `subset_filter`, `bom_version`, `material_library`, `can_rigidify`, `SmartTwinCluster` 키워드를 코드 전역 grep 시 HTML 외 매칭 0건 — 코드 미구현 |
 
-> **확인 필요**: SEQ 패턴을 실제로 생성하는 진입점(어떤 워크플로우가 `generate_alias_sequential`을 호출하는지)은 이번 조사 범위에서 발견하지 못했다.
+> SEQ 별칭을 만드는 진입점은 없다 — `generate_alias_sequential` 은 정의만 있다(5절). 쓸지 지울지는 정해지지 않았다.

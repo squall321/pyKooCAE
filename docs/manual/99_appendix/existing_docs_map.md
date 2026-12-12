@@ -112,8 +112,8 @@
 - **"부분 흡수 (배경자료)" 문서는 삭제 금지**: 버그 이력(`*_Bugfixes.md`), 설계 의도(`PLAN_*`, `part_iga.md`), 단계별 구현 기록(`vibration_massive/`)은 매뉴얼 본문에 요약만 옮겨졌다. 디버깅/회귀 분석 시 원본이 필요하므로 보존한다.
 - **중복 포맷 존재**: `KooChainRun_ConcurrentJob_Bugfixes`는 `.md` / `.docx` / `.tar.gz` 3종으로 존재. 내용 기준은 `.md`이며 나머지는 배포/아카이브용이다. (`.tar.gz`는 산출물로 매핑 대상 아님.)
 - **`PLAN_ConformalMeshGeneration.md`는 신규 계획**: 기존 buffer 기반 ConformalHexa(`03_KooAutomatedModeller/dev_status.md:170-171` "구현됨")와 혼동 금지. 이 PLAN의 "완전 conformal mesh"는 미구현 함수 신규 작성을 전제(`docs/PLAN_ConformalMeshGeneration.md:470-480`)로 한다.
-- **HTML/DOCX 내부 라인 근거 한계**: HTML/DOCX는 file:line 인용이 불안정하여 본 매핑은 `<title>`/항목명 단위로만 근거를 댔다. 세부 문장 인용은 원본을 직접 열어 확인 필요.
-- **권한 제한 파일**: `fem_to_iga_*` 일부, `IGA_IMPLEMENTATION_SUMMARY.md`, `part_iga.md`, `PLAN_AutomationInventory_ThermalSimulation.md`는 권한이 `-rw-------`(소유자 전용). 매뉴얼 독자가 접근하지 못할 수 있으므로 핵심 내용은 매뉴얼 본문에 옮겨 두는 것을 권장. **(권한·접근성은 운영 시 확인 필요.)**
+- **HTML/DOCX 내부 라인 근거 한계**: HTML/DOCX는 file:line 인용이 불안정하여 본 매핑은 `<title>`/항목명 단위로만 근거를 댔다. 세부 문장이 필요하면 원본을 직접 열어 볼 것.
+- **권한 제한 파일**: 서버 작업 트리에서 소유자 전용(`-rw-------`)인 것은 `IGA_IMPLEMENTATION_SUMMARY.md`·`part_iga.md` 둘이다(2026-12-12 `ls -la docs/`). 예전 판이 함께 적은 `fem_to_iga_*`·`PLAN_AutomationInventory_ThermalSimulation.md` 는 지금 `-rw-r--r--` 이다. git 은 권한을 `100644` 로만 적으므로(`git ls-files -s`) 리포를 클론한 독자에게는 해당 없고, 서버 작업 트리를 다른 계정이 읽을 때만 문제다. 핵심 내용은 매뉴얼 본문에 옮겨 두는 것을 권장.
 
 ---
 
@@ -124,4 +124,4 @@
 - 대응 매뉴얼 파일은 `find docs/manual -type f -name '*.md'` 실측 목록에 모두 존재함을 확인했다(예: `02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md`, `02_KooMeshModifier/modes/loads/THERMAL_LOAD.md`·`VIBRATION_LOAD.md`, `01_KooChainRun/examples/full_angle_drop.md`, `01_KooChainRun/doe_methods/doe_methods.md`, `03_KooAutomatedModeller/dev_status.md`).
 - 코드 근거(모드 디스패치, AngleSourceParser, JobManager, PackageGenerator)는 실제 grep으로 라인 확인 완료.
 
-> 단, 매핑 표의 "통합 상태"(흡수됨/부분 흡수/미흡수) 판정 중 일부는 매뉴얼 본문을 전수 비교한 것이 아니라 제목·헤더·grep 키워드 매칭에 근거한다. 세부 문장 수준의 흡수 완전성은 **확인 필요**.
+> 단, 매핑 표의 "통합 상태"(흡수됨/부분 흡수/미흡수) 판정 중 일부는 매뉴얼 본문을 전수 비교한 것이 아니라 제목·헤더·grep 키워드 매칭에 근거한다. 문장 수준의 전수 대조는 하지 않았으므로 흡수 완전성은 열린 채로 둔다(원본 문서를 지우지 않는 까닭 — 5절).

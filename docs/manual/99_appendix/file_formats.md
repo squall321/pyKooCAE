@@ -275,7 +275,7 @@ LS-DYNA d3plot  ──[koo_deep_report]──►  Run_*/report/   ──[koo_sph
 - 로드/저장은 atomic write + `.bak` 복구 — `JobManager.py:29-67`.
 - Slurm 상태는 `sacct`(실패 시 `squeue` fallback)로 조회해 `slurm_state`로 합산 표시 — `JobManager.py:76-103`. (이 `slurm_state`는 조회 시점 계산값으로 보통 파일에 영구 저장되지 않음)
 
-> jobs.json의 최상위 메타(`project_name`/`config_path`/`scratch_run`/`sequential_slot`)는 submit 워크플로우(LargeScaleDOEManager)가 작성한다 — `LargeScaleDOEManager.py`에서 `scratch_run`/`sequential_slot` 사용 확인. JobManager는 읽기/부분 갱신만 한다(`JobManager.py:26, 245, 441`).
+> 누적 모드 jobs.json 의 최상위 메타(`project_name`/`config_path`/`submitted_at`/`doe_count`/`scratch_run`/`batch_koomeshmodifier`)는 `KooChainRun` 스크립트의 `_submit_cumulative` 가 sbatch 전에 바로 쓴다(submit 중 죽어도 파일이 남게 — 있던 파일은 `jobs.json.bak` 으로). `jobs[].sequential_slot` 은 `--sequential` 제출(`_submit_cumulative`)과 `_rerun_sequential` 이 적는다. large-scale 꼴은 `Runner/LargeScaleJobs.py` 가 쓴다. JobManager는 읽기/부분 갱신만 한다(`JobManager.py:26, 245, 441`). 예전 판의 「LargeScaleDOEManager 가 작성」 은 틀린 표기였다.
 
 - (2026-11-28 A45) `submit --mode large-scale` 은 다른 꼴의 `jobs.json` 을 쓴다 — 최상위 `"mode": "large-scale"`·`doe_count`·`steps_total`·`project_dir`(`<data_root>/<project_name>`)·`concurrent_limit`(`%N`)·`arrays`(단계 배열 작업마다 `scenario_id`·`step`·`job_id`·`job_name`·`tasks`(`"0-5"`)·`limit`·`script_path`·`dependency`·`submitted_at`, rerun 이 붙인 것은 `rerun`·`rerun_round`, stop 이 취소한 것은 `cancelled`), `jobs["<DOE>"]` 는 DOE(= 배열 번호 + 1)마다 `job_id`(마지막 단계 `<배열>_<번호>`)·`task`·`runid`·`step_job_ids`(단계 → 작업). 누적 모드 jobs.json 에는 `mode` 가 없다. 형식 정본은 `Runner/LargeScaleJobs.py` 머리말.
 
@@ -286,7 +286,7 @@ LS-DYNA d3plot  ──[koo_deep_report]──►  Run_*/report/   ──[koo_sph
 - runner_config의 `scenarios[].steps[].dynain_source`는 step간 상대경로(`Step00N/dynain`)로 의존을 명시 — `CumulativeDesigner.py:858`.
 - 타임아웃: `execution.timeout_dynain_seconds`(기본 604800) — `CumulativeScenarioRunner.py:1093-1094`.
 
-> dynain 자체는 LS-DYNA가 정의하는 포맷이며 pyKooCAE가 만들지 않는다. 내부 카드 구조는 LS-DYNA 매뉴얼 소관(확인 필요: 본 코드베이스에서 dynain 카드를 직접 파싱/생성하는 부분은 발견되지 않음 — Runner는 존재/크기만 확인).
+> dynain 자체는 LS-DYNA가 정의하는 포맷이며 pyKooCAE가 만들지 않는다. 카드 구조의 정본은 LS-DYNA 매뉴얼이다. Runner 는 존재·크기만 보고, 카드를 읽는 것은 다음 단계의 KooMeshModifier `DYNAIN_TO_INITIAL` 이다 — dynain 을 덱 리더로 읽어 원본 모델 위에 절점 좌표·요소 상태를 덮고 `*IncludeStress` 에 따라 `*INITIAL_STRESS_*` 를 남기거나 뺀다([DYNAIN_TO_INITIAL.md](../02_KooMeshModifier/modes/k_io/DYNAIN_TO_INITIAL.md)). 예전 판의 「dynain 카드를 직접 파싱하는 곳이 없다」 는 Runner 만 본 표기였다.
 
 ### 4-6. deep / sphere / impact report
 
@@ -301,9 +301,9 @@ LS-DYNA d3plot  ──[koo_deep_report]──►  Run_*/report/   ──[koo_sph
 동작 세부:
 - deep_report.sh는 run_dir에 항상 생성되고, `postprocess.enabled && auto_deep`일 때만 자동 실행(`inline` 또는 `sbatch`) — `CumulativeScenarioRunner.py:678-714`.
 - sphere_report는 사전에 normal-termination 필터(`Run_*/Output/{mes0000,d3hsp,*.log}` grep) + deep_report 완료(result.json 존재) Run만 `analysis_results/`로 symlink한 뒤 집계 — `PostprocessShellGenerator.py:185-209`. 정상 deep 완료 0개면 skip — `:211-217`.
-- impact_report는 symlink dance 없이 로더가 각 Run을 직접 처리(깨진 Run 자체 skip), `koo_impact_report` 미포함 구버전 SIF면 경고 후 soft-skip — `PostprocessShellGenerator.py:234-238, 282-286`.
+- impact_report는 symlink dance 없이 로더가 각 Run을 직접 처리(깨진 Run 자체 skip), `koo_impact_report` 미포함 구버전 SIF면 경고 후 종료 코드 4(`IMPACT_RC_NO_TOOL` — postprocess 는 「건너뜀」 으로 센다, 2026-10-28 `ce61cd4f` 전에는 `exit 0`) — `PostprocessShellGenerator.py` 의 impact_report.sh 틀.
 
-> 리포트 `*.html`/`*.json`의 내부 스키마(키 구조)는 KooD3plotReader(외부 패키지) 소관이라 본 코드베이스에서 확정할 수 없다. pyKooCAE 측 근거로 확인되는 것은 출력 파일명/위치/존재 여부(`result.json`/`analysis_result.json` 키 이름 사용 — `:202`)까지다 (그 이상은 확인 필요).
+> 리포트 `*.html`/`*.json`의 내부 스키마(키 구조) 정본은 KooD3plotReader(별도 리포)다. pyKooCAE 가 기대는 것은 파일 이름·위치, JSON 이 끝까지 읽히는지(d3plot 삭제 관문 ① — `Runner/D3plotGate.py`), 그리고 `harvest` 가 읽는 몇 키(`Runner/RiskHarvester.py` — `risk`·`is_hot`·`hot_parts`·`parts`·`peak_stress`·`part_id` 등)까지다. 그 밖의 키는 KooD3plotReader 판이 정한다.
 
 ---
 
@@ -313,9 +313,9 @@ LS-DYNA d3plot  ──[koo_deep_report]──►  Run_*/report/   ──[koo_sph
 - **runner_config.json 신/구 포맷 공존**: `project`/`scenario`/`execution` 섹션(신) 외에 `project_name`/`scenarios`만 있는 구포맷도 예제에 남아 있다. Executor 종류에 따라 읽는 키가 다르므로 어느 포맷인지 확인할 것.
 - **상태 파일은 동시쓰기 보호되지만 NFS 의존**: simulation_index/checkpoint/jobs는 flock + atomic write + `.bak`로 보호된다(`CumulativeScenarioRunner.py:577-643`, `JobManager.py:48-67`). 단 컴퓨트 노드가 보는 NFS 경로에 있어야 한다(전역 메모리: 테스트 디렉토리는 항상 `/data/...`, `/tmp` 금지).
 - **`--doe N` 모드 checkpoint 분리**: DOE 병렬 실행 시 `checkpoint_doe_NNN.json`이 별도로 생긴다(`:390-396`). 통합 checkpoint.json만 보고 진행률을 판단하면 안 된다.
-- **`delete_d3plot_after_deep=true`는 복구 불가**: deep_report 성공 후 d3plot 영구 삭제(`PostprocessShellGenerator.py:93-99`). 첫 운영 전 1~2잡으로 검증 권장(`impact_cylinder_8pi.json:74` 주석).
-- **dynain 미생성 시 fallback의 함정**: `DropSet_dti.k`가 없으면 원본 모델로 fallback해 누적이 끊긴 채 진행될 수 있다(결과 부정확) — `CumulativeScenarioRunner.py:1164-1168`. 경고만 뜨고 멈추지 않으므로 로그 확인 필요.
-- **리포트는 SIF 버전 의존**: 구버전 SIF는 `koo_impact_report`가 없어 impact_report가 soft-skip된다(`PostprocessShellGenerator.py:282-286`). 리포트 파일 부재가 곧 해석 실패는 아니다.
+- **`delete_d3plot_after_deep=true`는 복구 불가**: 관문(KC-03 — 리포트 JSON 완결·필수 추출·삭제 허가·health, `Runner/D3plotGate.py`)을 지난 런의 d3plot 을 영구 삭제한다. 지운 런은 impact 종합 리포트의 충격체 궤적이 빠진다([postprocess.md](../01_KooChainRun/postprocess/postprocess.md) 5절). 첫 운영 전 1~2잡으로 검증 권장(`impact_cylinder_8pi.json:74` 주석).
+- **dynain 미생성 시 fallback의 함정**: 앞 단계 `*_dti.k` 가 없으면 원본 모델로 fallback해 누적이 끊긴 채 진행될 수 있다(결과 부정확). 기본은 ⚠️ 경고와 완료 기록 `degraded_input` 만 남기고 멈추지 않는다 — 막으려면 scenario 의 `environment.strict_accumulation: true`(Designer 가 runner_config `execution.strict_accumulation` 으로 옮긴다)로 그 단계를 실패시킨다(`CumulativeScenarioRunner._create_step_config`).
+- **리포트는 SIF 버전 의존**: 구버전 SIF는 `koo_impact_report`가 없어 impact_report 가 종료 코드 4 로 건너뛴다(4-6). 리포트 파일 부재가 곧 해석 실패는 아니다.
 - **dynain·리포트 내부 포맷은 외부 소관**: dynain은 LS-DYNA, report html/json은 KooD3plotReader가 정의한다. 본 문서는 pyKooCAE가 직접 생성/소비하는 경로·존재까지만 보증한다.
 
 ---
@@ -332,6 +332,7 @@ LS-DYNA d3plot  ──[koo_deep_report]──►  Run_*/report/   ──[koo_sph
 - dynain 대기/소비: `CumulativeScenarioRunner.py:343-362, 1092-1115, 1160-1168`.
 - report 스크립트 생성: `PostprocessShellGenerator.py:57-327`; 자동 실행 wiring `CumulativeScenarioRunner.py:678-714`.
 
-**부분구현/외부 의존 (확인 필요)**:
-- jobs.json **최상위 메타 작성 주체**: `JobManager`는 읽기/부분 갱신만 하고, `project_name`/`config_path`/`scratch_run`/`sequential_slot`을 처음 쓰는 곳은 submit 워크플로우(LargeScaleDOEManager로 추정 — `scratch_run`/`sequential_slot` 사용 확인). 정확한 생성 라인은 본 조사 범위에서 단정하지 못함.
-- **dynain 카드 구조** 및 **report html/json 내부 스키마**: 각각 LS-DYNA / KooD3plotReader(외부 패키지) 소관으로, 본 코드베이스에서는 파일 존재/경로/주요 결과파일명(`result.json`/`analysis_result.json`)까지만 확인 가능 (그 이상은 확인 필요).
+**예전 판이 「부분구현/외부 의존」 으로 열어 둔 두 항목의 지금 상태**
+
+- jobs.json **최상위 메타 작성 주체** — `KooChainRun` 스크립트의 `_submit_cumulative`(누적)·`_rerun_sequential`(sequential 칸), large-scale 꼴은 `Runner/LargeScaleJobs.py` 다(4-4). 「LargeScaleDOEManager 로 추정」 은 틀렸다.
+- **dynain 카드 구조** 및 **report html/json 내부 스키마** — 정본은 각각 LS-DYNA 매뉴얼·KooD3plotReader 리포다. pyKooCAE 쪽에서 dynain 카드를 읽는 곳은 KMM `DYNAIN_TO_INITIAL`(4-5), 리포트에서 기대는 것은 파일 이름·JSON 완결·harvest 의 몇 키(4-6)다.
