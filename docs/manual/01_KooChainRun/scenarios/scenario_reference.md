@@ -67,7 +67,9 @@ cumulative 포맷의 최상위 키:
 | `storage_budget` | object | 없음 | `{pilot: 정상 파일럿 Run_*, threshold_pct: 90, concurrency: N, report_backlog: N}` — pilot 이 있으면 submit 이 디스크 예산을 보고 통과가 아니면 멈춘다(`--ignore-budget`, KC-04) | 도움말 |
 | `strict_accumulation` | bool | `false` | 앞 단계 `*_dti.k` 가 없거나 DYNAIN_TO_INITIAL 이 실패하면 원본 모델로 가지 않고 그 단계를 실패로 둔다(Designer 가 runner_config `execution.strict_accumulation` 으로 옮긴다). 끄면 ⚠ 와 완료 기록 `degraded_input` 만 남긴다 | `CumulativeDesigner`(runner_config execution) / `CumulativeScenarioRunner._create_step_config` |
 
-> 2026-12-12: `use_local_scratch`·`additional_files`/`additional_dirs`·`submit_throttle`·`storage_budget` 행은 도움말(`KooChainRun --help environment`, 정본)에 맞춰 더했다. `strict_accumulation` 은 도움말 environment 목록에 없고 REMAP 설명에만 나온다.
+| `scratch_run` | object | `{enabled: false, scratch_base: /scratch, cleanup_on_success: true}` | 켜면 누적 submit DOE 잡·large-scale 배열 작업이 계산 노드 로컬 `scratch_base` 아래에서 돌고 끝나면 결과(Run 폴더·index)를 NFS 로 되돌린다. 복사가 실패하면 scratch 를 남기고 종료 1(A202·A212), 지우기는 성공(누적 종료 0·3, large-scale 0)이고 복사가 됐을 때만. `--sequential` 은 ⚠️ 뒤 scratch 없이, `rerun --sequential` 도 scratch 없이 낸다 | `KooChainRun` submit 처리 / `LargeScaleDOEManager` |
+
+> 2026-12-12: `use_local_scratch`·`additional_files`/`additional_dirs`·`submit_throttle`·`storage_budget` 행은 도움말(`KooChainRun --help environment`, 정본)에 맞춰 더했다. `time_limit`·`scratch_run`·`strict_accumulation` 은 그 뒤 도움말 environment 목록에도 들어갔다(A221 — 예전엔 `strict_accumulation` 이 REMAP 설명에만 나왔다). `time_limit` 은 누적 submit·rerun 의 값이고, large-scale 배열 `--time` 은 `environment.timeout`(초, 기본 7200)이다 — `submit --mode large-scale --time-limit` 은 쓰이지 않는다.
 
 #### `environment.schedule` (v134 — DOE 실행 순서·칸 수)
 

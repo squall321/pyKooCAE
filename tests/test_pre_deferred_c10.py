@@ -24,6 +24,9 @@
          말없이 빠졌다 → 잇지 않는다(리메시는 DOE 와 상관없는 모델 손질 — 잡마다 같은 gmsh 를 되풀이할 까닭이 없고, 초기 응력이 있는 뒤
          단계엔 쓸 수 없다) — prepare·validate-scenario 가 ⚠️ 한 줄(읽지 않음·모델을 KMM REMESH_TETRA 로 한 번 고쳐 template 으로).
          판정: 알림 한 줄, 러너 스텝 설정에 REMESH 없음(예전 그대로), runner_config 바이트(GOLDEN), 키 없으면 알림 없음, validate-scenario 종료 0
+  [A221] 도움말 빈 곳 — KooChainRun --help environment 에 time_limit·scratch_run·strict_accumulation 이 없었고 --help submit(·commands)
+         사용 꼴에 --time-limit 이 없었다, CumulativeScenarioRunner 머리 주석이 「SIMULATION_AUTOMATION 에서 생성한 runner_config」(지금은
+         KooChainRun prepare 의 CumulativeDesigner). 판정: 시험 나무 KooChainRun 의 실제 --help 화면·러너 머리 주석
 """
 import contextlib
 import json
@@ -338,7 +341,40 @@ def test_a222():
           f"code={code} {out3[-400:]}")
 
 
-TESTS = {"A218": test_a218, "A224": test_a224, "A222": test_a222}
+# ── [A221] 도움말 빈 곳 — --help environment·submit, 러너 머리 주석 ─────────────────────────
+def help_text(*query):
+    """시험 나무의 KooChainRun --help <검색어> 화면."""
+    code, out = t1.cli(["--help", *query], cwd=new_tmp("c10_help_"))
+    return out if code == 0 else f"(종료 {code}) {out}"
+
+
+def test_a221():
+    print("[A221] 도움말 — --help environment 에 time_limit·scratch_run·strict_accumulation, --help submit 에 --time-limit, "
+          "러너 머리 주석의 SIMULATION_AUTOMATION")
+    env = help_text("environment").splitlines()
+    for key, words in (("time_limit", ["24:00:00", "--time-limit"]),
+                       ("scratch_run", ["enabled", "scratch_base", "cleanup_on_success", "--sequential"]),
+                       ("strict_accumulation", ["degraded_input", "execution.strict_accumulation"])):
+        i = next((k for k, ln in enumerate(env) if ln.strip().startswith(key + " ")), None)
+        body = ""
+        if i is not None:   # 그 키 줄 + 이어지는 줄(깊게 들여 쓴 줄)
+            j = i + 1
+            while j < len(env) and env[j].startswith(" " * 10):
+                j += 1
+            body = "\n".join(env[i:j])
+        check(f"(1) --help environment 에 {key} 줄 — {', '.join(words)}", bool(body) and all(w in body for w in words), body[:400])
+    sub = help_text("submit")
+    check("(2) --help submit 사용 꼴에 --time-limit", "--time-limit" in sub, sub[-600:])
+    cmds = help_text("commands")
+    check("  (2) --help commands 의 submit 줄에도 --time-limit",
+          any("KooChainRun submit runner_config.json" in ln and "--time-limit" in ln for ln in cmds.splitlines()), cmds[:400])
+    head = (CODE / "Runner" / "CumulativeScenarioRunner.py").read_text(encoding="utf-8").split('"""')[1]
+    check("(3) CumulativeScenarioRunner 머리 주석 — SIMULATION_AUTOMATION 이 아니라 KooChainRun prepare(CumulativeDesigner)가 만든 "
+          "runner_config", "SIMULATION_AUTOMATION" not in head and "KooChainRun prepare" in head and "CumulativeDesigner" in head,
+          head[:300])
+
+
+TESTS = {"A218": test_a218, "A224": test_a224, "A222": test_a222, "A221": test_a221}
 
 
 def main():

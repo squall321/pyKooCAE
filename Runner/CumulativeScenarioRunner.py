@@ -2,8 +2,8 @@
 """
 Cumulative Scenario Runner - 독립 실행자
 
-SIMULATION_AUTOMATION에서 생성한 runner_config.json을 읽고
-실제 시뮬레이션을 순차 실행합니다.
+KooChainRun prepare(CumulativeDesigner)가 만든 runner_config.json을 읽고
+실제 시뮬레이션을 순차 실행합니다. 잡 안에서는 KooChainRun run --doe N 이 이 러너를 부른다.
 
 Usage:
     python CumulativeScenarioRunner.py runner_config.json [--resume] [--doe=N]
