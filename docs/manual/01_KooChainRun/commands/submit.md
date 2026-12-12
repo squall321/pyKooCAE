@@ -169,6 +169,7 @@
 11. 요약 출력 + Next steps 안내(status/logs/stop/rerun/diagnose/collect) (`KooChainRun:1918-1938`).
 12. (2026-11-22) 내야 할 잡(일반 모드 = DOE 수, sequential = DOE 가 든 칸 수) 가운데 하나라도 `sbatch` 가 실패하면 요약 뒤에 🔴 줄과 **종료 코드 1**. 이미 낸 잡은 그대로 돈다 — 원인을 고친 뒤 `rerun` 으로 나머지를 낸다. 예전엔 첫 잡 실패만 멈추고 나머지 실패는 `FAILED` 줄만 찍고 종료 코드 0 이었다. batch 모드는 자체 집계 그대로.
 13. (2026-11-22) 표가 없거나 일정이 꺼진 `--sequential` 에서 `--nodes` 가 DOE 수보다 크면 칸을 DOE 수로 줄인다(예전엔 빈 칸에서 IndexError).
+14. (2026-12-12 A212) `environment.scratch_run` 잡 스크립트의 EXIT trap 이 scratch 의 `output/Run_*` 를 **폴더째** NFS `output_dir` 로 되돌리고(`rsync -a …/Run_* <output_dir>/`, 안 되면 `cp -r`) DOE 별 `simulation_index_doe_NNN.json` 사본까지 성공했는지 본다. 하나라도 실패하면 `❌ 결과 복사 실패 — …` 줄·`Scratch 디렉토리 유지: …`(결과의 유일한 사본)·러너가 0(완료)·3(후처리만 실패)이어도 **잡 종료 1**(끝난 DOE 로 보이지 않게). 예전엔 복사 결과를 버리고(`|| true`) 0·3 이면 scratch 를 지웠고, rsync 원천이 `output/Run_*/`(끝 빗금)라 Run 폴더가 아니라 그 안 파일을 `output_dir` 바로 아래에 풀어 덮어(여러 단계·여러 DOE 가 같은 이름으로 겹친다 — `cp` 대안 길만 폴더째) `simulation_index` 의 `folder` 자리에 결과가 없었다. 러너가 실패한 잡(그 밖 종료 코드)은 예전처럼 그 종료 코드·scratch 유지. scratch 아닌 잡 스크립트는 바이트 그대로.
 
 ### 4-5. 실행 순서·칸 수 (v134, `environment.schedule`)
 사전 해석 ENDTIM 표(`scenario.doe_endtim`)가 있고 `environment.schedule` 이 꺼지지 않았으면(없음·`true`·`null` 은 켬) `Runner/DoeSchedule.py` 로 DOE 마다 예상 시간을 셈하고 다음을 한다. DOE 번호·스크립트 이름·`jobs.json` 형식은 그대로다(`jobs.json` 키 순서만 제출 순서).

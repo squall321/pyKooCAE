@@ -697,7 +697,9 @@ def a48_default_digests(kcr, **env):
 
 # 바꾸기 전 코드(ccbf9bb — KooChainRun 잡 스크립트·보조 스크립트는 1974222 와 같다)로 --print-golden 으로 뽑았다
 # A95(2026-12-01): scratch_submit 은 norm(test_kcr_doe_schedule)이 stale lock find 줄을 빼게 된 뒤 그 줄을 지우기 전 코드(c474105)로 다시 뽑았다
-GOLDEN_A48 = {"scratch_submit": "2e17fdc24cb3468632bfca3484ebbd1ddfd8d67260f41e2a5e6503f23365b8ab",
+# A212(2026-12-12, M10): scratch 잡 EXIT trap(Run 폴더째 복사·복사 성공 확인)을 일부러 바꿔 그 커밋 나무로 다시 뽑았다(예전 2e17fdc2…).
+#   trap 밖 줄(squashfuse 정리 줄 포함)이 고치기 전 나무와 같음은 test_pre_deferred_m10 [A212] (6) 이 본다
+GOLDEN_A48 = {"scratch_submit": "0206afd5ebc13100dc5097f772f7c238cd3a6567b9fdfca93833fcd115a843ea",
               "helpers": "9df322ec3b46a2220158b72865c18eaf6d686cd75a814868291876997928c74a"}
 
 

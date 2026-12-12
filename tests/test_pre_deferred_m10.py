@@ -15,6 +15,12 @@
          기본 출력까지 끄다 r2 약속을 깨 되돌렸다(7762fbfa). 같은 시험에서 찾은 것: IMPACT(DWI) 1 단계는 충격체 gmsh 임시 파일
          (temp.brep·temp.geo·temp.msh)도 모델 폴더에 썼다 — 리더가 모델 폴더로 chdir 한 뒤 만든 KooPart 의 path 라, 읽기 전용이면 종료 1·
          같은 모델을 함께 도는 DOE 들이 같은 이름을 덮어썼다(다른 DOE 자리의 충격체를 메시할 수 있다) → 부를 때마다 새 임시 폴더
+  [A212] 누적 submit(KooChainRun _submit_cumulative)의 scratch 잡 스크립트 EXIT trap 이 Run 폴더 복사(rsync || cp || true)·index 복사(cp ||
+         true)의 실패를 버리고 러너 종료 코드 0·3 이면 scratch 를 지웠다(결과의 유일한 사본) — C9 A202(large-scale)와 같은 결함. 게다가
+         rsync 원천이 'output/Run_*/'(끝 빗금)라 Run 폴더를 폴더째가 아니라 그 안 파일을 출력 폴더에 풀어 덮었다(여러 Run 폴더·여러 DOE 가
+         같은 이름으로 겹친다 — cp 대안 길만 폴더째). → Run 폴더째 복사(rsync -a output/Run_* <출력>/)하고 두 복사의 성공을 본다: 실패면
+         '❌ 결과 복사 실패' 줄·scratch 유지·종료 1(러너가 0·3 일 때 — 끝난 DOE 로 보이지 않게). 러너가 실패한 잡은 예전처럼 그 종료 코드·
+         scratch 유지. scratch 아닌 잡 스크립트는 바이트 그대로
 """
 import json
 import os
@@ -343,7 +349,175 @@ def test_a186():
           and got["opt2.txt_files"] == ["model_dump.k", "model_trans.k"], str(got))
 
 
-TESTS = {"A186": test_a186}
+# ── [A212] 누적 submit scratch 잡의 EXIT trap — Run 폴더째 복사·복사 성공 확인 ─────────────────────────────────────
+def sched_t():
+    import test_kcr_doe_schedule as T
+    return T
+
+
+def scratch_rc(tag, cleanup=True, scratch=True):
+    """test_kcr_doe_schedule 의 10 DOE 캠페인(표 없음) + scratch_run → (폴더, runner_config 경로, output_dir)."""
+    T = sched_t()
+    tmp, rcp = T.prepared(f"m10_{tag}", table=False)
+    rc = json.loads(Path(rcp).read_text(encoding="utf-8"))
+    if scratch:
+        rc["environment"]["scratch_run"] = {"enabled": True, "scratch_base": "/scratch", "cleanup_on_success": cleanup}
+    Path(rcp).write_text(json.dumps(rc, indent=1), encoding="utf-8")
+    return tmp, rcp, rc["project"]["output_dir"]
+
+
+def submit_scripts(rcp, tree=None):
+    """누적 submit(가짜 Slurm)이 쓴 잡 스크립트 {이름: 글}. tree 를 주면 그 나무의 KooChainRun·Runner 로(자식 프로세스)."""
+    if tree is None:
+        r = sched_t().run_submit(c5.load_kcr(), rcp)
+        kcr = str(Path(c5.load_kcr().__file__).resolve())
+        return {n: v.replace(kcr, "<KCR>") for n, v in r["files"].items() if n.endswith(".sh")}
+    code = ("import json, sys\nsys.path.insert(0, %r)\nimport test_pre_deferred_c5 as c5\nimport test_kcr_doe_schedule as T\n"
+            "r = T.run_submit(c5.load_kcr(), %r)\n"
+            "print(json.dumps({n: v for n, v in r['files'].items() if n.endswith('.sh')}))\n") % (str(ROOT / "tests"), str(rcp))
+    env = dict(os.environ, C5_ROOT=str(tree), PYTHONDONTWRITEBYTECODE="1")
+    env.pop("SLURM_JOB_ID", None)
+    r = subprocess.run([PY, "-c", code], capture_output=True, text=True, timeout=600, env=env)
+    try:
+        kcr = str((Path(tree) / "KooChainRun").resolve())
+        return {n: v.replace(kcr, "<KCR>") for n, v in json.loads(r.stdout.strip().splitlines()[-1]).items()}
+    except (ValueError, IndexError):
+        return {"<실패>": r.stderr[-600:]}
+
+
+def trap_of(script):
+    """잡 스크립트의 EXIT trap(cleanup 함수 + trap 줄) 글."""
+    ls = script.splitlines()
+    i = next(k for k, ln in enumerate(ls) if ln.startswith("cleanup() {"))
+    j = next(k for k, ln in enumerate(ls) if k > i and ln.startswith("trap cleanup EXIT"))
+    return "\n".join(ls[i:j + 1]) + "\n"
+
+
+def run_trap(trap, out_dir, exit_code, runs=("Run_A", "Run_B"), index=True, prepare=None):
+    """scratch 결과(Run 폴더 runs — 각 DropSet.k·Output/d3hsp, simulation_index.json)를 만들고 trap 만 돈다(러너·정리 줄 없이 — PATH 앞은
+    가짜 Slurm·pkill). → (종료 코드, 출력, scratch 폴더)."""
+    sd = Path(new_tmp("m10_a212_scratch_")) / "DOE_001"
+    for k, run in enumerate(runs):
+        (sd / "output" / run / "Output").mkdir(parents=True)
+        (sd / "output" / run / "DropSet.k").write_text(f"*KEYWORD\n$ {run}\n*END\n")
+        (sd / "output" / run / "Output" / "d3hsp").write_text(f"{run} N o r m a l    t e r m i n a t i o n\n")
+    if index:
+        (sd / "output" / "simulation_index.json").write_text(json.dumps({"runs": list(runs)}))
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    if prepare:
+        prepare(Path(out_dir))
+    sh = Path(sd.parent, "trap.sh")
+    sh.write_text(f"#!/bin/bash\nSCRATCH_DIR={sd}\nORIG_OUTPUT_DIR={out_dir}\nEXIT_CODE={exit_code}\n" + trap + "exit $EXIT_CODE\n")
+    env = dict(os.environ, PATH=f"{c7.fake_bin()['safe']}:{os.environ['PATH']}")
+    env.pop("SLURM_JOB_ID", None)
+    r = subprocess.run(["bash", str(sh)], capture_output=True, text=True, timeout=300, env=env)
+    return r.returncode, r.stdout + r.stderr, sd
+
+
+def nfs_runs_ok(out_dir, runs=("Run_A", "Run_B")):
+    """출력 폴더에 Run 폴더째(각 DropSet.k 글이 제 것)·Output/d3hsp 가 있고 Run 폴더 안 파일이 출력 폴더 바로 아래로 풀리지 않았다."""
+    o = Path(out_dir)
+    return all((o / r / "DropSet.k").is_file() and f"$ {r}" in (o / r / "DropSet.k").read_text() and (o / r / "Output" / "d3hsp").is_file()
+               for r in runs) and not (o / "DropSet.k").exists() and not (o / "Output").exists()
+
+
+def changed_lines(a, b):
+    """두 글의 줄 차이 → (a 에서 빠진 [(줄 번호, 줄)], b 에 들어온 [(줄 번호, 줄)]) — C9 와 같은 꼴."""
+    import difflib
+    al, bl = a.splitlines(), b.splitlines()
+    rem, add = [], []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=al, b=bl, autojunk=False).get_opcodes():
+        if tag != "equal":
+            rem += [(i, al[i]) for i in range(i1, i2)]
+            add += [(j, bl[j]) for j in range(j1, j2)]
+    return rem, add
+
+
+def within(lines, text, spans):
+    """lines 의 줄 번호가 모두 text 의 (시작 표지, 끝 표지) 구간 하나 안에 드는가."""
+    tl = text.splitlines()
+    ranges = []
+    for st, en in spans:
+        i = next((k for k, ln in enumerate(tl) if ln.startswith(st)), None)
+        j = next((k for k, ln in enumerate(tl) if i is not None and k >= i and ln.startswith(en)), None)
+        if i is not None and j is not None:
+            ranges.append((i, j))
+    return all(any(lo <= n <= hi for lo, hi in ranges) for n, _ in lines)
+
+
+def test_a212():
+    print("[A212] 누적 submit scratch 잡 EXIT trap — Run 폴더째 복사·복사 실패면 scratch 유지·종료 1(C9 A202 와 같은 규칙)")
+    tmp, rcp, od = scratch_rc("a212")
+    sh = submit_scripts(rcp)
+    trap = trap_of(sh["run_doe_001.sh"])
+    # (1) 복사 성공 — 러너 0·3: Run 폴더째·index 사본, scratch 정리, 그 종료 코드
+    for code in (0, 3):
+        out = Path(new_tmp("m10_a212_out_")) / "output"
+        rc_, log, sd = run_trap(trap.replace(od, str(out)), out, code)
+        check(f"(1) 러너 {code} · 복사 성공 → 종료 {code} · 출력 폴더에 Run_A·Run_B 폴더째(제 DropSet.k·Output/d3hsp — 예전엔 rsync 끝 빗금으로 "
+              f"안 파일을 출력 폴더에 풀어 덮었다) · simulation_index_doe_001.json · scratch 정리",
+              rc_ == code and nfs_runs_ok(out) and (out / "simulation_index_doe_001.json").is_file() and not sd.exists()
+              and "❌" not in log, f"rc={rc_} {sorted(str(p.relative_to(out)) for p in out.rglob('*'))[:12]} scratch={sd.exists()} " + log[-500:])
+    # (2) Run 폴더 복사 실패(출력 폴더 쓰기 불가 — NFS 권한·쿼터 꼴, 잠금 파일은 미리 있다) — 러너 0·3 이어도 scratch 유지·종료 1
+    def ro_out(o):
+        (o / ".rsync_transfer.lock").write_text("")
+        os.chmod(o, 0o555)
+    for code in (0, 3):
+        out = Path(new_tmp("m10_a212_ro_")) / "output"
+        try:
+            rc_, log, sd = run_trap(trap.replace(od, str(out)), out, code, prepare=ro_out)
+        finally:
+            os.chmod(out, 0o755)
+        left = sorted(str(p.relative_to(sd)) for p in sd.rglob("*") if p.is_file()) if sd.exists() else []
+        check(f"(2) 러너 {code} · Run 폴더 복사 실패 → 종료 1 · '❌ 결과 복사 실패' 줄 · 'Scratch 디렉토리 유지' · scratch 결과 그대로 "
+              f"(예전엔 '복사 완료'·scratch 지움·종료 {code})",
+              rc_ == 1 and "❌ 결과 복사 실패" in log and "Scratch 디렉토리 유지" in log and "output/Run_A/DropSet.k" in left
+              and "output/Run_B/Output/d3hsp" in left, f"rc={rc_} left={left[:6]} " + log[-600:])
+    # (3) index 사본만 실패(출력 폴더에 읽기 전용 simulation_index_doe_001.json) — 종료 1·scratch 유지
+    out = Path(new_tmp("m10_a212_idx_")) / "output"
+
+    def ro_index(o):
+        f = o / "simulation_index_doe_001.json"
+        f.write_text("{}")
+        os.chmod(f, 0o444)
+    rc_, log, sd = run_trap(trap.replace(od, str(out)), out, 0, prepare=ro_index)
+    check("(3) 러너 0 · index 사본(simulation_index_doe_001.json)만 실패 → 종료 1 · ❌ 줄 · scratch 유지(Run 폴더는 복사됨)",
+          rc_ == 1 and "❌ 결과 복사 실패" in log and sd.exists() and nfs_runs_ok(out), f"rc={rc_} " + log[-500:])
+    # (4) 그대로 — 러너 실패(1): 복사는 해 두고 scratch 유지·종료 1, ❌ 복사 줄 없음
+    out = Path(new_tmp("m10_a212_fail_")) / "output"
+    rc_, log, sd = run_trap(trap.replace(od, str(out)), out, 1)
+    check("(4) 러너 1 → 종료 1·scratch 유지(예전 그대로) · Run 폴더는 폴더째 복사 · '❌ 결과 복사 실패' 없음",
+          rc_ == 1 and nfs_runs_ok(out) and sd.exists() and "❌ 결과 복사 실패" not in log, f"rc={rc_} " + log[-400:])
+    # (5) 그대로 — cleanup_on_success false: 복사 성공·러너 0 → 종료 0·scratch 유지 / Run 폴더 없음(러너가 앞에서 끝남): 복사할 것 없이 예전처럼
+    tmp2, rcp2, od2 = scratch_rc("a212_keep", cleanup=False)
+    trap2 = trap_of(submit_scripts(rcp2)["run_doe_001.sh"])
+    out = Path(new_tmp("m10_a212_keep_")) / "output"
+    rc_, log, sd = run_trap(trap2.replace(od2, str(out)), out, 0)
+    out3 = Path(new_tmp("m10_a212_none_")) / "output"
+    rc3, log3, sd3 = run_trap(trap.replace(od, str(out3)), out3, 0, runs=(), index=False)
+    check("(5) cleanup_on_success false: 종료 0·scratch 유지(예전 그대로)·Run 폴더째 · Run 폴더·index 없는 scratch(러너 0): 종료 0·scratch 정리(예전처럼)",
+          rc_ == 0 and sd.exists() and nfs_runs_ok(out) and rc3 == 0 and not sd3.exists() and "❌" not in log3,
+          f"keep rc={rc_} {sd.exists()} · none rc={rc3} {sd3.exists()} " + log3[-300:])
+    # (6) 바이트 — 고치기 전 나무와: scratch 잡 스크립트는 EXIT trap 안 줄만, scratch 아닌 잡 스크립트는 그대로
+    if os.environ.get("M10_ROOT"):
+        return
+    base = Path(os.environ.get("M10_BASE") or "/data/koopark/Test_pre_deferred_20261128/gen_m10base")
+    a, b = submit_scripts(rcp, base), sh
+    bad = []
+    for n in sorted(set(a) | set(b)):
+        rem, add = changed_lines(a.get(n, ""), b.get(n, ""))
+        if not (within(rem, a.get(n, ""), [("# ---- EXIT trap", "trap cleanup EXIT")])
+                and within(add, b.get(n, ""), [("# ---- EXIT trap", "trap cleanup EXIT")])):
+            bad.append((n, rem[:2], add[:2]))
+    check(f"(6) scratch 잡 스크립트 {len(b)}개 — 고치기 전 나무와 다른 줄은 EXIT trap(머리 주석·cleanup) 안뿐", set(a) == set(b) and not bad
+          and all(a[n] != b[n] for n in b), str(bad[:3]) + str(list(a)[:3]))
+    tmp3, rcp3, od3 = scratch_rc("a212_plain", scratch=False)
+    pa, pb = submit_scripts(rcp3, base), submit_scripts(rcp3)
+    check(f"  (6) scratch 아닌 누적 잡 스크립트 {len(pb)}개 = 고치기 전 나무 바이트 그대로", pa == pb and len(pb) >= 10,
+          str([n for n in pb if pa.get(n) != pb[n]][:4]))
+
+
+TESTS = {"A186": test_a186, "A212": test_a212}
 
 
 def main():

@@ -2733,36 +2733,47 @@ with open('$SCRATCH_DIR/runner_config.json', 'w') as f:
 "
 echo "Runner config 생성 완료: $SCRATCH_DIR/runner_config.json"
 
-# ---- EXIT trap: 결과 복사 (성공/실패 모두) ----
+# ---- EXIT trap: 결과 복사 (성공/실패 모두) — 복사가 실패하면 scratch 를 남기고 0 아닌 종료 (A212, C9 A202 와 같은 규칙) ----
 cleanup() {{
     echo ""
     echo "========================================"
     echo "결과 복사: scratch → 원본 위치"
     echo "========================================"
+    COPY_OK=1
 
-    # Run_ 폴더 복사 (순차 전송: flock으로 1개씩 직렬화)
+    # Run_ 폴더째 복사 (순차 전송: flock으로 1개씩 직렬화) — 원천 끝에 빗금을 두면 rsync 가 폴더 안 파일을 출력 폴더에 풀어 덮는다(A212)
     if ls $SCRATCH_DIR/output/Run_* 1>/dev/null 2>&1; then
         mkdir -p $ORIG_OUTPUT_DIR
         echo "rsync 순서 대기 중... DOE {doe_idx}"
-        (
+        if (
             flock -x 200
             echo "rsync 시작: DOE {doe_idx} ($(date))"
-            rsync -a $SCRATCH_DIR/output/Run_*/ $ORIG_OUTPUT_DIR/ 2>/dev/null || \\
-                cp -r $SCRATCH_DIR/output/Run_* $ORIG_OUTPUT_DIR/ 2>/dev/null || true
+            rsync -a $SCRATCH_DIR/output/Run_* $ORIG_OUTPUT_DIR/ 2>/dev/null || \\
+                cp -r $SCRATCH_DIR/output/Run_* $ORIG_OUTPUT_DIR/ 2>/dev/null
+            RC=$?
             echo "rsync 완료: DOE {doe_idx} ($(date))"
-        ) 200>{output_dir}/.rsync_transfer.lock
-        echo "Run 폴더 복사 완료"
+            exit $RC
+        ) 200>{output_dir}/.rsync_transfer.lock; then
+            echo "Run 폴더 복사 완료"
+        else
+            COPY_OK=0
+            echo "❌ 결과 복사 실패 — scratch 의 Run 폴더를 NFS 출력 폴더로 되돌리지 못했다(NFS 쿼터·쓰기 오류 등): $ORIG_OUTPUT_DIR"
+        fi
     fi
 
     # DOE별 simulation_index 복사
     if [ -f "$SCRATCH_DIR/output/simulation_index.json" ]; then
-        cp $SCRATCH_DIR/output/simulation_index.json \\
-           $ORIG_OUTPUT_DIR/simulation_index_doe_{doe_idx:03d}.json 2>/dev/null || true
-        echo "Index 파일 복사 완료: simulation_index_doe_{doe_idx:03d}.json"
+        if cp $SCRATCH_DIR/output/simulation_index.json \\
+           $ORIG_OUTPUT_DIR/simulation_index_doe_{doe_idx:03d}.json 2>/dev/null; then
+            echo "Index 파일 복사 완료: simulation_index_doe_{doe_idx:03d}.json"
+        else
+            COPY_OK=0
+            echo "❌ 결과 복사 실패 — simulation_index_doe_{doe_idx:03d}.json 을 NFS 출력 폴더에 쓰지 못했다: $ORIG_OUTPUT_DIR"
+        fi
     fi
 
-    # Scratch 정리
-    if [ "{'true' if scratch_cleanup else 'false'}" = "true" ] && {{ [ $EXIT_CODE -eq 0 ] || [ $EXIT_CODE -eq 3 ]; }}; then
+    # Scratch 정리 — 결과가 NFS 에 다 갔을 때만(예전엔 복사 결과를 버리고 지웠다 — 결과의 유일한 사본)
+    if [ "{'true' if scratch_cleanup else 'false'}" = "true" ] && {{ [ $EXIT_CODE -eq 0 ] || [ $EXIT_CODE -eq 3 ]; }} && [ $COPY_OK -eq 1 ]; then
         rm -rf $SCRATCH_DIR
         echo "Scratch 디렉토리 정리 완료"
     else
@@ -2773,6 +2784,10 @@ cleanup() {{
     echo "End: $(date)"
     echo "Exit code: $EXIT_CODE"
     echo "========================================"
+    if {{ [ $EXIT_CODE -eq 0 ] || [ $EXIT_CODE -eq 3 ]; }} && [ $COPY_OK -ne 1 ]; then
+        echo "❌ 러너는 종료 코드 $EXIT_CODE 로 끝났지만 결과가 NFS 에 없어 이 잡을 실패(종료 1)로 둔다 — scratch 유지: $SCRATCH_DIR"
+        exit 1
+    fi
 }}
 trap cleanup EXIT
 
