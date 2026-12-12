@@ -256,6 +256,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   같은 상대 경로를 또 붙여 FileNotFoundError traceback(종료 코드 1). 작업 폴더는 그대로 두어 산출은 예전 규칙대로 — 본 모델 출력은 그 덱 옆
   (`sub/model_trans.k`), IMPORT_MERGE_K 병합 출력은 기준 덱 옆, 상대 경로 dynain 의 DTI 출력(`<모델>_dti.k`)은 작업 폴더. 같은 폴더 덱·절대
   경로는 예전 그대로다 — 절대 경로 dynain 은 작업 폴더가 그 dynain 폴더로 옮겨져 `_dti.k` 가 거기 쓰인다(누적 러너가 쓰는 길).
+- **`*PART` 정수 칸의 정수 아닌 수(2026-12-12, 미룬 일 A211)**: `*PART`·`*PART_CONTACT`·`*PART_{OPTION}` 카드 1 의 SECID·MID 가 `1.5`·글자처럼
+  정수로 읽을 수 없으면 예전처럼 0 으로 읽되 키워드별 🔴 한 줄(PID·칸·글 — 출력 파트에 단면·재질이 없다, 덱을 고칠 것), EOSID·HGID·GRAV·
+  ADPOPT·TMID 는 예전처럼 빈 칸(R16 기본값)으로 읽고 ⚠️ 한 줄. 출력·종료 코드는 그대로. 예전엔 알림이 없었다(A146·A169 의 KooDynaInt 길을
+  타지 않았다). 정수값 실수(`1.0`)는 예전처럼 정수로 읽고 알리지 않는다.
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임한다. 각 모드의 옵션 키·기본값·사례는
   `KooMeshModifier --help <모드>`(정본 — 사례는 `tests/test_cli_help.py` 가 파서로 읽어 확인)를,
   세부 동작은 4절 표의 모드별 문서를 볼 것.

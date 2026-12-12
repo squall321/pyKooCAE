@@ -13,6 +13,7 @@
          빈 칸으로, 덱 숫자는 그대로
   [A210] (리뷰 M05) 하위 폴더 상대 경로 덱(IMPORT_MERGE_K ImportFile imp/imp.k·*Inputfile sub/model.k·DTI DynainPath Output/dynain)이
          FileNotFoundError traceback 으로 멈췄다(리더가 덱 폴더로 옮긴 뒤 같은 상대 경로를 또 붙임) → 작업 폴더를 옮기지 않고 절대 경로로
+  [A211] (리뷰 M03) *PART 의 SECID·MID '1.5' 가 알림 없이 0 → 값은 예전대로, SECID·MID 🔴·그 밖 정수 칸 ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -304,9 +305,31 @@ def a210():
               r.returncode == 0 and R.no_tb(r.stdout + r.stderr) and want.exists(), f"rc {r.returncode} {(r.stdout + r.stderr)[-300:]}")
 
 
+
+# ── A211 *PART 정수 칸의 정수 아닌 수 ─────────────────────────────────────────────────────────────────────────────
+def a211():
+    print("[A211] *PART SECID·MID 의 '1.5' — 예전처럼 0 으로 읽되 🔴, 그 밖 정수 칸(HGID 등)은 ⚠️(출력·종료 코드 예전 그대로)")
+    deck = ("*KEYWORD\n" + R.node_block(R.cubes(2)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9)
+            + "*PART\npartA\n" + f10(1, "1.0", "1.5", 0, 0, 0, 0, 0)           # SECID 1.0(정수값 — 알리지 않음) · MID 1.5
+            + "*PART\npartB\n" + f10(2, 1, 2, "", "2.5", 0, 0, 0)               # HGID 2.5
+            + R.SOLID1 + R.ELASTIC + "*MAT_ELASTIC\n" + f10(2, "7.85E-09", 210000.0, 0.3) + "*END\n")
+    d, rc, log = R.run("a211", {"model.k": deck})
+    out = R.read(d, "model_trans.k")
+    pc = R.part_cards(out)
+    red = [ln for ln in log.splitlines() if "🔴" in ln and "*PART" in ln and "MID '1.5'" in ln]
+    warn = [ln for ln in log.splitlines() if "⚠️" in ln and "*PART" in ln and "HGID '2.5'" in ln]
+    check("[A211] 출력은 예전 그대로 — PID 1 SECID 1·MID 0, 종료 코드 0", rc == 0 and pc.get(1) == (1, 0), f"rc {rc} {pc}")
+    check("[A211] MID '1.5' 를 0 으로 읽었다고 🔴 한 줄(PID·칸·글)", len(red) == 1 and "PID 1" in red[0], f"{red}")
+    check("[A211] HGID '2.5' 는 ⚠️ 한 줄(빈 칸·기본값으로 읽음)", len(warn) == 1 and "PID 2" in warn[0], f"{warn}")
+    check("[A211] 정수값 '1.0' 은 알리지 않는다", not any("'1.0'" in ln and "*PART" in ln for ln in log.splitlines()), log[-400:])
+    d, rc, log = R.run("a211_clean", {"model.k": R.cube_deck()})
+    check("[A211] 정수 칸이 바른 덱은 알림 없음", rc == 0 and not any("*PART" in ln and ("🔴" in ln or "⚠️" in ln) for ln in log.splitlines()),
+          log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213, a209, a210):
+    for f in (a208, a213, a209, a210, a211):
         if only and f.__name__ not in only:
             continue
         try:

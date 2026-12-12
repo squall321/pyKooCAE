@@ -1579,6 +1579,19 @@ class KooDynaImporter():
                 v = _whole_int(s)
                 return "" if v is None else v
 
+        # 카드 1 의 정수 칸(SECID·MID — 빈 칸 0, EOSID~TMID — 빈 칸 빈 칸)에 정수로 읽을 수 없는 글('1.5'·글자)이 있으면 예전처럼
+        # 0·빈 칸으로 읽되 알린다 — 예전엔 알림 없이 0 이라 출력 파트의 재질·단면이 사라졌다(미룬 일 A211, A146·A169 와 같은 알림 길)
+        odd = []   # (키워드, PID, 칸 이름, 글, 읽은 값)
+        _FIELDS = ("SECID", "MID", "EOSID", "HGID", "GRAV", "ADPOPT", "TMID")
+
+        def _part_card1(kw, pid, part):
+            vals = [_part_int_or_blank(part[2], 0), _part_int_or_blank(part[3], 0)] + [_part_int_or_empty(part[k]) for k in range(4, 9)]
+            for k, name in enumerate(_FIELDS):
+                s = str(part[2 + k]).strip() if part[2 + k] is not None else ""
+                if s and not re.fullmatch(r"[+-]?[0-9]+", s) and _whole_int(s) is None:
+                    odd.append((kw, pid, name, s, vals[k]))
+            return vals
+
         if modePart == "PART":
             parts = partKeyword.getPartList()
             for part in parts:
@@ -1592,13 +1605,7 @@ class KooDynaImporter():
                     continue
                 if id > maxID:
                     maxID = id
-                secid = _part_int_or_blank(part[2], 0)
-                mid = _part_int_or_blank(part[3], 0)
-                eosid = _part_int_or_empty(part[4])
-                hgid = _part_int_or_empty(part[5])
-                grav = _part_int_or_empty(part[6])
-                adpopt = _part_int_or_empty(part[7])
-                tmid = _part_int_or_empty(part[8])
+                secid, mid, eosid, hgid, grav, adpopt, tmid = _part_card1("PART", id, part)
                 elementManager = ElementManager(self.nodeManager,id)
                 self.partManager.CreatePart(id, name, secid, mid, eosid, hgid, grav, adpopt, tmid, self.nodeManager,elementManager)
                 self.elementManager[id] = elementManager
@@ -1616,9 +1623,7 @@ class KooDynaImporter():
                 if id > maxID:
                     maxID = id
                 elementManager = ElementManager(self.nodeManager, id)
-                newPart = self.partManager.CreatePart(id, name, _part_int_or_blank(part[2], 0), _part_int_or_blank(part[3], 0),
-                                                      _part_int_or_empty(part[4]), _part_int_or_empty(part[5]), _part_int_or_empty(part[6]),
-                                                      _part_int_or_empty(part[7]), _part_int_or_empty(part[8]), self.nodeManager, elementManager)
+                newPart = self.partManager.CreatePart(id, name, *_part_card1("PART_CONTACT", id, part), self.nodeManager, elementManager)
                 created = newPart if newPart is not None else self.partManager.parts.get(id)
                 if created is not None:
                     created.dynaPartKeyword = "*PART_CONTACT"
@@ -1641,9 +1646,7 @@ class KooDynaImporter():
                 if id > maxID:
                     maxID = id
                 elementManager = ElementManager(self.nodeManager, id)
-                newPart = self.partManager.CreatePart(id, name, _part_int_or_blank(part[2], 0), _part_int_or_blank(part[3], 0),
-                                                      _part_int_or_empty(part[4]), _part_int_or_empty(part[5]), _part_int_or_empty(part[6]),
-                                                      _part_int_or_empty(part[7]), _part_int_or_empty(part[8]), self.nodeManager, elementManager)
+                newPart = self.partManager.CreatePart(id, name, *_part_card1(kw, id, part), self.nodeManager, elementManager)
                 created = newPart if newPart is not None else self.partManager.parts.get(id)
                 if created is not None:
                     created.dynaPartKeyword = "*" + kw
@@ -1651,6 +1654,17 @@ class KooDynaImporter():
                     if piKeyword.inertia:
                         created.inertiaCards = part[9]
                 self.elementManager[id] = elementManager
+        for kw in dict.fromkeys(o[0] for o in odd):
+            for core in (True, False):   # SECID·MID 는 🔴(그 파트에 단면·재질이 없다), 나머지는 ⚠️ — 출력·종료 코드는 예전 그대로
+                rows = [o for o in odd if o[0] == kw and (o[2] in ("SECID", "MID")) == core]
+                if not rows:
+                    continue
+                desc = " · ".join(f"PID {pid} {name} '{s}'" for _, pid, name, s, _ in rows[:5]) + (f" 외 {len(rows) - 5}개" if len(rows) > 5 else "")
+                if core:
+                    print(f"  🔴 *{kw}: SECID·MID 칸을 정수로 읽을 수 없어 0 으로 읽었다 — {desc} — 출력 파트의 단면·재질 번호가 0 이라 "
+                          f"그 파트에 단면·재질이 없다(R16 *PART SECID·MID 는 I 칸 — 덱을 고칠 것)")
+                else:
+                    print(f"  ⚠️ *{kw}: 정수 칸을 정수로 읽을 수 없어 빈 칸(기본값)으로 읽었다 — {desc} (R16 *PART 의 그 칸은 I 칸 — 덱 확인)")
         if modePartComposite == "PART_COMPOSITE":
             parts = partCompositeKeyword.getPartList()
             opts = getattr(partCompositeKeyword, "optcards", None) or []
