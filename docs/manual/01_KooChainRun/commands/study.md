@@ -1,0 +1,181 @@
+<!-- KooChainRun study 하위 명령(설계 연구 — 묻고 답하기·최적화기·KPI·핫스폿) 매뉴얼 -->
+# KooChainRun study
+
+## 1. 목적 / 개요
+
+`KooChainRun study` 는 설계 연구(design study)를 돌리는 하위 명령 묶음이다(PK-RL1·PK-RL3, 2026-12-12). 후보를 내고(ask), 평가를 받아(tell),
+다음 후보를 고르는 바퀴가 코드로 돈다 — LLM 은 반복마다 불리지 않고 목표·설계 공간을 정하고 결과를 읽기만 한다(포털 계약 v0.2 §0-1).
+
+- 정본 계약: 포털 `docs/cad-revision-loop/contract.md` v0.2 — §7 변수·후보·평가, §9 핫스폿, §10 연구, §11 응답 크기.
+- 계획·결정: `docs/design_study_20261212/{PLAN,checklist,context-notes}.md`.
+- 코드: `Runner/StudyLedger.py`(원장) · `StudySampler.py`(lhs·sobol·grid) · `StudyOptimizer.py`(bo·cmaes·none) · `StudyEvaluator.py`(평가기 접점·
+  가짜 평가기·run 바퀴) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
+- 시험: `tests/test_design_study_pkrl.py`.
+
+---
+
+## 2. 입력 옵션 · 인자 (표)
+
+| 하위 명령 | 인자 · 옵션 | 바꾸나 | 하는 일 |
+|---|---|---|---|
+| `create` | `<연구폴더> --spec 정의.json\|-` | 바꾼다 | 정의(계약 §10)를 검사해 `study.json` 을 쓴다. 같은 폴더에 같은 정의면 그대로(`created: false`), 다른 정의면 `exists` |
+| `ask` | `<연구폴더> [--n 1]` | 읽기 | 다음 후보 n 개(계약 §7 후보 꼴) — 줄 선 후보(llm·human)가 먼저. **원장을 바꾸지 않는다** — 같은 원장이면 같은 후보 |
+| `tell` | `<연구폴더> --input 평가.json\|- [--source llm\|human]` | 바꾼다 | 평가(계약 §7 평가 꼴)를 원장에 덧붙인다. 평가 없이 후보만 보내면 줄에 선다 |
+| `run` | `<연구폴더> [--iterations N]` | 바꾼다 | 평가기로 묻고·평가하고·적기를 예산(또는 N 평가)까지. 끊겨도 다시 띄우면 원장에서 잇는다 |
+| `status` | `<연구폴더> [--view summary\|full]` | 읽기 | summary 는 1,500자 안 — 상태·평가 수·남은 예산·지금 최선(다목적은 파레토 앞 위 5)·수렴·마지막 평가·다음 명령 |
+| `result` | `<연구폴더> [--cursor C] [--sort seq\|best] [--status all\|done\|failed]` | 읽기 | 평가 표 한 쪽 20줄 + `next_cursor`·`total` |
+
+- 출력은 표준 출력에 **JSON 한 줄**이다. 오류는 `{"error": 짧은 낱말, "why": 한 줄, "next": 다음 명령}` 과 끝 코드 1, 성공은 0.
+  오류 낱말: `no_study` · `bad_spec` · `exists` · `bad_input` · `bad_values` · `busy`(다른 run 이 돈다) · `no_evaluator` · `not_ready` · `usage` · `internal`.
+- MCP(PK-RL5, SmartTwinMCP)는 이 CLI 를 그대로 싣는다 — 이름 `study_create` · `study_ask` · `study_tell` · `study_run` · `study_status` · `study_result`.
+  바꾸는 명령(`create`·`tell`·`run`)은 destructiveHint, 읽기 명령(`ask`·`status`·`result`)은 readOnlyHint(`Runner/StudyCli.py` 의 `MUTATING`·`READ_ONLY`).
+
+### 2-1. 정의(`--spec`)
+
+```json
+{"study": {"objectives": [{"kpi": "max_vm_part4", "goal": "min"}],
+           "constraints": [{"kpi": "mass_g", "op": "<=", "value": 150}],
+           "variables": [{"name": "rib_t", "owner": "dynaforge", "kind": "deck_param", "target": "pid:4", "param": "thickness",
+                          "unit": "mm", "bounds": [0.8, 2.0], "baseline": 1.0, "integer": false},
+                         {"name": "mat", "kind": "deck_param", "target": "pid:4", "param": "mid", "choices": ["MAT_A", "MAT_B"]}],
+           "budget": {"evals": 40, "core_h": 200}, "sampler": "lhs", "optimizer": "bo"},
+ "seed": 7, "n_init": 6, "settings": {"bo": {"xi": 0.0}},
+ "evaluator": {"kind": "fake", "kpis": {"max_vm_part4": {"func": "branin", "unit": "MPa"},
+                                        "mass_g": {"func": "linear", "coef": {"rib_t": 50}, "const": 60, "unit": "g"}}}}
+```
+
+| 칸 | 뜻 · 기본값 |
+|---|---|
+| `study.variables` | 계약 §7 변수 — `bounds`(수, `integer` true 면 정수) 또는 `choices`(고르기 — 재질 등) 가운데 하나. 이름 `[a-z0-9_]{1,40}`. 다른 칸(owner·target·param·unit·baseline)은 그대로 싣는다 |
+| `study.objectives` | `[{kpi, goal: min\|max}]` 하나 이상 |
+| `study.constraints` | `[{kpi, op: <=\|>=\|<\|>, value}]` — 기준값은 사람이 준 값(계약 v0.2 §10) |
+| `study.budget` | `evals`(평가 줄 수 — 실패 포함) 필수, `core_h`(평가의 `cost.core_h` 합) 선택 |
+| `study.sampler` | `lhs`(기본) · `sobol` · `grid` — scipy.stats.qmc |
+| `study.optimizer` | `bo`(기본) · `cmaes`(목적 하나만) · `none`(표본만) |
+| `seed` | 기본 0 — study.json `settings.seed` 에 적는다 |
+| `n_init` | 초기 표본 수 — 기본 max(4, 2×변수 수 + 1)(예산 넘지 않게), `none` 은 예산 |
+| `settings` | `bo`: `xi`(EI 개선 문턱, 표준화 단위, 기본 0) · `restarts`(GP 시작점, 3) · `pool`(획득 함수 무작위 점, 2048) · `starts`(L-BFGS-B 시작점, 5) · `rho`(ParEGO 증강 0.05). `cmaes`: `sigma0`(단위 상자, 0.3) · `popsize`(기본 4+⌊3 ln d⌋). 만들 때 기본값을 채워 적는다 |
+| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr` · `kmm_recipe_kcr`(PK-RL2 자리 — `run` 은 `not_ready`, `ask`·`tell` 로 쓴다) · 없음(바깥 평가 — `ask`·`tell`) |
+| `study.id` | 주지 않으면 정의(id 뺀 study·settings·evaluator)의 sha256 앞 12자 |
+
+### 2-2. 후보 · 평가 · tell 입력
+
+- 후보(계약 §7): `{"id": "<값 지문 12>", "values": {...}, "source": "lhs|sobol|grid|bo|cmaes|llm|human"}`.
+  id = 변수 이름 차례 `[[이름, 정규화한 값], …]`(JSON, 구분자 `,` `:`)의 sha256 앞 12자. 정수는 반올림, 실수는 유효숫자 6, 고르기는 그 값. 같은 값이면 같은 id.
+- tell 입력은 목록 또는 `{"evaluations": [...]}`. 줄 하나는 `{"candidate": {values, source[, id]}, "evaluation": {kpis, status, why, deck, runs, cost}}`
+  (계약 §7 짝 꼴) 또는 평가 칸을 줄에 바로 둔 꼴. `candidate` 가 id 글뿐이면 원장에 있는(줄 선) 후보에서만 찾는다 — ask 가 준 후보를 그대로 돌려보낸다.
+- `evaluation` 없이 `candidate` 만 보내면 줄에 선다(source `llm`·`human` — `--source` 가 기본 출처). 다음 ask·run 이 먼저 낸다.
+- 받는 규칙: 같은 id 의 done 은 다시 받지 않는다(앞 결과). failed 뒤 failed 는 건너뛰고 failed 뒤 done 은 받는다(평가 수는 둘 다 센다).
+  id 가 값의 지문과 다르거나, 값이 경계·고르기 밖이거나, KPI 이름이 꼴 밖이면 건너뛴다(`skipped` 에 까닭). 기준·판정은 연구 제약으로 다시 잰다.
+
+### 2-3. 원장(연구 폴더)
+
+| 파일 | 내용 |
+|---|---|
+| `study.json` | `{"format": "pykoocae-study", "version": 1, "study": {§10}, "settings": {seed, n_init, bo\|cmaes}, "evaluator", "created_at"}` — create 가 한 번 쓴다 |
+| `evaluations.jsonl` | 덧붙이기 — 줄마다 `{"seq", "kind": "eval"\|"queued", "at", "via": "run"\|"tell", "candidate", "evaluation"}` |
+| `.evaluations.lock` | fcntl 잠금(simulation_index 와 같은 꼴 — NFS EBADF 면 같은 경로를 다시 연다, 지우지 않는다) |
+| `.run.lock` | run 하나만 — 잡은 프로세스가 죽으면 풀린다 |
+
+연구 폴더는 캠페인(KCR project_dir) 아래 NFS(`/data/...`)에 둔다 — 계산·로그인 노드가 같이 읽는다. 사람 이메일은 싣지 않는다(계약 §1).
+
+---
+
+## 3. 사용 예제
+
+```bash
+# 가짜 평가기로 끝까지(시험·시연)
+KooChainRun study create /data/<사용자>/Campaign/study_rib --spec spec.json
+KooChainRun study run    /data/<사용자>/Campaign/study_rib
+KooChainRun study status /data/<사용자>/Campaign/study_rib
+KooChainRun study result /data/<사용자>/Campaign/study_rib --sort best
+
+# 바깥 평가(평가기 없음 또는 PK-RL2 자리) — 묻고 답하기
+KooChainRun study ask  /data/<사용자>/Campaign/study_rib --n 4      # → {"candidates": [...]}
+KooChainRun study tell /data/<사용자>/Campaign/study_rib --input evals.json
+
+# LLM 이 후보를 직접 넣기(최적화기와 섞어 쓴다)
+echo '[{"candidate": {"values": {"rib_t": 1.3, "mat": "MAT_B"}}}]' | \
+  KooChainRun study tell /data/<사용자>/Campaign/study_rib --input - --source llm
+```
+
+summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자):
+
+```json
+{"study":"…","state":"done","optimizer":"bo","sampler":"lhs","objectives":["min max_vm_part4","min max_eps_part4","min peak_acc"],
+ "constraints":["mass_g<=250","energy_ratio<=1.02"],"evals":{"used":30,"done":27,"failed":3,"queued":0,"budget":30,"left":0},
+ "best":null,"pareto":{"n":7,"top":[{"id":"…","kpis":{…}},…]},"converge":{"front_at":29,"since_front":1},
+ "last":{"id":"…","status":"done","why":null},"next":"KooChainRun study result … --sort best","truncated":false}
+```
+
+---
+
+## 4. 동작 원리 (코드 근거)
+
+1. **원장에서 상태를 다시 짓는다** — 모든 명령이 `evaluations.jsonl` 을 읽어 상태(`StudyState`)를 짓는다. 평가 수(예산)는 평가 줄 수(실패 포함),
+   후보마다 유효한 평가는 done 이 failed 보다 앞선다. `\n` 으로 끝나지 않은 꼬리(쓰다 끊긴 줄)는 읽을 때 빼고 다음 덧붙이기 전에 잘라 낸다.
+2. **후보 내기(`StudyOptimizer.propose`)** — 줄 선 후보 먼저, 그다음 최적화기. 이미 본 id(평가·줄 선)는 다시 내지 않는다.
+   - `none`: 표본(예산 수만큼 — lhs 면 예산 전체가 한 LHS) 차례. 정수·고르기로 겹쳐 모자라면 씨앗을 바꾼 표본으로 더한다.
+   - `bo`: 처음 `n_init` 은 표본, 그다음 GP(Matérn 5/2, 축마다 길이, 하이퍼매개변수는 음의 주변 로그 우도를 L-BFGS-B 로 — 시작점 여럿) +
+     기대 개선(EI). 제약마다 GP 를 두고 실현 확률 P(제약 지킴)을 곱한다 — 실현된 평가가 없으면 실현 확률만 키운다. 다목적은 매번 씨앗으로 뽑은
+     가중치의 증강 Tchebycheff 스칼라화(ParEGO). 한 번에 여럿은 kriging believer. 획득 함수는 무작위 점 + 좋은 점 둘레 점에서 고른 시작점으로 L-BFGS-B.
+   - `cmaes`: 처음 `n_init` 은 표본, 그다음 그중 최선에서 (μ/μ_w, λ)-CMA-ES(단위 상자 반사 경계). 세대 g 의 점은 씨앗 (seed, g) 로 뽑고, 원장으로
+     세대를 처음부터 다시 돌려 지금 세대의 아직 평가 안 된 점을 낸다. 세대 안 차례는 제약 지킴 → 목적, 어김 → 어긴 정도.
+   - 씨앗이 원장 크기와 함께 정해져 **같은 원장·같은 씨앗이면 같은 후보**다(ask 를 두 번 불러도 같다, 끊고 다시 띄운 run 이 같은 차례로 잇는다).
+3. **실패** — 평가 하나가 실패(`status failed` 또는 평가기 예외)하면 까닭 한 줄과 함께 원장에 남고 연구는 계속 간다. 실패점·목적을 모르는 평가는
+   학습에서 빠진다. 평가기가 없거나(`no_evaluator`) 준비 전이면(`not_ready`) run 은 원장에 아무것도 쓰지 않고 멈춘다.
+4. **run** — `.run.lock` 을 잡고(3 초 기다려 안 되면 `busy`) 예산·횟수까지 `propose → 평가 → tell` 을 되풀이한다. 평가기의 `batch`(덱 짓기 op 가
+   후보 N 개를 한 번에 지을 때)만큼 한 번에 묻는다.
+5. **요약·표** — summary 가 1,500자를 넘으면 파레토 줄 수 → 마지막 평가 → 최선 값 칸 → 목적·제약 목록 → 긴 글 차례로 줄이고 `truncated: true`(계약 C8).
+
+### 4-1. KPI(`Runner/StudyKpi.py` — PK-RL3)
+
+이름 `<축>[_part<N>]`(계약 v0.2 §7 — DynaForge auto_result kpis 와 같은 꼴, 계약 v0.1 예시 `_pid<N>` 도 같은 뜻). 값 `{"value", "unit", "criterion",
+"verdict"}` — 값이 null(미계측)이면 verdict `unknown` + `reason`, 기준이 없으면 verdict null, 최대가 난 자리는 `where: {pid, run}`.
+
+| 축 | deep(report.brief.json → result.json) | impact report.json | sphere report.json |
+|---|---|---|---|
+| `max_vm` | parts[].peak.von_mises · key.max_von_mises | 자리×파트 peak_stress 최대 | 런×파트 peak_stress 최대 |
+| `max_eps` | parts[].peak.plastic_strain(null 은 brief reason → result.json peak_strain_reason → Q-NO-PLASTIC) | peak_strain(탄성 파트는 part_plasticity false → unknown) | peak_plastic_strain |
+| `max_disp` | peak.displacement · key.max_displacement | peak_disp | peak_disp |
+| `peak_acc` | peak.acceleration(덱 단위 mm/s² 등) | — | — |
+| `peak_g` | — (unknown) | peak_g (G) | peak_g (G) |
+| `max_p1`·`min_p3` | peak.max_principal·min_principal | — | — |
+| `min_sf` | limits.safety_factor · key.min_safety_factor | — | — |
+| `mass_g` | d3hsp(run d3plot 옆) summary of mass × 단위계(ton-mm-s → 1e6) | 리포트 옆에 d3hsp 가 있을 때만 | 리포트 옆에 d3hsp 가 있을 때만 |
+| `energy_ratio` | result.json glstat.energy_ratio 최대(glstat 없으면 unknown) | — | — |
+
+### 4-2. 핫스폿(계약 §9)
+
+`StudyKpi.hotspots(산출, top=N, quantity=…, deck=…, run=…)` → `{"hotspots": [{deck, pid, elem, xyz_mm, quantity, value, unit, time_ms, run}…],
+"source", "quantity", "available", "total", "reason"}`. 값이 null 인 칸이 있는 핫스폿에는 `reason` 한 줄이 붙는다.
+
+- 군집(deep `--hotspot-clusters` — scenario `postprocess.hotspot_clusters true`)이 있으면 군집마다 하나: `elem` = peak_element_id, `xyz_mm` = 군집 중심
+  (KooD3plotReader HotspotClusterAnalyzer 가 d3plot 처음 형상 절점으로 잰 값), `value` = stress_max, `time_ms` = peak_time × (s → ms).
+- 군집이 없으면 파트 피크: deep 은 `elem` = brief parts[].peak.von_mises.element_id(없으면 analysis_result.json 피크 상태 max_element_id·
+  peak_element_tensors), `xyz_mm` null.
+- **요소 번호는 deep 산출에만 있다**(Post v59·v60 실측): brief `parts[].peak.von_mises.element_id`·`key.max_von_mises.element_id`, analysis_result.json
+  `stress_history[]·strain_history[].data[].max_element_id`·`peak_element_tensors[].element_id`·`hotspot_clusters[].clusters[].peak_element_id`.
+  result.json 에는 없다(절점 `peak_disp_node` 만). sphere·impact 리포트에도 없어 그 핫스폿은 같은 런의 deep 산출에서 채운다 — sphere 는
+  `<test_dir>/analysis_results/<런>`·`<test_dir>/output/<런>/Output/report`, impact 는 `deep_dirs={자리: deep 폴더}` 로 넘긴 자리.
+  못 찾으면 `elem` null + reason「이 리포트에는 요소 번호 없음 — 그 런의 deep 산출에서」.
+
+---
+
+## 5. 주의사항 · 한계
+
+- 실제 평가 사슬(DynaForge op 덱 짓기 → KCR 시나리오 → KPI)은 PK-RL2 몫이다 — 지금 `dynaforge_kcr`·`kmm_recipe_kcr` 는 이름만 있고 `run` 은 `not_ready`.
+- 고르기(`choices`) 변수는 최적화기 안에서 차례 칸으로 본다(순서가 없는 재질도 순서로) — 원-핫 커널은 다음 판 과제.
+- `cmaes` 는 목적 하나만(다목적은 `bo`·`none`). 다목적 획득 함수는 ParEGO 이고 EHVI 는 다음이다.
+- ask 는 원장을 바꾸지 않으므로 바깥 일꾼 여럿이 따로 ask(1) 하면 같은 후보를 받는다 — 한 번에 ask(n) 해서 나눈다.
+- `peak_acc` 는 덱 단위(mm/s² 등) 그대로, `peak_g` 는 impact·sphere 가 낸 G 그대로 — 둘을 섞지 않는다.
+- 핫스폿 `xyz_mm` 은 d3plot 처음 형상이다. 누적 사슬의 둘째 단계부터는 앞 단계 dynain 형상이 처음 형상이라 CAD 면 대응에는 원래 덱의
+  요소 자리를 다시 재는 쪽(DynaForge 꼴)이 맞다.
+
+---
+
+## 6. 개발 현황
+
+**구현됨(PK-RL1·PK-RL3, 2026-12-12)** — 여섯 하위 명령, 원장·잠금·다시 짓기, lhs·sobol·grid, bo·cmaes·none, 제약·다목적, 실패 기록, llm·human 후보,
+정수·고르기 변수, KPI·핫스폿 꼴. 시험 `tests/test_design_study_pkrl.py`(K1·K3·K4·KPI 실산출 대조 포함).
+**남음** — PK-RL2(실제 평가 사슬), PK-RL4(KMM 레시피 매개변수 = deck_param), PK-RL5(SmartTwinMCP 노출), PK-RL6(평가마다 RunProvenance·비용 어림 — 원장 칸 `cost.core_h` 는 있다).
