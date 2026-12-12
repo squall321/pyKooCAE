@@ -13,6 +13,10 @@
          submit --mode large-scale·validate-scenario --mode large-scale 이 🔴 한 줄(시나리오 id·나눠 내라)·종료 1, sbatch·배열
          스크립트·runid 폴더·jobs.json 없음. 시나리오마다 다른 폴더는 jobs.json DOE 기록·rerun·status·health·종합 리포트가 한 시나리오만
          보아 둘째 시나리오가 조용히 빠지므로 쓰지 않았다. 한 시나리오 large-scale·누적 submit·--mode 없는 validate-scenario 는 그대로
+  [A202] (리뷰 r12) scratch_run 배열 작업의 EXIT trap 이 scratch → NFS 복사(rsync || cp || true)의 실패를 버리고 종료 0 이면 scratch 를
+         지웠다 — NFS 엔 .lock 만(scratch 에 쓴 .lock 이 함께 복사) → 복사 성공을 보고 실패면 ❌ 한 줄·scratch 유지·종료 1, .lock 은 복사가
+         된 뒤 trap 이 NFS 에(같은 글 꼴). 판정: 복사 실패·성공·cleanup_on_success false·앞에서 실패, 배열 스크립트 바이트(고치기 전 나무와
+         — scratch 는 trap·Lock 블록 줄만, scratch 아닌 것은 같다)
 """
 import json
 import os
@@ -120,7 +124,140 @@ def test_a197():
           f"code={code4} {red_lines(out4)} {out4[-400:]}")
 
 
-TESTS = {"A197": test_a197}
+# ── 고치기 전 나무와 배열 스크립트 바이트 대조 ─────────────────────────
+BASE = Path(os.environ.get("C9_BASE") or "/data/koopark/Test_pre_deferred_20261128/c9_base")
+
+
+def script_of(tree, rcp, data, step=1, env=None):
+    """tree 의 LargeScaleDOEManager 로 단계 step 배열 스크립트 글(write_only — sbatch·runid 폴더 없음, 노드 1 × 1·ncpu 1)."""
+    import subprocess
+    code = (f"import sys\nsys.path.insert(0, {str(tree)!r})\nfrom Runner.LargeScaleDOEManager import LargeScaleDOEManager\n"
+            f"m = LargeScaleDOEManager({str(rcp)!r}, data_root={str(data)!r}, nodes=1, jobs_per_node=1, ncpu_per_job=1)\n"
+            f"p = m.submit_step_array_job(m.scenarios[0], {step}, 0, 0, None, write_only=True)\n"
+            f"print(open(p, encoding='utf-8').read(), end='')\n")
+    e = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    e.pop("KCR_HEALTH", None)          # t1 이 시험 프로세스에 둔 off 는 넘기지 않는다 — env 로 준 값만
+    e.update(env or {})
+    r = subprocess.run([PY, "-c", code], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, env=e)
+    return r.stdout if r.returncode == 0 else f"<실패 rc {r.returncode}> {r.stderr[-400:]}"
+
+
+def script_pair(rcp, data, step=1, env=None):
+    """(고치기 전 나무 BASE 의 배열 스크립트 글, 시험 나무 CODE 의 글) — 같은 runner_config·데이터 루트."""
+    return script_of(BASE, rcp, data, step, env), script_of(CODE, rcp, data, step, env)
+
+
+def changed_lines(a, b):
+    """두 글의 줄 차이 → (a 에서 빠진 [(줄 번호, 줄)], b 에 들어온 [(줄 번호, 줄)])."""
+    import difflib
+    al, bl = a.splitlines(), b.splitlines()
+    rem, add = [], []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=al, b=bl, autojunk=False).get_opcodes():
+        if tag != "equal":
+            rem += [(i, al[i]) for i in range(i1, i2)]
+            add += [(j, bl[j]) for j in range(j1, j2)]
+    return rem, add
+
+
+def within(lines, text, spans):
+    """lines 의 줄 번호가 모두 text 의 (시작 표지, 끝 표지) 구간 하나 안에 드는가 — 끝 표지 None 은 글 끝."""
+    tl = text.splitlines()
+
+    def span(s, e):
+        i = next((k for k, ln in enumerate(tl) if ln.startswith(s)), None)
+        j = len(tl) - 1 if e is None else next((k for k, ln in enumerate(tl) if k >= (i or 0) and ln.startswith(e)), None)
+        return (i, j) if i is not None and j is not None else None
+    ranges = [r for r in (span(s, e) for s, e in spans) if r]
+    return all(any(lo <= n <= hi for lo, hi in ranges) for n, _ in lines)
+
+
+# ── [A202] scratch_run — 결과 복사가 실패하면 scratch 를 남기고 0 아닌 종료, .lock 은 복사가 된 뒤 NFS 에 ─────────────────────────
+def files_under(d):
+    return sorted(str(p.relative_to(d)) for p in Path(d).rglob("*") if p.is_file())
+
+
+def scratch_campaign(tag, steps=1, cleanup=True, extra_env=None):
+    """보드·칩 모델 · 각도 하나 · DROP × steps · scratch_run 켬 → submit --mode large-scale → (폴더, runner_config, scratch 뿌리,
+    프로젝트 폴더, 데이터 루트, submit 종료 코드)."""
+    sb = new_tmp(f"c9_{tag}_scratch_")
+    env = {"scratch_run": {"enabled": True, "scratch_base": sb, "cleanup_on_success": cleanup}, **(extra_env or {})}
+    tmp, rcp, rc = c7.chain_campaign(f"c9{tag}", steps, env=env)
+    data, proj, out, code = c7.ls_submit(tmp, rcp)
+    return tmp, rcp, sb, proj, data, code
+
+
+def test_a202():
+    print("[A202] scratch_run — scratch → NFS 결과 복사가 실패하면 scratch 를 남기고 0 아닌 종료, .lock 은 복사가 된 뒤 NFS 단계 폴더에")
+    # (1) 리뷰 r12 — NFS 단계 폴더에 같은 이름의 비지 않은 dynain 폴더(rsync 'cannot delete non-empty directory'·cp 'cannot overwrite
+    #     directory' — 실제로는 NFS 쿼터·ENOSPC·쓰기 오류에서 같은 길). 예전: 종료 0·scratch 지움·NFS 엔 .lock 만(dynain 없음)
+    tmp, rcp, sb, proj, data, code = scratch_campaign("a202_fail")
+    step = c7.step_dir(proj, 1, 0)
+    (step / "dynain").mkdir()
+    (step / "dynain" / "keep").write_text("x")
+    r = c7.run_array_task(c7.ls_scripts(tmp)[0], 0)
+    left = files_under(sb)
+    check("(1) 결과 복사 실패 → 배열 작업 0 아닌 종료 · '❌ 결과 복사 실패' 줄 · 'Scratch 디렉토리 유지' 줄 — 예전엔 종료 0·'결과 복사 완료'",
+          code == 0 and r.returncode != 0 and "❌ 결과 복사 실패" in r.stdout and "Scratch 디렉토리 유지" in r.stdout
+          and "결과 복사 완료" not in r.stdout, f"submit {code} · rc {r.returncode} · 끝: {r.stdout[-700:]}")
+    check("  (1) scratch 의 결과(LS-DYNA dynain·d3hsp — 유일한 사본)를 지우지 않는다 · NFS 단계 폴더에 .lock 없음(status·rerun 이 끝난 "
+          "단계로 보지 않는다 — 다음 단계 afterok 도 풀리지 않는다)",
+          any(x.endswith("/dynain") for x in left) and any(x.endswith("/d3hsp") for x in left) and not (step / ".lock").exists(),
+          f"scratch {left[:8]} · NFS .lock {(step / '.lock').exists()}")
+
+    # (2) 복사 성공 — 종료 0 · NFS .lock(예전과 같은 꼴) · NFS dynain 파일 · scratch 정리 · ✅ 완료 줄은 복사 뒤
+    tmp, rcp, sb, proj, data, code = scratch_campaign("a202_ok")
+    step = c7.step_dir(proj, 1, 0)
+    r = c7.run_array_task(c7.ls_scripts(tmp)[0], 0)
+    lock = read(step / ".lock")
+    try:
+        lk = json.loads(lock)
+    except ValueError:
+        lk = {}
+    out = r.stdout
+    check("(2) 복사 성공 → 종료 0 · NFS .lock {completed_at, exit_code 0} · NFS dynain 파일 · scratch 정리 · '✅ … 완료 (Lock: <NFS>/.lock)' "
+          "줄은 '결과 복사 완료' 뒤",
+          r.returncode == 0 and lk.get("exit_code") == 0 and bool(lk.get("completed_at")) and (step / "dynain").is_file()
+          and not files_under(sb) and "결과 복사 완료" in out and f"완료 (Lock: {step}/.lock)" in out
+          and out.index("결과 복사 완료") < out.index("완료 (Lock:"), f"rc {r.returncode} lock={lock!r} scratch={files_under(sb)[:4]} {out[-600:]}")
+    check("  (2) .lock 글 꼴 — scratch 아닌 배열 작업(heredoc)과 같은 세 줄 JSON", lock.splitlines()[0] == "{" and lock.rstrip().endswith("}")
+          and len(lock.splitlines()) == 4, repr(lock))
+
+    # (3) cleanup_on_success false — 성공해도 scratch 유지, .lock 은 NFS
+    tmp, rcp, sb, proj, data, code = scratch_campaign("a202_keep", cleanup=False)
+    step = c7.step_dir(proj, 1, 0)
+    r = c7.run_array_task(c7.ls_scripts(tmp)[0], 0)
+    check("(3) cleanup_on_success false → 종료 0 · NFS .lock · scratch 유지(예전 그대로)",
+          r.returncode == 0 and (step / ".lock").is_file() and files_under(sb) and "Scratch 디렉토리 유지" in r.stdout,
+          f"rc {r.returncode} {r.stdout[-400:]}")
+
+    # (4) 앞 단계에서 실패(step_config.txt 없음 → 종료 1) — 예전 그대로: 종료 1 · .lock 없음 · scratch 유지 · 결과는 NFS 로 복사
+    tmp, rcp, sb, proj, data, code = scratch_campaign("a202_early")
+    step = c7.step_dir(proj, 1, 0)
+    (step / "step_config.txt").unlink()
+    r = c7.run_array_task(c7.ls_scripts(tmp)[0], 0)
+    check("(4) 작업 실패(step_config.txt 없음) → 종료 1(예전 코드 그대로) · .lock 없음 · scratch 유지 · '결과 복사 완료'",
+          r.returncode == 1 and not (step / ".lock").exists() and files_under(sb) and "결과 복사 완료" in r.stdout
+          and "Scratch 디렉토리 유지" in r.stdout, f"rc {r.returncode} {r.stdout[-400:]}")
+
+    # (5) 배열 스크립트 바이트 — 고치기 전 나무와: scratch 스크립트는 EXIT trap(cleanup)·Lock 블록 줄만 바뀐다, scratch 아닌 것은 같다
+    if os.environ.get("C9_ROOT"):
+        return
+    tmp, rcp, sb, proj, data, code = scratch_campaign("a202_bytes", steps=2)
+    for s in (1, 2):
+        a, b = script_pair(rcp, data, s)
+        rem, add = changed_lines(a, b)
+        spans = [("cleanup() {", "trap cleanup EXIT"), ("EXIT_CODE=0", None), ("# EXIT trap", "cleanup() {")]
+        check(f"(5) scratch Step {s} 배열 스크립트 — 바뀐 줄은 EXIT trap(cleanup)·끝 Lock 블록 안뿐(빠짐 {len(rem)}·들어옴 {len(add)})",
+              rem and add and within(rem, a, spans) and within(add, b, spans), f"빠짐 {rem[:6]} 들어옴 {add[:6]}")
+    tmp, rcp, rc = c7.chain_campaign("c9a202plain", 2)
+    data = new_tmp("c9_a202_plain_data_")
+    for s in (1, 2):
+        a, b = script_pair(rcp, data, s)
+        check(f"  (5) scratch 아닌 Step {s} 배열 스크립트 = 고치기 전 나무 바이트 그대로", a == b and a.startswith("#!/bin/bash"),
+              str(changed_lines(a, b))[:600])
+
+
+TESTS = {"A197": test_a197, "A202": test_a202}
 
 
 def main():
