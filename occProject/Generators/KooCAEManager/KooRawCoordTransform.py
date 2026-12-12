@@ -25,6 +25,8 @@ A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상�
 *MAT_COMPOSITE_DAMAGE·_ENHANCED_), 0·음수는 절점·좌표계가 따라간다. 거울의 재질 카드 각·AOPT 0 축·이방성 강성과 카드 차례를 읽지 않는
 AOPT 재질은 ⚠️. 거울의 셸·두꺼운 셸 층 각 B·요소 BETA 는 그 재질 기준축이 거울상으로 가면 부호를 바꾼다(미룬 일 A140 — mirror_angles).
 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
+CIDL 이 원문 *DEFINE_COORDINATE_VECTOR(원점 (0,0,0) — 방향뿐)인 해석한 *DEFINE_COORDINATE_SYSTEM 은 국부 좌표를 다시 센다(미룬 일 A192 —
+cidl_vector_children).
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
 
@@ -137,6 +139,16 @@ def _dot(a, b):
 
 def _norm(a):
     return math.sqrt(_dot(a, a))
+
+
+def _vec_axes(x, v):
+    """R16 *DEFINE_COORDINATE_VECTOR 축 — z = x × v, y = z × x(원점 (0,0,0)) → (e1, e2, e3) 단위 벡터, 0·나란하면 None."""
+    z = _cross(x, v)
+    if _norm(x) == 0.0 or _norm(z) == 0.0:
+        return None
+    e1 = [a / _norm(x) for a in x]
+    e3 = [a / _norm(z) for a in z]
+    return e1, _cross(e3, e1), e3
 
 
 def _differs(a, b):
@@ -479,6 +491,55 @@ class _Mover:
                 self.ed.put(block, pos, lines, j2, fmt, {0: xn[0], 1: xn[1], 2: xn[2], 3: vn[0], 4: vn[1], 5: vn[2]})
                 cn = M.pt(c3)
                 self.ed.put(block, pos, lines, j3, fmt, {0: cn[0], 1: cn[1], 2: cn[2]})
+                self.done(kw)
+
+    # ── CIDL 이 원문 *DEFINE_COORDINATE_VECTOR 인 해석한 *DEFINE_COORDINATE_SYSTEM(_TITLE) — 국부 좌표를 다시 센다(미룬 일 A192) ─────────
+    def cidl_vector_children(self):
+        """R16 *DEFINE_COORDINATE_SYSTEM CIDL 「The coordinates X0 … ZP are defined with respect to the coordinate system CIDL」 — 점의 전역 자리 =
+        CIDL 좌표계 원점 + 축 · 국부 좌표. *DEFINE_COORDINATE_VECTOR 는 원점이 (0,0,0)(R16 XX 「Origin lies at (0,0,0)」)이고 두 벡터로 축만 정한다.
+        모드(DefineManager.TransformCoordinateSystemPoints)는 CIDL 이 있는 좌표계를 그 좌표계를 따라간다고 두는데, 벡터 좌표계는 방향만 옮겨져
+        (vector() — 평행 이동에 그대로) 그 자식의 전역 점이 모델과 어긋났다 — 평행 이동(DROP 원점 이동·TRANSFORM)·원점 밖 중심의 돌림·거울·
+        배율. 벡터 블록을 고치기 전(이 메서드가 먼저 돈다) 축 R 과 vector() 가 고칠 두 벡터의 축 R' 으로 p' = R'ᵀ·(A·R·p + b). 값이 바뀌지 않는
+        칸(원점 둘레 돌림 — 예전에도 맞았다)은 덱 값 그대로. CIDL 이 점 좌표계·_NODES 면 그 좌표계가 옮겨져 따라간다(예전 그대로)."""
+        M, dk = self.M, self.dk
+        defman = getattr(self.imp, "defineManager", None)
+        children = [c for c in (getattr(defman, "defineCoordinateSystems", None) or {}).values() if int(getattr(c, "CIDL", 0) or 0)]
+        if not children:
+            return
+        frames = {}
+        interpreted = getattr(self.imp, "keywordInterpreted", {}) or {}
+        for kw in list(getattr(self.imp.dynaManager, "_raw_keyword_dict", None) or {}):
+            if (not kw.startswith("DEFINE_COORDINATE_VECTOR") or not _tokens(kw, "DEFINE_COORDINATE_VECTOR") <= {"TITLE"}
+                    or interpreted.get(kw, False)):
+                continue
+            title = kw.endswith("_TITLE")
+            for lines, fmt, block, pos, ents in (_groups(dk, kw, 1, title, skip_blank=not title) or []):
+                for e in ents:
+                    c = dk.fields(lines[e[title]], fmt, 8)
+                    frames[dk.int(c[0], 0)] = ([dk.num(c[i], 0.0) for i in (1, 2, 3)], [dk.num(c[i], 0.0) for i in (4, 5, 6)])
+        kw = "DEFINE_COORDINATE_SYSTEM(CIDL — *DEFINE_COORDINATE_VECTOR 기준)"
+        for cs in children:
+            fv = frames.get(int(cs.CIDL))
+            if fv is None:
+                continue
+            x, v = fv
+            xn, vn = (x, v) if self.trans_only else ((_mv(M.Q, x), _mv(M.Q, v)) if M.sim else (_mv(M.A, x), _mv(M.A, v)))   # vector() 와 같게
+            R0, R1 = _vec_axes(x, v), _vec_axes(xn, vn)
+            if R0 is None or R1 is None:
+                self.skip(kw, f"CIDL {cs.CIDL} 의 두 벡터가 0 이거나 나란해 국부 좌표를 다시 셀 수 없다")
+                continue
+            changed = False
+            for names in (("XO", "YO", "ZO"), ("XL", "YL", "ZL"), ("XP", "YP", "ZP")):
+                p = [float(getattr(cs, n)) for n in names]
+                g = M.pt([sum(p[k] * R0[k][i] for k in range(3)) for i in range(3)])
+                q = [_dot(g, R1[k]) + 0.0 for k in range(3)]
+                tiny = 1e-12 * max([1.0] + [abs(a) for a in g + p])
+                q = [a if not _differs(a, b) else (0.0 if abs(b) <= tiny else b) for a, b in zip(p, q)]
+                if q != p:
+                    for n, val in zip(names, q):
+                        setattr(cs, n, val)
+                    changed = True
+            if changed:
                 self.done(kw)
 
     # ── 방향만 든 카드 — *DEFINE_VECTOR(_TITLE)(두 점, CID 0)·*DEFINE_COORDINATE_VECTOR(_TITLE)(원점 (0,0,0) 에서 두 벡터) ──────
@@ -1634,6 +1695,7 @@ def move_coord_cards(imp, aff, label="TRANSFORM"):
     if M.identity:
         return
     mv = _Mover(imp, M)
+    mv.cidl_vector_children()   # 원문 *DEFINE_COORDINATE_VECTOR 를 고치기 전 축으로(미룬 일 A192)
     raw = getattr(imp.dynaManager, "_raw_keyword_dict", None) or {}
     interpreted = getattr(imp, "keywordInterpreted", {}) or {}
     for kw in list(raw):

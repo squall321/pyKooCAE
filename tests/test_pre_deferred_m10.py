@@ -27,6 +27,11 @@
          빼라」 고만 안내해, 옵션 파일 *PreserveIncludes·자동 보존(*PARAMETER_LOCAL·*IGA_ 인클루드 — 패턴으로 못 푼다)을 짚지 못했다 → 보존
          까닭(사용자 패턴·자동)과 실제 길(KMM 옵션 *PreserveIncludes ← runner_config preserve_includes ← scenario.json)을 적는다.
          DROP RunDirectoryMode 모드 덱에 보존 인클루드가 빠지는 것(그 *PART 를 요소가 쓰면 종료 3 — A87 한계)은 그대로, 문서에만
+  [A192] CIDL 이 *DEFINE_COORDINATE_VECTOR(R16 — 「Origin lies at (0,0,0)」 두 벡터, 방향뿐) 좌표계를 가리키는 *DEFINE_COORDINATE_SYSTEM 은
+         모델과 함께 옮겨지지 않았다(DROP 원점 이동·TRANSFORM). R16 CIDL — 「X0…ZP are defined with respect to the coordinate system CIDL」
+         이라 점의 전역 자리 = 벡터 좌표계 축 · 국부 좌표인데, 모드는 CIDL 이 있으면 「CIDL 좌표계를 따라간다」 고 두고 벡터 좌표계는 평행
+         이동에 그대로(방향뿐)라 전역 점이 제자리였다(돌림 중심이 원점이 아닌 돌림·거울·배율도) → 옮긴 뒤 축으로 다시 센 국부 좌표
+         (R'ᵀ·(A·R·p + b)). CIDL 이 점 좌표계(*DEFINE_COORDINATE_SYSTEM)면 예전 그대로(그 좌표계가 옮겨져 따라간다)
 """
 import json
 import os
@@ -609,6 +614,95 @@ def test_a191():
           rc6 == 1 and "loc2.k" in log6 and "자동 보존" in log6 and "패턴으로 풀 수 없다" in log6, f"rc={rc6} " + log6[-700:])
 
 
+# ── [A192] CIDL → *DEFINE_COORDINATE_VECTOR 좌표계 ───────────────────────────────────────────────────────────────
+CSV10 = "*DEFINE_COORDINATE_VECTOR\n" + f10(10, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0)            # 축 = 전역 축(원점 (0,0,0) — R16)
+CSV20 = "*DEFINE_COORDINATE_VECTOR_TITLE\nvrot\n" + f10(20, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0)   # x = +y, xy 벡터 −x → z = +z, y = −x
+CS12 = "*DEFINE_COORDINATE_SYSTEM\n" + f10(12, 0.5, 0.5, 0.5, 1.5, 0.5, 0.5, 10) + f10(0.5, 1.5, 0.5)        # CIDL 10
+CS22 = "*DEFINE_COORDINATE_SYSTEM_TITLE\nloc22\n" + f10(22, 1.0, 2.0, 3.0, 2.0, 2.0, 3.0, 20) + f10(1.0, 3.0, 3.0)   # CIDL 20
+CS7 = "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0.5, 0.5, 0.5, 1.5, 0.5, 0.5, 0) + f10(0.5, 1.5, 0.5)
+CS9 = "*DEFINE_COORDINATE_SYSTEM\n" + f10(9, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 7) + f10(0.0, 1.0, 0.0)            # CIDL 7(점 좌표계)
+CSYS_DECK = R.cube_deck(CSV10 + CSV20 + CS12 + CS22 + CS7 + CS9)
+
+
+def csys_of(t):
+    """출력 → ({CID: (O·L·P 아홉 값, CIDL)}, {CID: (x, v)} — 벡터 좌표계)."""
+    out, vec = {}, {}
+    for kw in ("*DEFINE_COORDINATE_SYSTEM", "*DEFINE_COORDINATE_SYSTEM_TITLE"):
+        for h, rows in R.kw_blocks(t, kw):
+            rows = rows[1:] if kw.endswith("_TITLE") else rows
+            for k in range(0, len(rows) - 1, 2):
+                a, b = R.floats(rows[k], 10), R.floats(rows[k + 1], 10)
+                out[int(a[0])] = (a[1:7] + b[:3], int(a[7]) if len(a) > 7 else 0)
+    for kw in ("*DEFINE_COORDINATE_VECTOR", "*DEFINE_COORDINATE_VECTOR_TITLE"):
+        for h, rows in R.kw_blocks(t, kw):
+            rows = rows[1:] if kw.endswith("_TITLE") else rows
+            for r in rows:
+                a = R.floats(r, 10)
+                vec[int(a[0])] = (a[1:4], a[4:7])
+    return out, vec
+
+
+def vframe(x, v):
+    """R16 *DEFINE_COORDINATE_VECTOR — z = x × v, y = z × x, 원점 (0,0,0) → 축 (e1, e2, e3)."""
+    import math
+    cr = lambda a, b: [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]  # noqa: E731
+    un = lambda a: [c / math.sqrt(sum(d * d for d in a)) for c in a]  # noqa: E731
+    e1, e3 = un(x), un(cr(x, v))
+    return e1, cr(e3, e1), e3
+
+
+def to_global(p, fr):
+    return [sum(p[k] * fr[k][i] for k in range(3)) for i in range(3)]
+
+
+def child_globals(t, cid):
+    """출력에서 좌표계 cid(CIDL = 벡터 좌표계)의 O·L·P 전역 자리 — 출력에 적힌 벡터 좌표계 축으로."""
+    cs, vec = csys_of(t)
+    if cid not in cs or cs[cid][1] not in vec:
+        return None
+    fr = vframe(*vec[cs[cid][1]])
+    v9 = cs[cid][0]
+    return [to_global(v9[3 * k:3 * k + 3], fr) for k in range(3)]
+
+
+def near_pts(a, b, tol=2e-4):
+    return a is not None and b is not None and all(abs(x - y) <= tol * max(1.0, abs(y)) for p, q in zip(a, b) for x, y in zip(p, q))
+
+
+def test_a192():
+    print("[A192] CIDL 이 *DEFINE_COORDINATE_VECTOR 좌표계를 가리키는 좌표계 — 모델과 같은 변환으로 전역 점이 옮겨진다(국부 좌표를 다시 센다)")
+    orig = {c: child_globals(CSYS_DECK, c) for c in (12, 22)}
+    rot_z90 = lambda p: [-p[1], p[0], p[2]]  # noqa: E731
+    cases = [("DROP 원점 이동(−0.5,−0.5,−0.5)", R.drop([0], "RunID,101\n"), lambda p: [c - 0.5 for c in p], True),
+             ("TRANSFORM 이동 (1,2,3)", R.TRANS.replace("Translation,0,0,0", "Translation,1,2,3"), lambda p: [p[0] + 1, p[1] + 2, p[2] + 3], True),
+             ("TRANSFORM 이동 뒤 z 90°", R.TRANS.replace("Translation,0,0,0", "Translation,1,2,3\nRotation,0,0,90"),
+              lambda p: rot_z90([p[0] + 1, p[1] + 2, p[2] + 3]), True),
+             ("TRANSFORM 거울 YZ", R.TRANS.replace("Translation,0,0,0", "Mirror,YZ"), lambda p: [-p[0], p[1], p[2]], True),
+             ("TRANSFORM 배율 2", R.TRANS.replace("Translation,0,0,0", "Scale,2,2,2"), lambda p: [2 * c for c in p], True),
+             ("TRANSFORM 원점 둘레 z 90°(예전에도 맞았다)", R.TRANS.replace("Translation,0,0,0", "Rotation,0,0,90"), rot_z90, False)]
+    for label, opt, f, was_wrong in cases:
+        d, rc, log = R.run("m10_a192_" + str(abs(hash(label)) % 10000), {"model.k": CSYS_DECK}, opt)
+        t = (R.dropsets(d) or [""])[0] if opt.startswith("*Inputfile\nmodel.k\n*RunDirectoryMode") else R.read(d, "model_trans.k")
+        got = {c: child_globals(t, c) for c in (12, 22)}
+        want = {c: [f(p) for p in orig[c]] for c in (12, 22)}
+        check(f"[A192] {label} — CIDL 10·20(벡터 좌표계) 좌표계 12·22 의 O·L·P 전역 자리 = 같은 변환을 받은 자리"
+              f"{'(예전엔 제자리·틀림)' if was_wrong else ''} · 종료 0",
+              rc == 0 and R.no_tb(log) and all(near_pts(got[c], want[c]) for c in (12, 22)), f"rc={rc} got={got} want={want} " + log[-300:])
+        cs, _ = csys_of(t)
+        check(f"  [A192] {label} — 그대로: CIDL 7(점 좌표계)인 좌표계 9 는 덱 값 그대로(예전 규칙 — 7 이 옮겨져 따라간다) · CIDL 칸 그대로",
+              9 in cs and cs[9] == ([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 7) and cs.get(12, (0, 0))[1] == 10
+              and cs.get(22, (0, 0))[1] == 20, f"{cs.get(9)} {cs.get(12)} {cs.get(22)}")
+    # 그대로 — 벡터 좌표계를 가리키는 좌표계가 없는 덱은 바이트 그대로(DROP·TRANSFORM)
+    plain = R.cube_deck(CSV10 + CS7 + CS9)
+    import hashlib
+    sig = []
+    for opt in (R.drop([0], "RunID,101\n"), R.TRANS.replace("Translation,0,0,0", "Translation,1,2,3")):
+        d, rc, log = R.run("m10_a192_plain", {"model.k": plain}, opt)
+        t = (R.dropsets(d) or [""])[0] if "RunDirectoryMode" in opt else R.read(d, "model_trans.k")
+        sig.append((rc, "CIDL" not in log, hashlib.sha256(t.encode()).hexdigest()[:12]))
+    check("[A192] 그대로 — 벡터 좌표계 자식이 없는 덱(DROP·TRANSFORM 이동)은 종료 0 · 새 알림 없음", all(r == 0 and n for r, n, _ in sig), str(sig))
+
+
 def step1_config_of(rc):
     """runner_config dict 의 누적 러너 1 단계 설정 → (글, *Inputfile 모델 경로)."""
     runner = t1.bare_runner(rc)
@@ -617,7 +711,7 @@ def step1_config_of(rc):
     return Path(p).read_text(encoding="utf-8"), rc["project"]["model_file"]
 
 
-TESTS = {"A186": test_a186, "A212": test_a212, "A191": test_a191}
+TESTS = {"A186": test_a186, "A212": test_a212, "A191": test_a191, "A192": test_a192}
 
 
 def main():
