@@ -24,7 +24,7 @@
 | 옵션 키 (dict) | 입력 `.k` 키워드 | 의미 | 기본값 | 근거 (file:line) |
 |---|---|---|---|---|
 | `output_dir` | `*OutputDir` | 분할 결과 출력 디렉토리 | `<curDir>/validation_split` | `KooMeshModifier.py:2558`; `PartValidationWorkflow.py:240` |
-| `height` | `*Height` | 낙하 높이 (mm) | `100.0` | `KooPartValidator.py:40`; `PartValidationWorkflow.py:237` |
+| `height` | `*Height` | 낙하 높이 (덱 길이 단위) | `100.0` (kg-m-s 덱은 `0.1` — 5절 단위계) | `KooPartValidator.split_parts_for_validation`; `PartValidationWorkflow.py:237` |
 | `tFinal` | `*tFinal` | 해석 종료 시간 (s) | `0.0005` | `KooPartValidator.py:41`; `PartValidationWorkflow.py:238` |
 | `dt` | `*Dt` | DATABASE/D3PLOT 출력 간격 (s) | `0.00001` | `KooPartValidator.py:42`; `PartValidationWorkflow.py:239` |
 | `min_elements` | `*MinElements` | 이 개수 미만 요소 파트는 skip | `1` (워크플로우 기본), `1` (분할 함수 기본) | `KooPartValidator.py:44`; `PartValidationWorkflow.py:241` |
@@ -122,9 +122,9 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 - **CONTROL 카드**: `*CONTROL_TERMINATION`(tFinal) `:295-296`, `*CONTROL_TIMESTEP`(TSSFAC=0.67, ERODE=1) `:298-299`, `*CONTROL_HOURGLASS` `:301-302`, `*CONTROL_BULK_VISCOSITY` `:304-305`, `*CONTROL_CONTACT`(SOFT=2) `:307-308`, `*CONTROL_ENERGY` `:310-311`
 - **DATABASE**: GLSTAT / MATSUM / RCFORC / BINARY_D3PLOT, 모두 출력 간격 `dt` `:313-317`
 - **재료/섹션**: 원본 파트의 재료·섹션을 그대로 출력 `:319-325`
-- **바닥판(Floor)**: 고유 ID `99000000 + pid` 기반의 `*MAT_ELASTIC`(강철 물성) + `*SECTION_SHELL` `:329-342`. 10×10 quad shell 메시를 파트 bbox 중심 아래 `bbox_min[2] - height` 위치에 생성하고 (`:404-438`), 바닥판 노드를 `*BOUNDARY_SPC_SET`으로 전 자유도 구속 `:440-453`. 바닥판 크기는 파트 bbox의 2배(최소 10mm) `:127-129`
+- **바닥판(Floor)**: 고유 ID `99000000 + pid` 기반의 `*MAT_ELASTIC`(강철 물성) + `*SECTION_SHELL` `:329-342`. 10×10 quad shell 메시를 파트 bbox 중심 아래 `bbox_min[2] - height` 위치에 생성하고 (`:404-438`), 바닥판 노드를 `*BOUNDARY_SPC_SET`으로 전 자유도 구속 `:440-453`. 바닥판 크기는 파트 bbox의 2배(최소 10 mm — kg-m-s 덱은 0.01 m, 두께 1 mm — 0.001 m) `:127-129`
 - **요소 출력**: 첫 요소 타입으로 shell/solid 판별. shell은 `*ELEMENT_SHELL`(TRI3는 4번째 노드 중복) `:362-381`, solid는 `*ELEMENT_SOLID`(TETRA4/TETRA10/wedge6/hexa8 degenerate 처리) `:382-401`
-- **초기속도**: 0도 자유낙하 Z속도 `vz = -sqrt(2 * g * height)`, `g = 9810 mm/s²`. 파트 노드셋에 `*INITIAL_VELOCITY` 적용 `:455-475`
+- **초기속도**: 0도 자유낙하 Z속도 `vz = -sqrt(2 * g * height)`, `g` = 덱 단위 중력(ton-mm-s 9810 mm/s² — `10.2f`, kg-m-s 9.81 m/s² — `10.4f`, 5절). 파트 노드셋에 `*INITIAL_VELOCITY` 적용 `:455-475`
 - **접촉**: `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE` (파트 ↔ 바닥판 파트, SURFATYP·SURFBTYP 3). OptCardA에 SOFT=2, DEPTH=35 설정 `:477-484`. 2026-12-01(미룬 일 A106) 전에는 키워드 뒤에 빈 '제목' 줄을 써 옵션 없는 `*CONTACT` 가 그 줄을 카드 1(모두 기본값)로 읽어 카드가 한 장씩 밀렸고, SURFATYP 4(절점 셋 — R16 은 절점 대 면 접촉에만)로 파트 노드셋을 가리켰다
 - **절점 좌표**: KMM 절점 기록기와 같은 `16.8e`(2026-12-01 전에는 `16.6f` 라 소수 여섯째 자리에서 잘려 m 단위·작은 파트의 형상이 바뀌었다)
 - **중력**: `*LOAD_BODY_Z` (`g`) `:486-488`
@@ -137,7 +137,7 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 ## 5. 주의사항 / 한계
 
 - **강체(RIGID) 및 소형 파트는 자동 제외**된다 (`KooPartValidator.py:88-100, 109-111`). `min_elements` 미만, 노드 3개 미만, 재료 없음 파트도 skip.
-- **바닥판 재료가 강철 고정값**으로 하드코딩되어 있다: `RHO=7.85E-09`, `E=2.0E+05`, `PR=0.3` (`KooPartValidator.py:336`). 단위계는 mm-ton-s-N(중력 `g = 9810.0` mm/s²)으로 고정이고 모델 단위계를 판정하는 코드가 없다 (`:456`). SI(kg-m-s) 모델이면 바닥판이 밀도 7.85e-9 kg/m³·영률 2e5 Pa, 중력 9810 m/s² 로 들어가 결과를 쓸 수 없다 — ton-mm-s 모델에만 쓸 것.
+- **바닥판 재료·중력·크기는 덱 단위계를 따른다(2026-12-12, 미룬 일 A219 — 사용자 결정 B04 「덱 단위계 + 알림」)**: 재질 밀도 중앙값으로 단위계를 정한다(DROP_ATTITUDE 의 `_ResolveFallGravity` 와 같은 띠 — `< 1e-7` ton-mm-s, `100~1e5` kg-m-s, 재질이 짝수 개이고 가운데 두 값의 판정이 엇갈리면 ⚠️). ton-mm-s: 바닥판 `RHO=7.85E-09`·`E=2.0E+05`·`PR=0.3`, `*LOAD_BODY_Z` g `9810.0`, 바닥판 두께 1·최소 크기 10, 기본 높이 100(예전 값 그대로 — 출력 바이트 같다). kg-m-s: `7.85E+03`·`2.0E+11`·`0.3`, g `9.81`, 두께 0.001·최소 크기 0.01, 기본 높이 0.1(`*Height` 가 없을 때), 초기 속도 `10.4f`. 판정이 안 되면(kg-mm-ms 7.85e-6 등) 예전 ton-mm-s 값을 쓰고 ⚠️ 「단위계 판정 불가」 — 그런 덱은 결과 덱의 바닥판·g 를 고칠 것. 예전엔 모델 단위계를 보지 않아 SI 모델이면 바닥판이 밀도 7.85e-9 kg/m³·영률 2e5 Pa, 중력 9810 m/s² 로 들어갔다. 시험 `tests/test_pre_deferred_m12.py` pvs.
 - `floor_size` 옵션은 docstring에만 언급되며 실제 코드에서 읽지 않는다. 바닥판 크기는 항상 bbox 2배로 자동 계산된다 (`KooPartValidator.py:127-129`).
 - 개별 파트 모델은 원본의 **tied 접촉/연결 관계를 적용하지 않는다**. tied 정보는 manifest에 기록만 되며, 검증은 각 파트를 단독으로 본다.
 - (2026-12-01, 미룬 일 A11) 파트 요소는 KMM 공용 요소 기록기로 쓴다 — 요소별 두께(`*ELEMENT_SHELL_THICKNESS`)·2차 요소 중간 절점(TETRA10·HEXA20·TRI6·QUAD8)·TSHELL·셸과 솔리드가 섞인 파트를 그대로 쓰고, 1억(9자리) 이상 번호는 10칸(`%`)으로 쓴다. 쓰지 못한 요소는 내보내기 장부에 적혀 KMM 이 🔴 요소 소실 + 종료 코드 3 으로 멈춘다(예전 단순 기록기는 첫 요소 꼴로 셸·솔리드를 정하고 두께·중간 절점을 버렸고 8칸 고정, 없는 절점은 빼고 당겨 찢어진 요소를 썼다). 바닥판 절점도 파트 절점과 한 `*NODE` 블록에 번호 차례로 쓴다 — 예전엔 `*NODE` 머리 없이 파트 요소 블록 뒤에 써 LS-DYNA 가 요소 줄로 읽었다. 셸 요소 줄은 공용 기록기 꼴(N5~N8 빈 칸 0)이다.
@@ -153,4 +153,4 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 - KooChainRun prepare/submit/collect 워크플로우 구현: `Runner/PartValidationWorkflow.py`
 - 동작 가능한 예제 제공: `Examples/part_validation/` (`scenario.json`, `README.txt`, `verify_tied_exclusion.py`)
 
-단, `floor_size` 옵션은 docstring에만 있고 미구현(부분 불일치)이며, 바닥판 재료·중력은 ton-mm-s 고정값이라 다른 단위계 모델에는 쓸 수 없다(5절). 기록기·바닥판 절점(A11)은 `tests/test_pre_deferred_m3.py`, 도움말 사례는 `tests/test_cli_help.py` 가 본다. 개별 파트 모델의 LS-DYNA 실행은 C-1(라이선스 만료)로 확인하지 못했다.
+단, `floor_size` 옵션은 docstring에만 있고 미구현(부분 불일치)이며, 바닥판 재료·중력·크기는 ton-mm-s·kg-m-s 만 덱 단위계로 정한다(그 밖은 ton-mm-s 값 + ⚠️, 5절). 기록기·바닥판 절점(A11)은 `tests/test_pre_deferred_m3.py`, 도움말 사례는 `tests/test_cli_help.py` 가 본다. 개별 파트 모델의 LS-DYNA 실행은 C-1(라이선스 만료)로 확인하지 못했다.

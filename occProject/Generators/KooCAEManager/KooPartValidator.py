@@ -15,14 +15,25 @@ import numpy as np
 from io import StringIO
 
 
-def split_parts_for_validation(dynaImporter, output_dir, option=None):
+# 바닥판·중력 상수 — 덱 단위계별(미룬 일 A219). 판정이 안 된 덱(None)은 예전 ton-mm-s 값 그대로라 그런 덱의 출력은 예전과 같다.
+# kg-m-s 는 같은 강철 바닥판(밀도 7850 kg/m³·영률 2.0e11 Pa)·g 9.81 m/s²·두께 1 mm·최소 크기 10 mm·기본 높이 100 mm 를 m 로
+_FLOOR_UNITS = {
+    "ton-mm-s": {"rho": "7.85E-09", "E": "2.0E+05", "g": 9810.0, "floor_t": 1.0, "floor_min": 10.0, "height": 100.0,
+                 "vz": lambda v: f"{v:>10.2f}", "gs": lambda g: f"{g:>10.1f}"},
+    "kg-m-s": {"rho": "7.85E+03", "E": "2.0E+11", "g": 9.81, "floor_t": 0.001, "floor_min": 0.01, "height": 0.1,
+               "vz": lambda v: f"{v:>10.4f}", "gs": lambda g: f"{g:>10.2f}"},
+}
+
+
+def split_parts_for_validation(dynaImporter, output_dir, option=None, units=None):
     """원본 모델을 파트별 개별 .k 파일로 분할하여 낙하 검증용 모델 생성.
 
     Args:
         dynaImporter: KooMeshImporter (원본 모델)
         output_dir: 출력 디렉토리
+        units: 덱 단위계 'ton-mm-s' | 'kg-m-s' | None(판정 불가 — ton-mm-s 값) — 바닥판 재질·g·바닥판 크기·기본 높이
         option: 옵션 dict
-            - height: 낙하 높이 (mm, 기본 100)
+            - height: 낙하 높이 (덱 길이 단위, 기본 100 mm — kg-m-s 덱은 0.1 m)
             - tFinal: 종료 시간 (기본 0.0005)
             - dt: 출력 간격 (기본 0.00001)
             - floor_size: 바닥판 크기 [x, y, z] (기본 자동)
@@ -37,7 +48,8 @@ def split_parts_for_validation(dynaImporter, output_dir, option=None):
     if option is None:
         option = {}
 
-    height = option.get("height", 100.0)
+    U = _FLOOR_UNITS.get(units) or _FLOOR_UNITS["ton-mm-s"]
+    height = option.get("height", U["height"])
     tFinal = option.get("tFinal", 0.0005)
     dt_output = option.get("dt", 0.00001)
     except_pids = set(option.get("except_pids", []))
@@ -124,9 +136,9 @@ def split_parts_for_validation(dynaImporter, output_dir, option=None):
         node_ids = sorted([n.id for n in part_nodes])
 
         # 바닥판 크기: 파트 바운딩 박스의 2배
-        floor_x = max(bbox_size[0] * 2, 10.0)
-        floor_y = max(bbox_size[1] * 2, 10.0)
-        floor_z = 1.0  # 얇은 바닥판
+        floor_x = max(bbox_size[0] * 2, U["floor_min"])
+        floor_y = max(bbox_size[1] * 2, U["floor_min"])
+        floor_z = U["floor_t"]  # 얇은 바닥판
 
         # 개별 .k 파일 작성
         _write_single_part_model(
@@ -134,7 +146,7 @@ def split_parts_for_validation(dynaImporter, output_dir, option=None):
             part_filepath, part_nodes, node_ids,
             height, tFinal, dt_output,
             floor_x, floor_y, floor_z,
-            bbox_center, bbox_min, pid
+            bbox_center, bbox_min, pid, U
         )
 
         # manifest 기록
@@ -281,9 +293,10 @@ def _write_single_part_model(
     filepath, part_nodes, node_ids,
     height, tFinal, dt_output,
     floor_x, floor_y, floor_z,
-    bbox_center, bbox_min, pid
+    bbox_center, bbox_min, pid, U=None
 ):
-    """단일 파트 낙하 검증 모델 .k 파일 작성."""
+    """단일 파트 낙하 검증 모델 .k 파일 작성. U = 바닥판·중력 상수(_FLOOR_UNITS — 없으면 ton-mm-s)."""
+    U = U or _FLOOR_UNITS["ton-mm-s"]
     stream = StringIO()
 
     stream.write("*KEYWORD\n")
@@ -337,7 +350,7 @@ def _write_single_part_model(
 
     stream.write("*MAT_ELASTIC_TITLE\n")
     stream.write(f"{'Floor_Elastic':>80}\n")
-    stream.write(f"{floor_mid:>10}{'7.85E-09':>10}{'2.0E+05':>10}{'0.3':>10}\n")
+    stream.write(f"{floor_mid:>10}{U['rho']:>10}{U['E']:>10}{'0.3':>10}\n")
 
     # Shell section for floor
     stream.write("*SECTION_SHELL_TITLE\n")
@@ -425,7 +438,7 @@ def _write_single_part_model(
         stream.write("\n")
 
     # 초기속도 (0도 자유낙하: Z방향 속도)
-    g = 9810.0  # mm/s^2
+    g = U["g"]  # 덱 단위 중력(ton-mm-s 9810 mm/s², kg-m-s 9.81 m/s²)
     vz = -math.sqrt(2.0 * g * height)  # 자유낙하 속도
 
     # 파트 노드셋
@@ -443,7 +456,7 @@ def _write_single_part_model(
 
     stream.write("*INITIAL_VELOCITY\n")
     stream.write(f"{part_nsid:>10}{'0':>10}{'0':>10}{'0':>10}{'0':>10}\n")
-    stream.write(f"{'0.0':>10}{'0.0':>10}{vz:>10.2f}{'0.0':>10}{'0.0':>10}{'0.0':>10}\n")
+    stream.write(f"{'0.0':>10}{'0.0':>10}{U['vz'](vz)}{'0.0':>10}{'0.0':>10}{'0.0':>10}\n")
     stream.write(f"{'0.0':>10}{'0.0':>10}{'0.0':>10}{'0.0':>10}{'0.0':>10}{'0.0':>10}\n")
 
     # 접촉: AUTOMATIC_SURFACE_TO_SURFACE — 파트(SURFATYP 3) 대 바닥판 파트(3). 예전엔 키워드 뒤에 빈 '제목' 줄을 써 옵션 없는 *CONTACT 가
@@ -458,7 +471,7 @@ def _write_single_part_model(
 
     # 중력
     stream.write("*LOAD_BODY_Z\n")
-    stream.write(f"{'0':>10}{g:>10.1f}\n")
+    stream.write(f"{'0':>10}{U['gs'](g)}\n")
 
     stream.write("*END\n")
 

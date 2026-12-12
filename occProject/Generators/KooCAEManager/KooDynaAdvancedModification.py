@@ -7288,9 +7288,34 @@ class KooDynaAdvancedModification:
             self.WriteModifiedFile(filePath, "_therm", False)
 
     def PartValidationSplit(self, option, output_dir):
-        """파트별 낙하 검증용 분할."""
+        """파트별 낙하 검증용 분할. 바닥판 재질·g·바닥판 크기·기본 높이는 덱 단위계(재질 밀도 중앙값 — _ResolveFallGravity 와 같은 띠)를
+        따른다 — 예전엔 ton-mm-s 값으로 고정해 kg-m-s 덱에 7.85e-9 kg/m³·2e5 Pa 바닥판과 g 9810 m/s² 를 썼다(미룬 일 A219, 사용자 결정 B04
+        「덱 단위계 + 알림」). 판정이 안 되면 예전 값 그대로 쓰고 알린다."""
         from KooCAEManager.KooPartValidator import split_parts_for_validation
-        return split_parts_for_validation(self.dynaImporter, output_dir, option)
+        rhos = []
+        matMan = self.dynaImporter.matManager
+        for coll in (getattr(matMan, "materials", {}), getattr(matMan, "rigidMaterials", {}), getattr(matMan, "passthroughMaterials", {})):
+            for m in coll.values():
+                try:
+                    r = float(m.GetRho())
+                except Exception:
+                    continue
+                if r > 0.0:
+                    rhos.append(r)
+        units, med = None, None
+        if rhos:
+            rhos.sort()
+            med = rhos[len(rhos) // 2]
+            self._WarnEvenDensityMedian(rhos, "PART_VALIDATION_SPLIT")
+            units = "ton-mm-s" if med < 1.0e-7 else ("kg-m-s" if 100.0 <= med <= 1.0e5 else None)
+        if units == "kg-m-s":
+            print(f"  PART_VALIDATION_SPLIT: 재질 밀도 중앙값 {med:.3e} → kg-m-s — 바닥판 강철(7850·2.0e11·0.3)·g 9.81·바닥판 두께 0.001·"
+                  f"최소 크기 0.01·기본 높이 0.1(*height 가 없을 때)을 이 단위로 쓴다")
+        elif units is None:
+            print(f"  ⚠️ PART_VALIDATION_SPLIT: 단위계 판정 불가(재질 밀도 중앙값 {med}) — 예전처럼 ton-mm-s 값(바닥판 7.85e-9·2.0e5·0.3, "
+                  f"g 9810, 바닥판 두께 1·최소 크기 10, 기본 높이 100)을 쓴다. 덱이 다른 단위계면 바닥판 재질·g·크기가 틀린다"
+                  f"(ton-mm-s < 1e-7·kg-m-s 100~1e5 만 자동 판정)")
+        return split_parts_for_validation(self.dynaImporter, output_dir, option, units=units)
 
     def ErodingMinDT(self, dt):
         

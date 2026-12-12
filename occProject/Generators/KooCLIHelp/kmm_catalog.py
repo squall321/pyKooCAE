@@ -1110,9 +1110,9 @@ BoundaryBox,-10.0,10.0,-10.0,10.0,0.0,5.0
 mode("PART_VALIDATION_SPLIT", "파트별 독립 .k 분할 + 0° 낙하 검증 모델 일괄 생성",
      category="접촉·검증", aliases=["validation", "검증", "파트검증", "split", "pvsplit"],
      when=["전각도 낙하 전에 각 파트가 단독으로 해석이 끝나는지 사전 점검할 때"],
-     syntax=["**PartValidationSplit,<ID>", "*Height,<mm>", "*tFinal,<s>", "*Dt,<s>", "*OutputDir,<폴더>",
+     syntax=["**PartValidationSplit,<ID>", "*Height,<덱 길이>", "*tFinal,<s>", "*Dt,<s>", "*OutputDir,<폴더>",
              "*MinElements,<n>", "*ExceptPID,<pid...>", "**End"],
-     keys=[K("*Height", "실수", "100", "낙하 높이"), K("*tFinal", "실수", "5e-4", "종료 시간"),
+     keys=[K("*Height", "실수", "100 (kg-m-s 덱은 0.1)", "낙하 높이(덱 길이 단위)"), K("*tFinal", "실수", "5e-4", "종료 시간"),
            K("*Dt", "실수", "1e-5", "출력 간격"), K("*OutputDir", "경로", "-", "분할 결과 폴더"),
            K("*MinElements", "정수", "-", "이보다 요소가 적은 파트 제외"),
            K("*ExceptPID", "정수 리스트", "[]", "제외 파트")],
@@ -1131,6 +1131,9 @@ mode("PART_VALIDATION_SPLIT", "파트별 독립 .k 분할 + 0° 낙하 검증 �
                        verify={"mode": "PART_VALIDATION_SPLIT", "id": 1, "expect": {
                            "height": 100.0, "tFinal": 0.0005, "dt": 1e-05, "output_dir": "validation_output",
                            "min_elements": 10, "except_pids": [99]}})],
+     notes=["바닥판 강철 재질·g·바닥판 두께·최소 크기·기본 높이는 덱 단위계(재질 밀도 중앙값)를 따른다 — ton-mm-s(< 1e-7): 7.85e-9·2.0e5·"
+            "g 9810·두께 1·최소 10·높이 100, kg-m-s(100~1e5): 7850·2.0e11·g 9.81·두께 0.001·최소 0.01·높이 0.1. 판정이 안 되면"
+            "(kg-mm-ms 등) ton-mm-s 값을 쓰고 ⚠️ — 그런 덱은 결과 덱의 바닥판·g 를 고칠 것."],
      related=["DROP_ATTITUDE"])
 
 

@@ -226,9 +226,51 @@ def defeature():
           st is not None and st[0] == 48 and abs(st[1] - 24.0) < 1e-9 and st[2] == 0 and "사각 외곽면" not in log, f"rc {rc} {st}")
 
 
+# ── A219 PVS 단위계 ─────────────────────────────────────────────────────────────────────────────────────────────
+def pvs_card(t, kw, i=0):
+    """kw 블록들의 데이터 줄을 이어 i 번째 줄."""
+    rows = [r for _, rs in R.kw_blocks(t, kw) for r in rs]
+    return rows[i] if i < len(rows) else ""
+
+
+def pvs():
+    print("[A219-PVS] PART_VALIDATION_SPLIT 바닥판·g·크기·기본 높이 — 덱 단위계(재질 밀도)를 따른다")
+    o = lambda extra="": opt("PART_VALIDATION_SPLIT", "**PartValidationSplit,1\n" + extra + "**end\n")
+    mat = lambda rho, e: "*MAT_ELASTIC\n" + f10(1, rho, e, 0.3)
+    deck = lambda rho, e: ("*KEYWORD\n" + R.node_block(R.cubes(1)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.part(1) + R.SOLID1
+                           + mat(rho, e) + "*END\n")
+    # ton-mm-s — 예전 값 그대로
+    d, rc, log = R.run("m12_pvs_ton", {"model.k": deck("7.85E-09", 210000.0)}, o())
+    t = R.read(d, "validation_split/Part_000001.k")
+    floor = [r for h, rs in R.kw_blocks(t, "*MAT_ELASTIC_TITLE") for r in rs if r.startswith("  99000001")]
+    check("[A219-PVS] ton-mm-s 덱: 바닥판 7.85E-09·2.0E+05, g '    9810.0', 두께 1.000, 높이 100 → v -1400.71(예전과 같다)",
+          rc == 0 and floor == ["  99000001  7.85E-09   2.0E+05       0.3"] and pvs_card(t, "*LOAD_BODY_Z") == f10(0).rstrip("\n") + "    9810.0"
+          and pvs_card(t, "*SECTION_SHELL_TITLE", 2).startswith("     1.000") and "  -1400.71" in pvs_card(t, "*INITIAL_VELOCITY", 1),
+          f"rc {rc} {floor} {pvs_card(t, '*LOAD_BODY_Z')!r} {pvs_card(t, '*INITIAL_VELOCITY', 1)!r}")
+    # kg-m-s — 바닥판·g·두께·기본 높이를 m 단위로
+    d, rc, log = R.run("m12_pvs_si", {"model.k": deck("7850.0", "2.1E+11")}, o())
+    t = R.read(d, "validation_split/Part_000001.k")
+    floor = [r for h, rs in R.kw_blocks(t, "*MAT_ELASTIC_TITLE") for r in rs if r.startswith("  99000001")]
+    check("[A219-PVS] kg-m-s 덱: 바닥판 7.85E+03·2.0E+11, g '      9.81', 두께 0.001, 기본 높이 0.1 → v -1.4007(예전 7.85E-09·9810·-44.29)",
+          rc == 0 and floor == ["  99000001  7.85E+03   2.0E+11       0.3"] and pvs_card(t, "*LOAD_BODY_Z") == f10(0).rstrip("\n") + "      9.81"
+          and pvs_card(t, "*SECTION_SHELL_TITLE", 2).startswith("     0.001") and "   -1.4007" in pvs_card(t, "*INITIAL_VELOCITY", 1)
+          and "→ kg-m-s" in log, f"rc {rc} {floor} {pvs_card(t, '*LOAD_BODY_Z')!r} {pvs_card(t, '*INITIAL_VELOCITY', 1)!r}")
+    d, rc, log = R.run("m12_pvs_si_h", {"model.k": deck("7850.0", "2.1E+11")}, o("*height,0.5\n"))
+    t = R.read(d, "validation_split/Part_000001.k")
+    check("[A219-PVS] kg-m-s 덱 *height 0.5 → v = -√(2·9.81·0.5) = -3.1321", rc == 0 and "   -3.1321" in pvs_card(t, "*INITIAL_VELOCITY", 1),
+          f"rc {rc} {pvs_card(t, '*INITIAL_VELOCITY', 1)!r}")
+    # 판정 불가(kg-mm-ms 강철 7.85e-6) — 예전 값 그대로 + ⚠️
+    d, rc, log = R.run("m12_pvs_unk", {"model.k": deck("7.85E-06", 210.0)}, o())
+    t = R.read(d, "validation_split/Part_000001.k")
+    floor = [r for h, rs in R.kw_blocks(t, "*MAT_ELASTIC_TITLE") for r in rs if r.startswith("  99000001")]
+    check("[A219-PVS] 판정 불가 덱(밀도 7.85e-6): 예전 ton-mm-s 값 그대로 + ⚠️ 단위계 판정 불가",
+          rc == 0 and floor == ["  99000001  7.85E-09   2.0E+05       0.3"] and "단위계 판정 불가" in log
+          and pvs_card(t, "*LOAD_BODY_Z") == f10(0).rstrip("\n") + "    9810.0", f"rc {rc} {floor}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs):
         if only and f.__name__ not in only:
             continue
         try:
