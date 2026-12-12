@@ -528,7 +528,7 @@ def test_a88_finish():
     _t, _r, _d, sh0, code0 = ls_submit("plain", {})
     check("(9) health·postprocess 없음 → 배열 스크립트에 finish-step 없음(바이트는 C1 [A45] GOLDEN)",
           code0 == 0 and sh0 and not any("finish-step" in v for v in sh0.values()), f"{code0} {list(sh0)}")
-    tmp, rcp, data, sh1, code1 = ls_submit("health", {"health": {"binout": False},   # 빈 {} 는 Designer 가 runner_config 에 옮기지 않는다
+    tmp, rcp, data, sh1, code1 = ls_submit("health", {"health": {"binout": False},   # 빈 {} 도 블록이다(C9 A205)
                                                       "environment": {**T.EPT.scen_faces2("x")["environment"],
                                                                       "koochainrun_path": str(fkcr)}})
     lines = [ln for v in sh1.values() for ln in v.splitlines() if 'finish-step "$STEP_DIR"' in ln]

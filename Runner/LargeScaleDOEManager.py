@@ -1182,12 +1182,14 @@ class LargeScaleDOEManager:
 
     def _finish_step_command(self, step_number: int) -> Optional[str]:
         """배열 작업이 LS-DYNA 뒤에 부를 단계 마무리(KooChainRun finish-step) 줄 — runner_config 에 health 블록(enabled 가 false
-        아님)이나 postprocess.enabled 가 있을 때만(A88). 없으면 None(배열 스크립트 예전 그대로). DOE 번호 = 배열 번호 + 1."""
+        아님)이나 postprocess.enabled 가 있을 때만(A88), 또는 submit 셸의 KCR_HEALTH 가 on 일 때(A205 — sbatch 가 그 환경을 작업에
+        넘겨 finish-step 이 판정을 적용한다). 없으면 None(배열 스크립트 예전 그대로). DOE 번호 = 배열 번호 + 1."""
         import shlex
         h = self.runner_config.get("health")
         pp = self.runner_config.get("postprocess") or {}
         health_on = h is not None and h is not False and not (isinstance(h, dict) and h.get("enabled") is False)
-        if not (health_on or pp.get("enabled")):
+        env_on = os.environ.get("KCR_HEALTH", "").strip().lower() == "on"
+        if not (health_on or pp.get("enabled") or env_on):
             return None
         from Runner.D3plotGate import kcr_command
         kcr = kcr_command(self.runner_config)

@@ -2,8 +2,8 @@
 """
 KooChainRun finish-step <단계 폴더> --config runner_config.json --deck <생성 덱> --doe N --step S [--solver-rc R]
 
-배열 스크립트(LargeScaleDOEManager)가 LS-DYNA 가 끝난 뒤, .lock 을 쓰기 전에 부른다 — runner_config 에 health 블록이나
-postprocess.enabled 가 있을 때만(없으면 배열 스크립트는 예전 바이트 그대로). 누적 러너의 단계 마무리(CumulativeScenarioRunner
+배열 스크립트(LargeScaleDOEManager)가 LS-DYNA 가 끝난 뒤, .lock 을 쓰기 전에 부른다 — runner_config 에 health 블록(빈 {} 도)이나
+postprocess.enabled 가 있을 때, 또는 submit 셸의 KCR_HEALTH 가 on 일 때만(A205 — 없으면 배열 스크립트는 예전 바이트 그대로). 누적 러너의 단계 마무리(CumulativeScenarioRunner
 _start/_finish_provenance·_evaluate_health·_generate_and_maybe_run_deep_report)와 같은 모듈을 쓴다.
 
 건강 판정 모드 — 환경 변수 KCR_HEALTH(off|record|on)가 앞서고, 그다음 health.enabled false(또는 health: false) → off,

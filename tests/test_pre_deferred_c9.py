@@ -27,6 +27,10 @@
          sbatch 가 도는 중이었으면 squeue 로 확인) 받아 낸 것을 jobs.json 에 적고 🔴 종료 1, large-scale submit 은 첫 시나리오면 unsubmitted
          (A177)를 남기고 sbatch 마다 jobs.json 을 고쳐 쓴다(.bak 은 처음 한 번 — submit 전 것). 판정: 단계 폴더 만드는 중·sbatch 도는 중
          (가로채기)·실제 하위 프로세스 SIGINT, 그 뒤 rerun 이 잇는다·겹쳐 내지 않는다·r001 을 덮지 않는다, 누적 rerun·--sequential
+  [A205] (리뷰 r10·r11 a) large-scale 판정 켜는 조건이 문서(도움말 health_json '모두 선택'·LargeScaleStep 머리말 '빈 {} 도 on'·매뉴얼
+         4-3 '또는 KCR_HEALTH=on')와 달랐다 — Designer 가 scenario.json "health": {} 를 버려 finish-step 이 없었고, KCR_HEALTH=on 만으로는
+         _finish_step_command 가 줄을 넣지 않아 invalid 런이 .lock 을 받았다 → 빈 {} 도 runner_config 에, submit 셸 KCR_HEALTH=on 이면
+         블록이 없어도 finish-step. health 없음·false·KCR_HEALTH 가 on 이 아닌 캠페인은 runner_config·배열 스크립트 바이트 그대로
 """
 import json
 import os
@@ -372,6 +376,68 @@ def test_a203():
                   and within(add, b, [("FINISH_RC=$?", "EXIT_CODE=0")]), f"빠짐 {rem[:5]} 들어옴 {add[:8]}")
 
 
+# ── [A205] large-scale 판정 켜는 조건 = 문서 — "health": {} 도 블록, KCR_HEALTH=on 이면 블록이 없어도 ─────────────────────────
+def drop_user(tmp, project, **extra):
+    """보드·칩 모델 · 각도 하나 · DROP 1 (리뷰 r10 의 꼴) + extra 최상위 키."""
+    return {"project_name": project, "base_dir": tmp, "simulation_params": dict(t1.DROP_SIM), **extra,
+            "scenarios": [angle_scenario("H", 15, 10)]}
+
+
+def test_a205():
+    print("[A205] large-scale 건강 판정 켜는 조건 — scenario.json \"health\": {} (모두 선택)도 블록, submit 셸의 KCR_HEALTH=on 이면 블록이 없어도")
+    T = kcr_tools()
+    # (1) 리뷰 r10 — Designer 가 빈 {} 를 버려 runner_config 에 health 키가 없었고 배열 스크립트에 finish-step 이 없었다
+    rows = {}
+    for label, extra in (("{}", {"health": {}}), ("{binout: true}", {"health": {"binout": True}}), ("없음", {}),
+                         ("false", {"health": False})):
+        tmp = new_tmp("c9_a205_")
+        user = drop_user(tmp, "C9H", **extra)
+        user["environment_extra"] = {"koochainrun_path": T["real"]}
+        tmp, rcp, rc = t1.kcr_campaign("c9_a205", user)
+        data = new_tmp("c9_a205_data_")
+        out, code = ls_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001)))
+        rows[label] = ("health" in rc, rc.get("health"), "finish-step" in read(c7.ls_scripts(tmp)[0]), code)
+    check("(1) scenario.json \"health\": {} → runner_config health {} · 배열 스크립트 finish-step(기본값만 적은 블록 {binout: true} 와 같다)",
+          rows["{}"][:3] == (True, {}, True) and rows["{binout: true}"][::2] == (True, True), str(rows))
+    check("  (1) health 없음·false 는 예전 그대로 — runner_config 키 없음 · finish-step 없음", rows["없음"][::2] == (False, False)
+          and rows["false"][::2] == (False, False), str(rows))
+
+    # (2) 리뷰 r11 (a) — KCR_HEALTH=on 을 내보낸 셸에서 submit(sbatch 는 환경을 넘긴다): health·postprocess 블록이 없어도 finish-step 을 넣고
+    #     invalid 런은 실패(.lock 없음). 예전엔 finish-step 줄이 없어 판정 없이 .lock·종료 0
+    saved = os.environ.get("KCR_HEALTH")
+    os.environ["KCR_HEALTH"] = "on"
+    try:
+        tmp, rcp, proj, data, out, code = health_campaign("a205_on", T["real"])
+    finally:
+        if saved is None:
+            os.environ.pop("KCR_HEALTH", None)
+        else:
+            os.environ["KCR_HEALTH"] = saved
+    sh = c7.ls_scripts(tmp)[0]
+    r = run_task(sh, 0, extra_env={"KCR_HEALTH": "on"})
+    step = c7.step_dir(proj, 1, 0)
+    check("(2) submit 셸 KCR_HEALTH=on · 블록 없음 → 배열 스크립트 finish-step · 같은 invalid 런 배열 종료 1 · .lock 없음 · health invalid",
+          "finish-step" in read(sh) and r.returncode == 1 and not (step / ".lock").exists()
+          and json.loads(read(step / "health.json") or "{}").get("verdict") == "invalid", f"rc {r.returncode} {r.stdout[-500:]}")
+    # (3) KCR_HEALTH 가 on 이 아니면(없음·off·record) 블록 없는 캠페인 배열 스크립트는 예전 바이트 그대로
+    if os.environ.get("C9_ROOT"):
+        return
+    tmp, rcp, rc = c7.chain_campaign("c9a205plain", 2)
+    data = new_tmp("c9_a205_plain_data_")
+    for v in (None, "off", "record", "On"):
+        env = {} if v is None else {"KCR_HEALTH": v}
+        for s in (1, 2):
+            a = script_of(BASE, rcp, data, s, env)
+            b = script_of(CODE, rcp, data, s, env)
+            if v == "On":
+                rem, add = changed_lines(a, b)
+                check(f"(3) KCR_HEALTH=On(대소문자 무시) Step {s} — 고치기 전 나무에 finish-step 단계 마무리 블록만 더했다",
+                      not rem and add and "finish-step" in b and "finish-step" not in a, f"빠짐 {rem[:4]} 들어옴 {add[:4]}")
+            else:
+                check(f"(3) KCR_HEALTH={v} Step {s} · 블록 없음 → 배열 스크립트 = 고치기 전 나무 바이트 그대로", a == b and a.startswith("#!"),
+                      str(changed_lines(a, b))[:400])
+
+
 # ── [A199·A204] submit·rerun 이 배열·잡을 낸 뒤(조절 기다림 밖) Ctrl-C — 낸 것은 jobs.json 에 ─────────────────────────
 class Interrupting:
     """가짜 Slurm 감싸개 — at 번째 sbatch 에서 KeyboardInterrupt(sbatch 가 도는 중 Ctrl-C). sbatch 마다 그 순간 jobs.json 글을 적어 둔다."""
@@ -592,7 +658,7 @@ def test_a199():
           code10 == 1 and "⏹" in out10 and res == ["1", "4", "7", "10"] and red_lines(out10), f"code={code10} {res} {out10[-500:]}")
 
 
-TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199}
+TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205}
 
 
 def main():

@@ -1381,8 +1381,10 @@ class CumulativeDesigner:
             **({"simulation_params": sim_params_out} if sim_params_out else {}),
             # postprocess (있으면 추가) — KooD3plotReader pipeline
             **({"postprocess": runner_config.postprocess} if runner_config.postprocess else {}),
-            # health (있으면 추가) — 단계마다 정상 종료·건강 판정 문턱(KC-02). 없으면 키가 없어 바이트 그대로
-            **({"health": self.user_config["health"]} if self.user_config.get("health") else {}),
+            # health (있으면 추가) — 단계마다 정상 종료·건강 판정 문턱(KC-02). 없으면 키가 없어 바이트 그대로. 빈 {}(키 모두 선택 —
+            # 기본 문턱·판정 적용)도 블록이다 — 예전엔 버려 large-scale 배열 스크립트에 finish-step 이 없었다(A205)
+            **({"health": self.user_config["health"]}
+               if self.user_config.get("health") or self.user_config.get("health") == {} else {}),
             # 원본 시나리오 목록 (LargeScaleDOEManager 등 다른 Runner 호환)
             "project_name": runner_config.project_name,
             "base_dir": runner_config.base_dir,
