@@ -38,7 +38,7 @@
 
 | 옵션 | 형식 | 기본값 | 의미 | 근거 (file:line) |
 |---|---|---|---|---|
-| `ImportFile` | `ImportFile,<경로.k>` | (없음, **필수**) | 가져올 외부 `.k` 파일 경로. 상대경로면 입력 모델의 `curDir` 기준으로 해석 | KooMeshModifier.py:2396-2397 / KooImportMerger.py:27-33 |
+| `ImportFile` | `ImportFile,<경로.k>` | (없음, **필수**) | 가져올 외부 `.k` 파일 경로. 상대경로면 입력 모델의 `curDir` 기준으로 해석(하위 폴더 `imp/imp.k` 도 — 2026-12-12 미룬 일 A210 전엔 FileNotFoundError traceback 종료 코드 1). 그 덱의 인클루드는 그 덱 폴더 기준 | KooMeshModifier.py:2396-2397 / KooImportMerger.py:27-33 |
 
 - 옵션 키는 대소문자 무시(`line.lower()`)로 비교되며, 알 수 없는 라인은 경고(`Warning: unknown ImportMergeK option line`) 후 무시된다 (KooMeshModifier.py:2395-2399).
 - `ImportFile` 이 비어 있으면 `ValueError("[IMPORT_MERGE_K] ImportFile 옵션 필수")` 로 중단된다 (KooImportMerger.py:28-29).

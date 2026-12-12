@@ -251,6 +251,11 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 - **`*HOURGLASS` 빈 QB/VDC·QW(2026-12-12, 미룬 일 A209)**: 빈 칸은 빈 칸으로 쓴다 — R16 `*HOURGLASS` Card 1 기본값 「QM, 0.」·「QM」
   (QB = QM 의 값, VDC = 0, QW = QM 의 값). 예전엔 글자 `QM` 을 실수 칸에 써서 덱에 숫자 아닌 글이 들어갔다(1월 첫 코드부터). 덱에 숫자가
   있으면 그 값 그대로, 예전 KMM 출력의 `QM` 글을 다시 읽으면 ⚠️(A82) 한 줄과 함께 빈 칸으로.
+- **하위 폴더 상대 경로 덱(2026-12-12, 미룬 일 A210)**: `*Inputfile sub/model.k`·IMPORT_MERGE_K `ImportFile,imp/imp.k`·DTI
+  `**DynainPath,Output/dynain` 처럼 작업 폴더 아래 상대 경로 덱을 읽는다(인클루드는 그 덱 파일 폴더 기준). 예전엔 리더가 덱 폴더로 옮긴 뒤
+  같은 상대 경로를 또 붙여 FileNotFoundError traceback(종료 코드 1). 작업 폴더는 그대로 두어 산출은 예전 규칙대로 — 본 모델 출력은 그 덱 옆
+  (`sub/model_trans.k`), IMPORT_MERGE_K 병합 출력은 기준 덱 옆, 상대 경로 dynain 의 DTI 출력(`<모델>_dti.k`)은 작업 폴더. 같은 폴더 덱·절대
+  경로는 예전 그대로다 — 절대 경로 dynain 은 작업 폴더가 그 dynain 폴더로 옮겨져 `_dti.k` 가 거기 쓰인다(누적 러너가 쓰는 길).
 - 다수 핸들러가 `KooDynaAdvancedModification`(외부 모듈)에 위임한다. 각 모드의 옵션 키·기본값·사례는
   `KooMeshModifier --help <모드>`(정본 — 사례는 `tests/test_cli_help.py` 가 파서로 읽어 확인)를,
   세부 동작은 4절 표의 모드별 문서를 볼 것.

@@ -15305,8 +15305,15 @@ class DynaManager():
                     lists[k][kw] = out_meta[k]
 
     def ReadInputFile(self, outputFileName,writelog = True):
-        os.chdir(self.currentDirectory)
         path = os.path.join(self.currentDirectory, self.inputFile)
+        if os.path.isabs(path) or not os.path.exists(path) \
+                or os.path.exists(os.path.join(os.path.abspath(self.currentDirectory), path)):
+            os.chdir(self.currentDirectory)   # 예전 그대로 — 덱 폴더로 옮긴다(옮긴 작업 폴더에 기대는 길이 있다: DTI 산출 자리)
+        else:
+            # 하위 폴더 상대 경로 덱(IMPORT_MERGE_K ImportFile imp/imp.k·*Inputfile sub/model.k)은 그 폴더로 옮긴 뒤 같은 상대 경로를 또
+            # 붙여 FileNotFoundError 로 멈췄다(미룬 일 A210) — 작업 폴더는 그대로 두고 절대 경로로 읽는다(인클루드는 덱 파일 폴더 기준이다)
+            path = os.path.abspath(path)
+            outputFileName = os.path.abspath(outputFileName)
         # Initialize an empty list to store the lines
         lines_with_asterisk = []
         keyword_dict = {}

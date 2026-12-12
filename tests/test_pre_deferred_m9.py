@@ -6,12 +6,13 @@
          *LOAD_SHELL_SET·*LOAD_NODE_SET 두 번이면 하중 절반, 같은 글 원문 강체벽 둘이면 하나 빠져 덱 D2R CODE 3 ENTNO 가 없는 벽을
          가리켰다. 원문 꼬리의 중복 거르기(KooRawKeywordDedup)가 매니저 판과의 중복(0aa1ef7e 가 막은 두 벌 출력)뿐 아니라 원문끼리의
          같은 글도 한 번만 썼다 → 매니저(덱 자리 강체벽 기록기 포함)가 이미 쓴 만큼만 개수로 거르고, 원문끼리는 거르지 않는다
-
   [A213] (M8 발견, 🔴 예전부터) 옵션 없는 *DEFINE_TABLE(_TITLE) 이 그 곡선과 떨어져 나갔다 — 곡선은 곡선 매니저 자리에, 표는 원문 꼬리에
          써서 표끼리 붙었다(R16 *DEFINE_TABLE Remark 6: 표 바로 뒤에 그 곡선이 차례로) → 덱에서 그 표 바로 뒤에 읽은 곡선을 표 차례로 붙여
          표 바로 뒤에 쓴다(_2D·_3D 등 번호로 가리키는 꼴은 그대로)
   [A209] (리뷰 M04, 1월부터) *HOURGLASS 빈 QB/VDC·QW 를 실수 칸에 글자 'QM' 으로 썼다(R16 기본값 QM·0. — 빈 칸이 기본값) → 빈 칸은
          빈 칸으로, 덱 숫자는 그대로
+  [A210] (리뷰 M05) 하위 폴더 상대 경로 덱(IMPORT_MERGE_K ImportFile imp/imp.k·*Inputfile sub/model.k·DTI DynainPath Output/dynain)이
+         FileNotFoundError traceback 으로 멈췄다(리더가 덱 폴더로 옮긴 뒤 같은 상대 경로를 또 붙임) → 작업 폴더를 옮기지 않고 절대 경로로
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -258,9 +259,54 @@ def a209():
           and hg_fields(decks[0]).get(1, [""] * 8)[6].strip() == "", f"rc {rc}")
 
 
+
+# ── A210 IMPORT_MERGE_K ImportFile 하위 폴더 상대 경로 ────────────────────────────────────────────────────────────────
+def a210():
+    print("[A210] 하위 폴더 상대 경로 덱 — IMPORT_MERGE_K ImportFile imp/imp.k(인클루드 포함)·*Inputfile sub/model.k 가 traceback 없이 돈다")
+    mesh = R.node_block({101 + j: (x, y, z + 5.0) for j, (x, y, z) in enumerate(R.CUBE)}) + "*ELEMENT_SOLID\n" + R.hex_row(101, 7, 101)
+    imp = "*KEYWORD\n" + mesh + R.part(7) + R.SOLID1 + R.ELASTIC + "*END\n"
+    imp_inc = "*KEYWORD\n*INCLUDE\nmesh.k\n" + R.part(7) + R.SOLID1 + R.ELASTIC + "*END\n"   # 인클루드는 그 덱 폴더(imp/) 기준
+    opt = lambda fn: f"*Inputfile\nmodel.k\n*Mode\nIMPORT_MERGE_K,1\n**ImportMergeK,1\nImportFile,{fn}\n**End\n*End\n"
+    for tag, files, fn in (("same", {"imp.k": imp}, "imp.k"), ("sub", {"imp/imp.k": imp}, "imp/imp.k"),
+                           ("sub_inc", {"imp/imp.k": imp_inc, "imp/mesh.k": "*KEYWORD\n" + mesh + "*END\n"}, "imp/imp.k")):
+        d = Path(R.tempfile.mkdtemp(prefix=f"m9_a210_{tag}_", dir=os.environ.get("V131_TMP") or None))
+        for name, text in dict({"model.k": R.cube_deck()}, **files).items():
+            (d / name).parent.mkdir(parents=True, exist_ok=True)
+            (d / name).write_text(text)
+        (d / "opt.txt").write_text(opt(fn))
+        r = R.subprocess.run(R.KMM_CMD + ["opt.txt"], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+        out = R.read(d, "model_imported.k")
+        els = R.elements(out)
+        check(f"[A210] ImportFile {fn}: rc 0·traceback 없음·병합 덱에 요소 둘(가져온 요소 포함)·출력은 본 모델 옆에",
+              r.returncode == 0 and R.no_tb(r.stdout + r.stderr) and len(els) == 2 and len({p for v in els.values() for p, _ in v}) == 2
+              and not (d / "imp" / "model_imported.k").exists(), f"rc {r.returncode} {(r.stdout + r.stderr)[-300:]}")
+    # 본 모델이 하위 폴더 — 산출은 그 덱 옆(같은 폴더 덱과 같은 규칙)
+    d = Path(R.tempfile.mkdtemp(prefix="m9_a210_main_", dir=os.environ.get("V131_TMP") or None))
+    (d / "sub").mkdir()
+    (d / "sub" / "model.k").write_text(R.cube_deck())
+    (d / "opt.txt").write_text(R.TRANS.replace("model.k", "sub/model.k"))
+    r = R.subprocess.run(R.KMM_CMD + ["opt.txt"], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+    check("[A210] *Inputfile sub/model.k: rc 0·traceback 없음·sub/model_trans.k", r.returncode == 0 and R.no_tb(r.stdout + r.stderr)
+          and (d / "sub" / "model_trans.k").exists(), f"rc {r.returncode} {(r.stdout + r.stderr)[-300:]}")
+    # DTI 의 dynain 이 하위 폴더 상대 경로(Output/dynain) — 같은 뿌리(예전 traceback). 절대 경로 dynain 은 예전처럼 작업 폴더가 그 폴더로
+    # 옮겨져 _dti.k 가 거기 쓰이고(누적 러너가 쓰는 길 — 바뀌지 않음), 상대 경로는 작업 폴더에 쓴다
+    for tag in ("abs", "rel"):
+        d = Path(R.tempfile.mkdtemp(prefix=f"m9_a210_dti_{tag}_", dir=os.environ.get("V131_TMP") or None))
+        (d / "Output").mkdir()
+        (d / "model.k").write_text(R.cube_deck())
+        (d / "Output" / "dynain").write_text(C.dynain_of(R.cube_deck()))
+        dp = str(d / "Output" / "dynain") if tag == "abs" else "Output/dynain"
+        (d / "opt.txt").write_text("*Inputfile\nmodel.k\n*Mode\nDYNAIN_TO_INITIAL,1\n**DynainToInitial,1\n**DynainPath," + dp
+                                   + "\n*IncludeStress,True\n**EndDynainToInitial\n*End\n")
+        r = R.subprocess.run(R.KMM_CMD + ["opt.txt"], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+        want = d / ("Output/model_dti.k" if tag == "abs" else "model_dti.k")
+        check(f"[A210] DTI DynainPath {'절대 경로(예전 그대로 Output/model_dti.k)' if tag == 'abs' else 'Output/dynain(상대 — 작업 폴더에 model_dti.k)'}",
+              r.returncode == 0 and R.no_tb(r.stdout + r.stderr) and want.exists(), f"rc {r.returncode} {(r.stdout + r.stderr)[-300:]}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213, a209):
+    for f in (a208, a213, a209, a210):
         if only and f.__name__ not in only:
             continue
         try:
