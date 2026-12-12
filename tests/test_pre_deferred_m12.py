@@ -16,6 +16,7 @@
   [A237] A82 알림이 기본값이 빈 칸인 칸에서 「'QM' → 」 로 끝이 비었다 → 「(빈 칸 — 기본값)」
   [A220] KMM 도움말 — FEM_TO_IGA 9~14 인자·DIMTOL NORM 셋째 값·RIGIDIFY 제목·*MorphPID·CAD 사례(분해되는 꼴)·DECOMPOSE 무동작 키·
          ICPower 사례 SI 값(두 번 환산)
+  [A243] (M11 발견) IMPORT_MERGE_K 가 가져온 덱의 *ELEMENT_MASS PID(파트 매니저 질량)를 밀지 않아 기준 덱 파트에 붙었다 → 파트처럼 민다
 
 실행: venv312/bin/python tests/test_pre_deferred_m12.py [항목…]   (항목 없으면 모두 — 예: rdc)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -426,9 +427,35 @@ def a220():
     check("[A220] DECOMPOSE_K EmitGroupSets·GroupBoundaryPolicy 는 「무동작」", dec.count("무동작") == 2 and "그룹 SET 출력" not in dec, "")
 
 
+# ── A243 IMPORT_MERGE_K *ELEMENT_MASS PID ──────────────────────────────────────────────────────────────────────
+def mass(eid, nid, m, pid):
+    return f"{eid:8d}{nid:8d}{m:16.6g}{pid:8d}\n"
+
+
+def mass_rows(t, kw="*ELEMENT_MASS"):
+    """출력의 kw 블록 줄 → [(EID, 절점·셋, 질량, PID)] (8칸·16칸 표준 폭)."""
+    return [(int(ln[0:8]), int(ln[8:16]), float(ln[16:32]), int(ln[32:40] or 0)) for _, lines in R.kw_blocks(t, kw) for ln in lines]
+
+
+def a243():
+    print("[A243] IMPORT_MERGE_K — 가져온 덱의 *ELEMENT_MASS(_NODE_SET) PID 도 가져온 파트처럼 민다")
+    imp = R.cube_deck("*ELEMENT_MASS\n" + mass(100, 1, 1.0, 1) + mass(100, 3, 3.0, 1) + mass(101, 2, 2.0, 0)
+                      + "*SET_NODE_LIST\n" + f10(7) + f10(5, 6) + "*ELEMENT_MASS_NODE_SET\n" + mass(300, 7, 4.0, 1))
+    base = R.cube_deck("*ELEMENT_MASS\n" + mass(50, 1, 0.5, 1) + "*SET_NODE_LIST\n" + f10(7) + f10(1, 2))   # 셋 7 — 가져온 셋 번호가 밀린다
+    d, rc, log = R.run("m12_a243", {"base.k": base, "imp.k": imp}, R.IMO)
+    t = R.read(d, "base_imported.k")
+    pids = sorted(int(rows[1][:10]) for _, rows in R.kw_blocks(t, "*PART"))
+    rows, nrows = mass_rows(t), mass_rows(t, "*ELEMENT_MASS_NODE_SET")
+    got = sorted((r[2], r[3]) for r in rows)
+    check("[A243] 파트 1(기준)·2(가져온 파트 1) — 가져온 질량 PID 1 → 2(같은 EID 둘 다), PID 0 은 0, 기준 질량 PID 1 그대로(예전 가져온 질량도 1)",
+          rc == 0 and pids == [1, 2] and got == [(0.5, 1), (1.0, 2), (2.0, 0), (3.0, 2)], f"rc {rc} {pids} {rows} " + log[-300:])
+    check("[A243] 가져온 *ELEMENT_MASS_NODE_SET PID 1 → 2·셋 번호도 밀림", rc == 0 and len(nrows) == 1 and nrows[0][3] == 2 and nrows[0][1] != 7,
+          f"{nrows}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237, a220):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237, a220, a243):
         if only and f.__name__ not in only:
             continue
         try:

@@ -200,8 +200,10 @@ def _apply_offsets(new_importer, off):
 
     # 4. NODE SET
     new_importer.nodeSetManager.OffsetID(off['nsid'])
-    # 요소가 정수로 지닌 번호 — 절점 셋 질량(*ELEMENT_MASS_NODE_SET)의 NSID, 뿌리 매니저 질량이 지닌 원래 PID 칸. 예전엔 밀지
-    # 않아 가져온 질량이 기준 덱의 같은 번호 절점 셋·파트를 가리켰다(v131 리뷰 R4)
+    # 요소가 정수로 지닌 번호 — 절점 셋 질량(*ELEMENT_MASS_NODE_SET)의 NSID, 질량이 지닌 원래 PID 칸. 예전엔 밀지 않아 가져온 질량이
+    # 기준 덱의 같은 번호 절점 셋·파트를 가리켰다(v131 리뷰 R4). PID 는 뿌리 매니저 질량만 밀어, 파트 매니저에 든 질량(그 파트 PID 를
+    # 적은 줄 — 기록기가 이 칸을 쓴다)은 가져온 파트가 2 로 밀려도 1 로 나가 기준 덱 파트에 붙었다(미룬 일 A243). 0 은 「없음」이라 두고
+    # 파트처럼 off['pid'] 만큼 민다
     root = getattr(partMan, 'elementManager', None)
     for em in [root] + [getattr(p, 'elementManager', None) for p in list(partMan.parts.values())
                         + list(getattr(partMan, 'partsRigid', {}).values())]:
@@ -209,7 +211,7 @@ def _apply_offsets(new_importer, off):
             for e in [e0] + list(getattr(e0, 'same_eid', None) or ()):   # 같은 EID 로 더 읽은 덱 질량 줄도(미룬 일 A235)
                 if getattr(e, 'type', None) == "POINT_NSET" and isinstance(getattr(e, 'nsid', None), int) and e.nsid:
                     e.nsid += off['nsid']
-                if em is root and isinstance(getattr(e, 'pid', None), int) and e.pid:
+                if (em is root or getattr(e, 'type', None) in ("POINT", "POINT_NSET")) and isinstance(getattr(e, 'pid', None), int) and e.pid:
                     e.pid += off['pid']
     # 5. SEGMENT SET
     new_importer.segmentSetManager.OffsetID(off['ssid'], off['nid'])

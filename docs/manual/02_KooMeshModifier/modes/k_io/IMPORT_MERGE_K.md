@@ -7,6 +7,7 @@
 핵심 동작 (근거: `KooImportMerger.py:1-12` 모듈 docstring):
 
 - 새 파일의 PID/NID/EID/SID(단면)/NSID/PSID/SSID/CID(접촉)는 **기존 max + 1 부터 자동 재할당**한다. 가져온 파트의 SECID 는 밀린 단면을 따라간다.
+- 가져온 `*ELEMENT_MASS`·`*ELEMENT_MASS_NODE_SET` 줄의 PID 칸(0 이 아닌 것)도 파트처럼 민다 — 같은 EID 로 더 읽은 줄(A235)도. 2026-12-12(미룬 일 A243) 전엔 PID 없는 질량(뿌리 매니저)만 밀어, 파트 PID 를 적은 질량은 가져온 파트가 2 로 밀려도 PID 1 로 나가 기준 덱 파트에 붙었다. 셋 질량의 NSID 는 예전처럼 민다.
 - MID/EOSID/HGID·곡선 LCID·좌표계 CID 는 **그대로 보존**한다. 재료·곡선은 공통 DB로 취급한다(재질이 곡선 번호를 참조하므로 곡선만 밀 수 없다).
 - 기존 모델에 **없는 번호만 새로 추가**한다. 곡선·좌표계·HOURGLASS 가 같은 번호인데 내용이 다르면 기준 덱 것을 남기고 🔴 + 종료 코드 3 으로 알린다(v131).
 - (2026-12-12, 미룬 일 A214) 가져온 `*DEFINE_CURVE` 번호가 기준 덱이 곡선 매니저 밖에 정의한 곡선 번호 공간 번호 — 원문 `*DEFINE_CURVE_FUNCTION`·`_DUPLICATE` 등·`*DEFINE_TABLE…`·`*DEFINE_FUNCTION…`(기하 곡선 `_TRIM` 등은 뺀다)과 통과 인클루드 안 곡선류·`*DEFINE_CURVE` — 와 겹치면 ⚠️ 한 줄로 알린다(출력은 예전처럼 둘 다 — 같은 번호 두 벌, R16 「tables and load curves may not share common IDs」). 막을지·가져온 번호를 밀지는 사용자 결정 B52. 예전엔 알림이 없었다.
