@@ -27,6 +27,11 @@
   [A221] 도움말 빈 곳 — KooChainRun --help environment 에 time_limit·scratch_run·strict_accumulation 이 없었고 --help submit(·commands)
          사용 꼴에 --time-limit 이 없었다, CumulativeScenarioRunner 머리 주석이 「SIMULATION_AUTOMATION 에서 생성한 runner_config」(지금은
          KooChainRun prepare 의 CumulativeDesigner). 판정: 시험 나무 KooChainRun 의 실제 --help 화면·러너 머리 주석
+  [A227] 시험 결함 — tests/iga_tests/test_iga_part.py 가 KooElement 에 없는 ElementSolid(지금 SolidElement)를 import 해 ImportError 로
+         돌지 않았다(Node(id, 좌표)·ElementSolid(nids, elform)·KooPart(id, name) 도 지금 API 와 다름 — 처음 커밋부터 그대로) → 지금 이름으로
+         고쳐 합성 박스 FEM 파트 → IGA 파트 파일·메인 덱 *INCLUDE 를 판정하고, 만든 파일은 임시 폴더에. tests/test_cli_help.py [KCR] 대조
+         정규식 '(\\w+)' 가 하이픈 명령(finish-step·d3plot-delete·list-vibration-sources·validate-scenario·suggest-circuits)을 놓쳐 25 중
+         20 만 보았다 → 25 모두, 머리말 「32 모드」 → 33. 판정: 시험 나무의 두 시험을 실제로 돌린 결과·머리말
 """
 import contextlib
 import json
@@ -374,7 +379,39 @@ def test_a221():
           head[:300])
 
 
-TESTS = {"A218": test_a218, "A224": test_a224, "A222": test_a222, "A221": test_a221}
+# ── [A227] 시험 결함 — test_iga_part ImportError, test_cli_help [KCR] 하이픈 명령·「32 모드」 ─────────────────────────
+def run_py(script, cwd, timeout=900):
+    import subprocess
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg", QT_QPA_PLATFORM="offscreen")
+    r = subprocess.run([PY, str(script)], cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, env=env)
+    return r.returncode, r.stdout + r.stderr
+
+
+def test_a227():
+    print("[A227] 시험 결함 — tests/iga_tests/test_iga_part.py(없는 ElementSolid), tests/test_cli_help.py [KCR] 대조(하이픈 명령 5 개를 "
+          "놓쳐 25 중 20)·머리말 「32 모드」")
+    cwd = new_tmp("c10_a227_")
+    code, out = run_py(CODE / "tests" / "iga_tests" / "test_iga_part.py", cwd)
+    check("(1) test_iga_part.py → 종료 0 · 「테스트 완료!」(합성 박스 FEM 파트 → IGA 파트 파일·*INCLUDE) · ImportError 없음",
+          code == 0 and "테스트 완료!" in out and "ImportError" not in out, f"code={code} {out[-500:]}")
+    check("  (1) 만든 파일은 작업 폴더가 아니라 임시 폴더에(리포·작업 폴더를 어지르지 않는다)",
+          not Path(cwd, "iga_sld_box_Part1.k").exists() and not Path(cwd, "main_model_test.k").exists(), str(os.listdir(cwd)))
+    src = (CODE / "KooChainRun").read_text(encoding="utf-8")
+    want = sorted(set(re.findall(r"add_parser\(\s*'([^']+)'", src)))
+    code, out = run_py(CODE / "tests" / "test_cli_help.py", cwd)
+    m = re.search(r"argparse 명령 (\d+)개 전부 카탈로그에 있음\s+(OK|FAIL)", out)
+    check(f"(2) test_cli_help [KCR] — argparse 명령 {len(want)}개(하이픈 {sum('-' in w for w in want)} 포함)를 모두 대조하고 OK",
+          m is not None and int(m.group(1)) == len(want) == 25 and m.group(2) == "OK", f"{m.group(0) if m else None}")
+    check("  (2) test_cli_help 전체 종료 0(고치기 전 나무는 Examples 가 없는 git archive 라 [KAM] 도 FAIL 이다)", code == 0,
+          f"code={code} {out[-300:]}")
+    head = (CODE / "tests" / "test_cli_help.py").read_text(encoding="utf-8").split('"""')[1]
+    kmm = (CODE / "occProject" / "Generators" / "KooMeshModifier.py").read_text(encoding="utf-8")
+    n_modes = len(set(re.findall(r'self\.modeList\.append\("([A-Z_]+)"\)', kmm)))
+    check(f"(3) test_cli_help 머리말의 KMM 모드 수 = 등록 모드 {n_modes}", f"{n_modes} 모드" in head and "32 모드" not in head, head[:300])
+
+
+TESTS = {"A218": test_a218, "A224": test_a224, "A222": test_a222, "A221": test_a221, "A227": test_a227}
 
 
 def main():

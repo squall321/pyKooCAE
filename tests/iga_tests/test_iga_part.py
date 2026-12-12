@@ -3,14 +3,19 @@
 IGA Part Generator 사용 예제
 """
 
+import os
 import sys
-sys.path.append('occProject/Generators')
+import tempfile
+from pathlib import Path
+
+# 리포 맨 위의 occProject/Generators — 아래에서 임시 폴더로 옮겨 가도 늦은 import(CreateIGAPart 안)가 찾게 절대 경로로
+sys.path.append(str(Path(__file__).resolve().parents[2] / 'occProject' / 'Generators'))
 
 from KooCAEManager.KooPart import KooPartManager
 from KooCAEManager.KooMaterial import KooMaterialManager, KooMaterialElastic
 from KooCAEManager.KooSection import KooSectionManager, KooSectionSolid
 from KooCAEManager.KooNode import NodeManager, Node
-from KooCAEManager.KooElement import ElementManager, ElementSolid
+from KooCAEManager.KooElement import ElementManager, SolidElement
 
 
 def create_simple_box_part():
@@ -30,32 +35,37 @@ def create_simple_box_part():
     # 3. Section 생성
     section = sectionManager.CreateSolidSection(name="SolidSection", elform=1)
 
-    # 4. 노드 생성 (간단한 박스 8개 노드)
-    nodes = [
-        Node(1, [-1.0, -1.0, -1.0]),
-        Node(2, [1.0, -1.0, -1.0]),
-        Node(3, [1.0, 1.0, -1.0]),
-        Node(4, [-1.0, 1.0, -1.0]),
-        Node(5, [-1.0, -1.0, 1.0]),
-        Node(6, [1.0, -1.0, 1.0]),
-        Node(7, [1.0, 1.0, 1.0]),
-        Node(8, [-1.0, 1.0, 1.0])
+    # 4. 노드 생성 (간단한 박스 8개 노드) — Node 는 번호만 받고 좌표는 SetXYZ
+    coords = [
+        (1, [-1.0, -1.0, -1.0]),
+        (2, [1.0, -1.0, -1.0]),
+        (3, [1.0, 1.0, -1.0]),
+        (4, [-1.0, 1.0, -1.0]),
+        (5, [-1.0, -1.0, 1.0]),
+        (6, [1.0, -1.0, 1.0]),
+        (7, [1.0, 1.0, 1.0]),
+        (8, [-1.0, 1.0, 1.0])
     ]
+    nodes = []
+    for nid, (x, y, z) in coords:
+        node = Node(nid)
+        node.SetXYZ(x, y, z)
+        nodes.append(node)
 
     for node in nodes:
         nodeManager.AddNode(node)
 
-    # 5. 요소 생성 (Hex8)
-    element = ElementSolid(id=1, nids=[1, 2, 3, 4, 5, 6, 7, 8], elform=1)
+    # 5. 요소 생성 (Hex8) — SolidElement 는 절점 객체를 받는다(ELFORM 은 단면에)
+    element = SolidElement(1, nodes=nodes)
     elementManager.AddElement(element)
 
-    # 6. Part 생성
+    # 6. Part 생성 — KooPart 는 매니저를 받고 번호·이름·재질·단면은 속성
     from KooCAEManager.KooPart import KooPart
-    part = KooPart(id=5, name="BoxPart")
+    part = KooPart(nodeManager, elementManager)
+    part.id = 5
+    part.name = "BoxPart"
     part.mid = material.id
     part.secid = section.id
-    part.nodeManager = nodeManager
-    part.elementManager = elementManager
 
     partManager.parts[part.id] = part
     partManager.maxID = part.id
@@ -69,6 +79,10 @@ def test_iga_part_creation():
     print("=" * 80)
     print("IGA Part Generator 테스트")
     print("=" * 80)
+
+    # 만든 파일(iga_sld_box_Part1.k·main_model_test.k)은 리포가 아니라 임시 폴더에 쓴다
+    os.chdir(tempfile.mkdtemp(prefix="iga_part_"))
+    print(f"\n작업 폴더: {os.getcwd()}")
 
     # 1. 기본 FEM 모델 생성
     print("\n[1] 기본 FEM 모델 생성...")
@@ -128,8 +142,8 @@ def test_iga_part_creation():
     print("\n[5] 생성된 파일 확인...")
     print("\n--- iga_sld_box_Part1.k (처음 30줄) ---")
     with open('iga_sld_box_Part1.k', 'r') as f:
-        lines = f.readlines()[:30]
-        for line in lines:
+        iga_text = f.read()
+        for line in iga_text.splitlines()[:30]:
             print(line.rstrip())
 
     print("\n--- main_model_test.k ---")
@@ -137,7 +151,27 @@ def test_iga_part_creation():
         content = f.read()
         print(content)
 
+    # 6. 판정 — IGA 파일에 IGA 키워드(바운딩박스 = 박스 ±1 × 기본 여유), 메인 모델은 FEM 파트와 IGA 파일 *INCLUDE
+    fails = []
+    for kw in ('*PARAMETER_LOCAL', '*SECTION_IGA_SOLID', '*IGA_SOLID', '*IGA_3D_NURBS_XYZ'):
+        if kw not in iga_text:
+            fails.append(f"iga_sld_box_Part1.k 에 {kw} 없음")
+    if (iga_part.pid, iga_part.mid, iga_part.secid) != (100, 2, 2):
+        fails.append(f"IGA 파트 번호·재질·단면 (100, 2, 2) 아님: {(iga_part.pid, iga_part.mid, iga_part.secid)}")
+    if not (iga_part.bbox['xmin'] < -1.0 < 1.0 < iga_part.bbox['xmax']):
+        fails.append(f"바운딩박스가 박스(±1)를 감싸지 않음: {iga_part.bbox}")
+    if '*INCLUDE\niga_sld_box_Part1.k\n' not in content:
+        fails.append("main_model_test.k 에 IGA 파일 *INCLUDE 없음")
+    if '*PART' not in content:
+        fails.append("main_model_test.k 에 FEM *PART 없음")
+
     print("\n" + "=" * 80)
+    if fails:
+        print("테스트 실패:")
+        for f in fails:
+            print("  -", f)
+        print("=" * 80)
+        sys.exit(1)
     print("테스트 완료!")
     print("=" * 80)
 

@@ -4,7 +4,7 @@
 
   [엔진]  검색·렌더·argv 가로채기·ascii 스트림
   [사본]  Runner/cli_help_engine.py == occProject/Generators/KooCLIHelp/engine.py (바이트 동일)
-  [KMM]   32 모드 전부 카탈로그에 있음 + 각 사례를 ImportOption 으로 파싱해 verify 기대치 확인
+  [KMM]   33 모드 전부 카탈로그에 있음 + 각 사례를 ImportOption 으로 파싱해 verify 기대치 확인
   [KAM]   디스패치 모드 전부 카탈로그에 있음 + 사례를 PKG·CAP·ODB·AIRMESH 파서로 읽어 확인
   [KCR]   시나리오 사례를 prepare(Designer) → runner_config → 러너 step config → KMM 파싱까지 확인
 """
@@ -283,7 +283,7 @@ def test_kcr():
     from Runner import cli_help_kcr
     check("KooChainRun 카탈로그 엔진은 Runner 사본", cli_help_kcr.Catalog.__module__ == "Runner.cli_help_engine")
     src = (ROOT / "KooChainRun").read_text(encoding="utf-8")
-    cmds = set(re.findall(r"add_parser\(\s*'(\w+)'", src))
+    cmds = set(re.findall(r"add_parser\(\s*'([\w-]+)'", src))   # 하이픈 명령(finish-step·validate-scenario …)도
     names = {m.name for m in CATALOG.modes}
     check(f"argparse 명령 {len(cmds)}개 전부 카탈로그에 있음", cmds <= names, str(cmds - names))
     with contextlib.redirect_stdout(io.StringIO()):
