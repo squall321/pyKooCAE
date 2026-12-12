@@ -62,14 +62,14 @@ KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid
 > `ImpactorBack` 이라는 별도 슬롯은 없다. back 은 `Impactor` 다. 파서가 부분 문자열로 키를 맞추므로
 > `DensityImpactorBack` 처럼 써도 `DensityImpactor` 로 들어간다. back 하단에는 R = backRadius − (mid 또는
 > front 외경 반경) 필렛이 들어가 원기둥보다 체적이 작다(8파이: −6.7%).
-> 접미사 없는 줄은 `*impactor` 등 부분일치로 매칭되거나 무시될 수 있어 **확인 필요**.
+> 접미사 없는 줄(`YoungModulus`·`YoungsModulus`·`Density`·`PoissonRatio`)은 어느 키에도 걸리지 않아 `⚠️ DropWeightImpactTest: 인식하지 못한 옵션 줄 — 무시됨: …` 한 줄과 함께 버려지고, 그 재질은 위 표의 단위계 폴백 값을 쓴다(파서 `**dropweightimpacttest` 블록의 마지막 `else` — 이 네 줄을 넣은 옵션 파일을 `KooMeshModifier.ImportOption` 으로 읽어 확인). 접미사 키만 쓸 것.
 
 ### scenario.json 경유(KooChainRun) 키
 KooChainRun 의 `mode: "drop_weight_impact"` / `mode_sequence: ["IMPACT"]` 시나리오는 위 `.k` 블록으로 변환되어 사용됩니다.
-주요 매핑: `simulation_params.impact.{type,height,mesh_size,tFinal,dt,offset_distance,cylinder_stages}`,
-`simulation_params.wall.{density,youngs_modulus,poisson,num_x/y/z}`, `locations`(grid/list/lhs), `generation_mode`, `boundary_distance`.
+주요 매핑: `simulation_params.impact.{type,dimension,height,gravity,mesh_size,dimension_damper,density,youngs_modulus,poisson_ratio,tFinal,dt,dtmin,offset_distance,cylinder_stages}`,
+`simulation_params.wall.{density,youngs_modulus,poisson_ratio,num_x/y/z}`, `locations`(grid/list/lhs), `generation_mode`, `boundary_distance`.
 (예제: `Examples/drop_weight_impact/scenario.json`, `Examples/scenario_examples/impact_cylinder_8pi.json`)
-> scenario→`.k` 변환 코드 자체는 본 모드 범위 밖(KooChainRun/Designer)이라 매핑 세부는 **확인 필요**.
+> scenario→`.k` 변환은 `mode_sequence: ["IMPACT"]` 이면 `Runner/CumulativeScenarioRunner.py` 의 IMPACT 분기(`GenerationMode,DampingSpring` 블록을 쓴다 — 실린더 단마다 `DensityImpactorFront/Mid`·`YoungsModulusImpactor…` 등), `mode: "drop_weight_impact"` 이면 `Runner/DropWeightImpactWorkflow.py` 가 한다. 시나리오 키의 뜻·기본값은 `KooChainRun --help IMPACT`·`--help drop_weight_impact`(정본)를 볼 것.
 
 ## 3. 사용 예제
 
@@ -181,14 +181,14 @@ OffsetDistance,0.00001
 
 ## 5. 주의사항 · 한계
 
-- **3단 실린더(7값 Dimension)는 `GenerationMode=Part`(byPart) 미지원** — `NotImplementedError` 발생. DampingSpring 또는 OutsideRigidElement 사용 권장 (`KooDynaAdvancedModification.py:4412-4419`).
+- **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **단위계 자동 추정**: 낙하속도 환산 시 `Height>100` 이면 mm(g=9810), 이하면 m(g=9.81)로 추정 — 단위계가 섞이면 의도치 않은 속도가 될 수 있음 (`:3925-3928`).
 - `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1164-1205`).
 - `OffsetDistance` 기본값이 파서(`1e-9`)와 소비측 fallback(`1e-11`)에서 다름 — 명시 지정 권장 (`KooMeshModifier.py:1052` vs `AdvMod:3751`).
-- 접미사 없는 물성 키(`YoungModulus`,`Density` 등)의 실제 매핑은 부분일치 의존이라 **확인 필요**(2절 참고).
+- 접미사 없는 물성 키(`YoungModulus`,`Density` 등)는 인식하지 못한 줄로 ⚠️ 뒤 버려지고 그 재질은 단위계 폴백 값을 쓴다(2절 참고). `DensityImpactorBack` 처럼 접미사 뒤에 덧붙인 글은 부분 문자열로 `DensityImpactor` 에 들어간다.
 - **받침 벽 처방 운동 곡선 번호 (2026-12-12 미룬 일 A189)**: 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(`*DEFINE_CURVE_FUNCTION`·`*DEFINE_TABLE(_2D·_3D)`·`*DEFINE_FUNCTION` 등, 통과 인클루드 안 것도) 번호 다음이다 — R16 은 곡선·표·함수가 한 번호 공간을 쓴다. 예전엔 덱 곡선만 봐 원문 함수·표와 같은 번호가 둘 생겼다(예: 곡선 1·5·6 + 원문 `*DEFINE_CURVE_FUNCTION` 7 → 벽 곡선 7, 이제 8 — `*RemoveCurvebyID` 도 8). 범위는 THERMAL_LOAD 5절.
 - **(2026-11-22) 덱 재질 재사용**(`MaterialIDImpactor`·`…Front`·`…Mid`·`MaterialIDDamper`·`MaterialIDWall`): KMM 이 해석한 재질이면 그 객체, 해석하지 않는 재질(`*MAT_001` 같은 번호 꼴 등)이면 원문 그대로 두고 파트가 번호만 가리킨다. 덱에 없는 번호면 🔴 + 종료 코드 1(예전엔 KeyError). 앞·가운데 단의 빈 재질 키는 재사용한 재질의 E·ρ(·ν)를 물려받는다 — E·ρ 가 둘 다 양수일 때만(아니면 단위계 폴백).
-- scenario.json → `.k` 변환(KooChainRun/Designer)은 본 모드 코드 밖이며, 키 매핑 세부는 별도 확인 필요.
+- scenario.json → `.k` 변환은 KooChainRun 러너가 한다 — `CumulativeScenarioRunner` IMPACT 분기·`DropWeightImpactWorkflow`(2절 「scenario.json 경유」). 키 뜻은 `KooChainRun --help IMPACT` 가 정본이다.
 
 ## 6. 개발 현황
 
@@ -200,5 +200,5 @@ OffsetDistance,0.00001
 - 실제 입력 예제(`dist/Examples/5.SimulationModify/*.txt`)와 운영 scenario.json(`Examples/scenario_examples/impact_cylinder_8pi.json`, `15pi.json`, `Examples/drop_weight_impact/scenario.json`) 존재.
 
 한계(부분구현 성격):
-- 3단 실린더의 Part(byPart) 경로 미지원(명시적 NotImplementedError).
-- OutsideRigidElement/OutsideRigidPart, byPart 경로 세부 동작은 본 문서에서 주 경로 위주로만 검증(해당 메서드 전체 정밀 검토는 별도 필요 — **확인 필요**).
+- 3단 실린더의 Part(byPart) 경로는 2026-11-30 `6dcaade6`(A26)부터 지원된다(예전 판의 「미지원」 은 낡은 표기).
+- OutsideRigidElement/OutsideRigidPart, byPart 경로는 본 문서가 주 경로 위주로 적었지만 작은 덱 실행 시험이 있다 — `tests/test_dwi_fallback_units.py`(단위계 폴백), `tests/test_v131_modes.py`·`tests/test_v131_review.py`(OutsideRigid), `tests/test_pre_deferred_f1.py`·`f3`·`f4`(OutsideRigidElement·OutsideRigidPart·Part), `tests/test_pre_deferred_m2.py`(Part 3단·`BoundaryDistance`), `tests/test_pre_deferred_r6.py`, `tests/test_remaining_crashes.py`, `tests/test_cumulative_chain.py`. 충격 덱을 LS-DYNA 로 돌린 확인은 C-1(라이선스 만료).

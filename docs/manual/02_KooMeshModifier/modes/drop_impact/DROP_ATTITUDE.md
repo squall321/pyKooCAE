@@ -235,8 +235,13 @@ InitialVelocityZ,0,0,0,0
 ## 5. 주의사항 / 한계
 
 - **리스트 길이 일치**: `EulerRolling/Pitching/Yawing`, `Height`, `InitialVelocity*`,
-  `InitialAngularVelocity*` 는 모두 동일 길이여야 한다. 인덱스로 직접 접근하므로 길이가 짧으면 `IndexError` 발생 가능
-  (`:2188-2197` — get/기본값 처리 없음). **확인 필요**: 일부 옵션 누락 시 KeyError 가능성.
+  `InitialAngularVelocity*` 는 모두 동일 길이여야 한다. 길이를 검사하지 않고 각도 번호로 바로 읽으므로 한 줄이 짧으면
+  `IndexError` traceback(종료 코드 1)으로 멈춘다(`:2188-2197`).
+  옵션 누락: `InitialVelocityX/Y/Z`·`InitialAngularVelocityX/Y/Z` 는 빠지면 각도마다 0(정지 낙하)이다 — 2026-11-22 R21 B3 부터,
+  그 전엔 `KeyError` 였다(`KooDynaAdvancedModification.DropAttitude` 의 `_zeros`). `EulerRolling/Pitching/Yawing`·`Height`·
+  `OffsetDistance`·`Density`·`YoungsModulus`·`PoissonRatio` 는 파서 기본값이 없어 빠지면 `KeyError`(종료 코드 1)다 —
+  `RigidWall` 바닥이라 재질 값을 쓰지 않아도 마찬가지다(`DropAttitude` 가 `option["Density"]` 등을 바로 읽는다). 작은 덱으로
+  돌려 셋 다 확인했다(속도 키 없음 rc 0 · `Density` 없음 rc 1 `KeyError` · `EulerPitching` 짧음 rc 1 `IndexError`).
 - **높이 단위 자동 판정**: `Height>100`이면 mm(g=9810), 이하이면 m(g=9.81)로 해석한다 (`:2231-2234`).
   즉 1.5m 낙하는 `1500`(mm)으로 적어야 하며 `1.5`로 적으면 m로 오인된다.
 - **단위계 무변환**: Density/YoungsModulus/PoissonRatio/속도/높이 등은 변환 없이 deck에 그대로 기록되므로
@@ -273,5 +278,5 @@ InitialVelocityZ,0,0,0,0
 RigidWall/Plane/PlaneGraded/PlanewithRoughness, RobustContact, DeformableToRigid,
 NonReflectingBoundary, Fast DOE, RunDirectoryMode(누적 낙하용 dynaintoinitial.txt 자동 생성)까지 코드상 구현 확인됨.
 
-**확인 필요**: 옵션 누락 시(예: InitialAngularVelocity* 미기재) KeyError/IndexError 처리 여부는
-방어 코드가 보이지 않아 실제 실행 검증이 필요하다 (`:2044-2046`, `:2188-2197`).
+옵션 누락·길이 불일치 처리(예전 판이 열어 둔 것): `InitialVelocity*`·`InitialAngularVelocity*` 는 빠지면 0, 그 밖의 필수 키가
+빠지면 `KeyError`, 리스트 길이가 다르면 `IndexError` 로 멈춘다(5절 — 작은 덱 실행으로 확인).
