@@ -79,8 +79,9 @@ ECAD(ODB++)를 입력으로 쓰는 모드는 `PBA`(`GeneratePBA`, L796)다. `PBA
 | `SkipLayer` | 레이어명 | 처리에서 제외할 레이어 | L360–L362 |
 | `PKG` | 인스턴스명,정의txt | 지정 패키지를 사용자 정의 txt로 대체 | L363–L367 |
 
-> 그 외 블록: `*ArrayPCB`(L111), `*PCB`(L172), `*Packages`(L233), `*ComponentTop`(L255),
-> `*ComponentBottom`(L272) 도 동일 파서가 인식한다. `#`로 시작하는 줄은 주석으로 무시(L109)되고,
+> 그 외 블록: `*ArrayPCB`(L113), `*PCB`(L183), `*Packages`(L253), `*ComponentTop`(L279),
+> `*ComponentBottom`(L300) 도 동일 파서가 인식한다. `*Packages`·`*ComponentTop`·`*ComponentBottom` 은 읽기만 하고 어느 모드도
+> 쓰지 않아 읽으면 ⚠️ 한 줄을 낸다(`_note_read_only`, 2026-12-12 전에는 말없이 저장만). `#`로 시작하는 줄은 주석으로 무시(L109)되고,
 > `*`로 시작하는 줄이 블록 종료/전환 경계다. 블록이 그 줄 없이 파일 끝에 닿으면 ⚠️ 와 함께 읽은 키로 끝낸다(`_block_eof`).
 > 2026-12-12 전에는 블록 밖 `#` 줄과 끝 표지 없는 블록에서 멈췄다(무한 루프).
 

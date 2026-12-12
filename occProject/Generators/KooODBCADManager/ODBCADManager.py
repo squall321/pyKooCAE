@@ -113,6 +113,7 @@ class ODBCADManager():
                     elif sline.find("*ArrayPCB") == 0:
                         print("Array PCB options found")
                         patternFeatures = {}
+                        readOnly = []   # 읽기만 하고 형상에 쓰지 않는 키(알림용, 미룬 일 A230)
                         while True:
                             sline = stream.readline()
                             if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
@@ -149,6 +150,7 @@ class ODBCADManager():
                                 layups = svector[1:]
                                 self.PCBArrayLayupList.append(layups)
                                 print("Array PCB layup: ", layups)
+                                readOnly.append("Layup")
                                 pass
                             elif sline.find("Thickness") == 0:
                                 thickness = svector[1:]
@@ -160,23 +162,28 @@ class ODBCADManager():
                             elif sline.find("MaterialFileName") == 0:
                                 self.PCBArrayMaterialFileList.append(svector[1])
                                 print("Array PCB material file name: ", svector[1])
+                                readOnly.append("MaterialFileName")
                                 pass
                             elif sline.find("PatternFeatures") == 0:
                                 patternFeatures[svector[2]] = svector[1]
                                 print("Array PCB pattern feature: ", svector[2], svector[1])
+                                readOnly.append("PatternFeatures")
                                 pass
                             elif sline.find("SymbolsFolder") == 0:
                                 self.PCBArraySymbolsFolderList.append(svector[1])
                                 print("Array PCB symbols folder: ", svector[1])
+                                readOnly.append("SymbolsFolder")
                                 pass
                             elif sline.find("Warpage") == 0:
                                 self.PCBArrayWarpageList.append(svector[1])
                                 print("Array PCB warpage: ", svector[1])
                                 pass
                         self.PCBArrayPatternFeaturesList.append(patternFeatures)
+                        self._note_read_only("*ArrayPCB", readOnly)
                     elif sline.find("*PCB") == 0:
                         print("PCB options found")
                         patternFeatures = {}
+                        readOnly = []   # 읽기만 하고 형상에 쓰지 않는 키(알림용, 미룬 일 A230)
                         while True:
                             sline = stream.readline()
                             if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
@@ -213,6 +220,7 @@ class ODBCADManager():
                                 layups = svector[1:]
                                 self.PCBLayupList.append(layups)
                                 print("PCB layup: ", layups)
+                                readOnly.append("Layup")
                                 pass
                             elif sline.find("Thickness") == 0:
                                 thickness = svector[1:]
@@ -224,20 +232,24 @@ class ODBCADManager():
                             elif sline.find("MaterialFileName") == 0:
                                 self.PCBMaterialFileList.append(svector[1])
                                 print("PCB material file name: ", svector[1])
+                                readOnly.append("MaterialFileName")
                                 pass
                             elif sline.find("PatternFeatures") == 0:
                                 patternFeatures[svector[2]] = svector[1]
                                 print("PCB pattern feature: ", svector[2], ',', svector[1])
+                                readOnly.append("PatternFeatures")
                                 pass             
                             elif sline.find("SymbolsFolder") == 0:
                                 self.PCBSymbolsFolderList.append(svector[1])
                                 print("PCB symbols folder: ", svector[1])
+                                readOnly.append("SymbolsFolder")
                                 pass     
                             elif sline.find("Warpage") == 0:
                                 self.PCBWarpageList.append(svector[1])
                                 print("PCB warpage: ", svector[1])
                                 pass                       
                         self.PCBPatternFeaturesList.append(patternFeatures)
+                        self._note_read_only("*PCB", readOnly)
                     elif sline.find("*Packages") ==0:
                         solderThickness = {}
                         print("Packages options found")
@@ -263,6 +275,7 @@ class ODBCADManager():
                                 pass                            
                         self.PackageSolderThickness.append(solderThickness)
                         print("Packages options end")
+                        self._note_read_only("*Packages")
                     elif sline.find("*ComponentTop") ==0:
                         print("Component top options found")
                         while True:
@@ -282,6 +295,7 @@ class ODBCADManager():
                                 print("Component top file name: ", svector[1])
                                 pass
                         print("Component top options end")
+                        self._note_read_only("*ComponentTop")
                         pass
                     elif sline.find("*ComponentBottom") ==0:
                         print("Component bottom options found")
@@ -302,6 +316,7 @@ class ODBCADManager():
                                 print("Component bottom file name: ", svector[1])
                                 pass
                         print("Component bottom options end")
+                        self._note_read_only("*ComponentBottom")
                         pass
                     elif sline.find("*ODB") == 0:
                         print("ODB options found")
@@ -985,6 +1000,13 @@ class ODBCADManager():
                 
         status = step_writer.Write(fileName)
         print("Exporting STEP file is done.")
+
+    def _note_read_only(self, block, keys=None):
+        """읽기만 하고 형상·동작에 쓰지 않는 키(keys)나 블록 전체(keys=None)를 블록마다 한 줄로 알린다 — 예전엔 말없이 저장만 했다(미룬 일 A230)."""
+        if keys is None:
+            print("⚠️ {b} 블록은 읽기만 하고 어느 모드도 쓰지 않는다 — 결과에 영향 없음".format(b=block))
+        elif keys:
+            print("⚠️ {b} 의 {k} 는 읽기만 하고 형상에 쓰지 않는다 — 값은 결과에 영향 없음".format(b=block, k="·".join(dict.fromkeys(keys))))
 
     def _rotation_value(self, block, text):
         """Rotation 값 — 실수 각도도 받는다(예전엔 int('0.0') 에서 ValueError, 미룬 일 A230). 정수 값은 예전처럼 int.

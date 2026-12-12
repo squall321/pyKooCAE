@@ -34,6 +34,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
   [a230_main] KooAutomatedModeller 모듈 첫머리의 re-exec 블록이 `if __name__ == "__main__"` 밖이라 import 만 해도 가져오는
         프로세스를 os.execv 로 다시 실행했다(`python -c` 면 첫 인자를 코드로 — SyntaxError) → 직접 실행일 때만(컴파일본 가드 140a46d
         그대로). GeneratePackage 는 형상이 하나도 없으면 update_thread 를 만들지 않는데 표시 True 면 join 해 UnboundLocalError → 있을 때만
+  [a230_keys] 읽기만 하고 형상·동작에 쓰지 않는 옵션 — *PCB·*ArrayPCB 의 Layup·MaterialFileName·PatternFeatures·SymbolsFolder(PCB.py·
+        ArrayPCB.py 에 setter 밖 사용처 없음)와 *Packages·*ComponentTop·*ComponentBottom 블록(어느 모드도 안 씀)이 말없이 저장만 됐다
+        → 값·출력은 그대로 두고 블록마다 ⚠️ 한 줄
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -228,7 +231,8 @@ def a217_eof():
     want = {}
     for w in ODB_EXPECT.values():
         want.update(w)
-    check("블록 여섯이 모두 *End 로 끝나는 옛 꼴: 같은 결과 · ⚠️ 없음", rc == 0 and _match(got, want) and "⚠️" not in got["log"],
+    check("블록 여섯이 모두 *End 로 끝나는 옛 꼴: 같은 결과 · 파일 끝 ⚠️ 없음", rc == 0 and _match(got, want)
+          and "파일 끝에서 끝났다" not in got["log"],
           (log or "")[-600:])
 
     # ImportCapacitor — 블록 밖 줄·모르는 키워드·블록 안 빈 줄·addscript 빈 줄
@@ -676,8 +680,31 @@ def a230_main():
               prc == 0 and "Complete Exporting Step File" in out and "UnboundLocalError" not in out, f"rc={prc} " + out[-500:])
 
 
+# ---------------------------------------------------------------- A230 읽기만 하는 키
+def a230_keys():
+    print("[A230 a230_keys] 읽기만 하고 형상·동작에 쓰지 않는 옵션 키(*PCB·*ArrayPCB 의 Layup·MaterialFileName·PatternFeatures·SymbolsFolder)"
+          "와 블록(*Packages·*ComponentTop·*ComponentBottom)이 말없이 저장만 됐다")
+    d = BASE / "a230_keys"
+    d.mkdir()
+    ro = "의 Layup·MaterialFileName·PatternFeatures·SymbolsFolder 는 읽기만 하고 형상에 쓰지 않는다"
+    for blk, text in (("*PCB", PCB_BLOCK), ("*ArrayPCB", ARRAY_BLOCK)):
+        rc, got, log = odb_run(d, "keys.txt", text + "*End\n")
+        ok = rc == 0 and _match(got, ODB_EXPECT[blk])
+        check(f"{blk}: 값은 그대로(저장)", ok, (log or "")[-400:])
+        check(f"  ⚠️ 한 줄 「{blk} {ro}」", ok and got["log"].count(f"⚠️ {blk} {ro}") == 1, (got or {}).get("log", log)[-400:])
+    lean = "*PCB\nFileName,feature.txt\nLocation,0.0,0.0,0.0\nRotation,90\nMirror,True\nThickness,2.0E-05\nWarpage,None\n*End\n"
+    rc, got, log = odb_run(d, "lean.txt", lean + ODB_BLOCK + "*End\n")
+    check("그 키가 없는 *PCB·쓰는 키뿐인 *ODB: 알림 없음", rc == 0 and got is not None and "읽기만 하고" not in got["log"],
+          (got or {}).get("log", log)[-400:])
+    for blk, text in OTHER_BLOCKS.items():
+        rc, got, log = odb_run(d, "block.txt", text + "*End\n")
+        ok = rc == 0 and _match(got, ODB_EXPECT[blk])
+        check(f"{blk}: 값은 그대로 · ⚠️ 「{blk} 블록은 읽기만 하고 어느 모드도 쓰지 않는다」",
+              ok and got["log"].count(f"⚠️ {blk} 블록은 읽기만 하고 어느 모드도 쓰지 않는다") == 1, (got or {}).get("log", log)[-400:])
+
+
 ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc,
-         "a230_units": a230_units, "a230_main": a230_main}
+         "a230_units": a230_units, "a230_main": a230_main, "a230_keys": a230_keys}
 
 
 def main():

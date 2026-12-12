@@ -231,11 +231,11 @@ PCB_KEYS = [
     K("Location", "x,y,z", "-", "배치 위치"),
     K("Rotation", "도(실수 가능)", "-", "회전. PCB 형상은 0·90·180·270 만 돌린다 — 그 밖의 각도는 ⚠️ 뒤 회전 없이"),
     K("Mirror", "True|False", "False", "정확히 True 일 때만 미러"),
-    K("Layup", "층 이름...", "-", "위→아래 층 이름 목록"),
+    K("Layup", "층 이름...", "-", "위→아래 층 이름 목록 — 읽기만 하고 형상에 쓰지 않는다(⚠️)"),
     K("Thickness", "실수...", "-", "층별 두께 (m). 내부에서 ×1000 → mm"),
-    K("MaterialFileName", "파일", "-", "재료 파일"),
-    K("PatternFeatures", "폴더,층이름", "-", "층별 패턴 피처 폴더 (층마다 한 줄)"),
-    K("SymbolsFolder", "폴더", "-", "ODB++ symbols 폴더"),
+    K("MaterialFileName", "파일", "-", "재료 파일 — 읽기만 하고 형상에 쓰지 않는다(⚠️)"),
+    K("PatternFeatures", "폴더,층이름", "-", "층별 패턴 피처 폴더 (층마다 한 줄) — 읽기만 하고 형상에 쓰지 않는다(⚠️)"),
+    K("SymbolsFolder", "폴더", "-", "ODB++ symbols 폴더 — 읽기만 하고 형상에 쓰지 않는다(⚠️)"),
     K("Warpage", "None|파일", "-", "None = 평판, 파일 = 워피지 반영"),
 ]
 
