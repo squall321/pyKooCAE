@@ -200,9 +200,11 @@ def report_nonnumeric(dm, stage="덱 읽기"):
         return
     hits, found = _deck_cells(dm, seen)
     rows = [(kw, ent) for kw, ent in hits.items() if ent]
+    # 기본값이 빈 칸인 칸(예: *HOURGLASS QB/VDC·QW — 빈 칸 그대로 쓴다)은 「→ 」 로 끝이 비어 보였다 — 글로 적는다(미룬 일 A237)
+    show = lambda v: "(빈 칸 — 기본값)" if v == "" else v
     for kw, ent in rows[:_NONNUM_KW_LINES]:
         items = list(ent.items())
-        parts = [f"칸 {j} '{t}' → {seen[t]} ({src + ' ' if src else ''}줄 '{line[:80]}')" for t, (j, line, src) in items[:_NONNUM_PER_KW]]
+        parts = [f"칸 {j} '{t}' → {show(seen[t])} ({src + ' ' if src else ''}줄 '{line[:80]}')" for t, (j, line, src) in items[:_NONNUM_PER_KW]]
         more = f" 외 {len(items) - _NONNUM_PER_KW}개" if len(items) > _NONNUM_PER_KW else ""
         print(f"  ⚠️ *{kw}: 숫자 칸의 글을 기본값으로 읽었다({stage} — KMM 은 그 기본값으로 계산·출력한다) — " + " · ".join(parts) + more)
     if len(rows) > _NONNUM_KW_LINES:
@@ -210,7 +212,7 @@ def report_nonnumeric(dm, stage="덱 읽기"):
     rest = [t for t in seen if t not in found]
     if rest:
         print(f"  ⚠️ 숫자 값 자리의 글을 기본값으로 읽었다({stage}) — 덱 칸에서 자리를 찾지 못한 글(옵션 파일 값 등): "
-              + ", ".join(f"'{t}' → {seen[t]}" for t in rest[:5]) + (f" 외 {len(rest) - 5}개" if len(rest) > 5 else ""))
+              + ", ".join(f"'{t}' → {show(seen[t])}" for t in rest[:5]) + (f" 외 {len(rest) - 5}개" if len(rest) > 5 else ""))
 
 
 def _report_fractional(dm, frac, stage):

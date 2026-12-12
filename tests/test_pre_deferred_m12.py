@@ -352,9 +352,23 @@ def a236():
               rc == 0 and got == {1: " " * 10, 2: f"{0:>10}", 3: f"{6:>10}", 4: " " * 10}, f"rc {rc} {got}")
 
 
+# ── A237 A82 알림 — 빈 칸 기본값 ────────────────────────────────────────────────────────────────────────────────
+def a237():
+    print("[A237] A82 알림 — 기본값이 빈 칸인 칸은 「→ (빈 칸 — 기본값)」(예전 「'QM' → 」 로 끝이 비었다)")
+    hg = "*HOURGLASS\n" + f10(1, 6, 0.1, "", 1.5, 0.06, "QM", "QM")   # 예전 KMM 출력 꼴
+    d, rc, log = R.run("m12_a237", {"model.k": R.cube_deck(hg)})
+    line = next((ln for ln in log.splitlines() if "*HOURGLASS: 숫자 칸의 글을 기본값으로 읽었다" in ln), "")
+    check("[A237] *HOURGLASS 'QM' → (빈 칸 — 기본값), 「→  (」 꼴이 없다",
+          rc == 0 and "'QM' → (빈 칸 — 기본값) (" in line and "'QM' →  (" not in line, line[:300])
+    # 숫자 기본값 알림은 그대로(→ 0.0 등)
+    d, rc, log = R.run("m12_a237n", {"model.k": R.cube_deck("*MAT_ELASTIC\n" + f10(2, "abc", 210000.0, 0.3))})
+    line = next((ln for ln in log.splitlines() if "*MAT_ELASTIC: 숫자 칸의 글을 기본값으로 읽었다" in ln), "")
+    check("[A237] 숫자 기본값 알림은 예전 꼴 'abc' → 0.0", rc == 0 and "'abc' → 0.0 (" in line, line[:300])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237):
         if only and f.__name__ not in only:
             continue
         try:

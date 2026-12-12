@@ -255,7 +255,7 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   표가 없는 덱은 바이트 그대로.
 - **`*HOURGLASS` 빈 QB/VDC·QW(2026-12-12, 미룬 일 A209)**: 빈 칸은 빈 칸으로 쓴다 — R16 `*HOURGLASS` Card 1 기본값 「QM, 0.」·「QM」
   (QB = QM 의 값, VDC = 0, QW = QM 의 값). 예전엔 글자 `QM` 을 실수 칸에 써서 덱에 숫자 아닌 글이 들어갔다(1월 첫 코드부터). 덱에 숫자가
-  있으면 그 값 그대로, 예전 KMM 출력의 `QM` 글을 다시 읽으면 ⚠️(A82) 한 줄과 함께 빈 칸으로.
+  있으면 그 값 그대로, 예전 KMM 출력의 `QM` 글을 다시 읽으면 ⚠️(A82 — 「'QM' → (빈 칸 — 기본값)」, 2026-12-12 A237 전엔 「→ 」 로 끝이 비었다) 한 줄과 함께 빈 칸으로.
 - **`*HOURGLASS` 빈 IHQ(2026-12-12, 미룬 일 A236)**: 빈 칸은 빈 칸으로 쓴다 — R16 `*HOURGLASS` IHQ 기본 「Rem 9」(EQ.0: See Remark 9):
   덱에 `*CONTROL_HOURGLASS` 가 있으면 그 IHQ, 없으면 셸 점성형(1=2=3, explicit)·솔리드 2(explicit, implicit 은 6)·tshell 1 은 2. 빈 칸(= 0)은
   `*CONTROL_HOURGLASS` 가 있든 없든 이 규칙으로 정해지므로 그대로 둔다. 예전엔 5(Flanagan-Belytschko 강성형 + 정확 부피 적분)로 써 그
