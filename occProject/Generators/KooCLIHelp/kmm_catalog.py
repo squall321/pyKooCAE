@@ -475,7 +475,10 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
      ],
      notes=["키 이름은 YoungsModulus (s 포함). 옛 예제의 YoungModulus·Density(접미 없음)는 인식되지 않아 기본값이 쓰인다.",
             "Type 줄은 Dimension 줄보다 앞에 둘 것 — Dimension 해석이 Type 에 따라 달라진다.",
-            "블록 안 빈 줄에서 블록이 끝난다."],
+            "블록 안 빈 줄에서 블록이 끝난다.",
+            "받침 벽 처방 운동 곡선 번호는 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE(_2D·_3D)·"
+            "*DEFINE_FUNCTION 등, 통과 인클루드 안 것도) 번호 다음이다 — LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 "
+            "번호가 둘 생길 수 있었다)."],
      related=["DROP_ATTITUDE"])
 
 
@@ -573,7 +576,9 @@ EndSetFactors
             "종료 코드 1(예전엔 traceback).",
             "THERM 뒤 단계(입력이 열 단계 _dti.k)면 넘겨받은 열하중 — KMM 램프 곡선을 쓰는 *LOAD_THERMAL_VARIABLE·그 곡선·ICPower 의 "
             "*LOAD_THERMAL_D3PLOT — 을 지우고 잔류응력만 넘긴다(낙하 ThermalCarry stress_only 와 같다). 사용자 원문 열하중(다른 곡선)은 그대로 "
-            "두고 ⚠️. 산출 메타 <Set>.json 의 scenario_mode 는 VibrationLoad."],
+            "두고 ⚠️. 산출 메타 <Set>.json 의 scenario_mode 는 VibrationLoad.",
+            "진동 곡선 번호는 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE·*DEFINE_FUNCTION 등) 번호 다음이다 — "
+            "LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다)."],
      related=["THERMAL_LOAD"])
 
 mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC 발열(ICPower) 2-pass",
@@ -684,7 +689,9 @@ DynainDynamicRelaxationTerm,0.005
             "*LOAD_THERMAL_D3PLOT 을 늘 지운다 — 온도장은 pass1 d3plot(실행 줄 T=)이라 유지할 수 없다(hold_temperature 면 WARNING).",
             "ThermalCarry stress_only 는 KMM 램프 곡선(ThermLoad_temp_curve)을 쓰는 *LOAD_THERMAL_VARIABLE 과 그 곡선만 지운다 — 사용자 덱에 "
             "원래 있던 열하중(다른 곡선)은 한 단계 낙하·충격에서도 그대로 두고 ⚠️(예전엔 지우고 「이월 열하중 제거」라 찍었다). 충격은 모든 생성 "
-            "방식(DampingSpring·OutsideRigidElement·OutsideRigidPart·Part)이 이 정책을 탄다(예전엔 DampingSpring 만)."],
+            "방식(DampingSpring·OutsideRigidElement·OutsideRigidPart·Part)이 이 정책을 탄다(예전엔 DampingSpring 만).",
+            "램프·환경 온도 곡선 번호는 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE·*DEFINE_FUNCTION 등) 번호 "
+            "다음이다 — LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다)."],
      related=["VIBRATION_LOAD"])
 
 

@@ -200,7 +200,7 @@ EndPartList
 - **단일 축**: 한 블록은 한 방향(X/Y/Z)만 가진. 다축 동시 진동은 모드를 여러 번 호출해야 함 (LCID/PSID는 자동 증가).
 - **단위계 사용자 책임**: Force/Acceleration 곡선 값의 단위는 모델 단위계와 일치해야 함 (코드가 단위 변환을 하지 않음). 예제의 9810은 mm/ms² 단위계 1g 가정값.
 - **VolumeProportional 기준 파트 부피=0**: `ReferencePart` 부피가 0이면 ValueError (`:84-86`).
-- **새 ID 자동 할당**: LCID/PSID는 기존 최대 ID + 1 부터 할당 (`_alloc_lcid`/`_alloc_psid`).
+- **새 ID 자동 할당**: LCID/PSID는 기존 최대 ID + 1 부터 할당 (`_alloc_lcid`/`_alloc_psid`). LCID 의 「기존 최대」 에는 KMM 이 읽지 않는 원문 곡선류(`*DEFINE_CURVE_FUNCTION`·`*DEFINE_TABLE(_2D·_3D)`·`*DEFINE_FUNCTION` 등, 통과 인클루드 안 것도)의 번호도 든다 — R16 은 곡선·표·함수가 한 번호 공간을 쓴다. 예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다(2026-12-12 미룬 일 A189, 자세한 범위는 THERMAL_LOAD 5절).
 - **출력 처리**: 이 모드는 공용 WriteModifiedFile을 건너뛰고 자체 write를 수행함 (`KooMeshModifier.py:2875`). runDirectoryMode면 `Run_<id>/VibrationSet(.k)` + `.done`, 아니면 `<입력>_vib.k`.
 
 ## 6. 개발 현황

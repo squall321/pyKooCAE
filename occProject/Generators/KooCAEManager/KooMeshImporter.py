@@ -57,6 +57,43 @@ def _value_at_zero(xs, ys):
 RAW_MAT_NOT_MID = ("MAT_ADD_", "MAT_THERMAL_", "MAT_T0", "MAT_T1", "MAT_NONLOCAL", "MAT_WINFRITH_CONCRETE_REINFORCEMENT",
                    "MAT_084_REINF")
 
+# 곡선 번호 공간을 함께 쓰는 키워드(이름 앞부분) — R16 Vol I: *DEFINE_CURVE LCID 「tables (see *DEFINE_TABLE) and load curves may not share
+# common IDs」, *DEFINE_CURVE_FUNCTION·_ENTITY·*DEFINE_TABLE(_2D·_3D·_4D~_9D·_COMPACT·_MATRIX) 「Tables and load curves may not share common
+# ID's. LS-DYNA allows load curve ID's and table ID's to be used interchangeably」, *DEFINE_FUNCTION(_TABULATED) FID 「Functions, tables, and
+# load curves may not share common IDs」, *DEFINE_CURVE_DUPLICATE 「Tables and load curve ID's must be unique」, *DEFINE_CURVE_SMOOTH 「Load curve
+# ID, must be unique」. *DEFINE_CURVE_STRESS·_FLC·_FLD_FROM_TRIAXIAL_LIMIT·_TRIAXIAL_LIMIT_FROM_FLD 는 재질 곡선 칸이 가리키는 곡선을 만든다.
+# KMM 은 *DEFINE_CURVE(_TITLE) 만 곡선 매니저에 담는다 — 나머지 원문 번호는 읽을 때 예약한다(미룬 일 A189)
+CURVE_ID_SPACE = ("DEFINE_CURVE", "DEFINE_TABLE", "DEFINE_FUNCTION")
+# 판재 성형의 기하 곡선(다듬기·적응 세분·보정 구역·드로비드 — R16 「Curve ID; must be unique」 는 그 곡선들끼리)과 있는 곡선을 가리키기만
+# 하는 *DEFINE_CURVE_FEEDBACK(LCID 「ID number for load curve to be scaled」)은 곡선 번호를 새로 정의하지 않는다 — 넣으면 새 번호만 밀린다
+CURVE_ID_NOT = ("DEFINE_CURVE_TRIM", "DEFINE_CURVE_BOX_ADAPTIVITY", "DEFINE_CURVE_COMPENSATION_CONSTRAINT", "DEFINE_CURVE_DRAWBEAD",
+                "DEFINE_CURVE_FEEDBACK")
+# 점 카드 둘째 칸(21~40칸)이 곡선·표 번호인 표 — *DEFINE_TABLE_2D 의 CURVEID, _3D·_4D~_9D 의 TABLEID(R16 Card 2 — VALUE 20칸 다음)
+_TABLE_REF = re.compile(r"DEFINE_TABLE_[2-9]D(_TITLE)?$")
+
+
+def curve_space_top(kw, lines, fmt=None):
+    """곡선 번호 공간 키워드(kw — '*' 없는 이름) 블록이 정의하는 번호와 표가 가리키는 곡선·표 번호의 최댓값(없으면 0). 첫 데이터 카드(_TITLE 은
+    제목 줄 다음) 첫 칸 — 쉼표 줄은 첫 쉼표 앞, long('+') 은 20칸, 아니면 10칸. 칸 글이 순수 정수(1 ~ 2,147,483,647)일 때만 번호로 받는다 —
+    이름(plabel)·&참조는 건너뛴다(덜 예약할 뿐, 예전과 같다)."""
+    if not kw.startswith(CURVE_ID_SPACE) or kw.startswith(CURVE_ID_NOT):
+        return 0
+    data = [str(l).rstrip("\r\n") for l in lines if str(l).strip() and not str(l).lstrip().startswith("$")]
+    if kw.endswith("_TITLE"):
+        data = data[1:]
+    if not data:
+        return 0
+
+    def _id(tok):
+        tok = tok.strip()
+        return int(tok) if re.fullmatch(r"\+?\d+", tok) and 0 < int(tok) <= 2147483647 else 0
+    w = 20 if fmt == "long" else 10
+    top = _id(data[0].split(",")[0] if "," in data[0] else data[0][:w])
+    if _TABLE_REF.match(kw) and fmt != "long":
+        for ln in data[1:]:
+            top = max(top, _id((ln.split(",") + [""])[1] if "," in ln else ln[20:40]))
+    return top
+
 @contextlib.contextmanager
 def keep_i10_class_defaults():
     """두 번째 임포터(IMPORT_MERGE_K 의 가져올 덱·DTI 의 dynain)가 importNode 에서 I10 클래스 기본값(NodeManager·ElementManager
@@ -804,6 +841,7 @@ class KooDynaImporter():
         self._reserve_raw_sec_mat_ids()
         self._reserve_raw_contact_ids()
         self._reserve_rigidwall_ids()
+        self._reserve_raw_curve_ids()
         self._check_long_blocks()
         report_nonnumeric(self.dynaManager)   # 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(미룬 일 A82)
         print("Import Completed")
@@ -1040,6 +1078,46 @@ class KooDynaImporter():
         pids += _raw_wall_display_pids(self)
         if pids and max(pids) > (self.partManager.maxID or 0):
             self.partManager.maxID = max(pids)
+
+    def _reserve_raw_curve_ids(self):
+        """KMM 이 곡선 매니저에 담지 않는 곡선 번호 공간 원문(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE…·*DEFINE_FUNCTION… 등 — CURVE_ID_SPACE)의
+        번호를 곡선 번호에 예약한다. KMM 이 새로 매기는 곡선(충격 벽 처방 운동 곡선 — CreateDefineCurve 의 maxid+1, 열 램프·환경 온도·진동
+        곡선 — _alloc_lcid 의 reservedLCID)이 그 번호를 받아 같은 번호가 둘 생겼다(미룬 일 A189 — R16 「LS-DYNA allows load curve ID's and
+        table ID's to be used interchangeably. A unique number has to be defined」). 인라인 인클루드의 원문은 본 파일 원문과 함께 이미 들어
+        있다. 통과 인클루드(*PreserveIncludes·IGA 자동 보존 — KMM 이 읽지 않고 *INCLUDE 로 남긴다) 안의 곡선류와 *DEFINE_CURVE 도 넣는다 —
+        주 출력이 그 *INCLUDE 를 함께 쓴다(그 파일 안의 *INCLUDE 는 따라가지 않는다). 원문 곡선류가 없거나 그 번호가 덱 곡선보다 작으면 예전과
+        같다."""
+        from KooCAEManager.KooDynaKeyword import keyword_line_name, split_lines_keepends, strip_trailing_ctrl_z
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        fmts_all = getattr(self.dynaManager, "_block_formats", None) or {}
+        top = 0
+        for kw, blocks in raw.items():
+            if not isinstance(kw, str) or not kw.startswith(CURVE_ID_SPACE) or self.keywordInterpreted.get(kw, False):
+                continue
+            fmts = fmts_all.get(kw, [])
+            for bi, block in enumerate(blocks):
+                if isinstance(block, (list, tuple)):
+                    top = max(top, curve_space_top(kw, block, fmts[bi] if bi < len(fmts) else None))
+        for entry in getattr(self.dynaManager, "_include_passthrough_data", None) or []:
+            text = entry.get("content") or ""
+            if entry.get("missing") or not text:
+                continue
+            kw, fmt, cur = None, None, []
+            for ln in strip_trailing_ctrl_z(split_lines_keepends(text)) + ["*END\n"]:
+                if ln.startswith("*"):
+                    if kw:
+                        top = max(top, curve_space_top(kw, cur, fmt))
+                    kw, cur = keyword_line_name(ln), []
+                    if kw == "END":
+                        break
+                    fmt = "long" if ln.split("$")[0].rstrip().endswith("+") else None
+                elif kw and not ln.startswith("$"):
+                    cur.append(ln)
+        dm = self.defineManager
+        if top > (getattr(dm, "reservedLCID", 0) or 0):
+            dm.reservedLCID = top
+        if top > (dm.maxid or 0):
+            dm.maxid = top
 
     def _reserve_raw_set_ids(self):
         """KMM 이 해석하지 않는 *SET_* 원문 블록(GENERAL·ADD 등)의 번호를 셋 매니저에 예약한다 — KMM 이 새로 만드는 셋

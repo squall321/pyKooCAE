@@ -280,6 +280,9 @@ class KooDefineManager:
     def __init__(self):
         self.maxid = 0 
         self.defines = {} 
+        # 원문 곡선류(*DEFINE_TABLE·*DEFINE_FUNCTION·*DEFINE_CURVE_FUNCTION 등 — 이 매니저가 담지 않는 곡선 번호 공간)의 가장 큰 번호.
+        # 읽을 때 예약해 KMM 이 새로 매기는 곡선 번호가 비켜 간다(미룬 일 A189, KooDynaImporter._reserve_raw_curve_ids)
+        self.reservedLCID = 0
         
         self.maxcid = 0 
         self.defineCoordinateSystems = {}

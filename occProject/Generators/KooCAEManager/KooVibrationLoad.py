@@ -564,9 +564,10 @@ def _face_area(elem):
 
 
 def _alloc_lcid(defineMan):
-    """기존 LCID 중 max + 1."""
+    """기존 LCID 중 max + 1 — 원문 곡선류(*DEFINE_TABLE·*DEFINE_FUNCTION·*DEFINE_CURVE_FUNCTION 등, 읽을 때 예약한 reservedLCID)도 넘는다.
+    예전엔 곡선 매니저 번호만 봐 진동 곡선이 원문 표·함수 번호를 받아 같은 번호가 둘 생겼다(미룬 일 A189)."""
     existing = list(getattr(defineMan, 'defines', {}).keys())
-    return (max(existing) + 1) if existing else 1
+    return max(existing + [getattr(defineMan, 'reservedLCID', 0) or 0, 0]) + 1
 
 
 def _alloc_psid(partMan):
