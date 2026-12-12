@@ -21,7 +21,9 @@ max_queued·interval_seconds 가 둘 다 없으면 조절할 것이 없어 꺼�
 
 기다리는 동안 Ctrl-C 를 누르면 그 잡과 이 명령의 남은 잡은 내지 않는다 — 실패한 sbatch(rc 1, stderr 에 까닭)로 돌려줘 부른 곳이
 예전 실패 길(FAILED 줄·jobs.json 기록·🔴 종료 코드 1)을 그대로 탄다. 낸 잡은 jobs.json 에 남고 나머지는 rerun 으로 낸다
-(large-scale submit 은 그 단계 배열부터 내지 않고 🔴 종료 1 — 나머지는 stop 뒤 submit 다시, A143).
+(large-scale submit 은 그 단계 배열부터 내지 않고 🔴 종료 1, A143 — 첫 시나리오면 낸 배열이 끝난 뒤 rerun 이 그 단계부터 같은
+설정으로 낸다(A177), runner_config 를 고쳐야 하면 stop 뒤 submit 다시). 기다림 밖(sbatch 가 도는 중 등)의 Ctrl-C 는 부른 곳이 같은
+꼴로 받는다(A199·A204).
 squeue 를 읽지 못하면 ⚠️ 한 번 뒤 그런 sbatch 는 상한을 보지 않고 낸다(간격은 지킨다).
 """
 import getpass
