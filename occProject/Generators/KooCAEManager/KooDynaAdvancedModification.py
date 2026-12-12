@@ -4569,8 +4569,9 @@ class KooDynaAdvancedModification:
         (*BOUNDARY_SPC_NODE·처방 운동 _NODE 등). 요소를 지우며 그 절점까지 지우면 카드가 *NODE 에 없는 절점을 가리킨다(남은 결함 A25)."""
         imp = self.dynaImporter
         out = set()
-        for e in imp.partManager.elementManager.elements.values():
-            out.update(n.id for n in (getattr(e, "nodes", None) or []) if isinstance(n, Node))
+        for e0 in imp.partManager.elementManager.elements.values():
+            for e in [e0] + list(getattr(e0, "same_eid", None) or ()):   # 같은 EID 로 더 읽은 덱 질량 줄도(미룬 일 A235)
+                out.update(n.id for n in (getattr(e, "nodes", None) or []) if isinstance(n, Node))
         for ns in imp.nodeSetManager.nodeSets.values():
             out.update(ns.nodes)   # 열쇠 = 절점 번호
         for b in imp.boundaryNodeManager.boundaries.values():
@@ -5731,6 +5732,9 @@ class KooDynaAdvancedModification:
                 # 통째로 바꿔 시편 파트가 둘 이상이면 시편 절점이 *NODE 에서 사라졌다(리뷰 G). 복원 루프는 지운 것만 되돌린다
                 usedNodeIds = {n.id for p in self.dynaImporter.partManager.parts.values()
                                for e in p.elementManager.elements.values() for n in e.nodes}
+                usedNodeIds |= {n.id for p in self.dynaImporter.partManager.parts.values()   # 같은 EID 로 더 읽은 덱 질량 줄(A235)
+                                for e in p.elementManager.elements.values() for x in (getattr(e, "same_eid", None) or ())
+                                for n in (x.nodes or [])}
                 # 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 등)가 가리키는 절점도 남긴다 — 예전엔 지워 그 카드가
                 # *NODE 에 없는 절점을 가리켰다(남은 결함 A25). 요소 없는 절점으로 남기고 알린다
                 refNodeIds = self._NodeIDsReferencedOutsideElements()

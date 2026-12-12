@@ -2317,6 +2317,7 @@ class KooPartManager():
     def AddMassElementsfromDyna(self, parametersMass, mode = "MASS"):
         # parametersMass = [블록][행][컬럼]  (블록 하나의 *ELEMENT_MASS 아래 여러 행 가능)
         unresolved = []   # PID 칸이 미치환 &참조인 행 (EID, 칸 글) — 미룬 일 A16
+        same = []         # 같은 매니저에 이미 같은 EID 질량이 있어 그 요소 뒤에 붙인 줄의 EID — 미룬 일 A235
         for block in parametersMass:
             for parameters in block:
                 if parameters is None or len(parameters) < 4:
@@ -2356,9 +2357,11 @@ class KooPartManager():
                             print(f"[WARNING] *ELEMENT_MASS eid={eid} nid={nid} 노드 미발견 — 스킵")
                             note_import_loss("ELEMENT_MASS — 절점 없음")
                             continue
-                        pe = target_part.elementManager.AddPointElement(eid, node, mass)
+                        pe, dup = target_part.elementManager.AddPointElementKeepSameEID(eid, node, mass)
                     else:  # MASS_NODE_SET
-                        pe = target_part.elementManager.AddPointElement(eid, nid, mass)
+                        pe, dup = target_part.elementManager.AddPointElementKeepSameEID(eid, nid, mass)
+                    if dup:
+                        same.append(eid)
                     if pe is not None:
                         pe.pid = pid
                 else:
@@ -2369,11 +2372,17 @@ class KooPartManager():
                             print(f"[WARNING] *ELEMENT_MASS eid={eid} nid={nid} 노드 미발견 — 스킵")
                             note_import_loss("ELEMENT_MASS — 절점 없음")
                             continue
-                        pe = self.elementManager.AddPointElement(eid, node, mass)
+                        pe, dup = self.elementManager.AddPointElementKeepSameEID(eid, node, mass)
                     else:
-                        pe = self.elementManager.AddPointElement(eid, nid, mass)
+                        pe, dup = self.elementManager.AddPointElementKeepSameEID(eid, nid, mass)
+                    if dup:
+                        same.append(eid)
                     if pe is not None:
                         pe.pid = pid
+        if same:
+            # 예전엔 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 줄 질량이 종료 코드 0 으로 빠졌다(미룬 일 A235)
+            print(f"  ⚠️ {'*ELEMENT_MASS' if mode == 'MASS' else '*ELEMENT_MASS_NODE_SET'}: 앞 줄과 EID 가 같은 질량 줄 {len(same)}개(첫 EID "
+                  f"{same[0]})를 덮지 않고 같은 EID 로 모두 쓴다 — R16 EID 「A unique number is recommended」(겹쳐도 되고 질량은 모두 든다)")
         if unresolved:
             # 미치환 경고(🔴 그 칸은 0)만으로는 PID 0 의 뜻 — 그 질량이 어느 파트에도 들지 않는다 — 이 보이지 않았다(미룬 일 A16).
             # 읽기는 예전 그대로다(PID 0 — R16 PID 는 생략 가능한 칸)
@@ -2747,7 +2756,7 @@ class KooPartManager():
         for _part, _eid, _prev in _dups:
             _cur = _part.elementManager.elements.get(_eid)
             if getattr(_prev, "type", "") in ("POINT", "POINT_NSET"):
-                _dup_mass += 1
+                _dup_mass += 1 + len(getattr(_prev, "same_eid", None) or ())   # 같은 EID 로 붙은 덱 질량 줄도 함께 덮였다(A235)
             elif (_cur is not None and getattr(_prev, "type", None) == getattr(_cur, "type", None)
                   and [getattr(n, "id", None) for n in _prev.nodes] == [getattr(n, "id", None) for n in _cur.nodes]):
                 _dup_same += 1

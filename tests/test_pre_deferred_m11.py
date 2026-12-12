@@ -6,6 +6,8 @@
          전에 옵션 파일을 로그로 덮었다 → 그때만 이름 뒤에 .log(opt.k → opt.k.log), .txt 이름은 예전 그대로 <이름>.log
   [A217] (멈춤) WARPED_PART 등 휨 자료의 값이 모두 9999(빈 칸 표시)면 빈 칸 채우기(RemoveEmptySpace)가 끝나지 않았다 → 한 바퀴에 줄지
          않으면 멈추고, 채울 측정값이 하나도 없으면 🔴 종료 코드 1
+  [A235] (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS(_NODE_SET) 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로
+         빠졌다(R16 EID 「A unique number is recommended」 — 겹쳐도 된다) → 앞 줄 바로 뒤에 같은 EID 로 모두 쓰고 ⚠️, 질량 성질·병합도 센다
 
 실행: venv312/bin/python tests/test_pre_deferred_m11.py [항목…]   (항목 없으면 모두 — 예: a216)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -104,9 +106,81 @@ def a217():
           rc == 0 and (d / "model_warp.k").exists() and len(vals) == 9 and 9999 not in vals, f"rc {rc} {vals} " + log[-300:])
 
 
+# ── A235 *ELEMENT_MASS 같은 EID 줄 ──────────────────────────────────────────────────────────────────────────
+def mass(eid, nid, m, pid):
+    return f"{eid:8d}{nid:8d}{m:16.6g}{pid:8d}\n"
+
+
+MASS_DUP = ("*ELEMENT_MASS\n" + mass(100, 1, 1.0, 1) + mass(101, 3, 0.5, 1) + mass(100, 2, 2.0, 1)
+            + mass(200, 5, 4.0, 0) + mass(200, 6, 8.0, 0) + "*SET_NODE_LIST\n" + f10(7) + f10(7, 8)
+            + "*ELEMENT_MASS_NODE_SET\n" + mass(300, 7, 16.0, 1) + mass(300, 7, 32.0, 1))
+
+
+def mass_rows(t, kw="*ELEMENT_MASS"):
+    """출력의 kw 블록 줄 → [(EID, 절점·셋, 질량, PID)] (8칸·16칸 표준 폭)."""
+    out = []
+    for _, lines in R.kw_blocks(t, kw):
+        for ln in lines:
+            out.append((int(ln[0:8]), int(ln[8:16]), float(ln[16:32]), int(ln[32:40] or 0)))
+    return out
+
+
+def a235():
+    print("[A235] *ELEMENT_MASS(_NODE_SET) 에 같은 EID 줄이 둘이면 둘 다 남는다(R16 「A unique number is recommended」)")
+    d, rc, log = run("a235", {"model.k": R.cube_deck(MASS_DUP)})
+    t = R.read(d, "model_trans.k")
+    rows, nrows = mass_rows(t), mass_rows(t, "*ELEMENT_MASS_NODE_SET")
+    want = sorted([(100, 1, 1.0, 1), (101, 3, 0.5, 1), (100, 2, 2.0, 1), (200, 5, 4.0, 0), (200, 6, 8.0, 0)])
+    check("[A235] *ELEMENT_MASS 다섯 줄 그대로(EID 100 두 줄·EID 200(PID 0) 두 줄 — 예전 앞 줄 질량 1.0·4.0 이 빠짐), 질량 합 15.5",
+          rc == 0 and sorted(rows) == want and abs(sum(r[2] for r in rows) - 15.5) < 1e-9, f"rc {rc} {rows} " + log[-300:])
+    check("[A235] *ELEMENT_MASS_NODE_SET 두 줄 그대로(EID 300 셋 7 질량 16·32 — 예전 16 이 빠짐)",
+          sorted(nrows) == [(300, 7, 16.0, 1), (300, 7, 32.0, 1)], f"{nrows}")
+    check("[A235] 같은 EID 줄을 모두 쓴다는 ⚠️ 줄(*ELEMENT_MASS 2개·*ELEMENT_MASS_NODE_SET 1개)",
+          any("⚠️ *ELEMENT_MASS:" in ln and "2개" in ln for ln in log.splitlines())
+          and any("⚠️ *ELEMENT_MASS_NODE_SET:" in ln and "1개" in ln for ln in log.splitlines()), log[-600:])
+    # 같은 EID 줄은 바로 뒤에 — 덱의 다른 EID 줄 사이 차례(100·100·101)
+    check("[A235] 같은 EID 줄은 앞 줄 바로 뒤에(파트 1: 100 100 101)", [r[0] for r in rows if r[3] == 1] == [100, 100, 101], f"{rows}")
+    # 왕복 — 출력을 다시 읽어도 늘지도 줄지도 않는다
+    d2, rc2, log2 = run("a235_rt", {"model.k": t})
+    t2 = R.read(d2, "model_trans.k")
+    check("[A235] 왕복(출력을 다시 입력으로): 질량 줄이 그대로(늘지도 줄지도 않음)",
+          rc2 == 0 and sorted(mass_rows(t2)) == want and sorted(mass_rows(t2, "*ELEMENT_MASS_NODE_SET")) == sorted(nrows), f"rc {rc2}")
+    # 같은 EID 가 없으면 알림 줄 없음
+    d3, rc3, log3 = run("a235_uniq", {"model.k": R.cube_deck("*ELEMENT_MASS\n" + mass(100, 1, 1.0, 1) + mass(101, 2, 2.0, 1))})
+    check("[A235] 같은 EID 가 없는 덱: 알림 줄 없음·두 줄 그대로", rc3 == 0 and "앞 줄과 EID 가 같은" not in log3
+          and sorted(mass_rows(R.read(d3, "model_trans.k"))) == [(100, 1, 1.0, 1), (101, 2, 2.0, 1)], log3[-300:])
+    # DROP_ATTITUDE(Run 폴더 DropSet.k)·DECOMPOSE_K(그룹·globals 파일)도 같은 기록기 — 다섯 줄·셋 두 줄
+    dd, rcd, logd = run("a235_drop", {"model.k": R.cube_deck(MASS_DUP)}, R.drop([0]))
+    ds = R.dropsets(dd)
+    check("[A235] DROP_ATTITUDE DropSet.k: 질량 다섯 줄·셋 질량 두 줄", rcd == 0 and len(ds) == 1 and sorted(mass_rows(ds[0])) == want
+          and len(mass_rows(ds[0], "*ELEMENT_MASS_NODE_SET")) == 2, f"rc {rcd} " + logd[-300:])
+    dc, rcc, logc = run("a235_dec", {"model.k": R.cube_deck(MASS_DUP)}, DEC_OPT.format(extra=""))
+    allk = "".join(p.read_text(errors="replace") for p in sorted(Path(dc, "dec").rglob("*.k")))
+    check("[A235] DECOMPOSE_K: 나눈 파일 모두에 질량 다섯 줄·셋 질량 두 줄", rcc == 0 and sorted(mass_rows(allk)) == want
+          and len(mass_rows(allk, "*ELEMENT_MASS_NODE_SET")) == 2, f"rc {rcc} {mass_rows(allk)} " + logc[-300:])
+    # 질량 성질(RIGID_DROP_ENDTIME rigidbody.json) — 붙인 줄의 질량도 센다
+    ropt = ("*Inputfile\nmodel.k\n*Mode\nRIGID_DROP_ENDTIME,1\n**RigidDropEndtime,1\nHeight,50\nAngle,A,30,20,10\n"
+            "Restitution,0.3\nWorkers,1\nPresimTMax,0.05\n**EndRigidDropEndtime\n*End\n")
+    d4, rc4, log4 = run("a235_rde", {"model.k": R.cube_deck(MASS_DUP)}, ropt)
+    import json
+    js = R.try_(lambda: json.loads(R.read(d4, "model_rigidbody.json")), {}) or {}
+    tot = 7.85e-9 + 15.5 + 48.0
+    check("[A235] RIGID_DROP_ENDTIME 질량 = ρV + 질량 줄 모두(15.5 + 셋 48 — 예전 42.5)", rc4 == 0 and abs(js.get("mass", 0) - tot) < 1e-6 * tot,
+          f"rc {rc4} {js.get('mass')} " + log4[-300:])
+    # IMPORT_MERGE_K — 가져온 덱의 붙인 줄도 NSID·PID 를 밀어 옮긴다
+    base = R.cube_deck("*SET_NODE_LIST\n" + f10(7) + f10(1, 2))
+    d5, rc5, log5 = run("a235_merge", {"base.k": base, "imp.k": R.cube_deck(MASS_DUP)}, R.IMO)
+    t5 = R.read(d5, "base_imported.k")
+    r5, n5 = mass_rows(t5), mass_rows(t5, "*ELEMENT_MASS_NODE_SET")
+    root = sorted(r for r in r5 if r[2] in (4.0, 8.0))
+    check("[A235] IMPORT_MERGE_K: 가져온 질량 다섯 줄·셋 질량 두 줄이 모두 옮겨지고 같은 EID 둘은 같은 새 EID, 셋 질량 둘 다 새 셋 번호",
+          rc5 == 0 and len(r5) == 5 and len(n5) == 2 and len({r[0] for r in root}) == 1 and n5[0][1] == n5[1][1] != 7
+          and n5[0][0] == n5[1][0] and len({r[3] for r in root}) == 1, f"rc {rc5} {r5} {n5} " + log5[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a216)
-    for f in (a216, a217):
+    for f in (a216, a217, a235):
         if only and f.__name__ not in only:
             continue
         try:

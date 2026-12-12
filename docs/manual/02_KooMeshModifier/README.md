@@ -242,6 +242,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   절반이 되고, 같은 글 원문 강체벽(같은 파일을 두 번 인클루드한 덱 등) 둘 중 하나가 빠져 덱 D2R CODE 1·3 ENTNO 가 없는 벽을 가리켰다. 매니저가
   같은 카드를 이미 쓴 것은 예전처럼 그 수만큼 거른다(왕복마다 카드가 두 벌로 늘던 것을 막은 규칙, 2026-09). 공용 기록기·여러 각도 Fast 캐시·
   `MERGE_K` 모두 같다(`DECOMPOSE_K` 는 예전부터 둘 다 썼다).
+- **같은 EID 질량 줄(2026-12-12, 미룬 일 A235)**: `*ELEMENT_MASS`·`*ELEMENT_MASS_NODE_SET` 에 EID 가 같은 줄이 여럿이면(R16 EID 「A unique
+  number is recommended」 — 겹쳐도 된다) 모두 읽고 같은 EID 로 앞 줄 바로 뒤에 쓴다(⚠️ 한 줄). 예전엔 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 줄
+  질량이 rc 0 으로 빠졌다. 질량 성질(`RIGID_DROP_ENDTIME`·`RigidAngularVelocity`)·`VIBRATION_LOAD` 질량·`IMPORT_MERGE_K` 번호 밀기도 그 줄을 센다.
+  같은 파트의 `*ELEMENT_SHELL`·`*ELEMENT_BEAM` 이 질량과 EID 가 같으면 지금도 질량이 덮인다(알림 없음 — 솔리드·TSHELL 은 🔴 종료 코드 3).
 - **옵션 없는 `*DEFINE_TABLE` 과 그 곡선(2026-12-12, 미룬 일 A213)**: 옵션 없는 `*DEFINE_TABLE`(`_TITLE`)은 덱에서 그 표 바로 뒤에 읽은
   곡선(점 카드 수만큼의 `*DEFINE_CURVE(_TITLE)`)을 표 차례대로 붙여 표 바로 뒤에 쓴다 — R16 `*DEFINE_TABLE` 「the curves … must be defined … in a
   collection of *DEFINE_CURVE sections that directly follow the *DEFINE_TABLE section … paired … by list position」, Remark 6 「No keyword commands may

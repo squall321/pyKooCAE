@@ -205,11 +205,12 @@ def _apply_offsets(new_importer, off):
     root = getattr(partMan, 'elementManager', None)
     for em in [root] + [getattr(p, 'elementManager', None) for p in list(partMan.parts.values())
                         + list(getattr(partMan, 'partsRigid', {}).values())]:
-        for e in (getattr(em, 'elements', None) or {}).values():
-            if getattr(e, 'type', None) == "POINT_NSET" and isinstance(getattr(e, 'nsid', None), int) and e.nsid:
-                e.nsid += off['nsid']
-            if em is root and isinstance(getattr(e, 'pid', None), int) and e.pid:
-                e.pid += off['pid']
+        for e0 in (getattr(em, 'elements', None) or {}).values():
+            for e in [e0] + list(getattr(e0, 'same_eid', None) or ()):   # 같은 EID 로 더 읽은 덱 질량 줄도(미룬 일 A235)
+                if getattr(e, 'type', None) == "POINT_NSET" and isinstance(getattr(e, 'nsid', None), int) and e.nsid:
+                    e.nsid += off['nsid']
+                if em is root and isinstance(getattr(e, 'pid', None), int) and e.pid:
+                    e.pid += off['pid']
     # 5. SEGMENT SET
     new_importer.segmentSetManager.OffsetID(off['ssid'], off['nid'])
     # 6. CONTACT

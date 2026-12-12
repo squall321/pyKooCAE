@@ -504,6 +504,8 @@ def _collect(imp, dk, warn, pin_pids=frozenset()):
         return r
 
     def add_point(d, e):
+        for x in getattr(e, "same_eid", None) or ():   # 같은 EID 로 더 읽은 덱 질량 줄도 센다(미룬 일 A235)
+            add_point(d, x)
         mass = float(getattr(e, "mass", 0.0) or 0.0)
         if e.type == "POINT":
             ns = [n for n in (e.nodes or []) if n is not None]

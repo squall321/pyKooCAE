@@ -464,6 +464,8 @@ def _part_mass_terms(dynaImporter, pid):
                     total_volume += area * t
             elif getattr(elem, 'type', '') in ('POINT', 'POINT_NSET'):
                 point_mass += float(getattr(elem, 'mass', 0.0) or 0.0)   # *ELEMENT_MASS(_NODE_SET) — 셋 질량은 셋 전체
+                for x in getattr(elem, 'same_eid', None) or ():   # 같은 EID 로 더 읽은 덱 질량 줄도(미룬 일 A235)
+                    point_mass += float(getattr(x, 'mass', 0.0) or 0.0)
             elif getattr(elem, 'type', '') in ('LINE2', 'LINE3'):    # 빔 — 셋째 절점은 방향 절점(R16 *ELEMENT_BEAM N3)
                 a, b = elem.nodes[0], elem.nodes[1]
                 beam_length += float(np.linalg.norm([b.x - a.x, b.y - a.y, b.z - a.z]))

@@ -377,6 +377,12 @@ class Element:
                 u[i, 2] = disp[2]
         return u
         
+def point_rows(element, kind=None):
+    """질량 요소와 그 뒤에 붙은 같은 EID 덱 줄(same_eid — 미룬 일 A235). kind("POINT"·"POINT_NSET")를 주면 그 종류만."""
+    rows = [element] + list(getattr(element, "same_eid", None) or ())
+    return [x for x in rows if kind is None or getattr(x, "type", "") == kind]
+
+
 class PointElement(Element):
     def __init__(self,id,nodes = None, massElemType= None):
         super(PointElement,self).__init__(id)
@@ -387,6 +393,9 @@ class PointElement(Element):
         self.massZ = 0.0
         # 루트 elementManager에 저장될 때 원본 PID 보존 (0이면 caller의 pid 사용)
         self.pid = 0
+        # 같은 매니저에 같은 EID 로 더 읽은 덱 질량 줄(PointElement 목록) — 기록기가 이 요소 바로 뒤에 같은 EID 로 쓴다. R16 *ELEMENT_MASS
+        # EID 「A unique number is recommended」 — 겹쳐도 된다(미룬 일 A235: 예전엔 사전 열쇠 EID 로 덮어 앞 줄 질량이 빠졌다)
+        self.same_eid = []
 
         if massElemType != None:
             if nodes != None:
@@ -3723,6 +3732,20 @@ class ElementManager:
         self.AddElement(element)
         return element
 
+    def AddPointElementKeepSameEID(self, id, node1, mass=0.0):
+        """덱 *ELEMENT_MASS(_NODE_SET) 한 줄 — 이 매니저에 같은 EID 의 질량 요소가 이미 있으면 덮지 않고 그 요소의 same_eid 에
+        붙인다(미룬 일 A235). 돌려주는 것 (요소, 붙였는가). 질량 요소가 아닌 같은 EID 요소가 있으면 예전처럼 AddPointElement."""
+        prev = self.elements.get(id)
+        if prev is None or getattr(prev, "type", "") not in ("POINT", "POINT_NSET"):
+            return self.AddPointElement(id, node1, mass), False
+        element = PointElement(id)
+        element.SetNodesPoint(node1)
+        element.SetMass(mass)
+        if not isinstance(getattr(prev, "same_eid", None), list):
+            prev.same_eid = []
+        prev.same_eid.append(element)
+        return element, True
+
     def CreateLineLinearElement(self,node1,node2,rt1=0,rr1=0,rt2=0,rr2=0,local=2):
         self.maxID = self.maxID + 1
         element = LineElement(self.maxID)
@@ -4749,26 +4772,28 @@ class ElementManager:
             i = 0
             for key in self.elements:
                 element : PointElement = self.elements[key]
-                if element.type == "POINT":
-                    # mass characters exponent has 8 characters
-                    i = i + 1
-                    if i == 1:
-                        dynaString += ("*ELEMENT_MASS %\n" if w == 10 else "*ELEMENT_MASS\n")
-                    massStr = _format_mass16(element.mass)
-                    ePid = getattr(element, "pid", 0) or pid
-                    formatString = f"{str(element.id + startEID):>{w}}{str(element.nodes[0].id + startNID):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
-                    dynaString += formatString
+                if element.type == "POINT" or getattr(element, "same_eid", None):
+                    for x in point_rows(element, "POINT"):   # 같은 EID 로 더 읽은 줄도 바로 뒤에(A235)
+                        # mass characters exponent has 8 characters
+                        i = i + 1
+                        if i == 1:
+                            dynaString += ("*ELEMENT_MASS %\n" if w == 10 else "*ELEMENT_MASS\n")
+                        massStr = _format_mass16(x.mass)
+                        ePid = getattr(x, "pid", 0) or pid
+                        formatString = f"{str(element.id + startEID):>{w}}{str(x.nodes[0].id + startNID):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
+                        dynaString += formatString
             i = 0
             for key in self.elements:
                 element : PointElement = self.elements[key]
-                if element.type == "POINT_NSET":
-                    i = i + 1
-                    if i == 1:
-                        dynaString += ("*ELEMENT_MASS_NODE_SET %\n" if w == 10 else "*ELEMENT_MASS_NODE_SET\n")
-                    massStr = _format_mass16(element.mass)
-                    ePid = getattr(element, "pid", 0) or pid
-                    formatString = f"{str(element.id + startEID):>{w}}{str(element.nsid):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
-                    dynaString += formatString
+                if element.type == "POINT_NSET" or getattr(element, "same_eid", None):
+                    for x in point_rows(element, "POINT_NSET"):   # 같은 EID 로 더 읽은 줄도 바로 뒤에(A235)
+                        i = i + 1
+                        if i == 1:
+                            dynaString += ("*ELEMENT_MASS_NODE_SET %\n" if w == 10 else "*ELEMENT_MASS_NODE_SET\n")
+                        massStr = _format_mass16(x.mass)
+                        ePid = getattr(x, "pid", 0) or pid
+                        formatString = f"{str(element.id + startEID):>{w}}{str(x.nsid):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
+                        dynaString += formatString
         return dynaString
 
     def WriteStreamDynaKeywordPoint(self, stream, pid, startNID, startEID):
@@ -4779,14 +4804,15 @@ class ElementManager:
             for key in self.elements:
                 element : PointElement = self.elements[key]
                 try:
-                    if element.type == "POINT":
-                        i = i + 1
-                        if i == 1:
-                            stream.write(("*ELEMENT_MASS %\n" if w == 10 else "*ELEMENT_MASS\n"))
-                        massStr = _format_mass16(element.mass)
-                        ePid = getattr(element, "pid", 0) or pid
-                        formatString = f"{str(element.id + startEID):>{w}}{str(element.nodes[0].id + startNID):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
-                        stream.write(formatString)
+                    if element.type == "POINT" or getattr(element, "same_eid", None):
+                        for x in point_rows(element, "POINT"):   # 같은 EID 로 더 읽은 줄도 바로 뒤에(A235)
+                            i = i + 1
+                            if i == 1:
+                                stream.write(("*ELEMENT_MASS %\n" if w == 10 else "*ELEMENT_MASS\n"))
+                            massStr = _format_mass16(x.mass)
+                            ePid = getattr(x, "pid", 0) or pid
+                            formatString = f"{str(element.id + startEID):>{w}}{str(x.nodes[0].id + startNID):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
+                            stream.write(formatString)
                 except Exception:
                     # 요소 하나를 못 쓰면 그 요소만 건너뛰고 장부에 적는다 — KMM 이 끝에서 🔴 + 종료 코드 3(리뷰 R)
                     _skip += 1
@@ -4800,14 +4826,15 @@ class ElementManager:
             for key in self.elements:
                 element : PointElement = self.elements[key]
                 try:
-                    if element.type == "POINT_NSET":
-                        i = i + 1
-                        if i == 1:
-                            stream.write(("*ELEMENT_MASS_NODE_SET %\n" if w == 10 else "*ELEMENT_MASS_NODE_SET\n"))
-                        massStr = _format_mass16(element.mass)
-                        ePid = getattr(element, "pid", 0) or pid
-                        formatString = f"{str(element.id + startEID):>{w}}{str(element.nsid):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
-                        stream.write(formatString)
+                    if element.type == "POINT_NSET" or getattr(element, "same_eid", None):
+                        for x in point_rows(element, "POINT_NSET"):   # 같은 EID 로 더 읽은 줄도 바로 뒤에(A235)
+                            i = i + 1
+                            if i == 1:
+                                stream.write(("*ELEMENT_MASS_NODE_SET %\n" if w == 10 else "*ELEMENT_MASS_NODE_SET\n"))
+                            massStr = _format_mass16(x.mass)
+                            ePid = getattr(x, "pid", 0) or pid
+                            formatString = f"{str(element.id + startEID):>{w}}{str(x.nsid):>{w}}{massStr:>16}{str(ePid):>{w}}\n"
+                            stream.write(formatString)
                 except Exception:
                     # 요소 하나를 못 쓰면 그 요소만 건너뛰고 장부에 적는다 — KMM 이 끝에서 🔴 + 종료 코드 3(리뷰 R)
                     _skip += 1
