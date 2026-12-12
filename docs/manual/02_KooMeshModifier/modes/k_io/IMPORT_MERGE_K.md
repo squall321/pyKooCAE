@@ -47,7 +47,7 @@
 
 ## 3. 사용 예제
 
-> 전용 예제 없음 — `Examples/` 에 `import_merge_k` / `**ImportMergeK` / `ImportFile` 를 쓰는 입력 파일이 존재하지 않는다 (grep 결과 0건). 아래는 코드 근거(KooMeshModifier.py 입력 파서 + 다른 모드 입력 파일 구조)로 구성한 최소 예시다. **확인 필요**.
+> 전용 예제 없음 — `Examples/` 에 `import_merge_k` / `**ImportMergeK` / `ImportFile` 를 쓰는 입력 파일이 존재하지 않는다 (grep 결과 0건). 아래 최소 예시는 도움말 사례(`KooMeshModifier --help IMPORT_MERGE_K`)와 같은 꼴이고(모드 줄의 대소문자만 다르다 — 모드 이름은 대소문자를 가리지 않는다), `tests/test_cli_help.py` 가 그 사례를 옵션 파서로 읽어 확인한다. 실제 병합은 작은 덱 시험이 돌린다 — `tests/test_pre_deferred_m3.py` [A34](구속·감쇠·강체벽·D2R 번호 밀기) 등.
 
 KooMeshModifier 입력(옵션) 파일 형식. 구조는 같은 `k_io` 그룹의 `MERGE_K` 예시 및 입력 파서 관례(`*Inputfile` → `*Mode` → `**<mode>` 블록)를 따른다.
 
@@ -100,7 +100,7 @@ ImportFile,new_part.k
 - **종료 코드 3 이면 병합 결과에 빠진 카드가 있다**: 로그의 🔴 목록(밀 번호를 정할 수 없는 강체벽·D2R, 하중·초기 조건·원문 키워드·번호 충돌)을 확인하고, 가져올 덱에서 빼거나 병합 뒤 직접 넣는다.
 - **(2026-12-01, 미룬 일 A34) 벽 차례**: 가져온 강체벽은 기준 덱 벽 뒤에 붙으므로 가져온 D2R 의 CODE 1·3 ENTNO(벽 차례)는 기준 덱 벽 수만큼 밀린다. 가져온 벽 가운데 옮기지 못한 것(원문 벽·BOXID)이 있으면 차례를 맞출 수 없어 CODE 1·3 D2R 을 옮기지 않는다. (2026-12-01, 미룬 일 A174) 기준 덱 벽 수는 KMM 이 해석하지 않는 원문 벽까지(한 블록 여러 벽은 R16 카드 세트로) 센다 — 공용 기록기가 기준 덱 벽(원문 포함)을 덱 정의 차례로 쓰고 가져온 벽은 그 뒤에 쓴다(미룬 일 A154). 그래서 기준 덱에 원문 벽이 있어도 가져온 벽을 옮긴다(예전엔 🔴 종료 코드 3). *RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니라 세지 않는다(예전엔 원문 벽으로 세어 기준 덱에 힘 변환기만 있어도 가져온 벽을 옮기지 않았다). *CONSTRAINED_RIGID_BODIES(_SET) 은 리더가 이름을 'RIGID_BODY' 로 견줘 모든 출력에서 빠지던 기존 결함이었다 — 미룬 일 A105 부터 읽어서 옮긴다.
 - **substring 매칭 충돌 주의**: 모드/옵션 키워드는 부분 문자열 매칭(`if "<kw>" in ...`)이라 `import_merge_k` 를 `merge_k` 보다 먼저 검사하는 식의 순서 의존이 있다 (KooMeshModifier.py:330-336, 2381 vs 2402). 새 키워드 추가 시 충돌 주의.
-- **새 모델 로드 시 IGA 보존 비활성**: 가져올 파일의 `*INCLUDE` 는 전부 인라인되고 IGA passthrough 가 꺼진다 (KooImportMerger.py:39-40). IGA(`*PARAMETER_LOCAL` 스코프 의존) 모델을 가져오면 스코프가 깨질 수 있음 — 확인 필요.
+- **새 모델 로드 시 IGA 보존 비활성 — IGA 모델은 가져올 수 없다**: 가져올 파일의 `*INCLUDE` 는 전부 인라인되고 IGA passthrough 가 꺼진다(`KooImportMerger.import_merge_k` 의 `_disable_auto_iga_passthrough`). 작은 덱으로 본 결과(2026-12-12) — 가져올 덱이 `*PARAMETER_LOCAL` 로 같은 이름 `sf` 를 2.0·3.0 으로 정한 인클루드 둘을 부르면, KMM 이 해석하는 카드(`*DEFINE_CURVE` 의 `&sf`)는 읽을 때 각 인클루드의 값(2.0·3.0)으로 바뀌어 옮겨지고 가져온 `*PARAMETER_LOCAL` 은 옮기지 않는다(로그 「가져온 덱의 설정 카드는 옮기지 않는다」·LOCAL 범위 ⚠️). 그러나 KMM 이 해석하지 않는 원문 키워드(IGA 카드 — 시험에선 `*IGA_POINT_UVW`)는 병합 결과로 옮기지 못하고 `🔴 … 옮기지 못했다 — 병합 결과에 없다: *IGA_POINT_UVW(2)` 와 종료 코드 3 으로 끝난다. 그러니 IGA 파트가 든 덱은 IMPORT_MERGE_K 대신 `*INCLUDE` 로 붙일 것.
 - **OffsetID/Overwrite 의존**: `OverwritefromXxx` 로 합치는 매니저(node/part/section/nodeset/segmentset/contact)는 메서드 부재나 예외 시 경고 뒤 skip 된다. 경계 조건·구속·감쇠·강체벽(additional)·덱 D2R 은 전용 함수로 합치고, control/database 는 합치지 않는다(설정) — 결과 검증 필요.
 - **전용 예제·테스트 부재**: `Examples/` 에 입력 예시가 없다(grep 0건). 실사용 시 소규모 모델로 ID 오프셋·재료 병합 결과를 먼저 검증할 것.
 

@@ -80,7 +80,7 @@ KooMeshModifier step_config.txt
 }
 ```
 
-(확인 필요: 위 scenario.json `remesh_tetra` 블록 → step_config 변환 경로는 README 예시 기준이며, KooChainRun/CumulativeDesigner 측 매핑 코드는 본 조사 범위에서 미확인.)
+> 🔴 위 `simulation_params.remesh_tetra` 블록을 읽는 코드는 KooChainRun 에 없다 — `Runner/`·`KooChainRun` 에서 `remesh_tetra` 를 찾으면 0 건이고(2026-12-12, 도움말 `KooChainRun --help` 에도 그 키가 없다) Designer 는 모르는 `simulation_params` 키를 알리지 않으므로, scenario.json 에 적어도 말없이 무시된다. README 의 발췌는 연결되지 않은 꼴이다. REMESH_TETRA 는 위 step_config(옵션 파일)로 KMM 을 직접 돌려 쓴다.
 
 ## 4. 동작 원리 (코드 근거)
 
@@ -89,7 +89,7 @@ KooMeshModifier step_config.txt
 `remesh_tetra_parts` (`KooTetraRemesher.py:49-165`):
 - 옵션 파싱 후 PID가 없으면 즉시 종료 (`KooTetraRemesher.py:77-79`) — (2026-12-01, 미룬 일 A170) 🔴 종료 코드 1, 출력 `.k` 없음(예전엔 한 줄 알림에 종료 코드 0).
 - **보존 include 충돌 검사**: 대상 PID가 보존 인클루드(옵션 파일 `*PreserveIncludes` 패턴 — KooChainRun 은 runner_config `preserve_includes` ← scenario.json, 또는 `*PARAMETER_LOCAL`·`*IGA_` 가 든 자동 보존) 안에 있으면 `ValueError`로 중단 (`KooTetraRemesher.py:18-46`, `82`). (2026-12-12, 미룬 일 A191) 오류가 PID 마다 보존 까닭(사용자 보존·자동 보존)과 실제 길을 짚는다 — 예전엔 「scenario.json의 'preserve_includes'에서 해당 파일을 제외」 만 안내했다(자동 보존은 패턴으로 풀 수 없다).
-- gmsh 바이너리 경로 탐색: `KooPart._find_linux_gmsh(basePath=...)` (`KooTetraRemesher.py:88-91`). 예상 경로 예: `Library/gmsh-4.14.1-Linux64/bin/gmsh` (README 기준, 확인 필요).
+- gmsh 바이너리 경로 탐색: `KooPart._find_linux_gmsh(basePath=...)` (`KooTetraRemesher.py:88-91`). 찾는 차례는 `/opt/gmsh-4.14.1-Linux64/bin/gmsh` → 작업 폴더와 그 위 네 단계의 `Library/gmsh-4.14.1-Linux64/bin/gmsh` → 번들(리포 `occProject/Generators/Library`·컴파일 설치본·`/opt`·`/data` 의 SmartTwinPreprocessor) → PATH(떨어지면 ⚠️ 한 번)이고 없으면 🔴 종료 코드 1 이다(`KooMeshManagerGMSH._find_linux_gmsh` — 미룬 일 A109·A120, [dev_status.md](../../dev_status.md)).
 - PID마다 사면체/재료 유효성 검사 후 `_remesh_single_part`를 최대 3회 재시도(`max_retries=3`). 성공 + bad AR=0이면 종료, bad AR이 남으면 `target_edge *= 0.7`로 줄여 재시도 (`coarsen`은 재시도 안 함) (`KooTetraRemesher.py:139-160`).
 
 `_remesh_single_part`의 5단계 (`KooTetraRemesher.py:168-467`):
@@ -135,8 +135,8 @@ KooMeshModifier step_config.txt
 - **초기 상태**: 노드/요소가 완전히 교체된다. (2026-12-01, 미룬 일 A35) 파트 요소의 `*INITIAL_STRESS_SOLID` 는 새 요소마다 무게중심이 가장 가까운 옛 요소의 기록(적분점 응력·변형률·이력 변수·열 카드)을 새 번호로 베껴 옮긴다(근사 — 구간 상수). 예전엔 옛 번호 기록이 남아 덱에 없는 요소를 가리키거나, 새 요소가 옛 번호를 다시 받으면 엉뚱한 요소에 붙었다. `*INITIAL_STRESS_SOLID_SET`·원문 초기 변형률 등은 옮기지 않는다(셋은 ⚠️).
 - **MinDt (2026-12-01)**: 후보 메시의 최소 dt(최소 모서리/음속)를 모델에 넣기 전에 잰다. 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 그대로 둔다(⚠️, 원래 메시도 못 미치면 🔴). 예전엔 첫 후보를 그대로 넣어 dt 가 원래보다 작아지기도 했다. 리메시 뒤 외곽면 넓이·부피를 원래와 견줘 5% 넘게 다르면 ⚠️.
 - **보존 include 충돌**: 대상 PID가 보존 인클루드(사용자 `*PreserveIncludes`·자동 보존)에 있으면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`) — 오류 문구는 위 4장.
-- **공유 노드 매칭 실패 가능**: KDTree 매칭 tolerance(`1e-4`) 초과 시 경고만 출력하고 해당 공유 노드는 보존되지 않음 → Tied/접촉 재확인 필요 (`KooTetraRemesher.py:355-356`).
-- **실행 순서 권장**: README.txt 기준 `REMESH_TETRA → DROP_ATTITUDE → robust_contact`. `PreserveSharedNodes=False`일 때 Tied 접촉 재매핑 필요. (2026-12-01, 미룬 일 A161 이어서) False 여도 다른 파트 요소가 쓰는 절점은 지우지 않는다 — 리메시한 파트는 새 절점을 써 두 파트가 떨어진다(⚠️ 「다른 파트가 쓰는 절점 N개는 지우지 않고 …」). 예전엔 그 절점까지 지워 이웃 파트 요소가 덱에 없는 절점을 가리킨 채 종료 코드 0 이었다. (확인 필요: 순서 강제 로직은 코드에서 확인되지 않음, 운영 가이드 성격.)
+- **공유 노드 매칭 실패 가능**: KDTree 매칭 tolerance(`1e-4`) 초과 시 경고만 출력하고 해당 공유 노드는 보존되지 않음 → 그 경고가 보이면 Tied/접촉을 다시 볼 것 (`KooTetraRemesher.py:355-356`).
+- **실행 순서 권장**: README.txt 기준 `REMESH_TETRA → DROP_ATTITUDE → robust_contact`. `PreserveSharedNodes=False`일 때 Tied 접촉 재매핑 필요. (2026-12-01, 미룬 일 A161 이어서) False 여도 다른 파트 요소가 쓰는 절점은 지우지 않는다 — 리메시한 파트는 새 절점을 써 두 파트가 떨어진다(⚠️ 「다른 파트가 쓰는 절점 N개는 지우지 않고 …」). 예전엔 그 절점까지 지워 이웃 파트 요소가 덱에 없는 절점을 가리킨 채 종료 코드 0 이었다. 순서를 강제하는 코드는 없다 — 옵션 파일 `*Mode` 목록의 차례가 실행 차례이므로(도움말 `KooMeshModifier --help chain` 「블록 순서는 상관없고 *Mode 목록 순서가 실행 순서다」) 권장 차례는 사용자가 `*Mode` 목록에 그대로 적어야 한다.
 
 ## 6. 개발 현황
 
@@ -147,4 +147,4 @@ KooMeshModifier step_config.txt
 - 실제 로직 전체 구현: `KooTetraRemesher.py:49-615` (분석/L_min/공유노드/STL/gmsh/교체/검증, 5단계 완비).
 - 동작하는 예제 존재: `Examples/remesh_tetra/step_config.txt`, `README.txt`.
 
-"부분"으로 표기한 이유: 외부 gmsh 바이너리 설치/경로에 의존하며, scenario.json `remesh_tetra` → step_config 매핑(KooChainRun 연동) 코드 경로는 본 조사에서 직접 확인하지 못함(확인 필요). 핵심 메시 변환 기능 자체는 완전 구현 상태이다.
+"부분"으로 표기한 이유: 외부 gmsh 바이너리 설치/경로에 의존하고, KooChainRun 연동이 없다 — scenario.json `remesh_tetra` 를 읽는 코드가 없어(3장 🔴) KCR 스텝으로는 쓸 수 없다. 핵심 메시 변환 기능 자체는 완전 구현 상태이고, 작은 덱을 실제로 리메시하는 시험이 있다(`tests/test_pre_deferred_m3.py` [A35]·`m5` [A106]·`m6` [A161]·`m7` [A170]·`z2` [A141]). 리메시한 덱을 LS-DYNA 로 돌린 확인은 C-1(라이선스 만료)로 남는다.

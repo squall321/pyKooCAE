@@ -157,7 +157,7 @@ python KooMeshModifier.py <option.txt> [working_dir]
 | PART_LOCATION_DOE | 구현됨 | A:4900 `PartLocationDOE`. M:2792/2525 |
 | ERODING_MIN_DT | 구현됨 | A:5186 `ErodingMinDT`(AddErosion dtmin). M:2795/2532 |
 | RIGIDIFY_SMALL_DT | 구현됨 | partManager.RigidifySmallDtElements 직접 호출. M:2798/2537 |
-| REMESH_TETRA | 부분구현 | 기본 gmsh 리메시 동작(A:5052 → KooTetraRemesher.py:49). 단 "외곽면 품질+최소 dt 보장 고도화"는 계획 단계(PLAN_AutomationInventory_ThermalSimulation.md:66, `project_remesh_tetra_plan.md`). M:2801/2552 |
+| REMESH_TETRA | 부분구현 | 기본 gmsh 리메시 동작(A:5052 → KooTetraRemesher.py:49). 예전 판이 「계획 단계」 로 적은 고도화는 2026-12-01 A35 에서 들어갔다 — 후보 메시의 최소 dt 를 넣기 전에 재고 못 미치면 크기를 키워 다시, 어느 후보도 낫지 않으면 원래 메시를 두며, 외곽면 넓이·부피가 5% 넘게 달라지면 ⚠️(시험 `tests/test_pre_deferred_m3.py` [A35]). 「부분」 은 KooChainRun 연동이 없어서다(scenario.json `remesh_tetra` 를 읽는 코드 없음 — [REMESH_TETRA.md](modes/mesh_ops/REMESH_TETRA.md) 3장). M:2801/2552 |
 | PART_VALIDATION_SPLIT | 구현됨 | A:5181 → KooPartValidator.split_parts_for_validation. git 6502e14("전체 워크플로우"). M:2804/2556 |
 | PART_EXCHANGE | 구현됨 | 핸들러 내 직접 변환(section/mat 치환, Hexa/구조화 변환). M:2807/2626 |
 | REMOVE_DUPLICATE_TIED_CONTACTS | 구현됨 | A:6439 → contactManager.RemoveDuplicateTiedContacts. M:2810/2459 |
@@ -189,7 +189,7 @@ python KooMeshModifier.py <option.txt> [working_dir]
 | 항목 | 현황 | 근거 |
 |---|---|---|
 | Conformal Mesh Generation (Hexa Core + Tetra Buffer) | 계획 | `PLAN_ConformalMeshGeneration.md`. 대상은 **KooAutomatedModeller PKG 모드**이며 KMM 디스패치 모드가 아님(L6 "KooAutomatedModeller의 PKG 모드에 추가"). KMM 측 `COHESIVE_BETWEEN_CONFORMAL_MESHES`(별개 모드)와 혼동 주의 |
-| REMESH_TETRA 고도화 | 계획 | PLAN_AutomationInventory_ThermalSimulation.md:66 "계획 단계", `project_remesh_tetra_plan.md` (외곽면 품질 + 최소 dt 보장) |
+| REMESH_TETRA 고도화 | 구현됨(2026-12-01 A35) | 예전 판은 PLAN_AutomationInventory_ThermalSimulation.md:66 「계획 단계」 를 따랐다. 지금은 최소 dt 후보 견줌·원래 메시 유지·외곽면 넓이·부피 ⚠️ 가 들어갔다(위 6.1 표 REMESH_TETRA 행) |
 | vibration `cap_combination` / `curve_library` | 구현됨(KooChainRun 쪽) | 2026-11-28~30 미룬 일 A61(`75bd17b` — C(n,k) 조합, 넘으면 조합을 만들지 않음, `prepare --yes`)·A65(`66683bf` — `source_type curve_library`, CSV 곡선). KMM 디스패치 모드가 아니라 `Runner/VibrationSource.py` 의 진동 소스다(`KooChainRun --help VIBRATION`). 예전 판의 「registry 주석 상태」 는 낡은 표기 |
 
 ### 6.3 최근 작업 반영 요약 (git log 근거)
