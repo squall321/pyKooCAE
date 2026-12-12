@@ -52,7 +52,7 @@ sys.argv.append("Cap0603Mesh.txt")
 | 토큰 | 의미 | 근거 (file:line) |
 |------|------|------------------|
 | `*Capacitor[,name]` | 커패시터 블록 시작. 이름 선택 가능 | `:2111`, `:2191-2194` |
-| `*End` | 전체 입력 종료 | `:2109-2110` |
+| `*End` | 전체 입력 종료 — 없어도 파일 끝에서 끝난다 | `:2109-2110` |
 | `**addscript[,LSDyna]` ... `**endscript` | LS-DYNA용 추가 스크립트 블록. `$` 줄은 무시, 빈 줄은 그대로 싣는다(2026-12-12 전에는 IndexError) | `:2081-2103` |
 
 `**addscript`의 옵션이 `LSDyna`가 아니면 "AddScript Option is not supported"를 출력한다(`:2099-2102`). 수집된 스크립트는 `ExportMeshes`에서 각 커패시터에 주입된다(`:2474` 의 `SetDynaScript`).
@@ -232,6 +232,7 @@ python KooAutomatedModeller.py CAP Cap0603Mesh.txt
 - **알 수 없는 키**: 오류 없이 "Unknown Property" 출력 후 무시(`:2429-2430`) — 오타 시 조용히 누락될 수 있음.
 - **displayMode 인자**: 커패시터 경로에서는 사용되지 않는다. 단, `GUI`/`start_display`는 `__main__` 경로(`:2491-2517`)에서만 호출되며, `QT_QPA_PLATFORM=offscreen`이면 디스플레이를 건너뛴다(`:2514-2516`).
 - **gmsh 의존**: 메시 생성은 `KooMeshManagerGMSH`(`:1630` 등)에 의존하므로 gmsh 바이너리(예: `dist/Capacitor/Library/gmsh-*`)가 필요하다.
+- **Surface Evolver 의존**: STEP 내보내기(`ExportShapes` → `WriteCapFile` → `MakeLeftSolder`·`MakeRightSolder`)가 솔더 필렛을 Surface Evolver 로 계산하므로, 메시 키가 없어 STEP 만 내는 입력도 CAP 모드는 늘 Evolver 가 필요하다. 찾는 차례는 `/opt/Evolver` → 작업 폴더와 그 위 네 단계의 `Library/Evolver` → PATH → 설치본(실행 파일 기준 `Library/Evolver`, `/opt`·`/data` 의 SmartTwinPreprocessor)이고, 못 찾으면 「evolver not found」 와 종료 코드 1, 솔더 STL 을 못 만들면 「Evolver failed」 와 종료 코드 1 이다(`EvolverLocator.find_linux_evolver`, `MakeLeftSolder`). 작업 폴더에 `Library/Evolver` 실행 자리를 만들어 거기서 계산한다. tests/test_pre_deferred_k6.py [a230_cap] 의 진입점 시험은 Evolver 가 없으면 건너뛴다.
 - **압전/전압 데이터 활용 범위**: 압전 행렬은 유전체 MID 의 `*MAT_ADD_PZELECTRIC` 로, 전압 값·곡선은 `0V`(왼쪽)·`xV`(오른쪽) 절점 셋의 `*BOUNDARY_PZEPOT`(곡선이면 `*DEFINE_CURVE` 를 만들어 그 LCID 로)으로 `.k` 에 나간다. 전압 카드는 전극·유전체 적층 메시(`detailMode=True` — `GenerateCapacitor` 기본)에서 만든다. 압전 키를 하나도 주지 않아도 `ImportCapacitor` 가 `SetPiezoelectricMaterial` 을 늘 불러 0 행렬 `*MAT_ADD_PZELECTRIC` 이 들어간다 (Capacitor.py `SetPiezoelectricMaterial`·`GenerateElectrodeDielectricMesh`·`ExportDynaMesh`, KooMaterial.py `KooMaterialAddPZElectric`, KooBoundaryNode.py `KooBoundaryPZEPOT`). 이 카드로 LS-DYNA 압전 해석을 돌린 기록은 없다 — LS-DYNA 실행 확인 필요(C-1, 라이선스 만료). 지금 판은 0 행렬 카드를 그대로 두고, 메시를 만들 때 「⚠️ <이름>: 압전 키(dxx…pz23)가 하나도 없어 유전체 MID <n> 에 0 행렬 *MAT_ADD_PZELECTRIC 을 그대로 쓴다」 알림을 낸다(`:2457-2459`). 압전 키가 없을 때 카드를 뺄지는 LS-DYNA 수용 확인 뒤 사용자 결정.
 
 ---

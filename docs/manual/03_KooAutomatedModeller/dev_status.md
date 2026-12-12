@@ -80,7 +80,7 @@ GENERATOR="$PYKOOCAE_ROOT/occProject/Generators/KooAutomatedModeller.py"
 python3 "$GENERATOR" PKG aptest.txt
 ```
 
-입력 `aptest.txt`(발췌, 메쉬 키워드 없음 → `aptest.step` 생성):
+입력 `aptest.txt`(발췌, 메쉬 키워드 없음 → `aptest.step` 생성 — 리포(git)에 입력이 없다 — 서버 작업 트리에만 있다(2026-12-12 기준, examples 1절)):
 
 ```
 *Layer,PCB
@@ -97,7 +97,7 @@ Cylinder,-6.65,7.875,0.11
 
 ### 3-2. LS-DYNA 메쉬 생성 (Conformal Hexa)
 
-입력 `aptest_conformal_small.txt`(발췌, 메쉬 키워드 포함 → `.k` 생성):
+입력 `aptest_conformal_small.txt`(발췌, 메쉬 키워드 포함 → `.k` 생성 — 리포(git)에 입력이 없다 — 서버 작업 트리에만 있다(2026-12-12 기준, examples 1절)):
 
 ```
 *Layer,PCB
@@ -171,9 +171,9 @@ gmsh 를 찾는 차례(`KooMeshManagerGMSH._find_linux_gmsh`)는 `/opt/gmsh-4.14
 
 | 기능 | 분류 | 근거 |
 |---|---|---|
-| PKG → STEP 형상 생성 | **구현됨** | `GeneratePackage`/`ExportPackage` (`:118-190`), `aptest.step` 산출물 존재 (`Examples/automatedmodeller/`) |
-| PKG → LS-DYNA `.k` 메쉬 export | **구현됨** | `ExportDynaMesh` 호출 (`:171-172`), `aptest_conformal_*.k` 산출물(48MB~1GB) 존재 |
-| Conformal Hexa 메쉬 | **구현됨** | `MeshGenerationType,Solid,ConformalHexa` 파싱(`PackageGenerator.py:315-323`) + `ConformalBufferThickness`(`:336-339`), `aptest_conformal_small.txt` 예제 |
+| PKG → STEP 형상 생성 | **구현됨** | `GeneratePackage`/`ExportPackage` (`:118-190`), 서버 작업 트리 `Examples/automatedmodeller/` 에 `aptest.step` 산출물 존재(리포에는 입력·산출물 없음) |
+| PKG → LS-DYNA `.k` 메쉬 export | **구현됨** | `ExportDynaMesh` 호출 (`:171-172`), 서버 작업 트리에 `aptest_conformal_*.k` 산출물(48MB~1GB) 존재(리포에는 없음) |
+| Conformal Hexa 메쉬 | **구현됨** | `MeshGenerationType,Solid,ConformalHexa` 파싱(`PackageGenerator.py:315-323`) + `ConformalBufferThickness`(`:336-339`), `aptest_conformal_small.txt` 예제(서버 작업 트리에만 — 리포에 입력 없음) |
 | PBA / PCB / ArrayPCB 생성 | **구현됨** | `GeneratePBA`/`GeneratePCB`/`GenerateArrayPCB` (`:229-275`) + `ODBCADManager` 위임 |
 | Capacitor 생성 | **구현됨** | `GenerateCapacitor` (`:192-213`), `CapacitorManager` |
 | Nastran/ANSYS/ABAQUS/OBJ export | **부분구현** | 코드 경로 존재하나 전부 주석 처리(`:167-183`) — 빌드에 미반영 |

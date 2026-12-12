@@ -95,7 +95,7 @@ GENERATOR="$PYKOOCAE_ROOT/occProject/Generators/KooAutomatedModeller.py"
 python3 "$GENERATOR" PKG aptest.txt
 ```
 
-입력 정의 `Examples/automatedmodeller/aptest.txt` (발췌 — 적층 + 솔더볼 원통):
+입력 정의 `Examples/automatedmodeller/aptest.txt` (발췌 — 적층 + 솔더볼 원통, 리포(git)에 입력이 없다 — 서버 작업 트리에만 있다(2026-12-12 기준, examples 1절)):
 
 ```
 *Layer,PCB
@@ -121,7 +121,7 @@ Box,1.75,-1.58,3.15,6.3
 
 ### 3-2. PKG 모드 — 컨포멀 헥사 메쉬 + LS-DYNA `.k` 내보내기
 
-`Examples/automatedmodeller/aptest_conformal_small.txt` (실제 파일 발췌):
+`Examples/automatedmodeller/aptest_conformal_small.txt` (서버 작업 트리의 파일 발췌 — 리포(git)에 입력이 없다 — 서버 작업 트리에만 있다(2026-12-12 기준, examples 1절)):
 
 ```
 *Layer,PCB
@@ -195,7 +195,7 @@ python3 KooAutomatedModeller.py ArrayPCB ECADNoWarpage.txt          # (KooAutoma
 
 **부분구현**.
 
-- 구현됨: `PKG`(STEP 형상 + LS-DYNA `.k` 메쉬, 컨포멀 헥사 포함, 근거: `:118-188`, 실제 Examples `aptest*.k`/`aptest*.step` 존재), `PBA`/`PCB`/`ArrayPCB`/`Capacitor` 형상 생성 분기(근거: `:789-798`, `ODBCADManager.py:387,456,629`).
+- 구현됨: `PKG`(STEP 형상 + LS-DYNA `.k` 메쉬, 컨포멀 헥사 포함, 근거: `:118-188`, 서버 작업 트리 Examples 에 `aptest*.k`/`aptest*.step` 존재 — 리포에는 입력·산출물 없음), `PBA`/`PCB`/`ArrayPCB`/`Capacitor` 형상 생성 분기(근거: `:789-798`, `ODBCADManager.py:387,456,629`).
 - 미구현/비활성: `LSDYNADOE`(스텁 `pass`, 근거: `:107-108,799-800`), Nastran/ANSYS/ABAQUS/OBJ 내보내기(주석, 근거: `:167-183`).
 - 운영 제약: IP 화이트리스트 + 라이선스 만료일 게이트(근거: `:340-381`).
 

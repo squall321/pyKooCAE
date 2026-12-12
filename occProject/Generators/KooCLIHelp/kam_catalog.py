@@ -22,7 +22,7 @@ TOPICS = [
         "  - 블록 헤더는 `*` 로 시작 (*Layer, *Capacitor, *PCB, *ODB ...). 키 이름은 대소문자 구분·접두 일치.",
         "  - 파일 끝에 *End 를 둔다. 없으면 PCB/ArrayPCB/PBA 파서는 마지막 블록을 ⚠️ 와 함께 파일 끝에서 끝낸다 (2026-12-12 전에는 멈췄다).",
         "  - CAPACITOR: 블록 밖·안의 빈 줄은 건너뛰고, 모르는 최상위 * 키워드는 종료 코드 1 (2026-12-12 전에는 멈추거나 빈 줄 뒤를 버렸다).",
-        "  - 모르는 모드 이름·입력 파일 없음·라이선스 게이트·최상위 키워드 오류·Evolver 실패는 종료 코드 1. *Layer 안의 모르는 키는 조용히 무시되므로 로그의 Complete/FAILED 와 산출물도 확인할 것 (AIRMESH 는 항상 0, report.json 의 status 로 판단).",
+        "  - 모르는 모드 이름·입력 파일 없음·라이선스 게이트·최상위 키워드 오류·Evolver 실패는 종료 코드 1. *Layer 안의 모르는 키는 조용히 무시되므로 로그의 Complete/FAILED 와 산출물도 확인할 것. AIRMESH 는 설정 오류·메시 실패도 종료 코드 0 — report.json 의 status 로 판단 (0 이 아닌 것은 게이트·모듈 로드 실패·gmsh 가 프로세스째 죽은 경우).",
         "  - 실행 시 등록 IP·사용 기한(2027-12-31)을 확인한다. `Access denied` 면 그 머신에서는 실행되지 않는다 (종료 코드 1). 계산 노드 대역 192.168.122.x 는 허용.",
     ]),
     Topic("outputs", "모드별 산출물", aliases=["출력", "산출물", "output"], body=[
@@ -334,7 +334,7 @@ mode("AIRMESH", "STEP 솔리드 주변 공기 영역을 경계 추종 사면체(
   "padding": 15.0
 }""",
                        explain=["실행: KooAutomatedModeller AIRMESH airmesh.json <출력폴더>",
-                                "성공 판정: <prefix>_report.json 의 status 가 ok (종료 코드는 항상 0).",
+                                "성공 판정: <prefix>_report.json 의 status 가 ok (AIRMESH 단계의 실패도 종료 코드 0 — 설정 파일이 없으면 리포트 없이 로그의 AIRMESH FAILED).",
                                 "골든 예제: pyKooCAE/Examples/automatedmodeller/airmesh_sphere/"],
                        verify={"parser": "airmesh", "expect": {
                            "errors": [], "cfg.mesh_size": 4.0, "cfg.padding": 15.0, "cfg.solid_selection": "all",

@@ -56,7 +56,7 @@
 | `*IsTop` | True/False | 상/하 배치 | PackageGenerator.py:211-217 |
 | `*Material` | (다음 줄에 파일명) | 재료 파일 임포트(설정 파일과 같은 폴더 기준) | PackageGenerator.py:177-185 |
 | `*Layer` | name [, genMode] | 레이어 시작. genMode 미지정 시 `Defined` | PackageGenerator.py:218-234 |
-| `*End` | - | 파싱 종료 | PackageGenerator.py:175-176 |
+| `*End` | - | 파싱 종료 — 없어도 파일 끝에서 끝난다 | PackageGenerator.py:393-394 |
 
 - `*Layer`의 3번째 인자(genMode)는 `Defined`(기본), `Warped`, `SolderJointWarped` 중 하나
   (PackageGenerator.py:221-233).

@@ -75,7 +75,7 @@ cd occProject/Generators
 <ul>
 <li>argv 관행은 기존 모드와 동일하다(라이선스/IP 게이트, workdir chdir 상속). 4번째 인자 <code>displayMode</code>는 받되 무시한다(완전 headless).</li>
 <li>3번째 인자 = 작업/출력 디렉토리(생략 시 현재 디렉토리). <code>outputs.dir</code>로도 지정할 수 있다.</li>
-<li><strong>종료 코드는 항상 0이다</strong>(하우스 컨벤션). 성패는 <a href="#6-성패-판정과-오류-코드">§6</a> 방법으로 판정해야 한다.</li>
+<li><strong>AIRMESH 의 성패는 종료 코드로 갈리지 않는다</strong> — AIRMESH 단계의 결과(성공·설정 오류·JSON 깨짐·메시 실패·예기치 못한 파이썬 오류, 설정 파일 없음까지)는 종료 코드 0 이고, 0 이 아닌 것은 실행 전 게이트(등록 IP·사용 기한 — 1)·모듈 로드 실패(1)·gmsh 가 프로세스째 죽은 경우(신호)다. 판정은 <a href="#6-성패-판정과-오류-코드">§6</a> 방법으로 한다(설정 파일이 없으면 리포트도 없다).</li>
 </ul>
 <h3 id="최소-설정-필수-3키">최소 설정 (필수 3키)</h3>
 <pre><code class="language-json">{
@@ -424,7 +424,7 @@ cd occProject/Generators
 </table></div>
 <hr />
 <h2 id="6-성패-판정과-오류-코드">6. 성패 판정과 오류 코드</h2>
-<p>종료 코드는 <strong>항상 0</strong>이므로 아래 둘 중 하나로 판정한다.</p>
+<p>AIRMESH 단계의 실패도 종료 코드는 <strong>0</strong> 이므로(게이트·모듈 로드 실패·gmsh 프로세스째 죽음만 0 이 아니다) 아래 둘 중 하나로 판정한다.</p>
 <pre><code class="language-bash"># 방법 1 — stdout 라인
 KooAutomatedModeller AIRMESH airmesh.json &quot;$OUT&quot; | tee log.txt
 grep -q &quot;^Complete AIRMESH&quot; log.txt &amp;&amp; echo OK || echo FAIL
