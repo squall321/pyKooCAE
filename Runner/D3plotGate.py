@@ -7,6 +7,11 @@
   ② postprocess.required_extractions 의 산출 파일이 다 있음(명령이 있으면 관문 앞 `extract` 가 돌린다)
   ③ postprocess.deletion_clearance(file·url) 를 설정했으면 그 허가
   ④ health.json 이 invalid 가 아님(없으면 보지 않음)
+  ⑤ impact 런이면 Output/report/motion/part_<충격체>_motion.csv(머리줄 뒤 한 줄 이상)도 있음(A233) — impact 종합 리포트(flat DOE 꼴)는
+     d3plot 이 없으면 런의 deep 산출(analysis_result.json + motion/)을 다시 쓰고 충격체 궤적을 그 CSV 에서 짓는다. impact 런 판정은
+     health 와 같은 길(단계 설정 *Mode 의 DROP_WEIGHT_IMPACT_TEST, 없으면 생성 덱 이름 DropWeightImpactTestSet.k), 충격체는 생성 덱의
+     초기 속도 카드 파트(health 의 움직이는 파트와 같은 규칙). 충격체를 못 찾으면 확인하지 못한 것이라 지우지 않는다.
+     impact 런이 아니면 이 항목은 보지 않고 기록에도 없다(낙하·sphere 런은 예전 그대로)
 지우는 것은 d3plot·d3plotNN 뿐이다. result.json·analysis_result.json·step_config.txt 는 옮기지도 지우지도 않는다.
 
 required_extractions 항목(목록): {"name": 이름, "command": 셸 명령(선택, {run_dir}·{output_dir}·{report_dir} 치환),
@@ -139,9 +144,56 @@ def check_clearance(run_dir: str, run_key: Optional[str], clearance: Optional[Di
     return {"configured": True, "granted": bool(ok), "source": src, "reason": None if ok else f"허가 목록에 {key} 가 없다"}
 
 
+def _csv_has_rows(path: str) -> bool:
+    """머리줄 뒤 한 줄 이상이 있는가."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            n = 0
+            for line in f:
+                if line.strip():
+                    n += 1
+                    if n >= 2:
+                        return True
+    except OSError:
+        pass
+    return False
+
+
+def impact_motion_check(run_dir: str, report_dir: str) -> Optional[Dict[str, Any]]:
+    """impact 런이면 deep 산출 motion/ 에 충격체 파트 CSV 가 있는가(A233) — {motion_dir, impactor_parts, missing, reason}.
+    impact 런이 아니면 None. reason 이 있으면 지우지 않는다."""
+    from Runner.RunHealth import parse_step_config, _deck_of, _mode_of, _moving_parts
+    deck = _deck_of(run_dir)
+    if _mode_of(run_dir, parse_step_config(os.path.join(run_dir, "step_config.txt")), deck) != "IMPACT":
+        return None
+    mdir = os.path.join(report_dir, "motion")
+    rec: Dict[str, Any] = {"motion_dir": mdir, "impactor_parts": None, "missing": None, "reason": None}
+    pids, why = None, "생성 덱이 없다"
+    if deck:
+        try:
+            from Runner.DeckScan import scan_deck
+            pids = _moving_parts(scan_deck(deck), {}, {})[0]
+            why = f"{os.path.basename(deck)} 에 초기 속도 카드 파트가 없다"
+        except Exception as e:  # noqa: BLE001 — 못 훑으면 확인하지 못한 것(지우지 않는다)
+            why = f"{os.path.basename(deck)} 를 훑지 못했다({type(e).__name__}: {e})"
+    if not pids:
+        rec["reason"] = (f"impact 런인데 충격체 파트를 찾지 못해({why}) deep 산출 motion/ 의 충격체 CSV 를 확인할 수 없다"
+                         " — d3plot 을 남긴다")
+        return rec
+    rec["impactor_parts"] = pids
+    rec["missing"] = [p for p in pids if not _csv_has_rows(os.path.join(mdir, f"part_{p}_motion.csv"))]
+    if rec["missing"]:
+        names = ", ".join(f"part_{p}_motion.csv" for p in rec["missing"])
+        any_csv = bool(glob.glob(os.path.join(mdir, "part_*_motion.csv")))
+        loss = "충격체 궤적을" if any_csv else "이 런의 파트 응답을 모두"
+        rec["reason"] = (f"impact 런인데 deep 산출 motion/ 에 충격체 파트 {rec['missing']} 의 CSV({names}, 머리줄 뒤 한 줄 이상)가 없다"
+                         f" — d3plot 을 지우면 impact 종합 리포트가 {loss} 잃는다")
+    return rec
+
+
 def gate(run_dir: str, config: Optional[Dict[str, Any]] = None, run_key: Optional[str] = None,
          require_clearance: bool = False, run_commands: bool = True) -> Dict[str, Any]:
-    """지워도 되는가 — {delete, reasons[], report, extractions[], clearance, health_verdict}."""
+    """지워도 되는가 — {delete, reasons[], report, extractions[], clearance, health_verdict[, impact_motion(impact 런만)]}."""
     pp = (config or {}).get("postprocess", {}) or {}
     od = output_dir_of(run_dir)
     reasons = []
@@ -160,8 +212,14 @@ def gate(run_dir: str, config: Optional[Dict[str, Any]] = None, run_key: Optiona
     hv = (H or {}).get("verdict")
     if hv == "invalid":
         reasons.append("health 가 invalid — 다시 볼 수 있게 d3plot 을 남긴다")
-    return {"delete": not reasons, "reasons": reasons, "report": rep, "extractions": ex, "clearance": cl,
-            "health_verdict": hv, "d3plot_files": [os.path.basename(p) for p in d3plot_files(od)]}
+    im = impact_motion_check(run_dir, rep["dir"])
+    if im and im["reason"]:
+        reasons.append(im["reason"])
+    G = {"delete": not reasons, "reasons": reasons, "report": rep, "extractions": ex, "clearance": cl,
+         "health_verdict": hv, "d3plot_files": [os.path.basename(p) for p in d3plot_files(od)]}
+    if im is not None:      # impact 런만 — 낙하·sphere 런의 기록은 예전 그대로
+        G["impact_motion"] = im
+    return G
 
 
 def _states_estimate(run_dir: str) -> Optional[int]:

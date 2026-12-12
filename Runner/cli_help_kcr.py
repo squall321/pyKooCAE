@@ -159,6 +159,8 @@ TOPICS = [
         "  deep 종료 코드     도구 rc ≠ 0 이면 그 값, 도구가 0 이어도 report/result.json·analysis_result.json 이 없거나 잘렸으면 3",
         "                    — 러너는 단계를 completed 로 두고 잡 끝 코드만 3 (rerun 은 해석을 다시 돌리지 않는다)",
         "  delete_d3plot_after_deep  true 여도 관문(리포트 JSON 완결·필수 추출·삭제 허가·health invalid 아님)을 지난 런만 지운다",
+        "                    impact 런은 report/motion/part_<충격체>_motion.csv(생성 덱 초기 속도 카드 파트마다)도 있어야 지운다",
+        "                    — impact 종합 리포트가 d3plot 없이 다시 쓰는 deep 산출(없으면 남기고 까닭 한 줄)",
         "                    — 결정·까닭·지운 크기는 Run_*/extraction.json. result.json·analysis_result.json·step_config.txt 는 그대로",
         "                    prepare·submit 은 캠페인 폴더의 runner_config*.json·묶음 폴더 형제 */runner_config*.json 의 이 값이",
         "                    다르면 ⚠ (캠페인 폴더가 임시 폴더 뿌리 바로 아래면 형제는 보지 않는다)",
