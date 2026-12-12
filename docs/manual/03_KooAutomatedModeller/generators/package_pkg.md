@@ -196,7 +196,8 @@ KooAutomatedModeller PKG SE110060_COIL_ABCO_277_mesh.txt none false
 5. **형상 생성** — `package.GenerateShapeList()`로 레이어별 형상 리스트 생성
    (KooAutomatedModeller.py:132; PackageGenerator.py:2765).
 6. **GUI 표시(선택)** — None이 아닌 형상이 있으면 `update_shape` 스레드로 표시하고,
-   `displayMode == True`일 때만 `start_display()`를 부른다 (KooAutomatedModeller.py:133-146). KAM 은 모듈 첫머리에서
+   `displayMode == True`일 때만 `start_display()`를 부르고 스레드가 있으면 기다린다 (KooAutomatedModeller.py:153-162 — 2026-12-12 전에는
+   형상이 하나도 없는 입력을 표시 `True` 로 돌리면 만들지 않은 스레드를 기다려 UnboundLocalError 로 끝났다). KAM 은 모듈 첫머리에서
    `QT_QPA_PLATFORM=offscreen` 을 늘 설정하므로 이 `start_display` 는 메시지만 출력하는 더미라 블로킹하지 않는다.
    `update_shape`는 `QT_QPA_PLATFORM == "offscreen"`이면 즉시 반환하여 헤드리스를 지원한다
    (KooAutomatedModeller.py:254-263).

@@ -29,7 +29,8 @@ if __name__ == "__main__":
 # --- Qt 라이브러리 충돌 방지: PyQt5 번들 Qt를 우선 로드 ---
 # LD_LIBRARY_PATH는 프로세스 시작 시 동적 링커가 읽으므로,
 # Python 내에서 설정 후 자기 자신을 재실행(re-exec)해야 적용됨.
-if sys.platform.startswith("linux"):
+# 직접 실행할 때만 — import 하면 가져오는 쪽 프로세스(argv)를 재실행해 바꿔 버렸다(미룬 일 A230). 컴파일본도 __main__ 이라 같다
+if __name__ == "__main__" and sys.platform.startswith("linux"):
     _reexec_marker = "_PYKOOCAE_QT_PATH_SET"
     if os.environ.get(_reexec_marker) != "1":
         # PyQt5 번들 Qt 경로 찾기
@@ -149,6 +150,7 @@ def GeneratePackage(fileName,displayMode):
         if aShape is not None:
             nonNoneShape = True
             break
+    update_thread = None   # 형상이 하나도 없으면 스레드가 없다 — 예전엔 표시 True 에서 UnboundLocalError(미룬 일 A230)
     if nonNoneShape == True:
         
         update_thread = threading.Thread(target=update_shape,args=(shapes,))
@@ -156,7 +158,8 @@ def GeneratePackage(fileName,displayMode):
             
     if displayMode == True:
         start_display()    
-        update_thread.join()
+        if update_thread is not None:
+            update_thread.join()
     print("Update Complete")
     
     

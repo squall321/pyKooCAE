@@ -188,7 +188,7 @@ python3 KooAutomatedModeller.py ArrayPCB ECADNoWarpage.txt          # (KooAutoma
 - **IP·날짜 게이트**: 등록되지 않은 IP에서는 즉시 종료되고, 2027-12-31 이후엔 실행이 막힌다 (근거: `:340-357,366,378-381`). 서비스 컨테이너의 IP가 `registered_ips`에 포함되어야 한다.
 - **헤드리스 GUI**: offscreen에서 표시 함수는 모두 더미이며 `displayMode=True`도 실제 창을 띄우지 못한다 (근거: `:48,82-99,254-256`).
 - **인자 미지정 시 디버그 폴백**: `len(sys.argv)<3`이면 소스 하드코딩 argv로 동작이 바뀐다(대부분 주석이지만 일부 활성 라인 존재 `:610-773`). 컴파일 배포본을 인자 없이 부르면 도움말만 출력하고 끝나지만, 모드만 하나 주면 배포본도 이 폴백으로 간다(`handle_help`, be7475ef). 자동화에서는 항상 명시적으로 모드+파일을 전달할 것.
-- **재실행(re-exec)**: 소스 실행은 첫 호출 시 `os.execv`로 프로세스를 한 번 재시작한다 (근거: `:22-46`). 환경변수 `_PYKOOCAE_QT_PATH_SET`로 중복 방지. 외부 래퍼가 PID를 추적한다면 유의. 컴파일 배포본은 재시작하지 않는다(`__compiled__` 검사, 140a46dc).
+- **재실행(re-exec)**: 소스를 직접 실행하면(`__name__ == "__main__"`) 첫 호출 시 `os.execv`로 프로세스를 한 번 재시작한다 (근거: `:29-61`). `import KooAutomatedModeller` 로 가져오면 재시작하지 않는다 — 2026-12-12 전에는 이 블록이 `__main__` 검사 밖이라 import 만 해도 가져오는 프로세스를 재실행해 바꿔 버렸다(`python -c` 면 첫 인자를 코드로 돌려 SyntaxError). 환경변수 `_PYKOOCAE_QT_PATH_SET`로 중복 방지. 외부 래퍼가 PID를 추적한다면 유의. 컴파일 배포본은 재시작하지 않는다(`__compiled__` 검사, 140a46dc).
 - **모드 토큰 대소문자**: `PKG/PBA/PCB/ArrayPCB/CAPACITOR|CAP/LSDYNADOE`는 정확히 일치해야 한다 (근거: `:789-799`).
 
 ## 6. 개발 현황

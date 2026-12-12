@@ -159,7 +159,7 @@ python3 "$GENERATOR" PKG aptest.txt
 ## 5. 주의사항 · 한계
 
 - **IP 화이트리스트 + 라이선스 기한**: 실행 시 로컬 IP가 등록 목록에 없으면 `Access denied` 후 종료 코드 1로 끝난다(2026-09-17 전에는 `exit(0)`, 310f3688). 현재 시각이 `2027-12-31` 0시를 넘어도 종료 코드 1이다. 그래서 등록되지 않은 IP 에서는 예제가 실행되지 않는다. 계산 노드 대역 `192.168.122.x` 는 등록되어 있고, `--help` 는 게이트 전에 처리되어 어디서나 된다 (근거: `__main__` 의 `registered_ips`·`threshold_date` 검사, test_kam_fixes.py [IP]).
-- **OCC/Qt 라이브러리 경로**: 리눅스 소스 실행은 `LD_LIBRARY_PATH`에 PyQt5 번들 Qt와 — 폴더가 있으면 — `<cwd>/Library/OCC`를 추가하고 자기 자신을 re-exec한다 (근거: `KooAutomatedModeller.py` 모듈 첫머리 re-exec 블록). 컴파일 배포본은 라이브러리가 dist 에 함께 들어 있어 re-exec 를 건너뛴다(140a46dc). `Library/OCC` 는 없어도 된다 — test_airmesh_regression.py T1·test_pre_deferred_k3/k4/k5 가 `Library/OCC` 없는 작업 폴더(`occProject/Generators`)에서 KAM 을 돌려 종료 코드 0 을 요구한다.
+- **OCC/Qt 라이브러리 경로**: 리눅스 소스 실행은 `LD_LIBRARY_PATH`에 PyQt5 번들 Qt와 — 폴더가 있으면 — `<cwd>/Library/OCC`를 추가하고 자기 자신을 re-exec한다 (근거: `KooAutomatedModeller.py` 모듈 첫머리 re-exec 블록 — 직접 실행할 때만, 2026-12-12 부터 import 할 때는 안 함). 컴파일 배포본은 라이브러리가 dist 에 함께 들어 있어 re-exec 를 건너뛴다(140a46dc). `Library/OCC` 는 없어도 된다 — test_airmesh_regression.py T1·test_pre_deferred_k3/k4/k5 가 `Library/OCC` 없는 작업 폴더(`occProject/Generators`)에서 KAM 을 돌려 종료 코드 0 을 요구한다.
 - **헤드리스**: `QT_QPA_PLATFORM=offscreen` 강제로 GUI는 더미 처리되어 `displayMode=True`여도 창이 뜨지 않는다 (근거: `KooAutomatedModeller.py:48,82-99`, `254-256`).
 - **출력 형식 제약**: 현재 PKG 메쉬 출력은 LS-DYNA `.k`만 활성. NASTRAN/ANSYS/ABAQUS/OBJ는 소스에서 주석 처리됨 (근거: `KooAutomatedModeller.py:167-183`).
 - **대용량 산출물**: ConformalHexa 전체 BGA(`aptest_conformal_fixed.k`)는 ~950MB에 달한다(디렉터리 `ls` 기준). `MeshSizeInPlane`/`NumberofElementinThickness` 설정에 따라 산출물 크기가 급증한다.

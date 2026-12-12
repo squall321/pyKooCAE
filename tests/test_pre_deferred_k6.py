@@ -31,6 +31,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
   [a230_units] inch 배율 — ODB++ eda/data·components 가 UNITS=MM|INCH(U MM 꼴)를 적어도 그 줄을 건너뛰고 늘 UndefinedUnitAmps
         (기본 25.4 — 인치→mm)를 곱했다(키 이름·도움말은 「단위 미정 값 배율」) → 적은 단위로, 단위 줄이 없을 때만 UndefinedUnitAmps.
         PRP COMP_HEIGHT_UNITS 'inch' 비교는 줄 끝 \n 때문에 늘 거짓 → 떼고 견주고 위에서 읽은 _MAX·_MIN 도 mm 로
+  [a230_main] KooAutomatedModeller 모듈 첫머리의 re-exec 블록이 `if __name__ == "__main__"` 밖이라 import 만 해도 가져오는
+        프로세스를 os.execv 로 다시 실행했다(`python -c` 면 첫 인자를 코드로 — SyntaxError) → 직접 실행일 때만(컴파일본 가드 140a46d
+        그대로). GeneratePackage 는 형상이 하나도 없으면 update_thread 를 만들지 않는데 표시 True 면 join 해 UnboundLocalError → 있을 때만
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -644,8 +647,37 @@ def a230_units():
           (json.dumps(got) if got else log)[-500:])
 
 
+# ---------------------------------------------------------------- A230 import 할 때 re-exec · update_thread
+IMPORT_KAM_CHILD = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import KooAutomatedModeller as K
+print("RESULT " + json.dumps({"marker": os.environ.get("_PYKOOCAE_QT_PATH_SET"), "has_cadman": hasattr(K, "ImportCADManager")}))
+"""
+
+
+def a230_main():
+    print("[A230 a230_main] import 할 때 re-exec(모듈 첫머리 블록이 __main__ 밖) · 표시 True + 형상 없음의 update_thread UnboundLocalError")
+    d = BASE / "a230_main"
+    d.mkdir()
+    env = {k: v for k, v in os.environ.items() if k != "_PYKOOCAE_QT_PATH_SET"}
+    rc, got, log = child(IMPORT_KAM_CHILD, timeout=120, cwd=d, env=env)
+    check("`import KooAutomatedModeller` 가 가져오는 프로세스를 다시 실행하지 않는다 — 다음 줄까지 돈다 · 마커 환경 변수도 안 건드림 "
+          "(예전엔 os.execv 로 `python -c <첫 인자>` 를 다시 실행해 SyntaxError — import 뒤가 사라졌다)",
+          rc == 0 and got is not None and got["has_cadman"] is True and got["marker"] is None, (log or "")[-500:])
+    src = (GEN / "KooAutomatedModeller.py").read_text(encoding="utf-8")
+    check("  re-exec 블록은 직접 실행(__main__)일 때만 · 컴파일본 가드(`\"__compiled__\" not in globals()`, 140a46d) 그대로",
+          'if __name__ == "__main__" and sys.platform.startswith("linux"):' in src
+          and 'if "__compiled__" not in globals():\n            os.execv(sys.executable, [sys.executable] + sys.argv)' in src)
+    (d / "empty.txt").write_text("*Layer,A\nLocation,0,0,0\nThickness,0.1\n*End\n")
+    for disp, why in (("True", "표시 True"), ("false", "표시 false(옛 코드도 되던 꼴)")):
+        prc, out = kam(["PKG", "empty.txt", d, disp], timeout=300)
+        check(f"KAM PKG 형상 없는 층 · {why}: 종료 코드 0 · 'Complete Exporting Step File' (예전엔 표시 True 에서 update_thread UnboundLocalError)",
+              prc == 0 and "Complete Exporting Step File" in out and "UnboundLocalError" not in out, f"rc={prc} " + out[-500:])
+
+
 ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc,
-         "a230_units": a230_units}
+         "a230_units": a230_units, "a230_main": a230_main}
 
 
 def main():
