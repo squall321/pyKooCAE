@@ -29,13 +29,13 @@
 - 파서는 `if "translation" ... elif "vectortovectorrotation" ... elif "vectorrotation" ... elif "rotation" ... elif "scale" ... elif "mirror"` 순으로 검사합니다 (`KooMeshModifier.py:1308-1325`).
 - `rotation` 검사가 `vectorrotation`/`vectortovectorrotation` 보다 뒤(elif)에 오므로 두 벡터 회전이 먼저 매칭되어 정상 동작합니다. 다만 `vectorrotation` 라인에도 `"rotation"` 문자열이 포함되므로, 라인 작성 시 정확한 키워드를 사용해야 의도한 분기로 들어갑니다.
 
-수치 파싱: 인자는 `KooDynaFloat(...)`로 변환됩니다 (`KooMeshModifier.py:1310 등`). `mirror`의 mode 인자만 문자열 그대로 저장됩니다(`KooMeshModifier.py:1325`).
+수치 파싱: 인자는 `KooDynaFloat(...)`로 변환됩니다 (`KooMeshModifier.py:1310 등`) — 앞뒤 공백을 지우므로 `translation, 0.0, 0.0, 10.0` 처럼 쉼표 뒤에 공백이 있어도 된다. `mirror`의 mode 인자만 문자열 그대로(공백까지) 저장됩니다(`KooMeshModifier.py:1325`). 실행 쪽은 그 글을 `xy`·`yz`·`xz` 와 그대로 비교하므로(`KooDynaAdvancedModification.Transform`) **`mirror, xy` 처럼 쉼표 뒤에 공백을 두면 알림 없이 거울을 건너뛴다** — `Mirror,XY` 처럼 붙여 쓸 것.
 
 ---
 
 ## 3. 사용 예제
 
-> **전용 예제 부재**: 저장소 `Examples/` 트리에서 `**transform` 블록을 사용하는 예제 파일은 발견되지 않았습니다(grep 결과 없음). 아래 블록은 **파서 코드(`KooMeshModifier.py:1297-1327`)에 근거하여 재구성한 입력 형식**이며, 가공을 최소화했습니다. 실제 동작 검증이 필요합니다("확인 필요").
+> **전용 예제 부재**: 저장소 `Examples/` 트리에서 `**transform` 블록을 사용하는 예제 파일은 발견되지 않았습니다(grep 결과 없음). 아래 블록은 **파서 코드(`KooMeshModifier.py:1297-1327`)에 근거하여 재구성한 입력 형식**입니다. 같은 꼴의 블록을 작은 덱에 돌리는 시험이 많다 — `tests/test_pre_deferred_m1.py`(좌표 카드 A21·처방 운동 카드 3 A22·`Mirror,XY` 원문 요소 A28), `tests/test_pre_deferred_m4.py`(방향 칸 A90), `tests/test_pre_deferred_f2.py`(원문 강체벽 A155), `tests/test_pre_deferred_m10.py`(등방 배율 강체벽 A194·CIDL 벡터 좌표계 A192·`Mirror,YZ`·`Mirror,XZ`), 그리고 도움말 사례(`KooMeshModifier --help TRANSFORM`)를 파싱하는 `tests/test_cli_help.py`.
 
 KooMeshModifier 입력 .k 의 모드 블록 예 (재구성):
 
@@ -44,14 +44,14 @@ KooMeshModifier 입력 .k 의 모드 블록 예 (재구성):
 translation, 0.0, 0.0, 10.0
 rotation, 0.0, 0.0, 90.0
 scale, 2.0, 2.0, 2.0
-mirror, xy
+mirror,xy
 **end
 ```
 
 - 모드 등록 트리거: 헤더 라인에 `transform` 문자열이 포함되면 `modeList`에 `"TRANSFORM"`이 추가됩니다 (`KooMeshModifier.py:282-284`). 두 번째 콤마 필드(`svector[1]`)가 modeID입니다.
 - 위 블록은 modeID=1 에 대해 평행이동 → 회전 → 스케일 → XY평면 미러 순으로 적용됩니다.
 
-scenario.json / CLI 예제: TRANSFORM 모드를 직접 트리거하는 scenario.json 또는 CLI 예제는 코드/Examples에서 발견되지 않았습니다("확인 필요").
+scenario.json / CLI 예제: KooChainRun 시나리오에는 TRANSFORM 을 만드는 스텝이 없다(`Runner/`·`KooChainRun` 에 TRANSFORM 블록을 쓰는 코드가 없다 — 파트 이동은 `part_doe` 가 PART_TRANSLATE 로 한다). 옵션 파일로 KooMeshModifier 를 직접 실행하거나 KMM `*Recipe`(MCP 레시피 — `tests/test_kmm_recipe.py`)로 부른다.
 
 ---
 
@@ -123,7 +123,7 @@ scenario.json / CLI 예제: TRANSFORM 모드를 직접 트리거하는 scenario.
   - 원문 `*ELEMENT_SOLID_ORTHO` 의 BETA 꼴(카드 5 의 d 가 0 이면 카드 4 의 A1 이 BETA — 재질 카드 BETA 를 덮고 AOPT 기준축의 c 축 둘레, R16 `*ELEMENT_SOLID` Remark 5): 그 파트 재질이 AOPT 3 이면 c = 요소 법선이라 부호를 바꾸고, AOPT 2·음수면 c = a × d(좌표계 z)도 거울에서 뒤집혀 각이 그대로 맞아 그대로 둔다(알리지 않는다). AOPT 0·1·4 와 위의 정할 수 없는 꼴은 덱 그대로 + ⚠️. 예전엔 거울에서도 말없이 그대로였다.
   - 원문 `*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_DIRCOS·ANGLES·EULERP·VECTOR(_ID)`: 방향을 곡선(LCID)으로만 주어 옮길 칸이 없다. PIDA ≠ 0(몸체 A 의 LCO 좌표계 기준)·ANGLES 의 BODY 1(몸체 B 축 기준 내부 회전)은 회전을 그대로 따라가 알리지 않고, PIDA 0(전역 축 기준)의 회전·모든 거울·축마다 다른 배율은 ⚠️. 이동·등방 배율은 방향이 그대로다.
 - **키워드 부분 문자열 매칭**: 라인 키워드는 부분 문자열로 검사되므로 오타·혼동에 주의해야 합니다(2장 매칭 순서 참조).
-- **예제·테스트 부재**: 본 모드에 대한 Examples/scenario.json 예제가 없어 실사용 입력 포맷의 세부(콤마 공백 허용 여부 등)는 코드 근거 외 검증되지 않았습니다("확인 필요").
+- **예제는 없고 시험은 많다**: Examples/scenario.json 예제는 없다. 쉼표 뒤 공백은 숫자 인자에는 괜찮고 `mirror` 평면 이름에는 안 된다(2장). 변환·좌표 카드 따라가기는 작은 덱 실행 시험들이 본다(3장 머리).
 
 ---
 
@@ -132,4 +132,4 @@ scenario.json / CLI 예제: TRANSFORM 모드를 직접 트리거하는 scenario.
 **구현됨 (부분 검증 불가)**
 
 - 근거: 입력 트리거(`KooMeshModifier.py:282-284`), 블록 파서(`:1297-1327`), 디스패치(`:2825-2827`), 위임(`:2497-2499`), 실행 로직(`KooDynaAdvancedModification.py:3081-3183`)이 모두 존재하고 호출 체인이 연결되어 있습니다. 6개 변환(translation/rotation/vectorrotation/vectortovectorrotation/scale/mirror) 모두 코드로 구현되어 있습니다.
-- 다만 전용 예제·테스트가 저장소에 없어 실행 결과의 정합성(특히 원점 기준 scale 의도 여부)은 코드 정적 분석에 기반하며, 실제 e2e 검증은 "확인 필요" 입니다.
+- 원점 기준 scale 은 도움말(`KooMeshModifier --help TRANSFORM` — 「원점 기준 배율」, 사례 `Scale,0.001,0.001,0.001` 은 mm→m)에 적힌 정본 동작이다. 변환 결과는 작은 덱 실행 시험(3장 머리)이 보고, 변환한 덱을 LS-DYNA 로 돌린 확인(강체벽 XHEV 를 점으로 읽는지 등)은 C-1(라이선스 만료)로 남는다.

@@ -77,7 +77,7 @@ PART_LOCATION_DOE,1
 실제 출력 예(같은 예제 폴더 `lspost.cfile`에서 확인):
 `Impact_1_00000001_DX_2.771e-04_DY_3.027e-04.k`
 
-> 참고: 예제는 `*dz`/`*nz`/`*ObstaclePID`를 사용하지 않는다. 본 모드용 scenario.json/CLI 별도 예제는 확인되지 않았다(확인 필요). 위 .txt는 KooMeshModifier가 직접 읽는 옵션 파일 형식이다.
+> 참고: 예제는 `*dz`/`*nz`/`*ObstaclePID`를 사용하지 않는다. 위 .txt는 KooMeshModifier가 직접 읽는 옵션 파일 형식이고, 그 예제 폴더는 git 이 추적하지 않는 옛 배포 폴더(2025-10 판)다. KooChainRun 시나리오에는 이 모드를 만드는 스텝이 없다(`Runner/`·`KooChainRun` 에 PART_LOCATION_DOE 를 쓰는 코드가 없다 — 시나리오의 파트 이동 DOE 는 `part_doe` → PART_TRANSLATE). 작은 덱 실행 시험은 `tests/test_pre_deferred_m1.py` [A22](표본마다 처방 운동 카드 3 따라가기)·`tests/test_pre_deferred_m4.py`·`tests/test_v131_modes.py` 에 있다.
 
 ---
 
