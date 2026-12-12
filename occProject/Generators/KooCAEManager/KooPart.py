@@ -1343,8 +1343,11 @@ class KooPart():
             self.GenerateTetraMeshfromShape(shape, meshSizeMin, meshSizeMax, dim)
 
     def GenerateTetraMeshfromShape(self, shape, meshSizeMin, meshSizeMax, dim = 3):
-        inputFilePath = self.path
-        curdir = inputFilePath
+        # gmsh 임시 파일(temp.brep·temp.geo·temp.msh)은 부를 때마다 새 임시 폴더에 쓴다 — 예전엔 self.path(파트를 만든 때의 작업 폴더)였는데,
+        # KMM 리더가 모델 폴더로 chdir 한 뒤 만든 파트(DWI 충격체)는 그곳이 모델 폴더라 읽기 전용 모델 폴더에서 멈췄고, 같은 모델을 함께 도는
+        # KCR DOE 들이 같은 이름을 덮어써 다른 DOE 자리의 충격체 형상을 메시할 수 있었다(미룬 일 A186 시험에서 찾음)
+        import tempfile, shutil
+        curdir = tempfile.mkdtemp(prefix="kmm_gmsh_")
         inputFilePath = os.path.join(curdir, self.tempBrepFileName)
         breptools_Write(shape, inputFilePath)
         gmsh_geo_file_content = """SetFactory("OpenCASCADE");
@@ -1376,6 +1379,7 @@ class KooPart():
             os.remove(geoFilePath)
         if os.path.isfile(gmshFilePath):
             os.remove(gmshFilePath)                           
+        shutil.rmtree(curdir, ignore_errors=True)
     
     def _report_gmsh_failure(self, mshPath, status):
         """GenerateTetraMeshfromShape 의 gmsh 가 메시를 만들지 못했을 때 — 쓴 gmsh·종료 상태·메시 파일·'-version' 진단을 알린다(미룬 일

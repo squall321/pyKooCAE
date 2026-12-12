@@ -12,7 +12,9 @@
          모두 실패). → RunDirectoryMode 이고 마지막 모드가 Run 폴더 덱 모드(DROP·DWI·THERM·VIB)면 덤프만 쓰지 않는다(os.devnull). 기본
          출력 <모델><접미사>.k(통과 인클루드의 *INCLUDE 를 지키는 유일한 출력 — test_pre_deferred_r2 [A02]·[A87])·인클루드 사본은
          예전처럼 쓰고, 못 쓰면(읽기 전용·쿼터·디스크 참) 쓰다 만 파일을 지우고 ⚠️ 한 줄, 종료 코드는 Run 폴더 결과대로. 701fb60c(C8)는
-         기본 출력까지 끄다 r2 약속을 깨 되돌렸다(7762fbfa)
+         기본 출력까지 끄다 r2 약속을 깨 되돌렸다(7762fbfa). 같은 시험에서 찾은 것: IMPACT(DWI) 1 단계는 충격체 gmsh 임시 파일
+         (temp.brep·temp.geo·temp.msh)도 모델 폴더에 썼다 — 리더가 모델 폴더로 chdir 한 뒤 만든 KooPart 의 path 라, 읽기 전용이면 종료 1·
+         같은 모델을 함께 도는 DOE 들이 같은 이름을 덮어썼다(다른 DOE 자리의 충격체를 메시할 수 있다) → 부를 때마다 새 임시 폴더
 """
 import json
 import os
@@ -163,13 +165,13 @@ def kmm_logs(root):
     return "\n".join(p.read_text(errors="replace") for p in sorted(Path(root).rglob("*.log")))
 
 
-def step1_config(kind):
+def step1_config(kind, doe=1):
     """누적 러너가 만드는 1 단계 KMM 설정(kind: drop·impact·therm·vib — C8 시나리오) → (설정 글, 그 *Inputfile 모델 경로)."""
     tmp = new_tmp(f"m10_cfg_{kind}_")
     tmp_s, rcp, rc = t1.kcr_campaign(f"m10cfg_{kind}", c8.user_of(kind, tmp))
     runner = t1.bare_runner(rc)
     with t1.quiet():
-        p = runner._create_step_config(1, rc["scenario"]["steps"][0])
+        p = runner._create_step_config(doe, rc["scenario"]["steps"][0])
     return Path(p).read_text(encoding="utf-8"), rc["project"]["model_file"]
 
 
@@ -196,9 +198,6 @@ def direct(cfg, cfg_model, tag, model_text=None, readonly=False, extra=None, pre
         if readonly:
             ro_dir(mdl, False)
     return rc, log, sorted(p.name for p in mdl.iterdir()), run_files(work / "out")
-
-
-RO_SKIP = ("impact",)   # IMPACT(DWI) 충격체 gmsh 임시 파일도 모델 폴더에 쓴다 — 리더가 모델 폴더로 chdir 한 뒤라(아래 항목에서)
 
 
 def test_a186():
@@ -275,9 +274,7 @@ def test_a186():
         base_out = {"drop": ["model_drop.k"], "impact": ["model_dwit.k"]}.get(kind, [])
         check(f"(5) {kind}: 쓸 수 있는 모델 폴더 — 종료 0 · 모델 옆 = model.k + {base_out}(예전처럼) · model_dump.k 없음",
               rw[0] == 0 and rw[2] == sorted(["model.k"] + base_out) and rw[3], f"rc={rw[0]} {rw[2]} " + rw[1][-300:])
-        if kind in RO_SKIP:
-            continue
-        ro = direct(cfg, cm, f"a186_{kind}_ro", readonly=True)
+        ro = direct(cfg, cm, f"a186_{kind}_ro", readonly=True)   # IMPACT 는 충격체 gmsh 임시 파일도 모델 폴더에 썼다 — 아래 (9)
         check(f"  (5) {kind}: 읽기 전용 모델 폴더 — 종료 0 · Run 폴더 산출물 {len(rw[3])}개가 쓸 수 있는 폴더와 같다 · ⚠️ "
               f"{'한 줄(기본 출력)' if base_out else '없음(기본 출력 없는 모드)'} · traceback 없음",
               ro[0] == 0 and ro[3] == rw[3] and len(warn_lines(ro[1])) == (1 if base_out else 0) and no_tb(ro[1]) and ro[2] == ["model.k"],
@@ -307,6 +304,26 @@ def test_a186():
     rp = direct(plain, cm, "a186_full_plain", prepare=full)
     check("  (7) 그대로 — RunDirectoryMode 없는 DROP 은 기본 출력이 결과라 ENOSPC 에서 예전처럼 멈춘다(종료 0 아님)",
           rp[0] != 0 and not warn_lines(rp[1]), f"rc={rp[0]} " + rp[1][-300:])
+
+    # (9) IMPACT(DWI) 충격체 gmsh 임시 파일(temp.brep·temp.geo·temp.msh) — 리더가 모델 폴더로 chdir 한 뒤 만든 파트라 예전엔 모델 폴더에 썼다:
+    #     읽기 전용이면 종료 1(위 (5) impact), 같은 모델을 함께 도는 DOE 들이 같은 이름을 덮어썼다. 이제 부를 때마다 새 임시 폴더(로그의 gmsh 줄)
+    cfgs = [step1_config("impact", doe) for doe in (1, 2)]
+    base = Path(new_tmp("m10_a186_gmsh_"))
+    shutil.copy(cfgs[0][1], base / "model.k")
+    geos = []
+    for k, (cfg_k, cm_k) in enumerate(cfgs):
+        work = base / f"w{k}"
+        work.mkdir()
+        lines = [ln if not ln.startswith("*RunDirectoryMode,True,") else f"*RunDirectoryMode,True,{work / 'out'}"
+                 for ln in cfg_k.replace(cm_k, str(base / "model.k")).splitlines()]
+        (work / "opt.txt").write_text("\n".join(lines) + "\n")
+        rc9, log9 = kmm(work / "opt.txt", work)
+        geos.append((rc9, [w for ln in log9.splitlines() if "gmsh" in ln and ".geo" in ln for w in ln.replace('"', " ").split()
+                           if w.endswith(".geo")]))
+    flat = [g for _, gs in geos for g in gs]
+    check("(9) IMPACT DOE 1·2 (같은 모델 폴더) — 종료 0 · 충격체 gmsh .geo 자리가 모델 폴더 밖·DOE 마다 다르다(예전엔 둘 다 <모델 폴더>/temp.geo)",
+          all(r == 0 for r, _ in geos) and all(gs for _, gs in geos) and len(set(flat)) == len(flat)
+          and not any(os.path.dirname(g) == str(base) for g in flat) and not list(base.glob("temp.*")), f"{geos}")
 
     # (8) 그대로 — Run 폴더에 쓰지 않거나(TRANSFORM) 마지막 모드가 그 넷이 아니면(DROP 뒤 TRANSFORM)·RunDirectoryMode 가 없으면 덤프도 예전처럼
     d = Path(new_tmp("m10_a186_plain_"))
