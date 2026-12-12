@@ -14,6 +14,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K7 — KooAutomatedM
         K7_BASE_GEN=<옛 occProject/Generators> 를 주면 회전 0 입력의 STEP 을 옛 코드와 바이트 대조한다(FILE_NAME 머리 줄 빼고)
   [a241_escape] PackageLayer.py·PackageGenerator.py(와 KAM 이 함께 가져오는 Capacitor.py)의 "occProject\Generators" 잘못된 이스케이프
         "\G" — Python 3.12 SyntaxWarning → 날 문자열·\\ 로(문자열 값은 그대로)
+  [a238_keys] *PCB·*ArrayPCB 블록에서 PatternFeatures 밖 키(FileName·Location·Rotation·Mirror·Layup·Thickness·MaterialFileName·
+        SymbolsFolder·Warpage)를 하나라도 빠뜨리면 형상 단계에서 IndexError traceback(FileName 이면 말없이 아무것도 안 만듦, 블록이
+        여럿이면 뒤 블록 값이 앞 블록에 붙음) → 형상 전에 블록 차례·빠진 키를 짚는 🔴 한 줄과 종료 코드 1. 읽기 단계(PBA 등)는 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_k7.py [항목…]   (항목 없으면 모두 — 예: a240_contours)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -393,7 +396,98 @@ def a241_escape():
     check("  PackageLayer.py 줄끝 CRLF 그대로", crlf > 3000, str(crlf))
 
 
-ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam, "a239_steprot": a239_steprot, "a241_escape": a241_escape}
+# ---------------------------------------------------------------- A238 빠진 키
+REQUIRED = ("FileName", "Location", "Rotation", "Mirror", "Layup", "Thickness", "MaterialFileName", "SymbolsFolder", "Warpage")
+FULL = {"*PCB": "*PCB\nFileName,feature.txt\nLocation,0.0,0.0,0.0\nRotation,0\n" + PCB_TAIL.format(mir="False"),
+        "*ArrayPCB": "*ArrayPCB\nFileName,array_feature.txt\nLocation,0.0,0.0,0.0\nRotation,0\n" + PCB_TAIL.format(mir="False")}
+ARRAY_FEATURE = ("U MM\nL 0 0 10 0 1 P 0 1\nL 10 0 10 5 1 P 0 1\nL 10 5 0 5 1 P 0 1\nL 0 5 0 0 1 P 0 1\n"
+                 "L 2 1 4 1 1 P 0 101\nL 4 1 4 3 1 P 0 101\nL 4 3 2 3 1 P 0 101\nL 2 3 2 1 1 P 0 101\n")
+KEYS_CHILD = r"""
+import contextlib, io, json, os, sys, traceback
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.ODBCADManager import ODBCADManager
+res = []
+for name, mode in json.loads(sys.argv[2]):
+    m = ODBCADManager()
+    buf = io.StringIO()
+    code, err = None, None
+    try:
+        with contextlib.redirect_stdout(buf):
+            m.ImportModellingOptions(os.getcwd(), name)
+            if mode == "PCB":
+                m.ImportPCBs()
+            elif mode == "ArrayPCB":
+                m.ImportArrayPCBs()
+    except SystemExit as e:
+        code = e.code
+    except Exception as e:
+        err = "%s: %s" % (type(e).__name__, e)
+    res.append({"name": name, "exit": code, "err": err, "log": buf.getvalue()[-1500:]})
+print("RESULT " + json.dumps(res, ensure_ascii=False))
+"""
+
+
+def drop(text, *keys):
+    return "".join(ln for ln in text.splitlines(True) if ln.split(",")[0] not in keys)
+
+
+def a238_keys():
+    print("[A238 a238_keys] *PCB·*ArrayPCB 블록에서 PatternFeatures 밖 키를 빠뜨리면 IndexError traceback")
+    d = BASE / "a238_keys"
+    d.mkdir()
+    (d / "feature.txt").write_text((GEN / "KooODBCADManager" / "feature.txt").read_text())
+    write(d, "array_feature.txt", ARRAY_FEATURE)
+    cases = []
+    for blk, mode in (("*PCB", "PCB"), ("*ArrayPCB", "ArrayPCB")):
+        for k in REQUIRED:
+            name = f"{mode}_no_{k}.txt"
+            write(d, name, drop(FULL[blk], k))
+            cases.append([name, mode, blk, 1, [k]])
+        name = f"{mode}_two_missing.txt"
+        write(d, name, drop(FULL[blk], "Layup", "Warpage"))
+        cases.append([name, mode, blk, 1, ["Layup", "Warpage"]])
+        name = f"{mode}_second_ok.txt"   # 앞 블록에 Layup 이 없고 뒤 블록은 다 있음 — 예전엔 뒤 블록 Layup 이 앞 블록에 붙고 둘째에서 IndexError
+        write(d, name, drop(FULL[blk], "Layup").replace("*End\n", "") + FULL[blk])
+        cases.append([name, mode, blk, 1, ["Layup"]])
+    rc, got, log = child(KEYS_CHILD, json.dumps([[c[0], c[1]] for c in cases]), timeout=600, cwd=d)
+    res = {r["name"]: r for r in got} if got else {}
+    for name, mode, blk, nth, keys in cases:
+        r = res.get(name)
+        line = f"🔴 {blk} 블록 {nth}번째에 키가 빠졌다: {'·'.join(keys)}"
+        ok = r is not None and r["exit"] == 1 and r["err"] is None and r["log"].count(line) == 1 and r["log"].count("🔴") == 1
+        check(f"{name}: 종료 코드 1 · 「{line}」 한 줄 (예전엔 " + ("말없이 아무것도 안 만듦" if keys == ["FileName"] else "IndexError traceback")
+              + ")", ok, json.dumps(r, ensure_ascii=False)[-600:] if r else log[-600:])
+    # 결함이 닿지 않는 입력 — PatternFeatures 만 빠짐·다 있음은 그대로 형상까지, 읽기만 하면(PBA 등) 빠진 키가 있어도 그대로
+    names = []
+    for blk, mode in (("*PCB", "PCB"), ("*ArrayPCB", "ArrayPCB")):
+        write(d, f"{mode}_no_pattern.txt", drop(FULL[blk], "PatternFeatures"))
+        names += [[f"{mode}_no_pattern.txt", mode]]
+    write(d, "read_only.txt", drop(FULL["*PCB"], "Layup") + "*ODB\nODBFile,board.zip\nZLocation,0.5\n*End\n")
+    names += [["read_only.txt", "read"]]
+    rc, got, log = child(KEYS_CHILD, json.dumps(names), timeout=600, cwd=d)
+    res = {r["name"]: r for r in got} if got else {}
+    for name, mode in names[:2]:
+        r = res.get(name)
+        check(f"{name}(PatternFeatures 만 빠짐 — 블록마다 빈 사전): 형상까지 · 🔴 없음", r is not None and r["exit"] is None and r["err"] is None
+              and "🔴" not in r["log"] and "Done." in r["log"], json.dumps(r, ensure_ascii=False)[-500:] if r else log[-500:])
+    r = res.get("read_only.txt")
+    check("read_only.txt(*PCB 에 Layup 없음 + *ODB — 읽기만, PBA 꼴): 멈추지 않는다(형상 단계에서만 본다)", r is not None and r["exit"] is None
+          and r["err"] is None and "🔴" not in r["log"], json.dumps(r, ensure_ascii=False)[-500:] if r else log[-500:])
+    # KAM 진입점(위 자식이 STEP 을 쓴 폴더와 떼어 둔다)
+    k = d / "kam"
+    k.mkdir()
+    for f in ("feature.txt", "array_feature.txt", "PCB_no_Warpage.txt", "ArrayPCB_no_Thickness.txt"):
+        shutil.copy(d / f, k / f)
+    for mode, name, key in (("PCB", "PCB_no_Warpage.txt", "Warpage"), ("ArrayPCB", "ArrayPCB_no_Thickness.txt", "Thickness")):
+        prc, out = kam([mode, name, k, "false"], timeout=300)
+        blk = "*PCB" if mode == "PCB" else "*ArrayPCB"
+        check(f"KAM {mode}({key} 빠짐): 종료 코드 1 · 🔴 「{blk} 블록 1번째에 키가 빠졌다: {key}」 · traceback 없음 · STEP 없음",
+              prc == 1 and f"🔴 {blk} 블록 1번째에 키가 빠졌다: {key}" in out and "Traceback" not in out
+              and not (k / f"{mode}_0.stp").exists(), f"rc={prc} " + out[-500:])
+
+
+ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam, "a239_steprot": a239_steprot,
+         "a241_escape": a241_escape, "a238_keys": a238_keys}
 
 
 def main():

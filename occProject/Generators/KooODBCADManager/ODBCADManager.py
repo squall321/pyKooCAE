@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 import zipfile
 from unlzw3 import unlzw
 from os.path import dirname
@@ -28,6 +29,12 @@ else:
     from KooODBCADManager.ComponentManager import ComponentManager
     from KooODBCADManager.Layer import PrintedCircuitBoard
 
+# *PCB·*ArrayPCB 블록마다 꼭 있어야 하는 키와 그 목록 이름 끝(앞에 PCB·PCBArray) — ImportPCBs·ImportArrayPCBs 가 키마다 [i] 로 꺼낸다.
+# PatternFeatures 는 블록마다 사전 하나를 늘 넣어 빠져도 된다(미룬 일 A238)
+_PCB_BLOCK_KEYS = (("FileName", "FileList"), ("Location", "LocationList"), ("Rotation", "RotationList"), ("Mirror", "MirrorList"),
+                   ("Layup", "LayupList"), ("Thickness", "ThicknessList"), ("MaterialFileName", "MaterialFileList"),
+                   ("SymbolsFolder", "SymbolsFolderList"), ("Warpage", "WarpageList"))
+
 
 class ODBCADManager():
     
@@ -48,6 +55,7 @@ class ODBCADManager():
         self.PCBArrayPatternFeaturesList = [] 
         self.PCBArraySymbolsFolderList = []
         self.PCBArrayWarpageList = []
+        self.PCBArrayMissingKeys = []   # 블록마다 빠진 키 — ImportArrayPCBs 가 형상 전에 본다(미룬 일 A238)
 
         ## ODB File list
         self.ODBFile = [] 
@@ -82,6 +90,7 @@ class ODBCADManager():
         self.PCBPatternFeaturesList = [] 
         self.PCBSymbolsFolderList = []
         self.PCBWarpageList = []
+        self.PCBMissingKeys = []   # 블록마다 빠진 키 — ImportPCBs 가 형상 전에 본다(미룬 일 A238)
 
         self.PackageFileList = []
         self.PackageSolderThickness = []
@@ -114,6 +123,7 @@ class ODBCADManager():
                         print("Array PCB options found")
                         patternFeatures = {}
                         readOnly = []   # 읽기만 하고 형상에 쓰지 않는 키(알림용, 미룬 일 A230)
+                        keyCounts = self._block_key_counts("PCBArray")
                         while True:
                             sline = stream.readline()
                             if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
@@ -179,11 +189,13 @@ class ODBCADManager():
                                 print("Array PCB warpage: ", svector[1])
                                 pass
                         self.PCBArrayPatternFeaturesList.append(patternFeatures)
+                        self.PCBArrayMissingKeys.append(self._block_missing_keys("PCBArray", keyCounts))
                         self._note_read_only("*ArrayPCB", readOnly)
                     elif sline.find("*PCB") == 0:
                         print("PCB options found")
                         patternFeatures = {}
                         readOnly = []   # 읽기만 하고 형상에 쓰지 않는 키(알림용, 미룬 일 A230)
+                        keyCounts = self._block_key_counts("PCB")
                         while True:
                             sline = stream.readline()
                             if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
@@ -249,6 +261,7 @@ class ODBCADManager():
                                 print("PCB warpage: ", svector[1])
                                 pass                       
                         self.PCBPatternFeaturesList.append(patternFeatures)
+                        self.PCBMissingKeys.append(self._block_missing_keys("PCB", keyCounts))
                         self._note_read_only("*PCB", readOnly)
                     elif sline.find("*Packages") ==0:
                         solderThickness = {}
@@ -421,6 +434,7 @@ class ODBCADManager():
 
     def ImportArrayPCBs(self):
         print("Import array PCBs start")
+        self._exit_if_missing_keys("*ArrayPCB", self.PCBArrayMissingKeys)
         curPath = os.getcwd()
         for i in range(len(self.PCBArrayFileList)):
             print("Import array PCB: ", self.PCBArrayFileList[i])
@@ -490,6 +504,7 @@ class ODBCADManager():
 
     def ImportPCBs(self):
         print("Import PCBs start")
+        self._exit_if_missing_keys("*PCB", self.PCBMissingKeys)
         curPath = os.getcwd()
         for i in range(len(self.PCBFileList)):
             print("Import PCB: ", self.PCBFileList[i])
@@ -1017,6 +1032,23 @@ class ODBCADManager():
         if rotation not in (0, 90, 180, 270):
             print("⚠️ {b} Rotation {r}° — PCB 형상은 0·90·180·270 만 돌린다(그 밖의 각도는 회전 없이 만든다)".format(b=block, r=rotation))
         return rotation
+
+    def _block_key_counts(self, prefix):
+        return [len(getattr(self, prefix + lst)) for key, lst in _PCB_BLOCK_KEYS]
+
+    def _block_missing_keys(self, prefix, counts):
+        """블록을 읽은 뒤에도 목록 길이가 그대로인 키 = 그 블록에 없던 키."""
+        return [key for (key, lst), n in zip(_PCB_BLOCK_KEYS, counts) if len(getattr(self, prefix + lst)) == n]
+
+    def _exit_if_missing_keys(self, block, missingList):
+        """형상 전에 — 키가 빠진 블록이 있으면 블록 차례와 빠진 키를 짚고 종료 코드 1. 예전엔 키마다 [i] 로 꺼내다 IndexError
+        traceback 이었고, FileName 이 빠지면 말없이 아무것도 안 만들고, 블록이 여럿이면 뒤 블록 값이 앞 블록에 붙었다(미룬 일 A238)."""
+        bad = [(i, keys) for i, keys in enumerate(missingList) if keys]
+        for i, keys in bad:
+            print("🔴 {b} 블록 {n}번째에 키가 빠졌다: {k} — PatternFeatures 밖의 키({a})는 블록마다 넣는다 (종료 코드 1)".format(
+                b=block, n=i + 1, k="·".join(keys), a="·".join(key for key, lst in _PCB_BLOCK_KEYS)))
+        if bad:
+            sys.exit(1)
 
     def _block_eof(self, block):
         """블록이 끝 표지(다음 * 줄·*End) 없이 파일 끝에 닿았다 — 읽은 키로 블록을 끝낸다."""
