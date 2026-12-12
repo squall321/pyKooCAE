@@ -691,7 +691,13 @@ DynainDynamicRelaxationTerm,0.005
             "원래 있던 열하중(다른 곡선)은 한 단계 낙하·충격에서도 그대로 두고 ⚠️(예전엔 지우고 「이월 열하중 제거」라 찍었다). 충격은 모든 생성 "
             "방식(DampingSpring·OutsideRigidElement·OutsideRigidPart·Part)이 이 정책을 탄다(예전엔 DampingSpring 만).",
             "램프·환경 온도 곡선 번호는 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE·*DEFINE_FUNCTION 등) 번호 "
-            "다음이다 — LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다)."],
+            "다음이다 — LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다).",
+            "환경 조건(Ambient)은 다음 단계로 넘기지 않는다 — RunDirectoryMode 구조 pass(UniformChamber)의 dynaintoinitial.txt 에 이 단계가 만든 "
+            "대류·규정 온도 경계(*RemoveConvectionBoundarybySetID·*RemoveTemperatureBoundarybySetID — 가리키는 셋 번호)·외피 셋"
+            "(*RemoveSegmentSetbyID·*RemoveNodeSetbyID)·환경 온도 곡선(*RemoveCurvebyID)을 적어 다음 단계 DTI 가 지운다. 예전엔 THERM → THERM "
+            "둘째 단계부터 대류가 두 번 걸렸고 낙하 덱에도 남았다. 낙하·충격·진동은 구조 해석이라 열 경계를 쓰지 않는다(R16 *BOUNDARY_CONVECTION·"
+            "*BOUNDARY_TEMPERATURE) — 낙하의 온도 유지(ThermalCarry hold_temperature)는 램프 곡선 열하중으로 한다. 사용자 원문 열 경계는 그대로(⚠️). "
+            "Ambient 가 없으면 파일이 예전 그대로."],
      related=["VIBRATION_LOAD"])
 
 
@@ -1334,12 +1340,21 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
              "쓰지 않을 때만 지우고, 아직 쓰면 ⚠ 로 알린다. 예전엔 남아 단계마다 RigidWall·충격체 재질이 쌓였고 OutsideRigid* 는 남은 재질마다 강체 "
              "짝을 또 만들어 늘었다"),
            K("*RemoveNodeSetbyID / *RemovePartSetbyID", "정수 리스트", "[]", "셋 제거 — 앞 단계 DROP 이 만든 기기 절점 셋 AllNodes(초기 "
-             "속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋 DropContact_OuterParts(DROP 이 번호를 적는다). 그 셋을 쓰던 카드를 지운 뒤 아직 가리키는 "
-             "초기 속도·강체벽·경계·접촉·springback 묶음이 없을 때만 지우고(IncludeStress False 면 초기 속도가 남아 AllNodes 도 남긴다), 남기면 ⚠. "
-             "예전엔 _dti.k 로 넘어가 단계마다 쌓였다"),
+             "속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋 DropContact_OuterParts(DROP 이 번호를 적는다), 앞 단계 THERMAL_LOAD 환경 조건(규정 온도)의 "
+             "외피 절점 셋(THERM 이 적는다). 그 셋을 쓰던 카드를 지운 뒤 아직 가리키는 초기 속도·강체벽·경계·접촉·springback 묶음·원문 규정 온도 "
+             "경계가 없을 때만 지우고(IncludeStress False 면 초기 속도가 남아 AllNodes 도 남긴다), 남기면 ⚠. 예전엔 _dti.k 로 넘어가 단계마다 쌓였다"),
            K("*RemoveCurvebyID", "정수 리스트", "[]", "곡선 제거 — 앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 만든 받침 벽 처방 운동 "
-             "곡선(DWI 가 번호를 적는다 — 덱에 있던 곡선은 적지 않는다). 그 곡선을 쓰던 벽 처방 운동을 벽 파트와 함께 지운 뒤, 남은 카드(경계·하중·"
-             "감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 카드)가 쓰지 않을 때만 지우고 아직 쓰면 ⚠. 예전엔 _dti.k 로 넘어가 단계마다 하나씩 쌓였다"),
+             "곡선(DWI 가 번호를 적는다 — 덱에 있던 곡선은 적지 않는다)과 앞 단계 THERMAL_LOAD 의 환경 온도 곡선 Ambient_temp_curve(THERM 이 "
+             "적는다). 그 곡선을 쓰던 카드(벽 처방 운동·환경 조건 경계)를 지운 뒤, 남은 카드(경계·하중·감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 "
+             "카드, 원문 열 경계의 HLCID·TLCID)가 쓰지 않을 때만 지우고 아직 쓰면 ⚠. 예전엔 _dti.k 로 넘어가 단계마다 하나씩 쌓였다"),
+           K("*RemoveConvectionBoundarybySetID / *RemoveTemperatureBoundarybySetID", "정수 리스트", "[]", "환경 조건 경계 제거 — 앞 단계 "
+             "THERMAL_LOAD 가 Ambient 로 만든 *BOUNDARY_CONVECTION_SET(대류 — 외피 세그먼트 셋 번호)·*BOUNDARY_TEMPERATURE_SET(규정 온도 — 외피 "
+             "절점 셋 번호). 두 경계 카드에는 번호 칸이 없어 THERM 이 가리키는 셋 번호를 적는다. 그 셋을 가리키는 카드 묶음만 지우고, 같은 덱의 "
+             "사용자 원문 열 경계(다른 셋)는 그대로 두고 ⚠️. 예전엔 _dti.k 로 넘어가 THERM → THERM 둘째 단계부터 대류(규정 온도)가 두 번 걸렸고 "
+             "— 다음 단계 덱의 시간은 0 부터 다시 가 앞 단계 환경 온도가 처음부터 다시 걸린다 — 낙하 덱에도 남았다"),
+           K("*RemoveSegmentSetbyID", "정수 리스트", "[]", "세그먼트 셋 제거 — 앞 단계 THERMAL_LOAD 환경 조건(대류)의 외피 세그먼트 셋 "
+             "Ambient_PID<n>(THERM 이 번호를 적는다). 그 셋을 쓰던 대류 경계를 지운 뒤 아직 가리키는 접촉(SSTYP·MSTYP 0)·하중·경계·비반사 경계·"
+             "원문 대류 경계가 없을 때만 지우고, 남기면 ⚠"),
            K("*OriginShift", "dx,dy,dz", "없음", "앞 단계 DROP 이 모델을 옮긴 양(누적 — 그 덱 좌표 = 원래 모델 좌표 + 이 값, DROP 이 dynaintoinitial.txt 에 적는다). 있으면 출력 덱에 *COMMENT KMM_ORIGIN_SHIFT 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다 — 옮긴 양만, MovetoOriginAutomatic 원복 회전은 보정하지 않는다. 없으면 기준 덱의 표지를 그대로 넘긴다"),
            K("*SpecimenModified", "까닭(문자열)", "없음", "앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 시편을 잘라 냈거나 강체로 바꿨다는 표시 — "
              "그 충격이 충격점마다 실제로 바꿨을 때만(지운·강체로 바꾼 개수와 함께) dynaintoinitial.txt 에 적는다. 있으면 DTI 가 까닭을 "
@@ -1386,7 +1401,19 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
 **EndDynainToInitial"""),
                        verify={"mode": "DYNAIN_TO_INITIAL", "id": 1, "expect": {
                            "RemovePartIDList": [2, 3, 4], "RemoveMaterialIDList": [2, 3, 4], "RemoveSectionIDList": [2, 3, 4],
-                           "RemoveCurveIDList": [1], "RemoveContactIDList": [1, 2]}})],
+                           "RemoveCurveIDList": [1], "RemoveContactIDList": [1, 2]}}),
+               Example("누적 열 다음 단계 — 앞 단계 THERMAL_LOAD(Ambient 대류 + 환경 온도 곡선)가 적는 꼴(환경 조건 경계·외피 셋·곡선 제거)",
+                       _opt("ThermalSet.k", "DYNAIN_TO_INITIAL,1", """**DynainToInitial,1
+*DynainPath,dynain
+*IncludeStress,True
+*RemoveDynamicRelaxation,True
+*RemoveConvectionBoundarybySetID,1
+*RemoveSegmentSetbyID,1
+*RemoveCurvebyID,2
+**EndDynainToInitial"""),
+                       verify={"mode": "DYNAIN_TO_INITIAL", "id": 1, "expect": {
+                           "RemoveConvectionBoundarySetIDList": [1], "RemoveSegmentSetIDList": [1], "RemoveCurveIDList": [2],
+                           "RemoveTemperatureBoundarySetIDList": []}})],
      notes=["dynain 에 요소가 하나라도 있는 파트의 빠진 요소는 앞 단계에서 침식(삭제)된 것으로 보고 뺀다(⚠️ — 그 요소만 쓰던 절점은 요소 없이 "
             "앞 단계 자리로 남는다). dynain 에 요소가 하나도 없는 파트(springback 묶음 밖)는 그대로 두고 ⚠️. 요소 카드가 없는 dynain 은 가리지 않는다",
             "dynain 의 경계는 덱에 합친다 — LS-DYNA dynain 은 springback 묶음 절점의 SPC 를 *BOUNDARY_SPC_NODE(절점마다 한 줄)로 다시 싣는다(덱이 "

@@ -559,6 +559,9 @@ class KooMeshModifier(KooSimulationGenerator):
                     curOptions["RemoveNodeSetIDList"] = []     # 앞 단계 KMM 이 만든 절점 셋(DROP AllNodes) — 가리키는 카드가 없으면 지운다(미룬 일 A166)
                     curOptions["RemovePartSetIDList"] = []     # 앞 단계 KMM 이 만든 파트 셋(DROP 바닥 접촉 셋) — 가리키는 카드가 없으면 지운다(미룬 일 A166)
                     curOptions["RemoveCurveIDList"] = []       # 앞 단계 KMM 이 만든 곡선(DWI 벽 처방 운동 곡선) — 쓰는 카드가 없으면 지운다(미룬 일 A180)
+                    curOptions["RemoveSegmentSetIDList"] = []  # 앞 단계 KMM 이 만든 세그먼트 셋(THERM 환경 조건 외피) — 가리키는 카드가 없으면 지운다(미룬 일 A190)
+                    curOptions["RemoveConvectionBoundarySetIDList"] = []   # 앞 단계 THERM 이 만든 *BOUNDARY_CONVECTION_SET(가리키는 세그먼트 셋 번호) — 지운다(A190)
+                    curOptions["RemoveTemperatureBoundarySetIDList"] = []  # 앞 단계 THERM 이 만든 *BOUNDARY_TEMPERATURE_SET(가리키는 절점 셋 번호) — 지운다(A190)
 
                     while True:
                         line = f.readline().strip()
@@ -624,6 +627,12 @@ class KooMeshModifier(KooSimulationGenerator):
                             curOptions["RemovePartSetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removecurvebyid" in line.lower():
                             curOptions["RemoveCurveIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removesegmentsetbyid" in line.lower():
+                            curOptions["RemoveSegmentSetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removeconvectionboundarybysetid" in line.lower():
+                            curOptions["RemoveConvectionBoundarySetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removetemperatureboundarybysetid" in line.lower():
+                            curOptions["RemoveTemperatureBoundarySetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removepartbyname" in line.lower():
                             svector = line.split(",")
                             curOptions["RemovePartNameList"] = svector[1:]

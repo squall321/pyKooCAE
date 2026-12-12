@@ -117,6 +117,20 @@ def _thermal_variable_lcid(block):
         return None
 
 
+def _thermal_bc_cards(block, per):
+    """열 경계 원문 블록의 카드 묶음 [(셋 번호 또는 None, 블록 안 줄 자리들)] — *BOUNDARY_CONVECTION_SET 은 카드 둘(SSID 카드·HLCID HMULT TLCID
+    TMULT LOC 카드), *BOUNDARY_TEMPERATURE_SET 은 카드 하나(NSID TLCID …)씩이다(R16, per). 주석이 아닌 줄을 카드 차례로 묶는다(빈 줄도 기본값
+    카드다 — 부록 V). 첫 칸은 쉼표 줄은 첫 쉼표 앞, 아니면 10칸 — long 블록은 앞 10칸이 비어 None(어느 셋으로도 보지 않는다, 미룬 일 A190)."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    rows = [i for i, ln in enumerate(block) if not str(ln).lstrip().startswith("$")]
+    out = []
+    for k in range(0, len(rows) - per + 1, per):
+        s = str(block[rows[k]]).rstrip("\r\n")
+        f0 = (s.split(",")[0] if "," in s else s[:10]).strip()
+        out.append((_whole_int(f0) if f0 else None, rows[k:k + per]))
+    return out
+
+
 # 원점 이동 표지 — *COMMENT 블록 한 줄 「KMM_ORIGIN_SHIFT dx dy dz」: 이 덱 좌표 = 원래 모델 좌표 + (dx, dy, dz). DROP 이 모델을 원점
 # 가운데로 옮긴 양(누적)을 DTI 가 다음 단계 덱에 적고, 충격(DWI)이 원래 모델 좌표로 받은 LocationX·Y 를 그만큼 옮겨 친다(미룬 일 A148).
 # LS-DYNA 는 *COMMENT 뒤 글을 읽지 않는다(R16 *COMMENT — "is not acted on by LS-DYNA"). KMM 은 원문 블록으로 그대로 넘긴다
@@ -7117,8 +7131,9 @@ class KooDynaAdvancedModification:
         # ①-a' 앞 열 단계의 열하중 제거 (THERM→THERM·ICPower 뒤 — 미룬 일 A41). 이월 열하중이 없으면 무동작
         self._RemoveCarriedThermalLoads("THERMAL_LOAD")
 
-        # ① 열하중 카드 적용 (메모리 모델 수정)
+        # ① 열하중 카드 적용 (메모리 모델 수정). 환경 조건(Ambient)이 만든 카드 번호는 apply_ambient_boundary 가 _ambient_made 에 남긴다(A190)
         from KooCAEManager.KooThermalLoad import apply_thermal_load
+        self.dynaImporter._ambient_made = None
         thermalMeta = apply_thermal_load(self.dynaImporter, option)
 
         # ①-b dynain 요청 — 다음 스텝으로 열응력을 이월하려면 LS-DYNA 가 dynain 을 써야 한다.
@@ -7217,6 +7232,21 @@ class KooDynaAdvancedModification:
                         drTerm = option.get("DynainDynamicRelaxationTerm", 0.0) or tFinal   # bounded DR — 없으면 이 단계 ENDTIM
                         if drTerm and drTerm > 0.0:
                             f.write("*DynamicRelaxationTerm," + str(drTerm) + "\n")
+                    # 이 단계가 만든 환경 조건(Ambient — 대류·규정 온도 경계, 그 외피 셋, 환경 온도 곡선) — 다음 단계 DTI 가 지운다(미룬 일 A190).
+                    # 예전엔 _dti.k 로 넘어가 THERM → THERM 둘째 단계부터 대류(규정 온도)가 두 번 걸렸고(다음 단계 덱의 시간은 0 부터 다시 가 앞
+                    # 단계 환경 온도 곡선이 처음부터 다시 걸린다), 낙하 덱에도 남았다. 낙하·충격·진동은 구조 해석이라 열 경계를 쓰지 않는다(R16
+                    # *BOUNDARY_CONVECTION 「for a thermal analysis」, *BOUNDARY_TEMPERATURE 「In a structural-only analysis, use *LOAD_THERMAL_
+                    # OPTION」). 두 경계 카드에는 번호 칸이 없어 가리키는 셋 번호로 적는다. Ambient 가 없으면 파일이 예전 그대로다
+                    made = getattr(self.dynaImporter, "_ambient_made", None) or {}
+                    ids = lambda key: ",".join(str(i) for i in made.get(key) or [])
+                    if made.get("segment_sets"):
+                        f.write("*RemoveConvectionBoundarybySetID," + ids("segment_sets") + "\n")
+                        f.write("*RemoveSegmentSetbyID," + ids("segment_sets") + "\n")
+                    if made.get("node_sets"):
+                        f.write("*RemoveTemperatureBoundarybySetID," + ids("node_sets") + "\n")
+                        f.write("*RemoveNodeSetbyID," + ids("node_sets") + "\n")
+                    if made.get("curves"):
+                        f.write("*RemoveCurvebyID," + ids("curves") + "\n")
                 print("  → DynamicRelaxation/dynaintoinitial.txt (누적 이월 입구"
                       + (", 다음 단계 DR 안정화)" if option.get("DynainDynamicRelaxation", False) else ")"))
 
@@ -8467,6 +8497,9 @@ class KooDynaAdvancedModification:
         예전엔 남아 다음 낙하가 새 바닥판 재질·단면을 또 만들어 단계마다 RigidWall 재질·단면이 쌓였다(미룬 일 A165, F1 발견). 남은
         파트(강체 짝 파트·복합재 층 포함)가 아직 쓰는 번호는 지우지 않고 알린다. 번호가 없는(사용자 덱이 적지 않은) 것은 건드리지 않는다."""
         imp = self.dynaImporter
+        # 앞 단계 THERM 이 만든 환경 조건 경계 — 그 경계가 쓰는 셋·곡선(아래 *RemoveSegmentSetbyID·*RemoveNodeSetbyID·*RemoveCurvebyID)보다
+        # 먼저 지운다(미룬 일 A190)
+        self._DropKmmThermalBoundaries(option)
         pm = imp.partManager
         parts = list(pm.parts.values()) + list((getattr(pm, "partsRigid", None) or {}).values())
         used_mid, used_sec = set(), set()
@@ -8498,14 +8531,17 @@ class KooDynaAdvancedModification:
                 elif imp.defineManager.defines.pop(c, None) is not None:
                     gone.append(f"곡선 {c}")
             if gone:
-                print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 곡선을 쓰던 충격 장치 벽 처방 운동은 지웠다)")
+                print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 곡선을 쓰던 카드 — 충격 장치 벽 처방 운동·THERM 환경 조건 경계 "
+                      f"— 는 지웠다)")
             if kept:
                 print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 쓰는 카드가 있어 지우지 않는다")
-        # 절점 셋·파트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID — DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트 셋). 그 셋을 쓰던 초기 속도
-        # (IncludeStress)·바닥 벽·바닥 접촉은 위에서 지웠다. 예전엔 _dti.k 로 넘어가 단계마다 쌓였다(미룬 일 A166, F1 발견). 아직 가리키는
-        # 초기 속도·강체벽·경계·접촉·springback 묶음이 있으면(IncludeStress False 등) 두고 알린다
+        # 절점 셋·파트 셋·세그먼트 셋(*RemoveNodeSetbyID·*RemovePartSetbyID·*RemoveSegmentSetbyID — DROP 의 기기 절점 셋 AllNodes·바닥 접촉 파트
+        # 셋, THERM 환경 조건의 외피 셋). 그 셋을 쓰던 초기 속도(IncludeStress)·바닥 벽·바닥 접촉·환경 조건 경계는 위에서 지웠다. 예전엔
+        # _dti.k 로 넘어가 단계마다 쌓였다(미룬 일 A166·A190). 아직 가리키는 초기 속도·강체벽·경계·접촉·하중·springback 묶음이 있으면
+        # (IncludeStress False 등) 두고 알린다
         ns_ids, ps_ids = option.get("RemoveNodeSetIDList", []), option.get("RemovePartSetIDList", [])
-        if not (ns_ids or ps_ids):
+        ss_ids = option.get("RemoveSegmentSetIDList", [])
+        if not (ns_ids or ps_ids or ss_ids):
             return
 
         def _i(v):
@@ -8537,17 +8573,124 @@ class KooDynaAdvancedModification:
         for v in (getattr(imp.additionalManager, "interfaces", None) or {}).values():
             if _i(getattr(v, "PSID", 0)):
                 ps_use.setdefault(_i(v.PSID), "springback")
+        for sid in self._RawThermalBoundarySets("BOUNDARY_TEMPERATURE_SET"):   # 다시 읽으면 원문인 규정 온도 경계(A190)
+            ns_use.setdefault(sid, "규정 온도 경계")
+        ss_use = self._SegmentSetUses() if ss_ids else {}
         gone, kept = [], []
-        for what, ids, use, table in (("절점 셋", ns_ids, ns_use, imp.nodeSetManager.nodeSets), ("파트 셋", ps_ids, ps_use, pm.partSets)):
+        for what, ids, use, table in (("절점 셋", ns_ids, ns_use, imp.nodeSetManager.nodeSets), ("파트 셋", ps_ids, ps_use, pm.partSets),
+                                      ("세그먼트 셋", ss_ids, ss_use, imp.segmentSetManager.segmentSetList)):
             for i in ids:
                 if i in use:
                     kept.append(f"{what} {i}({use[i]})")
                 elif table.pop(i, None) is not None:
                     gone.append(f"{what} {i}")
         if gone:
-            print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 셋을 쓰던 초기 속도·바닥 벽·바닥 접촉은 지웠다)")
+            print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 을 지운다(그 셋을 쓰던 카드 — 초기 속도·바닥 벽·바닥 접촉·환경 조건 경계 — 는 "
+                  f"지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 가리키는 카드가 있어 지우지 않는다")
+
+    def _RawThermalBoundarySets(self, kw):
+        """다시 읽으면 원문 블록인 열 경계(kw — BOUNDARY_CONVECTION_SET·BOUNDARY_TEMPERATURE_SET)가 가리키는 셋 번호들."""
+        per = 2 if kw == "BOUNDARY_CONVECTION_SET" else 1
+        raw = getattr(self.dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}
+        return {sid for b in raw.get(kw) or [] for sid, _ in _thermal_bc_cards(b, per) if sid}
+
+    def _DropKmmThermalBoundaries(self, option):
+        """앞 단계 THERM 이 만든 환경 조건(Ambient) 경계를 지운다 — *RemoveConvectionBoundarybySetID(외피 세그먼트 셋 번호)의
+        *BOUNDARY_CONVECTION_SET, *RemoveTemperatureBoundarybySetID(외피 절점 셋 번호)의 *BOUNDARY_TEMPERATURE_SET(THERMAL_LOAD 가 적는다).
+        KMM 이 번호 칸 없이 쓰고 다시 읽으면 원문 블록이라 가리키는 셋 번호로 찾는다 — 한 블록에 카드 묶음이 여럿이면 그 묶음만(대류는 카드 둘,
+        규정 온도는 카드 하나씩 — R16). 예전엔 _dti.k 로 넘어가 다음 THERM 이 Ambient 를 또 걸면 둘째 단계부터 대류·규정 온도가 두 번 걸렸고,
+        다음 단계 덱의 시간은 0 부터 다시 가 앞 단계 환경 온도 곡선이 처음부터 다시 걸렸다(미룬 일 A190). 낙하·충격·진동은 구조 해석이라 열 경계를
+        쓰지 않는다(R16 *BOUNDARY_CONVECTION 「for a thermal analysis」, *BOUNDARY_TEMPERATURE 「In a structural-only analysis, use
+        *LOAD_THERMAL_OPTION」). 같은 덱의 사용자 원문 열 경계(다른 셋·다른 꼴)는 F1 A156 정책대로 그대로 두고 ⚠️."""
+        targets = {"BOUNDARY_CONVECTION_SET": (set(option.get("RemoveConvectionBoundarySetIDList", []) or []), 2, "세그먼트 셋"),
+                   "BOUNDARY_TEMPERATURE_SET": (set(option.get("RemoveTemperatureBoundarySetIDList", []) or []), 1, "절점 셋")}
+        if not any(ids for ids, _, _ in targets.values()):
+            return
+        dm = self.dynaImporter.dynaManager
+        raw = getattr(dm, "_raw_keyword_dict", None) or {}
+        fmts_all = getattr(dm, "_block_formats", None)
+        gone, left = [], []
+        for kw, (ids, per, what) in targets.items():
+            found = set()
+            blocks = raw.get(kw) or []
+            if ids and blocks:
+                fmts = fmts_all.get(kw) if fmts_all is not None else None
+                new_blocks, new_fmts = [], []
+                for bi, b in enumerate(blocks):
+                    drop = set()
+                    for sid, rows in _thermal_bc_cards(b, per):
+                        if sid in ids:
+                            drop.update(rows)
+                            found.add(sid)
+                    rest = [l for i, l in enumerate(b) if i not in drop]
+                    if any(str(l).strip() and not str(l).lstrip().startswith("$") for l in rest):
+                        new_blocks.append(rest)
+                        if fmts is not None and bi < len(fmts):
+                            new_fmts.append(fmts[bi])
+                if new_blocks:
+                    raw[kw] = new_blocks
+                    if fmts is not None and len(fmts) == len(blocks):
+                        fmts_all[kw] = new_fmts
+                else:
+                    raw.pop(kw, None)
+                    if fmts_all is not None:
+                        fmts_all.pop(kw, None)
+            # 해석한 경계(같은 실행에서 만든 덱을 바로 넘긴 경우 등)
+            bm = self.dynaImporter.boundaryNodeManager
+            cls = "KooBoundaryConvectionSet" if per == 2 else "KooBoundaryTemperatureSet"
+            for key, b in list(bm.boundaries.items()):
+                sid = getattr(b, "ssid" if per == 2 else "nsid", None)
+                sid = getattr(sid, "sid", sid)
+                if type(b).__name__ == cls and sid in ids:
+                    del bm.boundaries[key]
+                    found.add(sid)
+            if found:
+                gone.append(f"*{kw} ({what} {', '.join(str(s) for s in sorted(found))})")
+            if ids - found:
+                print(f"  ⚠ DTI: *Remove{'Convection' if per == 2 else 'Temperature'}BoundarybySetID {sorted(ids - found)} — 덱에 그 {what}을 "
+                      f"가리키는 *{kw} 가 없다")
+        if gone:
+            print(f"  DTI: 앞 단계 THERM 이 만든 환경 조건(Ambient) {'·'.join(gone)} 을 지운다 — 다음 단계 덱의 시간은 0 부터 다시 가 앞 단계 환경 "
+                  f"온도가 처음부터 다시 걸리고 다음 THERM 의 환경 조건과 겹친다. 낙하·충격·진동은 구조 해석이라 열 경계를 쓰지 않는다(미룬 일 A190)")
+        for kw, blocks in raw.items():   # 남은 열 경계 — 사용자 원문(F1 A156 정책: 두고 알린다)
+            if isinstance(kw, str) and kw.startswith(("BOUNDARY_CONVECTION", "BOUNDARY_TEMPERATURE")) and blocks:
+                left.append(f"*{kw} {len(blocks)}개")
+        if left:
+            print(f"  ⚠️ DTI: 덱의 열 경계 {'·'.join(left)}는 KMM 이 만든 환경 조건이 아니라(사용자 원문) 그대로 둔다 — 다음 단계에도 그 열 경계가 "
+                  f"그대로 걸린다. 덱을 확인할 것")
+
+    def _SegmentSetUses(self):
+        """남은 카드가 가리키는 세그먼트 셋 {SSID: 무엇} — 접촉(SSTYP·MSTYP 0 = 세그먼트 셋)·하중(*LOAD_SEGMENT_SET)·KMM 이 해석한 경계
+        (세그먼트 셋 대류 등)·비반사 경계·다시 읽으면 원문인 대류 경계(*BOUNDARY_CONVECTION_SET — THERM 이 쓴 꼴). 그 밖의 원문 키워드는 보지
+        않는다(A166 의 절점 셋과 같다 — 지울 셋은 앞 단계 KMM 이 새 번호로 만든 것이다)."""
+        imp = self.dynaImporter
+
+        def _i(v):
+            v = getattr(v, "sid", v)
+            try:
+                return int(float(str(v).strip() or 0))
+            except (TypeError, ValueError):
+                return 0
+        use = {}
+        for c in imp.contactManager.contacts.values():
+            for t, s in (("SSTYP", "SSID"), ("MSTYP", "MSID")):
+                if _i(getattr(c, t, 0)) == 0 and _i(getattr(c, s, 0)) > 0:
+                    use.setdefault(_i(getattr(c, s)), "접촉")
+        lm = imp.loadManager
+        for ld in list((getattr(lm, "loads", None) or {}).values()) + list(getattr(lm, "bodyLoads", None) or []):
+            if _i(getattr(ld, "segmentSet", 0)) > 0:
+                use.setdefault(_i(ld.segmentSet), "하중")
+        for b in imp.boundaryNodeManager.boundaries.values():
+            if _i(getattr(b, "ssid", 0)) > 0:
+                use.setdefault(_i(b.ssid), "경계")
+        for nr in getattr(imp.additionalManager, "non_reflecting_boundaries", None) or []:
+            if _i(getattr(nr, "ssid", 0)) > 0:
+                use.setdefault(_i(nr.ssid), "비반사 경계")
+        for sid in self._RawThermalBoundarySets("BOUNDARY_CONVECTION_SET"):
+            use.setdefault(sid, "대류 경계")
+        return use
 
     def _DropDynainDuplicateBoundaries(self, dynainImporter):
         """dynain 의 경계 가운데 덱에 이미 있는 같은 경계는 합치지 않는다(미룬 일 A182). LS-DYNA dynain(*INTERFACE_SPRINGBACK_LSDYNA 출력)은
@@ -8702,6 +8845,18 @@ class KooDynaAdvancedModification:
                 for o in (v.values() if isinstance(v, dict) else v if isinstance(v, (list, tuple)) else (v,)):
                     if hasattr(o, "__dict__") and not isinstance(o, type):
                         _scan(o, what)
+        # 다시 읽으면 원문 블록인 열 경계(THERM 환경 조건이 쓴 꼴) — 대류 카드 2 의 HLCID(음수는 |HLCID| — R16)·TLCID, 규정 온도의 TLCID
+        # (미룬 일 A190 — 그 경계를 남긴 채 곡선만 지우면 없는 곡선을 가리킨다)
+        raw = getattr(imp.dynaManager, "_raw_keyword_dict", None) or {}
+        for kw, per, cols in (("BOUNDARY_CONVECTION_SET", 2, (0, 2)), ("BOUNDARY_TEMPERATURE_SET", 1, (1,))):
+            for b in raw.get(kw) or []:
+                for _, rows in _thermal_bc_cards(b, per):
+                    s = str(b[rows[-1]]).rstrip("\r\n")
+                    cells = s.split(",") if "," in s else [s[10 * k:10 * k + 10] for k in range(8)]
+                    for c in cols:
+                        if c < len(cells):
+                            for i in _ids(str(cells[c]).strip().lstrip("-")):
+                                uses.setdefault(i, "열 경계")
         return uses
 
     def _DropElementsMissingInDynain(self, dynainImporter):

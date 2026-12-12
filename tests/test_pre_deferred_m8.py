@@ -6,6 +6,9 @@
          KMM 이 곡선 매니저에 담지 않는 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE(_2D·_3D)·*DEFINE_FUNCTION 등의 번호를 비켜 가지 않아
          같은 번호가 두 벌 생겼다(R16 — 곡선·표·함수는 번호를 함께 쓸 수 없다) → 읽을 때 원문 곡선류 번호를 곡선 번호에 예약한다
          (M2·F2 꼴). 통과 인클루드(*PreserveIncludes·IGA 자동 보존) 안의 곡선류도. 판재 성형 기하 곡선(*DEFINE_CURVE_TRIM 등)은 넣지 않는다
+  [A190] (F4 발견, 물리 오류) THERM → THERM 에서 앞 단계 KMM 이 만든 환경 조건(Ambient — Ambient_temp_curve·*BOUNDARY_CONVECTION_SET·
+         *BOUNDARY_TEMPERATURE_SET·그 셋)이 _dti.k 로 넘어가 둘째 단계부터 대류가 두 번 걸렸다(THERM → DROP 에도 남았다) → THERM 이
+         dynaintoinitial.txt 에 지시 줄을 적고 DTI 가 지운다(F3·F4 꼴 — 셋·곡선은 남은 카드가 안 쓸 때만). 사용자 원문 열 경계는 두고 ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m8.py [항목…]   (항목 없으면 모두 — 예: a189)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -199,9 +202,131 @@ def a189():
           rc == 0 and new_curves(deck, model) == [2], f"rc={rc} {new_curves(deck, model)}")
 
 
+# ── A190 THERM Ambient 이월 ────────────────────────────────────────────────────────────────────────────────────────
+def therm_rd(mode="convection", tcurve=True, pids=None, extra="", ambient=True):
+    amb = ("Ambient\n" + f"mode,{mode}\nh,0.025\ntemp_C,-40\n" + (f"pids,{pids}\n" if pids else "")
+           + ("TempCurve\n0.0,25.0\n0.002,-40.0\nEndTempCurve\n" if tcurve else "") + "EndAmbient\n") if ambient else ""
+    return ("*Inputfile\nmodel.k\n*RunDirectoryMode,True,runs\n*Mode\nTHERMAL_LOAD,1\n**ThermalLoad,1\nThermalType,UniformChamber\nBaseTempC,25\n"
+            "TargetTempC,85\nRampTimeS,0.001\nDT,1e-6\n" + extra + amb + "**EndThermalLoad\n*End\n")
+
+
+def chain(tag, model, steps):
+    """단계마다 KMM → (비최종이면) DTI — [dict(rc, rc2, deck, txt, dti, log, log2)]."""
+    out = []
+    for s, (opt, deck_name) in enumerate(steps, 1):
+        d, rc, log = R.run(f"m8_{tag}_s{s}", {"model.k": model}, opt)
+        rs = C.runs_of(d, deck_name)
+        t, txt = (rs[0][1], rs[0][2]) if rs else ("", "")
+        _, rc2, log2, t2 = C.dti(f"m8_{tag}_dti{s}", deck_name, t, txt, C.dynain_of(model))
+        out.append({"rc": rc, "rc2": rc2, "deck": t, "txt": txt, "dti": t2, "log": log, "log2": log2})
+        model = t2 or model
+    return out
+
+
+def titled_sid(t, prefix, title):
+    """제목이 title 인 prefix(_TITLE) 셋의 번호들."""
+    out = []
+    for kw, rows in C.blocks_like(t, prefix):
+        if kw.endswith("_TITLE") and len(rows) > 1 and rows[0].strip() == title:
+            out.append(R.try_(lambda: int(rows[1][:10]), -1))
+    return out
+
+
+def amb_state(t):
+    """Ambient 카드 수 — 대류·규정 온도 경계, Ambient 세그먼트 셋(제목 Ambient_PID1), 절점 셋(KMM 은 제목 없이 쓴다 — 이 시험 덱에는 다른 절점
+    셋이 없다), 환경 온도·램프 곡선."""
+    return {"CONV": kw_count(t, "*BOUNDARY_CONVECTION"), "TEMP": kw_count(t, "*BOUNDARY_TEMPERATURE"),
+            "SEG": len(titled_sid(t, "*SET_SEGMENT", "Ambient_PID1")), "NSET": kw_count(t, "*SET_NODE"),
+            "AMBC": sum(1 for v in curves(t).values() if v == "Ambient_temp_curve"),
+            "RAMP": sum(1 for v in curves(t).values() if v == "ThermLoad_temp_curve")}
+
+
+def temp_nsids(t):
+    """*BOUNDARY_TEMPERATURE_SET 의 NSID 들."""
+    return [R.try_(lambda: int(r[:10]), -1) for kw, rows in C.blocks_like(t, "*BOUNDARY_TEMPERATURE_SET") for r in rows]
+
+
+def a190():
+    print("[A190] THERM 이 만든 환경 조건(Ambient)을 다음 단계 DTI 가 지운다 — 단계마다 대류·규정 온도·셋·곡선이 쌓이지 않는다")
+    THERM = "ThermalSet.k"
+    st = chain("a190_conv", R.cube_deck(), [(therm_rd(), THERM)] * 3)
+    decks = [amb_state(s["deck"]) for s in st]
+    dtis = [amb_state(s["dti"]) for s in st]
+    one = {"CONV": 1, "TEMP": 0, "SEG": 1, "NSET": 0, "AMBC": 1, "RAMP": 1}
+    check("[A190] THERM(대류 + 환경 온도 곡선) 세 단계: 단계 덱마다 대류·셋·환경 곡선이 하나씩(예전엔 대류 1·2·3 으로 쌓였다)",
+          all(s["rc"] == 0 and s["rc2"] == 0 for s in st) and decks == [one] * 3, f"{[(s['rc'], s['rc2']) for s in st]} {decks}")
+    check("[A190] 단계마다 _dti.k 에는 Ambient(대류·셋·환경 곡선)가 없고 램프 곡선만 남는다(다음 단계 진입이 지운다)",
+          dtis == [{"CONV": 0, "TEMP": 0, "SEG": 0, "NSET": 0, "AMBC": 0, "RAMP": 1}] * 3, f"{dtis}")
+    s1 = st[0] if st else {"deck": "", "txt": "", "log2": ""}
+    ssid = titled_sid(s1["deck"], "*SET_SEGMENT", "Ambient_PID1")
+    tl = [k for k, v in curves(s1["deck"]).items() if v == "Ambient_temp_curve"]
+    check("[A190] THERM dynaintoinitial.txt: *RemoveConvectionBoundarybySetID·*RemoveSegmentSetbyID = Ambient 셋, *RemoveCurvebyID = 환경 곡선",
+          len(ssid) == 1 and C.directive(s1["txt"], "RemoveConvectionBoundarybySetID") == [str(ssid[0])]
+          and C.directive(s1["txt"], "RemoveSegmentSetbyID") == [str(ssid[0])] and C.directive(s1["txt"], "RemoveCurvebyID") == [str(t) for t in tl]
+          and C.directive(s1["txt"], "RemoveTemperatureBoundarybySetID") is None, s1["txt"])
+    check("[A190] DTI 가 앞 단계 환경 조건을 지웠다고 알린다(미룬 일 A190)", "미룬 일 A190" in s1["log2"], s1["log2"][-500:])
+    # 경계 지시 줄 없이 셋·곡선만 적은(손으로 고친) DTI 설정 — 남은 원문 대류가 아직 가리키는 셋·곡선은 지우지 않고 ⚠(없는 셋·곡선을 가리키지 않게)
+    hand = "\n".join(ln for ln in s1["txt"].splitlines() if not ln.startswith("*RemoveConvectionBoundarybySetID")) + "\n"
+    _, rc2, log2, t2 = C.dti("m8_a190_hand", THERM, s1["deck"], hand, C.dynain_of(R.cube_deck()))
+    check("[A190] 경계 지시 줄 없이 셋·곡선만 적은 DTI 설정: 원문 대류가 아직 가리키는 세그먼트 셋·환경 곡선은 남기고 ⚠",
+          rc2 == 0 and amb_state(t2) == {"CONV": 1, "TEMP": 0, "SEG": 1, "NSET": 0, "AMBC": 1, "RAMP": 1}
+          and any("⚠" in ln and "세그먼트 셋" in ln and "대류 경계" in ln for ln in log2.splitlines())
+          and any("⚠" in ln and "곡선" in ln and "열 경계" in ln for ln in log2.splitlines()), f"rc={rc2} {amb_state(t2)} " + log2[-600:])
+    # 규정 온도(temperature) 모드 — 절점 셋 + *BOUNDARY_TEMPERATURE_SET
+    st = chain("a190_temp", R.cube_deck(), [(therm_rd("temperature"), THERM)] * 3)
+    decks = [amb_state(s["deck"]) for s in st]
+    dtis = [amb_state(s["dti"]) for s in st]
+    one = {"CONV": 0, "TEMP": 1, "SEG": 0, "NSET": 1, "AMBC": 1, "RAMP": 1}
+    check("[A190] THERM(규정 온도) 세 단계: 단계 덱마다 규정 온도·절점 셋·환경 곡선이 하나씩(예전엔 1·2·3)",
+          all(s["rc"] == 0 and s["rc2"] == 0 for s in st) and decks == [one] * 3, f"{decks}")
+    check("[A190] 규정 온도 _dti.k 에 Ambient 없음 — 지시 줄 *RemoveTemperatureBoundarybySetID·*RemoveNodeSetbyID",
+          dtis == [{"CONV": 0, "TEMP": 0, "SEG": 0, "NSET": 0, "AMBC": 0, "RAMP": 1}] * 3 and bool(st)
+          and C.directive(st[0]["txt"], "RemoveTemperatureBoundarybySetID") == C.directive(st[0]["txt"], "RemoveNodeSetbyID")
+          == [str(x) for x in temp_nsids(st[0]["deck"])] != [], f"{dtis} " + (st[0]["txt"] if st else ""))
+    # THERM → DROP → DROP — 낙하는 구조 해석이라 열 경계를 쓰지 않는다(예전엔 낙하 덱에 대류·셋·환경 곡선이 남았다)
+    st = chain("a190_drop", R.cube_deck(), [(therm_rd(), THERM), (R.drop([0], "RunID,201\n"), "DropSet.k"),
+                                            (R.drop([30], "RunID,301\n"), "DropSet.k")])
+    no_nset = lambda t: {k: v for k, v in amb_state(t).items() if k != "NSET"}   # 낙하는 자기 절점 셋(AllNodes 등)을 만든다
+    drops = [no_nset(s["deck"]) for s in st[1:]]
+    zero = {"CONV": 0, "TEMP": 0, "SEG": 0, "AMBC": 0, "RAMP": 0}
+    check("[A190] THERM → DROP → DROP: 낙하 덱에 앞 THERM 의 대류·셋·환경 곡선이 없다(램프 열하중은 예전처럼 stress_only 가 지운다)",
+          all(s["rc"] == 0 and s["rc2"] == 0 for s in st) and drops == [zero, zero], f"{drops}")
+    # hold_temperature — 램프 곡선은 남아야 한다(DTI 지시 줄은 환경 곡선만 지운다)
+    st = chain("a190_hold", R.cube_deck(), [(therm_rd(), THERM), (R.drop([0], "RunID,201\nThermalCarry,hold_temperature\n"), "DropSet.k")])
+    hold = no_nset(st[1]["deck"]) if len(st) > 1 else {}
+    check("[A190] THERM → DROP(hold_temperature): 평탄화한 램프 곡선·열하중은 남고 Ambient 는 없다",
+          len(st) == 2 and st[1]["rc"] == 0 and hold == {**zero, "RAMP": 1} and kw_count(st[1]["deck"], "*LOAD_THERMAL_VARIABLE") == 1, f"{hold}")
+    # 사용자 원문 대류(셋 50·곡선 60) — 그대로 두고 ⚠️
+    user = ("*SET_SEGMENT\n" + f10(50) + f10(1, 2, 3, 4) + "*BOUNDARY_CONVECTION_SET\n" + f10(50) + f10(0, 0.01, 60, 1.0, 0)
+            + curve(60, "user_tinf", y=50.0))
+    st = chain("a190_user", R.cube_deck(user), [(therm_rd(), THERM)])
+    t2 = st[0]["dti"] if st else ""
+    convs = [rows[0][:10].strip() for kw, rows in C.blocks_like(t2, "*BOUNDARY_CONVECTION_SET") if rows]
+    check("[A190] 사용자 원문 대류(셋 50·곡선 60)는 _dti.k 에 그대로 — KMM Ambient 만 지운다",
+          bool(st) and st[0]["rc2"] == 0 and convs == ["50"] and 60 in curves(t2) and amb_state(t2)["SEG"] == 0 and "*SET_SEGMENT" in t2,
+          f"{convs} {curves(t2)} " + (st[0]["log2"][-300:] if st else ""))
+    check("[A190] 사용자 원문 열 경계를 남긴다고 ⚠️", bool(st) and any("⚠️" in ln and "사용자 원문" in ln and "BOUNDARY_CONVECTION" in ln
+                                                     for ln in st[0]["log2"].splitlines()), st[0]["log2"][-500:] if st else "")
+    # 환경 온도 곡선 없는 상수 대류 — 곡선 지시 줄 없음
+    st = chain("a190_const", R.cube_deck(), [(therm_rd(tcurve=False), THERM)])
+    check("[A190] 상수 대류(환경 곡선 없음): *RemoveCurvebyID 없이 대류·셋 지시 줄만, _dti.k 에 대류 없음",
+          bool(st) and C.directive(st[0]["txt"], "RemoveCurvebyID") is None and C.directive(st[0]["txt"], "RemoveSegmentSetbyID") is not None
+          and amb_state(st[0]["dti"])["CONV"] == 0, st[0]["txt"] if st else "")
+    # Ambient 없는 THERM — 지시 줄이 없다(예전 파일 그대로)
+    st = chain("a190_none", R.cube_deck(), [(therm_rd(ambient=False), THERM)])
+    keys = ("RemoveConvectionBoundarybySetID", "RemoveTemperatureBoundarybySetID", "RemoveSegmentSetbyID", "RemoveCurvebyID", "RemoveNodeSetbyID")
+    check("[A190] Ambient 없는 THERM: dynaintoinitial.txt 에 지시 줄 없음", bool(st) and all(C.directive(st[0]["txt"], k) is None for k in keys),
+          st[0]["txt"] if st else "")
+    # 파트 하나만(pids,1) — 두 파트 모델에서 셋 하나
+    st = chain("a190_pids", two_parts(), [(therm_rd(pids="1"), THERM)])
+    check("[A190] Ambient pids 1(두 파트 모델): 지시 줄 셋 번호 하나, _dti.k 에 대류 없음",
+          bool(st) and st[0]["rc"] == 0 and len(C.directive(st[0]["txt"], "RemoveSegmentSetbyID") or []) == 1 and amb_state(st[0]["dti"])["CONV"] == 0,
+          st[0]["txt"] if st else "")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a189)
-    for f in (a189,):
+    for f in (a189, a190):
         if only and f.__name__ not in only:
             continue
         try:

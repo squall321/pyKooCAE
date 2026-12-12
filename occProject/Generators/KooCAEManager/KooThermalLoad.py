@@ -130,10 +130,14 @@ def apply_ambient_boundary(dynaImporter, option):
         "pids": [pid, ...]           # 없으면 전 파트 외피
     }
     반환: 적용한 경계조건 개수 (Ambient 가 없으면 0)
+    만든 카드의 번호는 dynaImporter._ambient_made({"curves", "segment_sets", "node_sets"})에 남긴다 — THERMAL_LOAD 가 다음 단계 DTI 가
+    지우도록 dynaintoinitial.txt 에 적는다(미룬 일 A190)
     """
     amb = option.get("Ambient") or {}
     if not amb:
         return 0
+    made = {"curves": [], "segment_sets": [], "node_sets": []}
+    dynaImporter._ambient_made = made
     mode = str(amb.get("mode", "convection")).strip().lower()
     partMan = dynaImporter.partManager
     segMan = dynaImporter.segmentSetManager
@@ -154,6 +158,7 @@ def apply_ambient_boundary(dynaImporter, option):
         a1 = [float(pt[0]) for pt in temp_curve]
         o1 = [float(pt[1]) for pt in temp_curve]
         defineMan.CreateDefineCurvewithID(LCID=tlcid, A1=a1, O1=o1, name="Ambient_temp_curve")
+        made["curves"].append(tlcid)
         print(f"  → *DEFINE_CURVE LCID={tlcid} (환경온도 {len(a1)}점, {o1[0]}→{o1[-1]}℃)")
 
     temp_c = float(amb.get("temp_C", 25.0))
@@ -178,6 +183,7 @@ def apply_ambient_boundary(dynaImporter, option):
                 f"Ambient_PID{pid}", 0.0, 0.0, 0.0, 0.0, "MECH", 0,
                 [partMan.parts[pid].nodeManager.nodes[nid] for nid in nodes
                  if nid in partMan.parts[pid].nodeManager.nodes])
+            made["node_sets"].append(nset.sid)
             bndMan.CreateBoundaryTemperatureSet(nset, temp=tmult, lcid=tlcid,
                                                 name=f"AmbientTemp_PID{pid}")
             print(f"  → *BOUNDARY_TEMPERATURE_SET PID={pid} ({len(nodes)} 노드, "
@@ -190,6 +196,7 @@ def apply_ambient_boundary(dynaImporter, option):
             # solver 는 MECH — 검증된 덱(*SET_SEGMENT)이 쓰는 값이다. THERMAL 은 이 카드의 값 공간에 없다
             segSet = segMan.CreateSegmentSet(solver="MECH", name=f"Ambient_PID{pid}")
             segSet.AddSegments(segments)
+            made["segment_sets"].append(segSet.sid)
             bndMan.CreateBoundaryConvectionSet(segSet, h=h, tinf=tmult, tlcid=tlcid,
                                                name=f"AmbientConv_PID{pid}")
             print(f"  → *BOUNDARY_CONVECTION_SET PID={pid} ({len(segments)} 세그먼트, h={h}, "
