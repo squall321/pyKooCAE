@@ -167,6 +167,7 @@ class CumulativeDesigner:
 
         # simulation_params 가져오기 (없으면 None)
         simulation_params = self.user_config.get("simulation_params", None)
+        self._warn_unread_remesh_tetra(simulation_params)
 
         # postprocess 옵션 (KooD3plotReader pipeline, 없으면 None)
         postprocess = self.user_config.get("postprocess", None)
@@ -179,6 +180,17 @@ class CumulativeDesigner:
             simulation_params=simulation_params,
             postprocess=postprocess
         )
+
+    @staticmethod
+    def _warn_unread_remesh_tetra(simulation_params: Optional[Dict[str, Any]]):
+        """simulation_params.remesh_tetra(Examples/remesh_tetra/README.txt 의 scenario.json 발췌)는 Designer·러너 어디서도 읽지 않아
+        말없이 빠졌다(미룬 일 A222). 잇지 않는다 — 사면체 리메시는 DOE(자세·위치)와 상관없는 모델 손질이라 잡마다 같은 gmsh 리메시를
+        DOE 수만큼 되풀이할 까닭이 없고, 리메시는 초기 응력·변형을 잃어 앞 단계를 이어받는 뒤 단계엔 쓸 수 없다. prepare 전에 KMM
+        REMESH_TETRA 로 모델을 한 번 고쳐 template 으로 쓰라고 알린다. runner_config 는 그대로(받은 simulation_params 를 그대로 복사)."""
+        if isinstance(simulation_params, dict) and "remesh_tetra" in simulation_params:
+            print("  ⚠️  simulation_params.remesh_tetra 는 KooChainRun 이 읽지 않는다 — 리메시 없이 그대로 돈다. 사면체 파트 리메시는 "
+                  "DOE 와 상관없는 모델 손질이라 prepare 전에 KooMeshModifier REMESH_TETRA 로 모델을 한 번 고쳐 template 으로 쓸 것 "
+                  "(KooMeshModifier --help REMESH_TETRA)")
 
     def _process_scenario(self, scenario_cfg: Dict[str, Any]) -> ScenarioConfig:
         """

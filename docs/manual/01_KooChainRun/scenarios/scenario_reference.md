@@ -237,6 +237,8 @@ DROP 스텝만인 시나리오(첫 시나리오)에서 쓴다. 여러 DROP 스�
 
 `drop_surface.type` 값별 추가 필드 (StepConfigBuilder.py:51-73): `RigidWall` / `Plane`(`size`,`mesh`) / `PlaneGraded`(`size`,`mesh`,`num_outer_layers`,`ratio`) / 거칠기 옵션(`roughness_mode`,`r_max`,`shape_factor`,`shape_factor2`) / `deformable_to_rigid`(false).
 
+`simulation_params.remesh_tetra`(`Examples/remesh_tetra/README.txt` 의 「scenario.json (KooChainRun 연동)」 발췌)는 KooChainRun 이 읽지 않는다 — prepare·validate-scenario 가 ⚠️ 한 줄을 내고 리메시 없이 그대로 돈다(2026-12-12 A222, 예전엔 말없이 빠졌다). 잇지 않은 까닭: 사면체 리메시는 DOE(자세·위치)와 상관없는 모델 손질이라 잡마다 같은 gmsh 리메시를 DOE 수만큼 되풀이할 까닭이 없고, 리메시는 초기 응력·변형을 잃어 앞 단계를 이어받는 뒤 단계엔 쓸 수 없다. prepare 전에 `KooMeshModifier` REMESH_TETRA(옵션 파일 `Examples/remesh_tetra/step_config.txt` 꼴)로 모델을 한 번 고쳐 `template` 으로 쓴다.
+
 #### `simulation_params.endtime_presim` — 자세별 종료 시간 사전 해석 (선택, Runner/EndTimePresim.py)
 
 모든 자세에 `tFinal` 하나를 쓰는 대신, `prepare` 가 KMM `RIGID_DROP_ENDTIME`(강체 낙하 사전 해석)을 돌려 자세마다 종료 시간(`endtim`)을 정한다. 중력 끔(기본)이면 1차 충돌 뒤 접근 속도가 `strong_contact`·v0 이상인 마지막 재접촉 묶음의 끝 + `margin_ms` 이고(v133), 그런 묶음이 없으면 1차 충돌 끝 + `margin_ms` 다. 중력 켬이면 1차 뒤 첫 재접촉 묶음 끝 + `margin_ms`(v132 규칙)다. 키가 없거나 `enabled` 가 false 이면 runner_config·스텝 설정은 예전과 바이트까지 같다.

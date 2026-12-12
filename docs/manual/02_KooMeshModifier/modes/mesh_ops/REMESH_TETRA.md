@@ -80,7 +80,7 @@ KooMeshModifier step_config.txt
 }
 ```
 
-> 🔴 위 `simulation_params.remesh_tetra` 블록을 읽는 코드는 KooChainRun 에 없다 — `Runner/`·`KooChainRun` 에서 `remesh_tetra` 를 찾으면 0 건이고(2026-12-12, 도움말 `KooChainRun --help` 에도 그 키가 없다) Designer 는 모르는 `simulation_params` 키를 알리지 않으므로, scenario.json 에 적어도 말없이 무시된다. README 의 발췌는 연결되지 않은 꼴이다. REMESH_TETRA 는 위 step_config(옵션 파일)로 KMM 을 직접 돌려 쓴다.
+> 🔴 위 `simulation_params.remesh_tetra` 블록을 읽는 코드는 KooChainRun 에 없다 — README 의 발췌는 연결되지 않은 꼴이다. 2026-12-12(A222)부터 prepare·validate-scenario 가 `⚠️ simulation_params.remesh_tetra 는 KooChainRun 이 읽지 않는다 — 리메시 없이 그대로 돈다 …` 한 줄을 낸다(예전엔 말없이 무시, runner_config 는 그대로). 잇지 않은 까닭: 리메시는 DOE(자세·위치)와 상관없는 모델 손질이라 잡마다 같은 gmsh 리메시를 되풀이할 까닭이 없고, 초기 응력·변형을 잃어 앞 단계를 이어받는 뒤 단계엔 쓸 수 없다. REMESH_TETRA 는 위 step_config(옵션 파일)로 KMM 을 직접 돌려 고친 모델을 scenario.json 의 `template` 으로 쓴다.
 
 ## 4. 동작 원리 (코드 근거)
 
@@ -147,4 +147,4 @@ KooMeshModifier step_config.txt
 - 실제 로직 전체 구현: `KooTetraRemesher.py:49-615` (분석/L_min/공유노드/STL/gmsh/교체/검증, 5단계 완비).
 - 동작하는 예제 존재: `Examples/remesh_tetra/step_config.txt`, `README.txt`.
 
-"부분"으로 표기한 이유: 외부 gmsh 바이너리 설치/경로에 의존하고, KooChainRun 연동이 없다 — scenario.json `remesh_tetra` 를 읽는 코드가 없어(3장 🔴) KCR 스텝으로는 쓸 수 없다. 핵심 메시 변환 기능 자체는 완전 구현 상태이고, 작은 덱을 실제로 리메시하는 시험이 있다(`tests/test_pre_deferred_m3.py` [A35]·`m5` [A106]·`m6` [A161]·`m7` [A170]·`z2` [A141]). 리메시한 덱을 LS-DYNA 로 돌린 확인은 C-1(라이선스 만료)로 남는다.
+"부분"으로 표기한 이유: 외부 gmsh 바이너리 설치/경로에 의존하고, KooChainRun 연동이 없다 — scenario.json `remesh_tetra` 를 읽는 코드가 없어(3장 🔴, prepare 가 ⚠️ 로 알린다) KCR 스텝으로는 쓸 수 없다(모델을 먼저 고쳐 template 으로). 핵심 메시 변환 기능 자체는 완전 구현 상태이고, 작은 덱을 실제로 리메시하는 시험이 있다(`tests/test_pre_deferred_m3.py` [A35]·`m5` [A106]·`m6` [A161]·`m7` [A170]·`z2` [A141]). 리메시한 덱을 LS-DYNA 로 돌린 확인은 C-1(라이선스 만료)로 남는다.

@@ -434,7 +434,9 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
                                          "DropContact.Type": "SurfaceToSurface", "DropContact.Scope": "All"}}),
      ],
      notes=["자세 수 × 스텝 수만큼 LS-DYNA 가 돈다 — 먼저 작은 num_points 로 확인할 것.",
-            "발산 대비 environment.timeout_per_step_seconds 를 실제 walltime 의 2~3 배로."],
+            "발산 대비 environment.timeout_per_step_seconds 를 실제 walltime 의 2~3 배로.",
+            "simulation_params.remesh_tetra 는 읽지 않는다(prepare·validate-scenario ⚠️ 한 줄) — 사면체 파트 리메시는 DOE 와 상관없는 "
+            "모델 손질이라 prepare 전에 KooMeshModifier REMESH_TETRA 로 모델을 한 번 고쳐 template 으로 쓴다."],
      related=["IMPACT", "REMAP", "part_validation"])
 
 IMP_SPHERE = _scenario("Impact_Grid3x3", {

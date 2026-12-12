@@ -20,6 +20,10 @@
          말없이 빠졌다 → 섞기 정책(사용자 결정 B35) 전이라 동작은 그대로 두고 prepare·validate-scenario 가 한 줄로 알린다 — 쓰지 않는 키가
          있으면 🔴, 없으면 ⚠️(낙하·충격 스텝의 기본값만). 판정: 섞인 꼴 다섯(DROP·IMPACT·THERM, 키 있음·없음), 대조 셋(진동만·진동 + REMAP·
          낙하만 — 알림 없음), runner_config 바이트(GOLDEN — 고치기 전과 같다), 명령 validate-scenario·prepare 종료 코드 0
+  [A222] simulation_params.remesh_tetra(Examples/remesh_tetra/README.txt 의 scenario.json 발췌)를 Designer·러너 어디서도 읽지 않아
+         말없이 빠졌다 → 잇지 않는다(리메시는 DOE 와 상관없는 모델 손질 — 잡마다 같은 gmsh 를 되풀이할 까닭이 없고, 초기 응력이 있는 뒤
+         단계엔 쓸 수 없다) — prepare·validate-scenario 가 ⚠️ 한 줄(읽지 않음·모델을 KMM REMESH_TETRA 로 한 번 고쳐 template 으로).
+         판정: 알림 한 줄, 러너 스텝 설정에 REMESH 없음(예전 그대로), runner_config 바이트(GOLDEN), 키 없으면 알림 없음, validate-scenario 종료 0
 """
 import contextlib
 import json
@@ -58,6 +62,9 @@ GOLDEN = {   # 고치기 전 나무(c10_base = 9c7f1e05)에서 --print-golden �
     "a224_vib_only_rc": "693d2d9c8b8bcb30ce0058033fd284549500d9fbcdff3b344ca590b1c932aa87",
     "a224_vib_remap_rc": "97ea6b8bd6ee53f3413ffdbdf7a82d21b20120408579ca0ac8682b2b9c709064",
     "a224_drop_only_rc": "9435955c13a05e18d74474de3eb14df2d2bda0d6e5d02c90fb5f0eb234cebb17",
+    # A222 — prepare(Designer) runner_config 글(remesh_tetra 는 받은 그대로 simulation_params 에 복사될 뿐 아무도 읽지 않는다)
+    "a222_on_rc": "0e49262a5948100d64083b56d85be551326ba387897e83b61c2c55eb729f4a9c",
+    "a222_off_rc": "2cb682bc00636f998ef3deaa97f40c2fe35b77f15f8510b6f7742302daec91ab",
 }
 
 
@@ -291,7 +298,47 @@ def test_a224():
           and Path(tmp, "runner_config.json").exists(), f"code={code} {out[-500:]}")
 
 
-TESTS = {"A218": test_a218, "A224": test_a224}
+# ── [A222] simulation_params.remesh_tetra — KooChainRun 이 읽지 않는 키(잇지 않고 알린다) ─────────────────────────
+REMESH = {"pids": [2], "min_dt": 1.0e-8, "target_edge_length": 0.5, "max_aspect_ratio": 10.0, "smoothing_iterations": 5,
+          "preserve_shared_nodes": True}   # Examples/remesh_tetra/README.txt 발췌 꼴(PID 만 이 모델 것)
+REMESH_MARK = "simulation_params.remesh_tetra"
+
+
+def drop_user(tmp, remesh=False):
+    user = {"project_name": "C10Remesh", "base_dir": tmp, "environment": dict(t1.ENV),
+            "simulation_params": dict(t1.DROP_SIM),
+            "scenarios": [{"scenario_name": "R", "template": "model.k", "angle_source": FIB26,
+                           "cumulative": {"num_steps": 1, "mode_sequence": ["DROP"]}}]}
+    if remesh:
+        user["simulation_params"]["remesh_tetra"] = dict(REMESH)
+    return user
+
+
+def test_a222():
+    print("[A222] simulation_params.remesh_tetra 를 KooChainRun 이 말없이 버렸다(README 발췌가 연결 안 된 꼴) → 잇지 않고 "
+          "prepare·validate-scenario 가 ⚠️ 한 줄(모델을 KMM REMESH_TETRA 로 한 번 고쳐 template 으로)")
+    tmp = new_tmp("c10_a222_on_")
+    rc, out, text = t1.designer_prepare(tmp, drop_user(tmp, remesh=True))
+    w = [ln for ln in out.splitlines() if REMESH_MARK in ln]
+    check("(1) remesh_tetra 있음 → ⚠️ 한 줄(읽지 않는다·리메시 안 함·KooMeshModifier REMESH_TETRA 로 모델을 고쳐 template)",
+          len(w) == 1 and "⚠️" in w[0] and "읽지 않는다" in w[0] and "REMESH_TETRA" in w[0] and "template" in w[0], f"{w} {out[-400:]}")
+    steps = t1.runner_step_configs(rc, structural=False)
+    check("  (1) 러너 스텝 설정에 REMESH_TETRA 모드·**RemeshTetra 블록 없음(예전 그대로 — 키를 잇지 않았다)",
+          steps and not any("REMESH_TETRA" in s or "RemeshTetra" in s for s in steps.values()), str(list(steps))[:200])
+    golden("a222_on_rc", text.replace(tmp, "<TMP>"), "remesh_tetra 있음 runner_config 바이트(고치기 전과 같다 — 받은 키 그대로 복사)")
+    tmp2 = new_tmp("c10_a222_off_")
+    rc2, out2, text2 = t1.designer_prepare(tmp2, drop_user(tmp2))
+    check("  (2) 대조 remesh_tetra 없음 → 알림 없음", REMESH_MARK not in out2, out2[-300:])
+    golden("a222_off_rc", text2.replace(tmp2, "<TMP>"), "remesh_tetra 없음 runner_config 바이트(고치기 전과 같다)")
+    tmp3 = new_tmp("c10_a222_cli_")
+    Path(tmp3, "model.k").write_text(t1.model_stack())
+    Path(tmp3, "s.json").write_text(json.dumps(drop_user(tmp3, remesh=True), ensure_ascii=False))
+    code, out3 = t1.cli(["validate-scenario", "s.json"], cwd=tmp3)
+    check("(3) validate-scenario → 종료 0 · ⚠️ 한 줄 · 통과 줄", code == 0 and out3.count(REMESH_MARK) == 1 and "✅" in out3,
+          f"code={code} {out3[-400:]}")
+
+
+TESTS = {"A218": test_a218, "A224": test_a224, "A222": test_a222}
 
 
 def main():
