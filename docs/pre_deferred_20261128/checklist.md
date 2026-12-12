@@ -298,7 +298,7 @@
 - [ ] A226 (D1 발견) RIGID_DROP_ENDTIME·PART_TRANSLATE 모드 문서 페이지 없음 · S
 - [ ] A227 (D1 발견, 시험) tests/iga_tests/test_iga_part.py 가 없는 ElementSolid 를 import 해 ImportError · tests/test_cli_help.py [KCR] 정규식 '(\w+)' 가 하이픈 명령 5 개를 놓쳐 25 중 20 만 봄·머리말 「32 모드」(지금 33) · S
 - [ ] A228 (D1 발견, 문서) KooRemapper 문서를 어느 SIF 판에 맞출지(extract-surface --thickness 필수 여부가 판마다 다름), explicit 제거 목록이 정본 §32 와 소스 runExplicit 에서 다름 · S
-- [ ] A229 (D1 발견, 다른 리포) KooD3plotReader — d3plot 을 지운 런은 load_impactor_trajectory 가 궤적을 잃음 → bf 세션에 전달 · S
+- [x] A229 (D1 발견, 다른 리포) KooD3plotReader — d3plot 을 지운 런은 load_impactor_trajectory 가 궤적을 잃음 → bf 세션에 전달 · S → **bf 판단(12-12): 지금 꼴(flat DOE output/Run_*)은 궤적을 deep_report 산출(motion/part_<충격체>_motion.csv)에서 지어 d3plot 이 지워져도 산다(load_issues deep-output-unverified). load_impactor_trajectory 는 옛 면별 폴더 꼴(F1~F6) 경로이고 지금 자료에 없음 — 고치지 않음(binout matsum 강체 속도 적분으로 대체 가능, 그 꼴 자료가 생기면). KCR 매뉴얼 규칙은 「impact 런은 d3plot 또는 deep_reports/<런> 중 하나를 남긴다」 로 C10 이 바로잡음**
 - [ ] A230 (D1 발견, KAM) 소스 결함 13 — ImportCADManager 가 문자열을 리스트로 돌며 파일을 엶·Capacitor 경로 '\\'·meshGenerationMode 무시·0 행렬 PZELECTRIC·블록 끝 EOF 무한 루프·Rotation int()·ODB++ 호 방향 조건·U 줄 죽은 조건·안 쓰는 키·inch 배율·update_thread·import 시 re-exec·기한 0시. 문서 결정 — :NNN 줄 번호 일괄 갱신, aptest·conformal 입력 커밋, *End 필수 주의, airmesh 「종료 코드 늘 0」 표현, ImportCADManager 예시 · M
 - [ ] A231 (D1 발견, 문서) 매뉴얼의 file:line 인용 대부분이 옛 판 기준(전면 갱신 안 함) · M
 
