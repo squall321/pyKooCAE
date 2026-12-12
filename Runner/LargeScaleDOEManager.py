@@ -65,6 +65,20 @@ def unsupported_message(bad: List[Tuple[Any, Any, str]]) -> str:
             f"덱만 만든다). 일반 submit(--mode cumulative — 기본, DOE 마다 잡)으로 낼 것 (종료 코드 1)")
 
 
+def multi_scenario_message(runner_config: Dict[str, Any]) -> Optional[str]:
+    """runner_config scenarios[] 가 둘 이상이면 🔴 한 줄, 하나 이하면 None (A197). runid 단계 폴더
+    (<data_root>/<project_name>/runid_<배열 번호>/StepNNN)는 시나리오를 가리지 않아 뒤 시나리오가 앞 시나리오의 step_config.txt·
+    metadata.json 을 덮는다 — 앞 시나리오 배열이 뒤 시나리오 설정(자세)으로 돈다. 시나리오마다 다른 폴더로 나눠도 jobs.json DOE
+    기록·rerun·status·health·종합 리포트가 한 시나리오만 보아 뒤 시나리오가 조용히 빠지므로 막는다(예전엔 ⚠️ 한 줄·종료 0)."""
+    sids = [str(sc.get("scenario_id")) for sc in (runner_config or {}).get("scenarios") or []]
+    if len(sids) < 2:
+        return None
+    shown = ", ".join(sids[:6]) + (" …" if len(sids) > 6 else "")
+    return (f"🔴 large-scale(배열 %N)은 시나리오 하나만 낸다 — 시나리오 {len(sids)}개({shown})는 같은 runid 단계 폴더"
+            f"(<data_root>/<project_name>/runid_XXXXX/StepNNN)를 써 뒤 시나리오가 앞 시나리오의 step_config.txt 를 덮는다(앞 시나리오 "
+            f"배열이 뒤 시나리오 설정으로 돈다). 시나리오마다 scenario.json 을 나눠 project_name 을 달리해 prepare·submit 할 것 (종료 코드 1)")
+
+
 class LargeScaleDOEManager:
     """대규모 DOE 관리자"""
 

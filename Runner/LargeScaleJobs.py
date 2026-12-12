@@ -65,7 +65,7 @@ def load_jobs(test_dir) -> Optional[dict]:
 
 def build_jobs(manager, config_path, submitted_at: Optional[str] = None) -> dict:
     """run() 을 마친 LargeScaleDOEManager(submitted_arrays) → jobs.json 내용. DOE 기록은 첫 시나리오만 — 시나리오가 여럿이면
-    runid 폴더(배열 번호)를 같이 써 DOE 마다 기록이 뜻이 없다(부르는 쪽이 알린다). 배열 기록은 모두 남긴다."""
+    runid 폴더(배열 번호)를 같이 써 DOE 마다 기록이 뜻이 없다(submit 이 시나리오 둘 이상을 막는다 — A197). 배열 기록은 모두 남긴다."""
     now = submitted_at or datetime.now().isoformat()
     scen = (manager.scenarios or [{}])[0]
     steps = scen.get("steps", []) or []
