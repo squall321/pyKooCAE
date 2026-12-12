@@ -523,6 +523,14 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     sc_parser.add_argument('--token', action='store_true',
                            help='규칙(그룹\\이름·Group·CIRCUIT_·CAP_)에 안 맞는 파트를 이름 첫 토막으로도 묶는다 — 두 파트 이상인 토막만')
 
+    # ========================================================================
+    # 설계 연구(묻고 답하기) — 하위 명령은 Runner/StudyCli.py (PK-RL1)
+    # ========================================================================
+    study_parser = subparsers.add_parser(
+        'study', help='설계 연구(묻고 답하기) — create|ask|tell|run|status|result, 입출력 JSON 한 줄 (PK-RL1)')
+    from Runner.StudyCli import add_study_arguments
+    add_study_arguments(study_parser)
+
     args = parser.parse_args()
 
     # Execute command
@@ -576,6 +584,9 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
         cmd_validate_scenario(args)
     elif args.command == 'suggest-circuits':
         cmd_suggest_circuits(args)
+    elif args.command == 'study':
+        from Runner.StudyCli import cmd_study
+        sys.exit(cmd_study(args))
     else:
         parser.print_help()
         sys.exit(1)

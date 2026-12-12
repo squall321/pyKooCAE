@@ -71,6 +71,7 @@ TOPICS = [
         "  KooChainRun sites runner_config.json [--csv]                IMPACT 자리 표 sites.csv (계획 = 생성 + 빠짐)",
         "  KooChainRun gate runner_config.json [--canary 1,5]          제출 전 덱 관문(include·요소 수 3자 대조·TIED·카나리아)",
         "  KooChainRun prepare scenario.json --check-impact [--sample N|all]   IMPACT 생성 덱 관문",
+        "  KooChainRun study create|ask|tell|run|status|result <연구폴더>      설계 연구(묻고 답하기) — JSON 입출력 (--help study_json)",
         "",
         "  명령별 전체 옵션: KooChainRun <명령> --help",
         "",
@@ -182,6 +183,41 @@ TOPICS = [
         "  <output_dir>/doe_status.csv · health_table.csv · sites.csv · gate_report.json · keeper_log.jsonl",
         "  <output_dir>/.kcr_config_snapshots/<sha>.json   런이 읽은 runner_config 사본(같은 sha 는 한 번)",
         "  <runner_config 폴더>/.<이름>.kcr_prepare.json    prepare 기록(scenario 경로·sha256)",
+    ]),
+    Topic("study_json", "설계 연구(study) 정의·입출력 — 계약 §7·§10·§11, 원장·KPI·핫스폿 꼴 (PK-RL1·PK-RL3)",
+          aliases=["study", "연구", "설계연구", "최적화", "optimizer", "bo", "cmaes", "kpi", "hotspot", "핫스폿"], body=[
+        "  KooChainRun study create <연구폴더> --spec 정의.json|-       (바꾸는 명령) 연구 폴더를 만든다 — 같은 정의면 그대로, 다르면 exists",
+        "  KooChainRun study ask    <연구폴더> [--n 4]                  (읽기) 다음 후보 n 개 — 줄 선 후보(llm·human) 먼저, 원장을 바꾸지 않는다",
+        "  KooChainRun study tell   <연구폴더> --input 평가.json|- [--source llm|human]   (바꾸는 명령) 평가나 평가 없는 후보(줄 세우기)",
+        "  KooChainRun study run    <연구폴더> [--iterations N]         (바꾸는 명령) 평가기로 묻고·평가하고·적기 — 끊겨도 원장에서 잇는다",
+        "  KooChainRun study status <연구폴더> [--view summary|full]    (읽기) summary 1,500자 안 — 지금 최선·파레토 앞·수렴·남은 예산",
+        "  KooChainRun study result <연구폴더> [--cursor C --sort seq|best --status all|done|failed]   (읽기) 한 쪽 20줄 + next_cursor·total",
+        "  출력은 JSON 한 줄. 오류는 {\"error\": 낱말, \"why\": 한 줄, \"next\": 다음 명령} · 끝 코드 1. MCP 이름은 study_create … 그대로",
+        "",
+        "정의(--spec)",
+        '  {"study": {"objectives": [{"kpi": "max_vm_part4", "goal": "min"}], "constraints": [{"kpi": "mass_g", "op": "<=", "value": 150}],',
+        '             "variables": [{"name": "rib_t", "kind": "deck_param", "target": "pid:4", "unit": "mm", "bounds": [0.8, 2.0]},',
+        '                           {"name": "mat", "choices": ["MAT_A", "MAT_B"]}],',
+        '             "budget": {"evals": 40, "core_h": 200}, "sampler": "lhs", "optimizer": "bo"},',
+        '   "seed": 7, "n_init": 6, "evaluator": {"kind": "fake", "kpis": {"max_vm_part4": {"func": "branin"}}}}',
+        "  sampler lhs·sobol·grid · optimizer bo(GP Matérn 5/2 + EI, 제약은 실현 확률, 다목적은 ParEGO)·cmaes(목적 하나)·none(표본만)",
+        "  변수는 bounds(정수면 integer true) 또는 choices(고르기). n_init 기본 max(4, 2×변수 수 + 1)(none 은 예산). seed 기본 0",
+        "  settings {\"bo\": {xi, restarts, pool, starts, rho}, \"cmaes\": {sigma0, popsize}} — 만들 때 기본값을 채워 study.json 에 적는다",
+        "  evaluator.kind  fake(닫힌 식 — 시험) · dynaforge_kcr · kmm_recipe_kcr(PK-RL2 자리 — run 은 not_ready, ask·tell 로 쓴다) · 없음(ask·tell)",
+        "",
+        "후보·평가(계약 §7)",
+        '  후보 {"id": 값 지문 12, "values": {...}, "source": lhs|sobol|grid|bo|cmaes|llm|human} — 같은 값이면 같은 id',
+        '  tell 줄 {"candidate": {values, source[, id]}, "evaluation": {"kpis": {이름: {value, unit}}, "status": done|failed, "why", "cost": {"core_h"}}}',
+        "  evaluation 없이 candidate 만 보내면 줄에 선다(source llm·human) — 다음 ask·run 이 먼저 낸다",
+        "  같은 id 의 done 은 다시 받지 않는다(앞 결과), failed 뒤 done 은 받는다. 기준·판정은 연구 제약으로 다시 잰다",
+        "",
+        "원장(연구 폴더 — 캠페인 아래 NFS)",
+        "  study.json(정의·씨앗·설정) · evaluations.jsonl(덧붙이기, fcntl 잠금) · .run.lock(run 하나만). 사람 이메일은 싣지 않는다",
+        "",
+        "KPI 이름(StudyKpi — KooD3plotReader deep result.json·report.brief.json, impact·sphere report.json 에서)",
+        "  <축>[_part<N>] — 축 max_vm·max_eps·max_disp·peak_acc(덱 단위)·peak_g(G, impact·sphere)·max_p1·min_p3·min_sf·mass_g(d3hsp, g),",
+        "  energy_ratio(glstat 최대). _pid<N> 도 같은 뜻. 값 null(탄성·강체 ε_p·glstat 없음)은 verdict unknown + reason",
+        "  핫스폿(계약 §9) {deck, pid, elem, xyz_mm, quantity, value, unit, time_ms, run} — 요소 번호는 deep 산출에만 있다",
     ]),
     Topic("units", "단위 — 입력은 모델 .k 단위 그대로", aliases=["단위", "unit"], body=[
         "  KMM 은 값을 변환하지 않는다. 표준 낙하 모델은 [tonne, mm, s, MPa] (강철 ρ 7.85e-9, E 2.0e5).",
@@ -726,6 +762,11 @@ CMDS = [
     ("suggest-circuits", "파트 이름(그룹\\이름·Group x·CIRCUIT_·CAP_, --token 이면 첫 토막)으로 진동 회로 후보 JSON — 검토용, "
      "고른 회로만 vibration_source.circuit_group.circuits 에 옮겨 적는다(KooChainRun 은 이 파일을 읽지 않는다)",
      "KooChainRun suggest-circuits model.k [-o suggested_circuits.json] [--token]"),
+    ("study", "설계 연구(묻고 답하기) — create·tell·run(바꾸는 명령)·ask·status·result(읽기 명령), 입출력 JSON 한 줄. 원장은 연구 폴더의 "
+     "study.json + evaluations.jsonl(fcntl 잠금), 후보 id 는 값 지문 12자, bo·cmaes·none, KPI <축>[_part<N>]. 정의·꼴은 "
+     "KooChainRun --help study_json",
+     "KooChainRun study create|ask|tell|run|status|result <연구폴더> [--spec 정의.json] [--n 4] [--input 평가.json] "
+     "[--iterations N] [--view summary|full] [--cursor C]"),
 ]
 for name, summary, usage in CMDS:
     mode(name, summary, category="명령", syntax=[usage, f"전체 옵션: KooChainRun {name} --help"])
@@ -745,5 +786,6 @@ CATALOG = Catalog(
             "KooChainRun --help postprocess_json           자동 후처리 설정",
             "KooChainRun --help units                      단위·높이 함정",
             "KooChainRun --help health_json                정상 종료·건강 판정 문턱",
-            "KooChainRun --help run_files                  런·캠페인 기록 파일(출처·건강·추출·매니페스트)"],
+            "KooChainRun --help run_files                  런·캠페인 기록 파일(출처·건강·추출·매니페스트)",
+            "KooChainRun --help study_json                 설계 연구(묻고 답하기) 정의·입출력·KPI·핫스폿 꼴"],
 )
