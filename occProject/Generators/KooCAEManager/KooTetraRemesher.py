@@ -38,10 +38,17 @@ def _check_pids_not_in_preserved_includes(dynaImporter, pids, mode_name):
         msg_lines = [
             f"[{mode_name}] 보존된 include 안의 PID를 수정할 수 없습니다:",
         ]
+        # 보존 까닭을 짚는다 — 예전엔 「scenario.json 의 preserve_includes 에서 빼라」 고만 해, 옵션 파일 *PreserveIncludes 와 패턴으로 풀 수
+        # 없는 자동 보존(*PARAMETER_LOCAL·*IGA_ 인클루드 — 리더 _include_passthrough_reason)을 짚지 못했다(미룬 일 A191)
+        user = hasattr(dyna_mgr, 'matchesPreservePattern')
         for pid, f in conflicts:
-            msg_lines.append(f"  PID {pid} → '{os.path.basename(f)}' (보존 지정됨)")
+            why = ("사용자 보존 — 옵션 파일 *PreserveIncludes 패턴" if user and dyna_mgr.matchesPreservePattern(f)
+                   else "자동 보존 — *PARAMETER_LOCAL·*IGA_ 키워드가 든 인클루드")
+            msg_lines.append(f"  PID {pid} → '{os.path.basename(f)}' ({why})")
         msg_lines.append(
-            "해결: scenario.json의 'preserve_includes'에서 해당 파일을 제외하거나 PID를 수정 대상에서 빼세요."
+            "해결: PID 를 수정 대상에서 빼거나, 사용자 보존이면 그 패턴을 KMM 옵션 파일의 *PreserveIncludes 에서 뺀다"
+            "(KooChainRun 은 runner_config.json 의 preserve_includes — prepare 가 scenario.json 의 preserve_includes 에서 옮긴다). "
+            "자동 보존은 패턴으로 풀 수 없다(LOCAL 파라미터 범위를 지키려고 읽지 않는다) — 그 파트 정의를 본 파일이나 보존하지 않는 인클루드로 옮길 것."
         )
         raise ValueError("\n".join(msg_lines))
 

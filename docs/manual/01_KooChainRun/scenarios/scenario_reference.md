@@ -21,6 +21,7 @@ cumulative 포맷의 최상위 키:
 | `environment` | object | 권장 | 실행 환경 (경로·Apptainer·라이선스·자원) | CumulativeDesigner.py:126 |
 | `simulation_params` | object | 모드별 | 해석 파라미터 (DROP/IMPACT/THERM 공통·전용) | CumulativeDesigner.py:144 |
 | `postprocess` | object | 선택 | 후처리 자동 실행 옵션 (KooD3plotReader 파이프라인) | CumulativeDesigner.py:147 |
+| `preserve_includes` | string[] | 선택 | KMM 이 읽지 않고 `*INCLUDE` 로 남길 인클루드 패턴(basename glob 또는 절대 경로 — KMM 옵션 `*PreserveIncludes`). (2026-12-12 A191) prepare 가 runner_config 최상위로 옮기고 누적 러너·large-scale 단계 설정이 `*PreserveIncludes` 로 넘긴다 — 예전엔 버려 runner_config 에 손으로 넣어야만 쓰였다. 글 하나면 목록 하나로, 글 목록이 아니면 ⚠️ 뒤 옮기지 않는다. 없으면 runner_config 바이트 그대로. 한계(KMM A87): 보존한 인클루드는 모드 덱(Run 폴더 `DropSet.k` 등)에 들어가지 않는다 — 그 인클루드의 `*PART` 를 요소가 쓰면 KMM 이 🔴 종료 3 으로 멈추고, 다른 카드는 ⚠️ 뒤 그 덱에서 빠진다(기본 출력 `<모델>_drop.k` 만 `*INCLUDE` 를 지킨다) | CumulativeDesigner._preserve_includes |
 | `scenarios` | array | 필수 | 시나리오 목록 (각 항목 = 1 시나리오) | CumulativeDesigner.py:136-141 |
 
 단위계 주의: 예제 파일 주석상 솔버 단위계는 `[tonne, mm, s, MPa]` (ton-mm-s) 이며, KooMeshModifier 는 사용자 입력값을 변환 없이 그대로 deck 에 기록하므로 `scenario.json` 입력 단위를 model.k(deck) 단위계와 반드시 일치시켜야 한다 (Examples/scenario_examples/drop_attitude_example.json:2).

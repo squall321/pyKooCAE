@@ -219,6 +219,14 @@ TOPICS = [
         "  energy_ratio(glstat 최대). _pid<N> 도 같은 뜻. 값 null(탄성·강체 ε_p·glstat 없음)은 verdict unknown + reason",
         "  핫스폿(계약 §9) {deck, pid, elem, xyz_mm, quantity, value, unit, time_ms, run} — 요소 번호는 deep 산출에만 있다",
     ]),
+    Topic("preserve_includes", "scenario.json 의 preserve_includes — KMM 이 읽지 않고 *INCLUDE 로 남길 인클루드", aliases=["보존", "include", "인클루드", "PreserveIncludes"], body=[
+        '  "preserve_includes": ["iga_part.k", "*.iga.k"]     basename glob 또는 절대 경로 (글 하나도 된다)',
+        "  prepare 가 runner_config 최상위로 옮기고(2026-12-12 — 예전엔 버려 runner_config 에 손으로 넣어야 했다) 누적 러너·large-scale",
+        "  단계 설정이 KMM 옵션 *PreserveIncludes 로 넘긴다. 글 목록이 아니면 prepare 가 ⚠️ 뒤 옮기지 않는다. 없으면 runner_config 그대로.",
+        "  한계: 보존한 인클루드는 모드 덱(Run 폴더 DropSet.k 등)에 들어가지 않는다 — 그 인클루드의 *PART 를 요소가 쓰면 KMM 이 🔴",
+        "  종료 3 으로 멈추고, 다른 카드는 ⚠️ 뒤 그 덱에서 빠진다(기본 출력 <모델>_drop.k 만 *INCLUDE 를 지킨다). REMESH_TETRA 는 보존",
+        "  인클루드 안 파트를 고칠 수 없다(오류가 사용자 보존·자동 보존(*PARAMETER_LOCAL·*IGA_)과 고칠 길을 짚는다).",
+    ]),
     Topic("units", "단위 — 입력은 모델 .k 단위 그대로", aliases=["단위", "unit"], body=[
         "  KMM 은 값을 변환하지 않는다. 표준 낙하 모델은 [tonne, mm, s, MPa] (강철 ρ 7.85e-9, E 2.0e5).",
         "  낙하 속도 √(2gh) 의 g 는 simulation_params.gravity (IMPACT 는 impact.gravity 도) 로 지정한다.",

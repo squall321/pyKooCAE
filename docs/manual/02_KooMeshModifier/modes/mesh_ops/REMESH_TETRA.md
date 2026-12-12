@@ -88,7 +88,7 @@ KooMeshModifier step_config.txt
 
 `remesh_tetra_parts` (`KooTetraRemesher.py:49-165`):
 - 옵션 파싱 후 PID가 없으면 즉시 종료 (`KooTetraRemesher.py:77-79`) — (2026-12-01, 미룬 일 A170) 🔴 종료 코드 1, 출력 `.k` 없음(예전엔 한 줄 알림에 종료 코드 0).
-- **보존 include 충돌 검사**: 대상 PID가 `preserve_includes`로 지정된 include 안에 있으면 `ValueError`로 중단 (`KooTetraRemesher.py:18-46`, `82`).
+- **보존 include 충돌 검사**: 대상 PID가 보존 인클루드(옵션 파일 `*PreserveIncludes` 패턴 — KooChainRun 은 runner_config `preserve_includes` ← scenario.json, 또는 `*PARAMETER_LOCAL`·`*IGA_` 가 든 자동 보존) 안에 있으면 `ValueError`로 중단 (`KooTetraRemesher.py:18-46`, `82`). (2026-12-12, 미룬 일 A191) 오류가 PID 마다 보존 까닭(사용자 보존·자동 보존)과 실제 길을 짚는다 — 예전엔 「scenario.json의 'preserve_includes'에서 해당 파일을 제외」 만 안내했다(자동 보존은 패턴으로 풀 수 없다).
 - gmsh 바이너리 경로 탐색: `KooPart._find_linux_gmsh(basePath=...)` (`KooTetraRemesher.py:88-91`). 예상 경로 예: `Library/gmsh-4.14.1-Linux64/bin/gmsh` (README 기준, 확인 필요).
 - PID마다 사면체/재료 유효성 검사 후 `_remesh_single_part`를 최대 3회 재시도(`max_retries=3`). 성공 + bad AR=0이면 종료, bad AR이 남으면 `target_edge *= 0.7`로 줄여 재시도 (`coarsen`은 재시도 안 함) (`KooTetraRemesher.py:139-160`).
 
@@ -134,7 +134,7 @@ KooMeshModifier step_config.txt
 - **gmsh 의존**: 외부 gmsh 바이너리가 있어야 하며, 없거나 실행 실패(exit≠0 또는 .msh 미생성) 시 해당 파트는 실패 처리 (`KooTetraRemesher.py:328-331`). (2026-12-01, 미룬 일 A161) 리메시를 시도했는데 메시를 얻지 못하면(gmsh 실행 실패·결과에 사면체 없음·외곽면이나 모서리 길이를 잴 수 없음) 파트마다 🔴 를 남기고, 모든 PID 를 본 뒤 `🔴 RemeshTetra: 파트 [...] 을 리메시하지 못했다 — … (종료 코드 1)` 로 출력 `.k` 를 쓰지 않고 멈춘다(같은 입력은 같은 실패 — 러너가 다시 돌리지 않는다). 예전엔 `gmsh 실행 실패` 한 줄에 옛 메시 그대로 종료 코드 0 이었다. MinDt 로 원래 메시를 일부러 두는 길(아래)은 예전처럼 종료 코드 0, 대상이 아닌 PID 는 위 「대상이 아닌 PID」 를 따른다.
 - **초기 상태**: 노드/요소가 완전히 교체된다. (2026-12-01, 미룬 일 A35) 파트 요소의 `*INITIAL_STRESS_SOLID` 는 새 요소마다 무게중심이 가장 가까운 옛 요소의 기록(적분점 응력·변형률·이력 변수·열 카드)을 새 번호로 베껴 옮긴다(근사 — 구간 상수). 예전엔 옛 번호 기록이 남아 덱에 없는 요소를 가리키거나, 새 요소가 옛 번호를 다시 받으면 엉뚱한 요소에 붙었다. `*INITIAL_STRESS_SOLID_SET`·원문 초기 변형률 등은 옮기지 않는다(셋은 ⚠️).
 - **MinDt (2026-12-01)**: 후보 메시의 최소 dt(최소 모서리/음속)를 모델에 넣기 전에 잰다. 못 미치면 최소 크기를 1.25배 키워 다시(최대 3번), 어느 후보도 목표에 못 미치고 원래 메시보다 낫지 않으면 원래 메시를 그대로 둔다(⚠️, 원래 메시도 못 미치면 🔴). 예전엔 첫 후보를 그대로 넣어 dt 가 원래보다 작아지기도 했다. 리메시 뒤 외곽면 넓이·부피를 원래와 견줘 5% 넘게 다르면 ⚠️.
-- **보존 include 충돌**: 대상 PID가 `preserve_includes`에 포함되면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`).
+- **보존 include 충돌**: 대상 PID가 보존 인클루드(사용자 `*PreserveIncludes`·자동 보존)에 있으면 `ValueError`로 즉시 중단 (`KooTetraRemesher.py:18-46`) — 오류 문구는 위 4장.
 - **공유 노드 매칭 실패 가능**: KDTree 매칭 tolerance(`1e-4`) 초과 시 경고만 출력하고 해당 공유 노드는 보존되지 않음 → Tied/접촉 재확인 필요 (`KooTetraRemesher.py:355-356`).
 - **실행 순서 권장**: README.txt 기준 `REMESH_TETRA → DROP_ATTITUDE → robust_contact`. `PreserveSharedNodes=False`일 때 Tied 접촉 재매핑 필요. (2026-12-01, 미룬 일 A161 이어서) False 여도 다른 파트 요소가 쓰는 절점은 지우지 않는다 — 리메시한 파트는 새 절점을 써 두 파트가 떨어진다(⚠️ 「다른 파트가 쓰는 절점 N개는 지우지 않고 …」). 예전엔 그 절점까지 지워 이웃 파트 요소가 덱에 없는 절점을 가리킨 채 종료 코드 0 이었다. (확인 필요: 순서 강제 로직은 코드에서 확인되지 않음, 운영 가이드 성격.)
 

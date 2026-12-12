@@ -21,6 +21,12 @@
          같은 이름으로 겹친다 — cp 대안 길만 폴더째). → Run 폴더째 복사(rsync -a output/Run_* <출력>/)하고 두 복사의 성공을 본다: 실패면
          '❌ 결과 복사 실패' 줄·scratch 유지·종료 1(러너가 0·3 일 때 — 끝난 DOE 로 보이지 않게). 러너가 실패한 잡은 예전처럼 그 종료 코드·
          scratch 유지. scratch 아닌 잡 스크립트는 바이트 그대로
+  [A191] scenario.json 의 preserve_includes 를 Designer 가 runner_config 로 옮기지 않아(손으로 넣어야만 쓰였다) 러너·large-scale 단계
+         설정에 *PreserveIncludes 가 없었다 → prepare 가 옮긴다(글 하나면 목록 하나로, 패턴 글 목록이 아니면 ⚠️ 뒤 안 옮김, 키가 없으면
+         runner_config 바이트 그대로). REMESH_TETRA(·FEM_TO_IGA) 의 보존 인클루드 충돌 오류가 「scenario.json 의 preserve_includes 에서
+         빼라」 고만 안내해, 옵션 파일 *PreserveIncludes·자동 보존(*PARAMETER_LOCAL·*IGA_ 인클루드 — 패턴으로 못 푼다)을 짚지 못했다 → 보존
+         까닭(사용자 패턴·자동)과 실제 길(KMM 옵션 *PreserveIncludes ← runner_config preserve_includes ← scenario.json)을 적는다.
+         DROP RunDirectoryMode 모드 덱에 보존 인클루드가 빠지는 것(그 *PART 를 요소가 쓰면 종료 3 — A87 한계)은 그대로, 문서에만
 """
 import json
 import os
@@ -517,7 +523,101 @@ def test_a212():
           str([n for n in pb if pa.get(n) != pb[n]][:4]))
 
 
-TESTS = {"A186": test_a186, "A212": test_a212}
+# ── [A191] preserve_includes — scenario.json → runner_config → 단계 설정, REMESH_TETRA 오류 문구 ─────────────────────────
+KEEP = "*KEYWORD\n*DATABASE_GLSTAT\n" + f10(0.0001) + "*END\n"        # 파트 없는 인클루드 — 보존돼도 요소가 빠지지 않는다
+
+
+def drop_user(tmp, extra=None):
+    """보드·칩 모델 · 각도 하나 · DROP 1 스텝 — 모델 끝에 *INCLUDE keep.k (t1.kcr_campaign 이 모델을 쓴다)."""
+    user = {"project_name": "M10Keep", "base_dir": tmp, "simulation_params": json.loads(json.dumps(DROP_SIM)),
+            "scenarios": [{"scenario_name": "Keep", "template": "model.k",
+                           "angle_source": {"source_type": "explicit", "explicit": {"angles": ANG2[:1]}},
+                           "cumulative": {"num_steps": 1, "mode_sequence": ["DROP"]}}]}
+    user.update(extra or {})
+    return user
+
+
+def keep_campaign(tag, extra=None):
+    tmp = new_tmp(f"m10_{tag}_")
+    tmp_s, rcp, rc = t1.kcr_campaign(tag, drop_user(tmp, extra))
+    Path(tmp_s, "model.k").write_text(t1.model_stack().replace("*END\n", "*INCLUDE\nkeep.k\n*END\n"))
+    Path(tmp_s, "keep.k").write_text(KEEP)
+    return tmp_s, rcp, rc
+
+
+def designer_text(tree, user):
+    """tree 의 Designer 로 prepare → runner_config.json 글(자식 프로세스 — 나무마다 Runner 를 따로)."""
+    tmp = new_tmp("m10_dz_")
+    u = dict(user, base_dir=tmp)
+    Path(tmp, "model.k").write_text(t1.model_stack())
+    code = ("import json, sys\nsys.path.insert(0, %r)\nimport test_pre_deferred_t1 as t1\n"
+            "rc, out, text = t1.designer_prepare(%r, json.loads(%r))\nsys.stdout.write(text)\n") % (str(ROOT / "tests"), tmp, json.dumps(u))
+    env = dict(os.environ, T1_ROOT=str(tree), PYTHONDONTWRITEBYTECODE="1")
+    r = subprocess.run([PY, "-c", code], capture_output=True, text=True, timeout=600, env=env)
+    return r.stdout.replace(tmp, "<TMP>") if r.returncode == 0 else f"<실패 rc {r.returncode}> {r.stderr[-400:]}"
+
+
+def test_a191():
+    print("[A191] preserve_includes — prepare 가 scenario.json 키를 runner_config 로, REMESH_TETRA 보존 인클루드 오류가 실제 길을 짚는다")
+    # (1) 목록·글 하나 — runner_config 최상위 preserve_includes, 누적 러너 1 단계 설정에 *PreserveIncludes
+    for label, val, want in (("목록", ["keep.k", "*.iga.k"], ["keep.k", "*.iga.k"]), ("글 하나", "keep.k", ["keep.k"])):
+        tmp, rcp, rc = keep_campaign("a191_" + ("l" if isinstance(val, list) else "s"), {"preserve_includes": val})
+        cfg, _ = step1_config_of(rc)
+        check(f"(1) scenario.json preserve_includes {label} → runner_config preserve_includes {want} · 1 단계 설정에 *PreserveIncludes "
+              f"(예전엔 키를 버렸다)", rc.get("preserve_includes") == want and "*PreserveIncludes\n" + "\n".join(want) + "\n" in cfg,
+              f"{rc.get('preserve_includes')} " + cfg[:300])
+    # (2) 실제로 쓰인다 — 그 단계 설정으로 KMM: keep.k 를 읽지 않고 통과(사용자 보존), 종료 0
+    tmp, rcp, rc = keep_campaign("a191_kmm", {"preserve_includes": ["keep.k"]})
+    cfg, cm = step1_config_of(rc)
+    rk = direct(cfg, cm, "a191_kmm", model_text=Path(tmp, "model.k").read_text(), extra={"keep.k": KEEP})
+    check("(2) 그 설정으로 KMM DROP — 'Include passthrough (user-specified): keep.k' · 종료 0 (A87 — 모드 덱에 없다는 ⚠️ 는 예전처럼)",
+          rk[0] == 0 and "Include passthrough (user-specified): keep.k" in rk[1], f"rc={rk[0]} " + rk[1][-400:])
+    # (3) large-scale 단계 설정(A185 가 runner_config 키를 넘긴다)도 scenario.json 에서 온 값으로
+    data = new_tmp("m10_a191_ls_data_")
+    rc_ls = json.loads(Path(rcp).read_text(encoding="utf-8"))
+    rc_ls["environment"].update(koomeshmodifier_path=c7.fake_bin()["kmm"], mpi_path=c7.fake_bin()["mpi"])
+    Path(rcp).write_text(json.dumps(rc_ls, indent=2, ensure_ascii=False), encoding="utf-8")
+    c8.ls_submit(rcp, data, c5.Rec(C1.FakeSlurmLS(1001)))
+    st = c7.read(c7.step_dir(Path(data, "M10Keep"), 1, 0) / "step_config.txt")
+    check("(3) large-scale 단계 설정(step_config.txt)에도 *PreserveIncludes keep.k", "*PreserveIncludes\nkeep.k\n" in st, st[:300])
+    # (4) 패턴 글 목록이 아니면 ⚠️ 뒤 옮기지 않는다 · 키 없음·빈 목록은 runner_config 바이트 그대로(고치기 전 나무와)
+    tmp4 = new_tmp("m10_a191_bad_")
+    rcb, outb, _ = t1.designer_prepare(tmp4, drop_user(tmp4, {"preserve_includes": {"file": "keep.k"}}))
+    check("(4) preserve_includes 가 객체 → ⚠️ 한 줄(패턴 글 목록) · runner_config 에 키 없음", "preserve_includes" not in rcb
+          and any(ln.startswith("⚠️") and "preserve_includes" in ln for ln in outb.splitlines()), outb[-300:])
+    if not os.environ.get("M10_ROOT"):
+        base = Path(os.environ.get("M10_BASE") or "/data/koopark/Test_pre_deferred_20261128/gen_m10base")
+        u0 = drop_user("<x>")
+        same = [designer_text(base, dict(u0, **ex)) == designer_text(CODE, dict(u0, **ex)) for ex in ({}, {"preserve_includes": []})]
+        a, b = designer_text(base, dict(u0, preserve_includes=["keep.k"])), designer_text(CODE, dict(u0, preserve_includes=["keep.k"]))
+        rem, add = changed_lines(a, b)
+        check("  (4) 키 없음·빈 목록 → runner_config 바이트 = 고치기 전 나무 · 키 있음 → 들어온 줄은 preserve_includes 뿐(빠진 줄 없음)",
+              all(same) and a.startswith("{") and not rem and add and all("preserve_includes" in ln or ln.strip() in ('"keep.k"', "]", "],")
+                                                                      for _, ln in add), f"{same} rem={rem[:3]} add={add[:4]}")
+    # (5) REMESH_TETRA — 보존 인클루드 안 PID: 오류가 보존 까닭과 실제 길(옵션 *PreserveIncludes ← runner_config ← scenario.json)·자동 보존은
+    #     패턴으로 못 푼다를 짚는다(예전 「scenario.json의 'preserve_includes'에서 해당 파일을 제외하거나」 만)
+    inc2 = "*KEYWORD\n*PART\nskin\n" + f10(2, 1, 1) + "*END\n"
+    loc2 = "*KEYWORD\n*PARAMETER_LOCAL\nR q        1.0\n*PART\nskin\n" + f10(2, 1, 1) + "*END\n"
+    rem_opt = "*Inputfile\nmodel.k\n*Mode\nREMESH_TETRA,1\n**RemeshTetra,1\n*PID,2\n**EndRemeshTetra\n*End\n"
+    d, rc5, log5 = R.run("m10_a191_rm_user", {"model.k": R.cube_deck("*INCLUDE\nkeep2.k\n"), "keep2.k": inc2},
+                         rem_opt.replace("*Mode", "*PreserveIncludes\nkeep2.k\n*Mode"))
+    d, rc6, log6 = R.run("m10_a191_rm_auto", {"model.k": R.cube_deck("*INCLUDE\nloc2.k\n"), "loc2.k": loc2}, rem_opt)
+    check("(5) 사용자 보존(*PreserveIncludes keep2.k) PID 2 — 종료 1 · 오류에 'keep2.k'·사용자 보존·*PreserveIncludes·runner_config.json 의 "
+          "preserve_includes·scenario.json", rc5 == 1 and "keep2.k" in log5 and "사용자 보존" in log5 and "*PreserveIncludes" in log5
+          and "runner_config.json 의 preserve_includes" in log5 and "scenario.json" in log5, f"rc={rc5} " + log5[-700:])
+    check("  (5) 자동 보존(*PARAMETER_LOCAL 인클루드 loc2.k) PID 2 — 종료 1 · 오류에 자동 보존·패턴으로 풀 수 없다(예전 문구는 scenario.json 만)",
+          rc6 == 1 and "loc2.k" in log6 and "자동 보존" in log6 and "패턴으로 풀 수 없다" in log6, f"rc={rc6} " + log6[-700:])
+
+
+def step1_config_of(rc):
+    """runner_config dict 의 누적 러너 1 단계 설정 → (글, *Inputfile 모델 경로)."""
+    runner = t1.bare_runner(rc)
+    with t1.quiet():
+        p = runner._create_step_config(1, rc["scenario"]["steps"][0])
+    return Path(p).read_text(encoding="utf-8"), rc["project"]["model_file"]
+
+
+TESTS = {"A186": test_a186, "A212": test_a212, "A191": test_a191}
 
 
 def main():

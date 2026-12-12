@@ -1120,6 +1120,21 @@ class CumulativeDesigner:
 
         return True
 
+    def _preserve_includes(self):
+        """scenario.json 의 preserve_includes → 패턴 글 목록(빈 글 뺌). 글 하나면 목록 하나로(글자마다 패턴으로 쪼개지 않게), 패턴 글 목록이
+        아니면 ⚠️ 한 줄 뒤 None(옮기지 않는다 — 예전처럼 인라인), 없거나 비면 None(runner_config 에 키 없음 — 바이트 그대로)(A191)."""
+        val = self.user_config.get("preserve_includes")
+        if isinstance(val, str):
+            val = [val]
+        if val is None or val == []:
+            return None
+        if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+            print(f"⚠️  preserve_includes 는 인클루드 패턴 글 목록(basename glob·절대 경로)이어야 한다 — {val!r} 는 옮기지 않는다"
+                  f"(인클루드는 예전처럼 덱에 풀어 담는다)")
+            return None
+        val = [x.strip() for x in val if x.strip()]
+        return val or None
+
     def save_runner_config(self, runner_config: RunnerConfig, output_path: str):
         """runner_config.json 저장
 
@@ -1328,6 +1343,7 @@ class CumulativeDesigner:
             for _note in _unit_notes:
                 print(_note)
 
+        preserve = self._preserve_includes()
         data = {
             # CumulativeScenarioRunner 호환 섹션
             "project": {
@@ -1385,6 +1401,9 @@ class CumulativeDesigner:
             # 기본 문턱·판정 적용)도 블록이다 — 예전엔 버려 large-scale 배열 스크립트에 finish-step 이 없었다(A205)
             **({"health": self.user_config["health"]}
                if self.user_config.get("health") or self.user_config.get("health") == {} else {}),
+            # preserve_includes (있으면 추가) — KMM 이 읽지 않고 *INCLUDE 로 남길 인클루드 패턴(basename glob·절대 경로). 러너·large-scale
+            # 단계 설정이 *PreserveIncludes 로 넘긴다. 예전엔 옮기지 않아 runner_config 에 손으로 넣어야만 쓰였다(A191). 없으면 바이트 그대로
+            **({"preserve_includes": preserve} if preserve else {}),
             # 원본 시나리오 목록 (LargeScaleDOEManager 등 다른 Runner 호환)
             "project_name": runner_config.project_name,
             "base_dir": runner_config.base_dir,
