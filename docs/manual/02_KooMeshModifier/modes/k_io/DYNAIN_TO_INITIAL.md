@@ -34,7 +34,8 @@
 | `*RemovePartbyName,<name1>,<name2>,...` | `[]` | 지정한 이름의 파트를 제거(접촉 포함) | `KooMeshModifier.py:456,502-504`; `KooDynaAdvancedModification.py:6307-6309` |
 | `*RemovePartbyID,<id1>,<id2>,...` | `[]` | 지정한 파트 ID를 제거(접촉 포함). 지운 파트·비게 된 파트 셋을 가리키는 `*CONSTRAINED_RIGID_BODIES(_SET)` 줄도 빼고 ⚠️ 로 알린다(미룬 일 A105 — 다른 모드도 같다. 강체가 아닌 파트를 묶는 줄도 뺀다). 지운 파트의 절점을 쓰는 세그먼트(앞 단계 RobustContact 셋에 넣은 바닥판 면·NonReflectingBoundary 바닥 셋)는 `*SET_SEGMENT` 에서 빼고, 세그먼트가 남지 않은 셋과 그 셋을 가리키는 `*BOUNDARY_NON_REFLECTING`·접촉(SSTYP·MSTYP 0)도 지운다(⚠️, 미룬 일 A149 — 예전엔 다음 단계 덱이 없는 절점이나 새 바닥판의 같은 번호를 가리켰다) | `KooMeshModifier.py:457,505-507`; `KooDynaAdvancedModification.py:6310-6312` |
 | `*OriginShift,<dx>,<dy>,<dz>` | 없음 | 앞 단계 DROP 이 모델을 옮긴 양(누적, DROP 이 적는다). 있으면 출력 덱에 `*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` 표지를 적어(있던 표지는 바꾼다) 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(미룬 일 A148). 옮긴 양만 — MovetoOriginAutomatic 원복 회전은 보정하지 않는다. 없으면 기준 덱의 표지를 그대로 넘긴다(충격·열 단계 뒤 DTI) | `KooMeshModifier.py`(originshift); `KooDynaAdvancedModification.py`(set_origin_shift) |
-| `*RemoveCurvebyID,<id1>,<id2>,...` | `[]` | 앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 만든 받침 벽 처방 운동 곡선 — DWI 가 번호를 적는다(덱에 있던 곡선은 적지 않는다) — 과 앞 단계 THERMAL_LOAD 환경 조건의 환경 온도 곡선 `Ambient_temp_curve`(THERM 이 적는다). 그 곡선을 쓰던 카드(벽 처방 운동·환경 조건 경계)를 지운 뒤 남은 카드(경계·하중·감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 카드, 원문 열 경계 `*BOUNDARY_CONVECTION_SET`·`*BOUNDARY_TEMPERATURE_SET` 의 HLCID·TLCID)가 쓰지 않을 때만 지우고, 아직 쓰면 ⚠ 로 남긴다(미룬 일 A180·A190 — 예전엔 _dti.k 로 넘어가 단계마다 하나씩 쌓였다) | `KooMeshModifier.py` DTI 블록; `KooDynaAdvancedModification._DropCarriedKmmCards` |
+| `*RemoveLoadbyCurveID,<lcid1>,...` | `[]` | 앞 단계 VIBRATION_LOAD 가 만든 진동 하중 — VIBRATION 이 진동 곡선 번호를 적는다. 그 곡선을 쓰는 하중 카드(다시 읽으면 원문인 `*LOAD_BODY_GENERALIZED_SET_PART`·`_SET_NODE` — 카드 1·2 한 묶음, 카드 1 셋째 칸 LCID — 와 `*LOAD_NODE_SET` 줄, KMM 이 해석한 `*LOAD_SEGMENT_SET_ID` 등)만 지우고 같은 블록의 다른 하중(다른 곡선)은 둔다. 곡선·하중 파트 셋(아래 `*RemoveCurvebyID`·`*RemovePartSetbyID`)보다 먼저 지운다. 남기면 다음 단계 덱의 시간이 0 부터 다시 가 진동이 처음부터 다시 걸린다(다음 진동 단계면 두 벌). 그런 하중이 없으면 ⚠(2026-12-12 미룬 일 A219) | `KooMeshModifier.py` DTI 블록; `KooDynaAdvancedModification._DropKmmVibrationLoads` |
+| `*RemoveCurvebyID,<id1>,<id2>,...` | `[]` | 앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 만든 받침 벽 처방 운동 곡선 — DWI 가 번호를 적는다(덱에 있던 곡선은 적지 않는다) —, 앞 단계 THERMAL_LOAD 환경 조건의 환경 온도 곡선 `Ambient_temp_curve`(THERM 이 적는다)와 앞 단계 VIBRATION_LOAD 의 진동 곡선(VIBRATION 이 적는다). 그 곡선을 쓰던 카드(벽 처방 운동·환경 조건 경계)를 지운 뒤 남은 카드(경계·하중·감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 카드, 원문 열 경계 `*BOUNDARY_CONVECTION_SET`·`*BOUNDARY_TEMPERATURE_SET` 의 HLCID·TLCID)가 쓰지 않을 때만 지우고, 아직 쓰면 ⚠ 로 남긴다(미룬 일 A180·A190 — 예전엔 _dti.k 로 넘어가 단계마다 하나씩 쌓였다) | `KooMeshModifier.py` DTI 블록; `KooDynaAdvancedModification._DropCarriedKmmCards` |
 | `*RemoveConvectionBoundarybySetID,<ssid>,...` · `*RemoveTemperatureBoundarybySetID,<nsid>,...` | `[]` | 앞 단계 THERMAL_LOAD 가 환경 조건(Ambient)으로 만든 `*BOUNDARY_CONVECTION_SET`(대류 — 외피 세그먼트 셋 번호)·`*BOUNDARY_TEMPERATURE_SET`(규정 온도 — 외피 절점 셋 번호). 두 카드에는 번호 칸이 없어 THERM 이 가리키는 셋 번호를 적는다. 다시 읽으면 원문 블록이라 그 셋을 가리키는 카드 묶음(대류 카드 둘·규정 온도 카드 하나)만 지우고, 같은 덱의 사용자 원문 열 경계는 그대로 두고 ⚠️(미룬 일 A190 — 예전엔 _dti.k 로 넘어가 THERM → THERM 둘째 단계부터 대류(규정 온도)가 두 번 걸렸고, 낙하 덱에도 남았다. 낙하·충격·진동은 구조 해석이라 열 경계를 쓰지 않는다 — R16 `*BOUNDARY_CONVECTION`·`*BOUNDARY_TEMPERATURE`) | `KooMeshModifier.py` DTI 블록; `KooDynaAdvancedModification._DropKmmThermalBoundaries` |
 | `*RemoveSegmentSetbyID,<ssid>,...` | `[]` | 앞 단계 THERMAL_LOAD 환경 조건(대류)의 외피 세그먼트 셋 `Ambient_PID<n>` — THERM 이 번호를 적는다. 그 셋을 쓰던 대류 경계를 지운 뒤 아직 가리키는 접촉(SSTYP·MSTYP 0)·하중(`*LOAD_SEGMENT_SET`)·경계·비반사 경계·원문 대류 경계가 없을 때만 지우고, 남기면 ⚠(미룬 일 A190). 규정 온도의 외피 절점 셋은 `*RemoveNodeSetbyID` 로 같은 규칙(원문 규정 온도 경계가 가리키면 남긴다) | `KooMeshModifier.py` DTI 블록; `KooDynaAdvancedModification._DropCarriedKmmCards` |
 | `*RemovecontactbyID,<id1>,<id2>,...` | `[]` | 지정한 접촉 ID를 제거. 없어진 접촉을 ENTNO 로 가리키는 덱 `*DEFORMABLE_TO_RIGID_AUTOMATIC`(CODE 2·4)도 짝 스위치와 함께 지운다. KMM 이 해석하지 않는 원문 접촉은 지우지 못하고 ⚠ 로 알린다(그 D2R 도 남는다) | `KooMeshModifier.py:459,508-510`; `KooDynaAdvancedModification.py:6314-6316` |
@@ -164,13 +165,16 @@ dispatch(`2852-2854`), 래퍼(`2605-2609`), 핵심 로직
 `.../DynamicRelaxation/`).
 
 비고: scenario.json 연동 — KooChainRun 누적 러너는 마지막이 아닌 단계마다 그 단계 모드
-(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD 구조 pass)가 Run 폴더에 써 둔
+(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD 구조 pass·VIBRATION_LOAD)가 Run 폴더에 써 둔
 `DynamicRelaxation/dynaintoinitial.txt`(이 문서의 `**DynainToInitial` 블록 꼴)를 KooMeshModifier 로
 돌려 다음 단계 입력 `_dti.k` 를 만든다. 파일이 없거나 실패하면 경고 뒤 원본 모델로 이어 가고,
 `execution.strict_accumulation: true` 면 그 단계를 실패로 멈춘다(`CumulativeScenarioRunner` 7단계).
-VIBRATION_LOAD 는 이 파일을 쓰지 않는다(`KooDynaAdvancedModification.VibrationLoad` 는 Run 폴더·
-`Output/`·`.done` 만 만든다) — 진동 단계가 마지막이 아니면 「dynaintoinitial.txt 없음」 경고 뒤 다음
-단계는 원본 모델로 시작한다(strict_accumulation 이면 실패).
+VIBRATION_LOAD 도 RunDirectoryMode 면 이 파일을 쓴다(2026-12-12 미룬 일 A219 — `*IncludeStress`·
+`*RemoveDynamicRelaxation` 과 그 단계 진동 하중·곡선·하중 파트 셋의 `*RemoveLoadbyCurveID`·
+`*RemoveCurvebyID`·`*RemovePartSetbyID`, dynain 을 받으려고 진동 덱에 `*INTERFACE_SPRINGBACK_LSDYNA`
+한 장). 예전엔 쓰지 않아 진동 단계가 마지막이 아니면 「dynaintoinitial.txt 없음」 경고 뒤 다음
+단계가 원본 모델로 시작했고(strict_accumulation 이면 실패), 진동 덱에 springback 카드가 없어 러너가
+dynain 을 `timeout_dynain_seconds` 동안 기다렸다.
 블록에 들어가는 DR·제거 키는 각 모드 옵션(예: `DynainDynamicRelaxation*`)이 정한다. 시험은
 `tests/test_thermal_chain.py` [3]·[4]·[9](이월 입구 실행·왕복 카드 누적 없음·양방향 체인),
 `tests/test_pre_deferred_m2.py`·`m4`·`m5`·`t1`·`z1`·`c2`·`r1`, `tests/test_v131_modes.py`·

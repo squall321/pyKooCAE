@@ -171,6 +171,7 @@ EndPartList
    - ⓪ 입력이 열 단계(THERM)의 `_dti.k` 면 넘겨받은 열하중을 지운다 — KMM 램프 곡선(`ThermLoad_temp_curve`)을 쓰는 `*LOAD_THERMAL_VARIABLE`·그 곡선·ICPower pass2 의 `*LOAD_THERMAL_D3PLOT`. 잔류응력만 넘긴다(낙하 `ThermalCarry` stress_only 와 같은 뜻, THERM 진입과 같은 `_RemoveCarriedThermalLoads`). 사용자 원문 열하중(다른 곡선)은 그대로 두고 ⚠️. 예전엔 그대로 남아 진동 단계 t=0 부터 온도 램프가 다시 돌았다(2026-12-01 A112). 열하중이 없으면 덱은 예전과 바이트 같다.
    - ① `from KooCAEManager.KooVibrationLoad import apply_vibration_load` → 메모리 모델에 진동 카드 적용 (`:5079-5080`). 산출 메타 `<Set>.json` 의 `scenario_mode` 는 `VibrationLoad`(예전 자리표시 `%DROP%`, A112).
    - ② `runDirectoryMode == True` 이면 `GenerateRunID()`로 `Run_<id>/` 폴더 + `Output/` 생성, `VibrationSet` 파일로 write, `.done` 파일 생성 (KooChainRun polling용) — `:5087-5119` (DropAttitude 패턴 답습).
+   - ②-b (`runDirectoryMode` 만, 2026-12-12 미룬 일 A219) 누적 이월 — dynain 을 받으려고 `*INTERFACE_SPRINGBACK_LSDYNA` 한 장(모든 파트 묶음 `Vibration Springback Set`, 이월 덱에 이미 있으면 더하지 않는다 — `_EnsureSpringbackCard`)을 넣고, `Run_<id>/DynamicRelaxation/dynaintoinitial.txt` (누적 이월 입구 — DropAttitude·ThermalLoad 와 같은 꼴)를 쓴다: `*IncludeStress,True`·`*RemoveDynamicRelaxation,True` 와 이 단계가 만든 진동 곡선 번호의 `*RemoveLoadbyCurveID`·`*RemoveCurvebyID`, 파트 대상이면 파트별 하중 셋 `VibLoad_PSID_<PID>` 의 `*RemovePartSetbyID`(springback 묶음은 다음 단계도 써서 적지 않는다, 절점·세그먼트 셋 대상은 덱의 사용자 셋이라 적지 않는다). KooChainRun 러너가 비최종 단계에서 이 파일로 DYNAIN_TO_INITIAL 을 돌려 다음 단계(진동 — VIBRATION_CUMULATIVE·낙하·열)가 이 단계 끝 변형·응력만 받고 진동 하중은 받지 않는다. 예전엔 둘 다 없어 러너가 모든 단계에서 기다리는 `Output/dynain` 이 나오지 않았고(`timeout_dynain_seconds`, 기본 604800 s 동안 기다리다 「dynain not generated」), 다음 단계는 「dynaintoinitial.txt 없음」 경고 뒤 원본 모델로 시작했다. 시험 `tests/test_pre_deferred_m12.py` vib(파트·절점 셋·세그먼트 셋 대상, VIB → VIB 2단계).
    - ② 비활성(standalone) 이면 입력 파일 옆에 `_vib.k`로 write — `:5120-5122`.
 
 6. **apply_vibration_load 핵심 로직** — `KooVibrationLoad.py:18-137`:
@@ -201,7 +202,7 @@ EndPartList
 - **단위계 사용자 책임**: Force/Acceleration 곡선 값의 단위는 모델 단위계와 일치해야 함 (코드가 단위 변환을 하지 않음). 예제의 9810은 mm/ms² 단위계 1g 가정값.
 - **VolumeProportional 기준 파트 부피=0**: `ReferencePart` 부피가 0이면 ValueError (`:84-86`).
 - **새 ID 자동 할당**: LCID/PSID는 기존 최대 ID + 1 부터 할당 (`_alloc_lcid`/`_alloc_psid`). LCID 의 「기존 최대」 에는 KMM 이 읽지 않는 원문 곡선류(`*DEFINE_CURVE_FUNCTION`·`*DEFINE_TABLE(_2D·_3D)`·`*DEFINE_FUNCTION` 등, 통과 인클루드 안 것도)의 번호도 든다 — R16 은 곡선·표·함수가 한 번호 공간을 쓴다. 예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다(2026-12-12 미룬 일 A189, 자세한 범위는 THERMAL_LOAD 5절).
-- **출력 처리**: 이 모드는 공용 WriteModifiedFile을 건너뛰고 자체 write를 수행함 (`KooMeshModifier.py:2875`). runDirectoryMode면 `Run_<id>/VibrationSet(.k)` + `.done`, 아니면 `<입력>_vib.k`.
+- **출력 처리**: 이 모드는 공용 WriteModifiedFile을 건너뛰고 자체 write를 수행함 (`KooMeshModifier.py:2875`). runDirectoryMode면 `Run_<id>/VibrationSet(.k)` + `DynamicRelaxation/dynaintoinitial.txt`(4절 ②-b) + `.done`, 아니면 `<입력>_vib.k`(springback 카드·이월 입구 없이 예전 그대로).
 
 ## 6. 개발 현황
 

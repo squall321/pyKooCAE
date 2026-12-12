@@ -583,6 +583,7 @@ class KooMeshModifier(KooSimulationGenerator):
                     curOptions["RemoveSegmentSetIDList"] = []  # 앞 단계 KMM 이 만든 세그먼트 셋(THERM 환경 조건 외피) — 가리키는 카드가 없으면 지운다(미룬 일 A190)
                     curOptions["RemoveConvectionBoundarySetIDList"] = []   # 앞 단계 THERM 이 만든 *BOUNDARY_CONVECTION_SET(가리키는 세그먼트 셋 번호) — 지운다(A190)
                     curOptions["RemoveTemperatureBoundarySetIDList"] = []  # 앞 단계 THERM 이 만든 *BOUNDARY_TEMPERATURE_SET(가리키는 절점 셋 번호) — 지운다(A190)
+                    curOptions["RemoveLoadCurveIDList"] = []   # 앞 단계 VIBRATION 이 만든 진동 하중(그 곡선 번호를 쓰는 하중 카드) — 지운다(미룬 일 A219)
 
                     while True:
                         line = f.readline().strip()
@@ -646,6 +647,8 @@ class KooMeshModifier(KooSimulationGenerator):
                             curOptions["RemoveNodeSetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removepartsetbyid" in line.lower():
                             curOptions["RemovePartSetIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
+                        elif "removeloadbycurveid" in line.lower():
+                            curOptions["RemoveLoadCurveIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removecurvebyid" in line.lower():
                             curOptions["RemoveCurveIDList"] = [int(x) for x in line.split(",")[1:] if x.strip()]
                         elif "removesegmentsetbyid" in line.lower():

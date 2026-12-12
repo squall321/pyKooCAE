@@ -6880,9 +6880,19 @@ class KooDynaAdvancedModification:
         #    KMM 램프 곡선을 쓰는 열하중·그 곡선·D3PLOT 만 지우고 사용자 원문 열하중은 THERM 진입처럼 그대로 두고 알린다. 없으면 무동작
         self._RemoveCarriedThermalLoads("VIBRATION_LOAD", purpose="잔류응력만 넘긴다(진동 단계는 온도를 정하지 않는다)",
                                         kept_note="진동 단계에도 그 온도 하중이 그대로 걸린다")
-        # ① 진동 카드 적용 (메모리 모델 수정)
+        # ① 진동 카드 적용 (메모리 모델 수정). 이 단계가 만든 곡선·파트 셋 번호는 다음 단계 DTI 가 지운다(아래 ③)
         from KooCAEManager.KooVibrationLoad import apply_vibration_load
+        defs_before = set(getattr(self.dynaImporter.defineManager, "defines", {}) or {})
+        psets_before = set(getattr(self.dynaImporter.partManager, "partSets", {}) or {})
         apply_vibration_load(self.dynaImporter, option)
+        madeCurves = sorted(set(getattr(self.dynaImporter.defineManager, "defines", {}) or {}) - defs_before)
+        madePartSets = sorted(set(getattr(self.dynaImporter.partManager, "partSets", {}) or {}) - psets_before)
+        # ①-b dynain 요청(RunDirectoryMode — 누적 체인) — 누적 진동(VIBRATION_CUMULATIVE: DYNAIN_TO_INITIAL → VIBRATION)은 이 단계 끝
+        # 상태(변형·응력)를 다음 단계로 넘긴다. KooChainRun 러너는 모든 단계에서 Output/dynain 을 기다린다(없으면 timeout_dynain_seconds
+        # 동안 기다리다 실패). 예전엔 진동 덱에 *INTERFACE_SPRINGBACK_LSDYNA 가 없어 dynain 이 나오지 않았다(미룬 일 A219). 이미 있으면
+        # (이월 덱) 더하지 않는다. 혼자 쓰는 _vib.k(RunDirectoryMode 아님)는 이월이 없어 예전 그대로 둔다
+        if self.runDirectoryMode == True:
+            self._EnsureSpringbackCard("Vibration Springback Set", "VIBRATION_LOAD")
         # 산출 메타(<Set>.json) — 예전엔 scenario_mode 가 자리표시 "%DROP%" 그대로였다(미룬 일 A112, ThermalLoad 의 A38 과 같은 꼴)
         self.dynaImporter.metaData["scenario_mode"] = "VibrationLoad"
 
@@ -6917,6 +6927,32 @@ class KooDynaAdvancedModification:
                 modifiedKeyword = os.path.join(modifiedKeyword, "VibrationSet")
             modifiedKeyword = modifiedKeyword.strip()
             self.WriteModifiedFile(modifiedKeyword, "", True)
+
+            # ③ 누적 이월 입구 — 러너가 비최종 단계에서 이 파일로 DYNAIN_TO_INITIAL 을 돌려 다음 단계 입력(_dti.k)을 만든다(DropAttitude·
+            # ThermalLoad 와 같은 꼴). 이 단계 진동 하중·곡선·하중 파트 셋은 다음 단계에 남기지 않는다 — 남기면 다음 단계 덱의 시간이 0 부터
+            # 다시 가 진동이 처음부터 다시 걸린다(다음 진동 단계면 두 벌). springback 묶음은 다음 단계도 쓰므로 남긴다. 예전엔 이 파일이
+            # 없어 「dynaintoinitial.txt 없음」 경고 뒤 다음 단계가 원본 모델로 시작했다(미룬 일 A219)
+            deckName = os.path.basename(modifiedKeyword)
+            if not deckName.endswith(".k"):
+                deckName = deckName + ".k"
+            dynamicRelaxPath = os.path.join(folderPath, "DynamicRelaxation")
+            if not os.path.exists(dynamicRelaxPath):
+                os.makedirs(dynamicRelaxPath)
+            with open(os.path.join(dynamicRelaxPath, "dynaintoinitial.txt"), "w") as f:
+                f.write("*Inputfile\n")
+                f.write(deckName + "\n")
+                f.write("*Mode\n")
+                f.write("DYNAIN_TO_INITIAL,1\n")
+                f.write("**DynainToInitial,1\n")
+                f.write("**DynainPath," + os.path.join(outputFolderPath, "dynain") + "\n")
+                f.write("*IncludeStress,True\n")
+                f.write("*RemoveDynamicRelaxation,True\n")
+                if madeCurves:
+                    f.write("*RemoveLoadbyCurveID," + ",".join(str(i) for i in madeCurves) + "\n")
+                    f.write("*RemoveCurvebyID," + ",".join(str(i) for i in madeCurves) + "\n")
+                if madePartSets:
+                    f.write("*RemovePartSetbyID," + ",".join(str(i) for i in madePartSets) + "\n")
+            print("  → DynamicRelaxation/dynaintoinitial.txt (누적 이월 입구 — 다음 단계 DTI 가 이 단계 진동 하중·곡선·하중 파트 셋을 지운다)")
 
             # DOE 완료 표시 파일 생성 (KooChainRun polling용)
             done_file = os.path.join(folderPath, ".done")
@@ -8603,6 +8639,8 @@ class KooDynaAdvancedModification:
             print(f"  DTI: 앞 단계 KMM 이 만든 {'·'.join(gone)} 를 지운다(그것을 쓰던 바닥판·충격 장치 파트는 지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 는 남은 파트가 아직 써 지우지 않는다")
+        # 앞 단계 VIBRATION 이 만든 진동 하중(*RemoveLoadbyCurveID) — 그 곡선·파트 셋(아래)보다 먼저 지운다(미룬 일 A219)
+        self._DropKmmVibrationLoads(option)
         # 곡선(*RemoveCurvebyID — 충격 장치 벽 처방 운동 곡선). 그 곡선을 쓰던 벽 처방 운동은 벽 파트와 함께 위에서 지웠다. 예전엔 곡선만
         # _dti.k 로 넘어가 단계마다 하나씩 쌓였다(미룬 일 A180, F3 발견). 남은 카드가 아직 쓰면 두고 알린다
         cv_ids = option.get("RemoveCurveIDList", [])
@@ -8673,6 +8711,71 @@ class KooDynaAdvancedModification:
                   f"지웠다)")
         if kept:
             print(f"  ⚠ DTI: {'·'.join(kept)} 은 아직 가리키는 카드가 있어 지우지 않는다")
+
+    def _DropKmmVibrationLoads(self, option):
+        """앞 단계 VIBRATION_LOAD 가 만든 진동 하중을 지운다 — *RemoveLoadbyCurveID 의 곡선 번호(VibLoad 곡선, 그 단계가 덱에 없던 새 번호로
+        만든 것)를 쓰는 하중 카드. 다시 읽으면 원문 블록인 *LOAD_BODY_GENERALIZED_SET_PART·_SET_NODE(카드 1·2 한 묶음, 카드 1 셋째 칸
+        LCID)·*LOAD_NODE_SET(줄마다 한 하중, 셋째 칸 LCID — R16 *LOAD_BODY_GENERALIZED·*LOAD_NODE)과 해석한 하중(*LOAD_SEGMENT_SET_ID 등 —
+        lcid). 남기면 다음 단계 덱의 시간이 0 부터 다시 가 진동이 처음부터 다시 걸리고(다음 진동 단계면 두 벌), 아래에서 지우는 곡선·파트 셋을
+        가리킨다(미룬 일 A219). 같은 블록의 다른 하중(다른 곡선)은 그대로 둔다."""
+        ids = set(option.get("RemoveLoadCurveIDList", []) or [])
+        if not ids:
+            return
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        imp = self.dynaImporter
+        dm = imp.dynaManager
+        raw = getattr(dm, "_raw_keyword_dict", None) or {}
+        fmts_all = getattr(dm, "_block_formats", None)
+        gone = {}
+        for kw, per in (("LOAD_BODY_GENERALIZED_SET_PART", 2), ("LOAD_BODY_GENERALIZED_SET_NODE", 2), ("LOAD_NODE_SET", 1)):
+            blocks = raw.get(kw) or []
+            if not blocks:
+                continue
+            fmts = fmts_all.get(kw) if fmts_all is not None else None
+            new_blocks, new_fmts = [], []
+            for bi, b in enumerate(blocks):
+                rows = [i for i, ln in enumerate(b) if not str(ln).lstrip().startswith("$")]
+                drop = set()
+                for k in range(0, len(rows) - per + 1, per):
+                    s = str(b[rows[k]]).rstrip("\r\n")
+                    cells = s.split(",") if "," in s else [s[10 * c:10 * c + 10] for c in range(8)]
+                    f = cells[2].strip() if len(cells) > 2 else ""
+                    if f and _whole_int(f) in ids:
+                        drop.update(rows[k:k + per])
+                        gone[kw] = gone.get(kw, 0) + 1
+                rest = [l for i, l in enumerate(b) if i not in drop]
+                if any(str(l).strip() and not str(l).lstrip().startswith("$") for l in rest):
+                    new_blocks.append(rest)
+                    if fmts is not None and bi < len(fmts):
+                        new_fmts.append(fmts[bi])
+            if new_blocks:
+                raw[kw] = new_blocks
+                if fmts is not None and len(fmts) == len(blocks):
+                    fmts_all[kw] = new_fmts
+            else:
+                raw.pop(kw, None)
+                if fmts_all is not None:
+                    fmts_all.pop(kw, None)
+        lm = imp.loadManager
+
+        def _lc(ld):
+            try:
+                return int(float(str(getattr(ld, "lcid", "")).strip()))
+            except (TypeError, ValueError):
+                return None
+        for key, ld in list((getattr(lm, "loads", None) or {}).items()):
+            if _lc(ld) in ids:
+                del lm.loads[key]
+                gone[type(ld).__name__] = gone.get(type(ld).__name__, 0) + 1
+        for ld in [x for x in (getattr(lm, "bodyLoads", None) or []) if _lc(x) in ids]:
+            lm.bodyLoads.remove(ld)
+            gone[type(ld).__name__] = gone.get(type(ld).__name__, 0) + 1
+        if gone:
+            print(f"  DTI: 앞 단계 VIBRATION 이 만든 진동 하중(곡선 {', '.join(str(i) for i in sorted(ids))})을 지운다 — "
+                  + "·".join(f"{('*' + k) if k.isupper() else k} {n}개" for k, n in gone.items())
+                  + " (다음 단계 덱의 시간은 0 부터 다시 가 진동이 처음부터 다시 걸린다)")
+        else:
+            print(f"  ⚠ DTI: *RemoveLoadbyCurveID {sorted(ids)} — 덱에 그 곡선을 쓰는 하중 카드가 없다")
 
     def _RawThermalBoundarySets(self, kw):
         """다시 읽으면 원문 블록인 열 경계(kw — BOUNDARY_CONVECTION_SET·BOUNDARY_TEMPERATURE_SET)가 가리키는 셋 번호들."""

@@ -586,8 +586,13 @@ EndSetFactors
             "*LOAD_THERMAL_D3PLOT — 을 지우고 잔류응력만 넘긴다(낙하 ThermalCarry stress_only 와 같다). 사용자 원문 열하중(다른 곡선)은 그대로 "
             "두고 ⚠️. 산출 메타 <Set>.json 의 scenario_mode 는 VibrationLoad.",
             "진동 곡선 번호는 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE·*DEFINE_FUNCTION 등) 번호 다음이다 — "
-            "LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다)."],
-     related=["THERMAL_LOAD"])
+            "LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 번호가 둘 생길 수 있었다).",
+            "RunDirectoryMode(누적 체인 — KooChainRun)는 dynain 을 받으려고 *INTERFACE_SPRINGBACK_LSDYNA 한 장(모든 파트 묶음 — 이월 덱에 이미 "
+            "있으면 더하지 않는다)을 넣고 Run 폴더에 DynamicRelaxation/dynaintoinitial.txt(누적 이월 입구)를 쓴다 — *IncludeStress,True·"
+            "*RemoveDynamicRelaxation,True 와 이 단계가 만든 진동 하중·곡선(*RemoveLoadbyCurveID·*RemoveCurvebyID)·파트별 하중 셋(*RemovePartSetbyID). "
+            "다음 단계(진동·낙하·열)는 이 단계 끝 변형·응력만 받고 진동 하중은 받지 않는다. 예전엔 둘 다 없어 러너가 dynain 을 기다리다 "
+            "멈췄고(timeout_dynain_seconds) 다음 단계는 원본 모델로 시작했다. RunDirectoryMode 가 아닌 _vib.k 는 예전 그대로."],
+     related=["THERMAL_LOAD", "DYNAIN_TO_INITIAL"])
 
 mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC 발열(ICPower) 2-pass",
      category="하중", aliases=["thermal", "열", "온도", "열응력", "cte", "icpower", "발열"],
@@ -1363,12 +1368,16 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
              "짝을 또 만들어 늘었다"),
            K("*RemoveNodeSetbyID / *RemovePartSetbyID", "정수 리스트", "[]", "셋 제거 — 앞 단계 DROP 이 만든 기기 절점 셋 AllNodes(초기 "
              "속도·바닥 벽이 쓴다)와 바닥 접촉 파트 셋 DropContact_OuterParts(DROP 이 번호를 적는다), 앞 단계 THERMAL_LOAD 환경 조건(규정 온도)의 "
-             "외피 절점 셋(THERM 이 적는다). 그 셋을 쓰던 카드를 지운 뒤 아직 가리키는 초기 속도·강체벽·경계·접촉·springback 묶음·원문 규정 온도 "
+             "외피 절점 셋(THERM 이 적는다), 앞 단계 VIBRATION_LOAD 의 파트별 하중 셋 VibLoad_PSID_<PID>(VIBRATION 이 적는다). 그 셋을 쓰던 카드를 지운 뒤 아직 가리키는 초기 속도·강체벽·경계·접촉·springback 묶음·원문 규정 온도 "
              "경계가 없을 때만 지우고(IncludeStress False 면 초기 속도가 남아 AllNodes 도 남긴다), 남기면 ⚠. 예전엔 _dti.k 로 넘어가 단계마다 쌓였다"),
            K("*RemoveCurvebyID", "정수 리스트", "[]", "곡선 제거 — 앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 만든 받침 벽 처방 운동 "
-             "곡선(DWI 가 번호를 적는다 — 덱에 있던 곡선은 적지 않는다)과 앞 단계 THERMAL_LOAD 의 환경 온도 곡선 Ambient_temp_curve(THERM 이 "
-             "적는다). 그 곡선을 쓰던 카드(벽 처방 운동·환경 조건 경계)를 지운 뒤, 남은 카드(경계·하중·감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 "
+             "곡선(DWI 가 번호를 적는다 — 덱에 있던 곡선은 적지 않는다), 앞 단계 THERMAL_LOAD 의 환경 온도 곡선 Ambient_temp_curve(THERM 이 "
+             "적는다)와 앞 단계 VIBRATION_LOAD 의 진동 곡선(VIBRATION 이 적는다). 그 곡선을 쓰던 카드(벽 처방 운동·환경 조건 경계·진동 하중)를 지운 뒤, 남은 카드(경계·하중·감쇠·재질·제어·출력·접촉 등 KMM 이 해석한 "
              "카드, 원문 열 경계의 HLCID·TLCID)가 쓰지 않을 때만 지우고 아직 쓰면 ⚠. 예전엔 _dti.k 로 넘어가 단계마다 하나씩 쌓였다"),
+           K("*RemoveLoadbyCurveID", "정수 리스트", "[]", "진동 하중 제거 — 앞 단계 VIBRATION_LOAD 가 만든 진동 곡선 번호(VIBRATION 이 "
+             "적는다). 그 곡선을 쓰는 하중 카드 — 원문 *LOAD_BODY_GENERALIZED_SET_PART·_SET_NODE(카드 1 셋째 칸 LCID)·*LOAD_NODE_SET(줄마다)과 KMM 이 "
+             "해석한 하중(*LOAD_SEGMENT_SET_ID 등) — 만 지우고 같은 블록의 다른 하중은 둔다. 곡선·하중 파트 셋보다 먼저 지운다(그 곡선·셋은 "
+             "*RemoveCurvebyID·*RemovePartSetbyID). 남기면 다음 단계 덱의 시간이 0 부터 다시 가 진동이 처음부터 다시 걸린다. 그런 하중이 없으면 ⚠"),
            K("*RemoveConvectionBoundarybySetID / *RemoveTemperatureBoundarybySetID", "정수 리스트", "[]", "환경 조건 경계 제거 — 앞 단계 "
              "THERMAL_LOAD 가 Ambient 로 만든 *BOUNDARY_CONVECTION_SET(대류 — 외피 세그먼트 셋 번호)·*BOUNDARY_TEMPERATURE_SET(규정 온도 — 외피 "
              "절점 셋 번호). 두 경계 카드에는 번호 칸이 없어 THERM 이 가리키는 셋 번호를 적는다. 그 셋을 가리키는 카드 묶음만 지우고, 같은 덱의 "

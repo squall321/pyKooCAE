@@ -268,9 +268,72 @@ def pvs():
           and pvs_card(t, "*LOAD_BODY_Z") == f10(0).rstrip("\n") + "    9810.0", f"rc {rc} {floor}")
 
 
+# ── A219 VIBRATION 뒤 이월 ──────────────────────────────────────────────────────────────────────────────────────
+import test_cumulative_chain as C   # noqa: E402 — 합성 dynain·DTI 실행·Run 폴더 읽기
+
+
+def vib_opt(target="Part", factors="PartFactors\n1,1.0\nEndPartFactors\n", run=True):
+    lt = "Acceleration" if target == "Part" else "Force"   # 셋 대상은 Force 만(KooVibrationLoad — 사용자 결정 B13 전)
+    blk = (f"**VibrationLoad,1\nDirection,Z\nLoadType,{lt}\nRelativeMode,Explicit\nLoadTarget,{target}\n"
+           "LoadCurve\n0.0,0.0\n0.001,1000.0\nEndLoadCurve\n" + factors + "**EndVibrationLoad\n")
+    return opt("VIBRATION_LOAD", blk, head="*RunDirectoryMode,True,runs\n" if run else "")
+
+
+def kwn(t, kw):
+    return sum(1 for ln in t.splitlines() if ln.startswith("*") and ln.split()[0].upper() == kw)
+
+
+def vib():
+    print("[A219-VIB] VIBRATION_LOAD 누적 이월 — dynain 요청·dynaintoinitial.txt, 다음 단계 DTI 가 진동 하중·곡선·하중 파트 셋을 지운다")
+    model = R.cube_deck()
+    d, rc, log = R.run("m12_vib1", {"model.k": model}, vib_opt())
+    rs = C.runs_of(d, "VibrationSet.k")
+    deck1, dti1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    check("[A219-VIB] 1단계: VibrationSet.k 에 *INTERFACE_SPRINGBACK_LSDYNA 한 장(예전 없음 — dynain 이 안 나와 러너가 기다리다 실패)",
+          rc == 0 and kwn(deck1, "*INTERFACE_SPRINGBACK_LSDYNA") == 1 and kwn(deck1, "*LOAD_BODY_GENERALIZED_SET_PART") == 1, f"rc {rc}")
+    check("[A219-VIB] 1단계: dynaintoinitial.txt — *RemoveLoadbyCurveID·*RemoveCurvebyID 1, *RemovePartSetbyID 1(진동 하중 셋, springback 묶음은 뺀다)",
+          bool(dti1) and C.directive(dti1, "RemoveLoadbyCurveID") == ["1"] and C.directive(dti1, "RemoveCurvebyID") == ["1"]
+          and C.directive(dti1, "RemovePartSetbyID") == ["1"] and C.directive(dti1, "IncludeStress") == ["True"], dti1)
+    d2, rc2, log2, t2 = C.dti("m12_vib_dti", "VibrationSet.k", deck1, dti1, C.dynain_of(model))
+    check("[A219-VIB] DTI: rc 0, _dti.k 에 진동 하중·VibLoad 곡선·VibLoad 파트 셋이 없고 springback·dynain 응력은 있다",
+          rc2 == 0 and kwn(t2, "*LOAD_BODY_GENERALIZED_SET_PART") == 0 and "VibLoad_Z_curve" not in t2 and "VibLoad_PSID" not in t2
+          and kwn(t2, "*INTERFACE_SPRINGBACK_LSDYNA") == 1 and "*INITIAL_STRESS_SOLID" in t2.upper() and R.no_tb(log2), f"rc {rc2} " + log2[-400:])
+    d3, rc3, log3 = R.run("m12_vib2", {"model.k": t2}, vib_opt())
+    rs3 = C.runs_of(d3, "VibrationSet.k")
+    deck3 = rs3[0][1] if rs3 else ""
+    check("[A219-VIB] 2단계(VIB → VIB): 진동 하중 한 벌·springback 한 장(앞 단계 것이 겹치지 않는다)",
+          rc3 == 0 and kwn(deck3, "*LOAD_BODY_GENERALIZED_SET_PART") == 1 and kwn(deck3, "*INTERFACE_SPRINGBACK_LSDYNA") == 1
+          and deck3.count("VibLoad_Z_curve") == 1, f"rc {rc3}")
+    # 절점 셋 대상 + 사용자 원문 *LOAD_NODE_SET(다른 곡선) — 진동 하중만 지우고 사용자 하중·셋은 둔다
+    user = ("*SET_NODE_LIST\n" + f10(201) + f10(5, 6, 7, 8) + "*DEFINE_CURVE\n" + f10(7) + f"{0.0:>20}{1.0:>20}\n{1.0:>20}{1.0:>20}\n"
+            + "*LOAD_NODE_SET\n" + f10(201, 1, 7, 2.0))
+    m2 = R.cube_deck(user)
+    d, rc, log = R.run("m12_vib_ns", {"model.k": m2}, vib_opt("NodeSet", "SetFactors\n201,1.0\nEndSetFactors\n"))
+    rs = C.runs_of(d, "VibrationSet.k")
+    deck1, dti1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    lc = C.directive(dti1, "RemoveLoadbyCurveID")
+    check("[A219-VIB] 절점 셋 대상: dynaintoinitial.txt 에 진동 곡선(8 — 사용자 곡선 7 다음)만, 파트 셋 지시 없음",
+          rc == 0 and lc == ["8"] and C.directive(dti1, "RemovePartSetbyID") is None, f"rc {rc} {lc}\n{dti1}")
+    d2, rc2, log2, t2 = C.dti("m12_vib_ns_dti", "VibrationSet.k", deck1, dti1, C.dynain_of(m2))
+    rows = [r for _, rs_ in R.kw_blocks(t2, "*LOAD_NODE_SET") for r in rs_]
+    check("[A219-VIB] 절점 셋 DTI: 진동 *LOAD_NODE_SET(곡선 8)만 지우고 사용자 것(곡선 7)·셋 201·곡선 7 은 남는다",
+          rc2 == 0 and len(rows) == 1 and R.ints(rows[0][:30], 10) == [201, 1, 7] and "*SET_NODE" in t2 and R.no_tb(log2),
+          f"rc {rc2} {rows} " + log2[-300:])
+    # 세그먼트 셋 대상 — 해석한 *LOAD_SEGMENT_SET_ID 를 지운다
+    seg = "*SET_SEGMENT\n" + f10(301) + f10(5, 6, 7, 8)
+    m3 = R.cube_deck(seg)
+    d, rc, log = R.run("m12_vib_ss", {"model.k": m3}, vib_opt("SegmentSet", "SetFactors\n301,1.0\nEndSetFactors\n"))
+    rs = C.runs_of(d, "VibrationSet.k")
+    deck1, dti1 = (rs[0][1], rs[0][2]) if rs else ("", "")
+    d2, rc2, log2, t2 = C.dti("m12_vib_ss_dti", "VibrationSet.k", deck1, dti1, C.dynain_of(m3))
+    check("[A219-VIB] 세그먼트 셋 대상 DTI: *LOAD_SEGMENT_SET 류가 없고 셋 301 은 남는다",
+          rc == 0 and rc2 == 0 and "*LOAD_SEGMENT_SET" in deck1.upper() and "*LOAD_SEGMENT_SET" not in t2.upper()
+          and "*SET_SEGMENT" in t2.upper() and R.no_tb(log2), f"rc {rc}/{rc2} " + log2[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature, pvs):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib):
         if only and f.__name__ not in only:
             continue
         try:
