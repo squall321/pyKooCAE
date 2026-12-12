@@ -226,6 +226,11 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   쓴다(예전엔 본 파일 벽 뒤로 갔다). 보존 인클루드(사용자 지정·IGA·*PARAMETER_LOCAL)는 KMM 이 읽지 않고 *INCLUDE 줄을 출력 끝에 써서 그 안 벽이
   KMM 이 쓰는 벽 뒤로 간다 — 고칠 수 없어, 덱에서 그 *INCLUDE 가 KMM 이 쓰는 벽보다 앞이고 덱(본 파일·인클루드)에 강체벽을 가리키는 D2R
   (CODE 1·3)이 있으면 ⚠️ 한 줄(출력·종료 코드 그대로).
+- **RunDirectoryMode 의 입력 옆 출력(2026-12-12, 미룬 일 A186)**: `*RunDirectoryMode,True,…` 이고 마지막 모드가 Run 폴더에 덱을 쓰는 모드
+  (DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·VIBRATION_LOAD)면 입력 옆 리더 덤프 `<모델>_dump.k` 를 쓰지 않는다(읽는 곳 없는 사본 —
+  KooChainRun 1 단계는 원래 모델을 DOE 마다 함께 읽어, 모델 폴더가 읽기 전용이면 그 쓰기에서 모두 멈췄다). 기본 결과 `<모델><접미사>.k` 는
+  통과 인클루드(IGA 등)의 `*INCLUDE` 를 지키는 유일한 출력이라 예전처럼 쓴다 — 못 쓰면(읽기 전용·쿼터·디스크 참) 쓰다 만 파일·인클루드 사본을
+  지우고 ⚠️ 한 줄 뒤 넘어간다(종료 코드는 Run 폴더 결과대로). 그 넷 뒤에 다른 모드가 있거나 RunDirectoryMode 가 없으면 예전 그대로.
 - **리더 덤프의 FLAT_DISPLAY(2026-12-01, 미룬 일 A173)**: `<모델>_dump.k` 가 번호 없는 `*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY` 의 DISPLAY 카드
   (R16 Card 5 — PID RO E PR)도 쓴다. 예전엔 `_ID` 꼴과 같은 카드 수 조건으로 봐 빠졌다(모드 출력은 예전부터 썼다).
 - **정수로 읽는 칸의 정수 아닌 수(2026-12-01, 미룬 일 A169)**: KMM 이 정수로 읽는 칸(KooDynaInt)의 `1.5` 같은 수는 예전처럼 반올림해 읽고(은행가

@@ -141,7 +141,28 @@ class KooMeshModifier(KooSimulationGenerator):
         self.modelInfoMetadata["created_by"]["team"] = "Samsung"
         
         self.inputFileName = None
-        self.inputObjFileName = None 
+        self.inputObjFileName = None
+
+    # RunDirectoryMode 면 결과 덱을 Run_<id>/ 에 쓰는 모드 (DropSet.k·DropWeightImpactTestSet.k·ThermalSet.k·VibrationSet.k)
+    RUN_FOLDER_MODES = ("DROP_ATTITUDE", "DROP_WEIGHT_IMPACT_TEST", "THERMAL_LOAD", "VIBRATION_LOAD")
+
+    def _RunFolderOnly(self):
+        """RunDirectoryMode 이고 마지막 모드가 Run 폴더에 결과 덱을 쓰면 True. 그때 입력 옆 리더 덤프(<모델>_dump.k)는 읽는 곳이 없는 사본이라
+        쓰지 않고, 기본 출력(<모델><접미사>.k — 통과 인클루드의 *INCLUDE 를 지키는 유일한 출력)은 예전처럼 쓰되 못 쓰면 ⚠️ 로 넘긴다(미룬 일
+        A186 — KCR 1 단계는 원래 모델을 입력으로 DOE 마다 돌아, 모델 폴더가 읽기 전용이면 덤프 쓰기에서 모두 멈췄다). 마지막 모드가 그 넷이
+        아니면(뒤 모드 결과는 기본 출력에만 있다)·RunDirectoryMode 가 없으면 예전 그대로."""
+        return bool(self.advancedModification.runDirectoryMode and self.modeList
+                    and self.modeList[-1] in self.RUN_FOLDER_MODES)
+
+    def ImportBaseFile(self, fileName=""):
+        if not self._RunFolderOnly():
+            return super().ImportBaseFile(fileName)
+        print("RunDirectoryMode — 결과는 Run 폴더 덱이라 입력 옆 리더 덤프(<모델>_dump.k)는 쓰지 않는다")
+        self.dynaImporter.dumpPath = os.devnull   # 입력 모델을 읽을 때만(뒤 모드가 같은 임포터로 다른 파일을 읽으면 예전처럼)
+        try:
+            super().ImportBaseFile(fileName)
+        finally:
+            self.dynaImporter.dumpPath = None
 
     def GenerateMetaData(self):
         metaData = self.advancedModification.dynaImporter.metaData
@@ -3661,7 +3682,16 @@ class KooMeshModifier(KooSimulationGenerator):
         else:
             print("Write LS-Dyna Modified File")
             starttime = time.time()
-            self.WriteModifiedFile(additionalword)
+            if self._RunFolderOnly():
+                # 결과는 Run 폴더 덱 — 입력 옆 기본 출력은 예전처럼 쓰되, 못 쓰면(읽기 전용 모델 폴더·쿼터) ⚠️ 한 줄로 넘기고 종료 코드는
+                # Run 폴더 결과대로 둔다(미룬 일 A186). 예전엔 그 자리 덤프 쓰기에서 PermissionError 로 종료 1 이었다
+                self._base_out_open = None
+                try:
+                    self.WriteModifiedFile(additionalword)
+                except OSError as e:
+                    self._BaseOutputFailed(e, additionalword)
+            else:
+                self.WriteModifiedFile(additionalword)
             endtime = time.time()
             print("Time : ", endtime - starttime)
             print("Complete")
@@ -3693,6 +3723,7 @@ class KooMeshModifier(KooSimulationGenerator):
         outputDir = os.path.dirname(filePath)
         passthrough_data = getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', [])
         with open(filePath, "w") as f:
+            self._base_out_open = filePath   # 연 파일 — 쓰다 멈추면 RunDirectoryMode 는 지운다(미룬 일 A186, _BaseOutputFailed)
             f.write(self.dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(I10=Y·메모리 옵션 등) — 예전엔 '*KEYWORD' 로 고정해 옵션이 빠졌다(v131 M3)
             # 보존 인클루드 파라미터를 쓰는 원문 블록은 그 *INCLUDE 뒤로 옮겨 &참조 판으로 쓴다(미룬 일 A03). 이 출력은 통과 인클루드를
             # 함께 쓴다 — 그 인클루드의 읽기 전용 파트 카드를 쓰지 않아도 된다(미룬 일 A02)
@@ -3726,6 +3757,7 @@ class KooMeshModifier(KooSimulationGenerator):
             # self._write_uninterpreted_raw_blocks(f)  ← 중복 출력이라 제거
 
             f.write("*END\n")
+        self._base_out_open = None
 
         # *INCLUDE 참조 파일들을 출력 폴더에 복사
         import shutil
@@ -3734,7 +3766,9 @@ class KooMeshModifier(KooSimulationGenerator):
             if src and os.path.exists(src):
                 dst = os.path.join(outputDir, os.path.basename(src))
                 if not os.path.exists(dst):
+                    self._base_out_open = dst   # 없던 파일만 베낀다 — 베끼다 멈추면 RunDirectoryMode 는 지운다(A186)
                     shutil.copy2(src, dst)
+                    self._base_out_open = None
                     print(f"  Include 파일 복사: {os.path.basename(src)}")
 
         # IGA 파트 파일도 복사 (FEM_TO_IGA 모드)
@@ -3743,8 +3777,26 @@ class KooMeshModifier(KooSimulationGenerator):
             if src and os.path.exists(src):
                 dst = os.path.join(outputDir, os.path.basename(src))
                 if not os.path.exists(dst):
+                    self._base_out_open = dst
                     shutil.copy2(src, dst)
+                    self._base_out_open = None
                     print(f"  IGA 파일 복사: {os.path.basename(src)}")
+
+    def _BaseOutputFailed(self, e, additionalword):
+        """RunDirectoryMode(Run 폴더 덱 모드가 마지막)에서 입력 옆 기본 출력·인클루드 사본을 쓰지 못했다(읽기 전용 모델 폴더·쿼터·디스크 참) —
+        결과는 Run 폴더 덱이라 멈추지 않는다. 쓰다 만 파일(연 기본 출력·베끼던 사본)은 지우고 ⚠️ 한 줄(미룬 일 A186)."""
+        part, self._base_out_open = getattr(self, "_base_out_open", None), None
+        removed = False
+        if part:
+            try:
+                os.remove(part)
+                removed = True
+            except OSError:
+                pass
+        where = e.filename or part or f"<모델>{additionalword}.k"
+        print(f"⚠️ RunDirectoryMode — 입력 옆 기본 출력을 쓰지 못했다: {where} ({e.strerror or e})"
+              f"{' — 쓰다 만 파일은 지웠다' if removed else ''}. 결과는 Run 폴더 덱이라 넘어간다(종료 코드는 Run 폴더 결과대로) — "
+              f"통과 인클루드의 *INCLUDE 를 지키는 이 사본이 필요하면 쓸 수 있는 폴더에서 다시 돌릴 것")
             
     
     def _write_uninterpreted_raw_blocks(self, f):
