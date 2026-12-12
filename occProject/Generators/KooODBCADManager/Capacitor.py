@@ -2451,6 +2451,12 @@ class CapacitorManager():
                     
                     newCapacitor.SetVoltageValue(leftVoltageValue,rightVoltageValue)
                     newCapacitor.SetVoltageCurve(leftVoltageCurve,rightVoltageCurve)
+                    # 메시는 메시 키(MeshSize·MeshSizeSolder·MeshSizeBody·NumberofElementMLCC)가 있을 때만(도움말) — 위 setter 들이 늘 True 로
+                    # 바꿔, 키가 없어도 기본 크기 0.1(µm)로 메시를 만들다 gmsh 가 메모리를 다 썼다(미룬 일 A230)
+                    newCapacitor.meshGenerationMode = meshGenerationMode
+                    if meshGenerationMode and not any(v for mat in (DMat, PXMat, PYMat, PZMat) for row in mat for v in row):
+                        print("⚠️ {0}: 압전 키(dxx…pz23)가 하나도 없어 유전체 MID {1} 에 0 행렬 *MAT_ADD_PZELECTRIC 을 그대로 쓴다 — "
+                              "압전 해석이 아니면 덱에서 지울 것(0 행렬을 LS-DYNA 가 받는지 미확인)".format(newCapacitor.name, matidDielectric))
                     print("Imported {0} : (X,Y,Z)=({1},{2},{3})".format(newCapacitor.name,xLength,yLength,zLength))
                 else:   # 모르는 최상위 키워드 — 예전엔 줄을 넘기지 않아 같은 줄을 끝없이 돌았다(무한 루프, 미룬 일 A230)
                     print("🔴 모르는 최상위 키워드 {0} — CAPACITOR 입력은 *Capacitor·**addscript·*End 만 읽는다 (종료 코드 1)".format(svector[0]))
@@ -2480,12 +2486,16 @@ class CapacitorManager():
         folderPath = self.folderPath
         for id in self.capacitors:
             curCap : Capacitor = self.capacitors[id]
+            if not curCap.meshGenerationMode:   # 메시 키가 없으면 메시를 만들지 않는다(도움말 「하나라도 있으면 메시 생성」, 미룬 일 A230)
+                print("{0}: 메시 키(MeshSize·MeshSizeSolder·MeshSizeBody·NumberofElementMLCC)가 없어 메시(.k)를 만들지 않는다 — STEP 만".format(curCap.name))
+                continue
             curCap.SetDynaScript(self.dynaAddScript)
             curCap.GenerateMesh(detailMode, None)
+            # 작업 폴더 안에 — 예전엔 folderPath + "\\" 라 리눅스에서는 작업 폴더 위에 '<폴더>\<이름>.k' 이름으로 썼다(미룬 일 A230)
             if detailMode == True:
-                filePath = folderPath + "\\" + curCap.name + "_detail.k"
+                filePath = os.path.join(folderPath, curCap.name + "_detail.k")
             else:
-                filePath = folderPath + "\\" + curCap.name + "_simple.k"
+                filePath = os.path.join(folderPath, curCap.name + "_simple.k")
             curCap.ExportDynaMesh(filePath)
             print("Exported {0}".format(curCap.name))
         print("Exported All Meshes")

@@ -15,6 +15,11 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
         load_component 가 그 문자열을 글자마다 돌며 파일을 열었다(FileNotFoundError — 매뉴얼 cad_import §3.4 예시가 동작하지 않음)
         → 목록을 통째로 넘기고, load_component 는 이름 하나(문자열)도 받는다. 판정은 eda/data·components 꼴 파일로 패키지·
         부품 관리자·좌표·회전·미러
+  [a230_cap] CAP 출력 — ExportMeshes 가 .k 경로를 folderPath + "\\" 로 붙여 리눅스에서는 작업 폴더 위에 '<폴더>\<이름>.k' 로 썼다
+        → os.path.join. 메시 키(MeshSize·MeshSizeSolder·MeshSizeBody·NumberofElementMLCC)를 읽어 둔 meshGenerationMode 를
+        setter 들이 늘 True 로 덮어 키가 없어도 기본 크기 0.1(µm)로 메시를 만들다 gmsh 가 메모리를 다 썼다 → 키가 있을 때만
+        메시(도움말 「하나라도 있으면 메시 생성」), 없으면 알림 뒤 STEP 만. 압전 키가 없으면 0 행렬 *MAT_ADD_PZELECTRIC 이
+        들어가는 것은 그대로 두고(LS-DYNA 수용 여부 미확인 — 사용자 결정) ⚠️ 알림
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -305,7 +310,91 @@ def a230_cadman():
               (json.dumps(got, ensure_ascii=False) if got else log)[-700:])
 
 
-ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman}
+# ---------------------------------------------------------------- A230 CAP 출력(.k 경로·메시 키·압전 0 행렬)
+CAPMESH_CHILD = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from KooODBCADManager import Capacitor as C
+calls = []
+C.Capacitor.GenerateMesh = lambda self, detailMode=False, partManager=None: calls.append(["mesh", self.name, detailMode])
+C.Capacitor.ExportDynaMesh = lambda self, filePath: calls.append(["export", self.name, filePath])
+m = C.CapacitorManager()
+m.SetFolderPath(sys.argv[3])
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    m.ImportCapacitor(sys.argv[2])
+    m.ExportMeshes()
+print("RESULT " + json.dumps({"calls": calls, "modes": [c.meshGenerationMode for c in m.capacitors.values()],
+                              "log": buf.getvalue()}, ensure_ascii=False))
+"""
+CAP_HEAD = "*Capacitor,{n}\nLocation,0.0,0.0,0.0\nXSize,600\nYSize,300\nZSize,300\nNdi,27\ntdi,5\ntel,6\nepsilon,1660\nldi,170\n"
+CAP_MESHKEYS = "MeshPath,PackageInfoCap\nMeshSize,40\nMeshSizeSolder,20\nMeshSizeBody,20\nNumberofElementMLCC,20,10,3\n"
+EVOLVER = ["/opt/Evolver/evolver", "/opt/SmartTwinPreprocessor/Library/Evolver/evolver",
+           "/data/SmartTwinPreprocessor/Library/Evolver/evolver"]
+
+
+def kam(args, timeout=600):
+    """KAM 진입점(KooAutomatedModeller.py) — (종료 코드, 출력). 멈추면 (None, '시간 초과')."""
+    try:
+        r = subprocess.run([PY, "KooAutomatedModeller.py", *map(str, args)], cwd=GEN, capture_output=True, text=True,
+                           timeout=timeout)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        return None, "시간 초과({t}초) — 멈췄다".format(t=timeout)
+
+
+def a230_cap():
+    print("[A230 a230_cap] CAP 출력 — .k 경로 '\\\\'·메시 키 무시(늘 메시)·압전 키 없는 0 행렬 *MAT_ADD_PZELECTRIC")
+    d = BASE / "a230_cap"
+    d.mkdir()
+    text = (CAP_HEAD.format(n="C0603") + CAP_MESHKEYS + CAP_HEAD.format(n="C1005") + CAP_HEAD.format(n="CPZ") + CAP_MESHKEYS
+            + "dxx,2920\ndyy,2920\ndzz,168\npz33,8.56e-11\n*End\n")
+    p = write(d, "three.txt", text)
+    rc, got, log = child(CAPMESH_CHILD, p, d, timeout=60, cwd=d)
+    ok = rc == 0 and got is not None
+    check("메시 키 있음 C0603·없음 C1005·있음 CPZ: meshGenerationMode = [True, False, True] (예전엔 setter 가 늘 True)",
+          ok and got["modes"] == [True, False, True], (json.dumps(got, ensure_ascii=False) if got else log)[-600:])
+    want = [["mesh", "C0603", True], ["export", "C0603", str(d / "C0603_detail.k")],
+            ["mesh", "CPZ", True], ["export", "CPZ", str(d / "CPZ_detail.k")]]
+    check("ExportMeshes: 메시 키 없는 C1005 는 메시·.k 를 건너뛰고 알림 한 줄(예전엔 기본 크기 0.1 µm 로 메시 — gmsh 가 메모리를 다 씀)",
+          ok and [c for c in got["calls"] if c[1] == "C1005"] == []
+          and got["log"].count("C1005: 메시 키(MeshSize·MeshSizeSolder·MeshSizeBody·NumberofElementMLCC)가 없어 메시(.k)를 만들지 않는다") == 1,
+          (json.dumps(got, ensure_ascii=False) if got else log)[-600:])
+    check("  .k 경로 = os.path.join(작업 폴더, '<이름>_detail.k') — 작업 폴더 안(예전엔 '<작업 폴더>\\\\<이름>_detail.k' = 위 폴더의 이상한 이름)",
+          ok and got["calls"] == want, (json.dumps(got, ensure_ascii=False) if got else log)[-600:])
+    check("  압전 키 없는 C0603 만 ⚠️ 「0 행렬 *MAT_ADD_PZELECTRIC 을 그대로 쓴다」(MID 6) — 압전 키 있는 CPZ·메시 안 하는 C1005 는 없음",
+          ok and got["log"].count("0 행렬 *MAT_ADD_PZELECTRIC") == 1 and "⚠️ C0603: 압전 키(dxx…pz23)가 하나도 없어 유전체 MID 6" in got["log"],
+          (got or {}).get("log", log)[-600:])
+
+    # KAM CAP 진입점 끝까지(Evolver 필요) — 메시 키 없는 입력은 위 단위 판정이 건너뜀을 보였을 때만 돌린다(옛 코드는 gmsh 가 메모리를 다 쓴다)
+    if not any(os.path.exists(e) for e in EVOLVER) and not shutil.which("evolver"):
+        print("  (Surface Evolver 가 없어 KAM CAP 진입점 시험은 건너뜀)")
+        return
+    w = d / "mesh"
+    w.mkdir()
+    write(w, "cap.txt", CAP_HEAD.format(n="C0603") + CAP_MESHKEYS + "MaterialID,Solder,5\n*End\n")
+    rc, out = kam(["CAP", "cap.txt", w, "false"])
+    k = w / "C0603_detail.k"
+    odd = [n for n in os.listdir(d) if "\\" in n]
+    check("KAM CAP(메시 키 있음): 종료 코드 0 · 작업 폴더 안 C0603_detail.k · 위 폴더에 역슬래시 이름 파일 없음",
+          rc == 0 and k.exists() and not odd, f"rc={rc} odd={odd} " + out[-700:])
+    if k.exists():
+        deck = k.read_text(errors="replace")
+        check("  덱에 *MAT_ADD_PZELECTRIC(압전 키 없음 — 예전과 같은 0 행렬)·*END · 로그에 ⚠️ 압전 알림",
+              "*MAT_ADD_PZELECTRIC" in deck and deck.rstrip().endswith("*END") and "0 행렬 *MAT_ADD_PZELECTRIC" in out, out[-400:])
+    if ok and [c for c in got["calls"] if c[1] == "C1005"] == []:
+        w = d / "nomesh"
+        w.mkdir()
+        write(w, "cap.txt", CAP_HEAD.format(n="C1005") + "*End\n")
+        rc, out = kam(["CAP", "cap.txt", w, "false"], timeout=300)
+        files = os.listdir(w)
+        check("KAM CAP(메시 키 없음): 종료 코드 0 · STEP(C1005_detail.step) 만 · .k·gmsh 중간 파일 없음 · 알림(예전엔 0.1 µm 메시로 gmsh 폭주)",
+              rc == 0 and "C1005_detail.step" in files and not [n for n in files if n.endswith((".k", ".msh", ".geo"))]
+              and "메시(.k)를 만들지 않는다" in out, f"rc={rc} files={sorted(files)} " + out[-500:])
+
+
+ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap}
 
 
 def main():

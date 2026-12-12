@@ -181,11 +181,11 @@ mode("CAPACITOR", "MLCC 칩 커패시터(패드·터미널·솔더·유전체 �
          K("Ndi / tdi / tel / epsilon / ldi", "수", "-", "유전체 층 수·두께, 전극 두께, 비유전율, 마진 → 정전용량 계산"),
          K("swr / str / sbr / tens / sg / tilt", "실수", "-", "솔더 폭·두께·하단 비율, 표면장력, Evolver SG, 기울기"),
          K("lpw lph rpw rph piw pt cbw cbh cbt ...", "실수", "-", "패드·바디·터미널·배리어·피니시·솔더 세부 치수 약어"),
-         K("MeshSize / MeshSizeSolder / MeshSizeBody", "실수", "-", "하나라도 있으면 메시 생성"),
-         K("NumberofElementMLCC", "nx,ny,nz", "-", "MLCC 바디 분할"),
+         K("MeshSize / MeshSizeSolder / MeshSizeBody", "실수", "-", "하나라도 있으면 메시(.k) 생성 — 없으면 STEP 만"),
+         K("NumberofElementMLCC", "nx,ny,nz", "-", "MLCC 바디 분할 (이 키도 있으면 메시 생성)"),
          K("MeshPath", "폴더", "-", "메시 중간 파일 폴더"),
          K("MaterialID", "<부위>,<id>", "Pad1 Terminal2 Barrier3 Finish4 Solder5 Dielectric6 Electrode7 CeramicBody8", "부위별 재료 ID"),
-         K("dxx…dyz / px11… / py11… / pz11…", "실수", "-", "압전 유전·압전 행렬 성분"),
+         K("dxx…dyz / px11… / py11… / pz11…", "실수", "-", "압전 유전·압전 행렬 성분 — 하나도 없으면 0 행렬 *MAT_ADD_PZELECTRIC 이 들어가고 ⚠️ 알림"),
          K("LeftVoltageValue / RightVoltageValue", "실수", "-", "좌우 전압 상수"),
          K("LeftVoltageCurve / RightVoltageCurve … End", "시간,전압 줄", "-", "좌우 전압 곡선 (End 가 든 줄에서 끝)"),
      ],
@@ -194,7 +194,8 @@ mode("CAPACITOR", "MLCC 칩 커패시터(패드·터미널·솔더·유전체 �
                                 "같은 키를 두 번 쓰면 뒤 값이 이긴다."],
                        verify={"parser": "cap", "expect": {
                            "@len:capacitors": 1, "capacitors.1.name": "C0603", "capacitors.1.meshSize": 40.0}})],
-     notes=["Surface Evolver 는 작업 폴더 Library/Evolver → 상위 폴더 → PATH → 설치본(SIF 의 /opt/SmartTwinPreprocessor/Library/Evolver) 순으로 찾고, 작업 폴더에 Library/Evolver/evolver 링크를 만들어 거기서 계산한다. 못 찾으면 종료 코드 1.",
+     notes=["메시 키(MeshSize·MeshSizeSolder·MeshSizeBody·NumberofElementMLCC)가 하나도 없으면 .k 를 만들지 않는다 (2026-12-12 전에는 기본 크기 0.1 µm 로 메시를 시도해 gmsh 가 메모리를 다 썼다). .k 는 작업 폴더 안 <이름>_detail.k.",
+            "Surface Evolver 는 작업 폴더 Library/Evolver → 상위 폴더 → PATH → 설치본(SIF 의 /opt/SmartTwinPreprocessor/Library/Evolver) 순으로 찾고, 작업 폴더에 Library/Evolver/evolver 링크를 만들어 거기서 계산한다. 못 찾으면 종료 코드 1.",
             "산출물: <이름>_detail.step 등 STEP + PackageInfoCap 폴더 메시"],
      related=["PKG"])
 

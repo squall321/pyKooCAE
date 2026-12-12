@@ -44,8 +44,8 @@ sys.argv.append("Cap0603Mesh.txt")
 
 ### 2-2. 설정 텍스트 파일 구조
 
-`CapacitorManager.ImportCapacitor`가 파싱한다(`occProject/Generators/KooODBCADManager/Capacitor.py:2072-2461`). 형식은 CSV(`,` 구분), `#`으로 시작하는 줄은 주석으로 무시(`:2078`, `:2205`).
-빈 줄은 블록 밖·안 어디서나 건너뛰고, 블록 밖의 다른 글줄은 ⚠️ 와 함께 건너뛴다. `*Capacitor`·`*End` 가 아닌 최상위 `*` 키워드는 🔴 종료 코드 1 이다(`:2455-2461`). 2026-12-12 전에는 블록 밖 빈 줄(첫 줄 빈 줄, `**endscript` 뒤 빈 줄 등)·글줄·모르는 키워드에서 멈췄고(무한 루프), 블록 안 빈 줄을 파일 끝으로 알아 그 뒤 키와 블록을 말없이 버렸다.
+`CapacitorManager.ImportCapacitor`가 파싱한다(`occProject/Generators/KooODBCADManager/Capacitor.py:2072-2467`). 형식은 CSV(`,` 구분), `#`으로 시작하는 줄은 주석으로 무시(`:2078`, `:2205`).
+빈 줄은 블록 밖·안 어디서나 건너뛰고, 블록 밖의 다른 글줄은 ⚠️ 와 함께 건너뛴다. `*Capacitor`·`*End` 가 아닌 최상위 `*` 키워드는 🔴 종료 코드 1 이다(`:2461-2467`). 2026-12-12 전에는 블록 밖 빈 줄(첫 줄 빈 줄, `**endscript` 뒤 빈 줄 등)·글줄·모르는 키워드에서 멈췄고(무한 루프), 블록 안 빈 줄을 파일 끝으로 알아 그 뒤 키와 블록을 말없이 버렸다.
 
 파일 레벨 구조:
 
@@ -77,7 +77,7 @@ sys.argv.append("Cap0603Mesh.txt")
 
 `MaterialID`의 `<부위>` 값: `Pad`, `Terminal`, `Barrier`, `Finish`, `Solder`, `Dielectric`, `Electrode`, `CeramicBody` (`:2243-2258`). 미지정 시 기본값은 각각 1,2,3,4,5,6,7,8 (`:2172-2179`).
 
-`MeshSize`/`MeshSizeSolder`/`MeshSizeBody`/`NumberofElementMLCC` 중 하나라도 있으면 `meshGenerationMode=True`로 설정된다(`:2228`, `:2231`, `:2234`, `:2237`). 다만 이 플래그는 어디서도 읽지 않아 메시를 켜고 끄지 못한다 — `GenerateCapacitor` 는 키가 없어도 늘 `ExportMeshes` 로 `.k` 를 만들고, 빠진 값은 `MeshSize`·`MeshSizeSolder`·`MeshSizeBody` 0.1, `NumberofElementMLCC` 10,5,3, `MeshPath` 작업 폴더다 (`ImportCapacitor` 의 기본값과 `SetMeshSize` 등 무조건 호출, `CapacitorManager.ExportMeshes`).
+`MeshSize`/`MeshSizeSolder`/`MeshSizeBody`/`NumberofElementMLCC` 중 하나라도 있으면 메시(`.k`)를 만든다(`meshGenerationMode=True` — `:2228`, `:2231`, `:2234`, `:2237` 에서 정해 `:2456` 에서 커패시터에 둔다). 하나도 없으면 `ExportMeshes` 가 「<이름>: 메시 키(…)가 없어 메시(.k)를 만들지 않는다 — STEP 만」 알림 뒤 그 커패시터를 건너뛴다(`:2489-2491`, 도움말 「하나라도 있으면 메시 생성」). `MeshPath` 만으로는 메시를 켜지 않는다. 빠진 값의 기본은 `MeshSize`·`MeshSizeSolder`·`MeshSizeBody` 0.1(입력 단위 µm), `NumberofElementMLCC` 10,5,3, `MeshPath` 작업 폴더다. 2026-12-12 전에는 `SetMeshSize` 등 setter 가 플래그를 늘 True 로 덮어 키가 없어도 기본 크기 0.1 µm 로 메시를 만들었다 — 서버의 STEP 용 입력(`Cap0603.txt`·`Cap1005.txt` 꼴)에서 gmsh 가 패드 하나를 10분 동안 RSS 8.8 GB 까지 키웠다.
 
 ### 2-4. MLCC 단면 형상 파라미터
 
@@ -201,7 +201,7 @@ python KooAutomatedModeller.py CAP Cap0603Mesh.txt
 2. **파싱** `ImportCapacitor`(`Capacitor.py:2072-2452`): 줄 단위로 읽어 `*Capacitor` 블록마다 형상·메시·재료·전압 변수를 채우고, `AddCapacitorbySize`로 `Capacitor` 객체를 만들어 `self.capacitors` 딕셔너리에 누적한다(`:2433`, `:2061-2070`). 각 객체에 위치/메시/재료/압전/전압 설정을 적용(`:2434-2451`).
 3. **형상 생성** `GenerateCapacitors`(`:2454-2459`): 각 커패시터에 `MakeMLCC(detailMode)`를 호출(`:2458`)하여 OCC 솔리드를 만든다.
 4. **STEP 내보내기** `ExportShapes`(`:2463-2468`): 각 커패시터의 `WriteCapFile(...)` 호출(`:2467`). `WriteCapFile`은 좌/우 솔더(`MakeLeftSolder`/`MakeRightSolder`)와 MLCC 본체(`MakeMLCCShape`)를 컴파운드로 합치고(`:1432-1437`), `scaling_factor = 0.001`로 축소 변환 후(`:1440-1447`) STEP으로 기록한다(`:1450-1459`). `detailMode=True`면 `_cd.step`(유전체)·`_ce.step`(전극) 파일도 추가 출력한다(`:1461-1473`).
-5. **메시 내보내기** `ExportMeshes`(`:2470-2482`): `SetDynaScript`로 `**addscript` 내용을 주입(`:2474`)하고 `GenerateMesh`로 gmsh 기반 메시를 생성(`:2475`), `ExportDynaMesh`로 `.k` 파일을 기록한다(`:2480`).
+5. **메시 내보내기** `ExportMeshes`(`:2485-2501`): 메시 키가 없는 커패시터는 알림 뒤 건너뛰고(`:2489-2491`), `SetDynaScript`로 `**addscript` 내용을 주입하고 `GenerateMesh`로 gmsh 기반 메시를 생성, `ExportDynaMesh`로 작업 폴더 안 `<name>_detail.k` 를 기록한다(`:2496`, `:2499`).
 
 메시 생성 `GenerateMesh`(`Capacitor.py:1606-1622`)는 패드/피니시/배리어/터미널/솔더 메시를 순차 생성하고(`:1607-1611`), `detailMode=False`면 세라믹 바디를 통메시로(`:1612-1613`), `detailMode=True`면 전극-유전체 적층 메시를 생성한다(`:1621-1622`). 개별 부위는 `KooMeshManagerGMSH.mesh_shape`로 메시화된다(예: 패드 `:1630-1643`).
 
@@ -216,23 +216,23 @@ python KooAutomatedModeller.py CAP Cap0603Mesh.txt
 | STEP 형상 | 항상 | `<name>_detail.step` (detailMode=True 기본), `WriteCapFile` `:1452-1459` |
 | 유전체 STEP | detailMode=True | `<name>_detail_cd.step` `:1461-1468` |
 | 전극 STEP | detailMode=True | `<name>_detail_ce.step` `:1462,1469-1473` |
-| LS-DYNA 메시 | 항상 | `<folderPath>\<name>_detail.k` `ExportMeshes` `:2476-2480` |
+| LS-DYNA 메시 | 메시 키가 하나라도 있을 때 | `<작업 폴더>/<name>_detail.k` `ExportMeshes` `:2489-2499` |
 | gmsh 중간 파일 | 메시 생성 시 | `MeshPath`로 지정된 경로 |
 
-출력 폴더는 `SetFolderPath`로 설정된 현재 작업 디렉터리다(`:2202`, `:2464`, `:2471`). 파일 경로는 Windows 구분자(`\\`)로 조립된다(`:2477-2479`).
+출력 폴더는 `SetFolderPath`로 설정된 현재 작업 디렉터리다. `.k` 경로는 `os.path.join` 으로 조립한다(`:2496-2498` — 2026-12-12 전에는 Windows 구분자 `\\` 를 붙여 리눅스에서는 작업 폴더 밖에 써졌다, 6절).
 
 ---
 
 ## 6. 주의사항 · 한계
 
-- **경로 구분자**: 출력 파일 경로가 `folderPath + "\\" + ...` 형태로 하드코딩되어 있다(`Capacitor.py:2477-2479`). Linux 에서는 역슬래시가 경로 구분자가 아니라 파일 이름의 한 글자라, `.k` 는 작업 폴더 **안이 아니라 그 위 폴더**에 `<작업 폴더 이름>\<name>_detail.k` 라는 이름으로 써진다(예: 작업 폴더 `/data/job1` → `/data/job1\C0603_detail.k` = `/data` 안의 파일 `job1\C0603_detail.k`). STEP 은 상대 이름으로 써서 작업 폴더에 바로 생긴다 (`CapacitorManager.ExportMeshes`·`Capacitor.WriteCapFile`). 이 경로를 돌리는 시험은 없다.
+- **경로 구분자(2026-12-12 고침)**: 예전에는 `.k` 경로를 `folderPath + "\\" + ...` 로 조립해, Linux 에서는 역슬래시가 파일 이름의 한 글자가 되어 `.k` 가 작업 폴더 **안이 아니라 그 위 폴더**에 `<작업 폴더 이름>\<name>_detail.k` 라는 이름으로 써졌다(예: 작업 폴더 `/data/job1` → `/data` 안의 파일 `job1\C0603_detail.k`). 지금은 `os.path.join` 이라 작업 폴더 안에 생긴다(`Capacitor.py:2496-2498`) — tests/test_pre_deferred_k6.py [a230_cap] 가 KAM CAP 진입점으로 확인하고, 같은 입력의 덱은 옛·새 바이트 같다. STEP 은 원래 작업 폴더에 생긴다.
 - **단위계**: 입력 치수는 µm 로 쓰는 것이 규약이다(도움말 CAPACITOR 키 표 「예제 단위 µm」, `Capacitor.Set0603` 이 600·300·300). `WriteCapFile`에서 STEP만 `scaling_factor=0.001`로 축소되어(`:1440`) mm 값으로 나가고, `.k` 메시는 축소 전 형상(`shapePads`·`shapeSolders`)으로 만들어 입력 단위(µm) 그대로다 (`Capacitor.WriteCapFile`·`GeneratePadMesh`·`GenerateSolderMesh` — 메시·`ExportDynaMesh` 에 배율 없음).
 - **중복 키 덮어쓰기**: 동일 키를 여러 번 쓰면 마지막 값만 반영된다(`SetProperties` 단순 대입, `:390-395`). 예제 파일의 `swr/str/sbr` 중복이 이에 해당.
 - **`**addscript` 옵션**: `LSDyna`만 지원하며 그 외는 무시된다(`:2099-2102`).
 - **알 수 없는 키**: 오류 없이 "Unknown Property" 출력 후 무시(`:2429-2430`) — 오타 시 조용히 누락될 수 있음.
 - **displayMode 인자**: 커패시터 경로에서는 사용되지 않는다. 단, `GUI`/`start_display`는 `__main__` 경로(`:2491-2517`)에서만 호출되며, `QT_QPA_PLATFORM=offscreen`이면 디스플레이를 건너뛴다(`:2514-2516`).
 - **gmsh 의존**: 메시 생성은 `KooMeshManagerGMSH`(`:1630` 등)에 의존하므로 gmsh 바이너리(예: `dist/Capacitor/Library/gmsh-*`)가 필요하다.
-- **압전/전압 데이터 활용 범위**: 압전 행렬은 유전체 MID 의 `*MAT_ADD_PZELECTRIC` 로, 전압 값·곡선은 `0V`(왼쪽)·`xV`(오른쪽) 절점 셋의 `*BOUNDARY_PZEPOT`(곡선이면 `*DEFINE_CURVE` 를 만들어 그 LCID 로)으로 `.k` 에 나간다. 전압 카드는 전극·유전체 적층 메시(`detailMode=True` — `GenerateCapacitor` 기본)에서 만든다. 압전 키를 하나도 주지 않아도 `ImportCapacitor` 가 `SetPiezoelectricMaterial` 을 늘 불러 0 행렬 `*MAT_ADD_PZELECTRIC` 이 들어간다 (Capacitor.py `SetPiezoelectricMaterial`·`GenerateElectrodeDielectricMesh`·`ExportDynaMesh`, KooMaterial.py `KooMaterialAddPZElectric`, KooBoundaryNode.py `KooBoundaryPZEPOT`). 이 카드로 LS-DYNA 압전 해석을 돌린 기록은 없다 — LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
+- **압전/전압 데이터 활용 범위**: 압전 행렬은 유전체 MID 의 `*MAT_ADD_PZELECTRIC` 로, 전압 값·곡선은 `0V`(왼쪽)·`xV`(오른쪽) 절점 셋의 `*BOUNDARY_PZEPOT`(곡선이면 `*DEFINE_CURVE` 를 만들어 그 LCID 로)으로 `.k` 에 나간다. 전압 카드는 전극·유전체 적층 메시(`detailMode=True` — `GenerateCapacitor` 기본)에서 만든다. 압전 키를 하나도 주지 않아도 `ImportCapacitor` 가 `SetPiezoelectricMaterial` 을 늘 불러 0 행렬 `*MAT_ADD_PZELECTRIC` 이 들어간다 (Capacitor.py `SetPiezoelectricMaterial`·`GenerateElectrodeDielectricMesh`·`ExportDynaMesh`, KooMaterial.py `KooMaterialAddPZElectric`, KooBoundaryNode.py `KooBoundaryPZEPOT`). 이 카드로 LS-DYNA 압전 해석을 돌린 기록은 없다 — LS-DYNA 실행 확인 필요(C-1, 라이선스 만료). 지금 판은 0 행렬 카드를 그대로 두고, 메시를 만들 때 「⚠️ <이름>: 압전 키(dxx…pz23)가 하나도 없어 유전체 MID <n> 에 0 행렬 *MAT_ADD_PZELECTRIC 을 그대로 쓴다」 알림을 낸다(`:2457-2459`). 압전 키가 없을 때 카드를 뺄지는 LS-DYNA 수용 확인 뒤 사용자 결정.
 
 ---
 
@@ -243,4 +243,4 @@ python KooAutomatedModeller.py CAP Cap0603Mesh.txt
 - 파서 `ImportCapacitor`(`Capacitor.py:2072-2452`), 형상 생성 `MakeMLCC`(`:755`), STEP 출력 `WriteCapFile`(`:1428`), 메시 출력 `GenerateMesh`/`ExportDynaMesh`(`:1606`, `:2007`)가 모두 구현되어 있다.
 - 실제 예제 입력 파일이 배포 디렉터리에 포함되어 있다(`occProject/Generators/dist/Capacitor/Cap0603*.txt`, 6종).
 
-단, 본 KAM 진입점(`GenerateCapacitor`)을 부르는 곳은 KAM `__main__` 의 `CAPACITOR`/`CAP` 분기뿐이다 — 이 리포의 KooChainRun·`Runner/` 에는 KAM 을 부르는 코드가 없어 scenario.json 등 상위 자동화 파이프라인과는 연동되지 않는다(`git grep KooAutomatedModeller` 결과에 KooChainRun·Runner 없음). 소스 내 다른 호출 예시는 주석 처리된 개발용 블록(`KooAutomatedModeller.py:718-723`)과 `Capacitor.py:__main__`(`:2491-2504`) 형태로만 존재한다. 커패시터 생성을 끝까지 돌리는 시험은 없고, 시험은 도움말 사례의 `*Capacitor` 블록 읽기만 본다(test_cli_help.py `test_kam`).
+단, 본 KAM 진입점(`GenerateCapacitor`)을 부르는 곳은 KAM `__main__` 의 `CAPACITOR`/`CAP` 분기뿐이다 — 이 리포의 KooChainRun·`Runner/` 에는 KAM 을 부르는 코드가 없어 scenario.json 등 상위 자동화 파이프라인과는 연동되지 않는다(`git grep KooAutomatedModeller` 결과에 KooChainRun·Runner 없음). 소스 내 다른 호출 예시는 주석 처리된 개발용 블록(`KooAutomatedModeller.py:718-723`)과 `Capacitor.py:__main__`(`:2491-2504`) 형태로만 존재한다. 커패시터 생성을 끝까지 돌리는 시험은 tests/test_pre_deferred_k6.py [a230_cap] 하나다 — Surface Evolver 가 있으면 KAM CAP 진입점을 메시 키 있음·없음 두 입력으로 돈다. 도움말 사례의 `*Capacitor` 블록 읽기는 test_cli_help.py `test_kam` 이 본다.
