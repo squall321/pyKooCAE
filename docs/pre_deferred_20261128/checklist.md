@@ -122,7 +122,7 @@
 - [x] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S → **11-30: SIF 안 VERSION 첫 줄 v142(KooSlurm 정규식으로 읽힘), 판 해시·release.json 만듦, 헤드 교체**
 - [x] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21 → **502515a — --jobs=${NUITKA_JOBS:-8}(기본 그대로)**
 - [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S · C4 c44121a — test_result_return SIF 모드(호스트 전용 12개 건너뜀). pytest·pyDOE·gmsh 는 남음(일부)
-- [ ] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M
+- [x] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M → **D1 커밋 19(b6ac6f3d~fa4b5de6) — 「확인 필요」 243곳 → 사실로 198(근거 파일·시험·커밋) · 까닭 붙여 열어 둠 34(그중 문구 남은 21: C-1 LS-DYNA 11·C-2 노드 3·사용자 결정 1·원본 자료 없음 6) · 표현만 4. 낡은 표기(KCR 명령 9→25·ICPower·REMESH·낙하 g 판정·√1000 등), 옵션 표를 도움말(정본)에 맞춤(DROP·DWI·DTI·environment, DWI YoungsModulus* 키 이름), docs 체크 상자 55**
 - [ ] A79 낡은 메모리 표기 · S
 - [x] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh → **502515a(build_without·build_all_312·build_KooChainRun_312 가 시작 때 커밋을 잡아 lib/<모듈>/BUILD_COMMIT) + BuildSmartTwinPreprocessor.sh(백업 .bak-20261201-bc)가 그것을 판 글자·release.json 에 — 셋 같으면 그 커밋, 다르면 KMM=…,KCR=…,KAM=…, 없으면 unknown(세 경우 set -euo pipefail 로 시험)**
 
@@ -285,6 +285,22 @@
 - [ ] A213 (M8 발견, 🔴 예전부터) 옵션 없는 *DEFINE_TABLE 이 그 곡선과 떨어져 나감 — KMM 은 *DEFINE_CURVE 를 곡선 매니저로, 표는 원문 꼬리에 써서 표끼리 붙고 곡선은 앞에 남음(R16 *DEFINE_TABLE Remark 6 은 표 바로 뒤에 곡선). 모든 KMM 출력(TRANSFORM 0 포함), 실제 덱 3450 중 48 파일·말뭉치 19번(표 8개). 재현 /data/battery_study/case_05b_phase2_pouch_elastic/04_materials_tempdep.k TRANSFORM 0 · S~M
 - [ ] A214 (M8 발견) IMPORT_MERGE_K 가 가져온 *DEFINE_CURVE 3 과 기준 덱 원문 *DEFINE_CURVE_FUNCTION 3 을 함께 써서 LCID 3 이 두 벌(rc 0·알림 없음) — 알림으로 할지 rc 3 으로 할지 B52 · S
 - [ ] A215 (M10 발견) CIDL 부모가 점 좌표계·_NODES 일 때 거울(국부 z 뒤집힘)·배율에서는 자식 좌표계가 정확히 따라가지 않음(A192 범위 밖) · S
+- [ ] A216 (D1 발견, 🔴 파괴적) KMM 옵션 파일 이름이 .txt 가 아니면 로그가 옵션 파일을 덮어씀 · S
+- [ ] A217 (D1 발견, 멈춤) KMM RemoveEmptySpace 가 값이 모두 9999 면 무한 루프 · KAM 블록 끝 EOF 무한 루프(→ A230) · S
+- [ ] A218 (D1 발견) KCR 러너 LS-DYNA ncpu 기본 32 대 submit --ntasks 기본 16, --ncpu-per-job 이 러너로 안 감 — environment.ncpu 가 없으면 코어 과할당 · S
+- [ ] A219 (D1 발견) KMM 소스 결함 묶음 — CNRB_SOLID PID 덮어쓰기, DECOMPOSE SeparateMaterials True 면 재질 빠짐, DIMTOL 셸 AttributeError·WEIBULL 을 LIST 로, MORPH 셸 ValueError, CNRB_BEAM &param → 0, WEAK_COUPLING 절점 겹치면 nan, TRANSFORM 'mirror' 뒤 공백이면 무시, CAD ContactKeyword 없으면 traceback, DEFEATURE 사각면 반쪽, MEX 다중 변수, RDC 셋 종류 무시, PVS 바닥판·g 가 ton-mm-s 고정, VIBRATION 뒤 이월 없음 · M
+- [ ] A220 (D1 발견) KMM 도움말 결함 — FEM_TO_IGA 9~14 인자 누락, DIMTOL NORM 셋째 값, RIGIDIFY 제목 「접촉에서 제외」, MORPH *MorphPID 모호, CAD 사례 S2S 안 나뉨, DECOMPOSE EmitGroupSets·GroupBoundaryPolicy 무동작인데 뜻이 적힘, kmm_catalog ICPower 사례가 UnitSystem,SI 에 ton-mm-s 값(두 번 환산 — tests/test_v131_modes.py:474 도) · S
+- [ ] A221 (D1 발견) KCR 도움말·주석 — --help environment 에 time_limit·scratch_run·strict_accumulation 없음, --help submit 에 --time-limit 없음, CumulativeScenarioRunner 머리 주석의 SIMULATION_AUTOMATION 낡음 · S
+- [ ] A222 (D1 발견) simulation_params.remesh_tetra 를 KCR 이 안 읽음(Examples/remesh_tetra README 의 scenario.json 발췌가 연결 안 된 꼴) · S
+- [ ] A223 (D1 발견, 보고만) 정의만 있고 안 쓰이는 것 — fibonacci angle_spacing·SEQ 별칭(generate_alias_sequential) — B28 정책 · S
+- [ ] A224 (D1 발견) VIBRATION 이 섞인 mode_sequence 는 진동 처리가 시퀀스 전체를 가져가 DROP 스텝이 자세 0/0/0·angle_source 말없이 무시 — B35 와 같이 · S
+- [ ] A225 (D1 발견) IMPORT_MERGE_K 로 IGA 덱을 가져오면 원문 IGA 카드가 🔴 rc 3 으로 빠짐 — 지원할지 B54 · M
+- [ ] A226 (D1 발견) RIGID_DROP_ENDTIME·PART_TRANSLATE 모드 문서 페이지 없음 · S
+- [ ] A227 (D1 발견, 시험) tests/iga_tests/test_iga_part.py 가 없는 ElementSolid 를 import 해 ImportError · tests/test_cli_help.py [KCR] 정규식 '(\w+)' 가 하이픈 명령 5 개를 놓쳐 25 중 20 만 봄·머리말 「32 모드」(지금 33) · S
+- [ ] A228 (D1 발견, 문서) KooRemapper 문서를 어느 SIF 판에 맞출지(extract-surface --thickness 필수 여부가 판마다 다름), explicit 제거 목록이 정본 §32 와 소스 runExplicit 에서 다름 · S
+- [ ] A229 (D1 발견, 다른 리포) KooD3plotReader — d3plot 을 지운 런은 load_impactor_trajectory 가 궤적을 잃음 → bf 세션에 전달 · S
+- [ ] A230 (D1 발견, KAM) 소스 결함 13 — ImportCADManager 가 문자열을 리스트로 돌며 파일을 엶·Capacitor 경로 '\\'·meshGenerationMode 무시·0 행렬 PZELECTRIC·블록 끝 EOF 무한 루프·Rotation int()·ODB++ 호 방향 조건·U 줄 죽은 조건·안 쓰는 키·inch 배율·update_thread·import 시 re-exec·기한 0시. 문서 결정 — :NNN 줄 번호 일괄 갱신, aptest·conformal 입력 커밋, *End 필수 주의, airmesh 「종료 코드 늘 0」 표현, ImportCADManager 예시 · M
+- [ ] A231 (D1 발견, 문서) 매뉴얼의 file:line 인용 대부분이 옛 판 기준(전면 갱신 안 함) · M
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -323,6 +339,7 @@
 - [x] M8 → main(acf7b177 — 12-11 같은 에이전트로 이어 새 main 위로 얹음, test_pre_deferred_* 35개 포함 회귀 46·바이트 대조 578(예상 밖 0)·말뭉치 통과, C9 위에서 다시 시험)
 - [x] S1(PK-RL1·PK-RL3, 별도 문서 docs/design_study_20261212) → main(0e1ed40d)
 - [x] M10 → main(02c0a333 — S1 위로 얹음, cli_help_kcr 한 곳 손으로 합침, 회귀 51·바이트 대조 예상 밖 0·말뭉치)
+- [x] D1(A78 문서) → main(fa4b5de6 — 문서만 19 커밋)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
@@ -384,6 +401,7 @@
 | B51 | (KCR 리뷰 K11) `health runner_config.json`(캠페인 판정)이 invalid 단계가 있어도 끝 코드 0 — 단계 폴더 하나로 주면 1 | 캠페인도 invalid 면 1 / 그대로 0(문구만 고침) | 그대로 + 문구(현행) |
 | B52 | (M8) IMPORT_MERGE_K 가 가져온 곡선 번호가 기준 덱 원문 곡선류(_FUNCTION·TABLE)와 겹칠 때 | ⚠️ 알림만 / 🔴 rc 3 / 가져온 쪽 번호를 밀기 | 알림(보수적, M9 가 우선 알림으로) |
 | B53 | (M10) preserve_includes 가 이제 scenario.json 에서 실제로 켜짐 — 보존 인클루드는 모드 덱에 안 들어가(A87) 그 인클루드 파트를 요소가 쓰면 rc 3, 다른 카드는 ⚠️ 뒤 LS-DYNA 덱에서 빠짐 | prepare 에서 막기 / 경고만(현행) / 모드 덱에 인클루드 넣기(설계) | 사용자 판단 |
+| B54 | (D1) IMPORT_MERGE_K 로 IGA 덱(*IGA_* 카드)을 가져오기 — 지금은 원문 IGA 카드가 🔴 rc 3 으로 빠짐 | 지원(번호 밀기·*PARAMETER_LOCAL 스코프) / 그대로 막음 + 문서 | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
