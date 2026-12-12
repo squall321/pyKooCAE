@@ -493,8 +493,10 @@ class KooDynaAdditionalManager:
             IBQ = KooDynaInt(firstLine[3],"")
             Q1 = KooDynaFloat(firstLine[4],1.5)
             Q2 = KooDynaFloat(firstLine[5],0.06)
-            QBVDC = KooDynaFloat(firstLine[6],"QM")
-            QW = KooDynaFloat(firstLine[7],"QM")
+            # QB/VDC·QW 빈 칸은 빈 칸으로 — R16 *HOURGLASS 기본값 「QM, 0.」·「QM」(QB = QM 의 값, VDC = 0). 예전엔 글자 'QM' 을 실수 칸에
+            # 써서 덱에 숫자 아닌 글이 들어갔다(미룬 일 A209 — 1월 첫 코드부터). 숫자를 적은 덱은 그 값 그대로
+            QBVDC = KooDynaFloat(firstLine[6],"")
+            QW = KooDynaFloat(firstLine[7],"")
             
             hourglass = self.CreateHourglass(HGID, IHQ, QM, IBQ, Q1, Q2, QBVDC, QW)         
             return hourglass        

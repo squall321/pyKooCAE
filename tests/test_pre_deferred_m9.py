@@ -10,6 +10,8 @@
   [A213] (M8 발견, 🔴 예전부터) 옵션 없는 *DEFINE_TABLE(_TITLE) 이 그 곡선과 떨어져 나갔다 — 곡선은 곡선 매니저 자리에, 표는 원문 꼬리에
          써서 표끼리 붙었다(R16 *DEFINE_TABLE Remark 6: 표 바로 뒤에 그 곡선이 차례로) → 덱에서 그 표 바로 뒤에 읽은 곡선을 표 차례로 붙여
          표 바로 뒤에 쓴다(_2D·_3D 등 번호로 가리키는 꼴은 그대로)
+  [A209] (리뷰 M04, 1월부터) *HOURGLASS 빈 QB/VDC·QW 를 실수 칸에 글자 'QM' 으로 썼다(R16 기본값 QM·0. — 빈 칸이 기본값) → 빈 칸은
+         빈 칸으로, 덱 숫자는 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -223,9 +225,42 @@ def a213():
           and [kw for kw, _ in defseq(out)].count("*DEFINE_TABLE") == 1, f"rc {rc} {defseq(out)}")
 
 
+
+# ── A209 *HOURGLASS 빈 QB/VDC·QW ──────────────────────────────────────────────────────────────────────────────────
+def hg_fields(t):
+    """*HOURGLASS 데이터 줄 → {HGID: [칸 1~8 글(10칸)]}."""
+    return {R.try_(lambda: int(r[:10]), -1): [r[k:k + 10] for k in range(0, 80, 10)] for kw, rows in C.blocks_like(t, "*HOURGLASS")
+            if kw == "*HOURGLASS" for r in rows}
+
+
+def a209():
+    print("[A209] *HOURGLASS 빈 QB/VDC·QW 는 빈 칸으로(R16 기본값 QM·0.) — 실수 칸에 글자 'QM' 을 쓰지 않는다")
+    hg = ("*HOURGLASS\n" + f10(1, 6, 0.1) + "*HOURGLASS\n" + f10(2, 4, 0.05, "", 1.5, 0.06, 0.02, 0.03)
+          + "*HOURGLASS\n" + f10(3, 4, 0.05, "", 1.5, 0.06, "", 0.04))
+    d, rc, log = R.run("a209_t0", {"model.k": R.cube_deck(hg)})
+    out = R.read(d, "model_trans.k")
+    f = hg_fields(out)
+    check("[A209] HGID 1(QB/VDC·QW 빈 칸): 출력도 빈 칸, 'QM' 글 없음", rc == 0 and 1 in f and f[1][6].strip() == "" and f[1][7].strip() == ""
+          and "QM" not in out, f"rc {rc} {f.get(1)}")
+    check("[A209] HGID 2(0.02·0.03): 덱 값 그대로", 2 in f and R.try_(lambda: (float(f[2][6]), float(f[2][7])), None) == (0.02, 0.03), f"{f.get(2)}")
+    check("[A209] HGID 3(QB 빈 칸·QW 0.04): 빈 칸과 값", 3 in f and f[3][6].strip() == "" and R.try_(lambda: float(f[3][7]), None) == 0.04,
+          f"{f.get(3)}")
+    # 예전 KMM 출력(실수 칸에 'QM')을 다시 읽어도 빈 칸으로 — 누적 체인에서 앞 단계 덱이 그 꼴이다
+    old = "*HOURGLASS\n" + f10(1, 6, 0.1, "", 1.5, 0.06, "QM", "QM")
+    d, rc, log = R.run("a209_oldqm", {"model.k": R.cube_deck(old)})
+    f = hg_fields(R.read(d, "model_trans.k"))
+    check("[A209] 예전 출력의 'QM' 글을 다시 읽으면 빈 칸으로 쓴다(rc 0)", rc == 0 and 1 in f and f[1][6].strip() == f[1][7].strip() == "",
+          f"rc {rc} {f.get(1)}")
+    # 낙하 덱(DropSet.k)에도
+    d, rc, log = R.run("a209_drop", {"model.k": R.cube_deck(hg)}, R.drop([0]))
+    decks = R.dropsets(d)
+    check("[A209] DROP 덱에도 'QM' 글 없음·HGID 1 빈 칸", rc == 0 and len(decks) == 1 and "QM" not in decks[0]
+          and hg_fields(decks[0]).get(1, [""] * 8)[6].strip() == "", f"rc {rc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213):
+    for f in (a208, a213, a209):
         if only and f.__name__ not in only:
             continue
         try:
