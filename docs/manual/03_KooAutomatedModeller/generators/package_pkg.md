@@ -69,17 +69,29 @@
 | `Length` | xLen, yLen[, matID] | 레이어 평면 크기 + 파트 생성 | PackageGenerator.py:550-564 |
 | `Thickness` | t | 두께 (누적 z에 가산) | PackageGenerator.py:340-345 |
 | `MaterialID` | id | 레이어 재료 ID | PackageGenerator.py:346-347 |
-| `MeshGenerationType` | type[, meshType] | 메시 생성 켬(`Solid` 등) + 메시 형상(기본 `Hexa`/`Tetra`) | PackageGenerator.py:565-573 |
+| `MeshGenerationType` | Solid\|Shell[, Hexa\|Tetra\|ConformalHexa] | 메시 생성 켬 + 메시 형상(meshType 을 빼면 `Hexa` — `Warped`·`SolderJointWarped` 층은 `Tetra`) | PackageGenerator.py:565-573, kam_catalog.py PKG |
 | `MeshPath` | path | 메시 출력 하위 경로 | PackageGenerator.py:574-577 |
 | `MeshSizeInPlane` | size | 평면 메시 크기 | PackageGenerator.py:578-581 |
 | `NumberofElementinXDirection` | n | X방향 요소 수 | PackageGenerator.py:582-583 |
 | `NumberofElementinYDirection` | n | Y방향 요소 수 | PackageGenerator.py:584-585 |
 | `NumberofElementinThickness` | n | 두께방향 요소 수 | PackageGenerator.py:332-335 |
+| `ConformalBufferThickness` | t | ConformalHexa 인접 층 사이 Tetra 버퍼 두께 | PackageGenerator.py `ImportPackage`, kam_catalog.py PKG |
+| `Cylinder` | x, y, r[, Shell\|Solid\|Composite][, matID] | 원통 피처(솔더볼 등) — 층 안에 여러 줄 | PackageGenerator.py `ImportPackage`, kam_catalog.py PKG |
+| `Box` | x, y, xLen, yLen[, ...] | 사각 피처. x,y 는 모서리 시작점(꼭짓점 2쌍 아님) | PackageGenerator.py `ImportPackage`, kam_catalog.py PKG |
 
-> SolderJoint/Warped 레이어 전용 키워드(`SMD`, `NSMD`, `Box`, `SurfaceTension`, `Gravity`,
-> `MisalignmentAngle`, `WarpageVariables` 등)는 별도 분기에서 파싱된다
-> (PackageGenerator.py:236-410, 411-525). 위 표는 일반 `Defined` 레이어의 대표 키워드만 정리한 것이며,
-> 전체 목록은 코드의 각 `elif svector[0] == ...` 분기를 참고할 것. (전수 정리는 **확인 필요**)
+> 위 표는 `Defined` 층의 대표 키워드다. `ImportPackage` 가 층 꼴마다 읽는 키 전체는 다음과 같고, 목록에 없는 키는
+> 알림 없이 무시된다 (PackageGenerator.py `ImportPackage` 의 층 꼴별 분기).
+> - `Defined`: 위 표 + `CrackBox`(…`EndCrackBox`)·`RectangleTube`·`RectangleCircleCut`·`RectangleFilletCut`(…`EndRectangleFilletCut`)·
+>   `Image`·`Part`(`Polynomial`·`PolynomialCut`·`PolynomialSweep`·`ShieldCan…`)·`STLFile`·`StepFile`·`MSHFile`·`DetailSolder`·
+>   이름에 `NodeSet`·`SegmentSet` 이 든 키. 도형 키는 이름에 그 낱말이 들어 있으면(대소문자 무시) 그 도형으로 읽는다.
+> - `SolderJointWarped`: `WarpageVariables`·`WarpageVariablesTop`·`Location`·`LocationMisalignment`·`Length`·`Thickness`·
+>   `MaterialID`·`MeshGenerationType`·`MeshPath`·`MeshSizeInPlane`·`NumberofElementinThickness`·`ConformalBufferThickness`·
+>   `DetailSolder`·`MisalignmentAngle`·`SurfaceTension`·`Gravity`·`Density`·`Force`·`SMD`·`NSMD`.
+> - `Warped`: `WarpageVariables`·`Location`·`Length`·`Thickness`·`MaterialID`·`MeshGenerationType`·`MeshPath`·`MeshSizeInPlane`·
+>   `NumberofElementinX/YDirection`·`NumberofElementinThickness`·`ConformalBufferThickness`·`BoxWarpage`·`CylinderWarpage`.
+>
+> 그래서 `SurfaceTension`·`MisalignmentAngle`·`SMD`·`NSMD` 는 `*Layer,<이름>,SolderJointWarped` 층에서만 읽히고,
+> 3-1 예제의 `*Layer,SolderJoint`(genMode 없음 = `Defined`)에서는 무시된다.
 
 ## 3. 사용 예제
 
@@ -175,7 +187,7 @@ KooAutomatedModeller PKG SE110060_COIL_ABCO_277_mesh.txt none false
 1. **진입점 분기** — `mode == "PKG"`이면 `GeneratePackage(fileName, displayMode)` 호출
    (KooAutomatedModeller.py:797-798).
 2. **입력 경로 확인** — `inputFilePath = os.path.join(os.getcwd(), fileName)`; 파일 없으면
-   `"File not exist"` 출력 후 반환 (KooAutomatedModeller.py:120-125).
+   `File not exist: <경로>` 출력 후 종료 코드 1 (`GeneratePackage` — 2026-09-17 2b523813 전에는 반환, 종료 코드 0).
 3. **패키지 생성기 초기화 + 출력 파일명 결정** — `PackageUserdefined()` 생성,
    출력 STEP 이름은 입력 `.txt`의 확장자를 `.step`으로 치환
    (KooAutomatedModeller.py:127-131).
@@ -184,7 +196,8 @@ KooAutomatedModeller PKG SE110060_COIL_ABCO_277_mesh.txt none false
 5. **형상 생성** — `package.GenerateShapeList()`로 레이어별 형상 리스트 생성
    (KooAutomatedModeller.py:132; PackageGenerator.py:2765).
 6. **GUI 표시(선택)** — None이 아닌 형상이 있으면 `update_shape` 스레드로 표시하고,
-   `displayMode == True`일 때만 `start_display()`로 블로킹 (KooAutomatedModeller.py:133-146).
+   `displayMode == True`일 때만 `start_display()`를 부른다 (KooAutomatedModeller.py:133-146). KAM 은 모듈 첫머리에서
+   `QT_QPA_PLATFORM=offscreen` 을 늘 설정하므로 이 `start_display` 는 메시지만 출력하는 더미라 블로킹하지 않는다.
    `update_shape`는 `QT_QPA_PLATFORM == "offscreen"`이면 즉시 반환하여 헤드리스를 지원한다
    (KooAutomatedModeller.py:254-263).
 7. **출력 분기** — 첫 레이어의 `meshGenerationMode` 플래그로 결정 (KooAutomatedModeller.py:149-188):
@@ -206,12 +219,16 @@ PackageWarpageLayer.py:86 참조).
 
 - **출력 형식은 입력에 따라 자동 결정**된다. `MeshGenerationType`이 하나라도 있으면 `.k`(메시),
   없으면 `.step`(CAD)로 갈린다. 첫 레이어(`layerList[0]`)의 플래그로 분기하므로
-  레이어별로 메시/비메시를 섞으면 의도와 다른 출력이 날 수 있다 (KooAutomatedModeller.py:149, 185). (혼합 시 동작 **확인 필요**.)
+  레이어별로 메시/비메시를 섞으면 의도와 다른 출력이 날 수 있다 (KooAutomatedModeller.py:149, 185). 섞으면 이렇게 된다 —
+  첫 층이 메시면 메시 키 없는 층은 `CreatePartsforPackage` 가 건너뛰어 `.k` 에 파트가 없다(알림 없음). 첫 층이 메시가
+  아니면 메시 키 있는 층도 `GenerateShapeList` 에서 메시를 만들지만 `.k` 는 쓰지 않고 `.step` 하나만 나간다. 층의 메시
+  플래그는 `MeshGenerationType`·`MeshPath`·`MeshSizeInPlane`·`NumberofElementinThickness` 중 하나만 있어도 켜진다
+  (PackageGenerator.py `CreatePartsforPackage`·`GenerateShapeList`, PackageLayer 의 setter). 섞은 입력을 돌린 시험은 없다.
 - **입력 파일은 현재 작업 디렉토리 기준**으로 찾는다. 절대경로가 아니라면 실행 위치 또는
   `argv[3]` 작업 디렉토리 설정에 주의 (KooAutomatedModeller.py:120-125, 776-782).
-- **헤드리스 실행** 시 `QT_QPA_PLATFORM=offscreen` 환경변수가 필요하다. 미설정 시
-  `start_display()` 경로(GUI)로 들어가면 디스플레이가 없으면 실패할 수 있다
-  (KooAutomatedModeller.py:255-256, 143-145).
+- **헤드리스 실행**에 따로 설정할 것은 없다. KAM 이 모듈 첫머리에서 `QT_QPA_PLATFORM=offscreen` 을 늘 설정해
+  (첫 커밋 08ce9639 부터) 표시 함수가 더미가 되므로 디스플레이 없이도 `start_display()` 에서 멈추거나 실패하지 않는다
+  (KooAutomatedModeller.py 모듈 첫머리·`update_shape`).
 - **라이선스/실행 게이트**: `__main__`에 IP 화이트리스트 검사와 만료일(2027-12-31) 검사가 있어
   등록되지 않은 IP에서는 즉시 종료한다 (KooAutomatedModeller.py:340-386). 자동화 환경에서
   실행 시 이 게이트를 통과해야 한다.
@@ -219,7 +236,8 @@ PackageWarpageLayer.py:86 참조).
 - `Examples/automatedmodeller/check_cylinders.py`는 `from KooAutomatedModeller import KooAutomatedModeller`
   클래스 API(`SetMode`, `ReadInputFile`)를 가정하나, `KooAutomatedModeller.py`에는 해당 클래스/메서드가
   존재하지 않는다(`grep` 결과 무). 실제 진입점은 본 문서가 다루는 `sys.argv` CLI이며,
-  해당 예제 스크립트의 동작 여부는 **확인 필요**.
+  해당 예제 스크립트는 첫 import 에서 ImportError 로 멈춘다(모듈의 최상위 이름이 함수뿐). 이 스크립트는 리포(git)에도 없다
+  (서버 작업 트리에만 있음 — [examples.md](../examples/examples.md) 1절).
 - `*Material` 디렉티브의 재료 파일은 설정 파일과 같은 폴더에서 찾는다
   (PackageGenerator.py:181-183). 위 예제(3-1)는 동일 폴더의 `Material.txt`를 참조한다.
 
@@ -234,6 +252,6 @@ PackageWarpageLayer.py:86 참조).
   (`Examples/ODB/PackageExported/*.txt`)이 모두 존재.
 - **미구현/스텁**: 동일 파일의 DOE 관련 모드(`GenerateDOEforLSDYNA`, `LSDYNADOE`)는 스텁
   (KooAutomatedModeller.py:107-108, 799-800).
-- **확인 필요**: Nastran/ANSYS/ABAQUS/OBJ 추가 출력은 코드에 있으나 주석 처리되어 비활성
-  (KooAutomatedModeller.py:167-183); 레이어별 메시/비메시 혼합 동작; `check_cylinders.py`가
-  가정한 클래스 API의 실존 여부.
+- **비활성·한계**: Nastran/ANSYS/ABAQUS/OBJ 추가 출력은 코드에 있으나 주석 처리되어 비활성
+  (KooAutomatedModeller.py:167-183); 레이어별 메시/비메시 혼합은 첫 층 플래그 하나로 갈려 — 첫 층이 메시면 비메시 층이 `.k` 에서 빠지고, 아니면 `.k` 가 아예 나오지 않는다(5절);
+  `check_cylinders.py`가 가정한 클래스 API는 없다(5절).

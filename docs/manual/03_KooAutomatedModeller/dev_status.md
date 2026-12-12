@@ -41,8 +41,8 @@ KAM 자체는 얇은 디스패처이며, 실제 형상·메쉬 생성 로직은 
 | `argv[3]` | `workdir` | 작업 디렉터리. `none`이면 무시, 그 외엔 `os.chdir(cwd/workdir)` | `:776-782` |
 | `argv[4]` | `displayMode` | `false`면 비표시, 그 외면 GUI 표시. 기본 `False` | `:783-788` |
 
-- 인자가 3개 미만(`len(sys.argv)<3`)이면 소스에 하드코딩된 디버그용 예시 argv로 대체된다 (근거: `:391-773`, 대부분 주석 처리). 정상 사용 시 모드+파일명을 반드시 넘겨야 한다.
-- 헤드리스 환경에서는 `QT_QPA_PLATFORM=offscreen`이 강제되고 GUI 함수가 더미로 치환된다 (근거: `:48, 82-99`). `displayMode=True`를 줘도 offscreen에서는 창이 뜨지 않는다 (`update_shape` offscreen 조기 반환 `:254-256`).
+- 인자가 3개 미만(`len(sys.argv)<3`)이면 소스에 하드코딩된 디버그용 예시 argv로 대체된다 (근거: `:391-773`, 대부분 주석 처리). `--help`(`-h`·`help`·`-help`·`/?`)는 그 전에 — re-exec·라이선스 게이트보다 먼저 — 도움말을 출력하고 종료 코드 0 이며, 컴파일 배포본은 인자 없이 불러도 도움말이다(be7475ef, 모듈 첫머리의 `handle_help` 호출). 정상 사용 시 모드+파일명을 반드시 넘겨야 한다.
+- KAM 은 환경과 상관없이 모듈 첫머리에서 `QT_QPA_PLATFORM=offscreen`을 설정하고 GUI 함수를 더미로 치환한다(첫 커밋 08ce9639 부터). `displayMode=True`를 줘도 창이 뜨지 않는다 (`update_shape` offscreen 조기 반환).
 
 ### 2-2. PKG 정의 파일 키워드 (`*Layer` 블록)
 
@@ -159,11 +159,11 @@ gmsh 를 찾는 차례(`KooMeshManagerGMSH._find_linux_gmsh`)는 `/opt/gmsh-4.14
 
 ## 5. 주의사항 · 한계
 
-- **라이선스/IP 게이트**: 실행 시 로컬 IP가 하드코딩 화이트리스트(`registered_ips`, `:340-345`)에 없으면 `exit(0)`로 즉시 종료된다 (근거: `:351-357`). 또한 시스템 시각이 `threshold_date = 2027-12-31`을 넘으면 종료된다 (`:366, 378-381`). 신규 환경/IP에서는 화이트리스트 등록이 선결 조건.
-- **Qt re-exec**: Linux에서 `LD_LIBRARY_PATH`(PyQt5 번들 Qt + `Library/OCC`)를 설정한 뒤 `os.execv`로 자기 자신을 재실행한다 (근거: `:22-46`). cwd에 `Library/OCC`가 있어야 OCC 로드가 안정적이다.
+- **라이선스/IP 게이트**: 실행 시 로컬 IP가 하드코딩 화이트리스트(`registered_ips`, `:340-345`)에 없으면 「Access denied」 와 함께 종료 코드 1 로 끝난다(2026-09-17 전에는 `exit(0)`, 310f3688). 또한 시스템 시각이 `threshold_date = 2027-12-31`(0시)을 넘으면 종료 코드 1 이다 (근거: `__main__` 의 `registered_ips`·`threshold_date` 검사). 계산 노드 대역 `192.168.122.x` 는 등록되어 있다(test_kam_fixes.py [IP]). 그 밖의 신규 환경/IP에서는 화이트리스트 등록이 선결 조건.
+- **Qt re-exec**: Linux 소스 실행은 `LD_LIBRARY_PATH`(PyQt5 번들 Qt + 있으면 `<작업 폴더>/Library/OCC`)를 설정한 뒤 `os.execv`로 자기 자신을 재실행한다 (근거: `:22-46`). 컴파일 배포본은 재실행을 건너뛴다(140a46dc). `Library/OCC` 는 폴더가 있을 때만 경로에 넣으므로 없어도 된다 — test_airmesh_regression.py T1·test_pre_deferred_k3/k4/k5 가 `Library/OCC` 없는 작업 폴더(`occProject/Generators`)에서 KAM 을 돌려 종료 코드 0 을 요구한다.
 - **다중 포맷 export 미동작**: Nastran/ANSYS/ABAQUS/OBJ export는 주석 처리 상태로 현재 LS-DYNA `.k`와 STEP만 실제 출력된다 (근거: `:167-183`).
 - **모드 토큰 대소문자**: 비교는 정확 일치(`PKG`, `PBA`, `PCB`, `ArrayPCB`, `CAPACITOR`/`CAP`, `LSDYNADOE`)다 (근거: `:789-800`). 소스 주석의 `LSDynaDOE` 표기(`:691`)는 실제 분기 토큰 `LSDYNADOE`(`:799`)와 다르므로 호출 시 대문자 사용.
-- **별도 SIF 없음**: Apptainer `.def`/`.sif` 전용 빌드는 확인되지 않음. KAM은 Nuitka standalone 바이너리로만 배포된다(6절). (확인 필요: 통합 SIF에 KAM이 포함되는지 여부는 별도 컨테이너 정의에서 확인.)
+- **전용 SIF 없음 — 통합 전처리 SIF 에 포함**: KAM 전용 Apptainer `.def`/`.sif` 는 없다. KAM은 Nuitka standalone 바이너리(6절)로 빌드되어 NFS 설치본 `/data/SmartTwinPreprocessor/lib/KooAutomatedModeller/` 와 통합 전처리 SIF(`SmartTwinPreprocessor.sif`) 안 `/opt/SmartTwinPreprocessor/bin/KooAutomatedModeller`(→ `lib/KooAutomatedModeller/KooAutomatedModeller.bin`)로 함께 나간다. Pre v142 SIF 의 그 실행 파일로 AIRMESH 사다리를 돌린 기록이 있다 (Examples/automatedmodeller/airmesh_ladder/README.md 「배포본 스모크」, test_pre_deferred_k1.py [A70]). SIF 를 굽는 스크립트는 리포 밖 serviceApptainers 의 `BuildSmartTwinPreprocessor.sh` 다.
 
 ---
 
@@ -181,6 +181,6 @@ gmsh 를 찾는 차례(`KooMeshManagerGMSH._find_linux_gmsh`)는 `/opt/gmsh-4.14
 | 빌드: Nuitka standalone 바이너리 | **구현됨** | `build_automatedmodeller_python3{10,12,13}.sh`, `build_all_python312.sh:85-102` (→ `lib/KooAutomatedModeller/KooAutomatedModeller.bin` + `bin/` 심볼릭링크) |
 | 빌드: KAM 제외 옵션 | **구현됨** | `build_without_automatedmodeller.sh` (기존 KAM 바이너리 백업/보존) |
 | 빌드: Windows `.exe` | **구현됨** | `build_automatedmodeller_windows.bat` (Nuitka `--windows-console-mode=disable`) |
-| 배포: 전용 Apptainer SIF/`.def` | **미확인** | KAM 전용 컨테이너 정의 미발견 (5절 주의사항 참조) |
+| 배포: Apptainer SIF | **구현됨** (통합 전처리 SIF 에 포함, 전용 SIF·`.def` 없음) | SIF 안 `/opt/SmartTwinPreprocessor/bin/KooAutomatedModeller` — airmesh_ladder README 「배포본 스모크」(Pre v142) (5절 주의사항 참조) |
 
 **관련 git 이력** (KooAutomatedModeller.py 기준): `08ce963`(2026-01-28, occProject 소스 추가) → `94b8f89`(OC/arc 키워드) → `56245e0`(SkipLayer, solder-separated PKG/S STEP export) → `52c528f`(2026-02-01, **PKG mesh export 추가** + SP solid block fix) → `13f01c4`(2026-02-04, KooChainRun 리네임 + apptainer env/bind config). PKG 메쉬 export는 2026-02-01 커밋에서 정식 추가됨.

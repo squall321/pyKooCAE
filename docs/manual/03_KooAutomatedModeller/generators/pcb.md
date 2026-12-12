@@ -47,7 +47,7 @@ PCB 생성은 두 가지 모드로 제공된다.
 
 `#`로 시작하는 줄은 주석 처리되어 무시된다(`ODBCADManager.py:109-110`). `*`로 시작하는 다음 키워드를 만나면 해당 블록이 종료된다(`:182-184` / `:121-123`).
 
-`Thickness` 값에 `*1000` 스케일이 자동 적용되는 점에 유의한다 — 입력 단위(예: mm)가 내부 단위로 변환되는 것으로 보이나, 정확한 단위 정의는 본문에 명시되어 있지 않다 (확인 필요).
+`Thickness` 값에 `*1000` 스케일이 자동 적용되는 점에 유의한다 — 입력은 m 로 쓰고 내부에서 ×1000 해 mm 로 쓴다 (도움말 PCB 키 표 「층별 두께 (m). 내부에서 ×1000 → mm」, kam_catalog.py). 피처 파일 좌표도 mm 로 본다(`A`·`L` 줄은 단위 줄이 `INCH` 면 ×25.4, `OB`·`OS`·`OC` 줄은 단위 줄과 상관없이 그대로 — `ODBPPImporter.ImportEdgeFeature`).
 
 ---
 
@@ -152,9 +152,9 @@ FileName,componentbottom.txt
 
 - **출력 파일명이 고정 패턴**: PCB는 `PCB_<인덱스>.stp`, ArrayPCB는 `ArrayPCB_<인덱스>.stp`로 현재 작업 디렉터리에 저장된다(`ODBCADManager.py:520`, `:444`). 입력 파일명이 출력명에 반영되지 않으므로 여러 입력을 같은 폴더에서 돌리면 덮어쓰기 위험이 있다.
 - **mode 문자열 대소문자 구분**: `"PCB"`, `"ArrayPCB"` 정확히 일치해야 한다(`KooAutomatedModeller.py:791-794`). (참고로 CAPACITOR만 `"CAP"` 단축형을 허용 — `:789`)
-- **Thickness 단위 스케일**: 입력 두께에 `*1000`이 자동 적용된다(`ODBCADManager.py:151`, `:212`). 입력/출력 단위계는 코드상 주석이 없어 사용자가 직접 확인해야 한다 (확인 필요).
-- **PatternFeatures 경로 구분자**: 예제 파일은 Windows 경로 구분자(`.\steps\...`)를 사용한다. Linux 환경에서의 경로 처리 동작은 코드만으로 확정 불가 (확인 필요).
-- **ECAD 피처 파일 자체의 포맷**: `FileName`이 가리키는 `feature.txt`/`ArrayTestFeature.txt`의 내부 포맷은 `odbpImporter.ImportPCBFeature`/`ImportArrayFeature`가 파싱하며, 본 문서 범위 밖이다 (확인 필요).
+- **Thickness 단위 스케일**: 입력 두께에 `*1000`이 자동 적용된다(`ODBCADManager.py:151`, `:212`). 입력은 m, 내부·출력 STEP 은 mm 다 (도움말 PCB 키 표 「층별 두께 (m). 내부에서 ×1000 → mm」, kam_catalog.py).
+- **PatternFeatures 경로 구분자**: 예제 파일은 Windows 경로 구분자(`.\steps\...`)를 사용한다. 지금 코드에서는 결과에 영향이 없다 — `PatternFeatures`·`SymbolsFolder`·`MaterialFileName` 은 읽어 PCB 객체에 저장만 하고 형상 생성(`Generate`·`GenerateSolidwithSurface`·ArrayPCB 의 `GenerateSolidwithWarpage`)에서 쓰지 않는다 (PCB.py·ArrayPCB.py 에 setter 외 사용처 없음). 경로를 실제로 여는 것은 `FileName`(피처 파일)과 `Warpage`(워피지 파일)뿐이다.
+- **ECAD 피처 파일 자체의 포맷**: `FileName`이 가리키는 `feature.txt`/`ArrayTestFeature.txt`의 내부 포맷은 `odbpImporter.ImportPCBFeature`/`ImportArrayFeature`가 파싱한다. PCB 용(`ImportPCBFeature` → `ImportEdgeFeature`)은 공백으로 나눈 ODB++ 층 features 꼴이다 — `U` 줄에 `INCH` 가 있으면 `A`·`L` 줄 좌표를 ×25.4(아니면 mm, `OB`·`OS`·`OC` 는 늘 그대로), `OB x y` 로 윤곽을 시작해 `OS x y`(선)·`OC xe ye xc yc Y|N`(호)를 잇고 `OE`·`SE` 에서 **읽기를 끝낸다**(첫 윤곽 하나만), `A x1 y1 x2 y2 x3 y3`·`L x1 y1 x2 y2` 줄은 한 줄이 따로 한 윤곽이 된다, `#` 줄은 건너뛴다. 리포 예 `occProject/Generators/KooODBCADManager/feature.txt` 는 `U MM` 과 `OB`/`OS`/`OE` 사각 윤곽 하나다. ArrayPCB 용 꼴은 [array_pcb.md](array_pcb.md) 5절.
 - **`displayMode` 무시**: PCB/ArrayPCB 경로는 4번째 인자를 받지 않는다. 시각화는 `QT_QPA_PLATFORM` 환경변수로만 제어된다.
 
 ---
@@ -168,4 +168,4 @@ FileName,componentbottom.txt
 - 입력 파서(`ImportModellingOptions`의 `*PCB`/`*ArrayPCB` 블록), 형상 생성(`PCB.Generate`/`ArrayPCB.Generate`/`GenerateSolidwithWarpage`), STEP 출력(`STEPControl_Writer`)까지 전 경로가 코드로 존재 — `ODBCADManager.py:172-232`, `:387-538`, `PCB.py:387-412`
 - 실제 입력 예제 파일 존재 — `occProject/Generators/dist/KooAutomatedModeller2/ECADNowarpage.txt`
 
-단, 본 매뉴얼 작성 시점에 `mode=PCB`/`ArrayPCB`의 실제 e2e 실행 로그·산출 STEP은 직접 검증하지 않았다. CLI 호출 예제는 `run.sh`의 PKG 모드 패턴을 근거로 유추했다 (PCB/ArrayPCB 전용 run 스크립트는 확인되지 않음 — 확인 필요).
+단, 리포에 PCB/ArrayPCB 를 끝까지 돌리는 run 스크립트·시험은 없다(`Examples/automatedmodeller/run.sh` 는 PKG 만). 시험은 도움말 사례의 `*PCB`·`*ArrayPCB` 블록 읽기만 본다(test_cli_help.py `test_kam` — `ImportModellingOptions`). 위 예제 `dist/KooAutomatedModeller2/ECADNowarpage.txt` 는 `.gitignore` 의 `dist/` 라 리포에 없고, 그 파일이 가리키는 `ArrayTestFeature.txt` 도 리포에 없다(리포의 피처 파일 예는 `KooODBCADManager/feature.txt` 하나). 형상 생성·STEP 출력은 ODB 추출 피처 자료로 e2e 확인 필요. CLI 꼴은 `KooAutomatedModeller --help PCB`(kam_catalog.py)와 같다.

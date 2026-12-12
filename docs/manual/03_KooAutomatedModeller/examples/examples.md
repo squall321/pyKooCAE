@@ -15,7 +15,7 @@
 - **`aptest.txt`** — `run.sh`가 직접 호출하는 기본 예제. PCB + SolderJoint 2개 레이어, 솔더볼은 `Cylinder` 2131개 (근거: `aptest.txt`; `Cylinder` 줄 수 grep 결과 2131). 출력은 `aptest.step`(STEP CAD)이다 — `MeshGenerationType` 키워드가 없으므로 메쉬가 아닌 STEP만 생성된다 (근거: `KooAutomatedModeller.py:185-188`).
 - **`aptest_conformal_*.txt`** — `MeshGenerationType,Solid,ConformalHexa` 를 지정한 **컨포멀 헥사 메쉬** 예제. 각 레이어를 통합 conformal 메쉬로 만들고 LS-DYNA `.k`를 출력한다. 규모별로 `small`(PCB+SolderJoint, 6x6 영역 25볼), `buffer`(버퍼 두께 추가), `full`(6레이어 적층, Box 피처 포함), `fixed`/`fixed_coarse`(전체 BGA, MeshSizeInPlane만 다름)로 나뉜다.
 
-> 확인 필요: `run.sh`는 `aptest.txt`(STEP 출력)만 실행한다. ConformalHexa `.txt`들은 별도 실행해야 하며(아래 4-2), 산출물 예시(`conformal_*_output/`, `conformal_examples/*.k`)는 이미 디렉터리에 동봉되어 있다.
+> `run.sh`는 `PKG aptest.txt`(STEP 출력) 한 줄만 실행한다. ConformalHexa `.txt`들은 별도 실행해야 한다(아래 4-2). 다만 이 문서가 인용하는 `aptest*.txt`·ConformalHexa `.txt`·`check_cylinders.py`·산출물(`conformal_*_output/`, `conformal_examples/*.k`)은 리포(git)에 들어 있지 않고 서버 작업 트리(`/home/koopark/serviceApptainers/appt313/opt/pyKooCAE/Examples/automatedmodeller/`)에만 있다(2026-12-12 기준, 추적 안 된 파일). 리포가 추적하는 것은 `run.sh` 와 AIRMESH 폴더(`airmesh_sphere`·`airmesh_ladder`·`airmesh_proto`)뿐이라, 새로 받은 리포에서 `run.sh` 는 입력이 없어 「File not exist」 와 종료 코드 1 로 끝난다 (`git ls-files Examples/automatedmodeller`, KooAutomatedModeller.py `GeneratePackage`).
 
 ## 2. 입력 옵션 · 인자 (표)
 
@@ -145,7 +145,7 @@ python3 "$GENERATOR" PKG aptest.txt
    - `meshGenerationMode == True` → `CreatePartsforPackage` → `ExportDynaMesh(<name>.k)` 로 LS-DYNA `.k` 출력 (근거: `KooAutomatedModeller.py:149-173`). NASTRAN/ANSYS/ABAQUS/OBJ 내보내기는 주석 처리되어 비활성 (근거: `KooAutomatedModeller.py:167-183`).
    - `meshGenerationMode == False` → `ExportPackage()` 로 STEP `.step` 출력 (근거: `KooAutomatedModeller.py:185-188`).
 
-`meshGenerationMode`는 `MeshGenerationType`/`MeshSizeInPlane`/`MeshType` 등 메쉬 키워드를 만나면 `True`가 된다 (근거: `PackageLayer.py:177-204`). 따라서 `aptest.txt`(메쉬 키워드 없음) → STEP, `aptest_conformal_*.txt`(`MeshGenerationType` 있음) → `.k`.
+`meshGenerationMode`는 `MeshGenerationType`/`MeshPath`/`MeshSizeInPlane`/`NumberofElementinThickness` 메쉬 키워드를 만나면 `True`가 된다 (근거: `PackageLayer` 의 같은 이름 setter — 별도 `MeshType` 키는 없다). 따라서 `aptest.txt`(메쉬 키워드 없음) → STEP, `aptest_conformal_*.txt`(`MeshGenerationType` 있음) → `.k`.
 
 ### 4-2. ConformalHexa 처리
 
@@ -158,17 +158,17 @@ python3 "$GENERATOR" PKG aptest.txt
 
 ## 5. 주의사항 · 한계
 
-- **IP 화이트리스트 + 라이선스 기한**: 실행 시 로컬 IP가 등록 목록에 없으면 `Access denied` 후 `exit(0)`로 종료된다 (근거: `KooAutomatedModeller.py:340-357`). 또한 현재 날짜가 `2027-12-31`을 넘으면 종료된다 (근거: `KooAutomatedModeller.py:366,378-381`). 등록되지 않은 환경에서는 예제가 실행되지 않을 수 있다 — 확인 필요.
-- **OCC/Qt 라이브러리 경로 의존**: 리눅스에서는 `LD_LIBRARY_PATH`에 PyQt5 번들 Qt와 `<cwd>/Library/OCC`를 추가하고 자기 자신을 re-exec한다 (근거: `KooAutomatedModeller.py:22-60`). 즉 cwd에 `Library/OCC`가 있어야 OCC 로딩이 안정적이다 — 확인 필요(예제 디렉터리에는 `Library/OCC`가 없음).
+- **IP 화이트리스트 + 라이선스 기한**: 실행 시 로컬 IP가 등록 목록에 없으면 `Access denied` 후 종료 코드 1로 끝난다(2026-09-17 전에는 `exit(0)`, 310f3688). 현재 시각이 `2027-12-31` 0시를 넘어도 종료 코드 1이다. 그래서 등록되지 않은 IP 에서는 예제가 실행되지 않는다. 계산 노드 대역 `192.168.122.x` 는 등록되어 있고, `--help` 는 게이트 전에 처리되어 어디서나 된다 (근거: `__main__` 의 `registered_ips`·`threshold_date` 검사, test_kam_fixes.py [IP]).
+- **OCC/Qt 라이브러리 경로**: 리눅스 소스 실행은 `LD_LIBRARY_PATH`에 PyQt5 번들 Qt와 — 폴더가 있으면 — `<cwd>/Library/OCC`를 추가하고 자기 자신을 re-exec한다 (근거: `KooAutomatedModeller.py` 모듈 첫머리 re-exec 블록). 컴파일 배포본은 라이브러리가 dist 에 함께 들어 있어 re-exec 를 건너뛴다(140a46dc). `Library/OCC` 는 없어도 된다 — test_airmesh_regression.py T1·test_pre_deferred_k3/k4/k5 가 `Library/OCC` 없는 작업 폴더(`occProject/Generators`)에서 KAM 을 돌려 종료 코드 0 을 요구한다.
 - **헤드리스**: `QT_QPA_PLATFORM=offscreen` 강제로 GUI는 더미 처리되어 `displayMode=True`여도 창이 뜨지 않는다 (근거: `KooAutomatedModeller.py:48,82-99`, `254-256`).
 - **출력 형식 제약**: 현재 PKG 메쉬 출력은 LS-DYNA `.k`만 활성. NASTRAN/ANSYS/ABAQUS/OBJ는 소스에서 주석 처리됨 (근거: `KooAutomatedModeller.py:167-183`).
 - **대용량 산출물**: ConformalHexa 전체 BGA(`aptest_conformal_fixed.k`)는 ~950MB에 달한다(디렉터리 `ls` 기준). `MeshSizeInPlane`/`NumberofElementinThickness` 설정에 따라 산출물 크기가 급증한다.
-- **보조 스크립트 불일치**: `check_cylinders.py`는 `KooAutomatedModeller` 를 클래스(`ReadInputFile`/`SetMode`/`packageGenerator`)로 임포트하지만, 현재 `KooAutomatedModeller.py`는 함수 기반이라 해당 클래스/메서드가 없다 (근거: `check_cylinders.py` vs `KooAutomatedModeller.py` 전체). 이 헬퍼는 현 버전과 맞지 않음 — 확인 필요.
+- **보조 스크립트 불일치**: `check_cylinders.py`는 `KooAutomatedModeller` 를 클래스(`ReadInputFile`/`SetMode`/`packageGenerator`)로 임포트하지만, 현재 `KooAutomatedModeller.py`는 함수 기반이라 해당 클래스/메서드가 없다 (근거: `check_cylinders.py` vs `KooAutomatedModeller.py` 전체). 모듈의 최상위 이름이 함수뿐이라 이 헬퍼는 첫 줄 `from KooAutomatedModeller import KooAutomatedModeller` 에서 ImportError 로 멈춘다. 이 파일도 리포(git)에는 없다(1절).
 
 ## 6. 개발 현황
 
 **부분구현.**
 
-- 구현됨: PKG 모드의 STEP 생성(`ExportPackage`), LS-DYNA `.k` 생성(`ExportDynaMesh`), ConformalHexa 통합 메쉬 + ConformalBufferThickness 버퍼. `Cylinder`/`Box`/적층 키워드 파싱 (근거: `KooAutomatedModeller.py:149-188`; `PackageGenerator.py:526-833,2844-2899,2938-2968`). 산출물(`.k`, `*_ConformalMesh.*`)이 예제 디렉터리에 실제로 존재해 동작이 확인됨.
+- 구현됨: PKG 모드의 STEP 생성(`ExportPackage`), LS-DYNA `.k` 생성(`ExportDynaMesh`), ConformalHexa 통합 메쉬 + ConformalBufferThickness 버퍼. `Cylinder`/`Box`/적층 키워드 파싱 (근거: `KooAutomatedModeller.py:149-188`; `PackageGenerator.py:526-833,2844-2899,2938-2968`). 2026-03 에 만든 산출물(`.k`, `*_ConformalMesh.*`)이 서버 작업 트리의 예제 폴더에 남아 있다(리포에는 없음, 1절). ConformalHexa 를 돌리는 시험은 리포에 없다.
 - 미구현/비활성: PKG 메쉬의 NASTRAN/ANSYS/ABAQUS/OBJ 내보내기는 주석 처리 (근거: `KooAutomatedModeller.py:167-183`).
-- 확인 필요: ① IP 화이트리스트/라이선스 게이트로 임의 환경에서의 재현 여부, ② cwd `Library/OCC` 의존(예제 디렉터리에 부재), ③ `check_cylinders.py` 헬퍼가 현 함수 기반 API와 불일치.
+- 남은 제약: ① 등록되지 않은 IP·사용 기한 밖에서는 실행되지 않는다(종료 코드 1), ② `Library/OCC` 는 리눅스에서 없어도 된다(5절), ③ `check_cylinders.py` 헬퍼는 현 함수 기반 KAM 과 맞지 않아 import 에서 멈춘다, ④ 이 예제 세트의 `.txt`·산출물은 리포(git)에 없다(1절).

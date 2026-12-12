@@ -75,7 +75,7 @@ ECAD(ODB++)를 입력으로 쓰는 모드는 `PBA`(`GeneratePBA`, L796)다. `PBA
 | `MinimumSize` | float | 최소 형상/메시 크기 (×1000) | L335–L338 |
 | `DetailPAD` | 이름 | 상세 모델링할 PAD 이름(`ALL` 가능) | L331–L334 |
 | `UndefinedUnitAmps` | float | 단위 미정의 시 amp 값 | L339–L342 |
-| `ExportPackage` | true/false[,폴더명] | 패키지 STEP 내보내기 여부 및 출력 폴더(기본 `PackageExported`) | L343–L356 |
+| `ExportPackage` | true/false[,폴더명] | 부품별 패키지 정의 `.txt`(PKG 모드 입력) 내보내기 여부 및 출력 폴더(기본 `PackageExported`). STEP 이 아니다 | L343–L356, `PackageManager.ExportPackage`·`ComponentManager.ExportComponent`, kam_catalog.py PBA |
 | `SkipLayer` | 레이어명 | 처리에서 제외할 레이어 | L360–L362 |
 | `PKG` | 인스턴스명,정의txt | 지정 패키지를 사용자 정의 txt로 대체 | L363–L367 |
 
@@ -166,7 +166,7 @@ cadMan = ImportCADManager(
    `.tgz` 입력이면 `ExtractTGZ` → 내부 z파일 추출 → 재압축(.zip)으로 정규화하고
    (ODBCADManager.py:643–654), `ImportODBZipforPackage()` 로 ODB++ zip 을 읽는다(L665).
    `ExportPackage` 가 켜져 있으면 `exportPKGFolderName` 폴더를 만들고
-   `ExportPackage(...)` 로 STEP을 내보낸다(L633–L636, L666–L667).
+   `ExportPackage(...)`·`ExportComponent(...)` 로 패키지·부품별 정의 `.txt`(`<패키지>.txt`·`<패키지>_<부품번호>_mesh.txt` 등)를 내보낸다(L633–L636, L666–L667, `PackageManager.ExportPackage`·`ComponentManager.ExportComponent`).
 5. **`ImportCADManager()` 경로**: `ODBCADManager()` 생성 후
    `load_package()`(→ `packageManager.ImportPackagesfromODB(stream)`, L826–L827)와
    `load_component()`(→ `ComponentManager.ImportComponentfromODB(stream)`, L833–L837)로
@@ -174,7 +174,9 @@ cadMan = ImportCADManager(
 
 단위 환산: `Thickness`, `BoundaryBox`, `MinimumSize`, 솔더 두께 등은 파서에서 입력값에
 `×1000` 또는 `×1000.0` 을 곱한다(예: L151, L306–L309, L328, L336) → 입력은 m 단위(예 `2.5e-5`),
-내부 처리는 mm 단위로 보인다(확인 필요: 단위 정의 주석 없음).
+내부 처리는 mm 단위다. ODB++ 형상도 mm 로 읽는다 — 층 파일의 단위 줄이 `MM` 이면 그대로, 아니면(INCH) ×25.4,
+`eda/data`·`components` 좌표는 `UndefinedUnitAmps`(기본 25.4 — 인치→mm) 배다 (Layer.py `Layer.ImportPatternfromODBStream`,
+ODBPPImporter.py·ComponentManager.py 의 `unitamp`, kam_catalog.py PBA 키 표 「m, ×1000」).
 
 ---
 
@@ -189,10 +191,12 @@ cadMan = ImportCADManager(
 - **`ExportPackage` 인자 부족 시**: 값 개수가 2 미만이면 경고 후 건너뛴다(L344–L346).
   폴더명을 생략하면 기본값 `PackageExported`(L353–L354).
 - **`PKG` 인자 부족 시**: 인자 3개 미만이면 경고 후 무시(L364–L366).
-- **단위 가정**: 두께/크기 입력은 m 단위로 작성하고 내부에서 ×1000 환산된다(§4). 단위 명시 문서/주석은
-  코드에 없음 → 정확한 단위계는 확인 필요.
-- **ODB++ 파서 본체**: `ImportODBZipforPackage`/`ImportPackagesfromODB`/`ImportComponentfromODB` 의
-  내부 구현은 본 문서 범위 밖(ODB++ 포맷 해석부)이며 별도 확인 필요.
+- **단위 가정**: 두께/크기 입력은 m 단위로 작성하고 내부에서 ×1000 해 mm 로 쓴다(§4). 코드 주석에는 없지만
+  도움말이 정본으로 적는다 — `--help PBA` 「길이 값은 m 단위로 넣고 내부에서 mm 로 바꾼다」(kam_catalog.py).
+- **ODB++ 파서 본체**: `ImportODBZipforPackage` 는 zip 안에서 `eda/data`(패키지)와 `steps/…/components`(부품)
+  항목만 작업 폴더의 `extracted_files/` 로 풀어 `ImportPackagesfromODB`/`ImportComponentfromODB` 로 읽는다(`.Z` 압축
+  항목은 건너뛴다). 부품 이름은 경로에서 `steps/pcb/layers/` 를 떼어 만든다. ODB++ 원본 자료(.zip)가 리포에 없어
+  (`.gitignore` 의 `*.zip`) 실제 자료로 e2e 확인 필요.
 
 ---
 
