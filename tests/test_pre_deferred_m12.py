@@ -69,9 +69,48 @@ def rdc():
     check("[A219-RDC] 파트 1 대 세그먼트 셋 2 와 그 뒤집힘 → 하나만 남는다(예전처럼 순서 무관)", rc == 0 and got == [(1, 2, 3, 0)], f"rc {rc} {got}")
 
 
+# ── A219 MEX 다중 변수 ──────────────────────────────────────────────────────────────────────────────────────────
+def mex_files(d):
+    """MATERIAL_EXCHANGE 표본 파일 {이름: *MAT_ELASTIC 카드 1 칸 [MID, RO, E, PR]}(_dump·_mex 는 뺀다)."""
+    out = {}
+    for p in sorted(Path(d).glob("model_*.k")):
+        if p.name in ("model_dump.k", "model_mex.k"):
+            continue
+        rows = [r for _, rs in R.kw_blocks(p.read_text(errors="replace"), "*MAT_ELASTIC_TITLE") for r in rs[1:]]   # 제목 줄 다음이 카드 1
+        out[p.name] = [c.strip() for c in (rows[0][k:k + 10] for k in range(0, 40, 10))] if rows else None
+    return out
+
+
+def mex():
+    print("[A219-MEX] MATERIAL_EXCHANGE 변수 둘 — 표본마다 두 변수를 함께 바꾼 파일 하나")
+    tmpl = lambda *f: "".join(f"{x:>10}" for x in f) + "\n"
+    two = ("**materialexchange,1\n*varlist,E01,2.0e5,2.1e5\n*varlist,PR1,0.30,0.31\n*mid,*MAT_ELASTIC\n"
+           + tmpl(1, "7.85E-09", "E01", "PR1") + "**end\n")
+    d, rc, log = R.run("m12_mex2", {"model.k": R.cube_deck()}, opt("material_exchange", two))
+    got = mex_files(d)
+    want = {"model_       E01_ 2.000e+05_       PR1_ 3.000e-01.k": ["1", "7.850e-09", "2.000e+05", "3.000e-01"],
+            "model_       E01_ 2.100e+05_       PR1_ 3.100e-01.k": ["1", "7.850e-09", "2.100e+05", "3.100e-01"]}
+    check("[A219-MEX] E01·PR1 두 값 → 파일 둘, 파일마다 E·PR 이 같은 차례 값(예전 변수마다 파일·템플릿 글 'PR1' 로 traceback)",
+          rc == 0 and got == want and R.no_tb(log), f"rc {rc} {got} " + log[-300:])
+    # 짧은 변수는 마지막 값으로(클램프) — 첫 변수가 표본 수를 정한다
+    clamp = ("**materialexchange,1\n*varlist,E01,2.0e5,2.1e5,2.2e5\n*varlist,PR1,0.30\n*mid,*MAT_ELASTIC\n"
+             + tmpl(1, "7.85E-09", "E01", "PR1") + "**end\n")
+    d, rc, log = R.run("m12_mex3", {"model.k": R.cube_deck()}, opt("material_exchange", clamp))
+    got = mex_files(d)
+    check("[A219-MEX] 값 셋·하나 → 파일 셋, PR 은 늘 0.30(마지막 값)",
+          rc == 0 and len(got) == 3 and all(v and v[3] == "3.000e-01" for v in got.values())
+          and sorted(v[2] for v in got.values()) == ["2.000e+05", "2.100e+05", "2.200e+05"], f"rc {rc} {got}")
+    # 변수 하나 — 예전과 같은 이름·카드
+    one = "**materialexchange,1\n*varlist,E01,2.0e5\n*mid,*MAT_ELASTIC\n" + tmpl(1, "7.85E-09", "E01", 0.3) + "**end\n"
+    d, rc, log = R.run("m12_mex1", {"model.k": R.cube_deck()}, opt("material_exchange", one))
+    got = mex_files(d)
+    check("[A219-MEX] 변수 하나 → 예전 이름 'model_       E01_ 2.000e+05.k' 하나",
+          rc == 0 and got == {"model_       E01_ 2.000e+05.k": ["1", "7.850e-09", "2.000e+05", "3.000e-01"]}, f"rc {rc} {got}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc,):
+    for f in (rdc, mex):
         if only and f.__name__ not in only:
             continue
         try:

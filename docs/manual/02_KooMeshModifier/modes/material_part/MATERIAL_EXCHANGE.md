@@ -85,9 +85,9 @@ $#     mid        ro         e        pr      sigy      etan
 5. **치환·생성 본체** — `MaterialExchange(option, filePath)`
    - 변수 리스트 중 첫 변수의 길이를 `size` 로 잡아 그 횟수만큼 반복 (`KooDynaAdvancedModification.py:4866-4869`)
    - 각 반복에서 변수별 현재 값을 취함. 인덱스가 리스트 길이를 넘으면 **마지막 값으로 채움**(클램프) (line 4874-4877)
-   - 재료 카드를 `copy.deepcopy` 한 뒤, 필드가 `format(varname,'>10')` 와 일치하면 `format(curVal,'>10.3e')` 로 치환 (line 4882-4888)
-   - 치환된 카드를 `matManager.AddMaterialfromDyna(modifiedMatKeyword)` 로 등록 (line 4889) — 카드 종류별 처리는 `KooMaterial.py:1156` `AddMaterialfromDyna`
-   - 변수/값을 이어붙여 파일명 접미사 생성 후 `<filePath><suffix>.k` 로 전체 모델 기록: `*Keyword` + `WriteStreamDynaKeyword()` + `*End` (line 4890-4898)
+   - 반복마다 재료 카드(블록마다)를 `copy.deepcopy` 한 뒤, 모든 변수에 대해 필드가 `format(varname,'>10')` 와 일치하면 `format(curVal,'>10.3e')` 로 치환
+   - 모든 변수를 바꾼 카드를 블록마다 `matManager.AddMaterialfromDyna(...)` 로 등록 — 카드 종류별 처리는 `KooMaterial.py` `AddMaterialfromDyna`
+   - 변수/값을 이어붙여 파일명 접미사 생성 후 `<filePath><suffix>.k` 로 전체 모델 기록(반복마다 파일 하나): 원본 `*KEYWORD` 줄 + `WriteStreamDynaKeyword()` + `*End` (`KooDynaAdvancedModification.MaterialExchange` — 2026-12-12 A219 전엔 파일 쓰기가 변수 루프 안이라 변수마다 파일이 따로 나왔다, 5절)
 6. **기본 출력 동반** — `MATERIAL_EXCHANGE` 는 `_skip_default_write` 를 설정하지 않으므로, 위 변형 .k 들과 **별개로** 기본 `WriteModifiedFile(additionalword)`(접미사 `_mex`)도 실행됨
    - `KooMeshModifier.py:2883-2888`, `2906-2914`
 
@@ -96,7 +96,7 @@ $#     mid        ro         e        pr      sigy      etan
 - **변수 토큰은 10폭 필드 완전 일치로만 치환**된다 (KooDynaAdvancedModification.py:4873, 4887). 재료 카드 템플릿에서 변수 이름을 10칼럼 칸 안에 오른쪽 정렬로 배치하지 않으면 알림 없이 치환이 일어나지 않는다(2-2절).
 - **치환 값 포맷이 `>10.3e` 로 고정**(유효숫자 3자리 지수 표기)된다 (line 4883). 정밀도가 필요한 값은 손실될 수 있다.
 - **다중 `*mid` 블록**: 키워드 이름이 다르면 모두 저장된다(2026-06-19 `3e27e8af`). 같은 `*MAT` 키워드를 두 번 쓰면 뒤 블록만 남는다(2-2절).
-- **변수가 둘 이상이면 변수마다 파일이 따로 나온다**: 반복 i 마다 변수 하나씩 차례로 그 변수만 치환한 카드를 등록하고 파일을 쓴다(파일 쓰기가 변수 루프 안에 있다 — `KooDynaAdvancedModification.MaterialExchange`). 한 파일에 여러 변수가 함께 치환되지 않고, 그 파일에서 다른 변수 자리는 템플릿 글자 그대로 재질 카드로 읽힌다. 변수는 한 블록에 하나만 쓰는 것이 안전하다.
+- **변수가 둘 이상이면 표본마다 모든 변수를 함께 바꾼 파일 하나**(2026-12-12, 미룬 일 A219): 반복 i 마다 모든 변수를 그 i 번째 값으로 한꺼번에 바꾼 카드를 등록하고 파일 하나를 쓴다. 파일 이름 접미사는 변수 차례로 `_<변수 10칸>_<값>` 을 잇는다(블록마다 — 아래 이름 규칙) — 예: `model_       E01_ 2.000e+05_       PR1_ 3.000e-01.k`. 예전엔 파일 쓰기가 변수 루프 안에 있어 변수마다 그 변수만 바꾼 파일이 따로 나왔고, 그 파일에서 다른 변수 자리는 템플릿 글 그대로 재질 칸으로 읽혀 숫자 꼴 이름(`E01` 등)이면 ValueError traceback, 아니면 말없이 0 이 됐다. 변수가 하나면 예전과 같은 이름·같은 카드다. 시험 `tests/test_pre_deferred_m12.py` mex.
 - **반복 횟수는 첫 번째 변수의 값 개수로 결정**된다 (line 4866-4867). 변수별 값 개수가 다르면 짧은 변수는 마지막 값으로 클램프되고 (line 4874-4877), 첫 변수보다 긴 변수의 초과 값은 무시된다.
 - 비수치/빈 값은 `KooDynaFloat` 기본값 `0.0` 으로 들어간다 (KooOperator.py:23-31) — 오타 시 0으로 조용히 대체될 수 있음.
 - 출력 파일명에 변수명/값 포맷 문자열(공백 포함 10폭)이 그대로 들어가 **파일명에 공백이 들어간다** — 접미사는 `"_" + format(변수, '>10') + "_" + format(값, '>10.3e')` 이고 앞뒤 공백만 지운다(`MaterialExchange` 의 `modifiedPath.strip()`). 예: `model_      SIGY_ 1.000e+02.k`. 후속 스크립트는 경로를 따옴표로 다룰 것.
@@ -108,4 +108,4 @@ $#     mid        ro         e        pr      sigy      etan
 
 근거: `*mode` 등록부(KooMeshModifier.py:249-251), 옵션 블록 파서(1645-1695), 디스패치 분기(2789-2791), 핸들러(2518-2523), 치환·파일 생성 본체(KooDynaAdvancedModification.py:4858-4898)가 모두 존재하며 동작 경로가 연결되어 있다.
 
-단, **전용 예제/시나리오 파일이 저장소에 없고** 시험은 도움말 사례 파싱(`tests/test_cli_help.py`)뿐이라, 치환된 덱의 실제 출력은 덱 실행 시험을 더해야 확인할 수 있다. 10폭 오른쪽 정렬 규칙·다중 `*mid`·다중 변수 동작은 5절 참조.
+단, **전용 예제/시나리오 파일이 저장소에 없다**. 시험은 도움말 사례 파싱(`tests/test_cli_help.py`)이고, 치환된 덱의 출력은 작은 덱 실행 시험(`tests/test_pre_deferred_m12.py` mex — 변수 하나·둘·값 개수가 다른 둘)이 본다. 10폭 오른쪽 정렬 규칙·다중 `*mid`·다중 변수 동작은 5절 참조.

@@ -6622,8 +6622,13 @@ class KooDynaAdvancedModification:
         # key is the variable name
         firstVar = vars[list(vars.keys())[0]]
         size = len(firstVar)
-        
-        for i in range(size):            
+
+        # 표본 i 마다 모든 변수를 그 i 번째 값(짧은 변수는 마지막 값)으로 한꺼번에 바꾼 카드로 파일 하나 — 예전엔 변수 루프 안에서 변수마다
+        # 그 변수만 바꾼 카드로 파일을 따로 써, 다른 변수 자리에 템플릿 글(예: '       PR1')이 남아 재질 칸으로 읽혔다(숫자 꼴이면
+        # ValueError traceback, 아니면 말없이 0 — 미룬 일 A219). 변수가 하나면 예전과 같은 이름·같은 카드다
+        for i in range(size):
+            modifiedPath = ""
+            modifiedMatKeywords = {matKeyword: copy.deepcopy(matKeywords[matKeyword]) for matKeyword in matKeywords}
             for varKey in vars:
                 curVar = vars[varKey]
                 # fill empty until the size becomes 10
@@ -6632,27 +6637,24 @@ class KooDynaAdvancedModification:
                     curVal = curVar[-1]
                 else:
                     curVal = curVar[i]
-                modifiedPath = ""
+                curValStr = format(curVal, '>10.3e')
                 for matKeyword in matKeywords:
-                    # deep copy
-                    
-                    modifiedMatKeyword = copy.deepcopy(matKeywords[matKeyword])                    
-                    curValStr = format(curVal, '>10.3e')
-                    # all the variables are replaced with the current value
+                    modifiedMatKeyword = modifiedMatKeywords[matKeyword]
                     for j in range(len(modifiedMatKeyword)):
                         for k in range(len(modifiedMatKeyword[j])):
                             if modifiedMatKeyword[j][k] == varKey:
-                                modifiedMatKeyword[j][k] = curValStr                    
-                    self.dynaImporter.matManager.AddMaterialfromDyna(modifiedMatKeyword)
+                                modifiedMatKeyword[j][k] = curValStr
                     modifiedPath = modifiedPath + "_" + varKey + "_"
                     modifiedPath = modifiedPath + curValStr
-                modifiedPath = modifiedPath.strip()
-                curPath = filePath + modifiedPath + ".k"
-                
-                with open(curPath, "w") as f:
-                    f.write(self.dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(옵션 포함) — 예전엔 '*Keyword' 로 고정했다(v131 M3)
-                    f.write(self.dynaImporter.WriteStreamDynaKeyword())
-                    f.write("*End\n")
+            for matKeyword in matKeywords:
+                self.dynaImporter.matManager.AddMaterialfromDyna(modifiedMatKeywords[matKeyword])
+            modifiedPath = modifiedPath.strip()
+            curPath = filePath + modifiedPath + ".k"
+
+            with open(curPath, "w") as f:
+                f.write(self.dynaImporter.GetKeywordLine())   # 원본 *KEYWORD 줄(옵션 포함) — 예전엔 '*Keyword' 로 고정했다(v131 M3)
+                f.write(self.dynaImporter.WriteStreamDynaKeyword())
+                f.write("*End\n")
                     
     def PartLocationDOE(self, option, filePath = ""):
                
