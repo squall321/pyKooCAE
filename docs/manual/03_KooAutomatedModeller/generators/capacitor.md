@@ -44,7 +44,8 @@ sys.argv.append("Cap0603Mesh.txt")
 
 ### 2-2. 설정 텍스트 파일 구조
 
-`CapacitorManager.ImportCapacitor`가 파싱한다(`occProject/Generators/KooODBCADManager/Capacitor.py:2072-2452`). 형식은 CSV(`,` 구분), `#`으로 시작하는 줄은 주석으로 무시(`:2078`, `:2203`).
+`CapacitorManager.ImportCapacitor`가 파싱한다(`occProject/Generators/KooODBCADManager/Capacitor.py:2072-2461`). 형식은 CSV(`,` 구분), `#`으로 시작하는 줄은 주석으로 무시(`:2078`, `:2205`).
+빈 줄은 블록 밖·안 어디서나 건너뛰고, 블록 밖의 다른 글줄은 ⚠️ 와 함께 건너뛴다. `*Capacitor`·`*End` 가 아닌 최상위 `*` 키워드는 🔴 종료 코드 1 이다(`:2455-2461`). 2026-12-12 전에는 블록 밖 빈 줄(첫 줄 빈 줄, `**endscript` 뒤 빈 줄 등)·글줄·모르는 키워드에서 멈췄고(무한 루프), 블록 안 빈 줄을 파일 끝으로 알아 그 뒤 키와 블록을 말없이 버렸다.
 
 파일 레벨 구조:
 
@@ -52,7 +53,7 @@ sys.argv.append("Cap0603Mesh.txt")
 |------|------|------------------|
 | `*Capacitor[,name]` | 커패시터 블록 시작. 이름 선택 가능 | `:2111`, `:2191-2194` |
 | `*End` | 전체 입력 종료 | `:2109-2110` |
-| `**addscript[,LSDyna]` ... `**endscript` | LS-DYNA용 추가 스크립트 블록. `$` 줄은 무시 | `:2081-2103` |
+| `**addscript[,LSDyna]` ... `**endscript` | LS-DYNA용 추가 스크립트 블록. `$` 줄은 무시, 빈 줄은 그대로 싣는다(2026-12-12 전에는 IndexError) | `:2081-2103` |
 
 `**addscript`의 옵션이 `LSDyna`가 아니면 "AddScript Option is not supported"를 출력한다(`:2099-2102`). 수집된 스크립트는 `ExportMeshes`에서 각 커패시터에 주입된다(`:2474` 의 `SetDynaScript`).
 

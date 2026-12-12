@@ -107,12 +107,17 @@ class ODBCADManager():
                     pass
                 elif len(sline)>0:
                     if sline.find("#") == 0:
-                        pass
+                        # 주석 줄은 넘긴다 — 예전엔 다음 줄을 읽지 않아 같은 줄을 끝없이 돌았다(무한 루프, 미룬 일 A230)
+                        sline = stream.readline()
+                        sline = sline.lstrip()
                     elif sline.find("*ArrayPCB") == 0:
                         print("Array PCB options found")
                         patternFeatures = {}
                         while True:
                             sline = stream.readline()
+                            if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
+                                self._block_eof("*ArrayPCB")
+                                break
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')
                             svector = sline.split(',')
@@ -174,6 +179,9 @@ class ODBCADManager():
                         patternFeatures = {}
                         while True:
                             sline = stream.readline()
+                            if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
+                                self._block_eof("*PCB")
+                                break
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')
                             svector = sline.split(',')
@@ -235,6 +243,9 @@ class ODBCADManager():
                         print("Packages options found")
                         while True:
                             sline = stream.readline()
+                            if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
+                                self._block_eof("*Packages")
+                                break
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')
                             svector = sline.split(',')
@@ -256,6 +267,9 @@ class ODBCADManager():
                         print("Component top options found")
                         while True:
                             sline = stream.readline()
+                            if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
+                                self._block_eof("*ComponentTop")
+                                break
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')
                             svector = sline.split(',')
@@ -273,6 +287,9 @@ class ODBCADManager():
                         print("Component bottom options found")
                         while True:
                             sline = stream.readline()
+                            if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
+                                self._block_eof("*ComponentBottom")
+                                break
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')
                             svector = sline.split(',')
@@ -290,6 +307,9 @@ class ODBCADManager():
                         print("ODB options found")
                         while True:
                             sline = stream.readline()
+                            if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
+                                self._block_eof("*ODB")
+                                break
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')  
                             svector = sline.split(',')
@@ -963,6 +983,10 @@ class ODBCADManager():
                 
         status = step_writer.Write(fileName)
         print("Exporting STEP file is done.")
+
+    def _block_eof(self, block):
+        """블록이 끝 표지(다음 * 줄·*End) 없이 파일 끝에 닿았다 — 읽은 키로 블록을 끝낸다."""
+        print("⚠️ {b} 블록이 *End(다음 * 줄) 없이 파일 끝에서 끝났다 — 읽은 키로 진행한다".format(b=block))
 
     def is_eof(self,f):
         cur = f.tell()

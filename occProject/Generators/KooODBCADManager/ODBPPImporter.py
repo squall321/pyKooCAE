@@ -61,6 +61,9 @@ class ODBPPImporter():
                 sline = stream.readline()
                 if isinstance(sline, bytes):
                     sline = sline.decode('utf-8')
+                if not sline:   # 파일 끝 — 예전엔 CE 없이 끝난 윤곽에서 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A230)
+                    print("⚠️ ODB++ CT 윤곽이 CE 없이 파일 끝에서 끝났다 — 읽은 변 {n}개로 만든다".format(n=len(edges)))
+                    break
                 svector = sline.split(' ')
                 if sline.find('#') == 0:
                     break

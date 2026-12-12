@@ -2092,7 +2092,7 @@ class CapacitorManager():
                     line = line.replace('\n','')
                     if "**endscript" in line.lower():
                         break
-                    elif line[0] == "$":
+                    elif line[:1] == "$":   # 빈 줄은 원문 그대로 싣는다(미룬 일 A230 — 예전엔 line[0] 에서 IndexError)
                         continue
                     
                     addScript = addScript + line + "\n"
@@ -2194,8 +2194,10 @@ class CapacitorManager():
                         capName = ""
                     while True:
                         line = f.readline()
+                        if not line : break   # 파일 끝
                         line = line.replace('\n','')
-                        if not line : break
+                        if not line:   # 빈 줄은 건너뛴다 — 예전엔 파일 끝으로 알고 읽기를 멈춰 뒤 키·블록을 말없이 버렸다(미룬 일 A230)
+                            continue
                         svector = line.split(',')
                         if svector[0][0] == '*':
                             print("Capacitor End")
@@ -2450,6 +2452,13 @@ class CapacitorManager():
                     newCapacitor.SetVoltageValue(leftVoltageValue,rightVoltageValue)
                     newCapacitor.SetVoltageCurve(leftVoltageCurve,rightVoltageCurve)
                     print("Imported {0} : (X,Y,Z)=({1},{2},{3})".format(newCapacitor.name,xLength,yLength,zLength))
+                else:   # 모르는 최상위 키워드 — 예전엔 줄을 넘기지 않아 같은 줄을 끝없이 돌았다(무한 루프, 미룬 일 A230)
+                    print("🔴 모르는 최상위 키워드 {0} — CAPACITOR 입력은 *Capacitor·**addscript·*End 만 읽는다 (종료 코드 1)".format(svector[0]))
+                    sys.exit(1)
+            else:   # 블록 밖 줄(빈 줄 등) — 예전엔 줄을 넘기지 않아 같은 줄을 끝없이 돌았다(무한 루프, 미룬 일 A230)
+                if line.strip():
+                    print("⚠️ 블록 밖 줄을 건너뛴다: {0!r}".format(line.rstrip("\n")))
+                line = f.readline()
                     
     def GenerateCapacitors(self, detailMode = True):
         

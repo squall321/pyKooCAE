@@ -81,7 +81,8 @@ ECAD(ODB++)를 입력으로 쓰는 모드는 `PBA`(`GeneratePBA`, L796)다. `PBA
 
 > 그 외 블록: `*ArrayPCB`(L111), `*PCB`(L172), `*Packages`(L233), `*ComponentTop`(L255),
 > `*ComponentBottom`(L272) 도 동일 파서가 인식한다. `#`로 시작하는 줄은 주석으로 무시(L109)되고,
-> `*`로 시작하는 줄이 블록 종료/전환 경계다.
+> `*`로 시작하는 줄이 블록 종료/전환 경계다. 블록이 그 줄 없이 파일 끝에 닿으면 ⚠️ 와 함께 읽은 키로 끝낸다(`_block_eof`).
+> 2026-12-12 전에는 블록 밖 `#` 줄과 끝 표지 없는 블록에서 멈췄다(무한 루프).
 
 ---
 
@@ -161,7 +162,7 @@ cadMan = ImportCADManager(
 3. **txt 파서**: `ImportModellingOptions()`는 줄 단위로 읽으며 `*ODB`/`*PCB`/`*Packages`/
    `*ComponentTop`/`*ComponentBottom`/`*ArrayPCB` 블록을 식별하고, 각 블록 내부에서
    `키,값` 줄을 콤마 분리(`svector = sline.split(',')`)해 매니저 멤버에 저장한다
-   (ODBCADManager.py:100–381). `#` 시작 줄은 무시(L109), `*` 시작 줄이 블록 경계(L121 등).
+   (ODBCADManager.py:100–401). `#` 시작 줄은 무시(L109), `*` 시작 줄이 블록 경계(L126 등), 끝 표지 없이 파일 끝이면 ⚠️ 뒤 블록을 끝낸다(L118 등).
 4. **ODB++ 적재**: `ImportPBA()`는 `self.ODBFile` 목록을 순회하며 파일을 처리한다.
    `.tgz` 입력이면 `ExtractTGZ` → 내부 z파일 추출 → 재압축(.zip)으로 정규화하고
    (ODBCADManager.py:643–654), `ImportODBZipforPackage()` 로 ODB++ zip 을 읽는다(L665).
