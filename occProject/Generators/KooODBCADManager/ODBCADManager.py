@@ -849,6 +849,8 @@ class ODBCADManager():
     def load_component(self, path, fileName):
         if len(fileName) == 0:
             return None
+        if isinstance(fileName, str):   # 이름 하나도 받는다 — 예전엔 문자열을 글자마다 돌며 파일을 열었다(미룬 일 A230)
+            fileName = [fileName]
         for aFileName in fileName:
             with open(join(path,aFileName)) as stream:
                 compManID = len(self.componentManager)+1

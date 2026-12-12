@@ -2,10 +2,10 @@
 
 > 근거 파일
 > - 진입점/디스패치: `/home/koopark/serviceApptainers/appt313/opt/pyKooCAE/occProject/Generators/KooAutomatedModeller.py`
->   - `ImportCADManager()` L110–L115 / CLI 진입점 L774–L800
+>   - `ImportCADManager()` L124–L129 / CLI 진입점 L774–L800
 >   - `GeneratePBA()` L229–L240 / `GeneratePackage()` L118–L190
 > - 입력 파서/로더: `/home/koopark/serviceApptainers/appt313/opt/pyKooCAE/occProject/Generators/KooODBCADManager/ODBCADManager.py`
->   - `ImportModellingOptions()` L96–L381 / `load_package()` L822–L827 / `load_component()` L829–L840 / `ImportPBA()` L629–
+>   - `ImportModellingOptions()` L96–L401 / `load_package()` L842–L847 / `load_component()` L849–L862 / `ImportPBA()` L649–
 > - 입력 예제(ECAD txt): `/home/koopark/serviceApptainers/appt313/opt/pyKooCAE/Examples/ODB/ECADfilesforPBA_P3_Export*.txt`
 
 ---
@@ -28,25 +28,25 @@ Import 경로는 두 가지로 나뉜다.
 
 2. **`ImportCADManager()` 헬퍼 (패키지+컴포넌트 직접 로드).**
    `path`, 패키지 파일명, 컴포넌트 파일명 리스트를 받아 `ODBCADManager`에 패키지/컴포넌트를
-   적재해 반환하는 함수다(L110–L115). 단, 이 함수는 모듈 내부 어디에서도 호출되지 않는다
+   적재해 반환하는 함수다(L124–L129). 단, 이 함수는 모듈 내부 어디에서도 호출되지 않는다
    (grep 결과 정의부 1건만 존재) → 자세한 위치는 §6 참조.
 
 ---
 
 ## 2. 입력 옵션 · 인자
 
-### 2.1 `ImportCADManager()` 함수 인자 (KooAutomatedModeller.py:110)
+### 2.1 `ImportCADManager()` 함수 인자 (KooAutomatedModeller.py:124)
 
 | 인자 | 타입 | 의미 | 처리 근거 |
 |---|---|---|---|
-| `path` | str | 패키지·컴포넌트 파일이 위치한 디렉터리 | `load_package`/`load_component`에 그대로 전달 (L112–L114) |
-| `pkgFileName` | str | 패키지 정의 파일명 | `cadMan.load_package(path, pkgFileName)` (L112) → `ImportPackagesfromODB()` |
-| `compFileNameList` | list[str] | 컴포넌트 정의 파일명 목록 | 루프로 `cadMan.load_component(path, aCompFileName)` 호출 (L113–L114) |
-| 반환값 | `ODBCADManager` | 패키지/컴포넌트가 적재된 매니저 객체 | `return cadMan` (L115) |
+| `path` | str | 패키지·컴포넌트 파일이 위치한 디렉터리 | `load_package`/`load_component`에 그대로 전달 (L126, L128) |
+| `pkgFileName` | str | 패키지 정의 파일명(ODB++ `eda/data` 꼴) | `cadMan.load_package(path, pkgFileName)` (L126) → `ImportPackagesfromODB()` |
+| `compFileNameList` | list[str] 또는 str | 컴포넌트 정의 파일명 목록(ODB++ `components` 꼴). 이름 하나면 문자열도 된다 | 통째로 `cadMan.load_component(path, compFileNameList)` (L128). 2026-12-12 전에는 이름을 하나씩(문자열) 넘겨 `load_component` 가 글자마다 파일을 열었다(FileNotFoundError) |
+| 반환값 | `ODBCADManager` | 패키지/컴포넌트가 적재된 매니저 객체 | `return cadMan` (L129) |
 
-> `load_package()`는 파일명이 빈 문자열이면 `None`을 반환하고(ODBCADManager.py:823–824),
-> `load_component()`도 빈 문자열이면 무시한다(L830–L831). `load_component()`는 컴포넌트가
-> 0개이면 해당 파일을 건너뛴다(L838–L839).
+> `load_package()`는 파일명이 빈 문자열이면 `None`을 반환하고(ODBCADManager.py:843–844),
+> `load_component()`도 빈 문자열이면 무시한다(L850–L851). `load_component()`는 이름 하나(문자열)를 목록으로 감싸고(L852–L853),
+> 컴포넌트가 0개이면 해당 파일을 건너뛴다(L860–L861). 부품 파일마다 `ComponentManager` 하나(이름 = 파일 이름)가 생긴다.
 
 ### 2.2 CLI 인자 (KooAutomatedModeller.py:774–800)
 
@@ -136,7 +136,7 @@ PKG,bga401f_W700L788_SB02_L,PackageInfoSimplePositionChange.txt
 *End
 ```
 
-### 3.4 `ImportCADManager()` 직접 호출 (함수 시그니처 기준, KooAutomatedModeller.py:110)
+### 3.4 `ImportCADManager()` 직접 호출 (KooAutomatedModeller.py:124)
 
 ```python
 cadMan = ImportCADManager(
@@ -146,8 +146,10 @@ cadMan = ImportCADManager(
 )
 ```
 
-> 위 호출 형태는 함수 시그니처(L110)와 `load_package`/`load_component`(L822–L840)에서 도출한 것이다.
-> 실제 호출 코드는 리포지토리에 존재하지 않으므로(§6) 예시로만 제시한다.
+> 이 꼴로 부르면 패키지 정의 파일 하나와 부품 파일마다 `ComponentManager` 가 적재된다 — tests/test_pre_deferred_k6.py [a230_cadman] 가
+> `eda/data`·`components` 꼴 파일(목록 둘, 이름 하나)로 패키지·부품 좌표·회전·미러를 확인한다. 리포에 이 함수를 부르는 코드는 없다(§6).
+> 2026-12-12 전에는 목록의 이름을 하나씩(문자열) 넘겨 `load_component` 가 그 문자열을 글자마다 돌며 `open('<path>/c')` 처럼 열어
+> FileNotFoundError 로 끝났다 — 이 예시가 동작하지 않았다.
 
 ---
 
@@ -170,7 +172,7 @@ cadMan = ImportCADManager(
    `ExportPackage(...)`·`ExportComponent(...)` 로 패키지·부품별 정의 `.txt`(`<패키지>.txt`·`<패키지>_<부품번호>_mesh.txt` 등)를 내보낸다(L633–L636, L666–L667, `PackageManager.ExportPackage`·`ComponentManager.ExportComponent`).
 5. **`ImportCADManager()` 경로**: `ODBCADManager()` 생성 후
    `load_package()`(→ `packageManager.ImportPackagesfromODB(stream)`, L826–L827)와
-   `load_component()`(→ `ComponentManager.ImportComponentfromODB(stream)`, L833–L837)로
+   `load_component()`(→ `ComponentManager.ImportComponentfromODB(stream)`, L855–L859)로
    파일 스트림을 직접 파싱한다.
 
 단위 환산: `Thickness`, `BoundaryBox`, `MinimumSize`, 솔더 두께 등은 파서에서 입력값에
@@ -210,7 +212,7 @@ ODBPPImporter.py·ComponentManager.py 의 `unitamp`, kam_catalog.py PBA 키 표 
   `ImportPBA`(L629–) 가 모두 존재하고, `Examples/ODB/ECADfilesfor*.txt` 와
   실행된 출력물(`*_total.step`, `*_mesh.k` 등 동일 폴더)이 함께 존재한다.
 - **`ImportCADManager()` 함수: 정의만 존재(미연결).**
-  본체는 구현되어 있으나(L110–L115), `grep -rn "ImportCADManager"`
+  본체는 구현되어 있으나(L124–L129, 2026-12-12 전에는 컴포넌트 파일을 글자마다 열어 동작하지 않았다), `grep -rn "ImportCADManager"`
   (dist 제외) 결과 정의부 1건 외 호출처가 없다. 즉 패키지+컴포넌트를 직접 받는
   이 진입점은 CLI/다른 모듈에서 연결되어 있지 않다 → 라이브러리 API로만 호출 가능.
 - **다중 솔버 export**: docstring은 Nastran/ANSYS/ABAQUS/OBJ 출력을 명시하나

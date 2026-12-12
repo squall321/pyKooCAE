@@ -11,6 +11,10 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
           블록 안 빈 줄은 파일 끝으로 알아 그 뒤 키·블록을 말없이 버렸다 → 건너뛴다. **addscript 안 빈 줄은 IndexError → 그대로 싣는다
         - ODBPPImporter.ImportPolygon(ODB++ eda/data 의 CT 윤곽): CE 없이 파일 끝에 닿으면 멈췄다 → ⚠️ 와 함께 읽은 변으로
         시험은 자식 프로세스 + 시간 제한으로 돈다(멈추면 끊고 FAIL)
+  [a230_cadman] KooAutomatedModeller.ImportCADManager 가 컴포넌트 파일 이름을 하나씩(문자열) load_component 에 넘겨,
+        load_component 가 그 문자열을 글자마다 돌며 파일을 열었다(FileNotFoundError — 매뉴얼 cad_import §3.4 예시가 동작하지 않음)
+        → 목록을 통째로 넘기고, load_component 는 이름 하나(문자열)도 받는다. 판정은 eda/data·components 꼴 파일로 패키지·
+        부품 관리자·좌표·회전·미러
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -254,7 +258,54 @@ def a217_eof():
           (log or "")[-600:])
 
 
-ITEMS = {"a217_eof": a217_eof}
+# ---------------------------------------------------------------- A230 ImportCADManager
+EDA_DATA = ("# PKG 0\nPKG R1608 0.0629921 -0.0472441 -0.019685 0.0472441 0.019685\nRC -0.0472441 -0.019685 0.0944882 0.0393701\n"
+            "PIN 1 S -0.0314961 0 0 U U\nRC -0.0433071 -0.011811 0.023622 0.023622\nPIN 2 S 0.0314961 0 0 U U\n"
+            "RC 0.0196851 -0.011811 0.023622 0.023622\n#\n# PKG 1\nPKG C1005 0.04 -0.02 -0.01 0.02 0.01\nRC -0.02 -0.01 0.04 0.02\n#\n")
+COMP_TOP = "# CMP 0\nCMP 0 1.0 0.5 90.0 N R1 R1608\n#\n# CMP 1\nCMP 1 1.5 0.25 0.0 N C1 C1005\n#\n"
+COMP_BOT = "# CMP 0\nCMP 1 0.2 0.3 180.0 Y C2 C1005\n#\n"
+CADMAN_CHILD = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+os.environ["_PYKOOCAE_QT_PATH_SET"] = "1"   # import 할 때 re-exec(a230_main)와 떼어 이 항목만 본다
+import KooAutomatedModeller as K
+buf = io.StringIO()
+err = None
+m = None
+try:
+    with contextlib.redirect_stdout(buf):
+        m = K.ImportCADManager(sys.argv[2], "eda_data.txt", json.loads(sys.argv[3]))
+except Exception as e:
+    err = "%s: %s" % (type(e).__name__, e)
+out = {"err": err}
+if m is not None:
+    out["packages"] = sorted(p.name for p in m.packageManager.packages.values())
+    out["comps"] = [[cm.name, {str(c.id): [round(c.origin_x, 9), round(c.origin_y, 9), c.rotation, c.mirror, c.pkg.name]
+                               for c in cm.components.values()}] for cm in m.componentManager]
+print("RESULT " + json.dumps(out, ensure_ascii=False))
+"""
+
+
+def a230_cadman():
+    print("[A230 a230_cadman] ImportCADManager — 컴포넌트 파일 이름(문자열)을 load_component 에 넘겨 글자마다 파일을 열었다")
+    d = BASE / "a230_cadman"
+    d.mkdir()
+    write(d, "eda_data.txt", EDA_DATA)
+    write(d, "top.txt", COMP_TOP)
+    write(d, "bot.txt", COMP_BOT)
+    top = ["top.txt", {"0": [1.0, 0.5, 90, False, "R1608"], "1": [1.5, 0.25, 0, False, "C1005"]}]
+    bot = ["bot.txt", {"0": [0.2, 0.3, 180, True, "C1005"]}]
+    for why, arg, want in (("목록 둘 — 매뉴얼 예시 꼴", ["top.txt", "bot.txt"], [top, bot]),
+                           ("이름 하나(문자열)", "top.txt", [top])):
+        rc, got, log = child(CADMAN_CHILD, d, json.dumps(arg), timeout=120, cwd=d)
+        ok = (rc == 0 and got is not None and got["err"] is None and got.get("packages") == ["C1005", "R1608"]
+              and got.get("comps") == want)
+        check(f"ImportCADManager(경로, 'eda_data.txt', {why}): 패키지 둘 · 부품 파일마다 관리자 · 좌표·회전·미러 그대로 "
+              "(예전엔 't' 같은 한 글자 파일을 열어 FileNotFoundError)", ok,
+              (json.dumps(got, ensure_ascii=False) if got else log)[-700:])
+
+
+ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman}
 
 
 def main():

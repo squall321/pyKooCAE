@@ -124,8 +124,8 @@ def GenerateDOEforLSDYNA(fileName):
 def ImportCADManager(path,pkgFileName,compFileNameList):
     cadMan = ODBCADManager()
     cadMan.load_package(path,pkgFileName)
-    for aCompFileName in compFileNameList:
-        cadMan.load_component(path,aCompFileName)
+    # 목록을 통째로 넘긴다 — 예전엔 이름 하나(문자열)씩 넘겨 load_component 가 글자마다 파일을 열었다(미룬 일 A230)
+    cadMan.load_component(path,compFileNameList)
     return cadMan
 
 

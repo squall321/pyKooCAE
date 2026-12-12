@@ -21,7 +21,7 @@
 | `LSDYNADOE` | (분기만 존재, `pass`) — `GenerateDOEforLSDYNA`는 스텁 | DOE 정의 `.txt` | — (페이지 없음, 아래 인용 참고) |
 | `AIRMESH` | `GenerateAirMesh` → `KooAirMesh` 패키지 (2026-07 신규) | 문제정의 `.json` + STEP | [generators/airmesh.md](generators/airmesh.md) |
 
-보조 진입점 `ImportCADManager(path, pkgFileName, compFileNameList)`는 CLI 분기가 아니라 패키지 1개 + 컴포넌트 N개를 `ODBCADManager`로 로드하는 라이브러리 함수다 (근거: `KooAutomatedModeller.py:110-115`).
+보조 진입점 `ImportCADManager(path, pkgFileName, compFileNameList)`는 CLI 분기가 아니라 패키지 1개 + 컴포넌트 N개를 `ODBCADManager`로 로드하는 라이브러리 함수다 (근거: `KooAutomatedModeller.py:124-129`). 2026-12-12 전에는 컴포넌트 파일 이름을 글자마다 열어 FileNotFoundError 로 동작하지 않았다(cad_import §3.4).
 
 > `LSDYNADOE` 는 분기만 있고 본문이 `pass` 라 아무것도 만들지 않고 종료 코드 0 으로 끝난다. `GenerateDOEforLSDYNA` 는 메시지만 출력하는 함수인데 어디서도 부르지 않는다 — DOE 생성은 미구현이다. 개발용 예시 블록(문자열로 막아 둔 곳)의 `LSDynaDOE` 처럼 대소문자가 다르면 `else` 로 가서 「Unknown mode」 와 함께 종료 코드 1 이다(2b523813). `--help` 카탈로그와 Unknown mode 안내에도 이 모드는 없다. LS-DYNA DOE 파일(`LSDynaDOE.txt`)을 읽는 코드는 별도 모듈 `KooDynaDOEManager.py`(`importLSDynaDOEFile`, KooOptimizer.py 가 씀)에 있고 KAM 은 부르지 않는다 (KooAutomatedModeller.py `__main__` 모드 분기·`GenerateDOEforLSDYNA`, kam_catalog.py, test_cli_help.py `test_kam` 이 이 모드를 카탈로그 대조에서 뺀다).
 
