@@ -129,7 +129,7 @@ DYNAIN_TO_INITIAL,1
 ## 5. 주의사항 · 한계
 
 - `*DynainPath`를 `dynain`으로 두면 현재 디렉터리의 `dynain` 파일을 그대로 사용합니다.
-  해당 파일이 없으면 import 단계에서 실패하므로, 선행 해석이 `dynain`을 생성했는지 확인 필요.
+  해당 파일이 없으면 import 단계에서 실패하므로, 선행 해석이 `dynain`을 생성했는지 먼저 볼 것.
 - 옵션 키 매칭은 부분 문자열 소문자 비교입니다. 특히 `removedynamicrelaxation` 검사가
   `dynamicrelaxation`보다 먼저 평가되므로(`KooMeshModifier.py:481`, `487`) 의도한 키가
   올바르게 분기됩니다. 다만 사용자 정의 라인 작성 시 오타로 인한 silent miss(기본값 유지)에
@@ -141,8 +141,12 @@ DYNAIN_TO_INITIAL,1
 - 원점 정렬은 세 노드(또는 자동 선정 노드)가 dynain 적용 전후로 동일 ID를 유지한다는 가정에
   의존합니다(`6276` vs `6295-6298`). 정렬 노드가 속한 파트를 제거하는 구성과 함께 쓸 때는
   처리 순서상 정렬이 먼저 수행되므로(`6294-6300` 이후 `6307-` 제거) 결과를 검증 필요.
-- 출력 파일명은 입력 파일명에 `_dti` 접미어가 붙습니다. 이 모드를 체인으로 반복 적용하면
-  접미어가 누적될 수 있습니다(예제 폴더의 `..._dti_dti.k` 산출물 참고). — 확인 필요.
+- 출력 파일명은 입력 파일명에 `_dti` 접미어가 붙습니다(`WriteModifiedFile` 이 입력 이름 뒤에 접미사를
+  붙인다). 그래서 `_dti.k` 를 다시 입력으로 돌리면 `..._dti_dti.k` 가 됩니다(옛 배포 예제 폴더의
+  산출물이 그 예). KooChainRun 누적 체인에서는 쌓이지 않습니다 — 단계마다 그 Run 폴더의
+  `DynamicRelaxation/dynaintoinitial.txt`(`*Inputfile` 이 그 단계 덱 `DropSet.k`·`ThermalSet.k` 등)로
+  돌려 `<덱>_dti.k` 하나만 만들고, 다음 단계는 새 Run 폴더에 다시 `DropSet.k` 등을 씁니다
+  (`CumulativeScenarioRunner` 7단계·`_has_dti_output`).
 
 ## 6. 개발 현황
 
@@ -153,8 +157,18 @@ dispatch(`2852-2854`), 래퍼(`2605-2609`), 핵심 로직
 (`occProject/Generators/dist/Examples/5.SimulationModify/DynaintoInitial/`,
 `.../DynamicRelaxation/`).
 
-비고: scenario.json 기반 호출 경로(누적 러너에서의 호출 형식)는 본 조사 범위에서
-직접 확인하지 않았습니다. 본 문서의 입력 형식은 KooMeshModifier 입력 `.txt`(`*Mode`/
-`**DynainToInitial` 블록) 기준입니다. — scenario.json 연동은 확인 필요.
+비고: scenario.json 연동 — KooChainRun 누적 러너는 마지막이 아닌 단계마다 그 단계 모드
+(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD 구조 pass)가 Run 폴더에 써 둔
+`DynamicRelaxation/dynaintoinitial.txt`(이 문서의 `**DynainToInitial` 블록 꼴)를 KooMeshModifier 로
+돌려 다음 단계 입력 `_dti.k` 를 만든다. 파일이 없거나 실패하면 경고 뒤 원본 모델로 이어 가고,
+`execution.strict_accumulation: true` 면 그 단계를 실패로 멈춘다(`CumulativeScenarioRunner` 7단계).
+VIBRATION_LOAD 는 이 파일을 쓰지 않는다(`KooDynaAdvancedModification.VibrationLoad` 는 Run 폴더·
+`Output/`·`.done` 만 만든다) — 진동 단계가 마지막이 아니면 「dynaintoinitial.txt 없음」 경고 뒤 다음
+단계는 원본 모델로 시작한다(strict_accumulation 이면 실패).
+블록에 들어가는 DR·제거 키는 각 모드 옵션(예: `DynainDynamicRelaxation*`)이 정한다. 시험은
+`tests/test_thermal_chain.py` [3]·[4]·[9](이월 입구 실행·왕복 카드 누적 없음·양방향 체인),
+`tests/test_pre_deferred_m2.py`·`m4`·`m5`·`t1`·`z1`·`c2`·`r1`, `tests/test_v131_modes.py`·
+`tests/test_v131_review.py`·`tests/test_export_element_loss.py` 가 합성 dynain 으로 본다(실제 LS-DYNA
+dynain 으로 끝까지 돈 것은 C-1 — 라이선스 만료).
 </content>
 </invoke>

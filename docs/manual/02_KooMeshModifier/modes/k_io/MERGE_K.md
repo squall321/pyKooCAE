@@ -26,7 +26,7 @@
 
 ## 3. 사용 예제
 
-> 전용 예제 없음 — `Examples/` 에 `merge_k` / `**MergeK` 입력 파일이 존재하지 않는다 (grep 결과 0건). 아래는 코드 근거(KooMeshModifier.py 입력 파서 + 다른 모드 입력 파일 구조)로 구성한 최소 예시다. 확인 필요.
+> 전용 예제 없음 — `Examples/` 에 `merge_k` / `**MergeK` 입력 파일이 존재하지 않는다 (grep 결과 0건). 아래는 코드 근거(KooMeshModifier.py 입력 파서 + 다른 모드 입력 파일 구조)로 구성한 최소 예시다. 같은 꼴의 블록(`**MergeK,1` / `OutputFile,…` / `**EndMergeK`)을 작은 덱에 돌리는 시험이 있다 — `tests/test_pre_deferred_r2.py` [A03](보존 인클루드 파라미터를 쓰는 원문 블록·식을 &참조로), `tests/test_reader_review_g.py`, `tests/test_keyword_reader_edges.py`.
 
 KooMeshModifier 입력 `.k`(텍스트) 파일 형식. 구조는 `Examples/alldropangles/drop_attitude.txt` 의 입력 헤더 관례를 따른다.
 
@@ -85,7 +85,7 @@ OutputFile,model_all_in_one.k
 - **빈 줄 처리**: `**MergeK` 블록은 빈 줄·`$` 를 skip 하고 `**End`/EOF 까지 읽는 신형 파서다 (KooMeshModifier.py:2407-2414). 구형 블록과 동작이 다르므로 블록 끝에 `**End` 마커를 권장한다.
 - **기본 write 생략**: `_skip_default_write = True` 이므로 다른 모드와 출력 경로/형식이 다르다. 출력은 항상 `cur_dir` 아래 `OutputFile`(또는 `<input>_merged.k`) 단일 파일 + 보존 include 사본들 (KooMeshModifier.py:2869, 2883-2884; KooKFileMerger.py:33).
 - **보존 파일 복사 위치**: 보존된 include 는 basename 으로만 참조(`*INCLUDE\n <base>`)되고 원본이 `cur_dir` 로 복사된다. 즉 출력 `.k` 와 보존 include 사본은 같은 폴더에 함께 두어야 LS-DYNA 가 찾는다 (KooKFileMerger.py:93-99).
-- **전용 예제 부재**: `Examples/` 에 MERGE_K 입력 파일이 없어, 본 문서의 입력 예시는 코드 근거 기반 재구성이다(검증된 실행 산출물 아님). 확인 필요.
+- **전용 예제 부재**: `Examples/` 에 MERGE_K 입력 파일이 없어, 본 문서의 입력 예시는 코드 근거 기반 재구성이다. 같은 꼴의 블록은 작은 덱 실행 시험(3장 머리)이 돌린다. 합친 `.k` 를 LS-DYNA 가 읽는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
 
 ## 6. 개발 현황
 
