@@ -144,6 +144,12 @@ echo ""
         --include-module=Runner.StepConfigBuilder \
         --include-module=Runner.PartValidationWorkflow \
         --include-module=Runner.DropWeightImpactWorkflow \
+        --include-module=Runner.StudyKpi \
+        --include-module=Runner.StudyLedger \
+        --include-module=Runner.StudySampler \
+        --include-module=Runner.StudyOptimizer \
+        --include-module=Runner.StudyEvaluator \
+        --include-module=Runner.StudyCli \
         --jobs=${NUITKA_JOBS:-8} \
         --show-progress
 
