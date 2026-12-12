@@ -1079,6 +1079,9 @@ mode("REMOVE_DUPLICATE_TIED_CONTACTS", "같은 면을 중복으로 묶은 TIED �
 remove_duplicate_tied_contacts,true
 **End"""),
                        verify={"mode": "REMOVE_DUPLICATE_TIED_CONTACTS", "id": 1, "expect": {"RemoveDuplicateTiedContacts": True}})],
+     notes=["중복 = TIED 3종(SURFACE_TO_SURFACE·_OFFSET·SHELL_EDGE_TO_SURFACE_BEAM_OFFSET) 가운데 (SSTYP, SSID)·(MSTYP, MSID) 두 쌍이 순서와 "
+            "상관없이 같은 것 — 먼저 읽힌 것을 남긴다. 셋 종류가 다르면(파트 대 세그먼트 셋·파트 셋 등) 번호가 같아도 남긴다(예전엔 번호만 봐 "
+            "지웠다). 접촉 종류(_OFFSET 여부 등)는 견주지 않는다."],
      related=["CONTACT_AUTO_DECOMPOSITION"])
 
 mode("WEAK_COUPLING", "전체 모델 결과(d3plot) 경계 변위로 부분 모델 구동 (서브모델링)",

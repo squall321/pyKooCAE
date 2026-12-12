@@ -1354,10 +1354,13 @@ class KooContactManager:
 
         seenPairs = set()
         contactsToRemove = []
+        # 쌍 열쇠는 (셋 종류, 번호) — R16 SSTYP·MSTYP 0 세그먼트 셋·2 파트 셋·3 파트 등은 번호가 같아도 다른 것을 가리킨다. 예전엔 번호만 봐
+        # 파트 3·4 를 묶은 TIED 와 세그먼트 셋 3·4 를 묶은 TIED 를 같은 쌍으로 보고 뒤의 것을 지웠다(미룬 일 A219). 빈 칸은 0(R16 기본)
+        _n = lambda v: v if isinstance(v, int) else KooDynaInt(str(v), 0)
 
         for _, contact in self.contacts.items():
             if isinstance(contact, tiedContactTypes):
-                pair = tuple(sorted([contact.SSID, contact.MSID]))
+                pair = tuple(sorted([(_n(contact.SSTYP), _n(contact.SSID)), (_n(contact.MSTYP), _n(contact.MSID))]))
 
                 if pair in seenPairs:
                     contactsToRemove.append(contact)
