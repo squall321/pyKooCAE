@@ -3998,14 +3998,23 @@ if __name__ == "__main__":
     
     logfileName = optionName.replace(".txt", ".log")
     logfileName = os.path.join(curDir, logfileName)
+    # 옵션 이름에 바꿀 '.txt' 가 없으면(.k·확장자 없음·대문자 .TXT 등) 로그 이름이 옵션 파일과 같아 옵션을 읽기 전에 옵션 파일을 로그로
+    # 덮었다(미룬 일 A216) — 그때만 옵션 이름 뒤에 .log 를 붙인다(.txt 이름은 예전 그대로 <이름>.log)
+    _optPath = os.path.join(curDir, optionName)
+    _logRenamed = (os.path.normcase(os.path.abspath(logfileName)) == os.path.normcase(os.path.abspath(_optPath))
+                   or (os.path.exists(logfileName) and os.path.exists(_optPath) and os.path.samefile(logfileName, _optPath)))
+    if _logRenamed:
+        logfileName = _optPath + ".log"
     with open(logfileName, "w", encoding="utf-8") as logFile:
         _console = sys.stdout  # UTF-8 가드가 감싼 콘솔 (sys.__stdout__ 은 ascii 원본일 수 있다)
         sys.stdout = DualOutput(_console, logFile)
         try:
             print("Start")
             print("Current Directory : ", curDir)   
-            print("Option Name : ", optionName)    
-            simGenerator : KooMeshModifier = KooMeshModifier()    
+            print("Option Name : ", optionName)
+            if _logRenamed:
+                print(f"  옵션 파일 이름에 '.txt' 가 없어 로그를 {os.path.basename(logfileName)} 에 쓴다(옵션 파일은 덮지 않는다)")
+            simGenerator : KooMeshModifier = KooMeshModifier()
         
             simGenerator.SetCurrentDirectory(curDir)
             print("Import Option")

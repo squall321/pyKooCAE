@@ -11,13 +11,13 @@ KooMeshModifier 는 LS-DYNA `.k` 모델 파일을 입력으로 받아, 별도의
 중요한 구분:
 
 - **옵션 파일(실제로는 `.txt`)** — `*Inputfile`, `*Mode`, `**<mode>` 블록 등 KooMeshModifier 전용 키워드를 담는 제어 파일. CLI 인자로 직접 전달되며, 이 문서의 주제이다.
-  - 근거: CLI 진입에서 `optionName = sys.argv[1]` 을 받아 `simGenerator.ImportOption(optionName)` 로 파싱한다 (KooMeshModifier.py:3143, 3161). 로그 파일명도 `optionName.replace(".txt", ".log")` 로 만든다 (KooMeshModifier.py:3150) — 실제 옵션 파일이 `.txt` 임을 전제.
+  - 근거: CLI 진입에서 `optionName = sys.argv[1]` 을 받아 `simGenerator.ImportOption(optionName)` 로 파싱한다 (KooMeshModifier.py:3143, 3161). 로그 파일명도 `optionName.replace(".txt", ".log")` 로 만든다 — 이름에 `.txt` 가 없으면 이름 뒤에 `.log` 를 붙인다(아래 주의).
 - **입력 `.k`** — 옵션 파일의 `*Inputfile` 다음 줄에 적힌 실제 LS-DYNA 모델 (예: `MinimumModel.k`). 표준 LS-DYNA 카드로만 구성되며 커스텀 블록을 포함하지 않는다.
   - 근거: `*inputfile` 분기에서 다음 한 줄을 읽어 `self.inputFileName` 에 저장 (KooMeshModifier.py:163-166).
 
 즉 "KooMeshModifier 가 읽는 커스텀 블록 문법"은 사실상 **옵션 파일(.txt) 문법**이며, 본 문서는 그 블록 문법(공통 표기법 + `*Mode` 트리거 + `**<mode>` 옵션 블록)을 코드 파서 기준으로 설명한다.
 
-> 🔴 옵션 파일 이름은 반드시 소문자 `.txt` 로 끝나야 한다. 제목은 "입력 .k 블록 문법"이지만 코드는 옵션 파일을 `.txt` 로 다룬다 — 로그 파일 이름을 `optionName.replace(".txt", ".log")` 로 만들고 옵션을 읽기 **전에** 그 이름으로 로그를 연다(`KooMeshModifier.py` 의 `__main__`). 그래서 `.k`·확장자 없음·`.TXT` 처럼 `.txt` 가 아닌 이름을 주면 로그 파일 이름이 옵션 파일 이름과 같아져 **옵션 파일이 로그로 덮어써지고**, 이어서 읽은 옵션에는 `*Inputfile` 이 없어 traceback(종료 코드 1)으로 멈춘다 — 원래 옵션 파일 내용은 사라진다(`.k` 이름의 옵션 파일로 실행해 확인). 도움말(`KooMeshModifier --help format`)도 「옵션 파일(.txt)」·「로그는 <옵션파일>.log」 로 적는다.
+> 옵션 파일 이름은 소문자 `.txt` 로 끝나는 것을 권한다(KCR·MCP 가 만드는 이름, 로그 `<이름>.log`). 로그 파일 이름은 `optionName.replace(".txt", ".log")` 이고 옵션을 읽기 **전에** 그 이름으로 연다(`KooMeshModifier.py` 의 `__main__`). 이름에 `.txt` 가 없으면(`.k`·확장자 없음·`.TXT`) 그 이름이 옵션 파일과 같아지므로 이름 뒤에 `.log` 를 붙인다(`opt.k` → `opt.k.log`, 로그 첫머리에 한 줄). 2026-12-12(미룬 일 A216) 전에는 이 경우 **옵션 파일이 로그로 덮어써지고** traceback(종료 코드 1)으로 멈췄다.
 
 전체 실행 흐름 (KooMeshModifier.py:3157-3167):
 `ImportOption()` (옵션 파싱) → `ImportBaseFile()` (입력 .k 로드) → `GenerateMetaData()` → `GenerateModifiedFile()` (등록된 모드 순차 실행).
@@ -334,7 +334,7 @@ KooMeshModifier drop_attitude.txt /path/to/workdir
 # argv[2] 생략 시 현재 디렉토리 사용 (os.path.curdir)
 KooMeshModifier drop_attitude.txt
 ```
-로그는 `<옵션파일>.log` 로 작업 디렉토리에 기록된다 (KooMeshModifier.py:3150-3153).
+로그는 작업 디렉토리에 기록된다 — `drop_attitude.txt` 면 `drop_attitude.log`, 이름에 `.txt` 가 없으면 이름 뒤에 `.log`(`opt.k` → `opt.k.log`).
 
 ---
 
@@ -350,7 +350,7 @@ KooMeshModifier drop_attitude.txt
 
 ## 5. 주의사항 · 한계
 
-- **확장자**: 옵션 파일은 코드상 `.txt` 를 전제로 한다(로그 파일명 치환 KooMeshModifier.py:3150). 본 매뉴얼 제목의 "입력 .k"는 `*Inputfile` 이 가리키는 모델 `.k` 와 구분해야 한다.
+- **확장자**: 옵션 파일은 `.txt` 를 권한다(로그 파일명 치환 — 이름에 `.txt` 가 없으면 이름 뒤에 `.log`, A216). 본 매뉴얼 제목의 "입력 .k"는 `*Inputfile` 이 가리키는 모델 `.k` 와 구분해야 한다.
 - **모드 매칭은 substring 기반**: `if "<keyword>" in svector[0].lower()` 방식이라 부분 문자열 충돌 위험이 있다. 코드가 명시적으로 `import_merge_k` 를 `merge_k` 보다 먼저 검사하는 이유 (KooMeshModifier.py:330-336). 새 키워드 추가 시 충돌 주의.
 - **잘못된 모드**: `*Mode` 블록에서 알 수 없는 키워드를 만나면 `print("Invalid mode"); exit()` 로 프로세스가 즉시 종료된다 (KooMeshModifier.py:337-339).
 - **빈 줄/주석 처리 비일관성**: 구형 블록(`**DropAttitude`, `**Transform`)은 빈 줄에서 블록을 닫고, 신형 블록(`**VibrationLoad`, `**ThermalLoad`, `**MergeK`)은 빈 줄을 skip 한다 (KooMeshModifier.py:1359-1360 vs 2254). 멀티라인 LoadCurve 등에 빈 줄을 넣을 때 구형/신형 구분 필요. 항상 `**End<...>` 마커를 명시할 것.
