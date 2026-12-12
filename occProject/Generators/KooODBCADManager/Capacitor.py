@@ -2109,7 +2109,7 @@ class CapacitorManager():
                 if '*end' in svector[0].lower():
                     break
                 elif '*capacitor' in svector[0].lower():
-                    line = f.readline()
+                    # 머리 다음 줄은 아래 블록 루프가 읽는다 — 예전엔 여기서 한 줄 더 읽어 첫 키 줄을 말없이 버렸다(미룬 일 A230 함께 찾은 것)
                     xLength = 0.0
                     yLength = 0.0
                     zLength = 0.0                    

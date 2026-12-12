@@ -37,6 +37,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
   [a230_keys] 읽기만 하고 형상·동작에 쓰지 않는 옵션 — *PCB·*ArrayPCB 의 Layup·MaterialFileName·PatternFeatures·SymbolsFolder(PCB.py·
         ArrayPCB.py 에 setter 밖 사용처 없음)와 *Packages·*ComponentTop·*ComponentBottom 블록(어느 모드도 안 씀)이 말없이 저장만 됐다
         → 값·출력은 그대로 두고 블록마다 ⚠️ 한 줄
+  [a230_caphead] (함께 찾은 것) ImportCapacitor 가 *Capacitor 머리를 만나면 다음 줄을 한 번 읽어 두고 블록 루프가 또 읽어, 머리 다음
+        첫 키 줄을 말없이 버렸다(실제 입력은 첫 줄이 기본값과 같은 Location,0.0,0.0,0.0 이라 드러나지 않음) → 블록 루프만 읽는다
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -703,8 +705,29 @@ def a230_keys():
               ok and got["log"].count(f"⚠️ {blk} 블록은 읽기만 하고 어느 모드도 쓰지 않는다") == 1, (got or {}).get("log", log)[-400:])
 
 
+# ---------------------------------------------------------------- A230 이어서(함께 찾은 것) — *Capacitor 머리 다음 첫 줄
+def a230_caphead():
+    print("[A230 이어서 a230_caphead] *Capacitor 머리 다음 첫 키 줄을 말없이 버렸다(머리에서 한 줄 더 읽음)")
+    d = BASE / "a230_caphead"
+    d.mkdir()
+    for why, body, want in (
+            ("첫 줄 Location,1.0,2.0,0.5", "*Capacitor,C1\nLocation,1.0,2.0,0.5\nXSize,600\nYSize,300\n*End\n",
+             {"xOrigin": 1.0, "yOrigin": 2.0, "zOrigin": 0.5, "cbw": 600.0}),
+            ("첫 줄 XSize,800", "*Capacitor,C1\nXSize,800\nYSize,400\n*End\n", {"cbw": 800.0, "cbh": 400.0}),
+            ("첫 줄 MeshSize,40(메시 키)", "*Capacitor,C1\nMeshSize,40\nXSize,600\nYSize,300\n*End\n",
+             {"meshSize": 40.0, "meshGenerationMode": True})):
+        rc, got, log = cap_run(d, "head.txt", body)
+        ok = (rc == 0 and got is not None and got["exit"] is None and len(got["caps"]) == 1
+              and all(got["caps"][0].get(k) == v for k, v in want.items()))
+        check(f"CAP {why}: 읽힌다 (예전엔 머리 다음 첫 줄을 버려 그 값이 기본값으로)", ok,
+              (json.dumps(got, ensure_ascii=False) if got else log)[-500:])
+    rc, got, log = cap_run(d, "head_default.txt", "*Capacitor,C1\nLocation,0.0,0.0,0.0\nXSize,600\nYSize,300\n*End\n")
+    check("첫 줄이 기본값과 같은 Location,0.0,0.0,0.0(실제 입력·도움말 사례 꼴 — 옛 코드도 같은 결과)",
+          rc == 0 and got is not None and got["caps"][0].get("xOrigin") == 0.0 and got["caps"][0].get("cbw") == 600.0, (log or "")[-400:])
+
+
 ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc,
-         "a230_units": a230_units, "a230_main": a230_main, "a230_keys": a230_keys}
+         "a230_units": a230_units, "a230_main": a230_main, "a230_keys": a230_keys, "a230_caphead": a230_caphead}
 
 
 def main():
