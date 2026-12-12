@@ -89,7 +89,9 @@ TOPICS = [
         "  use_local_scratch         LS-DYNA 를 apptainer_tmpdir 아래 로컬 실행 폴더에서 (기본 true). 생성 덱의 상대 경로 *INCLUDE 는",
         "                            같은 상대 자리로 옮긴다(하위 폴더 그대로) · 절대 경로는 제자리 · '../' 는 옮기지 않고 ⚠️",
         "  additional_files / _dirs  stage-in 때 실행 폴더에 함께 복사할 파일·폴더(모델 폴더 기준 glob — 생성 덱 폴더에 없는 include)",
-        "  ncpu / memory / lsdyna_memory / partition / nodes_per_job",
+        "  ncpu                      잡 코어 수 — submit 의 #SBATCH --ntasks(--ncpu-per-job > ncpu > 16). 잡 안 러너의 LS-DYNA ncpu=·-np 도",
+        "                            그 값(Slurm 이 주는 SLURM_NTASKS — 예전엔 ncpu 가 없으면 32 로 받은 코어보다 많이 썼다). 잡 밖은 ncpu > 32",
+        "  memory / lsdyna_memory / partition / nodes_per_job",
         "  timeout_per_step_seconds  스텝 wall-clock 제한 (기본 7일). 발산 케이스의 최종 안전망 — 짧게 줄 것",
         "  timeout_koomeshmodifier_seconds / timeout_dynain_seconds",
         "  timeout_kooremapper_seconds  REMAP 단계 KooRemapper 시간 제한 (없으면 timeout_koomeshmodifier_seconds)",
@@ -737,7 +739,8 @@ CMDS = [
     ("stop", "잡 전부 취소 (large-scale 캠페인은 단계 배열째)", "KooChainRun stop [테스트폴더]"),
     ("run", "계산 노드에서 DOE 하나 실행 (submit 이 부른다). 실패한 단계는 두 번 더 돈다 — KMM 이 입력·모델 오류로 일부러 멈춘 것"
      "(출력 끝 '(종료 코드 1)'·요소 소실 '(종료 코드 3)')·KMM 판 어긋남(EndTimeTable·RigidAngularVelocity 를 읽었다는 표식 없음)·"
-     "health invalid 는 다시 돌려도 같아 재시도하지 않는다",
+     "health invalid 는 다시 돌려도 같아 재시도하지 않는다. KooChainRun 잡 스크립트 안이면 LS-DYNA 코어 수는 그 잡이 받은 "
+     "#SBATCH --ntasks(SLURM_NTASKS — submit 의 --ncpu-per-job > environment.ncpu > 16), 잡 밖은 environment.ncpu > 32",
      "KooChainRun run runner_config.json --doe 1 [--resume]"),
     ("reprioritize", "대기 잡 우선순위 재배치 (근접 = 실제 낙하 방향 사이 각 — KMM DropAttitude 규약)",
      "KooChainRun reprioritize [테스트폴더] [--apply] [--radius-deg 25]"),

@@ -40,7 +40,7 @@ cumulative 포맷의 최상위 키:
 | `lsdyna_path` | string | `/opt/lsdyna/bin/ls-dyna` (Designer) / `/opt/lsdyna/lsdyna` (Runner) | LS-DYNA 솔버 경로 | CumulativeDesigner.py:132-133 / CumulativeScenarioRunner.py:226 |
 | `koochainrun_path` | string | — | KooChainRun 자기 자신 경로 (보조 스크립트 생성용) | 예제 공통(drop_attitude_example.json:28) |
 | `mpi_path` | string | `mpirun` | MPI 런처 경로 | CumulativeScenarioRunner.py:227 |
-| `ncpu` | int | submit 16 / 러너 32 | submit 의 `#SBATCH --ntasks`(`--ncpu-per-job` > `ncpu` > 16)와 러너의 LS-DYNA `ncpu=`·`-np`(`ncpu` > 32). CLI `--ncpu-per-job` 는 러너에 가지 않으니 둘을 맞추려면 `ncpu` 를 적을 것 | `KooChainRun` submit 처리 / `CumulativeScenarioRunner.LSDynaSolverRunner` |
+| `ncpu` | int | 16 (잡 밖 러너 32) | 잡 코어 수 — submit 의 `#SBATCH --ntasks`(`--ncpu-per-job` > `ncpu` > 16). KooChainRun 이 만든 잡 스크립트 안의 러너는 LS-DYNA `ncpu=`·`-np` 에 그 잡이 받은 `SLURM_NTASKS`(= `--ntasks`)를 쓴다(2026-12-12 A218 — 예전엔 러너가 `ncpu` > 32 를 따로 읽어 `ncpu` 가 없으면 16 코어 잡에 32 로, `--ncpu-per-job` 을 주면 그 값과 상관없이 `ncpu` 로 돌았다). 잡 밖(헤드·로컬)이나 다른 잡 스크립트에서 부른 러너는 예전대로 `ncpu` > 32. 잡 스크립트·runner_config 는 바뀌지 않는다 | `KooChainRun` submit 처리 / `CumulativeScenarioRunner.job_ncpu` |
 | `memory` | string | `64G` | Slurm `--mem` (잡 메모리, CLI `--memory` 가 앞선다) | `KooChainRun` submit 처리 |
 | `lsdyna_memory` | string | `2000m` (없으면 `memory`) | LS-DYNA `memory=` 값 | CumulativeScenarioRunner.py:229 |
 | `time_limit` | string | `24:00:00` | **DOE 당** Slurm `--time` 예산(CLI `--time-limit` 가 앞선다). submit 이 스텝·DR 배율이나 종료 시간 표 배율을 곱하고 파티션 최대에서 자른다(5절) | `KooChainRun` submit 처리 |

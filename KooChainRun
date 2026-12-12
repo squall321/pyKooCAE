@@ -126,7 +126,8 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
         '--ncpu-per-job',
         type=int,
         default=None,
-        help='Number of CPUs per job (default: runner_config.json environment.ncpu, fallback 16)'
+        help='Number of CPUs per job (default: runner_config.json environment.ncpu, fallback 16) — #SBATCH --ntasks 이고, '
+             '잡 안 러너의 LS-DYNA ncpu·-np 도 이 값이다(Slurm 이 주는 SLURM_NTASKS)'
     )
     submit_parser.add_argument(
         '--partition',

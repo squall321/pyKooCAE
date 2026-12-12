@@ -442,6 +442,29 @@ class ApptainerWrapper:
                 pass
 
 
+def job_ncpu(env: Dict[str, Any], environ=None):
+    """LS-DYNA 코어 수 → (ncpu, 러너 로그에 남길 글 또는 None) (미룬 일 A218).
+
+    KooChainRun 이 만든 잡 스크립트(KCR_JOB_SCRIPT 를 내보낸다) 안이면 Slurm 이 그 잡에 준 SLURM_NTASKS 를 쓴다 — 잡 스크립트의
+    '#SBATCH --ntasks' 이고, submit 이 --ncpu-per-job > environment.ncpu > 16 차례로 정한 잡 코어 수다(정본). 예전엔 러너가
+    environment.ncpu > 32 를 따로 읽어 environment.ncpu 가 없으면 받은 16 코어에 32 로, --ncpu-per-job 을 주면 그 값과 상관없이
+    environment.ncpu 로 돌았다(과할당). 잡 밖(헤드·로컬), KooChainRun 잡 스크립트가 아닌 Slurm 잡, SLURM_NTASKS 를 정수로 읽지 못하면
+    예전대로 environment.ncpu > 32. SLURM_NTASKS 가 environment.ncpu 와 같으면 environment.ncpu 를 그대로 쓴다(실행 줄 바이트 그대로)."""
+    environ = os.environ if environ is None else environ
+    ncpu = env.get("ncpu", 32)
+    if not environ.get("KCR_JOB_SCRIPT"):
+        return ncpu, None
+    try:
+        n = int(str(environ.get("SLURM_NTASKS", "")).strip())
+    except ValueError:
+        return ncpu, None
+    if n < 1 or str(n) == str(env.get("ncpu")):
+        return ncpu, None
+    was = f"environment.ncpu {env['ncpu']}" if "ncpu" in env else "environment.ncpu 없음 — 예전엔 러너 기본 32"
+    return n, (f"LS-DYNA 코어 수 {n} — 이 잡이 받은 코어(SLURM_NTASKS = 잡 스크립트 #SBATCH --ntasks, submit 의 --ncpu-per-job > "
+               f"environment.ncpu > 16)를 쓴다({was})")
+
+
 class LSDynaSolverRunner:
     """LS-DYNA Solver 실행 및 관리"""
 
@@ -449,7 +472,7 @@ class LSDynaSolverRunner:
         env = config.get("environment", {})
         self.solver_path = env.get("lsdyna_path", "/opt/lsdyna/lsdyna")
         self.mpi_path = env.get("mpi_path", "mpirun")
-        self.ncpu = env.get("ncpu", 32)
+        self.ncpu, self.ncpu_note = job_ncpu(env)   # A218 — KooChainRun 잡이면 sbatch --ntasks(SLURM_NTASKS)와 같게
         self.memory = env.get("lsdyna_memory", env.get("memory", "2000m"))
         self.mpi_enabled = env.get("mpi_enabled", False)
         self.mpi_launcher = env.get("mpi_launcher", "mpirun")  # "mpirun" or "srun"
@@ -529,6 +552,8 @@ class LSDynaSolverRunner:
             # Apptainer 래핑 (설정 시)
             cmd = self.apptainer.wrap_command(cmd, use_lsdyna=True, pwd=working_dir)
 
+        if self.ncpu_note:
+            logging.info(self.ncpu_note)
         logging.info(f"Executing: {' '.join(cmd)}")
         logging.info(f"Working directory: {working_dir}")
 

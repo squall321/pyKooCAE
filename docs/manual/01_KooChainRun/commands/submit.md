@@ -34,7 +34,7 @@
 | `--mode` | `choices=[large-scale, cumulative]` | 아니오 | `cumulative` | 제출 방식. `cumulative`=DOE별 개별 잡, `large-scale`=`LargeScaleDOEManager` 배열 잡 | `KooChainRun:90-96` |
 | `--nodes` | `int` | 아니오 | `2` | 사용할 노드 수 (sequential 모드에서는 생성할 잡 수 — v134: ENDTIM 표가 있으면 그 안에서 무릎 칸 수만 쓰고 줄이면 ⚠️ 한 줄, 4-5) | `KooChainRun:97-102` |
 | `--jobs-per-node` | `int` | 아니오 | `4` | 노드당 동시 잡 수 | `KooChainRun:103-108` |
-| `--ncpu-per-job` | `int` | 아니오 | `None` → `environment.ncpu`, 없으면 `16` | 잡당 CPU 수 | `KooChainRun:109-114`, 적용 `KooChainRun:929,1218` |
+| `--ncpu-per-job` | `int` | 아니오 | `None` → `environment.ncpu`, 없으면 `16` | 잡당 CPU 수(`#SBATCH --ntasks`). 잡 안 러너의 LS-DYNA `ncpu=`·`-np` 도 이 값이다 — Slurm 이 주는 `SLURM_NTASKS` 를 러너가 읽는다(2026-12-12 A218, 예전엔 러너에 가지 않았다) | `KooChainRun:109-114`, 적용 `KooChainRun:929,1218`, 러너 `CumulativeScenarioRunner.job_ncpu` |
 | `--partition` | 문자열 | 아니오 | `None` → `environment.partition`, 없으면 `normal` | Slurm 파티션 | `KooChainRun:115-119` |
 | `--memory` | 문자열 | 아니오 | `None` → `environment.memory`, 없으면 `64G` | DOE 잡당 메모리 | `KooChainRun:120-124`, 적용 `KooChainRun:1191` |
 | `--time-limit` | 문자열 | 아니오 | `None` → `environment.time_limit`, 없으면 `24:00:00` | DOE 잡당 시간 제한 | `KooChainRun:125-129` |
@@ -52,7 +52,7 @@
 - `--memory`: `args.memory or env["memory"] or "64G"` (`KooChainRun:1191`)
 - `--partition`: `args.partition if args.partition is not None else env.get("partition", "normal")`
 - `--time-limit`: `args.time_limit if args.time_limit is not None else env.get("time_limit", "24:00:00")`
-- `--ncpu-per-job`: `None`이면 `env["ncpu"]`, 없으면 `16` (`KooChainRun:1218`)
+- `--ncpu-per-job`: `None`이면 `env["ncpu"]`, 없으면 `16` (`KooChainRun:1218`). 이렇게 정한 값이 잡 스크립트의 `#SBATCH --ntasks` 가 되고, 잡 안 러너(`KooChainRun run`)는 Slurm 이 준 `SLURM_NTASKS` 를 LS-DYNA `ncpu=`·`-np` 로 쓴다 — 잡 스크립트가 `KCR_JOB_SCRIPT` 를 내보내는 KooChainRun 잡일 때만(2026-12-12 A218). 예전엔 러너가 `environment.ncpu` > 32 를 따로 읽어, `ncpu` 가 없으면 16 코어를 받은 잡이 LS-DYNA 를 32 로 돌렸고 `--ncpu-per-job` 은 러너에 가지 않았다(과할당). 잡 스크립트·runner_config 바이트는 그대로라 이미 낸 캠페인의 `rerun`(옛 `run_doe_*.sh` 를 다시 냄)도 새 러너면 맞춰 돈다. large-scale 은 예전부터 이 값을 `--ntasks`·LS-DYNA 둘 다에 썼다
 
 > `--partition normal`·`--time-limit 24:00:00` 처럼 내장 기본값과 같은 값을 CLI 로 줘도 이제 CLI 값이 이긴다 — 2026-06-19 `3e27e8af` 에서 argparse 기본값을 `None` 으로 바꾸고 `is not None` 으로 비교한다. 그 전엔 `!= 'normal'`·`!= '24:00:00'` 비교라 CLI 로 `normal` 을 명시해도 `environment.partition` 이 이겼다.
 
