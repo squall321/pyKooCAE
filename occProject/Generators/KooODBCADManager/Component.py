@@ -61,7 +61,8 @@ class Component():
         self.origin_z = z
     
     def SetRotation(self, rotation):
-        self.rotation = int(rotation)
+        rotation = float(rotation)   # 실수 각도를 자르지 않는다 — 예전엔 int() 로 잘랐다(미룬 일 A230). 정수 값은 예전처럼 int
+        self.rotation = int(rotation) if rotation.is_integer() else rotation
 
     def SetMirror(self, mirror):
         self.mirror = mirror

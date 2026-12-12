@@ -64,7 +64,7 @@ sys.argv.append("Cap0603Mesh.txt")
 | 키 | 형식 | 의미 | 근거 (file:line) |
 |----|------|------|------------------|
 | `Location` / `Translation` | `x,y,z` (float) | 배치 원점 | `:2205-2212` |
-| `Rotation` | `deg` (int) | 회전 각도 | `:2213-2214` |
+| `Rotation` | `deg`(실수 가능 — 정수 값은 int) | 회전 각도. OCC 변환이라 임의 각도로 돈다. 2026-12-12 전에는 `int()` 라 `45.5` 에서 ValueError | `:2215-2217` |
 | `Mirror` | `True\|False` | 미러 여부 | `:2215-2219` |
 | `IsTop` | `True\|False` | 상/하면 배치 | `:2220-2224` |
 | `XSize` / `YSize` / `ZSize` | float | 칩 외형 치수. `YSize`만 주면 `ZSize`도 동일값 | `:2349-2356` |

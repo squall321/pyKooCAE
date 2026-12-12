@@ -229,7 +229,7 @@ Warpage,ArrayWarpage.txt
 PCB_KEYS = [
     K("FileName", "파일", "-", "ECAD 외곽 피처 파일"),
     K("Location", "x,y,z", "-", "배치 위치"),
-    K("Rotation", "정수(도)", "-", "회전"),
+    K("Rotation", "도(실수 가능)", "-", "회전. PCB 형상은 0·90·180·270 만 돌린다 — 그 밖의 각도는 ⚠️ 뒤 회전 없이"),
     K("Mirror", "True|False", "False", "정확히 True 일 때만 미러"),
     K("Layup", "층 이름...", "-", "위→아래 층 이름 목록"),
     K("Thickness", "실수...", "-", "층별 두께 (m). 내부에서 ×1000 → mm"),

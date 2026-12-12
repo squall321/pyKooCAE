@@ -416,7 +416,8 @@ class PackageUserdefined:
                     line = f.readline()
                 elif svector[0] == "*Rotation":
                     print("Change Rotation from : ",self.rotation)
-                    rotation = int(svector[1])
+                    rotation = float(svector[1])   # 실수 각도도 받는다 — 예전엔 int('45.5') 에서 ValueError(미룬 일 A230). 정수 값은 예전처럼 int
+                    rotation = int(rotation) if rotation.is_integer() else rotation
                     self.rotation = rotation
                     print("to : ",rotation)
                     line = f.readline()

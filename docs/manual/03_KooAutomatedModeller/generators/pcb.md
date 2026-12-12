@@ -36,7 +36,7 @@ PCB 생성은 두 가지 모드로 제공된다.
 |----|------|------|------------------|
 | `FileName` | `FileName,feature.txt` | ECAD 피처 파일명 (단위 PCB) | `ODBCADManager.py:185-188` / Array `:124-127` |
 | `Location` | `Location,x,y,z` | 배치 위치 (float 3개) | `:189-192` / `:128-131` |
-| `Rotation` | `Rotation,deg` | 회전 각도 (int) | `:193-196` / `:132-135` |
+| `Rotation` | `Rotation,deg` | 회전 각도(실수 가능 — 정수 값은 int). PCB 형상(Polygon2D 좌표 변환)은 0·90·180·270 만 돌리고 그 밖의 각도는 ⚠️ 뒤 회전 없이 만든다. 2026-12-12 전에는 `int()` 라 `0.0`·`90.5` 에서 ValueError | `:201-203` / `:137-139`, `_rotation_value` `:989-997` |
 | `Mirror` | `Mirror,True\|False` | 미러 여부 | `:197-203` / `:136-142` |
 | `Layup` | `Layup,L1,L2,...` | 적층 레이어 이름 목록 | `:204-208` / `:143-147` |
 | `Thickness` | `Thickness,t1,t2,...` | 레이어별 두께. 입력값에 `*1000` 적용됨 | `:209-215` / `:148-154` |

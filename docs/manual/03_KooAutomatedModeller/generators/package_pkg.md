@@ -51,7 +51,7 @@
 | 디렉티브 | 인자 | 의미 | 근거(file:line) |
 |----------|------|------|-----------------|
 | `*Translation` | x, y, z | 패키지 원점 이동 | PackageGenerator.py:186-196 |
-| `*Rotation` | 각도(int) | 회전 | PackageGenerator.py:197-202 |
+| `*Rotation` | 각도(실수 가능 — 정수 값은 int) | 회전. 메시(.k) 절점 변환에 임의 각도로 먹는다. STEP 출력에는 배치 회전이 들어가지 않는다(정수 90 도 — 옛 코드도 같음). 2026-12-12 전에는 `int()` 라 `30.5` 에서 ValueError | PackageGenerator.py:417-422 |
 | `*Mirror` | True/False | 미러링 | PackageGenerator.py:203-210 |
 | `*IsTop` | True/False | 상/하 배치 | PackageGenerator.py:211-217 |
 | `*Material` | (다음 줄에 파일명) | 재료 파일 임포트(설정 파일과 같은 폴더 기준) | PackageGenerator.py:177-185 |

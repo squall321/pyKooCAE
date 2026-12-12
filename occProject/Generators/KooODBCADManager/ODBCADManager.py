@@ -135,7 +135,7 @@ class ODBCADManager():
                                 print("Array PCB location: ", svector[1:])
                                 pass
                             elif sline.find("Rotation") == 0:
-                                self.PCBArrayRotationList.append(int(svector[1]))
+                                self.PCBArrayRotationList.append(self._rotation_value("*ArrayPCB", svector[1]))
                                 print("Array PCB rotation: ", svector[1])
                                 pass
                             elif sline.find("Mirror") == 0:
@@ -199,7 +199,7 @@ class ODBCADManager():
                                 print("PCB location: ", svector[1:])
                                 pass
                             elif sline.find("Rotation") == 0:
-                                self.PCBRotationList.append(int(svector[1]))
+                                self.PCBRotationList.append(self._rotation_value("*PCB", svector[1]))
                                 print("PCB rotation: ", svector[1])
                                 pass
                             elif sline.find("Mirror") == 0:
@@ -985,6 +985,16 @@ class ODBCADManager():
                 
         status = step_writer.Write(fileName)
         print("Exporting STEP file is done.")
+
+    def _rotation_value(self, block, text):
+        """Rotation 값 — 실수 각도도 받는다(예전엔 int('0.0') 에서 ValueError, 미룬 일 A230). 정수 값은 예전처럼 int.
+        PCB 형상(Polygon2D 좌표 변환)은 0·90·180·270 만 돌리고 그 밖의 각도는 회전 없이 만들므로 알린다."""
+        rotation = float(text)
+        if rotation.is_integer():
+            rotation = int(rotation)
+        if rotation not in (0, 90, 180, 270):
+            print("⚠️ {b} Rotation {r}° — PCB 형상은 0·90·180·270 만 돌린다(그 밖의 각도는 회전 없이 만든다)".format(b=block, r=rotation))
+        return rotation
 
     def _block_eof(self, block):
         """블록이 끝 표지(다음 * 줄·*End) 없이 파일 끝에 닿았다 — 읽은 키로 블록을 끝낸다."""

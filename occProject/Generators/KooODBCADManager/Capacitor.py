@@ -2213,7 +2213,8 @@ class CapacitorManager():
                             yOrigin = float(svector[2])
                             zOrigin = float(svector[3])
                         elif svector[0].lower() == "rotation":
-                            rotation = int(svector[1])
+                            rotation = float(svector[1])   # 실수 각도도 받는다 — 예전엔 int('45.5') 에서 ValueError(미룬 일 A230). 정수 값은 예전처럼 int
+                            rotation = int(rotation) if rotation.is_integer() else rotation
                         elif svector[0].lower() == "mirror":
                             if svector[1].lower() == "true":
                                 mirror = True

@@ -70,7 +70,7 @@ ODB++ 기반 모드는 `ODBCADManager.ImportModellingOptions`로 `*PCB` / `*PBA`
 |---|---|---|---|
 | `*PCB` / `*ArrayPCB` | `FileName` | ECAD 외곽 피처 글 파일(ODB++ zip 이 아니다 — 꼴은 [pcb.md](generators/pcb.md) 5절) | `ODBCADManager.py:185-188,124-127`, kam_catalog.py PCB |
 | | `Location` | 배치 위치 | `:189-192,128-131` |
-| | `Rotation` | 회전(정수) | `:193-196,132-135` |
+| | `Rotation` | 회전(도, 실수 가능 — 정수 값은 int. PCB 형상은 0·90·180·270 만 돌린다) | `ODBCADManager.py:201-203,137-139`·`_rotation_value` |
 | | `Mirror` | True/False 미러 | `:197-201,136-142` |
 | | `Layup` | 적층 구성 | `:143-147` |
 | | `Thickness` | 두께(×1000 스케일) | `:148-153` |

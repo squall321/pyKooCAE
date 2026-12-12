@@ -20,11 +20,16 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
         setter 들이 늘 True 로 덮어 키가 없어도 기본 크기 0.1(µm)로 메시를 만들다 gmsh 가 메모리를 다 썼다 → 키가 있을 때만
         메시(도움말 「하나라도 있으면 메시 생성」), 없으면 알림 뒤 STEP 만. 압전 키가 없으면 0 행렬 *MAT_ADD_PZELECTRIC 이
         들어가는 것은 그대로 두고(LS-DYNA 수용 여부 미확인 — 사용자 결정) ⚠️ 알림
+  [a230_rot] 회전 각도를 int() 로 — 옵션 *PCB·*ArrayPCB·CAP Rotation·PKG *Rotation 의 실수 각도는 ValueError, ODB++ 부품 회전은
+        int(float()) 와 Component.SetRotation 의 int() 로 잘림 → 실수로 읽고 정수 값은 예전처럼 int. PKG(메시 절점 변환)·CAP 은
+        OCC 변환으로 임의 각도를 돌리지만 PCB·ArrayPCB·ODB++ 윤곽 부품(Polygon2D 좌표 변환)은 0·90·180·270 만 돌리므로 그 밖의
+        각도에는 ⚠️. 판정은 KAM PKG 메시 덱 절점 폭(30.5° 돈 판 2×1)
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
 """
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -394,7 +399,104 @@ def a230_cap():
               and "메시(.k)를 만들지 않는다" in out, f"rc={rc} files={sorted(files)} " + out[-500:])
 
 
-ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap}
+# ---------------------------------------------------------------- A230 Rotation int()
+PKGROT_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.PackageGenerator import PackageUserdefined
+p = PackageUserdefined()
+buf = io.StringIO()
+err = None
+try:
+    with contextlib.redirect_stdout(buf):
+        p.ImportPackage(sys.argv[2])
+except Exception as e:
+    err = "%s: %s" % (type(e).__name__, e)
+print("RESULT " + json.dumps({"err": err, "rotation": p.rotation}))
+"""
+COMPROT_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.PolygonManager import PolygonManager2D
+from KooODBCADManager.PackageManager import PackageManager
+from KooODBCADManager.ComponentManager import ComponentManager
+pm = PackageManager(PolygonManager2D(), 1.0)
+cm = ComponentManager(1, "top", pm, True, 0.0, 1.0)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    with open(sys.argv[2]) as f:
+        pm.ImportPackagesfromODB(f)
+    with open(sys.argv[3]) as f:
+        cm.ImportComponentfromODB(f)
+print("RESULT " + json.dumps({"rot": {str(c.id): c.rotation for c in cm.components.values()}, "log": buf.getvalue()}, ensure_ascii=False))
+"""
+MAT = ("**Material,1\n*MAT_ELASTIC_TITLE\nSteel\n$$     MID        RO         E        PR\n"
+       "         1    7800.02.10000E11      0.30\n**End\n")
+
+
+def deck_xy_extent(path):
+    """덱 *NODE 의 x·y 폭(시험이 직접 읽는다)."""
+    xs, ys, mode = [], [], False
+    for ln in open(path):
+        if ln.startswith("*"):
+            mode = ln.strip().upper().startswith("*NODE")
+            continue
+        if mode and ln.strip() and not ln.startswith("$"):
+            xs.append(float(ln[8:24]))
+            ys.append(float(ln[24:40]))
+    return (max(xs) - min(xs), max(ys) - min(ys), len(xs)) if xs else (None, None, 0)
+
+
+def a230_rot():
+    print("[A230 a230_rot] Rotation 을 int() 로 — 옵션·CAP·PKG 의 실수 각도는 ValueError, ODB++ 부품 회전은 잘림(45.5° → 45°)")
+    d = BASE / "a230_rot"
+    d.mkdir()
+    for why, body, key, want, warn in (
+            ("*PCB Rotation,0.0", PCB_BLOCK.replace("Rotation,90", "Rotation,0.0") + "*End\n", "PCBRotationList", [0], False),
+            ("*PCB Rotation,90.0", PCB_BLOCK.replace("Rotation,90", "Rotation,90.0") + "*End\n", "PCBRotationList", [90], False),
+            ("*PCB Rotation,45.5", PCB_BLOCK.replace("Rotation,90", "Rotation,45.5") + "*End\n", "PCBRotationList", [45.5], True),
+            ("*ArrayPCB Rotation,180.0", ARRAY_BLOCK.replace("Rotation,0", "Rotation,180.0") + "*End\n", "PCBArrayRotationList", [180], False)):
+        rc, got, log = odb_run(d, "rot.txt", body)
+        ok = rc == 0 and got is not None and got.get(key) == want
+        check(f"{why}: 각도 {want[0]}(정수 값은 int) (예전엔 int('…') ValueError traceback)", ok, (log or "")[-500:])
+        if ok:
+            check(f"  0·90·180·270 이 아닌 각도만 ⚠️ 「PCB 형상은 0·90·180·270 만 돌린다」 — {'있음' if warn else '없음'}",
+                  ("PCB 형상은 0·90·180·270 만 돌린다" in got["log"]) == warn, got["log"][-300:])
+    rc, got, log = odb_run(d, "rot_int.txt", PCB_BLOCK + "*End\n")
+    check("*PCB Rotation,90(정수 — 옛 코드도 읽던 꼴): [90] · 알림 없음", rc == 0 and got is not None and got.get("PCBRotationList") == [90]
+          and "0·90·180·270" not in got["log"], (log or "")[-300:])
+    for why, rot, want in (("Rotation,45.5", "45.5", 45.5), ("Rotation,90(옛 꼴)", "90", 90)):
+        rc, got, log = cap_run(d, "cap_rot.txt", CAP_BLOCK.replace("Rotation,90", "Rotation," + rot) + "*End\n")
+        check(f"CAP {why}: rotation {want} (예전엔 실수면 ValueError)", rc == 0 and got is not None and got["exit"] is None
+              and got["caps"][0]["rotation"] == want and type(got["caps"][0]["rotation"]) is type(want), (log or "")[-400:])
+    for why, rot, want in (("*Rotation,30.5", "30.5", 30.5), ("*Rotation,90(옛 꼴)", "90", 90)):
+        p = write(d, "pkg_rot.txt", f"*Rotation,{rot}\n*Layer,A\nLocation,0,0,0\nLength,2.0,1.0\nThickness,0.1\n*End\n")
+        rc, got, log = child(PKGROT_CHILD, p, timeout=60, cwd=d)
+        check(f"PKG {why}: rotation {want} (예전엔 실수면 ValueError)", rc == 0 and got is not None and got["err"] is None
+              and got["rotation"] == want and type(got["rotation"]) is type(want), (json.dumps(got) if got else log)[-400:])
+    # PKG 메시 — 덱 절점이 30.5° 돈 판 2×1 의 폭(PKG 배치 회전은 메시 절점 변환에 먹는다. STEP 출력은 정수 각도도 회전하지 않는다)
+    w = d / "pkg_mesh"
+    w.mkdir()
+    (w / "mat.txt").write_text(MAT)
+    (w / "rot.txt").write_text("*Rotation,30.5\n*Layer,A\nLocation,0,0,0\nLength,2.0,1.0\nThickness,0.1\nMeshGenerationType,Solid,Hexa\n"
+                               "MeshPath,PackageMesh\nMeshSizeInPlane,0.25\nNumberofElementinThickness,1\nMaterialID,1\n*Material\nmat.txt\n*End\n")
+    prc, out = kam(["PKG", "rot.txt", w, "false"], timeout=600)
+    t = math.radians(30.5)
+    ew, eh = 2 * math.cos(t) + math.sin(t), 2 * math.sin(t) + math.cos(t)
+    W, H, n = deck_xy_extent(w / "rot.k") if (w / "rot.k").exists() else (None, None, 0)
+    check(f"KAM PKG 메시 *Rotation,30.5: 덱 절점 폭 = 30.5° 돈 판 2×1 ({ew:.6f} × {eh:.6f}, 상대 1e-6 — 30° 로 잘리면 높이 1.866025)",
+          prc == 0 and W is not None and abs(W - ew) <= 1e-6 * ew and abs(H - eh) <= 1e-6 * eh, f"rc={prc} W={W} H={H} n={n} " + out[-400:])
+    # ODB++ 부품 회전
+    write(d, "eda_data.txt", EDA_DATA)
+    write(d, "comp_rot.txt", "# CMP 0\nCMP 0 1.0 0.5 45.5 N R1 R1608\n#\n# CMP 1\nCMP 1 1.5 0.25 90.0 N C1 C1005\n#\n")
+    rc, got, log = child(COMPROT_CHILD, d / "eda_data.txt", d / "comp_rot.txt", timeout=60, cwd=d)
+    check("ODB++ 부품 회전 45.5·90.0: Component.rotation 45.5·90(정수 값은 int) (예전엔 int() 로 45)",
+          rc == 0 and got is not None and got["rot"] == {"0": 45.5, "1": 90} and type(got["rot"]["1"]) is int, (json.dumps(got) if got else log)[-400:])
+    check("  ⚠️ 한 줄 「부품 1개가 0·90·180·270 이 아닌 회전(첫째 45.5°) — ODB++ 윤곽으로 만드는 부품 형상은 그 각도를 돌리지 않는다」",
+          got is not None and got["log"].count("⚠️ 부품 1개가 0·90·180·270 이 아닌 회전(첫째 45.5°)") == 1, (got or {}).get("log", log)[-400:])
+
+
+ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot}
 
 
 def main():

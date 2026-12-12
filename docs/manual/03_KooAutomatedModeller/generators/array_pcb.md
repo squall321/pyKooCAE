@@ -43,7 +43,7 @@ sys.argv.append("ECADNoWarpage.txt")
 |----|------|------|------------------|
 | `FileName` | `FileName,ArrayFeature.txt` | 어레이 ECAD 피처 파일명 | `ODBCADManager.py:124-127` |
 | `Location` | `Location,x,y,z` | 배치 위치 (float 목록) | `:128-131` |
-| `Rotation` | `Rotation,deg` | 회전 각도 (int) | `:132-135` |
+| `Rotation` | `Rotation,deg` | 회전 각도(실수 가능 — 정수 값은 int, 0·90·180·270 밖은 ⚠️ 뒤 회전 없이) | `:137-139`, `_rotation_value` `:989-997` |
 | `Mirror` | `Mirror,True\|False` | 미러 여부 (정확히 `True`일 때만 True) | `:136-142` |
 | `Layup` | `Layup,L1,L2,...` | 적층 레이어 이름 목록 | `:143-147` |
 | `Thickness` | `Thickness,t1,t2,...` | 레이어별 두께. **입력값에 `*1000` 자동 적용** | `:148-154` |
@@ -100,7 +100,7 @@ SymbolsFolder,symbols
 Warpage,ArrayWarpage.txt
 ```
 
-(위 예제 파일은 `Rotation,0.0` 이 정수가 아니어서 지금 파서에서 `ValueError: invalid literal for int() with base 10: '0.0'` 로 멈춘다 — `Rotation` 은 정수로 쓴다(`ImportModellingOptions` 의 `int()`, 2026-12-12 venv312 로 이 파일을 읽어 확인). `Rotation,0` 으로 고치면 `Warpage,ArrayWarpage.txt`이므로 워피지 반영 경로로 간다. 평면 생성을 원하면 `Warpage,None`으로 설정한다 — `ODBCADManager.py:430-433`.)
+(위 예제 파일의 `Rotation,0.0` 은 2026-12-12 전에는 `int()` 라 `ValueError: invalid literal for int() with base 10: '0.0'` 로 읽기부터 멈췄다. 지금은 실수로 읽어 0 이다(`_rotation_value`). `Warpage,ArrayWarpage.txt`이므로 워피지 반영 경로로 간다. 평면 생성을 원하면 `Warpage,None`으로 설정한다 — `ODBCADManager.py:430-433`.)
 
 ---
 
@@ -160,4 +160,4 @@ Warpage,ArrayWarpage.txt
 - 입력 파서(`ImportModellingOptions`의 `*ArrayPCB` 블록), 형상 생성(`ArrayPCB.Generate` / `GenerateSolidwithWarpage`, boolean cut/fuse 포함), STEP 출력(`STEPControl_Writer`)까지 전 경로가 코드로 존재 — `ODBCADManager.py:111-171`, `:387-453`, `ArrayPCB.py:261-314`
 - 실제 입력 예제 파일(`*ArrayPCB` 블록 포함) 존재 — `occProject/Generators/KooODBCADManager/ECADFiles.txt:1-18`
 
-단, 형상 생성·STEP 출력을 끝까지 돌린 시험·기록은 리포에 없다 — 피처 파일 예가 리포에 없어 e2e 확인 필요(블록 읽기만 test_cli_help.py `test_kam`). 위 예제 파일 `ECADFiles.txt` 는 `Rotation,0.0` 때문에 읽기부터 멈춘다(3-2).
+단, 형상 생성·STEP 출력을 끝까지 돌린 시험·기록은 리포에 없다 — 피처 파일 예가 리포에 없어 e2e 확인 필요(블록 읽기만 test_cli_help.py `test_kam`). 위 예제 파일 `ECADFiles.txt` 는 2026-12-12 전에는 `Rotation,0.0` 때문에 읽기부터 멈췄다(3-2 — 지금은 읽힌다).

@@ -57,7 +57,7 @@ class ComponentManager():
             sline = sline.decode('utf-8')
         sline = sline.lstrip()
 
-        
+        oddRotations = []   # 0·90·180·270 이 아닌 회전(알림용)
         #for pcbid  in self.packageManager.pcb:
         #    self.CreatePCBComponent(pcbid,0,0,0,False,pcbid)
 
@@ -76,7 +76,10 @@ class ComponentManager():
                 xcoord = float(svector[2])*self.unitamp
                 ycoord = float(svector[3])*self.unitamp
                 zcoord = 0.0
-                rotangle = int(float(svector[4]))
+                rotangle = float(svector[4])   # 실수 각도를 자르지 않는다 — 예전엔 int() 로 45.5° 를 45° 로(미룬 일 A230). 정수 값은 예전처럼 int
+                rotangle = int(rotangle) if rotangle.is_integer() else rotangle
+                if rotangle not in (0, 90, 180, 270):
+                    oddRotations.append(rotangle)
                 mirror = True
                 comp_height = 0.0
                 comp_height_max = 0.0
@@ -194,6 +197,9 @@ class ComponentManager():
             if isinstance(sline, bytes):
                 sline = sline.decode('utf-8')
             sline = sline.lstrip()
+        if oddRotations:
+            print("⚠️ 부품 {n}개가 0·90·180·270 이 아닌 회전(첫째 {r}°) — ODB++ 윤곽으로 만드는 부품 형상은 그 각도를 돌리지 않는다"
+                  "(회전 없이 만든다). PKG 키로 바꾼 부품과 내보낸 패키지 .txt 의 *Rotation 에는 그 각도가 간다".format(n=len(oddRotations), r=oddRotations[0]))
     
 
     def ExportComponenttoODB(self,stream):
