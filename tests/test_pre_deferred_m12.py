@@ -161,9 +161,74 @@ def cad():
           f"rc {rc} {kws} " + log[-300:])
 
 
+# ── A219 DEFEATURE 사각 외곽면 ─────────────────────────────────────────────────────────────────────────────────
+def grid_deck(n=2, tet=False):
+    """한 변 n 칸 정육면체(한 칸 1) 파트 1 — 육면체 n³ 개, tet 이면 칸마다 사면체 다섯."""
+    pts, ids, k0 = {}, {}, 1
+    for k in range(n + 1):
+        for j in range(n + 1):
+            for i in range(n + 1):
+                pts[k0] = (float(i), float(j), float(k))
+                ids[(i, j, k)] = k0
+                k0 += 1
+    rows, e = [], 1
+    for k in range(n):
+        for j in range(n):
+            for i in range(n):
+                c = [ids[(i, j, k)], ids[(i + 1, j, k)], ids[(i + 1, j + 1, k)], ids[(i, j + 1, k)],
+                     ids[(i, j, k + 1)], ids[(i + 1, j, k + 1)], ids[(i + 1, j + 1, k + 1)], ids[(i, j + 1, k + 1)]]
+                if not tet:
+                    rows.append([c])
+                    continue
+                # 칸마다 사면체 다섯 — 이웃 칸과 대각선이 맞게 칸 홀짝으로 뒤집는다
+                a = [(0, 1, 3, 4), (1, 2, 3, 6), (1, 4, 5, 6), (3, 4, 6, 7), (1, 3, 4, 6)] if (i + j + k) % 2 == 0 else \
+                    [(0, 1, 2, 5), (0, 2, 3, 7), (0, 4, 5, 7), (2, 5, 6, 7), (0, 2, 5, 7)]
+                rows.append([[c[q] for q in t] for t in a])
+    lines = []
+    for grp in rows:
+        for c in grp:
+            nn = c + [c[3]] * 4 if len(c) == 4 else c
+            lines.append(f"{e:8d}{1:8d}" + "".join(f"{x:8d}" for x in nn) + "\n")
+            e += 1
+    return "*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n" + "".join(lines) + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n"
+
+
+def stl_stats(p):
+    """STL (삼각형 수, 넓이, 열린 모서리 수 — 한 삼각형에만 속한 모서리)."""
+    import numpy as np
+    from stl import mesh as M
+    m = M.Mesh.from_file(str(p))
+    area = float(0.5 * np.linalg.norm(np.cross(m.v1 - m.v0, m.v2 - m.v0), axis=1).sum())
+    key = lambda a: tuple(round(float(x), 6) for x in a)
+    edges = {}
+    for v in m.vectors:
+        for a, b in ((v[0], v[1]), (v[1], v[2]), (v[2], v[0])):
+            e = tuple(sorted((key(a), key(b))))
+            edges[e] = edges.get(e, 0) + 1
+    return len(m.vectors), area, sum(1 for c in edges.values() if c == 1)
+
+
+def defeature():
+    print("[A219-DEF] DEFEATURE_MESH 육면체 파트 — 사각 외곽면을 삼각형 둘로(STL 이 닫히고 넓이가 맞다)")
+    o = opt("DEFEATURE_MESH", "**DefeatureMesh,1\nPIDS,1\nMinLength,0.01\n**EndDefeatureMesh\n")
+    d, rc, log = R.run("m12_def_hex", {"model.k": grid_deck(2)}, o)
+    p = Path(d) / "output_pid1.stl"
+    st = stl_stats(p) if p.exists() else None
+    check("[A219-DEF] 2×2×2 육면체: STL 삼각형 48·넓이 24·열린 모서리 0(예전 24·12 — 반쪽이 비어 gmsh 실패 rc 1)",
+          st is not None and st[0] == 48 and abs(st[1] - 24.0) < 1e-9 and st[2] == 0, f"rc {rc} {st}")
+    out = R.read(d, "model_def.k")
+    n_el = sum(len(rows) for _, rows in R.kw_blocks(out, "*ELEMENT_SOLID"))
+    check("[A219-DEF] 2×2×2 육면체: gmsh 재메시까지 rc 0, 출력에 솔리드 요소가 있다", rc == 0 and n_el > 0 and R.no_tb(log), f"rc {rc} n_el={n_el} " + log[-300:])
+    d, rc, log = R.run("m12_def_tet", {"model.k": grid_deck(2, tet=True)}, o)
+    p = Path(d) / "output_pid1.stl"
+    st = stl_stats(p) if p.exists() else None
+    check("[A219-DEF] 사면체 파트(삼각 외곽면)는 나누지 않는다 — STL 삼각형 48·넓이 24·열린 모서리 0, 알림 없음",
+          st is not None and st[0] == 48 and abs(st[1] - 24.0) < 1e-9 and st[2] == 0 and "사각 외곽면" not in log, f"rc {rc} {st}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad):
+    for f in (rdc, mex, drop_mat, cad, defeature):
         if only and f.__name__ not in only:
             continue
         try:

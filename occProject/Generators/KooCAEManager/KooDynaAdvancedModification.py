@@ -308,6 +308,18 @@ class KooDynaAdvancedModification:
             elemMan : ElementManager = part.elementManager
             
             segments = elemMan.GetExternalBoundary(True)
+            # 사각 외곽면(육면체·쐐기·피라미드 요소 면)은 같은 방향 삼각형 둘(n1 n2 n3·n1 n3 n4)로 — 아래 알고리즘·STL 은 면의 앞 세 절점만 써
+            # 넷째 절점 쪽 반쪽이 STL 에서 빠져(닫히지 않은 면) gmsh 재메시가 실패했다(미룬 일 A219). 삼각 외곽면(사면체)은 그대로라 예전과 같다
+            if any(len(s) == 4 for s in segments):
+                tris = []
+                for s in segments:
+                    if len(s) == 4:
+                        tris.append([s[0], s[1], s[2]])
+                        tris.append([s[0], s[2], s[3]])
+                    else:
+                        tris.append(s)
+                print(f"  DEFEATURE_MESH: 파트 {pid} 사각 외곽면 {sum(len(s) == 4 for s in segments)}개를 삼각형 둘씩으로 나눈다")
+                segments = tris
             #list to dictionary
             segments = {i:segments[i] for i in range(len(segments))}
             nodesExternal = elemMan.GetExternalNodes()

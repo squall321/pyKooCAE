@@ -952,6 +952,8 @@ mode("DEFEATURE_MESH", "짧은 모서리(작은 형상) 제거로 메시 단순�
 *MinLength,0.05
 **EndDefeatureMesh"""),
                        verify={"mode": "DEFEATURE_MESH", "id": 1, "expect": {"PIDS": [5], "MinLength": 0.05}})],
+     notes=["외곽면을 삼각형으로 다룬다 — 육면체·쐐기·피라미드 파트의 사각 외곽면은 삼각형 둘로 나눠 STL(output_pid<PID>.stl)에 쓴다. "
+            "gmsh 로 사면체 재메시하며, 2차 요소(TETRA10·HEXA20) 파트는 다루지 못한다."],
      related=["REMESH_TETRA"])
 
 mode("COHESIVE_BETWEEN_CONFORMAL_MESHES", "절점 공유 두 파트 사이에 코히시브 요소층 삽입",

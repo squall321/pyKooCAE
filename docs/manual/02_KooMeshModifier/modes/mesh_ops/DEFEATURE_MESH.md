@@ -58,7 +58,7 @@ MinLength,0.5
 
 단일 파트만 처리하려면 `PIDS,101` 또는 `PID,101` 한 줄을 쓰면 된다.
 
-도움말 사례(`*PIDS,5` / `*MinLength,0.05`)는 `tests/test_cli_help.py` 가 이 파서로 읽어 값을 확인한다. 덱에 돌려 보는 시험·예제는 없어 메시 결과(STL 추출·gmsh 재메시)는 실행으로 확인되지 않았다 — 덱 실행 시험을 더해야 정할 수 있다.
+도움말 사례(`*PIDS,5` / `*MinLength,0.05`)는 `tests/test_cli_help.py` 가 이 파서로 읽어 값을 확인한다. 예제는 없고, 작은 덱(육면체·사면체 2×2×2)으로 STL 추출·gmsh 재메시를 돌려 보는 시험은 `tests/test_pre_deferred_m12.py` defeature 다.
 
 ## 4. 동작 원리 (코드 근거)
 
@@ -82,7 +82,7 @@ MinLength,0.5
 
 ## 5. 주의사항 · 한계
 
-- **솔리드 파트 + 삼각 외곽면 가정**: 알고리즘이 외곽면 segment의 앞 세 절점만 쓴다(`segment[0..2]` — 길이 계산·collapse·STL 삼각형 모두). `GetExternalBoundary` 는 요소 면을 그대로 돌려주므로 사면체 파트(삼각 외곽면)는 그대로 들어가지만, 육면체 파트의 사각 외곽면은 네 번째 절점이 빠진 삼각형 하나로 STL 에 들어가 면의 반쪽이 비게 된다 (`KooDynaAdvancedModification.DefeatureMesh`, `ElementManager.GetExternalBoundary`). 사면체 파트에만 쓸 것.
+- **사각 외곽면은 삼각형 둘로 나눈다(2026-12-12, 미룬 일 A219)**: 알고리즘이 외곽면 segment 의 앞 세 절점만 쓰므로(`segment[0..2]` — 길이 계산·collapse·STL 삼각형 모두) `GetExternalBoundary` 가 돌려준 사각 면(육면체·쐐기·피라미드 요소 면)을 같은 방향 삼각형 둘(n1 n2 n3 · n1 n3 n4)로 먼저 나눈다 — 로그 `DEFEATURE_MESH: 파트 <PID> 사각 외곽면 N개를 삼각형 둘씩으로 나눈다`. 예전엔 넷째 절점이 빠진 삼각형 하나로 STL 에 들어가 면의 반쪽이 비었고(2×2×2 육면체: 삼각형 24·넓이 12, 열린 모서리 64) gmsh 가 그 형상을 메시하지 못해 종료 코드 1 이었다. 사면체 파트(삼각 외곽면)는 나누지 않아 예전과 같다. 2차 요소(TETRA10·HEXA20)는 `SetBoundaries` 가 면을 돌려주지 않아 다루지 못한다. 시험 `tests/test_pre_deferred_m12.py` defeature(육면체·사면체 2×2×2 — STL 삼각형 48·넓이 24·열린 모서리 0, 육면체 gmsh 재메시 rc 0).
 - **`MinLength` 필수**: 미지정 시 KeyError로 실패한다 (`DefeatureMesh` 의 `option["MinLength"]`). fallback 기본값이 없다.
 - **STL 작업 디렉터리 의존**: `os.getcwd()` 기준으로 `output_pid<PID>.stl`을 쓰고 다시 읽는다(`DefeatureMesh`). 여러 파트를 한 번에 돌려도 파트마다 이름이 달라 서로 덮어쓰지 않는다(2026-06-19 `3e27e8af`, 그 전엔 모든 파트가 `output.stl`). 같은 작업 폴더에서 같은 PID 를 두 실행이 동시에 다루면 같은 파일을 쓴다.
 - **의존성**: `numpy-stl`(`from stl import mesh`)과 gmsh(`KooMeshManagerGMSH`)가 필요하다 (`KooDynaAdvancedModification.py:499, 522`).
@@ -95,5 +95,5 @@ MinLength,0.5
 
 근거:
 - 모드 등록(`KooMeshModifier.py:273-275`), 옵션 블록 파서(`KooMeshModifier.py:1616-1644`), dispatch(`KooMeshModifier.py:2816-2818`), 구현 메서드 본체(`KooDynaAdvancedModification.py:171-547`)가 모두 존재하고 STL 추출 + gmsh 재메시까지 연결되어 있다.
-- 다만 (a) collapse 시 이웃 평균화 로직이 주석 처리되어 단순 merge 로만 동작하고(`KooDynaAdvancedModification.py:283-304` 등), (b) 사각 외곽면(육면체 파트)을 삼각형 하나로 다루며, (c) `MinLength` fallback이 없는 등 운영 견고성·검증이 미흡하다. (STL 고정 파일명 `output.stl` 은 2026-06-19 `3e27e8af` 에 파트별 이름으로 고쳤다.)
-- 전용 예제(`Examples/`)와 덱 실행 시험이 없다(시험은 도움말 사례 파싱 `tests/test_cli_help.py` 뿐). 메시 결과의 실제 동작은 덱 실행 시험을 더해야 확인할 수 있다.
+- 다만 (a) collapse 시 이웃 평균화 로직이 주석 처리되어 단순 merge 로만 동작하고(`KooDynaAdvancedModification.py:283-304` 등), (b) `MinLength` fallback이 없는 등 운영 견고성·검증이 미흡하다. (사각 외곽면을 삼각형 하나로 다루던 것은 2026-12-12 A219 에 삼각형 둘로 고쳤다.) (STL 고정 파일명 `output.stl` 은 2026-06-19 `3e27e8af` 에 파트별 이름으로 고쳤다.)
+- 전용 예제(`Examples/`)는 없다. 시험은 도움말 사례 파싱(`tests/test_cli_help.py`)과 작은 덱 실행(`tests/test_pre_deferred_m12.py` defeature — STL 과 gmsh 재메시 rc)이고, 짧은 변 collapse·flip 결과 품질은 보지 않는다.
