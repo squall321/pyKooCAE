@@ -245,13 +245,15 @@ mode("PCB", "ODB++ 추출 피처로 다층 PCB 형상(STEP) 생성",
      syntax=["*PCB", "키,값 ...", "*End"],
      keys=PCB_KEYS,
      examples=[Example("3층 PCB, 90° 회전·미러, 평판", ODB_PCB,
-                       explain=["실행: KooAutomatedModeller PCB pcb.txt  (FileName·PatternFeatures 경로의 ODB 추출 파일이 있어야 한다)"],
+                       explain=["실행: KooAutomatedModeller PCB pcb.txt → PCB_0.stp  (FileName 의 피처 파일이 있어야 한다 — PatternFeatures 경로는 열지 않는다)"],
                        verify={"parser": "odb", "expect": {
                            "PCBFileList": ["feature.txt"], "PCBRotationList": [90], "PCBMirrorList": [True],
                            "PCBLayupList": [["CUPPGCOMP", "PPGT2", "CUPPG2"]],
                            "PCBThicknessList": [[0.02, 0.03, 0.012]], "PCBWarpageList": ["None"]}})],
      notes=["Thickness 는 m 로 넣는다 (×1000 해서 mm 로 쓴다).",
-            "파일 끝에 *End 를 둔다 — 없으면 ⚠️ 와 함께 파일 끝에서 블록을 끝낸다 (2026-12-12 전에는 파서가 끝나지 않았다)."],
+            "파일 끝에 *End 를 둔다 — 없으면 ⚠️ 와 함께 파일 끝에서 블록을 끝낸다 (2026-12-12 전에는 파서가 끝나지 않았다).",
+            "PatternFeatures 밖의 키는 블록마다 다 넣는다 — 하나라도 빠지면 형상 단계에서 IndexError.",
+            "2026-12-12 전에는 표시 분기 조건이 뒤집혀 STEP 을 쓰기 전에 늘 AttributeError 였다(PCB·ArrayPCB)."],
      related=["ArrayPCB", "PBA"])
 
 mode("ArrayPCB", "어레이(판넬) PCB 형상 생성 — *PCB 와 같은 키, 워피지 파일 지원",

@@ -467,7 +467,7 @@ class ODBCADManager():
             else:
                 curShapeList = curPCB.GenerateSolidwithWarpage()            
 
-            if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            if os.environ.get("QT_QPA_PLATFORM") != "offscreen":   # 화면이 있을 때만 표시 — 예전엔 조건이 뒤집혀 offscreen(KAM 은 늘)에서 더미 함수에 DisplayShape 를 불러 STEP 을 쓰기 전에 AttributeError(미룬 일 A230 함께 찾은 것)
                 for curShape in curShapeList:
                     if curShape != None:
                         display.DisplayShape(curShape, update=True)
@@ -540,7 +540,7 @@ class ODBCADManager():
                 curShapeList = curPCB.GenerateSolidwithSurface()            
             # warpage 포함 Surface 생성 
             #curShapeList = curPCB.GenerateSurfacewithWarpage()
-            if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            if os.environ.get("QT_QPA_PLATFORM") != "offscreen":   # 화면이 있을 때만 표시 — 예전엔 조건이 뒤집혀 offscreen(KAM 은 늘)에서 더미 함수에 DisplayShape 를 불러 STEP 을 쓰기 전에 AttributeError(미룬 일 A230 함께 찾은 것)
                 for curShape in curShapeList:
                     display.DisplayShape(curShape, update=True)
             

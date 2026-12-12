@@ -136,7 +136,7 @@ Warpage,ArrayWarpage.txt
 
 ### 시각화 / 오프스크린 처리
 
-`QT_QPA_PLATFORM == "offscreen"`일 때 GUI 함수가 더미로 대체되어 헤드리스 실행을 지원한다 — `ODBCADManager.py:406-428`. (단, 실제 `DisplayShape`/`FitAll`/`start_display` 호출도 `offscreen` 분기 안에 있어 GUI 모드 분기 시 동작 경로 차이가 있을 수 있음 — `:435-440` 참고)
+`QT_QPA_PLATFORM == "offscreen"`일 때 GUI 함수가 더미로 대체되어 헤드리스 실행을 지원한다 — `ODBCADManager.py:406-428`. 실제 표시(`DisplayShape`·`FitAll`·`start_display`)는 화면이 있을 때만 한다(`:470-475`, `!= "offscreen"`) — 2026-12-12 전에는 이 조건이 뒤집혀 KAM(늘 offscreen)에서 더미 함수에 `DisplayShape` 를 불러 STEP 을 쓰기 전에 AttributeError 로 끝났다(ArrayPCB 모드가 끝까지 간 적이 없었다).
 
 ---
 
@@ -148,7 +148,7 @@ Warpage,ArrayWarpage.txt
 - **Thickness 단위 스케일**: 입력 두께에 `*1000`이 자동 적용된다(`ODBCADManager.py:151`). 입력은 m, 내부·출력 STEP 은 mm 다 (도움말 ArrayPCB 키 표 「층별 두께 (m). 내부에서 ×1000 → mm」, kam_catalog.py). 피처 파일 좌표도 mm 로 본다(단위 줄에 `INCH` 가 있으면 ×25.4 — `ODBPPImporter.ImportArrayFeature`).
 - **PatternFeatures 경로 구분자**: 예제 파일은 Windows 경로 구분자(`.\steps\...`)를 사용한다(`ECADFiles.txt:9-16`). 지금 코드에서는 결과에 영향이 없다 — `PatternFeatures`·`SymbolsFolder`·`MaterialFileName`·`Layup` 은 읽어 저장만 하고 형상 생성(`Generate`·`GenerateSolidwithWarpage`)에서 쓰지 않는다 (ArrayPCB.py 에 setter 외 사용처 없음). 블록에 이 키가 있으면 ⚠️ 한 줄을 낸다(`_note_read_only`, 2026-12-12 전에는 말없이 저장만). 경로를 실제로 여는 것은 `FileName`(피처 파일)과 `Warpage`(워피지 파일)뿐이다.
 - **어레이 피처 파일(`ArrayFeature.txt`) 자체 포맷**: `odbpImporter.ImportArrayFeature`가 파싱한다(단위/어레이/홀/브리지 폴리곤 분리, `PCBManager.py:115-127`). 공백으로 나눈 줄 — `U` 줄에 `INCH` 가 있으면 ×25.4(아니면 mm), `A x1 y1 x2 y2 x3 y3 … <번호>`(호)·`L x1 y1 x2 y2 … <번호>`(선)을 끝 칸 번호로 윤곽에 묶고, 번호 띠로 갈래를 나눈다 — 100 미만 어레이(판넬 외곽), 100~999 단위 PCB, 1000~9999 브리지(`L` 줄만 — `A` 줄은 어레이로 간다), 10000 이상 홀. 브리지는 선 두 줄로 사각형을 만든다(`RawEdgeofBridgetoPolygons`). `#` 줄은 건너뛴다. 이 꼴의 예제 파일은 리포에 없다.
-- **e2e 실행 기록 없음**: 리포에 ArrayPCB 를 끝까지 돌리는 run 스크립트·시험이 없고, 피처 파일(`ArrayFeature.txt`)·워피지 파일 예도 없다. 시험은 도움말 사례의 `*ArrayPCB` 블록 읽기만 본다(test_cli_help.py `test_kam` — `ImportModellingOptions`). 형상 생성·STEP 출력은 ODB 추출 피처 자료로 e2e 확인 필요. CLI 꼴은 `KooAutomatedModeller --help ArrayPCB`(kam_catalog.py)를 따른다 — 위 3-1 의 도움말 문자열(`:769`)은 `"""` 문자열로 막아 둔 죽은 코드라 출력되지 않는다.
+- **e2e**: tests/test_pre_deferred_k6.py [a230_pcbmode] 가 합성 피처(틀 10×5·단위 2×2, `Warpage,None`)로 ArrayPCB 모드를 끝까지 돌려 STEP bbox·부피를 본다. 실제 피처 파일(`ArrayFeature.txt`)·워피지 파일 예는 리포에 없다(워피지 길은 시험 없음). 키를 하나라도 빠뜨리면(`PatternFeatures` 밖 — `Layup`·`Thickness`·`MaterialFileName`·`SymbolsFolder`·`Location`·`Rotation`·`Mirror`·`Warpage` 는 블록마다 넣을 것) 형상 단계에서 목록 칸을 찾다 IndexError traceback 이다(`ImportPCBs`·`ImportArrayPCBs` 가 키마다 [i] 로 꺼냄 — 고치지 않은 한계). 시험은 도움말 사례의 `*ArrayPCB` 블록 읽기만 본다(test_cli_help.py `test_kam` — `ImportModellingOptions`). 형상 생성·STEP 출력은 ODB 추출 피처 자료로 e2e 확인 필요. CLI 꼴은 `KooAutomatedModeller --help ArrayPCB`(kam_catalog.py)를 따른다 — 위 3-1 의 도움말 문자열(`:769`)은 `"""` 문자열로 막아 둔 죽은 코드라 출력되지 않는다.
 
 ---
 
@@ -161,4 +161,4 @@ Warpage,ArrayWarpage.txt
 - 입력 파서(`ImportModellingOptions`의 `*ArrayPCB` 블록), 형상 생성(`ArrayPCB.Generate` / `GenerateSolidwithWarpage`, boolean cut/fuse 포함), STEP 출력(`STEPControl_Writer`)까지 전 경로가 코드로 존재 — `ODBCADManager.py:111-171`, `:387-453`, `ArrayPCB.py:261-314`
 - 실제 입력 예제 파일(`*ArrayPCB` 블록 포함) 존재 — `occProject/Generators/KooODBCADManager/ECADFiles.txt:1-18`
 
-단, 형상 생성·STEP 출력을 끝까지 돌린 시험·기록은 리포에 없다 — 피처 파일 예가 리포에 없어 e2e 확인 필요(블록 읽기만 test_cli_help.py `test_kam`). 위 예제 파일 `ECADFiles.txt` 는 2026-12-12 전에는 `Rotation,0.0` 때문에 읽기부터 멈췄다(3-2 — 지금은 읽힌다).
+형상 생성·STEP 출력은 합성 피처로 tests/test_pre_deferred_k6.py [a230_pcbmode] 가 끝까지 본다(평판 `Warpage,None` 만 — 실제 ODB 추출 피처·워피지는 자료가 리포에 없어 e2e 확인 필요). 블록 읽기는 test_cli_help.py `test_kam`. 위 예제 파일 `ECADFiles.txt` 는 2026-12-12 전에는 `Rotation,0.0` 때문에 읽기부터 멈췄다(3-2 — 지금은 읽힌다).

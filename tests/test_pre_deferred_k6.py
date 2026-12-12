@@ -39,6 +39,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K6 — KooAutomatedM
         → 값·출력은 그대로 두고 블록마다 ⚠️ 한 줄
   [a230_caphead] (함께 찾은 것) ImportCapacitor 가 *Capacitor 머리를 만나면 다음 줄을 한 번 읽어 두고 블록 루프가 또 읽어, 머리 다음
         첫 키 줄을 말없이 버렸다(실제 입력은 첫 줄이 기본값과 같은 Location,0.0,0.0,0.0 이라 드러나지 않음) → 블록 루프만 읽는다
+  [a230_pcbmode] (함께 찾은 것) ImportPCBs·ImportArrayPCBs 의 표시 분기가 `== "offscreen"` 이라, KAM 이 늘 offscreen 으로 두는
+        환경에서 더미 함수(display_dummy)에 DisplayShape 를 불러 STEP 을 쓰기 전에 AttributeError — PCB·ArrayPCB 모드가 끝까지 간 적이
+        없었다 → `!= "offscreen"`. 판정은 KAM PCB·ArrayPCB 진입점이 쓴 STEP 의 bbox·부피
 
 실행: venv312/bin/python tests/test_pre_deferred_k6.py [항목…]   (항목 없으면 모두 — 예: a217_eof)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -726,8 +729,61 @@ def a230_caphead():
           rc == 0 and got is not None and got["caps"][0].get("xOrigin") == 0.0 and got["caps"][0].get("cbw") == 600.0, (log or "")[-400:])
 
 
+# ---------------------------------------------------------------- A230 이어서(함께 찾은 것) — PCB·ArrayPCB 표시 분기 조건 뒤집힘
+STEPBOX_CHILD = r"""
+import json, sys
+from OCC.Core.STEPControl import STEPControl_Reader
+from OCC.Core.Bnd import Bnd_Box
+from OCC.Core.BRepBndLib import brepbndlib
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepGProp import brepgprop
+rd = STEPControl_Reader()
+rd.ReadFile(sys.argv[2])
+rd.TransferRoots()
+sh = rd.OneShape()
+b = Bnd_Box()
+b.SetGap(0.0)
+brepbndlib.Add(sh, b, False)
+x0, y0, z0, x1, y1, z1 = b.Get()
+p = GProp_GProps()
+brepgprop.VolumeProperties(sh, p)
+print("RESULT " + json.dumps({"min": [round(x0, 6), round(y0, 6), round(z0, 6)], "size": [round(x1 - x0, 6), round(y1 - y0, 6), round(z1 - z0, 6)],
+                              "volume": round(p.Mass(), 6)}))
+"""
+ARRAY_FEATURE = ("U MM\nL 0 0 10 0 1 P 0 1\nL 10 0 10 5 1 P 0 1\nL 10 5 0 5 1 P 0 1\nL 0 5 0 0 1 P 0 1\n"
+                 "L 2 1 4 1 1 P 0 101\nL 4 1 4 3 1 P 0 101\nL 4 3 2 3 1 P 0 101\nL 2 3 2 1 1 P 0 101\n")
+PCB_KEYS_TAIL = "Mirror,False\nLayup,A,B\nThickness,2.0E-05,3.0E-05\nMaterialFileName,mat.txt\nSymbolsFolder,symbols\nWarpage,None\n*End\n"
+
+
+def a230_pcbmode():
+    print("[A230 이어서 a230_pcbmode] PCB·ArrayPCB 모드 — 표시 분기 조건이 뒤집혀(offscreen 일 때 더미 함수에 DisplayShape) STEP 을 쓰기 전에 "
+          "늘 AttributeError")
+    d = BASE / "a230_pcbmode"
+    d.mkdir()
+    (d / "feature.txt").write_text((GEN / "KooODBCADManager" / "feature.txt").read_text())
+    (d / "pcb.txt").write_text("*PCB\nFileName,feature.txt\nLocation,0.0,0.0,0.0\nRotation,90\n" + PCB_KEYS_TAIL)
+    prc, out = kam(["PCB", "pcb.txt", d, "false"], timeout=300)
+    ok = prc == 0 and (d / "PCB_0.stp").exists()
+    check("KAM PCB(리포 feature.txt 50×50 윤곽, Rotation 90, 두께 0.02+0.03): 종료 코드 0 · PCB_0.stp (예전엔 AttributeError — "
+          "'function' object has no attribute 'DisplayShape')", ok, f"rc={prc} " + out[-500:])
+    if ok:
+        rc, got, log = child(STEPBOX_CHILD, d / "PCB_0.stp", timeout=120, cwd=d)
+        check("  STEP = 50×50×0.05 판(부피 125) · 90° 돈 자리(최소점 0,-50,0)", rc == 0 and got is not None and got["size"] == [50.0, 50.0, 0.05]
+              and got["volume"] == 125.0 and got["min"] == [0.0, -50.0, 0.0], (json.dumps(got) if got else log)[-300:])
+    (d / "array_feature.txt").write_text(ARRAY_FEATURE)
+    (d / "array.txt").write_text("*ArrayPCB\nFileName,array_feature.txt\nLocation,0.0,0.0,0.0\nRotation,0\n" + PCB_KEYS_TAIL)
+    prc, out = kam(["ArrayPCB", "array.txt", d, "false"], timeout=300)
+    ok = prc == 0 and (d / "ArrayPCB_0.stp").exists()
+    check("KAM ArrayPCB(합성 피처 — 틀 10×5·단위 2×2): 종료 코드 0 · ArrayPCB_0.stp (예전엔 같은 AttributeError)", ok, f"rc={prc} " + out[-500:])
+    if ok:
+        rc, got, log = child(STEPBOX_CHILD, d / "ArrayPCB_0.stp", timeout=120, cwd=d)
+        check("  STEP = 10×5×0.05 틀 + 단위(부피 2.5 + 0.2)", rc == 0 and got is not None and got["size"] == [10.0, 5.0, 0.05]
+              and got["volume"] == 2.7, (json.dumps(got) if got else log)[-300:])
+
+
 ITEMS = {"a217_eof": a217_eof, "a230_cadman": a230_cadman, "a230_cap": a230_cap, "a230_rot": a230_rot, "a230_arc": a230_arc,
-         "a230_units": a230_units, "a230_main": a230_main, "a230_keys": a230_keys, "a230_caphead": a230_caphead}
+         "a230_units": a230_units, "a230_main": a230_main, "a230_keys": a230_keys, "a230_caphead": a230_caphead,
+         "a230_pcbmode": a230_pcbmode}
 
 
 def main():

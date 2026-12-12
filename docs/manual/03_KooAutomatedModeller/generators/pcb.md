@@ -144,7 +144,7 @@ FileName,componentbottom.txt
 
 ### 시각화 / 오프스크린 처리
 
-`QT_QPA_PLATFORM == "offscreen"`일 때 GUI 함수가 더미로 대체되어 헤드리스 실행을 지원한다 — `ODBCADManager.py:406-428`(Array), `:475-497`(PCB).
+`QT_QPA_PLATFORM == "offscreen"`일 때 GUI 함수가 더미로 대체되어 헤드리스 실행을 지원한다 — `ODBCADManager.py:441-458`(Array), `:510-527`(PCB). 실제 표시(`DisplayShape`·`FitAll`·`start_display`)는 화면이 있을 때만 한다(`:470`·`:543`, `!= "offscreen"`). 2026-12-12 전에는 이 조건이 뒤집혀 KAM(늘 offscreen)에서 더미 함수에 `DisplayShape` 를 불러 STEP 을 쓰기 전에 AttributeError(`'function' object has no attribute 'DisplayShape'`)로 끝났다 — PCB·ArrayPCB 모드가 끝까지 간 적이 없었다.
 
 ---
 
@@ -168,4 +168,4 @@ FileName,componentbottom.txt
 - 입력 파서(`ImportModellingOptions`의 `*PCB`/`*ArrayPCB` 블록), 형상 생성(`PCB.Generate`/`ArrayPCB.Generate`/`GenerateSolidwithWarpage`), STEP 출력(`STEPControl_Writer`)까지 전 경로가 코드로 존재 — `ODBCADManager.py:172-232`, `:387-538`, `PCB.py:387-412`
 - 실제 입력 예제 파일 존재 — `occProject/Generators/dist/KooAutomatedModeller2/ECADNowarpage.txt`
 
-단, 리포에 PCB/ArrayPCB 를 끝까지 돌리는 run 스크립트·시험은 없다(`Examples/automatedmodeller/run.sh` 는 PKG 만). 시험은 도움말 사례의 `*PCB`·`*ArrayPCB` 블록 읽기만 본다(test_cli_help.py `test_kam` — `ImportModellingOptions`). 위 예제 `dist/KooAutomatedModeller2/ECADNowarpage.txt` 는 `.gitignore` 의 `dist/` 라 리포에 없고, 그 파일이 가리키는 `ArrayTestFeature.txt` 도 리포에 없다(리포의 피처 파일 예는 `KooODBCADManager/feature.txt` 하나). 형상 생성·STEP 출력은 ODB 추출 피처 자료로 e2e 확인 필요. CLI 꼴은 `KooAutomatedModeller --help PCB`(kam_catalog.py)와 같다.
+끝까지 돌리는 시험은 tests/test_pre_deferred_k6.py [a230_pcbmode] — 리포 `feature.txt`(50×50) 로 PCB 모드, 합성 피처(틀 10×5·단위 2×2) 로 ArrayPCB 모드를 KAM 진입점으로 돌려 STEP 의 bbox·부피를 본다(`Examples/automatedmodeller/run.sh` 는 PKG 만). 키를 하나라도 빠뜨리면(`PatternFeatures` 밖 — `Layup`·`Thickness`·`MaterialFileName`·`SymbolsFolder`·`Location`·`Rotation`·`Mirror`·`Warpage` 는 블록마다 넣을 것) 형상 단계에서 목록 칸을 찾다 IndexError traceback 이다(`ImportPCBs`·`ImportArrayPCBs` 가 키마다 [i] 로 꺼냄 — 고치지 않은 한계). 시험은 도움말 사례의 `*PCB`·`*ArrayPCB` 블록 읽기만 본다(test_cli_help.py `test_kam` — `ImportModellingOptions`). 위 예제 `dist/KooAutomatedModeller2/ECADNowarpage.txt` 는 `.gitignore` 의 `dist/` 라 리포에 없고, 그 파일이 가리키는 `ArrayTestFeature.txt` 도 리포에 없다(리포의 피처 파일 예는 `KooODBCADManager/feature.txt` 하나). 형상 생성·STEP 출력은 ODB 추출 피처 자료로 e2e 확인 필요. CLI 꼴은 `KooAutomatedModeller --help PCB`(kam_catalog.py)와 같다.
