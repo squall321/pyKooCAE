@@ -791,7 +791,7 @@ class KooMeshModifier(KooSimulationGenerator):
                             continue
                         elif "partdimtolerance" in line.lower():
                             svector = line.split(",")
-                            mode = svector[1].lower()
+                            mode = svector[1].strip().lower()   # 쉼표 뒤 공백(' NORM')도 — 예전엔 말없이 LIST(미룬 일 A219)
                             if mode == "list":
                                 curOptions["Mode"] = "LIST"
                             elif mode == "norm":
@@ -806,6 +806,9 @@ class KooMeshModifier(KooSimulationGenerator):
                                     curOptions["NumberofSamples"] = KooDynaInt(svector[2])
                                 else:
                                     curOptions["NumberofSamples"] = 30
+                            else:   # WEIBULL 등 — 예전엔 알림 없이 LIST 로 남아 데이터 줄을 LIST 값으로 읽었다(미룬 일 A219)
+                                print(f"  ⚠️ DIMENSIONAL_TOLERANCE *PartDimTolerance 방식 '{svector[1].strip()}' 은(는) 없다(LIST·NORM·LHS 만) — "
+                                      "예전처럼 LIST 로 읽는다(데이터 줄 값 = 공차 목록)")
                                 
                         else:
                             svector = line.split(",")
@@ -1562,7 +1565,7 @@ class KooMeshModifier(KooSimulationGenerator):
                             curOptions.append(["Scale", KooDynaFloat(svector[1]), KooDynaFloat(svector[2]), KooDynaFloat(svector[3])])
                         elif "mirror" in line.lower():
                             svector = line.split(",")                            
-                            curOptions.append(["Mirror", svector[1]])
+                            curOptions.append(["Mirror", svector[1].strip()])   # 'Mirror, XY'(쉼표 뒤 공백)도 — 예전엔 말없이 건너뜀(미룬 일 A219)
                         
                     self.modeIDOption[curModeID] = curOptions
                             

@@ -128,7 +128,7 @@ morphbox,3,0.0,0.0,10.0,20.0,20.0,5.0,1.0,0.0,0.0,0.0,0.0,1.0,2.0,8.0,360
 - **블록 종료 조건**: 옵션 블록 루프는 빈 줄 또는 `**end` 에서 종료된다 (KooMeshModifier.py:888-891). 영역 라인 사이에 빈 줄을 넣으면 그 시점에 블록이 조기 종료되니 주의.
 - **PID 미존재**: `PartMorphingPIDBox` 에서 대상 PID 가 파트에 없으면 `"Part ID is not found"` 출력 후 해당 영역을 건너뜀 (KooDynaAdvancedModification.py:5581-5585).
 - **remesh 부작용**: `meshsize` 지정 시 솔리드 절점/요소가 제거되고 표면 메시로부터 재생성되므로, 기존 요소 ID/물성 매핑·세트 참조가 영향을 받을 수 있다 (KooDynaAdvancedModification.py:5619-5632). 임시 파일 `temp.stl` 이 작업 디렉터리에 생성됨.
-- **대상 요소 타입 — 솔리드 파트 전용**: 경계 절점을 솔리드 외곽면(`GetExternalTriBoundary` — 3·4절점 면)에서 고른다 (KooPart.py:808-817). 셸 요소의 경계는 2절점 모서리라 셸만 있는 파트는 경계 절점이 비고, 빈 점 목록으로 `distance_from_prism_edge` 를 부르는 단계에서 `ValueError` 가 나 종료 코드 1 로 멈춘다 (`KooPart.MorphwithBox`·`SetBoundaryNodes`, `ElementManager.GetBoundaryNodesWithVectorwithAngle`).
+- **대상 요소 타입 — 솔리드 파트 전용**: 경계 절점을 솔리드 외곽면(`GetExternalTriBoundary` — 3·4절점 면)에서 고른다 (KooPart.py:808-817). 셸 요소의 경계는 2절점 모서리라 셸만 있는 파트는 경계 절점이 빈다 — 솔리드(TSHELL 포함) 요소가 없는 파트를 주면 「🔴 … 솔리드 파트 전용」 으로 멈춘다(종료 코드 1, 재메시 `*MeshSize` 는 겉면으로 솔리드를 새로 만들어 그대로 둔다). 2026-12-12(미룬 일 A219) 전에는 빈 점 목록에서 `ValueError` traceback 이었다 (`KooPart.MorphwithBox`·`SetBoundaryNodes`).
 - **예제 부재**: Examples/시나리오에 실사용 입력이 없고 덱 실행 시험도 없어, 모핑 결과 형상은 실행으로 확인되지 않았다(파싱만 `tests/test_cli_help.py`).
 
 ## 6. 개발 현황

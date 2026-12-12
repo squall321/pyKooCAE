@@ -4330,6 +4330,8 @@ class KooDynaAdvancedModification:
                     cs_trsf(trsf)
                     aff.then_trsf(trsf)
                     self._PMAxisFollow(trsf, "Mirror")   # 회전축(카드 3)·DOF·돌림 방향도 같이(미룬 일 A22)
+                else:   # 예전엔 알림 없이 건너뛰었다(미룬 일 A219)
+                    print(f"  ⚠️ TRANSFORM Mirror 평면 '{mode}' 를 모른다(XY·YZ·XZ 만) — 이 거울은 건너뛴다")
             elif curOptionMode.lower() == "vectorrotation":
                 x = curOption[1]
                 y = curOption[2]
@@ -7499,7 +7501,17 @@ class KooDynaAdvancedModification:
             for j in range(m, 0, -1):
                 boundary_core_segments.append(((0, j), (0, j - 1)))
 
-            # 7. Part 생성 (CNRB PID 재사용)
+            # 7. Part 생성 (CNRB PID 재사용) — PID 가 비었거나(0) 덱의 다른 파트·앞서 만든 실린더 파트와 겹치면 새 번호. 예전엔 AddPart 가
+            # 같은 번호 파트를 덮어 그 파트가 요소째 rc 0 으로 사라지거나 PID 0 파트가 생겼다(미룬 일 A219 — R16 CNRB PID 는 파트 번호 공간)
+            pm = self.dynaImporter.partManager
+            taken = (set(pm.parts) | set(getattr(pm, "partsRigid", None) or {}) | set(getattr(pm, "constrainedParts", None) or {})
+                     | set(getattr(pm, "igaParts", None) or {}))
+            if not isinstance(cnrb_pid, int) or cnrb_pid <= 0 or cnrb_pid in taken:
+                from KooCAEManager.KooImportMerger import _part_like_pids
+                new_pid = max([pm.maxID or 0] + list(taken) + _part_like_pids(self.dynaImporter, raw=True)) + 1
+                why = "덱의 다른 파트 번호와 겹친다" if isinstance(cnrb_pid, int) and cnrb_pid > 0 else "비어 있다(0)"
+                print(f"  ⚠️ CNRB {cnrb_id}: PID {cnrb_pid} 가 {why} — 새 실린더 파트를 새 파트 번호 {new_pid} 로 만든다(예전엔 그 번호 파트를 덮었다)")
+                cnrb_pid = new_pid
             elemMan = ElementManager(self.dynaImporter.nodeManager, cnrb_pid)
             newPart = KooPart(self.dynaImporter.nodeManager, elemMan)
             newPart.SetSection(section)
@@ -7652,6 +7664,17 @@ class KooDynaAdvancedModification:
         print("ConvertCNRBtoSolidCylinder completed")
 
     def PartMorphing(self, option, subOption):
+        # 솔리드 전용 — 경계 절점을 솔리드 바깥면에서 고른다. 셸·빔만 있는 파트는 경계 절점이 비어 ValueError traceback 이었다(미룬 일
+        # A219). 재메시(MeshSize — 겉면으로 솔리드를 새로 만든다)는 그대로 둔다
+        if not subOption.get("GenerateMesh"):
+            _solid = ("HEXA8", "HEXA20", "TETRA4", "TETRA10", "PENTA6", "TSHELL8")
+            for i in option:
+                pid = option[i].get("PID")
+                part = self.dynaImporter.partManager.parts.get(pid)
+                if part is not None and not any(getattr(e, "type", "") in _solid for e in part.elementManager.elements.values()):
+                    print(f"🔴 PART_MORPHING: 파트 {pid} 에 솔리드 요소가 없다 — 이 모드는 솔리드 파트 전용이다(셸·빔 파트는 모핑하지 못한다) "
+                          "(종료 코드 1)")
+                    sys.exit(1)
         for i in option:
             curOption = option[i]        
             if "Box" == curOption["Type"]:
@@ -7931,6 +7954,15 @@ class KooDynaAdvancedModification:
 
     def DimensionalTolerance(self, option, filePath):
         mode = option["Mode"]
+        # 솔리드 전용 — 셸·빔·질량 요소에는 응력 계산(GetStressWithDirectionalExpansion)이 없어 AttributeError traceback 이었다(미룬 일 A219)
+        for pid in option["PartOption"]:
+            part = self.dynaImporter.partManager.parts.get(pid)
+            bad = sorted({getattr(e, "type", "?") for e in (part.elementManager.elements.values() if part is not None else ())
+                          if not hasattr(e, "GetStressWithDirectionalExpansion")})
+            if bad:
+                print(f"🔴 DIMENSIONAL_TOLERANCE: 파트 {pid} 에 솔리드가 아닌 요소({', '.join(bad)})가 있다 — 이 모드는 솔리드 파트 전용이다 "
+                      "(종료 코드 1)")
+                sys.exit(1)
         
         if mode == "LIST":
             self.DimensionalToleranceList(option, filePath)
@@ -9080,6 +9112,11 @@ class KooDynaAdvancedModification:
         yMargin = option["SearchMarginY"]
         zMargin = option["SearchMarginZ"]
         contactKeyword = option["ContactKeyword"]
+        # *ContactKeyword(넣을 접촉 카드 틀)는 사실상 필수다 — 없으면 빈 글로 AddContactfromDynawithID 가 IndexError traceback(미룬 일 A219)
+        if not isinstance(contactKeyword, list) or len(contactKeyword) < 2:
+            print("🔴 CONTACT_AUTO_DECOMPOSITION: *ContactKeyword 다음 줄에 넣을 접촉 카드 틀(*CONTACT_… 키워드 줄과 카드 1~3)이 없다 — "
+                  "도움말 사례처럼 적는다 (종료 코드 1)")
+            sys.exit(1)
 
         if len(contactKeyword) > 0:
             curMaxCID = self.dynaImporter.contactManager.maxid + 1

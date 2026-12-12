@@ -49,7 +49,7 @@
 - `*Width` → 단면 `SetWidth`(TS1/TS2 동시 설정), `*Height` → `SetHeight`(TT1/TT2 동시 설정) (`KooSection.py:42-48`, 호출은 `KooDynaAdvancedModification.py:5208-5209`).
 - 단면 ELFORM은 코드에서 **고정 13**으로 강제 설정 (`KooDynaAdvancedModification.py:5210`). 사용자가 옵션으로 바꿀 수 없음.
 
-값은 `KooDynaFloat` / `KooDynaInt` 로 파싱된다. 이 함수들은 `&param` 같은 파라미터 이름을 치환하지 않는다 — 숫자 모양이 아닌 글은 함수 기본값(실수 0.0, 정수 0)으로 읽으므로 `*E,&youngs` 는 블록 기본값 1.0E6 이 아니라 영률 0.0 이 된다(`KooOperator.KooDynaFloat`·`KooDynaInt`). 숫자로 적을 것.
+값은 `KooDynaFloat` / `KooDynaInt` 로 파싱된다. 이 함수들은 `&param` 같은 파라미터 이름을 치환하지 않는다 — 숫자 모양이 아닌 글은 함수 기본값(실수 0.0, 정수 0)으로 읽으므로 `*E,&youngs` 는 블록 기본값 1.0E6 이 아니라 영률 0.0 이 된다(`KooOperator.KooDynaFloat`·`KooDynaInt`) — 덱을 읽은 뒤 「⚠️ 숫자 값 자리의 글을 기본값으로 읽었다 … '&youngs' → 0.0」 한 줄이 뜬다(미룬 일 A82, 사용자 결정 B17 「알림」). 옵션 파일에서 덱 `*PARAMETER` 를 풀지는 않는다 — 모든 모드 옵션에 걸리는 새 문법이라 결정 거리로 남겼다(2026-12-12 미룬 일 A219 에서 재현·확인). 숫자로 적을 것.
 
 ---
 

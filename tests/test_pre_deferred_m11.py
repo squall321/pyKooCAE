@@ -8,6 +8,9 @@
          않으면 멈추고, 채울 측정값이 하나도 없으면 🔴 종료 코드 1
   [A235] (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS(_NODE_SET) 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로
          빠졌다(R16 EID 「A unique number is recommended」 — 겹쳐도 된다) → 앞 줄 바로 뒤에 같은 EID 로 모두 쓰고 ⚠️, 질량 성질·병합도 센다
+  [A219] (D1 발견) 그 밖의 모드 결함 — CONVERT_CNRB_TO_SOLID 새 파트가 같은 번호 *PART 를 덮음 · DECOMPOSE_K SeparateMaterials,True 면
+         재질 빠짐 · TRANSFORM 'Mirror, XY'(쉼표 뒤 공백) 말없이 건너뜀 · WEAK_COUPLING 겹치는 절점 nan · DIMENSIONAL_TOLERANCE 셸
+         AttributeError·WEIBULL 을 말없이 LIST · PART_MORPHING 셸 ValueError · CONTACT_AUTO_DECOMPOSITION *ContactKeyword 없으면 traceback
 
 실행: venv312/bin/python tests/test_pre_deferred_m11.py [항목…]   (항목 없으면 모두 — 예: a216)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -178,9 +181,137 @@ def a235():
           and n5[0][0] == n5[1][0] and len({r[3] for r in root}) == 1, f"rc {rc5} {r5} {n5} " + log5[-300:])
 
 
+# ── A219 그 밖의 모드 결함 ───────────────────────────────────────────────────────────────────────────────────
+CNRB_DECK = (R.ROOT / "Examples" / "meshmodifier" / "ConvertCNRBtoSolid" / "sample_cnrb.k").read_text()
+CNRB_OPT = (R.ROOT / "Examples" / "meshmodifier" / "ConvertCNRBtoSolid" / "step_config.txt").read_text().replace("sample_cnrb.k", "model.k")
+CNRB_CARD = "       200         0         1         1"
+
+
+def parts_named(t):
+    """출력 *PART 블록 → {PID: 이름}."""
+    out = {}
+    for _, lines in R.kw_blocks(t, "*PART"):
+        if len(lines) >= 2:
+            out[int(lines[1][:10])] = lines[0].strip()
+    return out
+
+
+def a219_cnrb_solid():
+    print("[A219] CONVERT_CNRB_TO_SOLID — CNRB PID 가 덱 *PART 와 겹치거나 0 이면 새 파트가 그 파트를 덮지 않는다")
+    d, rc, log = run("a219_cnrb_ok", {"model.k": CNRB_DECK}, CNRB_OPT)
+    t = R.read(d, "model_cnrb2solid.k")
+    p = parts_named(t)
+    check("[A219] CNRB PID 200(겹치지 않음): 예전처럼 새 파트 PID 200·셸 파트 1 그대로·알림 없음",
+          rc == 0 and p.get(1) == "Shell_Structure" and str(p.get(200, "")).endswith("_Solid") and "새 파트 번호" not in log, f"rc {rc} {p}")
+    for pid, tag in ((1, "겹침"), (0, "0")):
+        deck = CNRB_DECK.replace(CNRB_CARD, f"{pid:10d}         0         1         1")
+        d, rc, log = run(f"a219_cnrb_{pid}", {"model.k": deck}, CNRB_OPT)
+        t = R.read(d, "model_cnrb2solid.k")
+        p = parts_named(t)
+        new = [k for k, v in p.items() if v.endswith("_Solid")]
+        shells = R.kw_blocks(t, "*ELEMENT_SHELL")
+        check(f"[A219] CNRB PID {pid}({tag}): 셸 파트 1·셸 요소 그대로, 새 실린더 파트는 새 번호(예전 파트 1 을 덮어 셸이 사라짐/PID 0)·⚠️",
+              rc == 0 and p.get(1) == "Shell_Structure" and len(shells) == 1 and len(new) == 1 and new[0] not in (0, 1)
+              and any("⚠️" in ln and "새 파트 번호" in ln for ln in log.splitlines()), f"rc {rc} {p} shells {len(shells)} " + log[-300:])
+
+
+def a219_decompose():
+    print("[A219] DECOMPOSE_K SeparateMaterials,True — 재질이 빠지지 않는다(그룹별 분리는 아직 없어 공통 materials.k)")
+    d0, rc0, _ = run("a219_dec_off", {"model.k": R.cube_deck()}, DEC_OPT.format(extra=""))
+    d, rc, log = run("a219_dec_on", {"model.k": R.cube_deck()}, DEC_OPT.format(extra="SeparateMaterials,True\n"))
+    m0, m1 = R.read(d0, "dec/materials.k"), R.read(d, "dec/materials.k")
+    master = R.read(d, "dec/master.k")
+    check("[A219] SeparateMaterials,True: materials.k 가 쓰이고(False 와 같은 글) master.k 가 인클루드(예전 재질 없음)·⚠️",
+          rc == 0 and rc0 == 0 and m1 and m1 == m0 and "*MAT_ELASTIC" in m1 and "materials.k" in master
+          and any("⚠️" in ln and "SeparateMaterials" in ln for ln in log.splitlines()), f"rc {rc} " + log[-300:])
+    check("[A219] SeparateMaterials 없음: 알림 줄 없음", "SeparateMaterials" not in R.read(d0, "opt.log"))
+
+
+def a219_mirror():
+    print("[A219] TRANSFORM Mirror — 쉼표 뒤 공백도 같은 평면, 모르는 평면은 ⚠️")
+    outs = {}
+    for tag, line in (("nospace", "Mirror,XY"), ("space", "Mirror, XY"), ("spaces", "Mirror ,  xy"), ("bad", "Mirror,QQ"), ("id", "Translation,0,0,0")):
+        d, rc, log = run("a219_mir_" + tag, {"model.k": R.cube_deck()}, R.TRANS.replace("Translation,0,0,0", line))
+        outs[tag] = (rc, R.read(d, "model_trans.k"), log)
+    check("[A219] 'Mirror, XY'·'Mirror ,  xy' = 'Mirror,XY' 출력(예전 공백이면 거울을 말없이 건너뜀)",
+          all(outs[k][0] == 0 for k in outs) and outs["space"][1] == outs["nospace"][1] == outs["spaces"][1] != outs["id"][1])
+    check("[A219] 'Mirror,QQ': 거울 없이(항등과 같은 출력) ⚠️ 한 줄", outs["bad"][1] == outs["id"][1]
+          and any("⚠️" in ln and "QQ" in ln for ln in outs["bad"][2].splitlines()), outs["bad"][2][-300:])
+
+
+def a219_weak():
+    print("[A219] WEAK_COUPLING 보간 — 대상 절점이 외부 결과 절점과 같은 자리면 nan 이 아니라 그 절점 변위")
+    if os.environ.get("KMM_BIN"):
+        print("  (컴파일본 — 보간 함수 직접 시험 건너뜀)")
+        return
+    import importlib
+    import numpy as np
+    from scipy.spatial import KDTree
+    sys.path.insert(0, str(R.GEN))
+    D = importlib.import_module("KooCAEManager.KooD3plot")
+    o = D.KooD3Plot.__new__(D.KooD3Plot)
+    pts = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 1.0, 0.0)]
+    o.points = dict(enumerate(pts))
+    o.dispData = {0: {0: (0.1, 0.0, 0.0), 1: (0.2, 0.0, 0.0), 2: (0.3, 0.0, 0.0), 3: (0.4, 0.0, 0.0)}}
+    o.tree = KDTree(np.array(pts))
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = o.interpolate_displacement({7: (1.0, 0.0, 0.0), 8: (0.5, 0.5, 0.0)})[0]
+    check("[A219] 겹치는 절점(외부 절점 1 자리): 변위 = 그 절점 변위 (0.2, 0, 0)(예전 nan)",
+          np.allclose(r[7], (0.2, 0.0, 0.0)) and not np.isnan(r[7]).any(), f"{r[7]}")
+    check("[A219] 겹치지 않는 절점: 예전 그대로 역거리 가중(가까운 셋 같은 거리 → 평균)", not np.isnan(r[8]).any(), f"{r[8]}")
+
+
+SHELL_PLATE = ("*KEYWORD\n" + R.node_block({1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 0), 4: (0, 1, 0)}) + "*ELEMENT_SHELL\n"
+               + f"{1:8d}{1:8d}{1:8d}{2:8d}{3:8d}{4:8d}\n" + R.part(1, 1, 1) + "*SECTION_SHELL\n" + f10(1, 2) + f10(0.1, 0.1, 0.1, 0.1)
+               + R.ELASTIC + "*END\n")
+DIMTOL = ("*Inputfile\nmodel.k\n*Mode\nDIMENSIONAL_TOLERANCE,1\n**DimensionalTolerance,1\n*PartDimTolerance,{mode}\n1,Z,0.00,-0.3,0.05\n"
+          "**EndDimensionalTolerance\n*End\n")
+
+
+def a219_dimtol():
+    print("[A219] DIMENSIONAL_TOLERANCE — 셸 파트는 traceback 대신 🔴, WEIBULL 같은 모르는 방식은 ⚠️")
+    d, rc, log = run("a219_dimtol_shell", {"model.k": SHELL_PLATE}, DIMTOL.format(mode="LIST"))
+    check("[A219] 셸 파트: 🔴 솔리드 전용·종료 코드 1·traceback 없음(예전 AttributeError traceback)",
+          rc == 1 and R.no_tb(log) and any("🔴" in ln and "솔리드" in ln for ln in log.splitlines()), f"rc {rc} " + log[-400:])
+    d0, rc0, log0 = run("a219_dimtol_list", {"model.k": R.cube_deck()}, DIMTOL.format(mode="LIST"))
+    d1, rc1, log1 = run("a219_dimtol_weibull", {"model.k": R.cube_deck()}, DIMTOL.format(mode="WEIBULL"))
+    same = all(R.read(d0, f"model_DimensionalTolerance_{i}.k") == R.read(d1, f"model_DimensionalTolerance_{i}.k") for i in range(3))
+    check("[A219] WEIBULL: 예전처럼 LIST 로 읽되(출력 같음) ⚠️ 한 줄(예전 알림 없음)", rc0 == rc1 == 0 and same
+          and any("⚠️" in ln and "WEIBULL" in ln for ln in log1.splitlines()) and "WEIBULL" not in log0, log1[-300:])
+    d2, rc2, log2 = run("a219_dimtol_norm_sp", {"model.k": R.cube_deck()},   # NORM 데이터 줄 = 평균·표준편차·한계(표준편차 배)
+                     DIMTOL.format(mode=" NORM,5").replace("1,Z,0.00,-0.3,0.05", "1,Z,0.0,0.05,3"))
+    check("[A219] ' NORM,5'(쉼표 뒤 공백): NORM 으로 읽는다(표본 5개 — 예전 말없이 LIST 로 값 3개)", rc2 == 0
+          and sorted(p.name for p in d2.glob("model_DimensionalTolerance_*.k")) == [f"model_DimensionalTolerance_{i}.k" for i in range(5)]
+          and "⚠️" not in "".join(ln for ln in log2.splitlines() if "PartDimTolerance" in ln), log2[-300:])
+
+
+MORPH = ("*Inputfile\nmodel.k\n*Mode\nPART_MORPHING,1\n**PartMorphing,1\n*UnitScale,1\n"
+         "*MorphBox,1,(0.0,0.0,-1.0),(0.5,0.5,2.0),(1,0,0),(0,0,-1),0.01,0.2,5.0\n**EndPartMorphing\n*End\n")
+
+
+def a219_morph():
+    print("[A219] PART_MORPHING — 셸만 있는 파트는 traceback 대신 🔴")
+    d, rc, log = run("a219_morph_shell", {"model.k": SHELL_PLATE}, MORPH)
+    check("[A219] 셸 파트: 🔴 솔리드 전용·종료 코드 1·traceback 없음(예전 ValueError traceback)",
+          rc == 1 and R.no_tb(log) and any("🔴" in ln and "솔리드" in ln for ln in log.splitlines()), f"rc {rc} " + log[-400:])
+
+
+CAD = ("*Inputfile\nmodel.k\n*Mode\nCONTACT_AUTO_DECOMPOSITION,1\n**ContactAutoDecomposition,1\n*SearchMarginX,1.5\n*SearchMarginY,1.5\n"
+       "*SearchMarginZ,1.5\n**EndContactAutoDecomposition\n*End\n")
+
+
+def a219_cad():
+    print("[A219] CONTACT_AUTO_DECOMPOSITION — *ContactKeyword 가 없으면 traceback 대신 🔴")
+    d, rc, log = run("a219_cad_nokw", {"model.k": R.cube_deck(n=2)}, CAD)
+    check("[A219] *ContactKeyword 없음: 🔴 종료 코드 1·traceback 없음(예전 IndexError traceback)",
+          rc == 1 and R.no_tb(log) and any("🔴" in ln and "ContactKeyword" in ln for ln in log.splitlines()), f"rc {rc} " + log[-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a216)
-    for f in (a216, a217, a235):
+    for f in (a216, a217, a235, a219_cnrb_solid, a219_decompose, a219_mirror, a219_weak, a219_dimtol, a219_morph, a219_cad):
         if only and f.__name__ not in only:
             continue
         try:

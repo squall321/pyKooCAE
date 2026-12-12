@@ -9,7 +9,7 @@
 - **NORM**: 절단 정규분포(truncated normal)에서 무작위 샘플 생성.
 - **LHS**: 라틴 하이퍼큐브 샘플링(min~max 범위)으로 샘플 생성.
 
-> 코드 주석에 `WEIBULL` 모드 예시가 등장하나, 디스패처(KooDynaAdvancedModification.py:5821-5828)에는 LIST/NORM/LHS 분기만 존재한다 → **WEIBULL은 미구현**이다. 파서도 `list`·`norm`·`lhs` 만 알아 `*PartDimTolerance,WEIBULL` 을 주면 알림 없이 기본값 `LIST` 로 남고 데이터 줄을 LIST 값으로 읽는다 (`KooMeshModifier.py` 의 `**dimensionaltolerance` 파서, `KooDynaAdvancedModification.DimensionalTolerance`).
+> 코드 주석에 `WEIBULL` 모드 예시가 등장하나, 디스패처(KooDynaAdvancedModification.py:5821-5828)에는 LIST/NORM/LHS 분기만 존재한다 → **WEIBULL은 미구현**이다. 파서도 `list`·`norm`·`lhs` 만 알아(대소문자·쉼표 뒤 공백 무관) `*PartDimTolerance,WEIBULL` 을 주면 기본값 `LIST` 로 남고 데이터 줄을 LIST 값으로 읽는다 — ⚠️ 한 줄을 낸다(2026-12-12 미룬 일 A219 전엔 알림 없음, 쉼표 뒤 공백 `, NORM` 도 말없이 LIST) (`KooMeshModifier.py` 의 `**dimensionaltolerance` 파서).
 
 > 전용 매뉴얼 예제 디렉터리는 없으나, 배포 디렉터리에 실제 입력 예제 `.txt`가 존재한다(아래 3절). 본 문서는 코드 근거 기반으로 작성되었다.
 
@@ -120,13 +120,13 @@ DIMENSIONAL_TOLERANCE,1
 
 ## 5. 주의사항·한계
 
-- **솔리드 전용**: 응력 계산이 `SolidElement`/`CreateInitialStressSolid` 경로를 사용한다(KooPart.py:602, KooDynaAdvancedModification.py:5878). 쉘/빔 파트를 지정하면 멈춘다 — `KooPart.LengthVariationbyTolerance` 가 파트의 모든 요소에서 `GetStressWithDirectionalExpansion` 을 부르는데 이 메서드는 `SolidElement` 에만 있어 `AttributeError`(종료 코드 1)가 난다.
+- **솔리드 전용**: 응력 계산이 `SolidElement`/`CreateInitialStressSolid` 경로를 사용한다(KooPart.py:602, KooDynaAdvancedModification.py:5878). 쉘/빔 파트(또는 `*ELEMENT_MASS` 가 든 파트)를 지정하면 「🔴 … 솔리드 파트 전용」 으로 멈춘다(종료 코드 1) — `KooPart.LengthVariationbyTolerance` 가 파트의 모든 요소에서 `GetStressWithDirectionalExpansion` 을 부르는데 이 메서드는 `SolidElement` 에만 있다. 2026-12-12(미룬 일 A219) 전에는 `AttributeError` traceback 이었다.
 - **재료 모델 의존**: `part.material.GetE()/GetNu()`로 등방성 E·ν를 가져온다(KooPart.py:590-591). KMM 재질 클래스로 읽지 않는 재질(원문 그대로 나가는 재질 — 읽을 때 `references MID … with no loaded material` 경고)은 `part.material` 이 없어 `AttributeError` 로 멈추고, `GetE` 를 따로 두지 않은 재질 클래스(덱에서 읽는 것 가운데 `KooMaterialCohesiveMixedMode` 등 — 기본 `KooMaterial.GetE` 는 0.0)는 E = 0 이라 응력이 모두 0 인 `*INITIAL_STRESS_SOLID` 가 알림 없이 써진다.
 - **출력 파일명 충돌**: 모든 샘플이 `<입력파일명>_DimensionalTolerance_<i>.k`로 동일 디렉터리에 기록된다(LIST/NORM/LHS 동일 규칙). 표준 `WriteModifiedFile`(`_dt` 접미사) 출력도 별도로 수행되므로(KooMeshModifier.py:2848, :2885-2891), 파일이 다수 생성된다.
 - **LIST 길이 불일치**: 샘플 개수가 첫 변수의 값 개수로 고정되므로(KooDynaAdvancedModification.py:5832-5836), 값이 모자란 방향/파트가 있으면 `IndexError`(종료 코드 1), 남으면 뒤 값을 버린다(검증 코드 없음 — 2절).
 - **존재하지 않는 PID**: `PartOption`의 PID가 모델에 없으면 그 PID는 조용히 건너뛴다(`if pid in self.dynaImporter.partManager.parts`, KooDynaAdvancedModification.py:5840-5841 등).
 - **LHS 시드 고정**: `seed = 42`로 고정되어 동일 입력에서 항상 같은 LHS 표본이 생성된다(KooDynaAdvancedModification.py:6043-6044).
-- **WEIBULL 미지원**: 예제 주석에만 등장하며 디스패처에 분기가 없다(KooDynaAdvancedModification.py:5821-5828). 주면 알림 없이 LIST 로 처리된다(1절).
+- **WEIBULL 미지원**: 예제 주석에만 등장하며 디스패처에 분기가 없다. 주면 ⚠️ 한 줄과 함께 LIST 로 처리된다(1절).
 - **`*INITIAL_STRESS_SOLID` 해석 가정**: 부여된 초기 응력이 의도한 치수 산포로 풀리려면 LS-DYNA 동적 완화 해석이 별도로 필요하다(LIST 분기의 자동 제어 카드 생성은 그 전제). 본 모드 자체는 응력 카드 삽입까지만 수행한다.
 
 ## 6. 개발 현황
@@ -135,5 +135,5 @@ DIMENSIONAL_TOLERANCE,1
 
 - 근거(구현됨): 모드 등록(KooMeshModifier.py:300-302), 디스패치(:2846-2848), 옵션 파싱(:610-659), LIST/NORM/LHS 세 경로의 응력 생성·출력 로직(KooDynaAdvancedModification.py:5820-6124), 핵심 응력 계산(KooPart.py:589-617 / KooElement.py:1737-1767) 모두 코드상 존재하며, 배포 디렉터리에 실행 산출물(`PlateSolid_DimensionalTolerance_*.k`, `*.csv`, dynain 등)이 남아 있어 실제 실행 이력이 확인된다.
 - 근거(미구현/부분): 코드 주석에 등장하는 `WEIBULL` 모드는 디스패처에 분기가 없어 미구현(KooDynaAdvancedModification.py:5821-5828). NORM/LHS의 동적 완화 자동 제어는 주석 처리되어 LIST 모드에만 적용된다(:5899-5905, :5838-5839).
-- 코드로 정한 한계: 쉘/빔 파트는 `AttributeError` 로 멈추고, 해석하지 않는 재질도 멈추며, `GetE` 가 없는 재질 클래스는 응력 0 카드가 된다(5절). LIST 길이 불일치는 막지 않는다(2절).
+- 코드로 정한 한계: 쉘/빔 파트는 🔴 종료 코드 1 로 멈추고, 해석하지 않는 재질도 멈추며, `GetE` 가 없는 재질 클래스는 응력 0 카드가 된다(5절). LIST 길이 불일치는 막지 않는다(2절).
 - 시험: `tests/test_load_body_dr_precision.py` 가 배포 예제(`dist/Examples/5.SimulationModify/DimensionalTolerance`, LIST)를 KMM 으로 돌려 DR 카드 바이트를 본다. `*INITIAL_STRESS_SOLID` + 동적 완화가 의도한 치수 산포로 풀리는지(정확도)는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).

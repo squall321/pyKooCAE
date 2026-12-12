@@ -470,7 +470,9 @@ class KFileDecomposer:
     def _write_materials_file(self):
         """materials.k — MAT/EOS/HG 공통."""
         if self.separate_materials:
-            return  # 그룹별 분리 시 (현재 미구현, 옵션 hook만)
+            # 그룹별 재질 분리는 아직 없다 — 예전엔 여기서 돌아가 재질이 어느 파일에도 없고 master.k 도 인클루드하지 않았다(미룬 일 A219).
+            # 재질을 빠뜨리지 않게 공통 materials.k 로 쓴다
+            print("  ⚠️ SeparateMaterials,True: 그룹별 재질 파일은 아직 없다 — 재질이 빠지지 않게 공통 materials.k 로 쓴다")
         out_path = os.path.join(self.output_dir, "materials.k")
         with open(out_path, 'w') as f:
             f.write("*KEYWORD\n$ KOO_DECOMPOSED_NO_AUTO_PASSTHROUGH\n")

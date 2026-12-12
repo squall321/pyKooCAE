@@ -39,7 +39,7 @@ output_dir/
 | `OutputDir` | `OutputDir,<경로>` | `decomposed_output` | 출력 폴더. 상대경로면 `cur_dir` 기준 | KooMeshModifier.py:2214-2215 / KooKFileDecomposer.py:57, 113-116 |
 | `DefaultGroupName` | `DefaultGroupName,<이름>` | `default` | 어느 그룹에도 안 잡힌 파트가 들어갈 그룹명 | KooMeshModifier.py:2216-2217 / KooKFileDecomposer.py:58 |
 | `GroupsSubdir` | `GroupsSubdir,<이름>` | `groups` | 그룹 `.k` 가 저장될 하위 폴더명. 빈 값이면 `output_dir` 직속 | KooMeshModifier.py:2218-2219 / KooKFileDecomposer.py:59, 78 |
-| `SeparateMaterials` | `SeparateMaterials,True\|False` | `False` | True 면 공통 `materials.k` 생략(그룹별 분리는 미구현 hook) | KooMeshModifier.py:2220-2221 / KooKFileDecomposer.py:60, 457-458 |
+| `SeparateMaterials` | `SeparateMaterials,True\|False` | `False` | 그룹별 재질 분리는 아직 없다 — True 여도 공통 `materials.k` 를 쓰고 ⚠️ 한 줄(2026-12-12 전엔 생략해 재질이 빠졌다) | KooMeshModifier.py:2220-2221 / KooKFileDecomposer.py:60 |
 | `SharedNodesPolicy` | `SharedNodesPolicy,duplicate\|first_group` | `duplicate` | 공유 노드 출력 정책. `duplicate`=사용 그룹 모두 / `first_group`=등록 순서 첫 그룹에만 | KooMeshModifier.py:2222-2223 / KooKFileDecomposer.py:61, 212-227 |
 | `EmitGroupSets` | `EmitGroupSets,True\|False` | `True` | 저장만 되고 쓰이지 않는다(값을 바꿔도 출력이 같다 — 아래 설명) | KooMeshModifier.py:2224-2225 / KooKFileDecomposer.py:62 |
 | `ModelIndependentSplit` | `ModelIndependentSplit,True\|False` | `True` | `controls.k`(CONTROL/DATABASE) 분리 출력 여부. False 면 controls.k 를 따로 두지 않고 globals.k 에 함께 쓴다(v131 — 예전엔 생략돼 어느 파일에도 남지 않았다) | KooMeshModifier.py:2226-2227 / KooKFileDecomposer.py:63, 562-565 |
@@ -102,7 +102,7 @@ OutputDir,/abs/path/decomposed
 
 - **공유 노드 중복**: 기본 `duplicate` 정책은 그룹 경계 노드를 양쪽 `.k` 에 똑같은 NID 로 출력한다. 모든 그룹을 함께 로드(`master.k`)할 땐 정상이나, 개별 그룹 단독 해석 시 중복/누락에 유의 (KooKFileDecomposer.py:19, 217-227).
 - **미사용 옵션**: `EmitGroupSets`, `GroupBoundaryPolicy` 는 파싱·저장되지만 `KooKFileDecomposer.py` 어디서도 읽지 않는다 — 출력에 영향이 없다 (KooKFileDecomposer.py:62, 64).
-- **SeparateMaterials 미구현 — True 면 재질이 빠진다**: True 로 줘도 그룹별 material 분리는 안 되고 공통 `materials.k` 만 생략된다(옵션 hook 만 존재) (KooKFileDecomposer.py:457-458). `master.k` 는 `materials.k` 가 있을 때만 `*INCLUDE` 하므로(`_write_master_file`) 결과 모델에 재질 카드가 없게 된다 — 같은 `OutputDir` 에 옛 실행의 `materials.k` 가 남아 있으면 그 옛 파일을 읽는다. 쓰지 말 것.
+- **SeparateMaterials 미구현**: True 로 줘도 그룹별 material 분리는 안 된다 — 재질이 빠지지 않게 공통 `materials.k` 를 쓰고 ⚠️ 한 줄을 낸다(`_write_materials_file`). 2026-12-12(미룬 일 A219) 전에는 공통 `materials.k` 만 생략해 `master.k` 가 인클루드하지 않아(`_write_master_file` 은 파일이 있을 때만) 결과 모델에 재질 카드가 없었다.
 - **미인터프리트 키워드 보존**: KooDynaImporter 가 파싱 못 한 키워드는 raw text 로 `globals.k`/`sections.k` 에 보존되며 수정 불가. manifest 에 목록·안내가 기록된다 (KooKFileDecomposer.py:545-560, 637-677).
 - **강체벽 차례 (2026-12-01, 미룬 일 A175)**: `globals.k` 의 강체벽은 공용 기록기(미룬 일 A154)처럼 **덱 정의 차례**로 쓴다 — KMM 이 해석하지 않는 원문 벽(`*RIGIDWALL_PLANAR_FINITE`·`*RIGIDWALL_GEOMETRIC_*` 등)도 덱 자리에 쓰고 원문 꼬리에서는 뺀다(R16 `*DEFORMABLE_TO_RIGID_AUTOMATIC` Remark 2 「Rigid wall numbers are the order in which they are defined in the deck」 — 덱 D2R CODE 1·3 의 ENTNO 가 같은 벽을 가리킨다). 예전엔 해석한 벽 뒤 원문 꼬리에 원문 벽을 키워드별로 써서, 원문 벽이 앞이거나 원문 벽 종류가 섞인 덱은 차례가 바뀌었다. 예전 차례와 같은 덱(해석한 벽 → 원문 벽)은 예전처럼 쓴다(바이트 그대로). 원문 벽 블록이 보존 인클루드의 파라미터(&참조)를 써서 `globals_after.k` 로 가야 하면 차례를 지킬 수 없어 예전처럼 쓰고 ⚠️.
 - **passthrough include 위치**: IGA/`PARAMETER_LOCAL`/보존 include 는 basename 으로 `master.k` 가 참조하고 원본이 `output_dir` 로 복사된다. 즉 `master.k` 와 같은 폴더에 함께 있어야 LS-DYNA 가 찾는다 (KooKFileDecomposer.py:610-632, 602-606).
@@ -114,4 +114,4 @@ OutputDir,/abs/path/decomposed
 **구현됨.**
 
 - 근거: 입력 트리거 등록 (KooMeshModifier.py:321-323), 옵션 파서 (KooMeshModifier.py:2176-2232), dispatch 분기 (KooMeshModifier.py:2864-2866), 위임 메서드 `GenerateDecomposeK`/`DecomposeK` (KooMeshModifier.py:2435-2437; KooDynaAdvancedModification.py:5057-5060), 실제 구현 `decompose_k_file` / `KFileDecomposer` 전체 (KooKFileDecomposer.py:1-678).
-- 부분 미구현: `SeparateMaterials` 그룹별 분리 hook 만 존재(True 면 재질이 빠진다 — 5절) (KooKFileDecomposer.py:457-458), `EmitGroupSets`·`GroupBoundaryPolicy` 옵션은 저장만 되고 쓰이지 않는다.
+- 부분 미구현: `SeparateMaterials` 그룹별 분리는 없다(True 여도 공통 `materials.k` + ⚠️ — 5절), `EmitGroupSets`·`GroupBoundaryPolicy` 옵션은 저장만 되고 쓰이지 않는다.

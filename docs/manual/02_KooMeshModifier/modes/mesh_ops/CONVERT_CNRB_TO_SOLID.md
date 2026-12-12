@@ -150,7 +150,7 @@ ConvertCNRBtoSolidCylinder completed
 - **대상 형상**: 본 모드는 CNRB 노드 분포가 **원통(실린더) 형상**임을 가정한다. 단면을 O-grid(butterfly) hexa로 메싱하므로 비원통/판상 분포에는 적합하지 않다 (`KooDynaAdvancedModification.py:5313-5403`).
 - **skip 조건**: 노드 3개 미만(`5276`), Z 레벨 2개 미만(`5337`), 유효 실린더 체인 없음(`5372`)일 경우 해당 CNRB는 변환되지 않고 건너뛴다. 노드셋(`nsid`)을 찾지 못해도 skip된다(`5270-5272`).
 - **재료/단면 공유**: 모든 변환 대상이 동일한 `*MAT_ELASTIC`/`*SECTION_SOLID`를 공유한다. CNRB별 개별 재료 지정은 불가 (`5254-5255`).
-- **PID 재사용**: 신규 실린더 파트가 원본 CNRB의 PID를 그대로 사용한다. 같은 번호의 `*PART` 가 덱에 이미 있으면 겹침을 검사하지 않고 그 파트 자리에 새 실린더 파트를 넣는다(`KooPartManager.AddPart` 는 같은 번호면 덮어쓴다) — CNRB PID 가 다른 `*PART` 번호와 겹치지 않는지 덱을 볼 것 (`ConvertCNRBtoSolidCylinder` 의 「Part 생성 (CNRB PID 재사용)」).
+- **PID 재사용**: 신규 실린더 파트가 원본 CNRB의 PID를 그대로 사용한다(R16 CNRB PID 는 파트 번호 공간이다). PID 가 비었거나(0) 덱의 다른 파트(`*PART`·강체·IGA 파트)·앞서 만든 실린더 파트와 겹치면 새 파트 번호(덱의 파트·CNRB·강체벽 표시 파트 번호 다음)로 만들고 ⚠️ 한 줄을 낸다 — 2026-12-12(미룬 일 A219) 전에는 같은 번호의 파트를 덮어 그 파트가 요소째 종료 코드 0 으로 사라지거나 PID 0 파트가 생겼다 (`ConvertCNRBtoSolidCylinder` 의 「Part 생성 (CNRB PID 재사용)」).
 - **`RTolerance`**: 위 2절 표대로 `RTolerance,<값>` 으로 조정한다(2026-06-19 `3e27e8af` 부터).
 - **단위계**: `ZTolerance`/`RadiusScale` 등은 모델 단위(주석상 mm 가정)를 따른다. 단위가 다르면 그룹화/스케일이 부적절해질 수 있다 (`5240`).
 - **`E` 키 파싱**: `E` 옵션은 `line.lower().startswith("e,")`로 매칭한다(`KooMeshModifier.py:848`). 다른 옵션 키가 `e,`로 시작하지 않으므로 충돌은 없으나, 키 표기는 정확히 `E,`로 시작해야 한다.

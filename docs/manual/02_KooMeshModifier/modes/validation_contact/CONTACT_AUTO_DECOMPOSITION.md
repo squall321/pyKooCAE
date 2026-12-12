@@ -33,7 +33,7 @@
 - 그 다음 줄들은 `[line[i:i+10] for i in range(0,len(line),10)]` 로 **10칸 고정폭 분할**되어 리스트로 저장된다.
 - `$`/`#` 줄은 건너뛴다.
 - `ContactAutoDecomposition` 실행 시, 카드 첫 데이터 행의 첫 10칸(`contactKeyword[1][0]` — `_ID` 접촉의 ID 칸)에 든 `"       CID"`(우측 정렬 10칸) 자리표를 현재 최대 CID+1 로 바꾼다 (`KooDynaAdvancedModification.ContactAutoDecomposition`). 분해는 이 표가 있든 없든 **현재 최대 CID+1** 번 접촉을 대상으로 한다 — 그래서 ID 칸에 `CID` 자리표를 둬야 한다. 숫자 ID 를 적으면 그 번호로 접촉이 들어가고 분해 단계는 최대 CID+1 번을 찾지 못해 「No Contact found …」 한 줄만 찍고 넘어간다(분해 없음, 종료 코드 0, `KooContactManager.ConvertAss5ToAstsPartPairs`). 도움말 사례(`KooMeshModifier --help CONTACT_AUTO_DECOMPOSITION`)도 이 자리표 꼴이다.
-- `ContactKeyword` 를 빼면(빈 값) 넣을 카드가 없어 `AddContactfromDynawithID` 와 분해 단계가 쓸 값을 얻지 못하고 traceback 으로 멈춘다(종료 코드 1) — 사실상 필수다.
+- `ContactKeyword` 는 필수다 — 빼거나 키워드 줄만 있으면(카드 없음) 「🔴 … *ContactKeyword 다음 줄에 넣을 접촉 카드 틀이 없다」 로 멈춘다(종료 코드 1). 2026-12-12(미룬 일 A219) 전에는 `AddContactfromDynawithID` 의 IndexError traceback 이었다.
 
 ## 3. 사용 예제
 

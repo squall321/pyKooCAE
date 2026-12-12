@@ -134,14 +134,14 @@ BoundaryBox,-10.0,10.0,-10.0,10.0,0.0,5.0
 - **좌표 수집부 (2026-06-19 고침)**: 예전엔 절점 좌표를 `points[node.id] = tuple(node.x, node.y, node.z)`로 채워(인자 3개 `tuple()` → `TypeError`) 이 모드가 실행되면 멈췄다. `3e27e8af` 에서 `(node.x, node.y, node.z)` 로 고쳐 NodeSet·SegmentSet 두 갈래 모두 좌표를 모은다 (`KooDynaAdvancedModification.WeakCoupling`).
 - **트리거 키워드 불일치**: 모드 등록(`weak_coupling`)과 옵션 블록(`*weakcoupling`)의 표기가 다르므로(2절), 입력 파일에서 각 표기를 정확히 사용해야 한다.
 - **단방향 결합만 지원**: 외부 결과 → 현재 모델의 강제 변위 적용만 수행한다. 양방향(반력 피드백) 결합은 없다.
-- **보간 정확도**: 변위는 외부 메시 절점들에 대한 k=3 IDW 보간이다(KooD3plot.py:115-128). 외부 메시 해상도/대상 절점 위치에 따라 보간 오차가 생길 수 있다. 거리가 0인 경우(대상 절점이 외부 결과 절점과 같은 자리 — 같은 메시를 잘라 쓴 서브모델이면 흔하다)는 따로 다루지 않는다 — `weights = 1/distances` 에 무한대가 들어가 NumPy 경고(RuntimeWarning)만 찍히고 그 절점의 변위가 `nan` 이 되어 `nan` 곡선이 써진다 (`KooD3Plot.interpolate_displacement`, 같은 식을 NumPy 로 계산해 `nan` 을 확인). 외부 결과와 절점이 겹치는 경계에는 쓰지 말 것.
+- **보간 정확도**: 변위는 외부 메시 절점들에 대한 k=3 IDW 보간이다(KooD3plot.py:115-128). 외부 메시 해상도/대상 절점 위치에 따라 보간 오차가 생길 수 있다. 거리가 0인 경우(대상 절점이 외부 결과 절점과 같은 자리 — 같은 메시를 잘라 쓴 서브모델이면 흔하다)는 그 외부 절점의 변위를 그대로 쓴다(같은 자리 절점이 여럿이면 평균, `KooD3Plot.interpolate_displacement`). 2026-12-12(미룬 일 A219) 전에는 `weights = 1/distances` 에 무한대가 들어가 그 절점 변위가 `nan` 이 되어 `nan` 곡선이 써졌다.
 - **시간축 동기화**: 종료 시간/시간간격이 외부 결과의 시간 배열에서 직접 산출되므로(KooDynaAdvancedModification.py:166-167), 현재 모델의 의도한 해석 시간이 외부 결과 시간 범위로 덮어써진다.
 
 ---
 
 ## 6. 개발 현황
 
-**구현됨 — 단, 겹치는 절점의 `nan` 보간(5절)이 남아 있고 end-to-end 시험이 없다.**
+**구현됨 — 단, end-to-end 시험이 없다.** 겹치는 절점의 `nan` 보간(5절)은 2026-12-12(미룬 일 A219) 에 고쳤다(보간 함수 시험 `tests/test_pre_deferred_m11.py`).
 
 - 근거: 디스패치(KooMeshModifier.py:2813-2815), 옵션 파서(KooMeshModifier.py:1581-1615), 핵심 로직(KooDynaAdvancedModification.py:109-168)이 모두 구현되어 있어 기능 골격은 완성되어 있다.
-- 예전 판은 (1) 좌표 수집부의 `tuple(...)` 런타임 예외 의심과 (2) 실행 검증 자료가 없다는 이유로 「부분구현」 으로 분류했다. (1) 은 2026-06-19 `3e27e8af` 에 고쳐졌다. (2) 는 그대로다 — 시험은 파싱(`tests/test_cli_help.py`)뿐이고, 외부 결과와 절점이 겹치면 변위가 `nan` 이 되는 결함(5절)이 있다.
+- 예전 판은 (1) 좌표 수집부의 `tuple(...)` 런타임 예외 의심과 (2) 실행 검증 자료가 없다는 이유로 「부분구현」 으로 분류했다. (1) 은 2026-06-19 `3e27e8af` 에 고쳐졌다. (2) 는 그대로다 — 시험은 파싱(`tests/test_cli_help.py`)과 보간 함수(`tests/test_pre_deferred_m11.py`, 겹치는 절점)뿐이다.

@@ -795,7 +795,7 @@ mode("PART_MORPHING", "파트 형상 국부 변형 — 박스/파트 영역을 �
            K("*MeshSize", "실수", "끔", "지정 시 재메시"),
            K("*MorphBox", "위 형식", "-", "박스 영역 모핑. 변위 양수 = Pull, 음수 = Push (파서 기준, 크기는 절댓값)"),
            K("*MorphfromPIDBox", "위 형식", "-", "박스PID 파트의 bbox 를 박스로 사용 (0 이나 자기 자신이면 대상 파트 bbox)"),
-           K("*MorphPID", "-", "-", "파트 전체 모핑")],
+           K("*MorphPID", "-", "-", "파트 전체 모핑 — 솔리드 파트 전용(솔리드가 없는 파트는 🔴 종료 코드 1, *MeshSize 재메시 제외)")],
      examples=[Example("파트 1 박스 영역 모핑 — 변위 0.01 (양수라 Pull)", _opt("model.k", "PART_MORPHING,1", """**PartMorphing,1
 *UnitScale,1
 *MorphBox,1,(0.0,0.0,0.0),(0.2,0.2,100.0),(1,0,0),(0,0,-1),0.01,0.2,5.0
@@ -859,7 +859,7 @@ mode("DIMENSIONAL_TOLERANCE", "파트 치수 공차 DOE — 목록/정규분포/
      syntax=["**DimensionalTolerance,<ID>", "*PartDimTolerance,LIST            → 다음 줄들 `PID,방향,공차1,공차2,...`",
              "*PartDimTolerance,NORM,<샘플수>    → `PID,방향,평균,표준편차`",
              "*PartDimTolerance,LHS,<샘플수>     → `PID,방향,최소,최대`", "**EndDimensionalTolerance"],
-     keys=[K("*PartDimTolerance", "LIST|NORM,n|LHS,n", "LIST, 1", "공차 샘플링 방식"),
+     keys=[K("*PartDimTolerance", "LIST|NORM,n|LHS,n", "LIST, 1", "공차 샘플링 방식 (그 밖 — WEIBULL 등 — 은 ⚠️ 뒤 LIST). 솔리드 파트 전용(셸·빔은 🔴)"),
            K("PID,방향,값...", "데이터 줄", "-", "방향 X|Y|Z. `#` 줄은 주석")],
      examples=[
          Example("목록 방식 — 파트 1 Z 방향 3 값", _opt("PlateSolid.k", "DIMENSIONAL_TOLERANCE,1", """**DimensionalTolerance,1
@@ -1001,7 +1001,8 @@ mode("CONVERT_CNRB_TO_SOLID", "원통 배치 CNRB(나사 등)를 솔리드 원�
      category="메시", aliases=["cnrb solid", "나사", "screw", "원통", "cylinder"],
      when=["원형으로 배치된 CNRB 절점을 실제 솔리드 원통(보스·나사)으로 바꿀 때"],
      syntax=["**ConvertCNRBtoSolid,<ID>", "Key,Value", "**EndConvertCNRBtoSolid"],
-     keys=[K("ALL", "True/False", "True", "모든 CNRB"), K("CNRB_IDs", "정수 리스트", "[]", "ALL,False 일 때 대상"),
+     keys=[K("ALL", "True/False", "True", "모든 CNRB — 새 원통 파트는 CNRB PID(비었거나 덱 파트와 겹치면 새 번호 ⚠️)"),
+           K("CNRB_IDs", "정수 리스트", "[]", "ALL,False 일 때 대상"),
            K("E / PR / RHO", "실수", "2e11 / 0.3 / 7850", "원통 재질 (기본값은 SI 단위)"),
            K("RadiusScale", "실수", "0.999", "원통 반지름 배율"),
            K("NumCircumNodes", "정수", "0 (자동)", "원주 절점 수"),
@@ -1048,7 +1049,7 @@ mode("CONTACT_AUTO_DECOMPOSITION", "큰 접촉을 근접 파트 쌍 접촉으로
      syntax=["**ContactAutoDecomposition,<ID>", "*SearchMarginX/Y/Z,<배율>",
              "*ContactKeyword", "<*CONTACT_... 카드 원문 — 분해된 접촉에 쓸 템플릿>", "**EndContactAutoDecomposition"],
      keys=[K("*SearchMarginX/Y/Z", "실수", "1.5", "근접 판정 bbox 여유 배율"),
-           K("*ContactKeyword", "카드 블록", "-", "다음 줄의 *CONTACT 카드를 템플릿으로 사용")],
+           K("*ContactKeyword", "카드 블록", "-", "다음 줄의 *CONTACT 카드를 템플릿으로 사용 (필수 — 없으면 🔴 종료 코드 1)")],
      examples=[Example("여유 1.5 배, SOFT=2 템플릿", _opt("MinimumModel.k", "CONTACT_AUTO_DECOMPOSITION,1", """**ContactAutoDecomposition,1
 *SearchMarginX,1.5
 *SearchMarginY,1.5
@@ -1137,7 +1138,7 @@ mode("TRANSFORM", "모델 전체 이동·회전·스케일·미러",
            K("VectorRotation", "3 실수", "-", "X 축을 이 벡터로 정렬"),
            K("VectortoVectorRotation", "6 실수", "-", "벡터1 → 벡터2 정렬"),
            K("Scale", "3 실수", "-", "원점 기준 배율"),
-           K("Mirror", "XY|YZ|XZ", "-", "평면 대칭 + 요소 연결 순서 반전")],
+           K("Mirror", "XY|YZ|XZ", "-", "평면 대칭 + 요소 연결 순서 반전 (대소문자·쉼표 뒤 공백 무관, 그 밖 평면은 ⚠️ 뒤 건너뜀)")],
      examples=[Example("10 mm 올리고 Z 축 90° 회전, 0.001 배(mm→m)", _opt("model.k", "TRANSFORM,1", """**Transform,1
 Translation,0.0,0.0,10.0
 Rotation,0.0,0.0,90.0
@@ -1265,7 +1266,7 @@ mode("DECOMPOSE_K", "모델을 그룹별 include 파일 세트로 분해 (master
            K("OutputDir", "경로", "-", "출력 폴더"),
            K("DefaultGroupName", "문자", "default", "어느 그룹에도 안 든 파트"),
            K("GroupsSubdir", "문자", "groups", "그룹 파일 하위 폴더"),
-           K("SeparateMaterials", "True/False", "False", "그룹별 재료 분리"),
+           K("SeparateMaterials", "True/False", "False", "그룹별 재료 분리 — 아직 없다(True 여도 공통 materials.k, ⚠️)"),
            K("SharedNodesPolicy", "duplicate 등", "duplicate", "그룹 경계 공유 절점 처리"),
            K("EmitGroupSets", "True/False", "True", "그룹 SET 출력"),
            K("ModelIndependentSplit", "True/False", "-", "controls.k 와 globals.k 분리 — False 면 CONTROL·DATABASE 를 globals.k 에 함께 쓴다"),

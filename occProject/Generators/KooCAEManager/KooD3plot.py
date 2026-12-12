@@ -123,9 +123,13 @@ class KooD3Plot:
                 cur_point = new_points[new_point_id]
                 distances, indices = self.tree.query(cur_point, k=k)
                 nearest_disp = disp_values[indices]
-                weights = 1 / distances
-                interpolated_value = np.dot(weights, nearest_disp)
-                interpolated_value /= weights.sum()
+                zero = np.atleast_1d(distances) == 0.0
+                if zero.any():   # 외부 결과 절점과 같은 자리 — 그 절점(들)의 변위. 예전엔 1/0 = inf 라 nan 이 됐다(미룬 일 A219)
+                    interpolated_value = np.atleast_2d(nearest_disp)[zero].mean(axis=0)
+                else:
+                    weights = 1 / distances
+                    interpolated_value = np.dot(weights, nearest_disp)
+                    interpolated_value /= weights.sum()
                 timestep_disp[new_point_id] = tuple(interpolated_value)
             
             interpolated_disp[timestep] = timestep_disp
