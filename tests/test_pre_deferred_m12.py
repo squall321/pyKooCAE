@@ -108,9 +108,32 @@ def mex():
           rc == 0 and got == {"model_       E01_ 2.000e+05.k": ["1", "7.850e-09", "2.000e+05", "3.000e-01"]}, f"rc {rc} {got}")
 
 
+# ── A219 DROP 바닥판 재질 키 ────────────────────────────────────────────────────────────────────────────────────
+MATKEYS = "Density,7.85e-9\nYoungsModulus,2.0e5\nPoissonRatio,0.3\n"
+
+
+def drop_mat():
+    print("[A219-DROP] DROP_ATTITUDE 바닥판 재질 키 — RigidWall 은 없어도 되고, 재질을 만드는 바닥은 키를 짚어 멈춘다")
+    base = R.drop([0])
+    assert MATKEYS in base
+    o = base.replace(MATKEYS, "DropSurface,RigidWall,0,0,0,10,10,10\n")
+    d, rc, log = R.run("m12_drop_rw", {"model.k": R.cube_deck()}, o)
+    ds = R.dropsets(d)
+    check("[A219-DROP] RigidWall + 재질 키 없음 → rc 0, DropSet.k 하나(예전 KeyError 'Density' traceback)",
+          rc == 0 and len(ds) == 1 and "*RIGIDWALL" in ds[0] and R.no_tb(log), f"rc {rc} n={len(ds)} " + log[-300:])
+    d, rc, log = R.run("m12_drop_plane", {"model.k": R.cube_deck()}, base.replace(MATKEYS, ""))
+    check("[A219-DROP] Plane(기본 바닥) + 재질 키 없음 → 🔴 키 셋을 짚고 rc 1, traceback 없음, DropSet.k 없음",
+          rc == 1 and R.no_tb(log) and "Density, YoungsModulus, PoissonRatio 가 없다" in log and not R.dropsets(d), f"rc {rc} " + log[-300:])
+    d, rc, log = R.run("m12_drop_plane1", {"model.k": R.cube_deck()}, base.replace("PoissonRatio,0.3\n", ""))
+    check("[A219-DROP] Plane + PoissonRatio 만 없음 → 그 키만 짚고 rc 1", rc == 1 and R.no_tb(log) and "재질 키 PoissonRatio 가 없다" in log,
+          f"rc {rc} " + log[-300:])
+    d, rc, log = R.run("m12_drop_ok", {"model.k": R.cube_deck()}, base)
+    check("[A219-DROP] 재질 키 셋이 다 있으면 예전대로 rc 0", rc == 0 and len(R.dropsets(d)) == 1, f"rc {rc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex):
+    for f in (rdc, mex, drop_mat):
         if only and f.__name__ not in only:
             continue
         try:

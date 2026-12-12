@@ -43,9 +43,9 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `RigidAngularVelocityX/Y/Z` | float 리스트 | 없음(강체 회전 없음) | 기기 강체 각속도(바닥 좌표, rad/덱 시간, 각 케이스 — X·Y·Z 셋 모두 각도 수만큼). 각도마다 `*INITIAL_VELOCITY` 대신 `*INITIAL_VELOCITY_GENERATION`(기기 절점 셋 STYP 3·IVATN 1, 중심 = 기기 무게중심)을 쓴다. `InitialAngularVelocity` 와 같이 오거나 덱에 `*INITIAL_VELOCITY` 가 이미 있으면, 질량특성을 못 구하면, 비슷한 키 이름이면 종료 코드 1(v132, 2026-11-07) | 도움말 `--help DROP_ATTITUDE` |
 | `runid` | int 리스트 | `[]` | RunDirectoryMode에서 방향별 Run 폴더 ID 지정(미지정 시 자동 생성) | 1363-1366 / 2978-2981 |
 | `OffsetDistance` | float | `1e-9` | 충돌점과 바닥판 사이 초기 간격 | 1437-1443 / 2048,2251 |
-| `Density` | float | (필수, 바닥판) | 바닥판 탄성재료 밀도. RigidWall이면 미사용 | 1444-1447 / 2049,2077 |
-| `YoungsModulus` | float | (필수, 바닥판) | 바닥판 탄성계수 | 1448-1451 / 2050,2077 |
-| `PoissonRatio` | float | (필수, 바닥판) | 바닥판 포아송비 | 1452-1455 / 2051,2077 |
+| `Density` | float | (RigidWall 이 아니면 필수) | 바닥판 탄성재료 밀도. 바닥판 재질을 만드는 바닥(Plane·PlaneGraded·PlanewithRoughness)은 셋이 다 있어야 하고, 빠지면 키 이름을 짚고 🔴 종료 코드 1(덱을 쓰지 않는다). RigidWall 이면 쓰지 않아 없어도 된다(2026-12-12 미룬 일 A219 — 예전엔 바닥과 상관없이 `KeyError` traceback) | 1444-1447 / `DropAttitude` |
+| `YoungsModulus` | float | (RigidWall 이 아니면 필수) | 바닥판 탄성계수 | 1448-1451 / `DropAttitude` |
+| `PoissonRatio` | float | (RigidWall 이 아니면 필수) | 바닥판 포아송비 | 1452-1455 / `DropAttitude` |
 | `tFinal` | float | `0.0` | 종료시간. `dt`와 함께 0이 아니면 CONTROL/DATABASE 자동 설정 | 1456-1459 / 2054,2058 |
 | `dt` | float | `0.0` | 출력 시간간격(DATABASE) | 1460-1463 / 2053,2058 |
 | `DTMIN` | float | 없음 | `*CONTROL_TERMINATION` DTMIN — dt 붕괴 시 자동 종료 비율 | 도움말 `--help DROP_ATTITUDE` |
@@ -295,5 +295,5 @@ InitialVelocityZ,0,0,0,0
 RigidWall/Plane/PlaneGraded/PlanewithRoughness, RobustContact, DeformableToRigid,
 NonReflectingBoundary, Fast DOE, RunDirectoryMode(누적 낙하용 dynaintoinitial.txt 자동 생성)까지 코드상 구현 확인됨.
 
-옵션 누락·길이 불일치 처리(예전 판이 열어 둔 것): `InitialVelocity*`·`InitialAngularVelocity*` 는 빠지면 0, 그 밖의 필수 키가
+옵션 누락·길이 불일치 처리(예전 판이 열어 둔 것): `InitialVelocity*`·`InitialAngularVelocity*` 는 빠지면 0, 바닥판 재질 키는 RigidWall 이면 없어도 되고 그 밖의 바닥에서 빠지면 🔴 종료 코드 1(위 표), 그 밖의 필수 키가
 빠지면 `KeyError`, 리스트 길이가 다르면 `IndexError` 로 멈춘다(5절 — 작은 덱 실행으로 확인).

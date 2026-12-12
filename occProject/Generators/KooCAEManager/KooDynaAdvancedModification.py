@@ -2709,14 +2709,23 @@ class KooDynaAdvancedModification:
             wxList, wyList, wzList = rigidOmega
         runids = option["runid"]
         offset_distance = option["OffsetDistance"]
-        rho = option["Density"]
-        E = option["YoungsModulus"]
-        nu = option["PoissonRatio"]
+        rho = option.get("Density")
+        E = option.get("YoungsModulus")
+        nu = option.get("PoissonRatio")
 
         dt = option["DT"]
         tFinal = option["TFinal"]
 
         dropSurface = option["DropSurface"]
+        # 바닥판 재질 키(Density·YoungsModulus·PoissonRatio)는 바닥판 재질을 만드는 바닥(Plane·PlaneGraded·PlanewithRoughness 등)에만 쓴다 —
+        # RigidWall 은 재질을 만들지 않으니 없어도 된다. 예전엔 바닥과 상관없이 option[...] 로 읽어 키가 없으면 KeyError traceback(rc 1)
+        # 이었다(미룬 일 A219). 재질을 만드는 바닥에서 빠지면 값을 지어내지 않고 키 이름을 짚어 멈춘다
+        if dropSurface[0] != "RigidWall":
+            missing = [k for k, v in (("Density", rho), ("YoungsModulus", E), ("PoissonRatio", nu)) if v is None]
+            if missing:
+                print(f"🔴 DROP_ATTITUDE: 바닥판({dropSurface[0]}) 재질 키 {', '.join(missing)} 가 없다 — 바닥판 탄성 재질(밀도·영률·포아송비, "
+                      f"모델 단위)을 적을 것. 재질이 필요 없는 바닥은 DropSurface,RigidWall (종료 코드 1)")
+                sys.exit(1)
 
         # EndTimeTable — 각도별 ENDTIM. 키가 없으면 None 이고 아래는 모두 예전 그대로다. 있으면 첫 각도 값으로 CONTROL·DATABASE 를
         # 쓰고(Fast DOE 캐시 판에도 그 값이 들어간다) 각도 루프에서 값이 바뀔 때마다 그 값으로 다시 쓴다
