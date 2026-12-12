@@ -36,9 +36,11 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `EulerRolling` | float 리스트 | (필수) | X축 회전각(roll, deg). 케이스 수 결정 | 1367-1373 / 2037 |
 | `EulerPitching` | float 리스트 | (필수) | Y축 회전각(pitch, deg) | 1374-1380 / 2038 |
 | `EulerYawing` | float 리스트 | (필수) | Z축 회전각(yaw, deg) | 1381-1387 / 2039 |
-| `Height` | float 리스트 | (필수) | 낙하 높이. `>100`이면 mm 단위(g=9810), `<=100`이면 m 단위(g=9.81)로 자유낙하 속도 계산 | 1388-1394 / 2231-2235 |
+| `Height` | float 리스트 | (필수) | 낙하 높이 → 자유낙하 속도 √(2gh) 를 InitialVelocity 에 더한다. g 는 아래 `Gravity` 키 > 모델 재질 밀도 판정 > (판정 불가일 때만, WARNING) 옛 추정(`>100` 이면 9810, 이하 9.81) 차례다 — 2026-09-17 `b77f95d7` 전에는 옛 추정만 썼다 | 1388-1394 / `_ResolveFallGravity` |
+| `Gravity` | float | 재질 밀도로 판정 | 자유낙하 g(모델 단위). 없으면 재질 밀도 중앙값 `< 1e-7` → 9810, `100~1e5` → 9.81. 그 밖(kg-mm-ms·g-cm-s·g-mm-ms 등)은 WARNING 후 옛 추정이라 꼭 줄 것 | 도움말 `--help DROP_ATTITUDE` / `_ResolveFallGravity` |
 | `InitialVelocityX/Y/Z` | float 리스트 | 각도마다 0 | 초기 병진속도. 회전 후 자유낙하 속도와 합산. 없으면 0(정지 낙하 — 2026-11-22, 예전엔 KeyError) | 1395-1415 / 2228-2238 |
-| `InitialAngularVelocityX/Y/Z` | float 리스트 | 각도마다 0 | 초기 각속도. 회전 적용됨. 없으면 0(2026-11-22) | 1416-1436 / 2240 |
+| `InitialAngularVelocityX/Y/Z` | float 리스트 | 각도마다 0 | 초기 각속도. 회전 적용됨. 없으면 0(2026-11-22). `*INITIAL_VELOCITY` 의 절점 회전 속도(VXR~VZR)뿐이라 솔리드만인 기기는 돌지 않는다 — 기기 강체 회전은 `RigidAngularVelocity` 로 | 1416-1436 / 2240 |
+| `RigidAngularVelocityX/Y/Z` | float 리스트 | 없음(강체 회전 없음) | 기기 강체 각속도(바닥 좌표, rad/덱 시간, 각 케이스 — X·Y·Z 셋 모두 각도 수만큼). 각도마다 `*INITIAL_VELOCITY` 대신 `*INITIAL_VELOCITY_GENERATION`(기기 절점 셋 STYP 3·IVATN 1, 중심 = 기기 무게중심)을 쓴다. `InitialAngularVelocity` 와 같이 오거나 덱에 `*INITIAL_VELOCITY` 가 이미 있으면, 질량특성을 못 구하면, 비슷한 키 이름이면 종료 코드 1(v132, 2026-11-07) | 도움말 `--help DROP_ATTITUDE` |
 | `runid` | int 리스트 | `[]` | RunDirectoryMode에서 방향별 Run 폴더 ID 지정(미지정 시 자동 생성) | 1363-1366 / 2978-2981 |
 | `OffsetDistance` | float | `1e-9` | 충돌점과 바닥판 사이 초기 간격 | 1437-1443 / 2048,2251 |
 | `Density` | float | (필수, 바닥판) | 바닥판 탄성재료 밀도. RigidWall이면 미사용 | 1444-1447 / 2049,2077 |
@@ -46,8 +48,14 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `PoissonRatio` | float | (필수, 바닥판) | 바닥판 포아송비 | 1452-1455 / 2051,2077 |
 | `tFinal` | float | `0.0` | 종료시간. `dt`와 함께 0이 아니면 CONTROL/DATABASE 자동 설정 | 1456-1459 / 2054,2058 |
 | `dt` | float | `0.0` | 출력 시간간격(DATABASE) | 1460-1463 / 2053,2058 |
+| `DTMIN` | float | 없음 | `*CONTROL_TERMINATION` DTMIN — dt 붕괴 시 자동 종료 비율 | 도움말 `--help DROP_ATTITUDE` |
+| `EndTimeTable` | 경로 | 없음(모든 각도가 tFinal 하나) | 각도별 종료 시간 표 csv(RIGID_DROP_ENDTIME 의 `<base>_endtime.csv`). 각도마다 낙하 방향이 0.01° 안으로 같은 줄의 endtim 을 그 각도 덱의 ENDTIM 으로 쓰고 d3plot·INTFOR 간격을 다시 매긴다. 표에 없는 각도·잘못된 표·dt 없음·시간 단위 어긋남·v0 어긋남(`V0_MISMATCH`)·정지 낙하가 아님(`NOT_PURE_DROP`)·비슷한 키 이름(`UNKNOWN_KEY`)은 덱을 쓰지 않고 종료 코드 1(v132~v133) | 도움말 `--help DROP_ATTITUDE` |
 | `DropSurface` | 복합 | `Plane,0,0,0,10,10,10` | 바닥 종류. 아래 표 참조 | 1464-1506 / 2056,2100 |
-| `DeformableToRigid` | bool | `False` | 충돌 후 모델 파트 D2R 전환 스위치(`*DEFORMABLE_TO_RIGID_AUTOMATIC` 쌍) 생성 | 1507-1509 / 2952-2963 |
+| `DeformableToRigid` | bool | `False` | 충돌 후 모델 파트 D2R 전환 스위치(`*DEFORMABLE_TO_RIGID_AUTOMATIC` 쌍 — SWSET 20 code 2: 접촉력 0 → 강체, SWSET 10 code 4: 접촉력 비0 → 변형체, 덱 D2R 이 20·10 을 쓰면 비는 번호로 옮긴다) 생성. 바닥판 접촉이 S2S 여야 켜진다(LS-DYNA 매뉴얼 Remark 1) | 1507-1509 / 2952-2963 |
+| `D2RTime1/D2RTime2/D2RTime3` | float | `0 / 1e20 / 0` | 전환 검사 시작·종료 시각, 전환 간 최소 간격(TIME3 0 이면 채터) | 도움말 `--help DROP_ATTITUDE` |
+| `D2RNrbf/D2RNcsf/D2RRwf` | int | `0` | D2R 카드 2 의 NRBF/NCSF/RWF | 도움말 |
+| `D2RDtmax/D2ROffset` | float | `0` | 강체 전환 시 최대 dt / OFFSET | 도움말 |
+| `D2RLrb` | int | `0` | 전환 파트들을 합칠 선도 강체 파트 ID. 0 이면 파트별 독립 강체(파트 사이에 CNRB 가 있으면 LS-DYNA Error 30164) | 도움말 |
 | `NonReflectingBoundary` | bool | `False` | 바닥판 하면에 `*BOUNDARY_NON_REFLECTING` + 꼭짓점 최소 SPC | 1510-1512 / 2742-2756 |
 | `IncludeWallInGeneral` | bool | `False` | 바닥판을 기존 `AUTOMATIC_GENERAL` 접촉에 포함(별도 접촉 미생성). 덱에 GENERAL 이 없으면 앞 단계 KMM 이 바꾼 SINGLE_SURFACE(`SS_from_GENERAL_CID…` — 누적 체인 둘째 낙하 덱)에 넣고, 그것도 없을 때만 바닥판까지 든 GENERAL 을 새로 만든다(미룬 일 A150 — 예전엔 둘째 낙하가 GENERAL 을 새로 만들어 모델 자기 접촉이 두 벌이었다) | 1513-1515 / 2773-2800 |
 | `RigidifySmallDtThreshold` | float | `0.0` | 임계 dt 이하 요소를 MAT_RIGID로 강체화 | 1516-1518 / 2256-2268 |
@@ -61,7 +69,16 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `DecomposeContactMargin` | float | `1.5` | 분해 시 상대 margin | 1541-1543 / 2376 |
 | `DecomposeContactAbsoluteMarginX/Y/Z` | float | `5.0/5.0/0.5` | 분해 시 절대 margin | 1544-1552 / 2377-2379 |
 | `DropContact.<KEY>` | float/str | (옵션별) | 접촉 카드/제어 파라미터 직접 지정(SOFT, DEPTH, FS, FD, VDC, RWKSF, RW_SOFT, MeshScale 등) | 1553-1562 / 2274-2316 |
+| `DropContact.InheritGeneral` | bool | `False` | 바닥판 접촉 FS~VSF·OptCardA 를 원본 AUTOMATIC_GENERAL 에서 물려받는다(명시값 > 원본 > 기본값). RobustContact 면 SOFT·DEPTH 는 강제값 | 도움말 |
+| `DropContact.Type` | `General`/`SurfaceToSurface` | `General`(D2R 이면 S2S 자동) | `ConvertGeneralToSingleSurface=False` 경로의 바닥판 접촉 유형(키는 type/Type 대소문자 무관) | 도움말 |
+| `DropContact.Scope` | str | `Outer` | 바닥판 접촉 slave 파트 범위(Outer = bbox 외곽 10% 자동 선별) | 도움말 |
 | `TiedOptions.<KEY>` | float/str/bool | (옵션별) | RobustContact 시 Tied 접촉 변환/파라미터(`ConvertToSegment`, `Tolerance`, `NormalAngleLimit`, SAST/SBST 등) | 1563-1578 / 2418-2435 |
+| `ControlTimestep.<필드>` | float | - | `*CONTROL_TIMESTEP` 덮어쓰기(TSSFAC, DT2MS 등) | 도움말 |
+| `ControlHourglass.<필드>` | float | - | `*CONTROL_HOURGLASS` 덮어쓰기(IHQ, QH) | 도움말 |
+| `DynainDynamicRelaxation` | bool | `False` | 누적 스텝용 동적 이완(DR) 블록 | 도움말 |
+| `DynainDynamicRelaxationNrcyck/Tol/Fctr/Term` | float | `0` | DR 파라미터(`Term` 을 주지 않고 `EndTimeTable` 이 있으면 DR 끝 시간 기본값은 그 각도 ENDTIM) | 도움말 |
+
+> 위 표는 2026-12-12 에 도움말(`KooMeshModifier --help DROP_ATTITUDE`, 정본)과 맞췄다 — 예전 판에 없던 `Gravity`·`RigidAngularVelocity`·`DTMIN`·`EndTimeTable`·D2R 세부 키·`DropContact` 하위 키·`ControlTimestep`/`ControlHourglass`·`DynainDynamicRelaxation*` 를 더했다. 「근거(line)」 칸의 줄 번호는 옛 판 기준이다.
 
 ### DropSurface 종류 (line 1464-1506)
 
@@ -193,7 +210,7 @@ InitialVelocityZ,0,0,0,0
 4. **자세/속도 계산 (방향 i 루프, `:2170` 이후)**
    - Euler 각의 부호 반전 후 라디안 변환, `R = Rz·Ry·Rx` 회전 행렬 구성 (`:2205-2215`)
    - 기본 축/평면 법선을 회전해 충돌 방향(z_direction) 산출 (`:2218-2220`)
-   - 입력 초기속도 회전 + 높이 자유낙하 속도 합산 (`v=-sqrt(2gh)`, height>100→g=9810) (`:2228-2238`)
+   - 입력 초기속도 회전 + 높이 자유낙하 속도 합산 (`v=-sqrt(2gh)`, g 는 `_ResolveFallGravity` — `Gravity` 키 > 재질 밀도 판정 > 옛 추정)
    - 각속도 회전 (`:2240`)
    - 충돌 방향 최원거리 노드 = impact point, `OffsetDistance` 만큼 띄움 (`:2244-2252`)
    - `*INITIAL_VELOCITY` 생성 (`:2253`)
@@ -242,7 +259,7 @@ InitialVelocityZ,0,0,0,0
   `OffsetDistance`·`Density`·`YoungsModulus`·`PoissonRatio` 는 파서 기본값이 없어 빠지면 `KeyError`(종료 코드 1)다 —
   `RigidWall` 바닥이라 재질 값을 쓰지 않아도 마찬가지다(`DropAttitude` 가 `option["Density"]` 등을 바로 읽는다). 작은 덱으로
   돌려 셋 다 확인했다(속도 키 없음 rc 0 · `Density` 없음 rc 1 `KeyError` · `EulerPitching` 짧음 rc 1 `IndexError`).
-- **높이 단위 자동 판정**: `Height>100`이면 mm(g=9810), 이하이면 m(g=9.81)로 해석한다 (`:2231-2234`).
+- **g 단위계 판정**: g 는 `Gravity` 키 > 모델 재질 밀도 중앙값 판정(`< 1e-7` → 9810, `100~1e5` → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 mm·9810, 이하 m·9.81)을 쓴다 — 2026-09-17 `b77f95d7` 전에는 옛 추정만 써서 mm 모델의 100 mm 이하 낙하가 √1000 배 느렸다. kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것.
   즉 1.5m 낙하는 `1500`(mm)으로 적어야 하며 `1.5`로 적으면 m로 오인된다.
 - **단위계 무변환**: Density/YoungsModulus/PoissonRatio/속도/높이 등은 변환 없이 deck에 그대로 기록되므로
   모델 .k 단위계와 반드시 일치시켜야 한다 (scenario 예제 `_comment_unit_system`).
