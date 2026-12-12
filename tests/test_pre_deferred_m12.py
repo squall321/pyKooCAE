@@ -131,9 +131,39 @@ def drop_mat():
     check("[A219-DROP] 재질 키 셋이 다 있으면 예전대로 rc 0", rc == 0 and len(R.dropsets(d)) == 1, f"rc {rc}")
 
 
+# ── A219 CAD 숫자 ID ────────────────────────────────────────────────────────────────────────────────────────────
+def cad_opt(cid, kw="*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID", sstyp=5):
+    tmpl = (f"*ContactKeyword\n{kw}\n" + f"{cid:>10}{'Body':>70}\n" + f10(0, 0, sstyp, 0, 0, 0, 0, 0)
+            + f10(0.3, 0, 0, 0, 10, 0, 0, "1e+20") + f10(1, 1, 0, 0, 1, 1, 1, 1))
+    return opt("CONTACT_AUTO_DECOMPOSITION", "**ContactAutoDecomposition,1\n*SearchMarginX,1.5\n" + tmpl + "**EndContactAutoDecomposition\n")
+
+
+def contact_kws(t):
+    return [ln.split()[0].upper() for ln in t.splitlines() if ln.startswith("*CONTACT")]
+
+
+def cad():
+    print("[A219-CAD] CONTACT_AUTO_DECOMPOSITION 템플릿 ID 칸이 숫자여도 나눈다(CID 와 같은 출력)")
+    d0, rc0, log0 = R.run("m12_cad_cid", {"model.k": two_parts()}, cad_opt("CID"))
+    ref = R.read(d0, "model_cad.k")
+    check("[A219-CAD] 기준 — ID 칸 CID: S2S 하나로 나뉜다", rc0 == 0 and contact_kws(ref) == ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID"],
+          f"rc {rc0} {contact_kws(ref)}")
+    d, rc, log = R.run("m12_cad_num", {"model.k": two_parts()}, cad_opt(51))
+    out = R.read(d, "model_cad.k")
+    check("[A219-CAD] ID 칸 51 → 나뉘고(예전 'No Contact found' 로 SINGLE_SURFACE 그대로 rc 0) 출력이 CID 와 같다, ⚠️ 한 줄",
+          rc == 0 and out == ref and "템플릿 ID 칸 51 대신 1 로 넣는다" in log, f"rc {rc} {contact_kws(out)} " + log[-300:])
+    # 덱에 이미 있는 접촉 번호를 적어도 그 접촉을 덮지 않는다
+    deck = two_parts("*CONTACT_TIED_SURFACE_TO_SURFACE_ID\n" + f10(1) + f10(1, 2, 3, 3, 0, 0, 0, 0) + f10(0.0, 0.0) + f10(1.0, 1.0))
+    d, rc, log = R.run("m12_cad_dup", {"model.k": deck}, cad_opt(1))
+    kws = contact_kws(R.read(d, "model_cad.k"))
+    check("[A219-CAD] 덱 접촉 1(TIED)과 같은 ID 1 → TIED 는 남고 템플릿은 2 로 넣어 나뉜다(TIED 쌍은 빼고)",
+          rc == 0 and kws == ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID"] and "템플릿 ID 칸 1 대신 2 로 넣는다" in log,
+          f"rc {rc} {kws} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat):
+    for f in (rdc, mex, drop_mat, cad):
         if only and f.__name__ not in only:
             continue
         try:

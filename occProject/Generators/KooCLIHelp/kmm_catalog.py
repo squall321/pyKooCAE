@@ -1051,7 +1051,8 @@ mode("CONTACT_AUTO_DECOMPOSITION", "큰 접촉을 근접 파트 쌍 접촉으로
      syntax=["**ContactAutoDecomposition,<ID>", "*SearchMarginX/Y/Z,<배율>",
              "*ContactKeyword", "<*CONTACT_... 카드 원문 — 분해된 접촉에 쓸 템플릿>", "**EndContactAutoDecomposition"],
      keys=[K("*SearchMarginX/Y/Z", "실수", "1.5", "근접 판정 bbox 여유 배율"),
-           K("*ContactKeyword", "카드 블록", "-", "다음 줄의 *CONTACT 카드를 템플릿으로 사용 (필수 — 없으면 🔴 종료 코드 1)")],
+           K("*ContactKeyword", "카드 블록", "-", "다음 줄의 *CONTACT_..._ID 카드를 템플릿으로 사용 (필수 — 없으면 🔴 종료 코드 1). ID 칸은 "
+             "CID(자리표) — 숫자를 적어도 그 번호 대신 덱 접촉 최대 번호 + 1 로 넣는다(⚠️ 한 줄, 템플릿 접촉은 나눈 뒤 지워진다)")],
      examples=[Example("여유 1.5 배, SOFT=2 템플릿", _opt("MinimumModel.k", "CONTACT_AUTO_DECOMPOSITION,1", """**ContactAutoDecomposition,1
 *SearchMarginX,1.5
 *SearchMarginY,1.5

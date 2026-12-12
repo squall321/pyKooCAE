@@ -9131,6 +9131,13 @@ class KooDynaAdvancedModification:
 
         if len(contactKeyword) > 0:
             curMaxCID = self.dynaImporter.contactManager.maxid + 1
+            idText = contactKeyword[1][0].strip()
+            if str(contactKeyword[0]).strip().upper().endswith("_ID") and idText.lstrip("-").isdigit():
+                # 템플릿 ID 칸이 숫자면 그 번호로 넣고 maxid+1 을 찾아 나누지 않았다(rc 0 — 미룬 일 A219). 템플릿 접촉은 파트 쌍으로 나눈 뒤
+                # 지워져 번호가 남지 않으니 'CID' 처럼 maxid+1 로 — 덱에 있는 접촉 번호를 적었으면 그 접촉을 덮지도 않는다
+                print(f"  ⚠️ CONTACT_AUTO_DECOMPOSITION: 템플릿 ID 칸 {idText} 대신 {curMaxCID} 로 넣는다 — 템플릿 접촉은 파트 쌍 접촉으로 "
+                      f"나눈 뒤 지워져 번호가 남지 않는다(ID 칸은 CID 로 적어도 된다)")
+                contactKeyword[1][0] = format(curMaxCID, ">10")
             contactKeyword[1][0] = contactKeyword[1][0].replace("       CID", format(curMaxCID, ">10"))
         self.dynaImporter.contactManager.AddContactfromDynawithID(contactKeyword)
         self.dynaImporter.contactManager.ConvertAss5ToAstsPartPairs(self.dynaImporter.partManager, curMaxCID, xMargin,yMargin, zMargin)
