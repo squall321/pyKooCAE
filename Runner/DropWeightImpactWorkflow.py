@@ -113,9 +113,22 @@ def prepare_drop_weight_impact(user_config, scenario_path, output_path):
         if deep_mode in ("inline", "separate_job"):
             from Runner.PostprocessShellGenerator import build_deep_report_sh
             deep_sh_path = os.path.join(output_dir, "deep_report_case.sh")
+            # A234 — d3plot 을 지울 때는 누적 러너·keeper 와 같은 관문(KooChainRun d3plot-delete — 리포트 JSON 완결·필수 추출·
+            # 삭제 허가·health·impact 런의 motion/ 충격체 CSV)을 부른다. 관문 명령은 environment.koochainrun_path 가 먼저(누적
+            # 러너 잡 스크립트가 계산 노드에서 부르는 그 경로). DWI 는 모두 impact 런이라 관문 명령을 못 찾으면 지우지 않는다
+            # — 리포트 JSON 만 읽고 지우는 옛 길은 motion/ 을 보지 않는다
+            deep_opts, kcr_cmd = pp, None
+            if pp.get("delete_d3plot_after_deep"):
+                from Runner.D3plotGate import kcr_command
+                kcr_cmd = kcr_command(user_config)
+                if not kcr_cmd:
+                    print("  ⚠️ delete_d3plot_after_deep: 관문 명령(KooChainRun)을 찾지 못해 d3plot 을 지우지 않는다"
+                          " — environment.koochainrun_path 를 줄 것")
+                    deep_opts = dict(pp, delete_d3plot_after_deep=False)
             with open(deep_sh_path, 'w', encoding='utf-8') as f:
                 f.write(build_deep_report_sh(run_dir="${1:?usage: deep_report_case.sh <LS-DYNA 실행 폴더>}",
-                                             sif_path=pp.get("sif_path"), options=pp))
+                                             sif_path=pp.get("sif_path"), options=deep_opts, kcr_cmd=kcr_cmd,
+                                             config_path=os.path.abspath(str(output_path)) if kcr_cmd else None))
             os.chmod(deep_sh_path, 0o755)
             deep_timeout = pp.get("deep_timeout_seconds", 7200)
         if deep_mode == "separate_job":

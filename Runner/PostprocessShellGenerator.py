@@ -457,7 +457,7 @@ def build_deep_report_sh(run_dir, sif_path=None, options=None, kcr_cmd=None, con
     extra_line = f" \\\n    {extra}" if extra else ""
     # deep_report 성공 후 d3plot 삭제 여부 (디스크 절약, 기본 OFF).
     # 🔴 KC-03: 예전엔 도구 rc 0 이면 확인 없이 지웠다. 이제 관문(리포트 JSON 완결·필수 추출·삭제 허가·health)을 지난 런만.
-    #    관문 명령을 모르면(DWI 틀 등) 리포트 JSON 두 개의 끝 바이트만 보고 지운다.
+    #    관문 명령을 모르면 리포트 JSON 두 개를 끝까지 읽혀야만 지운다(motion/ 은 보지 않는다 — DWI 틀은 이 길을 쓰지 않는다, A234).
     delete_d3plot = bool(opts.get("delete_d3plot_after_deep", False))
     cleanup_block = ""
     if delete_d3plot:
