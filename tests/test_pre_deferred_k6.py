@@ -493,7 +493,7 @@ def a230_rot():
         rc, got, log = child(PKGROT_CHILD, p, timeout=60, cwd=d)
         check(f"PKG {why}: rotation {want} (예전엔 실수면 ValueError)", rc == 0 and got is not None and got["err"] is None
               and got["rotation"] == want and type(got["rotation"]) is type(want), (json.dumps(got) if got else log)[-400:])
-    # PKG 메시 — 덱 절점이 30.5° 돈 판 2×1 의 폭(PKG 배치 회전은 메시 절점 변환에 먹는다. STEP 출력은 정수 각도도 회전하지 않는다)
+    # PKG 메시 — 덱 절점이 30.5° 돈 판 2×1 의 폭(PKG 배치 회전은 메시 절점 변환에 먹는다. STEP 출력의 회전은 K7 [a239_steprot])
     w = d / "pkg_mesh"
     w.mkdir()
     (w / "mat.txt").write_text(MAT)

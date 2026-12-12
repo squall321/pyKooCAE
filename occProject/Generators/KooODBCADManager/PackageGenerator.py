@@ -3336,6 +3336,10 @@ class PackageUserdefined:
 
     def ExportPackage(self):
 
+        rotTrsf = None
+        if self.rotation != 0:   # 배치 회전(GetCombinedTransform 의 R) — 예전엔 메시 덱 절점에만 먹고 STEP 에는 안 들어갔다(미룬 일 A239). 이동·미러·IsTop 은 STEP 에 넣지 않는다(예전 그대로)
+            rotTrsf = gp_Trsf()
+            rotTrsf.SetRotation(gp_Ax1(gp_Pnt(0,0,0), gp_Dir(0,0,1)), -self.rotation*math.pi/180.0)
         compound = TopoDS_Compound()
         builder = BRep_Builder()
         builder.MakeCompound(compound)
@@ -3343,9 +3347,9 @@ class PackageUserdefined:
             if type(shape) == list:
                 for subshape in shape:
                     if subshape != None:
-                        builder.Add(compound,subshape)
+                        builder.Add(compound,subshape if rotTrsf is None else BRepBuilderAPI_Transform(subshape,rotTrsf,True).Shape())
             elif shape != None:
-                builder.Add(compound,shape)
+                builder.Add(compound,shape if rotTrsf is None else BRepBuilderAPI_Transform(shape,rotTrsf,True).Shape())
         from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
         print("Save Solder Joints to STEP File")
         step_writer = STEPControl_Writer()

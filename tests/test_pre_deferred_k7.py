@@ -9,6 +9,9 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K7 — KooAutomatedM
   [a240_real] 실제 ODB++ 피처(서버 dist 의 odb.zip — 있을 때만): 윤곽 수 = 파일의 OB 수(섬·구멍), L·A 줄 수 그대로.
         ArrayTestFeature(OE 없는 L·A 피처)는 예전과 같은 결과
   [a240_kam] KAM PCB 진입점 끝까지 — 합성 피처(면 둘·섬 둘·구멍 하나, 90° 회전·미러)와 실제 top 층(섬 6·구멍 15)의 STEP 솔리드 수·부피
+  [a239_steprot] PKG STEP 출력에 배치 회전(*Rotation)이 안 들어갔다(메시 덱 절점에만) → STEP 형상에도 같은 회전. 판정은 같은 입력의
+        메시 덱 절점 bbox·30.5° bbox·부피. 회전 0 은 예전 그대로(변환 없음). *Translation·*Mirror·*IsTop 은 STEP 에 넣지 않는다(예전 그대로)
+        K7_BASE_GEN=<옛 occProject/Generators> 를 주면 회전 0 입력의 STEP 을 옛 코드와 바이트 대조한다(FILE_NAME 머리 줄 빼고)
 
 실행: venv312/bin/python tests/test_pre_deferred_k7.py [항목…]   (항목 없으면 모두 — 예: a240_contours)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -291,7 +294,86 @@ def a240_kam():
           and "면을 만들 수 없는 윤곽 255개" in out, f"rc={prc} {got} " + out[-500:])
 
 
-ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam}
+# ---------------------------------------------------------------- A239 PKG STEP 배치 회전
+MAT = ("**Material,1\n*MAT_ELASTIC_TITLE\nSteel\n$$     MID        RO         E        PR\n"
+       "         1    7800.02.10000E11      0.30\n**End\n")
+MESH_KEYS = "MeshGenerationType,Solid,Hexa\nMeshPath,PackageMesh\nMeshSizeInPlane,0.25\nNumberofElementinThickness,1\nMaterialID,1\n"
+
+
+def pkg_text(rot, mesh=False, head=""):
+    return (head + (f"*Rotation,{rot}\n" if rot is not None else "") + "*Layer,A\nLocation,1.0,0.5,0\nLength,2.0,1.0\nThickness,0.1\n"
+            + (MESH_KEYS + "*Material\nmat.txt\n" if mesh else "") + "*End\n")
+
+
+def deck_xy_box(path):
+    """덱 *NODE 의 x·y 최소·최대(시험이 직접 읽는다)."""
+    xs, ys, mode = [], [], False
+    for ln in open(path):
+        if ln.startswith("*"):
+            mode = ln.strip().upper().startswith("*NODE")
+            continue
+        if mode and ln.strip() and not ln.startswith("$"):
+            xs.append(float(ln[8:24]))
+            ys.append(float(ln[24:40]))
+    return [min(xs), min(ys)], [max(xs), max(ys)]
+
+
+def step_body(path):
+    """STEP 바이트에서 만든 시각이 든 FILE_NAME 머리 줄을 뺀다."""
+    return b"".join(ln for ln in Path(path).read_bytes().splitlines(True) if not ln.startswith(b"FILE_NAME("))
+
+
+def pkg_step(d, name, text, gen=None):
+    write(d, name, text)
+    out_step = d / name.replace(".txt", ".step")
+    if out_step.exists():
+        out_step.unlink()
+    rc, out = kam(["PKG", name, d, "false"], timeout=300, gen=gen)
+    return rc, (stepbox(out_step) if out_step.exists() else None), out
+
+
+def close(a, b, tol=1e-6):
+    return a is not None and b is not None and all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def a239_steprot():
+    print("[A239 a239_steprot] PKG STEP 출력에 배치 회전(*Rotation)이 안 들어갔다 — 메시 덱 절점에만 먹었다")
+    d = BASE / "a239_steprot"
+    d.mkdir()
+    (d / "mat.txt").write_text(MAT)
+    # 같은 입력의 메시 덱 — 절점 bbox 가 기준(덱은 예전부터 회전이 먹는다)
+    write(d, "mesh90.txt", pkg_text(90, mesh=True))
+    mrc, mout = kam(["PKG", "mesh90.txt", d, "false"], timeout=600)
+    dmin, dmax = deck_xy_box(d / "mesh90.k") if (d / "mesh90.k").exists() else (None, None)
+    check("기준: 메시 덱 *Rotation,90 (Location 1,0.5 · 2×1) 절점 bbox = x 0..1 · y −2..0 (시계 90° — 옛 코드도 같음)",
+          mrc == 0 and close(dmin, [0.0, -2.0]) and close(dmax, [1.0, 0.0]), f"rc={mrc} {dmin} {dmax} " + mout[-300:])
+    rc, got, out = pkg_step(d, "step90.txt", pkg_text(90))
+    check("PKG STEP *Rotation,90: bbox x·y = 메시 덱 절점 bbox · 부피 0.2 (예전엔 회전 없이 x 0..2 · y 0..1)",
+          rc == 0 and got is not None and close(got["min"][:2], dmin) and close(got["max"][:2], dmax) and got["volume"] == 0.2,
+          f"rc={rc} {got} " + out[-300:])
+    t = math.radians(30.5)
+    ew, eh = 2 * math.cos(t) + math.sin(t), 2 * math.sin(t) + math.cos(t)
+    rc, got, out = pkg_step(d, "step305.txt", pkg_text(30.5))
+    w = (got["max"][0] - got["min"][0], got["max"][1] - got["min"][1]) if got else None
+    check(f"PKG STEP *Rotation,30.5: bbox 폭 = 30.5° 돈 판 2×1 ({ew:.6f} × {eh:.6f}) · 부피 0.2 (예전엔 2 × 1)",
+          rc == 0 and close(w, (ew, eh)) and got["volume"] == 0.2, f"rc={rc} {got} " + out[-300:])
+    rc, got, out = pkg_step(d, "step_tr.txt", pkg_text(90, head="*Translation,5.0,3.0,0.0\n*Mirror,False\n*IsTop,True\n"))
+    check("*Translation,5,3,0 + *Rotation,90: STEP 은 회전만(원점 기준) — 이동은 예전처럼 STEP 에 안 넣는다(덱에만)",
+          rc == 0 and got is not None and close(got["min"][:2], dmin) and close(got["max"][:2], dmax), f"rc={rc} {got} " + out[-300:])
+    for why, rot in (("*Rotation,0", 0), ("*Rotation 없음", None)):
+        name = "step0.txt" if rot == 0 else "stepnone.txt"
+        rc, got, out = pkg_step(d, name, pkg_text(rot))
+        check(f"{why}(옛 꼴): bbox x 0..2 · y 0..1 · 부피 0.2 (회전 0 은 변환하지 않는다)", rc == 0 and got is not None
+              and close(got["min"][:2], [0.0, 0.0]) and close(got["max"][:2], [2.0, 1.0]) and got["volume"] == 0.2, f"rc={rc} {got} " + out[-300:])
+        if BASE_GEN and rc == 0:
+            o = d / "old"
+            o.mkdir(exist_ok=True)
+            orc, ogot, oout = pkg_step(o, name, pkg_text(rot), gen=BASE_GEN)
+            check(f"  옛 코드(K7_BASE_GEN)와 STEP 바이트 같음(FILE_NAME 머리 줄 빼고)", orc == 0
+                  and step_body(d / name.replace(".txt", ".step")) == step_body(o / name.replace(".txt", ".step")), oout[-300:])
+
+
+ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam, "a239_steprot": a239_steprot}
 
 
 def main():
