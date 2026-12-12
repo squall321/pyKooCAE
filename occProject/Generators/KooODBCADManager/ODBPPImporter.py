@@ -23,6 +23,7 @@ class ODBPPImporter():
     
     def __init__(self,unitamp = 25.4):
         self.unitAmp = unitamp
+        self.edgeContours = {}   # ImportEdgeFeature 가 읽은 윤곽(OB…OE) 키 → (면 S…SE 번호, 구멍 OB … H 여부)
         pass
 
     def SetUnitAmp(self,unitamp):
@@ -162,12 +163,18 @@ class ODBPPImporter():
     def ImportPCBFeature(self, polyMan, stream):
         edgesUnitList = self.ImportEdgeFeature(stream)
         unitPolygonList = self.RawEdgeListtoPolygons(polyMan,edgesUnitList)
+        for key, (surface, isHole) in self.edgeContours.items():   # 윤곽마다 면 번호·구멍 여부 — PCB.Generate 가 구멍을 같은 면의 섬에서 뺀다(미룬 일 A240)
+            if key in unitPolygonList:
+                unitPolygonList[key].surfaceID = surface
+                unitPolygonList[key].isHole = isHole
         return unitPolygonList
 
     def ImportEdgeFeature(self, stream):
         if stream == 0:
             return None
         edgesUnitList = {}
+        self.edgeContours = {}
+        surface = 0   # 면(S…SE) 번호 — S 밖의 윤곽은 0
         unit = "MM"
         unitamp = 1.0 
         xprev = 0.0 
@@ -214,12 +221,15 @@ class ODBPPImporter():
                     edgesUnitList[curKey] = []
                 edgesUnitList[curKey].append([x1,y1,x2,y2])
                 curKey = curKey + 1
+            elif svector[0] == "S":   # 면 시작 — 구멍은 같은 면의 섬에서만 뺀다(미룬 일 A240)
+                surface = surface + 1
             elif sline.find('OB') == 0:   # 윤곽 좌표에도 단위 줄 배율 — 예전엔 A·L 줄에만 먹어 INCH 파일의 윤곽이 인치 값 그대로였다(미룬 일 A230)
                 x = float(svector[1])*unitamp
                 y = float(svector[2])*unitamp
                 xprev = x
                 yprev = y
                 curKey = curKey + 1
+                self.edgeContours[curKey] = (surface, len(svector) > 3 and svector[3].strip().upper() == "H")   # OB x y I|H — H 는 구멍
 
             elif sline.find('OS') == 0:
                 x = float(svector[1])*unitamp
@@ -250,9 +260,9 @@ class ODBPPImporter():
                 xprev = xEnd
                 yprev = yEnd
 
-            elif sline.find('OE') == 0 or sline.find('SE') == 0:
-                break
-       
+            elif sline.find('OE') == 0:   # 윤곽 끝 — 다음 줄은 새 키로. 예전엔 OE·SE 에서 읽기를 멈춰 피처 파일 하나에서 윤곽 하나만 읽었다(미룬 일 A240)
+                curKey = curKey + 1
+
         return edgesUnitList
 
     def ImportArrayFeature(self, polyMan, stream):

@@ -28,6 +28,7 @@ class PCB():
     def __init__(self,id):
         self.id = id
         self.polygons = []
+        self.holePolygons = []   # ODB++ 구멍 윤곽(OB … H) — Generate 가 같은 면(surfaceID)의 섬 솔리드에서 뺀다(미룬 일 A240)
         #polgonType = Poly
         #self.polygons = self.polygons + [polgonType()]*0
         self.color = [0.5,0.5,0.5,1.0]
@@ -109,7 +110,10 @@ class PCB():
 
     def AddPolygon(self,polygon):
         self.polygons.append(polygon)
-    
+
+    def AddHolePolygon(self,polygon):
+        self.holePolygons.append(polygon)
+
     def WritePCB(self,stream):
         stream.write("PRP BOARD_PLACEMENT_OUTLINE '' ")
         for aPoly in self.polygons:
@@ -152,7 +156,9 @@ class PCB():
         from OCC.Core.TopAbs import TopAbs_WIRE
         from OCC.Core.BRepFill import brepfill_Shell
 
-        surfaceList = self.GenerateSurfacewithWarpage() 
+        if len(self.holePolygons) > 0:   # 휨 경로는 구멍을 빼지 않는다(미룬 일 A240 — 평판 Generate 만 뺀다)
+            print("⚠️ Warpage 경로는 구멍 윤곽 {n}개를 빼지 않는다 — 섬 윤곽만 휜 솔리드로 만든다".format(n=len(self.holePolygons)))
+        surfaceList = self.GenerateSurfacewithWarpage()
         thickness = self.TotalThickness()
         solidList = [] 
         # Create the face from the B-spline surface
@@ -385,10 +391,12 @@ class PCB():
 
 
     def Generate(self):
-        
-        point_list = []         
-        shapeList = []  
+
+        shapeList = []
+        surfaceList = []   # 솔리드마다 면(S…SE) 번호 — 구멍은 같은 면의 섬에서만 뺀다(미룬 일 A240)
+        skipped = 0
         for aPoly in self.polygons:
+            point_list = []   # 윤곽마다 새로 — 예전엔 앞 윤곽의 점이 쌓여 둘째 윤곽부터 엉뚱한 면이 됐다(미룬 일 A240)
             #print("Current location : ",self.location[0],self.location[1],self.location[2])
             #print("Current rotation : ",self.rotation)
             #print("Current mirror : ",self.mirror)
@@ -397,7 +405,10 @@ class PCB():
                 aPointX = aPoint[0]
                 aPointY = aPoint[1]
                 aPointZ = self.location[2]
-                point_list.append(gp_Pnt(aPointX,aPointY,aPointZ))                
+                point_list.append(gp_Pnt(aPointX,aPointY,aPointZ))
+            if self._TooFewPoints(point_list):   # 점 둘 이하(L 줄 하나 등)는 면이 안 된다 — 예전엔 여기서 segfault
+                skipped = skipped + 1
+                continue
             pbuilder = BRepBuilderAPI_MakePolygon()
             for point in point_list:
                 pbuilder.Add(point)
@@ -408,5 +419,40 @@ class PCB():
             pbuilder = BRepPrimAPI_MakePrism(face,gp_Vec(0,0,thick))
             solid = pbuilder.Shape()
             shapeList.append(solid)
+            surfaceList.append(getattr(aPoly, "surfaceID", None))
+        if skipped > 0:
+            print("⚠️ PCB 피처에서 면을 만들 수 없는 윤곽 {n}개(점 둘 이하 — L 줄 하나 등)는 건너뛴다".format(n=skipped))
+        shapeList = self._CutHoles(shapeList, surfaceList)
         self.shape = shapeList
         return shapeList
+
+    def _TooFewPoints(self, point_list):
+        return len({(round(p.X(), 9), round(p.Y(), 9)) for p in point_list}) < 3
+
+    def _CutHoles(self, solids, surfaces):
+        """구멍 윤곽(OB … H)을 같은 면(S…SE)의 섬 솔리드에서 뺀다 — 자르는 기둥은 판 두께보다 위아래로 한 두께씩 길다(미룬 일 A240)."""
+        if len(self.holePolygons) == 0:
+            return solids
+        from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
+        thick = self.TotalThickness()
+        failed = 0
+        for aHole in self.holePolygons:
+            point2DList = aHole.GetPolygonsCoordinates(self.location[0],self.location[1],self.rotation,self.mirror)
+            point_list = [gp_Pnt(aPoint[0], aPoint[1], self.location[2] - thick) for aPoint in point2DList]
+            if self._TooFewPoints(point_list):
+                continue
+            pbuilder = BRepBuilderAPI_MakePolygon()
+            for point in point_list:
+                pbuilder.Add(point)
+            face = BRepBuilderAPI_MakeFace(pbuilder.Wire(),True).Face()
+            tool = BRepPrimAPI_MakePrism(face,gp_Vec(0,0,3*thick)).Shape()
+            for i in range(len(solids)):
+                if surfaces[i] == getattr(aHole, "surfaceID", None):
+                    cut = BRepAlgoAPI_Cut(solids[i], tool)
+                    if cut.IsDone():
+                        solids[i] = cut.Shape()
+                    else:
+                        failed = failed + 1
+        if failed > 0:
+            print("⚠️ 구멍 윤곽 빼기 {n}번이 실패해 그 섬은 구멍 없이 둔다".format(n=failed))
+        return solids

@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+# 전처리 미룬 일 묶음 K7(KAM 남은 작은 결함 A238~A241) 항목을 판정하는 시험
+r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K7 — KooAutomatedModeller(KAM) 남은 작은 결함.
+
+  [a240_contours] ODBPPImporter.ImportEdgeFeature(*PCB FileName 피처)가 첫 OE·SE 에서 읽기를 멈춰 피처 파일 하나에서 윤곽 하나만
+        읽었다 → 파일 끝까지 모든 윤곽(OB…OE)을 읽고, 윤곽마다 면(S…SE) 번호·구멍(OB … H) 여부를 남긴다(edgeContours).
+        PCB.Generate 는 윤곽마다 점 목록을 새로 잡고(예전엔 앞 윤곽 점이 쌓였다), 구멍은 같은 면의 섬 솔리드에서 뺀다.
+        점 둘 이하라 면이 안 되는 윤곽(L 줄 하나 등)은 ⚠️ 와 함께 건너뛴다(예전엔 segfault — OE 뒤 L 줄까지 읽게 되며 드러나는 길)
+  [a240_real] 실제 ODB++ 피처(서버 dist 의 odb.zip — 있을 때만): 윤곽 수 = 파일의 OB 수(섬·구멍), L·A 줄 수 그대로.
+        ArrayTestFeature(OE 없는 L·A 피처)는 예전과 같은 결과
+  [a240_kam] KAM PCB 진입점 끝까지 — 합성 피처(면 둘·섬 둘·구멍 하나, 90° 회전·미러)와 실제 top 층(섬 6·구멍 15)의 STEP 솔리드 수·부피
+
+실행: venv312/bin/python tests/test_pre_deferred_k7.py [항목…]   (항목 없으면 모두 — 예: a240_contours)
+수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
+"""
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import warnings
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GEN = Path(os.environ.get("KAM_GEN", ROOT / "occProject" / "Generators"))
+BASE_GEN = os.environ.get("K7_BASE_GEN")
+PY = str(ROOT / "venv312" / "bin" / "python")
+BASE = Path(tempfile.mkdtemp(prefix="k7_"))
+FAILS = []
+# 실제 ODB++ 자료(리포 밖 — .gitignore 의 dist/). worktree 에는 없으니 본 작업 트리 쪽도 본다
+DIST = [ROOT / "occProject" / "Generators" / "dist" / "KooAutomatedModeller2",
+        Path("/home/koopark/serviceApptainers/appt313/opt/pyKooCAE/occProject/Generators/dist/KooAutomatedModeller2")]
+
+
+def check(name, cond, detail=""):
+    print("  %-100s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s %s" % (name, detail))
+
+
+def child(code, *args, timeout=60, cwd=None, gen=None):
+    """KAM 모듈을 자식 프로세스로 — 옛 코드(KAM_GEN)로도 같은 시험을 돌린다. 멈추면 시간 제한으로 끊는다."""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    try:
+        r = subprocess.run([PY, "-c", code, str(gen or GEN), *map(str, args)], cwd=cwd or BASE, capture_output=True, text=True,
+                           timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        return None, None, "시간 초과({t}초) — 멈췄다".format(t=timeout)
+    got = None
+    for ln in r.stdout.splitlines():
+        if ln.startswith("RESULT "):
+            got = json.loads(ln[7:])
+    return r.returncode, got, r.stdout + r.stderr
+
+
+def kam(args, timeout=600, gen=None):
+    """KAM 진입점(KooAutomatedModeller.py) — (종료 코드, 출력). 멈추면 (None, '시간 초과')."""
+    try:
+        r = subprocess.run([PY, "KooAutomatedModeller.py", *map(str, args)], cwd=gen or GEN, capture_output=True, text=True,
+                           timeout=timeout)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        return None, "시간 초과({t}초) — 멈췄다".format(t=timeout)
+
+
+def write(d, name, text, crlf=False):
+    p = d / name
+    p.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    return p
+
+
+def dist_file(name):
+    for d in DIST:
+        if (d / name).exists():
+            return d / name
+    return None
+
+
+STEPBOX_CHILD = r"""
+import json, sys
+from OCC.Core.STEPControl import STEPControl_Reader
+from OCC.Core.Bnd import Bnd_Box
+from OCC.Core.BRepBndLib import brepbndlib
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepGProp import brepgprop
+from OCC.Core.TopExp import TopExp_Explorer
+from OCC.Core.TopAbs import TopAbs_SOLID
+rd = STEPControl_Reader()
+rd.ReadFile(sys.argv[2])
+rd.TransferRoots()
+sh = rd.OneShape()
+b = Bnd_Box()
+b.SetGap(0.0)
+brepbndlib.Add(sh, b, False)
+x0, y0, z0, x1, y1, z1 = b.Get()
+p = GProp_GProps()
+brepgprop.VolumeProperties(sh, p)
+vols = []
+e = TopExp_Explorer(sh, TopAbs_SOLID)
+while e.More():
+    q = GProp_GProps()
+    brepgprop.VolumeProperties(e.Current(), q)
+    vols.append(round(q.Mass(), 6))
+    e.Next()
+print("RESULT " + json.dumps({"min": [round(x0, 6), round(y0, 6), round(z0, 6)], "max": [round(x1, 6), round(y1, 6), round(z1, 6)],
+                              "volume": round(p.Mass(), 6), "solids": sorted(vols)}))
+"""
+
+
+def stepbox(path):
+    rc, got, log = child(STEPBOX_CHILD, path, timeout=180)
+    return got if rc == 0 else None
+
+
+# ---------------------------------------------------------------- A240 피처 파일의 모든 윤곽
+EDGE_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.ODBPPImporter import ODBPPImporter
+imp = ODBPPImporter(1.0)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    with open(sys.argv[2]) as f:
+        edges = imp.ImportEdgeFeature(f)
+info = getattr(imp, "edgeContours", {})
+cont = [k for k in edges if k in info]
+out = {"keys": len(edges), "contours": len(cont), "holes": sum(1 for k in cont if info[k][1]),
+       "surf": [info[k][0] for k in cont], "hole": [info[k][1] for k in cont], "lines": len(edges) - len(cont)}
+if sys.argv[3] == "1":
+    out["edges"] = {str(k): v for k, v in edges.items()}
+print("RESULT " + json.dumps(out))
+"""
+PCBGEN_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.PolygonManager import PolygonManager2D
+from KooODBCADManager.PCBManager import PCBManager
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepGProp import brepgprop
+pm = PCBManager(PolygonManager2D())
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    with open(sys.argv[2]) as f:
+        pcb = pm.ImportPCBfromOCBTwo(f)
+    pcb.SetThickness([0.05])
+    pcb.SetRotation(int(sys.argv[3]))
+    pcb.SetMirror(sys.argv[4] == "True")
+    shapes = pcb.Generate()
+vols = []
+for s in shapes:
+    p = GProp_GProps()
+    brepgprop.VolumeProperties(s, p)
+    vols.append(round(p.Mass(), 6))
+print("RESULT " + json.dumps({"islands": len(pcb.polygons), "holes": len(getattr(pcb, "holePolygons", [])), "vols": sorted(vols),
+                              "log": buf.getvalue()}, ensure_ascii=False))
+"""
+# 면 1 = 섬 50×50 + 구멍 10×10, 면 2 = 섬 10×10 (ODB++ 처럼 섬은 시계, 구멍은 반시계)
+MULTI = ("#\n#Units\n#\nU MM\n#\n#Layer features\n#\nS P 0\nOB 0 0 I\nOS 0 50\nOS 50 50\nOS 50 0\nOS 0 0\nOE\n"
+         "OB 10 10 H\nOS 20 10\nOS 20 20\nOS 10 20\nOS 10 10\nOE\nSE\nS P 0\nOB 60 0 I\nOS 60 10\nOS 70 10\nOS 70 0\nOS 60 0\nOE\nSE\n")
+SQUARE = "S P 0\nOB 0 0 I\nOS 50 0\nOS 50 50\nOS 0 50\nOS 0 0\nOE\nSE\n"
+
+
+def edge_run(d, name, text, crlf=False, edges=False):
+    p = write(d, name, text, crlf)
+    rc, got, log = child(EDGE_CHILD, p, "1" if edges else "0", timeout=120, cwd=d)
+    return (got if rc == 0 else None), log
+
+
+def pcbgen_run(d, name, text, rot=0, mirror=False):
+    p = write(d, name, text)
+    rc, got, log = child(PCBGEN_CHILD, p, rot, mirror, timeout=180, cwd=d)
+    return (got if rc == 0 else None), (log if rc != 0 else (got or {}).get("log", "")) + f" rc={rc}"
+
+
+def a240_contours():
+    print("[A240 a240_contours] ImportEdgeFeature 가 첫 OE·SE 에서 읽기를 멈춰 PCB 피처 파일 하나에서 윤곽 하나만 읽었다")
+    d = BASE / "a240_contours"
+    d.mkdir()
+    for crlf in (False, True):
+        got, log = edge_run(d, "multi.txt", MULTI, crlf)
+        check(f"면 둘·윤곽 셋(섬·구멍·섬){' CRLF' if crlf else ''}: 윤곽 3 · 면 [1,1,2] · 구멍 [F,T,F] (예전엔 첫 윤곽 하나)",
+              got is not None and got["contours"] == 3 and got["keys"] == 3 and got["surf"] == [1, 1, 2]
+              and got["hole"] == [False, True, False], (json.dumps(got) if got else log)[-500:])
+    # 옛 꼴 — 윤곽 하나(리포 예제 feature.txt)는 읽은 변이 그대로
+    feat = (GEN / "KooODBCADManager" / "feature.txt").read_text()
+    got, log = edge_run(d, "feature.txt", feat, edges=True)
+    want = {"1": [[0.0, 0.0, 50.0, 0.0], [50.0, 0.0, 50.0, 50.0], [50.0, 50.0, 0.0, 50.0], [0.0, 50.0, 0.0, 0.0]]}
+    check("리포 feature.txt(윤곽 하나 — 옛 꼴): 변 넷이 예전과 같은 키 1 에 · 윤곽 1", got is not None and got["edges"] == want
+          and got["contours"] == 1, (json.dumps(got) if got else log)[-500:])
+    # OE 뒤의 L 줄은 윤곽에 붙지 않고 따로(예전엔 OE 에서 멈춰 읽지 않음)
+    got, log = edge_run(d, "tail_line.txt", SQUARE + "L 0 0 10 0 1 P 0\n", edges=True)
+    check("윤곽 뒤 L 줄: 윤곽 변 넷 그대로 · L 줄은 따로 한 키(윤곽에 붙지 않는다)", got is not None and got["contours"] == 1
+          and got["lines"] == 1 and sorted(len(v) for v in got["edges"].values()) == [1, 4], (json.dumps(got) if got else log)[-500:])
+    # PCB.Generate — 섬마다 솔리드, 구멍은 같은 면의 섬에서 뺀다
+    for rot, mir in ((0, False), (90, True), (270, False)):
+        got, log = pcbgen_run(d, "multi_gen.txt", MULTI, rot, mir)
+        check(f"PCB.Generate(Rotation {rot}, Mirror {mir}): 섬 둘·구멍 하나 → 솔리드 부피 [5, 120] (두께 0.05 — 구멍 10×10 을 뺀 50×50) "
+              "(예전엔 [125] 하나)", got is not None and got["islands"] == 2 and got["holes"] == 1 and got["vols"] == [5.0, 120.0], log[-500:])
+    got, log = pcbgen_run(d, "square.txt", SQUARE)
+    check("윤곽 하나·구멍 없음(옛 꼴): 부피 [125] · 알림 없음", got is not None and got["vols"] == [125.0] and "⚠️" not in got["log"], log[-400:])
+    # 점 둘 이하 윤곽(L 줄 하나) — 예전엔 윤곽 앞의 L 줄도 segfault
+    for why, text in (("윤곽 앞 L 줄(옛 코드는 segfault)", "L 0 0 10 0 1 P 0\n" + SQUARE),
+                      ("윤곽 뒤 L 줄(예전엔 OE 에서 멈춰 읽지 않던 줄)", SQUARE + "L 0 0 10 0 1 P 0\n")):
+        got, log = pcbgen_run(d, "line.txt", text)
+        check(f"{why}: 면이 안 되는 윤곽은 건너뛰고 [125] · ⚠️ 「면을 만들 수 없는 윤곽 1개」",
+              got is not None and got["vols"] == [125.0]
+              and "⚠️ PCB 피처에서 면을 만들 수 없는 윤곽 1개(점 둘 이하 — L 줄 하나 등)는 건너뛴다" in got["log"], log[-500:])
+
+
+def zip_member(zp, member, out):
+    with zipfile.ZipFile(zp) as z:
+        out.write_bytes(z.read(member))
+    return out
+
+
+def shoelace(text):
+    """피처 글에서 면마다 섬·구멍 윤곽 넓이(OB·OS 꼭짓점 — OC 없음)를 시험이 직접 잰다."""
+    isl, hol, cur = [], [], None
+    for ln in text.splitlines():
+        v = ln.split(" ")
+        if v[0] == "OB":
+            cur = [v[3].strip(), [(float(v[1]), float(v[2]))]]
+        elif v[0] == "OS" and cur:
+            cur[1].append((float(v[1]), float(v[2])))
+        elif v[0] == "OC":
+            raise ValueError("OC 가 있다")
+        elif v[0] == "OE" and cur:
+            p = cur[1]
+            a = abs(0.5 * sum(p[i][0] * p[i + 1][1] - p[i + 1][0] * p[i][1] for i in range(len(p) - 1)))
+            (hol if cur[0] == "H" else isl).append(a)
+            cur = None
+    return isl, hol
+
+
+def a240_real():
+    print("[A240 a240_real] 실제 ODB++ 피처 — 윤곽 수 = 파일의 OB 수(섬·구멍)")
+    d = BASE / "a240_real"
+    d.mkdir()
+    zp = dist_file("odb.zip")
+    if zp is None:
+        print("  (실제 ODB++ 자료 dist/KooAutomatedModeller2/odb.zip 가 없어 건너뜀)")
+        return
+    for member, cont, holes, lines in (("steps/pcb/profile", 1, 0, 0), ("steps/pcb/layers/top/features", 21, 15, 255),
+                                       ("steps/pcb/layers/mechanical26/features", 4, 0, 4453 + 149)):
+        p = zip_member(zp, member, d / "feat.txt")
+        rc, got, log = child(EDGE_CHILD, p, "0", timeout=300, cwd=d)
+        check(f"odb.zip {member}: 윤곽 {cont}(구멍 {holes}) · L·A 줄 {lines} "
+              + ("(윤곽 하나뿐인 보드 외곽 — 옛 꼴)" if cont == 1 else "(예전엔 윤곽 1 — 첫 OE 에서 멈춤)"),
+              rc == 0 and got is not None and got["contours"] == cont and got["holes"] == holes and got["lines"] == lines,
+              (json.dumps(got) if got else log)[-400:])
+    af = dist_file("ArrayTestFeature.txt")
+    if af is not None:
+        rc, got, log = child(EDGE_CHILD, af, "0", timeout=300, cwd=d)
+        check("ArrayTestFeature.txt(OE 없는 L·A 피처 — 옛 코드도 끝까지 읽던 꼴): 윤곽 0 · L·A 줄 3028 그대로",
+              rc == 0 and got is not None and got["contours"] == 0 and got["keys"] == 3028, (json.dumps(got) if got else log)[-400:])
+
+
+PCB_TAIL = ("Mirror,{mir}\nLayup,A,B\nThickness,2.0E-05,3.0E-05\nMaterialFileName,mat.txt\nPatternFeatures,./l1/features,A\n"
+            "SymbolsFolder,symbols\nWarpage,None\n*End\n")
+
+
+def a240_kam():
+    print("[A240 a240_kam] KAM PCB 진입점 끝까지 — 피처의 모든 섬이 솔리드로, 구멍은 빠진다")
+    d = BASE / "a240_kam"
+    d.mkdir()
+    write(d, "multi.txt", MULTI)
+    write(d, "pcb.txt", "*PCB\nFileName,multi.txt\nLocation,0.0,0.0,0.0\nRotation,90\n" + PCB_TAIL.format(mir="True"))
+    prc, out = kam(["PCB", "pcb.txt", d, "false"], timeout=300)
+    got = stepbox(d / "PCB_0.stp") if (d / "PCB_0.stp").exists() else None
+    check("KAM PCB 합성 피처(면 둘·섬 둘·구멍 하나, Rotation 90·Mirror True, 두께 0.05): 종료 코드 0 · STEP 솔리드 둘 [5, 120] "
+          "(예전엔 [125] 하나)", prc == 0 and got is not None and got["solids"] == [5.0, 120.0], f"rc={prc} {got} " + out[-500:])
+    zp = dist_file("odb.zip")
+    if zp is None:
+        print("  (실제 ODB++ 자료가 없어 실제 top 층 시험은 건너뜀)")
+        return
+    text = zip_member(zp, "steps/pcb/layers/top/features", d / "top.txt").read_text()
+    isl, hol = shoelace(text)
+    want = (sum(isl) - sum(hol)) * 0.05
+    write(d, "pcb_top.txt", "*PCB\nFileName,top.txt\nLocation,0.0,0.0,0.0\nRotation,0\n" + PCB_TAIL.format(mir="False"))
+    for f in ("PCB_0.stp",):
+        if (d / f).exists():
+            (d / f).unlink()
+    prc, out = kam(["PCB", "pcb_top.txt", d, "false"], timeout=600)
+    got = stepbox(d / "PCB_0.stp") if (d / "PCB_0.stp").exists() else None
+    check(f"KAM PCB 실제 odb.zip top 층(섬 {len(isl)}·구멍 {len(hol)}·L 줄 255): 종료 코드 0 · 솔리드 {len(isl)} · 부피 = (섬 − 구멍 넓이) × 0.05 "
+          f"= {want:.6f} (상대 1e-6) · ⚠️ L 줄 255 건너뜀 (예전엔 L 줄에서 segfault)",
+          prc == 0 and got is not None and len(got["solids"]) == len(isl) and abs(got["volume"] - want) <= 1e-6 * want
+          and "면을 만들 수 없는 윤곽 255개" in out, f"rc={prc} {got} " + out[-500:])
+
+
+ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam}
+
+
+def main():
+    print(f"KAM_GEN={GEN}  BASE={BASE}")
+    want = [a.lower() for a in sys.argv[1:]] or list(ITEMS)
+    for k in want:
+        ITEMS[k]()
+    print()
+    if FAILS:
+        print(f"FAILED {len(FAILS)}")
+        for f in FAILS:
+            print("  -", f[:1500])
+        sys.exit(1)
+    shutil.rmtree(BASE, ignore_errors=True)      # 실패하면 남겨 둔다(살펴보기)
+    print("ALL OK")
+
+
+if __name__ == "__main__":
+    main()

@@ -107,7 +107,10 @@ class PCBManager():
         curPCB = self.CreatePCB()
         upList = self.odbpImporter.ImportPCBFeature(self.polyMan,stream)
         for i in upList:
-            curPCB.AddPolygon(upList[i])
+            if getattr(upList[i], "isHole", False):   # ODB++ 구멍 윤곽(OB … H)은 따로 — PCB.Generate 가 같은 면의 섬에서 뺀다(미룬 일 A240)
+                curPCB.AddHolePolygon(upList[i])
+            else:
+                curPCB.AddPolygon(upList[i])
         
         print("PCB created PCB ID : ",curPCB.id)
         return curPCB

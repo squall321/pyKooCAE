@@ -252,6 +252,8 @@ mode("PCB", "ODB++ 추출 피처로 다층 PCB 형상(STEP) 생성",
                            "PCBThicknessList": [[0.02, 0.03, 0.012]], "PCBWarpageList": ["None"]}})],
      notes=["Thickness 는 m 로 넣는다 (×1000 해서 mm 로 쓴다).",
             "파일 끝에 *End 를 둔다 — 없으면 ⚠️ 와 함께 파일 끝에서 블록을 끝낸다 (2026-12-12 전에는 파서가 끝나지 않았다).",
+            "FileName 피처는 파일 끝까지 모든 윤곽(OB…OE)을 읽는다 — 섬(OB … I)은 솔리드 하나씩, 구멍(OB … H)은 같은 면(S…SE)의 섬에서 뺀다. "
+            "점 둘 이하라 면이 안 되는 윤곽(L 줄 하나 등)은 ⚠️ 뒤 건너뛴다 (2026-12-12 전에는 첫 OE 에서 멈춰 윤곽 하나만 읽었다).",
             "PatternFeatures 밖의 키는 블록마다 다 넣는다 — 하나라도 빠지면 형상 단계에서 IndexError.",
             "2026-12-12 전에는 표시 분기 조건이 뒤집혀 STEP 을 쓰기 전에 늘 AttributeError 였다(PCB·ArrayPCB)."],
      related=["ArrayPCB", "PBA"])
