@@ -87,7 +87,7 @@ unit = 0.001
 
 if __name__ == "__main__":
     # include the path of occProject\Generators\KooCAEManager
-    path = os.path.join(os.getcwd(), "occProject\Generators")
+    path = os.path.join(os.getcwd(), r"occProject\Generators")
     sys.path.append(path)
 
 from KooCAEManager.KooNode import NodeManager, NodeSetManager, NodeSet, Node

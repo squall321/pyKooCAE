@@ -12,6 +12,8 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) K7 — KooAutomatedM
   [a239_steprot] PKG STEP 출력에 배치 회전(*Rotation)이 안 들어갔다(메시 덱 절점에만) → STEP 형상에도 같은 회전. 판정은 같은 입력의
         메시 덱 절점 bbox·30.5° bbox·부피. 회전 0 은 예전 그대로(변환 없음). *Translation·*Mirror·*IsTop 은 STEP 에 넣지 않는다(예전 그대로)
         K7_BASE_GEN=<옛 occProject/Generators> 를 주면 회전 0 입력의 STEP 을 옛 코드와 바이트 대조한다(FILE_NAME 머리 줄 빼고)
+  [a241_escape] PackageLayer.py·PackageGenerator.py(와 KAM 이 함께 가져오는 Capacitor.py)의 "occProject\Generators" 잘못된 이스케이프
+        "\G" — Python 3.12 SyntaxWarning → 날 문자열·\\ 로(문자열 값은 그대로)
 
 실행: venv312/bin/python tests/test_pre_deferred_k7.py [항목…]   (항목 없으면 모두 — 예: a240_contours)
 수정 전 코드로 볼 때: KAM_GEN=<옛 occProject/Generators> …
@@ -373,7 +375,25 @@ def a239_steprot():
                   and step_body(d / name.replace(".txt", ".step")) == step_body(o / name.replace(".txt", ".step")), oout[-300:])
 
 
-ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam, "a239_steprot": a239_steprot}
+# ---------------------------------------------------------------- A241 잘못된 이스케이프
+def a241_escape():
+    print("[A241 a241_escape] \"occProject\\Generators\" 의 잘못된 이스케이프 \\G — Python 3.12 SyntaxWarning")
+    import ast
+    for rel in ("KooODBCADManager/PackageLayer.py", "KooODBCADManager/PackageGenerator.py", "KooODBCADManager/Capacitor.py"):
+        src = (GEN / rel).read_bytes()
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            compile(src, rel, "exec")
+        bad = [str(x.message) for x in w if issubclass(x.category, SyntaxWarning)]
+        consts = [n.value for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        check(f"{rel}: SyntaxWarning 없음 · 문자열 값 'occProject\\Generators' 는 그대로", not bad
+              and any("occProject\\Generators" in c for c in consts), "; ".join(bad))
+    with open(GEN / "KooODBCADManager" / "PackageLayer.py", "rb") as f:
+        crlf = f.read().count(b"\r\n")
+    check("  PackageLayer.py 줄끝 CRLF 그대로", crlf > 3000, str(crlf))
+
+
+ITEMS = {"a240_contours": a240_contours, "a240_real": a240_real, "a240_kam": a240_kam, "a239_steprot": a239_steprot, "a241_escape": a241_escape}
 
 
 def main():

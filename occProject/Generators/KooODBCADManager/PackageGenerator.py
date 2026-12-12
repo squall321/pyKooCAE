@@ -51,7 +51,7 @@ from OCC.Core.TopAbs import TopAbs_EDGE
 from OCC.Core.STEPControl import STEPControl_Reader
 
 if __name__ == "__main__":
-    path = os.path.join(os.getcwd(), "occProject\Generators")
+    path = os.path.join(os.getcwd(), r"occProject\Generators")
     sys.path.append(path)
     
 from KooCAEManager.KooNode import NodeManager, NodeSetManager, NodeSet, Node

@@ -62,7 +62,7 @@ if __name__ == "__main__":
     '''
     # package import from Absolute Path
     curPath = os.getcwd() 
-    curPath = os.path.join(curPath, "occProject\Generators")
+    curPath = os.path.join(curPath, "occProject\\Generators")
     os.add_dll_directory(curPath)
     # parent directory 
     #parentPath = os.path.abspath(os.path.join(curPath, os.pardir))
