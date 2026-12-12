@@ -32,6 +32,11 @@
          이라 점의 전역 자리 = 벡터 좌표계 축 · 국부 좌표인데, 모드는 CIDL 이 있으면 「CIDL 좌표계를 따라간다」 고 두고 벡터 좌표계는 평행
          이동에 그대로(방향뿐)라 전역 점이 제자리였다(돌림 중심이 원점이 아닌 돌림·거울·배율도) → 옮긴 뒤 축으로 다시 센 국부 좌표
          (R'ᵀ·(A·R·p + b)). CIDL 이 점 좌표계(*DEFINE_COORDINATE_SYSTEM)면 예전 그대로(그 좌표계가 옮겨져 따라간다)
+  [A194] TRANSFORM 배율이 든 변환에서 원문 강체벽(KMM 이 해석하지 않는 꼴 — A172)은 길이 칸까지 바꿔야 해 덱 그대로 + ⚠️ 였다 → 등방
+         배율(닮음 A = s·Q)이면 R16 카드별 길이 칸도 s 배: PLANAR 카드 1 OFFSET·FINITE LENL·LENM, GEOMETRIC FLAT·PRISM LENL·LENM(·LENP),
+         CYLINDER RADCYL·LENCYL·NSEGS 카드 VL·HEIGHT, SPHERE RADSPH(점·방향은 A172 대로). 질량·속도·마찰·곡선 번호·DISPLAY 재질은 그대로
+         (TRANSFORM 배율은 기하만). 곡선 값이 길이인 꼴 — MOTION OPT 1(변위 곡선)·DEFORM LCIDR(반지름)·LCIDB(굽힘 곡률) — 은 곡선을 고칠 수
+         없어 덱 그대로 + ⚠️, 축마다 다른 배율도 예전처럼 덱 그대로 + ⚠️
 """
 import json
 import os
@@ -703,6 +708,97 @@ def test_a192():
     check("[A192] 그대로 — 벡터 좌표계 자식이 없는 덱(DROP·TRANSFORM 이동)은 종료 0 · 새 알림 없음", all(r == 0 and n for r, n, _ in sig), str(sig))
 
 
+# ── [A194] 원문 강체벽의 등방 배율 ───────────────────────────────────────────────────────────────────────────────
+W_FIN = ("*RIGIDWALL_PLANAR_FINITE\n" + f10(0, 0, 0, 0.25, 0.0, "1.0E+20", 1.0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.1, 0.0)
+         + f10(1.0, 0.0, -2.0, 3.0, 4.0))
+W_MOV = "*RIGIDWALL_PLANAR_MOVING\n" + f10(0, 0, 0, 0.0) + f10(0.0, 0.0, -5.0, 0.0, 0.0, -4.0, 0.0) + f10(10.0, 2.0)
+W_PRISM = "*RIGIDWALL_GEOMETRIC_PRISM\n" + f10(0, 0, 0) + f10(0.0, 0.0, -2.0, 0.0, 0.0, -1.0, 0.0) + f10(1.0, 0.0, -2.0, 3.0, 2.0, 1.0)
+W_CYL = ("*RIGIDWALL_GEOMETRIC_CYLINDER\n" + f10(0, 0, 0) + f10(0.5, 0.5, 4.0, 0.5, 0.5, 5.0, 0.0) + f10(0.5, 2.0, 2)
+         + f10(0.0, 1.0) + f10(1.0, 1.0))
+W_SPHV = "*RIGIDWALL_GEOMETRIC_SPHERE_MOTION\n" + f10(0, 0, 0) + f10(0.5, 0.5, 5.0, 0.5, 0.5, 6.0, 0.0) + f10(1.0) + f10(7, 0, 0.0, 0.0, -1.0)
+W_FLATD = ("*RIGIDWALL_GEOMETRIC_FLAT_MOTION_DISPLAY\n" + f10(0, 0, 0) + f10(0.0, 0.0, -3.0, 0.0, 0.0, -2.0, 0.0)   # 원문 꼴(_FLAT_DISPLAY 는 해석한다)
+           + f10(1.0, 0.0, -3.0, 2.0, 5.0) + f10(7, 0, 0.0, 0.0, -1.0) + f10(90, "7.85E-09", 210000.0, 0.3))
+W_SPHD = "*RIGIDWALL_GEOMETRIC_SPHERE_MOTION\n" + f10(0, 0, 0) + f10(0.5, 0.5, 5.0, 0.5, 0.5, 6.0, 0.0) + f10(1.0) + f10(7, 1, 0.0, 0.0, -1.0)
+W_DEFR = lambda lcr, lca: ("*RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM\n" + f10(0, 0, 0) + f10(0.0, 0.0, 3.0, 0.0, 0.0, 4.0, 0.0) + f10(0.5, 2.0, 0)
+                           + f10(1.0, 0.0, 3.0, 4, 8, 2) + f10(lcr, lca, 0, 0))
+CURVE7 = "*DEFINE_CURVE\n" + f10(7) + f"{0.0:>20}{0.0:>20}\n{1.0:>20}{1.0:>20}\n"
+
+
+def scale_opt(sx, sy=None, sz=None):
+    sy, sz = sx if sy is None else sy, sx if sz is None else sz
+    return R.TRANS.replace("Translation,0,0,0", f"Scale,{sx},{sy},{sz}")
+
+
+def walls_of(t):
+    import test_pre_deferred_f2 as F2
+    return {k: [R.floats(r, 10) for r in rows] for k, rows in F2.rw_sets(t)}
+
+
+def near_rows(got, want, tol=1e-6):
+    return got is not None and len(got) >= len(want) and all(
+        all(abs(a - b) <= tol * max(1.0, abs(b)) for a, b in zip(g, w)) and len(g) >= len(w) for g, w in zip(got, want))
+
+
+def scale_warn(log, kw):
+    return [ln for ln in log.splitlines() if ln.lstrip().startswith("⚠️ TRANSFORM") and kw in ln]
+
+
+def test_a194():
+    print("[A194] 원문 강체벽의 등방 배율 — R16 카드별 길이 칸도 s 배(곡선 값이 길이인 꼴·비등방 배율은 덱 그대로 + ⚠️)")
+    deck = R.cube_deck(W_FIN + W_MOV + W_PRISM + W_CYL + W_SPHV + W_FLATD + CURVE7)
+    d, rc, log = R.run("m10_a194_s2", {"model.k": deck}, scale_opt(2))
+    w = walls_of(R.read(d, "model_trans.k"))
+    want = {
+        "*RIGIDWALL_PLANAR_FINITE": [[0, 0, 0, 0.5, 0.0, 1.0e20, 1.0], [0.0, 0.0, -4.0, 0.0, 0.0, -2.0, 0.1, 0.0], [2.0, 0.0, -4.0, 6.0, 8.0]],
+        "*RIGIDWALL_PLANAR_MOVING": [[0, 0, 0, 0.0], [0.0, 0.0, -10.0, 0.0, 0.0, -8.0, 0.0], [10.0, 2.0]],
+        "*RIGIDWALL_GEOMETRIC_PRISM": [[0, 0, 0], [0.0, 0.0, -4.0, 0.0, 0.0, -2.0, 0.0], [2.0, 0.0, -4.0, 6.0, 4.0, 2.0]],
+        "*RIGIDWALL_GEOMETRIC_CYLINDER": [[0, 0, 0], [1.0, 1.0, 8.0, 1.0, 1.0, 10.0, 0.0], [1.0, 4.0, 2], [0.0, 2.0], [2.0, 2.0]],
+        "*RIGIDWALL_GEOMETRIC_SPHERE_MOTION": [[0, 0, 0], [1.0, 1.0, 10.0, 1.0, 1.0, 12.0, 0.0], [2.0], [7, 0, 0.0, 0.0, -1.0]],
+        "*RIGIDWALL_GEOMETRIC_FLAT_MOTION_DISPLAY": [[0, 0, 0], [0.0, 0.0, -6.0, 0.0, 0.0, -4.0, 0.0], [2.0, 0.0, -6.0, 4.0, 10.0],
+                                                     [7, 0, 0.0, 0.0, -1.0], [90, 7.85e-09, 210000.0, 0.3]],
+    }
+    for kw, rows in want.items():
+        check(f"[A194] 배율 2 — {kw[1:]}: 점·길이 칸 2 배(OFFSET·LENL·LENM·LENP·RADCYL·LENCYL·VL·HEIGHT·RADSPH), 마찰·질량·속도·곡선·DISPLAY 그대로"
+              f" · ⚠️ 없음(예전엔 덱 그대로 + ⚠️)", rc == 0 and near_rows(w.get(kw), rows) and not scale_warn(log, kw),
+              f"rc={rc} got={w.get(kw)} want={rows} warn={scale_warn(log, kw)}")
+    # 단위 바꾸기(mm → m) — 배율 0.001
+    d, rc, log = R.run("m10_a194_mm2m", {"model.k": R.cube_deck(W_FIN)}, scale_opt(0.001))
+    fin = walls_of(R.read(d, "model_trans.k")).get("*RIGIDWALL_PLANAR_FINITE")
+    check("[A194] 배율 0.001(mm → m) — PLANAR_FINITE 점 ×0.001·LENL 0.003·LENM 0.004·OFFSET 0.00025",
+          rc == 0 and near_rows(fin, [[0, 0, 0, 0.00025], [0.0, 0.0, -0.002, 0.0, 0.0, -0.001], [0.001, 0.0, -0.002, 0.003, 0.004]], 1e-4),
+          f"rc={rc} {fin}")
+    # 배율 + 돌림 + 거울(닮음) — 유한 평면 네 모서리가 모델과 같은 변환(A172 셈에 길이 s 배)
+    import test_pre_deferred_m7 as M7
+    d, rc, log = R.run("m10_a194_mix", {"model.k": R.cube_deck(W_FIN)}, R.TRANS.replace(
+        "Translation,0,0,0", "Scale,2,2,2\nRotation,0,0,90\nMirror,XZ"))
+    fin = walls_of(R.read(d, "model_trans.k")).get("*RIGIDWALL_PLANAR_FINITE")
+    A = [[2 * a for a in row] for row in [[0, -1, 0], [-1, 0, 0], [0, 0, 1]]]     # 배율 2 → z 90° → XZ 거울
+    want_c = sorted(tuple(round(x, 4) for x in M7.mat_pt(A, c)) for c in M7.rect([0.0, 0.0, -2.0], [0.0, 0.0, -1.0], [1.0, 0.0, -2.0], 3.0, 4.0))
+    got_c = R.try_(lambda: M7.rect(fin[1][:3], fin[1][3:6], fin[2][:3], fin[2][3], fin[2][4]), None) if fin else None
+    check("[A194] 배율 2 → z 90° → 거울 XZ — 원문 PLANAR_FINITE 네 모서리(m = n × l)가 모델과 같은 변환 · ⚠️ 없음",
+          rc == 0 and got_c is not None and all(abs(a - b) <= 2e-3 for p_, q_ in zip(got_c, want_c) for a, b in zip(p_, q_))
+          and not scale_warn(log, "RIGIDWALL_PLANAR_FINITE"), f"rc={rc} got={got_c} want={want_c}")
+    # 곡선 값이 길이인 꼴은 곡선을 고칠 수 없다 — 덱 그대로 + ⚠️(까닭), 같은 블록 키워드 밖 벽은 옮긴다
+    for label, wall, kw in (("MOTION OPT 1(변위 곡선)", W_SPHD, "RIGIDWALL_GEOMETRIC_SPHERE_MOTION"),
+                            ("DEFORM LCIDR(반지름 곡선)", W_DEFR(7, 0), "RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM")):
+        d, rc, log = R.run("m10_a194_curve", {"model.k": R.cube_deck(wall + W_PRISM + CURVE7)}, scale_opt(2))
+        ws = walls_of(R.read(d, "model_trans.k"))
+        src = walls_of(R.cube_deck(wall))
+        check(f"[A194] 배율 2 + {label} — 그 벽은 덱 그대로 + ⚠️(곡선 값은 옮길 수 없다) · 다른 벽(PRISM)은 2 배",
+              rc == 0 and ws.get("*" + kw) == src.get("*" + kw) and scale_warn(log, kw) and "곡선" in scale_warn(log, kw)[0]
+              and near_rows(ws.get("*RIGIDWALL_GEOMETRIC_PRISM"), want["*RIGIDWALL_GEOMETRIC_PRISM"]), f"rc={rc} {ws} " + log[-400:])
+    d, rc, log = R.run("m10_a194_defa", {"model.k": R.cube_deck(W_DEFR(0, 7) + CURVE7)}, scale_opt(2))
+    cd = walls_of(R.read(d, "model_trans.k")).get("*RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM")
+    check("[A194] 배율 2 + DEFORM LCIDA(돌림 — 라디안, 배율에 그대로) 만 — 옮긴다: 점 2 배·RADCYL 1·LENCYL 4·국부 xz 점 (2,0,6)·곡선 칸 그대로",
+          rc == 0 and near_rows(cd, [[0, 0, 0], [0.0, 0.0, 6.0, 0.0, 0.0, 8.0, 0.0], [1.0, 4.0, 0], [2.0, 0.0, 6.0, 4, 8, 2], [0, 7, 0, 0]])
+          and not scale_warn(log, "RIGIDWALL"), f"rc={rc} {cd} " + log[-300:])
+    # 그대로 — 축마다 다른 배율은 덱 그대로 + ⚠️
+    d, rc, log = R.run("m10_a194_aniso", {"model.k": R.cube_deck(W_FIN)}, scale_opt(1, 2, 3))
+    fin = walls_of(R.read(d, "model_trans.k")).get("*RIGIDWALL_PLANAR_FINITE")
+    check("[A194] 그대로 — 배율 (1,2,3)(축마다 다름): 원문 PLANAR_FINITE 덱 그대로 + ⚠️", rc == 0 and fin == walls_of(R.cube_deck(W_FIN))
+          .get("*RIGIDWALL_PLANAR_FINITE") and scale_warn(log, "RIGIDWALL_PLANAR_FINITE"), f"rc={rc} {fin}")
+
+
 def step1_config_of(rc):
     """runner_config dict 의 누적 러너 1 단계 설정 → (글, *Inputfile 모델 경로)."""
     runner = t1.bare_runner(rc)
@@ -711,7 +807,7 @@ def step1_config_of(rc):
     return Path(p).read_text(encoding="utf-8"), rc["project"]["model_file"]
 
 
-TESTS = {"A186": test_a186, "A212": test_a212, "A191": test_a191, "A192": test_a192}
+TESTS = {"A186": test_a186, "A212": test_a212, "A191": test_a191, "A192": test_a192, "A194": test_a194}
 
 
 def main():

@@ -22,6 +22,7 @@ r"""전처리 미룬 일 묶음(docs/pre_deferred_20261128) 작업 묶음 M7.
          (같은 글이 다른 키워드에도 있으면 그 줄에 적는다). 정수값('2.0')은 알리지 않는다
   [A172] 원문 강체벽(KMM 이 해석하지 않는 꼴)은 TRANSFORM 회전·거울에서 덱 그대로 + ⚠️ 였다 → R16 카드 세트대로 점(A·x + b)·방향
          (ORTHO d·MOTION — Q·v)·거울의 유한 평면 모서리(원점을 LENM 쪽으로)를 옮긴다. 배율·거울의 DEFORM 돌림 곡선은 덱 그대로 + ⚠️
+         (M10 A194 부터 등방 배율은 길이 칸까지 옮긴다 — 여기 배율 판정은 축마다 다른 배율로)
 
 실행: venv312/bin/python tests/test_pre_deferred_m7.py [항목…]   (항목 없으면 모두 — 예: a170)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -494,10 +495,11 @@ def a172():
     c = dict(F2.rw_sets(R.read(d, "model_trans.k"))).get("*RIGIDWALL_GEOMETRIC_CYLINDER_DEFORM")
     check("[A172] 거울 + DEFORM 원기둥(돌림 곡선 없음): 국부 xz 평면 점 (1,0,3) → (−1,0,3), ⚠️ 없음",
           rc == 0 and c and near3(R.try_(lambda: R.floats(c[3], 10)[:3]), [-1.0, 0.0, 3.0]) and not warn(log, "RIGIDWALL"), f"rc={rc} {c}")
-    # 배율 — 길이 칸까지 바꿔야 해 예전처럼 덱 그대로 + ⚠️
-    d, rc, log = R.run("m7_a172_scale", {"model.k": R.cube_deck(F2.FIN)}, R.TRANS.replace("Translation,0,0,0", "Scale,2,2,2"))
+    # 축마다 다른 배율 — 벽 법선·길이 칸을 정할 수 없어 예전처럼 덱 그대로 + ⚠️. 등방 배율(2,2,2)은 M10 A194 부터 길이 칸까지 옮긴다
+    # (tests/test_pre_deferred_m10.py [A194]) — 이 판정은 예전 등방 배율 「덱 그대로」 를 비등방 배율로 바꿔 지킨다
+    d, rc, log = R.run("m7_a172_scale", {"model.k": R.cube_deck(F2.FIN)}, R.TRANS.replace("Translation,0,0,0", "Scale,1,2,3"))
     w = R.try_(lambda: fin_of(R.read(d, "model_trans.k")), None)
-    check("[A172] 그대로 — 배율(2,2,2): 원문 PLANAR_FINITE 덱 그대로 + ⚠️(길이 칸)",
+    check("[A172] 그대로 — 배율(1,2,3)(축마다 다름): 원문 PLANAR_FINITE 덱 그대로 + ⚠️(길이 칸)",
           rc == 0 and w and w[0] == T0 and warn(log, "RIGIDWALL_PLANAR_FINITE"), f"rc={rc} {w}")
 
 

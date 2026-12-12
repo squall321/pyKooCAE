@@ -12,9 +12,10 @@ A 가 닮음(A = s·Q, Q 직교 — 회전·거울·등방 배율과 그 곱)이
   관성 텐서                                                                             IRCS 0: I' = Q·I·Qᵀ · IRCS 1: 국부 축을 돌리고 거울이면 IXZ·IYZ 부호
   질량·속도·관성의 크기는 배율에 그대로 둔다 — TRANSFORM 의 배율은 기하만 바꾼다(재질·밀도도 그대로).
 A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상자, 원점을 지나는 방향 벡터(접선 — *DEFINE_COORDINATE_SYSTEM 점과 같다)만
-옮기고 나머지는 덱 그대로 두고 알린다. 옮길 수 없는 꼴(상자 변형 키워드·원문 강체벽의 배율)도 예전처럼 ⚠️ 로 알린다(종료 코드 0).
+옮기고 나머지는 덱 그대로 두고 알린다. 옮길 수 없는 꼴(상자 변형 키워드·원문 강체벽의 축마다 다른 배율과 길이 곡선)도 예전처럼 ⚠️ 로
+알린다(종료 코드 0).
 원문 강체벽 변형은 평행 이동이면 점 칸을 옮긴다(미룬 일 A155 — DROP_ATTITUDE 원점 이동도 이 함수를 탄다, label 이 알림 머리). 돌림·거울
-(배율 없는 닮음)도 R16 카드 세트대로 점·방향·거울의 유한 평면 모서리를 옮긴다(미룬 일 A172).
+(닮음)도 R16 카드 세트대로 점·방향·거울의 유한 평면 모서리를 옮기고(미룬 일 A172), 등방 배율이면 카드별 길이 칸도 s 배(미룬 일 A194).
 원문 *BOUNDARY_PRESCRIBED_MOTION_SET(_ID) 의 DOF 9·10·11 카드 3 은 해석한 처방 운동(미룬 일 A22)과 같은 규칙으로 옮긴다.
 방향 칸(미룬 일 A90): 벡터 칸 — *INITIAL_VELOCITY(_NODE·_RIGID_BODY) 병진·돌림 속도, *LOAD_NODE_POINT 힘(성분 줄), *LOAD_BODY_VECTOR·
 *LOAD_BODY_GENERALIZED 가속도·각속도(회전 중심은 점), 원문 *ELEMENT_SOLID_ORTHO 재질 방향 a·d — 는 위 방향 규칙(축마다 다른 배율이면
@@ -770,13 +771,18 @@ class _Mover:
           거울(det −1): 유한 평면(FINITE·FLAT·PRISM)은 LS-DYNA 가 셈하는 m = n × l(R16 Figure 40-3)이 거울상의 m 과 반대라 원점을 LENM 쪽으로
             옮겨 같은 사각형을 덮는다(해석한 벽과 같다). ORTHO 의 b 는 뒤집히지만 마찰은 ±b 에 같다. DEFORM 원기둥은 국부 y = n × (P − T)(R16
             Remark 1)가 뒤집혀 국부 x·z 축을 도는 돌림 곡선(LCIDA·LCIDG)의 뜻이 바뀐다 — 그 곡선이 있으면 옮기지 않는다.
-          길이(OFFSET·LENL·LENM·LENP·RADCYL·LENCYL·VL·HEIGHT·RADSPH)·번호(NSID·SSID·N1~N4 — 절점이 따라간다)·MASS·V0(법선 방향 속도)는 그대로.
-        배율이 든 변환은 길이 칸까지 바꿔야 해 덱 그대로 + ⚠️. 평행 이동은 점 칸만(미룬 일 A155), 돌림·거울은 예전엔 덱 그대로 + ⚠️ 였다(미룬
-        일 A172). 한 블록이라도 카드 세트로 나누지 못하면 그 키워드를 옮기지 않고 알린다."""
+          길이(R16 카드별 — PLANAR 카드 1 OFFSET·FINITE 카드 LENL·LENM, GEOMETRIC FLAT LENL·LENM·PRISM LENL·LENM·LENP·CYLINDER RADCYL·LENCYL·
+            NSEGS 카드 VL·HEIGHT·SPHERE RADSPH)는 등방 배율이면 s 배(미룬 일 A194 — 해석한 벽과 같다), 그 밖엔 그대로.
+          번호(NSID·SSID·N1~N4 — 절점이 따라간다)·MASS·V0·WVEL(속도)·마찰·곡선 번호·DISPLAY 재질은 그대로 — TRANSFORM 의 배율은 기하만 바꾼다.
+        배율에서 곡선 값이 길이인 꼴 — MOTION OPT 1(변위 곡선 LCID)·DEFORM LCIDR(반지름)·LCIDB(굽힘 곡률) — 은 곡선을 고칠 수 없어 덱 그대로
+        + ⚠️, 축마다 다른 배율도 덱 그대로 + ⚠️. 평행 이동은 점 칸만(미룬 일 A155), 돌림·거울은 예전엔 덱 그대로 + ⚠️ 였고(미룬 일 A172),
+        등방 배율도 예전엔 덱 그대로 + ⚠️ 였다(A194). 한 블록이라도 카드 세트로 나누지 못하면 그 키워드를 옮기지 않고 알린다."""
         from KooCAEManager.KooDynaKeyword import rigidwall_card_sets, rigidwall_cell
         M = self.M
-        if not self.trans_only and not (M.sim and abs(M.s - 1.0) <= 1e-9):
-            return self.skip(kw, "배율이 든 변환은 길이 칸(LENL·LENM·반지름·높이 등)까지 바꿔야 해 원문 강체벽 꼴은 옮기지 않는다")
+        if not self.trans_only and not M.sim:
+            return self.skip(kw, "축마다 다른 배율은 벽 법선·길이 칸(LENL·LENM·반지름·높이 등)을 정할 수 없어 원문 강체벽 꼴은 옮기지 않는다")
+        scaled = not self.trans_only and abs(M.s - 1.0) > 1e-9    # 등방 배율 — 길이 칸도 s 배(A194)
+        tok = _tokens(kw, "RIGIDWALL_GEOMETRIC") if kw.startswith("RIGIDWALL_GEOMETRIC_") else set()
         mgr = self.imp.dynaManager
         fmts = (getattr(mgr, "_block_formats", None) or {}).get(kw) or []
         work = []
@@ -790,6 +796,15 @@ class _Mover:
                 for s in sets:
                     if s.get("deform2") is not None and any(_fields_f(self.dk, lines[s["deform2"]], fmt, 4)[k] for k in (1, 3)):
                         return self.skip(kw, "거울은 DEFORM 원기둥의 국부 y 축(R16 Remark 1)을 뒤집어 돌림 곡선 LCIDA·LCIDG 의 뜻이 바뀐다 — "
+                                             "옮기지 않는다")
+            if scaled:   # 곡선 값이 길이인 꼴 — 곡선은 이 도구가 고치지 않는다(A194)
+                for s in sets:
+                    if s.get("motion") is not None:
+                        mc = self.dk.fields(lines[s["motion"]], fmt, 2)
+                        if self.dk.int(mc[0], 0) and self.dk.int(mc[1], 0) == 1:
+                            return self.skip(kw, "배율은 MOTION OPT 1 의 변위 곡선(LCID) 값까지 바꿔야 하는데 곡선은 고칠 수 없어 옮기지 않는다")
+                    if s.get("deform2") is not None and any(_fields_f(self.dk, lines[s["deform2"]], fmt, 4)[k] for k in (0, 2)):
+                        return self.skip(kw, "배율은 DEFORM 원기둥의 반지름 곡선 LCIDR·굽힘 곡률 곡선 LCIDB 값까지 바꿔야 하는데 곡선은 고칠 수 없어 "
                                              "옮기지 않는다")
             work.append((block, fmt, lines, sets))
         edge = kw.startswith("RIGIDWALL_GEOMETRIC_") and bool({"FLAT", "PRISM"} & set(kw.split("_")))
@@ -823,6 +838,24 @@ class _Mover:
                     if s.get(role) is not None:
                         q = M.dir(_fields_f(self.dk, lines[s[role]], fmt, 5)[2:5])
                         self.ed.put(block, pos, lines, s[role], fmt, {2 + i: q[i] for i in range(3)})
+                if scaled:   # 등방 배율 — R16 카드별 길이 칸 s 배(미룬 일 A194). 0·빈 칸(무한)은 그대로
+                    lens = []
+                    if not tok:
+                        lens.append((s["c1"], (3,)))                                       # PLANAR 카드 1 OFFSET
+                        if s.get("finite") is not None:
+                            lens.append((s["finite"], (3, 4)))                             # FINITE LENL·LENM
+                    elif "FLAT" in tok:
+                        lens.append((s["shape"], (3, 4)))                                  # 카드 3a LENL·LENM
+                    elif "PRISM" in tok:
+                        lens.append((s["shape"], (3, 4, 5)))                               # 카드 3b LENL·LENM·LENP
+                    elif "CYLINDER" in tok:
+                        nseg = self.dk.int(self.dk.fields(lines[s["shape"]], fmt, 3)[2], 0)
+                        lens += [(s["shape"], (0, 1))] + [(s["shape"] + 1 + k, (0, 1)) for k in range(max(nseg, 0))]   # RADCYL·LENCYL · VL·HEIGHT
+                    elif "SPHERE" in tok:
+                        lens.append((s["shape"], (0,)))                                    # 카드 3d RADSPH
+                    for j, fields in lens:
+                        c = _fields_f(self.dk, lines[j], fmt, max(fields) + 1)
+                        self.ed.put(block, pos, lines, j, fmt, {i: M.s * c[i] for i in fields})
                 self.done(kw)
 
     # ── 해석한 *INITIAL_VELOCITY_GENERATION(initialManager) ───────────────────────────────────────────────────────────────
