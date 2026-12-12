@@ -43,7 +43,7 @@ KooMeshModifier 옵션 파일(`.txt`) 내에서 두 곳에 선언한다.
 
 ## 3. 사용 예제
 
-> **전용 예제 없음** — `Examples/` 디렉터리에서 이 모드를 사용하는 시나리오/옵션 파일을 찾지 못했다(grep 결과 코드 정의부만 존재). 아래 예제는 옵션 파일 파서 규약(KooMeshModifier.py:154-369)과 다른 모드의 실제 예제(`Examples/alldropangles/drop_attitude.txt`) 형식에 근거해 구성한 것으로, 실행 검증된 예제가 아니다. **확인 필요**.
+> **전용 예제 없음** — `Examples/` 디렉터리에서 이 모드를 사용하는 시나리오/옵션 파일을 찾지 못했다(grep 결과 코드 정의부만 존재). 아래 예제는 옵션 파일 파서 규약(KooMeshModifier.py:154-369)과 다른 모드의 실제 예제(`Examples/alldropangles/drop_attitude.txt`) 형식에 근거해 구성한 것이고, 도움말 사례(`KooMeshModifier --help REMOVE_DUPLICATE_TIED_CONTACTS`)와 같은 꼴이다 — 시험 `tests/test_cli_help.py` 가 이 꼴을 파서로 읽어 `RemoveDuplicateTiedContacts` 가 `True` 인지 확인한다. 중복 TIED 가 든 덱에 돌려 보는 시험은 없다.
 
 ### 옵션 파일 (`remove_duplicate_tied_contacts.txt`)
 
@@ -103,10 +103,10 @@ KooMeshModifier remove_duplicate_tied_contacts.txt <작업디렉터리>
 ## 5. 주의사항·한계
 
 - **페어 동일성 판정 기준이 SSID/MSID 값뿐이다.** `sorted([SSID, MSID])`만 비교하므로(KooContact.py:1310), Contact Type이 서로 달라도(예: TIED_SURFACE_TO_SURFACE vs TIED_SURFACE_TO_SURFACE_OFFSET) 같은 ID 페어이면 중복으로 간주되어 둘 중 하나가 삭제된다. 서로 다른 의도로 정의한 접촉이 의도치 않게 제거될 수 있으니 결과를 확인할 것.
-- **SSTYP/MSTYP(세트 타입)는 비교에 포함되지 않는다.** SSID/MSID가 Part ID인지 Segment Set ID인지 구분 없이 숫자만 비교하므로, 우연히 같은 번호의 다른 종류 세트가 충돌할 가능성이 있다. **확인 필요**.
+- **SSTYP/MSTYP(세트 타입)는 비교에 포함되지 않는다.** 페어 열쇠가 `tuple(sorted([SSID, MSID]))` 뿐이라(`KooContactManager.RemoveDuplicateTiedContacts`) SSID/MSID가 Part ID인지 Segment Set ID인지 구분하지 않는다 — 셋 종류가 다른데 번호가 같은 두 TIED(예: 파트 3·4 를 묶은 것과 세그먼트 셋 3·4 를 묶은 것)도 중복으로 보고 뒤에 읽힌 것을 지운다. 결과 덱에서 지워진 접촉을 확인할 것.
 - **보존되는 접촉은 "먼저 읽힌 것"이다.** dict 순회 순서(`self.contacts.items()`)에 의존하므로, 어떤 정의를 남길지 명시적으로 선택할 수 없다.
 - 대상은 **Tied 3종에 한정**된다(KooContact.py:1299-1303). 그 외 접촉 중복은 처리하지 않는다.
-- on/off 플래그(`RemoveDuplicateTiedContacts=false`)가 옵션으로 파싱되긴 하나(KooMeshModifier.py:357-365), 디스패치/위임 경로(`GenerateRemoveDuplicateTiedContacts` → `RemoveDuplicateTiedContacts`)는 이 값을 검사하지 않고 항상 `contactManager.RemoveDuplicateTiedContacts()`를 실행한다(KooMeshModifier.py:2459-2461, KooDynaAdvancedModification.py:6439-6445). 즉 `false`로 설정해도 제거가 수행될 수 있다. **확인 필요**.
+- on/off 플래그: `remove_duplicate_tied_contacts,false` 면 `KooDynaAdvancedModification.RemoveDuplicateTiedContacts` 가 `[RemoveDuplicateTiedContacts] flag=False — skip` 을 찍고 제거를 건너뛴다(2026-06-19 `3e27e8af` 부터 — 그 전엔 플래그를 보지 않고 늘 지웠다). 디스패처 `GenerateRemoveDuplicateTiedContacts` 가 옵션을 그대로 넘긴다.
 
 ---
 
@@ -114,6 +114,6 @@ KooMeshModifier remove_duplicate_tied_contacts.txt <작업디렉터리>
 
 **구현됨** — 모드 등록(KooMeshModifier.py:315-317), 옵션 파싱(341-369), 디스패치(2810-2812), 위임(2459-2461 → KooDynaAdvancedModification.py:6439-6445), 핵심 로직(KooContact.py:1293-1321)이 모두 존재하고 연결되어 동작 가능한 완결 경로를 갖는다.
 
-단, 다음 두 항목은 코드상 정합성 측면에서 **부분구현/확인 필요**:
-- on/off 플래그가 실제 실행 분기에서 사용되지 않는 것으로 보임(5절 참조).
-- `Examples/`에 전용 검증 예제가 없어 실제 모델에서의 동작 검증 자료가 부재함.
+예전 판이 남긴 두 항목의 지금 상태는 아래와 같다.
+- on/off 플래그는 2026-06-19 `3e27e8af` 부터 실행 분기에서 쓰인다(5절).
+- `Examples/`에 전용 예제가 없고 시험은 파싱(`tests/test_cli_help.py`)뿐이라, 중복 TIED 가 든 덱에서의 결과는 덱 실행 시험을 더해야 확인할 수 있다.

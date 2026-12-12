@@ -32,11 +32,12 @@
 - `ContactKeyword` 라벨 바로 다음 줄 = 키워드명(예: `*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID`).
 - 그 다음 줄들은 `[line[i:i+10] for i in range(0,len(line),10)]` 로 **10칸 고정폭 분할**되어 리스트로 저장된다.
 - `$`/`#` 줄은 건너뛴다.
-- `ContactAutoDecomposition` 실행 시, 카드의 두 번째 데이터 행(`contactKeyword[1][0]`)에 들어있는 `"       CID"` 플레이스홀더 문자열을 현재 최대 CID+1 로 치환한다 (KooDynaAdvancedModification.py:6325-6327). 즉 카드의 ID 필드에 `CID`(우측 정렬 10칸) 를 적어두면 자동 ID 배정이 된다 — **확인 필요**(실제 입력 파일 관례를 확인하는 전용 예제가 없음).
+- `ContactAutoDecomposition` 실행 시, 카드 첫 데이터 행의 첫 10칸(`contactKeyword[1][0]` — `_ID` 접촉의 ID 칸)에 든 `"       CID"`(우측 정렬 10칸) 자리표를 현재 최대 CID+1 로 바꾼다 (`KooDynaAdvancedModification.ContactAutoDecomposition`). 분해는 이 표가 있든 없든 **현재 최대 CID+1** 번 접촉을 대상으로 한다 — 그래서 ID 칸에 `CID` 자리표를 둬야 한다. 숫자 ID 를 적으면 그 번호로 접촉이 들어가고 분해 단계는 최대 CID+1 번을 찾지 못해 「No Contact found …」 한 줄만 찍고 넘어간다(분해 없음, 종료 코드 0, `KooContactManager.ConvertAss5ToAstsPartPairs`). 도움말 사례(`KooMeshModifier --help CONTACT_AUTO_DECOMPOSITION`)도 이 자리표 꼴이다.
+- `ContactKeyword` 를 빼면(빈 값) 넣을 카드가 없어 `AddContactfromDynawithID` 와 분해 단계가 쓸 값을 얻지 못하고 traceback 으로 멈춘다(종료 코드 1) — 사실상 필수다.
 
 ## 3. 사용 예제
 
-> **전용 예제 없음.** `Examples/` 트리에 `contact_auto_decomposition` / `**ContactAutoDecomposition` 입력 파일이 존재하지 않는다(grep 0건). 코드 내 예제 경로(KooMeshModifier.py:3052-3055 `5.SimulationModify/ContactAutoDecomposition`)는 주석 처리된 데드코드이며 실제 파일은 없다. 아래는 입력 파서(KooMeshModifier.py:393-446)와 사내 참고 매뉴얼(occProject/manual/02_KooMeshModifier_Modes_Reference.md:738-748)을 근거로 한 최소 재구성 예시로, 검증된 실행 산출물이 아니다 — 확인 필요.
+> **전용 예제 없음.** `Examples/` 트리에 `contact_auto_decomposition` / `**ContactAutoDecomposition` 입력 파일이 존재하지 않는다(grep 0건). 코드 내 예제 경로(KooMeshModifier.py:3052-3055 `5.SimulationModify/ContactAutoDecomposition`)는 주석 처리된 데드코드다(그 폴더는 git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/` 에만 2025-10 판으로 남아 있다). 아래는 입력 파서(KooMeshModifier.py:393-446)와 사내 참고 매뉴얼(occProject/manual/02_KooMeshModifier_Modes_Reference.md:738-748)을 근거로 한 최소 재구성 예시다. 시험은 도움말 사례 파싱(`tests/test_cli_help.py`)과 숫자 칸 검사(`tests/test_pre_deferred_z2.py`)뿐이고, 덱에 돌려 분해 결과를 보는 시험은 없다.
 
 ```text
 **ContactAutoDecomposition,1
@@ -78,10 +79,11 @@ ContactKeyword
 
 - **대상 접촉 제한**: Single Surface(MSTYP/SSTYP=5) 또는 AUTOMATIC_GENERAL 만 분해된다. 다른 타입을 주면 조용히 분해를 건너뛴다(반환만) (KooContact.py:1182-1193).
 - **바운딩 박스 근접 = 접촉 가정**: 실제 접촉 여부가 아니라 **박스 겹침**으로만 쌍을 만든다. 마진이 크면 불필요한 S2S 가 과다 생성될 수 있고, 작으면 초기 간격이 있는 진짜 접촉 쌍을 놓칠 수 있다 (KooContact.py:1204-1219).
-- **절대 최소 마진 하드코딩**: `absoluteMarginX/Y/Z = 5.0/5.0/0.5` 가 함수 기본 인자로 고정되어 입력 블록에서 조정 불가. 모델 단위(mm 가정)에 따라 의미가 달라진다 — 단위 확인 필요 (KooContact.py:1178, 1204-1206).
+- **절대 최소 마진 하드코딩**: `absoluteMarginX/Y/Z = 5.0/5.0/0.5` 가 함수 기본 인자로 고정되어 입력 블록에서 조정 불가(`ContactAutoDecomposition` 이 이 세 값을 넘기지 않는다). 값은 단위 변환 없이 모델 길이 단위로 쓰인다 — ton-mm-s 덱이면 5 mm·0.5 mm, SI(m) 덱이면 5 m·0.5 m 라 SI 덱에서는 거의 모든 파트 쌍이 겹친다 (KooContact.py:1178, 1204-1206).
 - **Tied 쌍만 제외**: 이중 구속 방지는 Tied 접촉이 PID 쌍(SSTYP=3,MSTYP=3)일 때만 적용된다. Tied 가 Segment Set/Node Set 측을 쓰면 경고만 출력하고 제외하지 못한다 → 수동 점검 필요 (KooContact.py:1257-1262).
 - **요소 없는 파트 무시**: 요소가 없는 파트는 바운딩 박스 계산에서 제외되어 쌍 후보에서 빠진다 (KooContact.py:1197-1198).
-- **ID 플레이스홀더 관례 미검증**: `ContactKeyword` 의 `CID` 치환은 카드 2번째 행 첫 10칸(`contactKeyword[1][0]`)에만 적용된다. 전용 예제가 없어 실제 입력 작성 관례는 확인 필요 (KooDynaAdvancedModification.py:6325-6327).
+- **ID 자리표는 사실상 필수**: `ContactKeyword` 의 `CID` 치환은 카드 첫 데이터 행 첫 10칸(`contactKeyword[1][0]`)에만 적용되고, 분해 대상은 늘 최대 CID+1 번이다 — 숫자 ID 를 적으면 분해되지 않는다(2절).
+- **도움말 사례는 분해되지 않는 꼴**: `KooMeshModifier --help CONTACT_AUTO_DECOMPOSITION` 사례의 템플릿은 `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID`(SSTYP·MSTYP 3) 라 위 대상 조건(Single Surface·General)에 들지 않는다 — 그대로 돌리면 S2S 접촉 하나가 더해지고 분해는 건너뛴다(아래 사내 참고 매뉴얼 예시와 같은 문제). 분해하려면 3절처럼 `*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID` 등으로 적을 것.
 - **전용 예제 부재**: `Examples/` 에 입력 파일이 없어 3장 예시는 코드 근거 재구성이다. 코드 내 예제 경로(KooMeshModifier.py:3052-3055)는 주석 처리된 데드코드.
 
 ## 6. 개발 현황
@@ -89,4 +91,4 @@ ContactKeyword
 **구현됨.**
 
 - 근거: 입력 트리거 등록 (KooMeshModifier.py:309-311), 옵션 파서 (KooMeshModifier.py:393-446), dispatch 분기 (KooMeshModifier.py:2855-2857), 위임 메서드 `GenerateContactAutoDecomposition` (KooMeshModifier.py:2587-2589), 핵심 구현 `ContactAutoDecomposition` (KooDynaAdvancedModification.py:6319-6329), 분해 본체 `ConvertAss5ToAstsPartPairs` (KooContact.py:1178-1291), 접촉 생성 `AddContactfromDynawithID` (KooContact.py:958-1017), 파트 쌍 탐색 `find_contact_pairs_sweep` (KooOperator.py:301-331).
-- 미확인 부분: 전용 예제/입력 파일 부재로 `ContactKeyword`/`CID` 입력 관례와 실제 단위계 검증 불가 — 확인 필요.
+- 코드로 정한 것: `CID` 자리표는 사실상 필수(분해 대상이 최대 CID+1 번), `ContactKeyword` 를 빼면 멈춘다, 절대 마진은 모델 길이 단위 그대로(2·5절). 덱에 돌려 분해 결과를 보는 시험은 없다(파싱만 `tests/test_cli_help.py`) — 그런 시험을 더해야 실제 분해 결과를 확인할 수 있다.

@@ -29,7 +29,7 @@
 | `dt` | `*Dt` | DATABASE/D3PLOT 출력 간격 (s) | `0.00001` | `KooPartValidator.py:42`; `PartValidationWorkflow.py:239` |
 | `min_elements` | `*MinElements` | 이 개수 미만 요소 파트는 skip | `1` (워크플로우 기본), `1` (분할 함수 기본) | `KooPartValidator.py:44`; `PartValidationWorkflow.py:241` |
 | `except_pids` | `*ExceptPID` | 제외할 PID 리스트 | `[]` | `KooPartValidator.py:43`; `PartValidationWorkflow.py:244` |
-| `floor_size` | (없음) | 바닥판 크기 `[x, y, z]` | 자동 (bbox 2배) | docstring `KooPartValidator.py:28` — **확인 필요**: 코드 본문에서 `option`의 `floor_size`를 읽는 부분이 없고, 바닥판 크기는 항상 bbox 기반으로 자동 계산됨 (`KooPartValidator.py:127-129`). docstring과 구현이 불일치 |
+| `floor_size` | (없음) | 바닥판 크기 `[x, y, z]` | 자동 (bbox 2배) | docstring `KooPartValidator.py:28` 에만 있다 — 코드 본문은 `option` 의 `floor_size` 를 읽지 않고(파일 안 `floor_size` 는 docstring 한 곳뿐), 바닥판 크기는 늘 bbox 기반으로 자동 계산한다 (`KooPartValidator.py:127-129`). 옵션으로 줄 수 없다 |
 | `environment` | (scenario 경유) | Slurm/솔버 환경 (run.sh 생성용) | `{}` | `KooPartValidator.py:180, 213` |
 
 > 참고: `scenario.json` 레벨의 필드명(`simulation_params.height` 등)과 환경 필드는 `Examples/part_validation/README.txt:45-66`에 정리되어 있다. KooChainRun이 이를 위 표의 dict 옵션으로 변환한다.
@@ -137,11 +137,11 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 ## 5. 주의사항 / 한계
 
 - **강체(RIGID) 및 소형 파트는 자동 제외**된다 (`KooPartValidator.py:88-100, 109-111`). `min_elements` 미만, 노드 3개 미만, 재료 없음 파트도 skip.
-- **바닥판 재료가 강철 고정값**으로 하드코딩되어 있다: `RHO=7.85E-09`, `E=2.0E+05`, `PR=0.3` (`KooPartValidator.py:336`). 단위계는 mm-ton-s-N(중력 9810 mm/s²)을 전제로 한다 (`:456`). 다른 단위계 모델에서는 부적절할 수 있다 — **확인 필요**.
+- **바닥판 재료가 강철 고정값**으로 하드코딩되어 있다: `RHO=7.85E-09`, `E=2.0E+05`, `PR=0.3` (`KooPartValidator.py:336`). 단위계는 mm-ton-s-N(중력 `g = 9810.0` mm/s²)으로 고정이고 모델 단위계를 판정하는 코드가 없다 (`:456`). SI(kg-m-s) 모델이면 바닥판이 밀도 7.85e-9 kg/m³·영률 2e5 Pa, 중력 9810 m/s² 로 들어가 결과를 쓸 수 없다 — ton-mm-s 모델에만 쓸 것.
 - `floor_size` 옵션은 docstring에만 언급되며 실제 코드에서 읽지 않는다. 바닥판 크기는 항상 bbox 2배로 자동 계산된다 (`KooPartValidator.py:127-129`).
 - 개별 파트 모델은 원본의 **tied 접촉/연결 관계를 적용하지 않는다**. tied 정보는 manifest에 기록만 되며, 검증은 각 파트를 단독으로 본다.
 - (2026-12-01, 미룬 일 A11) 파트 요소는 KMM 공용 요소 기록기로 쓴다 — 요소별 두께(`*ELEMENT_SHELL_THICKNESS`)·2차 요소 중간 절점(TETRA10·HEXA20·TRI6·QUAD8)·TSHELL·셸과 솔리드가 섞인 파트를 그대로 쓰고, 1억(9자리) 이상 번호는 10칸(`%`)으로 쓴다. 쓰지 못한 요소는 내보내기 장부에 적혀 KMM 이 🔴 요소 소실 + 종료 코드 3 으로 멈춘다(예전 단순 기록기는 첫 요소 꼴로 셸·솔리드를 정하고 두께·중간 절점을 버렸고 8칸 고정, 없는 절점은 빼고 당겨 찢어진 요소를 썼다). 바닥판 절점도 파트 절점과 한 `*NODE` 블록에 번호 차례로 쓴다 — 예전엔 `*NODE` 머리 없이 파트 요소 블록 뒤에 써 LS-DYNA 가 요소 줄로 읽었다. 셸 요소 줄은 공용 기록기 꼴(N5~N8 빈 칸 0)이다.
-- 결과 해석 기준: PASS = 정상 종료(메시 문제 없음), FAIL = 비정상 종료(메시 품질 확인 필요). 모든 파트 PASS 시 전각도 낙하 진행 권장 (`Examples/part_validation/README.txt:83-88`).
+- 결과 해석 기준: PASS = 정상 종료(메시 문제 없음), FAIL = 비정상 종료(그 파트의 메시 품질을 점검할 것). 모든 파트 PASS 시 전각도 낙하 진행 권장 (`Examples/part_validation/README.txt:83-88`).
 
 ## 6. 개발 현황
 
@@ -153,4 +153,4 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 - KooChainRun prepare/submit/collect 워크플로우 구현: `Runner/PartValidationWorkflow.py`
 - 동작 가능한 예제 제공: `Examples/part_validation/` (`scenario.json`, `README.txt`, `verify_tied_exclusion.py`)
 
-단, `floor_size` 옵션은 docstring에만 있고 미구현(부분 불일치)이며, 바닥판 재료·단위계 가정은 고정값으로 일반화 여부는 확인 필요.
+단, `floor_size` 옵션은 docstring에만 있고 미구현(부분 불일치)이며, 바닥판 재료·중력은 ton-mm-s 고정값이라 다른 단위계 모델에는 쓸 수 없다(5절). 기록기·바닥판 절점(A11)은 `tests/test_pre_deferred_m3.py`, 도움말 사례는 `tests/test_cli_help.py` 가 본다. 개별 파트 모델의 LS-DYNA 실행은 C-1(라이선스 만료)로 확인하지 못했다.

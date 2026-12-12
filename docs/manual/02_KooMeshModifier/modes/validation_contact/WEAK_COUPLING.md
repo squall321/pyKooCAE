@@ -13,7 +13,7 @@
 - 각 절점에 X/Y/Z 방향별 `*DEFINE_CURVE` + `*BOUNDARY_PRESCRIBED_MOTION_NODE` 생성
 - 외부 결과의 시간 범위에 맞춰 `*CONTROL`/`*DATABASE` 설정
 
-> 주의: 전용 예제가 존재하지 않으며(아래 5절 참고), 본 문서는 전적으로 코드 근거로 작성되었다. 일부 코드 경로에 런타임 버그로 의심되는 부분이 있어 실제 동작 검증이 **확인 필요**하다(5절 참고).
+> 주의: 전용 예제가 존재하지 않으며(아래 5절 참고), 본 문서는 코드 근거로 작성되었다. 예전 판이 런타임 버그로 의심한 좌표 수집부(`tuple(node.x, node.y, node.z)`)는 2026-06-19 `3e27e8af` 에 고쳐졌다. 외부 d3plot 을 읽어 덱을 만드는 실행 시험은 없어 end-to-end 동작은 확인되지 않았다(5절).
 
 ---
 
@@ -32,7 +32,7 @@ KooMeshModifier 입력 파일에서 두 곳에 선언한다.
 
 ### (2) `*WeakCoupling,<id>` 옵션 블록 (KooMeshModifier.py:1581-1615)
 
-옵션 블록의 트리거는 `*weakcoupling`(소문자 비교, KooMeshModifier.py:1581)이며, 블록은 `**end` 또는 빈 줄을 만나면 종료된다(KooMeshModifier.py:1590-1593).
+옵션 블록의 트리거는 `*weakcoupling`(소문자 부분 문자열 비교, KooMeshModifier.py:1581)이라 `*WeakCoupling,<id>` 와 도움말(`KooMeshModifier --help WEAK_COUPLING`)의 `**WeakCoupling,<id>` 가 모두 걸린다. 블록은 `**end` 또는 빈 줄을 만나면 종료된다(KooMeshModifier.py:1590-1593).
 
 | 옵션 줄 | 형식 | 필수 | 설명 |
 |---------|------|------|------|
@@ -51,7 +51,7 @@ KooMeshModifier 입력 파일에서 두 곳에 선언한다.
 
 **전용 예제 없음.** `Examples/` 트리 및 `occProject/Generators/` 전체에서 WEAK_COUPLING 전용 설정 파일이나 입력 .k/.txt가 발견되지 않았다(grep으로 확인). 기존 매뉴얼(`occProject/Generators/KooMeshModifier_Manual.md:78-80`)에도 "현재 예제 폴더에 전용 설정 파일은 없음(제공된 `WeakCoupling*.txt`는 Drop Attitude 내용)"이라고 명시되어 있다.
 
-아래는 **코드 파서 분기(KooMeshModifier.py:270-272, 1581-1615)에서 역산한 입력 블록 형식**이며, 실행 검증된 예제가 아니다(확인 필요).
+아래는 **코드 파서 분기(KooMeshModifier.py:270-272, 1581-1615)에서 역산한 입력 블록 형식**이다. 같은 꼴의 도움말 사례(`**WeakCoupling,1` / `FilePath` / `Set,NodeSet,101` / `BoundaryBox`)는 `tests/test_cli_help.py` 가 파서로 읽어 `FilePath`·`Mode`·`SetID`·`BoundaryBox` 값을 확인한다. 외부 d3plot 을 실제로 읽어 덱을 만드는 시험은 없다.
 
 ```
 *Mode
@@ -130,18 +130,18 @@ BoundaryBox,-10.0,10.0,-10.0,10.0,0.0,5.0
 
 ## 5. 주의사항·한계
 
-- **전용 예제 부재**: `Examples/` 및 소스 트리에 WEAK_COUPLING 입력 예제가 없다. 3절 입력 형식은 파서 코드에서 역산한 것으로, 실행 검증되지 않았다(확인 필요).
-- **좌표 수집부 런타임 버그 의심(확인 필요)**: 절점 좌표를 `points[node.id] = tuple(node.x, node.y, node.z)`로 채우는데(KooDynaAdvancedModification.py:133, 140), `tuple()`은 인자를 1개(이터러블)만 받으므로 인자 3개 전달은 Python에서 `TypeError`를 유발한다. 정상 동작하려면 `tuple((node.x, node.y, node.z))` 형태여야 한다. 이 경로가 실제로 실행되면 예외가 발생할 가능성이 높아, 현재 모드의 정상 동작 여부 검증이 필요하다.
+- **전용 예제 부재**: `Examples/` 에 WEAK_COUPLING 입력 예제가 없다(git 이 추적하지 않는 옛 배포 폴더의 `WeakCoupling*.txt` 는 옛 매뉴얼 말대로 Drop Attitude 내용이다). 3절 입력 형식은 파서 코드에서 역산한 것이고 파싱은 도움말 사례로 시험된다(`tests/test_cli_help.py`). 외부 d3plot 으로 덱을 만드는 실행 시험은 없어 end-to-end 동작은 그런 시험을 더해야 확인할 수 있다.
+- **좌표 수집부 (2026-06-19 고침)**: 예전엔 절점 좌표를 `points[node.id] = tuple(node.x, node.y, node.z)`로 채워(인자 3개 `tuple()` → `TypeError`) 이 모드가 실행되면 멈췄다. `3e27e8af` 에서 `(node.x, node.y, node.z)` 로 고쳐 NodeSet·SegmentSet 두 갈래 모두 좌표를 모은다 (`KooDynaAdvancedModification.WeakCoupling`).
 - **트리거 키워드 불일치**: 모드 등록(`weak_coupling`)과 옵션 블록(`*weakcoupling`)의 표기가 다르므로(2절), 입력 파일에서 각 표기를 정확히 사용해야 한다.
 - **단방향 결합만 지원**: 외부 결과 → 현재 모델의 강제 변위 적용만 수행한다. 양방향(반력 피드백) 결합은 없다.
-- **보간 정확도**: 변위는 외부 메시 절점들에 대한 k=3 IDW 보간이다(KooD3plot.py:115-128). 외부 메시 해상도/대상 절점 위치에 따라 보간 오차가 생길 수 있고, 거리가 0인 경우(`weights = 1/distances`)의 0 나눗셈 처리는 코드에 명시되어 있지 않다(확인 필요).
+- **보간 정확도**: 변위는 외부 메시 절점들에 대한 k=3 IDW 보간이다(KooD3plot.py:115-128). 외부 메시 해상도/대상 절점 위치에 따라 보간 오차가 생길 수 있다. 거리가 0인 경우(대상 절점이 외부 결과 절점과 같은 자리 — 같은 메시를 잘라 쓴 서브모델이면 흔하다)는 따로 다루지 않는다 — `weights = 1/distances` 에 무한대가 들어가 NumPy 경고(RuntimeWarning)만 찍히고 그 절점의 변위가 `nan` 이 되어 `nan` 곡선이 써진다 (`KooD3Plot.interpolate_displacement`, 같은 식을 NumPy 로 계산해 `nan` 을 확인). 외부 결과와 절점이 겹치는 경계에는 쓰지 말 것.
 - **시간축 동기화**: 종료 시간/시간간격이 외부 결과의 시간 배열에서 직접 산출되므로(KooDynaAdvancedModification.py:166-167), 현재 모델의 의도한 해석 시간이 외부 결과 시간 범위로 덮어써진다.
 
 ---
 
 ## 6. 개발 현황
 
-**부분구현 (확인 필요).**
+**구현됨 — 단, 겹치는 절점의 `nan` 보간(5절)이 남아 있고 end-to-end 시험이 없다.**
 
 - 근거: 디스패치(KooMeshModifier.py:2813-2815), 옵션 파서(KooMeshModifier.py:1581-1615), 핵심 로직(KooDynaAdvancedModification.py:109-168)이 모두 구현되어 있어 기능 골격은 완성되어 있다.
-- 그러나 (1) 좌표 수집부의 `tuple(...)` 호출이 런타임 예외를 유발할 것으로 의심되고(KooDynaAdvancedModification.py:133, 140), (2) 전용 예제/실행 검증 자료가 전혀 없어, 실제 end-to-end 동작은 검증되지 않았다. 따라서 "구현됨"이 아니라 "부분구현 + 확인 필요"로 분류한다.
+- 예전 판은 (1) 좌표 수집부의 `tuple(...)` 런타임 예외 의심과 (2) 실행 검증 자료가 없다는 이유로 「부분구현」 으로 분류했다. (1) 은 2026-06-19 `3e27e8af` 에 고쳐졌다. (2) 는 그대로다 — 시험은 파싱(`tests/test_cli_help.py`)뿐이고, 외부 결과와 절점이 겹치면 변위가 `nan` 이 되는 결함(5절)이 있다.
