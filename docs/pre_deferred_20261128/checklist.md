@@ -255,15 +255,15 @@
 - [x] A177 (C6 발견, 다음 판 후보) rerun 이 처음에 못 낸 large-scale 단계를 낼 수 없음(단계 스크립트가 jobs.json arrays 에 없음 — 지금은 🔴 줄이 stop 뒤 submit 다시를 알림) · S~M → **C7 1a557ab — submit 실패 길에서 jobs.json 에 unsubmitted(못 낸 단계·자원·data_root·runner_config sha256)를 남기고, rerun 이 앞 단계가 끝난 뒤 같은 설정으로 스크립트·단계 폴더를 만들어 afterok 사슬로 냄. runner_config 가 바뀌었으면 🔴 로 멈춤, 옛 기록은 예전 그대로**
 - [x] A184 (C7 발견, 🔴 조용한 실패) large-scale 이 시나리오의 THERM·IMPACT·VIB 단계도 말없이 DROP 설정으로 돈다 — submit 에서 막거나 알리기 · S → **C8 6a993779 — large-scale 은 DROP 만 지원(코드 확인). DROP 아닌 스텝(THERM·IMPACT·VIBRATION·REMAP)이 있으면 submit --mode large-scale·LargeScaleDOEManager 홀로·validate-scenario --mode large-scale(새 옵션, 기본 cumulative) 이 🔴 한 줄(일반 submit --mode cumulative 안내) 뒤 종료 1, 아무것도 만들지 않음**
 - [x] A185 (C7 발견) large-scale 이 preserve_includes·part_doe 이동을 단계 설정에 안 넘기고 상대 *INCLUDE 도 안 옮김 · S~M → **C8 83fabc9c — 누적 러너와 대조해 빠진 셋(doe_part_moves·preserve_includes·스텝 thermal_carry)을 넘김 — 🔴 part_doe DOE 들이 이동 없이 같은 덱으로 돌던 조용한 중복. 상대 *INCLUDE 는 KMM 이 덱에 풀어 담아 옮길 것 없음**
-- [ ] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S → **C8 701fb60c 고침은 12-02 되돌림 — 기본 출력(<모델>_drop.k)을 아예 안 쓰게 해서, 통과 인클루드 덱(IGA 등)의 *INCLUDE 를 지키는 유일한 출력(test_pre_deferred_r2 [A02]·[A87])을 없앴다(C8 회귀 목록에 r2 가 없어 놓침). 다시 할 때: 리더 덤프만 os.devnull 로, 기본 출력은 그대로 쓰되 RunDirectoryMode 에서 쓰기 실패(읽기 전용 폴더)는 ⚠️ 로 넘기는 쪽. 읽기 전용 모델 폴더에서 1 단계가 모두 실패하는 것은 v142 부터 있던 결함으로 그대로**
+- [x] A186 (C7 발견) 누적 러너·large-scale 모두 1 단계 KMM 이 원래 모델 옆에 <모델>_drop.k·_dump.k 를 씀 — DOE 들이 동시에 같은 파일을 씀 · S → **M10 458d1245(다시 하기) — RunDirectoryMode 이고 마지막 모드가 DROP·DWI·THERM·VIB 면 입력 읽는 동안만 덤프를 os.devnull 로, 기본 출력(<모델>_drop.k·인클루드 사본)은 예전처럼 쓰되 OSError 면 쓰다 만 파일을 지우고 ⚠️ — rc 는 Run 폴더 결과대로(r2 [A02]·[A87] 약속 그대로). 읽기 전용 모델 폴더에서 누적·large-scale 1 단계가 돈다. 함께 찾은 것: DWI 충격체 gmsh 임시 파일(temp.brep·geo·msh)을 모델 폴더에 써 KCR IMPACT DOE 들이 같은 파일을 덮어쓰던 조용한 손상 위험 → f7dd09b0 mkdtemp**
 - [x] A187 (C7 발견, 보고만) Runner/DirectInputWorkflow.py(KCR 이 안 부르는 옛 도구)도 '--input=' 꼴이라 돌지 않음 · S → **C8 보고만 — KooChainRun·Runner 어디서도 import 안 함, 빌드 스크립트 --include-module 로 묶여만 있음, 부르는 곳은 Examples 의 --dry-run 하나. .k 모델을 --input= 으로 넘기는 다른 꼴이라 C7 처럼 고칠 대상 아님. 뺄지는 B28(죽은 코드 — 보고만) 정책**
 - [x] A188 (C7 발견) large-scale 에서 KooChainRun health 가 finish-step 기록이 없으면 덱 없이 판정 — 이제 Run_1/DropSet.k 로 잡을 수 있음 · S → **C8 8bdeb4f8 — 덱은 provenance 덱 → 없으면 Run_1/DropSet.k → 둘 다 없으면 예전대로. health <runner_config>·runid/Step 둘 다, 판정 규칙(KCR_HEALTH) 그대로**
 - [x] A189 (F4 발견, 예전부터) KMM 이 새로 매기는 곡선 번호(maxid+1)가 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE 번호를 비켜 가지 않아 같은 LCID 가 두 벌(probe: 곡선 1·5·6 + 원문 FUNCTION 7 → DWI 벽 곡선 7) · S → **M8 2f055ea3 — 가져오기 끝 _reserve_raw_curve_ids 가 원문 *DEFINE_CURVE*·*DEFINE_TABLE*(2D~9D 점 카드가 가리키는 번호 포함)·*DEFINE_FUNCTION* 번호를 곡선 maxid·reservedLCID 에(통과 인클루드도), THERM·VIB _alloc_lcid 도. 기하 곡선(TRIM 등)·FEEDBACK 은 번호 공간 밖으로**
 - [x] A190 (F4 발견, 물리 오류) THERM → THERM 에서 앞 단계 KMM Ambient(Ambient_temp_curve·*BOUNDARY_CONVECTION_SET·_TEMPERATURE_SET·그 셋)가 남아 2 단계부터 대류가 두 번 걸림(THERM → DROP 에도 남음) — 새 THERM 단계가 Ambient 를 걸면 앞 단계 KMM Ambient 를 지우는 보수적 규칙으로 · S~M → **M8 acf7b177 — THERM 이 dynaintoinitial.txt 에 *RemoveConvectionBoundarybySetID·*RemoveTemperatureBoundarybySetID·셋·곡선 지시 줄, DTI 는 그 셋을 가리키는 원문 경계 묶음을 지운 뒤 셋·곡선은 안 쓸 때만. 사용자 원문 열 경계는 A156 대로 + ⚠️. THERM → DROP 에 Ambient 를 넘기는 쓰임은 코드·문서에 없어 지움**
-- [ ] A191 (C8 발견) preserve_includes 를 Designer 가 runner_config 로 옮기지 않음(손으로 넣어야만 쓰임) · DROP RunDirectoryMode 에서 보존 인클루드 파트를 요소가 쓰면 KMM 종료 3(알려진 A87 한계, 누적·large-scale 같음) · REMESH_TETRA 오류 문구가 scenario.json 의 preserve_includes 를 고치라고 잘못 안내 · S
-- [ ] A192 (M7 발견, 예전부터) CIDL 이 *DEFINE_COORDINATE_VECTOR 좌표계를 가리키는 좌표계는 평행 이동을 따라가지 않음(TRANSFORM 도) · S
+- [x] A191 (C8 발견) preserve_includes 를 Designer 가 runner_config 로 옮기지 않음(손으로 넣어야만 쓰임) · DROP RunDirectoryMode 에서 보존 인클루드 파트를 요소가 쓰면 KMM 종료 3(알려진 A87 한계, 누적·large-scale 같음) · REMESH_TETRA 오류 문구가 scenario.json 의 preserve_includes 를 고치라고 잘못 안내 · S → **M10 63b3546c — prepare 가 scenario.json preserve_includes 를 runner_config 로(없거나 빈 목록이면 바이트 그대로), REMESH_TETRA·FEM_TO_IGA 오류가 PID 마다 보존 까닭·고칠 길(*PreserveIncludes ← runner_config ← scenario.json). A87 한계는 문서에만**
+- [x] A192 (M7 발견, 예전부터) CIDL 이 *DEFINE_COORDINATE_VECTOR 좌표계를 가리키는 좌표계는 평행 이동을 따라가지 않음(TRANSFORM 도) · S → **M10 9e877aaf — CIDL 이 VECTOR 좌표계면 국부 좌표를 p' = R'ᵀ(A·R·p + b)로 다시 셈(R16 「defined with respect to CIDL」·VECTOR 「Origin lies at (0,0,0)」), 예전에도 맞던 값은 덱 글 그대로**
 - [ ] A193 (M7 발견) IMPORT_MERGE_K 에서 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER 블록은 여전히 못 옮김(🔴 rc 3) — RWID·TID 를 밀면 옮길 수 있음 · S
-- [ ] A194 (M7 발견) A172 원문 벽 등방 배율도 길이 칸(LENL·LENM·반지름·높이)을 함께 바꾸면 옮길 수 있음 — 지금은 덱 그대로 + ⚠️ · S
+- [x] A194 (M7 발견) A172 원문 벽 등방 배율도 길이 칸(LENL·LENM·반지름·높이)을 함께 바꾸면 옮길 수 있음 — 지금은 덱 그대로 + ⚠️ · S → **M10 02c0a333 — 등방 배율에서 R16 카드별 길이 칸(PLANAR OFFSET·LENL·LENM, FLAT·PRISM LENL·LENM·LENP, CYLINDER RADCYL·LENCYL·NSEGS VL·HEIGHT, SPHERE RADSPH)을 s배, 곡선 값이 길이인 꼴·비등방은 덱 그대로 + ⚠️**
 - [ ] A195 (M7 발견, 주석만) _ID 꼴 FLAT_DISPLAY 덤프의 DISPLAY 카드 머리 주석이 틀림 · S
 - [ ] A196 (M7 발견, 미확인) REMESH 의 *PID 에 같은 PID 를 두 번 쓰는 경우 · S → **KMM 리뷰 M02 로 확인 — 같은 PID 를 두 번 리메시(알림 없이 「2/2 완료」), 요소 1251→1323. 고치는 방향 dict.fromkeys + ⚠️**
 - [x] A197 (KCR 리뷰 r03, 🔴 조용한 손상) large-scale 시나리오가 둘이면 runid 단계 폴더가 겹쳐 둘째 시나리오가 첫째의 step_config.txt 를 덮음 — 첫째 시나리오 배열이 둘째 설정(자세)으로 돈다, 지금은 ⚠️ 한 줄·종료 0 · S~M · C9 → **C9 f76c95b2 — large-scale 은 시나리오 하나만: 둘 이상이면 submit·validate --mode large-scale 이 🔴 종료 1, 아무것도 안 만듦(나누면 jobs.json·rerun·status·health·.report_root 가 한 시나리오만 봐 둘째가 조용히 빠짐 — 예전에도 옳게 돈 적 없음)**
@@ -281,9 +281,10 @@
 - [ ] A209 (KMM 리뷰 M04, 1월부터) *HOURGLASS 빈 QB/VDC·QW 를 실수 칸에 글자 'QM' 으로 씀(KooDynaAdditional.py:496-497) — 말뭉치 194 중 26 덱(13%) 출력에 'QM'. R16 기본값은 QM 의 값, 빈 칸이 맞음. LS-DYNA 수용 여부는 C-1 · S
 - [ ] A210 (KMM 리뷰 M05) IMPORT_MERGE_K 의 ImportFile 이 하위 폴더 상대 경로면 FileNotFoundError traceback rc 1(KooDynaKeyword.py:13329 SetInputPath 상대 dirname + 15308 chdir 뒤 또 붙임) · S
 - [ ] A211 (KMM 리뷰 M03) *PART 의 MID·SECID '1.5' 가 알림 없이 0(KooMeshImporter.py:1412·1453 _part_int_or_blank — A169 KooDynaInt 알림 길을 안 탐) · S
-- [ ] A212 (C9 발견) 누적 submit 의 scratch 잡 스크립트 EXIT trap(KooChainRun _submit_cumulative)도 A202 꼴 — `rsync … || cp … || true` 뒤 EXIT_CODE 0·3 이면 scratch 를 지움 · S
+- [x] A212 (C9 발견) 누적 submit 의 scratch 잡 스크립트 EXIT trap(KooChainRun _submit_cumulative)도 A202 꼴 — `rsync … || cp … || true` 뒤 EXIT_CODE 0·3 이면 scratch 를 지움 · S → **M10 85b84da8 — Run 폴더·index 사본 복사 성공(COPY_OK)을 보고 실패면 scratch 남김·종료 1. 함께 찾은 것: rsync 원천 끝 빗금(output/Run_*/) 때문에 Run 폴더가 통째로 안 가고 하나만 풀려 남고 나머지는 scratch 와 사라지던 결함도(/data jobs.json 161 개 중 scratch_run 쓴 캠페인 없음)**
 - [ ] A213 (M8 발견, 🔴 예전부터) 옵션 없는 *DEFINE_TABLE 이 그 곡선과 떨어져 나감 — KMM 은 *DEFINE_CURVE 를 곡선 매니저로, 표는 원문 꼬리에 써서 표끼리 붙고 곡선은 앞에 남음(R16 *DEFINE_TABLE Remark 6 은 표 바로 뒤에 곡선). 모든 KMM 출력(TRANSFORM 0 포함), 실제 덱 3450 중 48 파일·말뭉치 19번(표 8개). 재현 /data/battery_study/case_05b_phase2_pouch_elastic/04_materials_tempdep.k TRANSFORM 0 · S~M
 - [ ] A214 (M8 발견) IMPORT_MERGE_K 가 가져온 *DEFINE_CURVE 3 과 기준 덱 원문 *DEFINE_CURVE_FUNCTION 3 을 함께 써서 LCID 3 이 두 벌(rc 0·알림 없음) — 알림으로 할지 rc 3 으로 할지 B52 · S
+- [ ] A215 (M10 발견) CIDL 부모가 점 좌표계·_NODES 일 때 거울(국부 z 뒤집힘)·배율에서는 자식 좌표계가 정확히 따라가지 않음(A192 범위 밖) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -320,6 +321,8 @@
 - [x] M7 → main(3b41f30b — KooMeshImporter·kmm_catalog 가 C8 과 겹쳤으나 저절로 합쳐짐, 다시 얹은 나무에서 KMM 시험 43개·말뭉치 23 같음 — r2 는 A186 되돌림 뒤 다시 돌려 통과)
 - [x] C9 → main(c84f2ffb — KCR 만, 기존 시험 20개·C5 15 경로·runner_config GOLDEN 통과)
 - [x] M8 → main(acf7b177 — 12-11 같은 에이전트로 이어 새 main 위로 얹음, test_pre_deferred_* 35개 포함 회귀 46·바이트 대조 578(예상 밖 0)·말뭉치 통과, C9 위에서 다시 시험)
+- [x] S1(PK-RL1·PK-RL3, 별도 문서 docs/design_study_20261212) → main(0e1ed40d)
+- [x] M10 → main(02c0a333 — S1 위로 얹음, cli_help_kcr 한 곳 손으로 합침, 회귀 51·바이트 대조 예상 밖 0·말뭉치)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
@@ -380,6 +383,7 @@
 | B50 | (F4) DWI 충격체 자리는 모델 zMax 위 — 충격 자리 아닌 곳에 더 높은 파트가 있으면 충격체가 떠서 TFinal 안에 안 닿을 수 있음(probe: 틈 2, 1.43 ms 뒤 닿음 > TFinal 0.1 ms). 지금은 BoundaryDistance≠0 일 때만 ⚠️ | 충격 위치에서 처음 닿는 높이로 배치(옆 높은 파트와 첫 순간 겹침 검사 필요) / 그대로 + 늘 ⚠️ | 사용자 판단 |
 | B51 | (KCR 리뷰 K11) `health runner_config.json`(캠페인 판정)이 invalid 단계가 있어도 끝 코드 0 — 단계 폴더 하나로 주면 1 | 캠페인도 invalid 면 1 / 그대로 0(문구만 고침) | 그대로 + 문구(현행) |
 | B52 | (M8) IMPORT_MERGE_K 가 가져온 곡선 번호가 기준 덱 원문 곡선류(_FUNCTION·TABLE)와 겹칠 때 | ⚠️ 알림만 / 🔴 rc 3 / 가져온 쪽 번호를 밀기 | 알림(보수적, M9 가 우선 알림으로) |
+| B53 | (M10) preserve_includes 가 이제 scenario.json 에서 실제로 켜짐 — 보존 인클루드는 모드 덱에 안 들어가(A87) 그 인클루드 파트를 요소가 쓰면 rc 3, 다른 카드는 ⚠️ 뒤 LS-DYNA 덱에서 빠짐 | prepare 에서 막기 / 경고만(현행) / 모드 덱에 인클루드 넣기(설계) | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
