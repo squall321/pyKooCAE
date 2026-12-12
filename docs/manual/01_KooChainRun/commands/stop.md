@@ -101,8 +101,8 @@ KooChainRun - 작업 취소
 - **전체 취소만 가능**: 특정 DOE/작업만 선택 취소하는 옵션이 없습니다. `jobs.json`의 모든 작업이 대상입니다(`stop` 서브파서에 위치 인자 외 옵션 없음, `KooChainRun:224-229`).
 - **확인 절차 없음**: `--force`나 확인 프롬프트가 없어 실행 즉시 취소가 진행됩니다(`cmd_stop`에 확인 로직 부재, `KooChainRun:2061-2093`).
 - **`jobs.json` 의존**: `jobs.json`이 없거나 비어 있으면 `Error` 후 종료(`sys.exit(1)`)합니다(`JobManager.py:29-36`, `KooChainRun:2074-2076`). `jobs.json`은 submit 단계에서 생성됩니다.
-- **상태 판정은 Slurm 가용성에 의존**: `sacct`/`squeue`가 모두 실패하면 상태가 `"UNKNOWN"`으로 처리되어 `already_done`으로 분류되고 `scancel`이 호출되지 않습니다(`JobManager.py:89-103`, `256-263`). 즉 Slurm CLI 접근이 불가능한 환경에서는 실제 실행 중인 작업이 취소되지 않을 수 있습니다 — **확인 필요**(실제 클러스터 환경에서의 거동).
-- **Sequential 모드의 job_id 공유**: 시퀀셜 제출에서는 여러 DOE가 동일한 `job_id`(예: 위 예시의 `3127`)를 공유합니다(`jobs.json` 발췌 참조). 이 경우 동일 `job_id`에 대해 `scancel`이 중복 호출될 수 있으나, Slurm은 동일 작업의 중복 취소를 허용하므로 동작상 문제는 없습니다 — **확인 필요**(중복 호출 시 결과 분류가 success/already_done 중 무엇으로 기록되는지).
+- **상태 판정은 Slurm 가용성에 의존**: `sacct` 가 실패하거나 빈 답이면 `squeue -j` 로, 그것도 실패하거나(명령 없음·10초 시간 초과) 빈 답이면 상태가 `"UNKNOWN"` 이 되고, `cancel_all_jobs` 는 `UNKNOWN` 을 끝난 상태와 같이 `already_done` 으로 분류해 `scancel` 을 부르지 않습니다(`JobManager._query_slurm_status`·`cancel_all_jobs`). 그래서 `sacct`·`squeue` 를 쓸 수 없는 곳(Slurm 명령이 없는 노드 등)에서 `stop` 을 돌리면 실제로 도는 작업도 취소되지 않고 결과는 `DOE N: 이미 종료됨 (UNKNOWN)` 으로 찍힙니다 — Slurm 명령이 되는 로그인·헤드 노드에서 돌릴 것.
+- **Sequential 모드의 job_id 공유**: 시퀀셜 제출에서는 여러 DOE가 동일한 `job_id`(예: 위 예시의 `3127`)를 공유합니다(`jobs.json` 발췌 참조). `cancel_all_jobs` 는 DOE 마다 그 `job_id` 의 상태를 다시 묻는다 — 첫 DOE 는 `scancel` 이 성공하면 `success`(그 DOE 의 `status` 를 `cancelled` 로), 뒤 DOE 들은 그때 `sacct` 가 `CANCELLED` 를 보여 주면 `already_done`, 아직 도는 상태로 보이면 다시 `scancel` 해 그 종료 코드대로 `success`/`error` 로 적힌다(`JobManager.cancel_all_jobs`). 어느 쪽이 되는지는 Slurm 이 상태를 바꾸는 시점에 달려 있어 코드만으로 정할 수 없고, 실제 클러스터에서 확인 필요(C-2 — 계산 노드 VM 꺼짐).
 
 ## 6. 개발 현황
 

@@ -520,7 +520,7 @@ scenario.json 이 다른 결과를 내 재현성이 깨진다. 파일로 분리�
 "locations": { "mode": "part_center", "pids": [4,5,6], "spacing": 3.0, "layers": 2 }
 ```
 
-### 3-4. 위치 소스 (A) — `position_source` (코드 docstring 기준)
+### 3-4. 위치 소스 (A) — `position_source` (코드 docstring 기준, 실제 파일은 `Examples/scenario_examples/impact_example.json`)
 
 ```json
 "position_source": {
@@ -631,7 +631,8 @@ Translate,15,0.0,0.0,0.05
 - 진입점 `apply_tolerance_doe` (`ToleranceDOEGenerator.py:313-351`):
   산포 없으면 원본 반환, 있으면 `doe_type`별 분기.
 - LHS: 각 변수를 `n_samples` 구간으로 나눠 구간별 1점씩 무작위 추출 후 셔플,
-  [0,1]→실제 범위 매핑 (`:133-162`). `random` 모듈 사용(시드 미고정 → "확인 필요" 참고).
+  [0,1]→실제 범위 매핑 (`:133-162`). 난수는 `ToleranceConfig.make_rng()` 가 만드는 로컬 `random.Random` 이다 —
+  시드는 `tolerance.seed`, 미지정이면 `DEFAULT_DOE_SEED`(42)라 같은 설정은 항상 같은 산포를 낸다(2026-08-11 `affa4fe4`).
 - Grid: 각 축을 `np.linspace(base+min, base+max, doe_count)`로 분할, 3중 곱집합 →
   base 당 `doe_count³`.
 - 세 방식 모두 `doe_index` 를 **base 각도를 관통하는 전역 통번호**(`doe_seq`)로 매긴다.
@@ -679,13 +680,17 @@ Translate,15,0.0,0.0,0.05
   프로젝트는 각도 집합이 이전과 달라진다. 과거 결과와 각도를 맞춰야 하면 `"latlon"` 을 명시할 것.
 - **`previous_stages` 는 실제로 돌린 단계를 빠짐없이 적어야 한다.** 누락 시 재현이 어긋나
   중복 각도가 섞인다(자동 검출 불가, 생성 로그로만 확인).
-- **LHS 재현성**: `ToleranceDOEGenerator`의 LHS/Random은 `random` 모듈을 시드 고정 없이 사용한다.
-  매 실행 결과가 달라질 수 있음 — 재현 필요 시 "확인 필요"(외부에서 시드 설정 경로 미확인).
+- **LHS/Random 재현성**: `ToleranceDOEGenerator` 의 LHS/Random 은 `tolerance.seed`(미지정이면 42)로 고정한 로컬
+  난수기를 쓴다(`ToleranceConfig.make_rng`, 2026-08-11 `affa4fe4`) — 같은 scenario.json 은 몇 번 `prepare` 해도 같은
+  산포다. 다른 세트가 필요하면 `seed` 를 바꿀 것(2-B 표). 예전 판이 적은 「시드 고정 없이」 는 그 전 동작이다.
 - **bbox 자동계산은 X-Y 평면 기준**(낙하/충격면이 XY). 모델 좌표계가 다르면 위치가 어긋날 수 있다.
 - **`part_center`는 .k 파서가 고정폭/공백분리 양쪽을 시도**하지만, 비표준 포맷이나 PID 노드 미발견 시
   경고만 출력하고 해당 파트를 건너뛴다(`DropWeightImpactWorkflow.py:353,430`).
-- **`fibonacci_lattice.angle_spacing`** dataclass 필드는 존재하나 파서가 사용하지 않는다.
-  포인트 수는 `num_points`/`num_directions`로만 제어됨 — angle_spacing 동작은 "확인 필요".
+- **`fibonacci_lattice.angle_spacing` 은 쓰이지 않는다.** dataclass 필드(`FibonacciLatticeConfig.angle_spacing`)는 있지만
+  Designer 의 fibonacci 매핑(`CumulativeDesigner._parse_angle_source`)이 `num_points`/`num_directions`·`progressive`·
+  `principal_directions`·`sampling_space`·`previous_stages` 만 넘기고 `parse_fibonacci_lattice` 도 그 필드를 보지 않는다.
+  scenario.json 에 적어도 경고 없이 무시된다 — `num_points: 26` 에 `angle_spacing: 5.0` 을 더해도 같은 26 점이 나온다
+  (2026-12-12 `_parse_angle_source` 직접 호출로 확인). 포인트 수는 `num_points`/`num_directions` 로만 정한다.
 - `pitching_sweep`/`rolling_sweep`/`grid_spacing`은 부동소수점 누적 합산이라 경계 근처 개수가
   step/spacing 값에 민감할 수 있다(코드에 `1e-6`/`1e-9` 허용오차 있음).
 
@@ -728,8 +733,10 @@ scenario.json 파일이 동봉됨).
   자기 각도를 자기 base 자리에 주입하도록 변경 → 18/18 고유.
 - 2026-08-05 `sampling_space` 기본값 `latlon` → `physical`.
 
-**부분구현/확인 필요**:
-- `fibonacci_lattice.angle_spacing` (정의만 있고 미사용).
-- LHS/Random DOE 시드 고정 경로(재현성).
-- `position_source`(A)는 코드/테스트 블록 기준 검증, `Examples/`에 단독 scenario.json 동봉 여부
-  미확인(주로 `locations`(B) 예제만 확인됨).
+**예전 판이 「부분구현」 으로 열어 둔 세 항목의 지금 상태**
+
+- `fibonacci_lattice.angle_spacing` — 여전히 정의만 있고 쓰이지 않는다(5절). 구현할지 필드를 지울지는 정해지지 않았다.
+- LHS/Random DOE 시드 — 해결됨(2026-08-11 `affa4fe4`). `tolerance.seed`, 미지정이면 42 로 고정한 로컬 난수기다(2-B 표·5절).
+- `position_source`(A) 예제 — 리포에 있다. `Examples/scenario_examples/impact_example.json`(grid_nxm 3×3)·
+  `impact_cylinder_8pi.json`·`impact_cylinder_15pi.json`(grid_nxm), `Examples/ImpactTest/Tests/Test_Impact_Grid5x5/scenario.json`
+  (grid_nxm 5×5)·`Test_Impact_Spacing5mm/scenario.json`(grid_spacing).

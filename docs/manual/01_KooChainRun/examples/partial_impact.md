@@ -245,11 +245,11 @@ DOE/step 별로 `mode == "IMPACT"` 분기에서 KooMeshModifier 설정을 만든
 
 - **d3plot 삭제는 복구 불가**: `delete_d3plot_after_deep=true` 는 디스크 절약용이나 원본 결과를 영구 삭제한다. 첫 운영 전 1~2 잡으로 검증 권장 (impact_cylinder_8pi.json:74 주석).
 - **단위계 일관성**: impact/wall 의 모든 dimensional 입력은 모델 deck(.k)와 동일한 단위계여야 한다. 예제는 ton-mm-s. 과거 Runner 의 키 mismatch 로 SI default 가 silent 하게 박혀 단위 혼용 deck 이 생성되던 버그가 있었다 (impact_example.json:5 fix_history 주석).
-- **delete + 통합 의존**: d3plot 을 삭제하므로 `koo_impact_report` 는 d3plot 부재 시 deep output 재사용(force_reuse)을 지원해야 한다 (PostprocessShellGenerator.py:90-93 주석). 통합 단계에서 deep output 의존이 깨지면 결과 누락 가능 — **확인 필요**.
-- **구버전 SIF**: SIF 에 `koo_impact_report` 가 없으면(2.3.x 이전) 통합 리포트는 경고 후 skip 된다 (PostprocessShellGenerator.py:282-286).
+- **delete + 통합 의존**: d3plot 은 관문(KC-03 — 리포트 JSON 완결·필수 추출·삭제 허가·health)을 지난 런만 지운다. 통합 리포트는 파트 응력·움직임을 deep 산출물(`analysis_result.json`·`motion/`)에서 다시 읽지만 충격체 궤적은 런 폴더 `d3plot` 이 있어야 해서(KooD3plotReader 소스 `1f13467` 의 `koo_impact_report/loader.load_impactor_trajectory`), 지운 런은 궤적 없이 ⚠️ 로 넘어간다 — 궤적이 필요하면 이 예제의 `delete_d3plot_after_deep: true` 를 끌 것(자세한 것은 [postprocess.md](../postprocess/postprocess.md) 5절). 예전 판의 force_reuse 전제 주석은 지금 코드에 없다.
+- **구버전 SIF**: SIF 에 `koo_impact_report` 가 없으면(2.3.x 이전) 통합 리포트는 경고 후 종료 코드 4(postprocess 는 「건너뜀」)로 끝난다 — 2026-10-28 `ce61cd4f` 전에는 `exit 0`(PostprocessShellGenerator.py 의 impact_report.sh 틀).
 - **cylinder_stages 라벨**: `role` 값은 라벨일 뿐 배열 순서(`[0]`=front, `[-1]`=back, `[1]`=mid)로 처리된다. 단 순서를 잘못 주면 의도와 다르게 직렬화된다 (CumulativeScenarioRunner.py:1218-1230).
 - **run.sh 대화형 확인**: run.sh 는 제출 전 `y/n` 확인을 받는다 (run.sh:55-60). 무인 자동화 시 우회 입력이 필요하다.
-- **CLI 인자 근거**: submit 의 `--nodes`/`--jobs-per-node`/`--ncpu-per-job` 인자는 run.sh(검증됨) 및 컴파일된 `KooChainRun` 바이너리 usage 문자열에서 확인했다. 메인 CLI 의 argparse 파이썬 소스(`KooChainRun.py`)는 본 트리에 포함되어 있지 않다(컴파일 바이너리만 존재) — 인자 기본값/help 텍스트의 정확한 file:line 근거는 **확인 필요**.
+- **CLI 인자 근거**: 메인 CLI 의 argparse 소스는 리포 맨 위의 확장자 없는 파이썬 스크립트 `KooChainRun` 이다(예전 판은 `KooChainRun.py` 를 찾다 「컴파일 바이너리만 있다」 고 잘못 적었다). submit 의 `--nodes`(기본 2)·`--jobs-per-node`(기본 4)·`--ncpu-per-job`(기본 없음 → `environment.ncpu`, 없으면 16)은 그 파일의 `submit_parser.add_argument` 에 있고, 사용 꼴은 `KooChainRun --help submit`(도움말 정본)·전체 옵션은 `KooChainRun submit --help` 다([submit.md](../commands/submit.md) 2절 표).
 
 ---
 
@@ -264,4 +264,4 @@ DOE/step 별로 `mode == "IMPACT"` 분기에서 KooMeshModifier 설정을 만든
 - 실행 스크립트(run.sh): Examples/ImpactTest/Tests/Test_Impact_Grid5x5/run.sh 존재.
 - e2e 시나리오 파일: impact_cylinder_8pi.json(3단), impact_cylinder_15pi.json(2단) 존재.
 
-최근 커밋 메시지(`feat(thermal, impact): ... 3단 실린더 충격추 ...`, `feat(postprocess): wire IMPACT report into chainrun (auto_impact) ...`)도 이 기능이 통합되었음을 뒷받침한다. 단, 본 트리에서 140-DOE 규모 e2e 실행 로그는 확인하지 못했다 — 통합 동작의 대규모 검증 여부는 **확인 필요**.
+최근 커밋 메시지(`feat(thermal, impact): ... 3단 실린더 충격추 ...`, `feat(postprocess): wire IMPACT report into chainrun (auto_impact) ...`)도 이 기능이 통합되었음을 뒷받침한다. 덱 생성까지는 시험이 본다 — `tests/test_cli_help.py`(`--help IMPACT` 사례 prepare → 러너 단계 설정 → KMM 파싱), `tests/test_pre_deferred_c3.py`(IMPACT 기본값 A81·후처리 키 A80). 140-DOE 규모로 LS-DYNA 까지 끝까지 돈 실행 기록은 리포에 없다 — 라이선스 만료(C-1)와 계산 노드 정지(C-2)가 풀린 뒤 확인 필요.

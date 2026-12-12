@@ -214,8 +214,11 @@ dangling backslash 가 생기지 않는다.
   output(`report/analysis_result.json` + `motion/`)만 읽으므로 d3plot 부재 시에도 동작해야
   하며, `koo_impact_report` 의 deep-output 재사용이 전제다(`PostprocessShellGenerator.py` L91–L92).
 - **old-SIF soft-degrade** — `koo_impact_report` 미포함 구버전 SIF 면 impact_report.sh 가
-  경고 후 `exit 0` 으로 skip 한다(`PostprocessShellGenerator.py` L282–L286). sphere 에는 이
-  사전 검사가 없다(확인 필요: 의도적 비대칭인지).
+  경고 후 종료 코드 4(`IMPACT_RC_NO_TOOL` — postprocess 는 「건너뜀」 으로 센다)로 끝난다. 2026-10-28 `ce61cd4f` 전에는
+  `exit 0` 이라 리포트 없이도 성공으로 보였다(`PostprocessShellGenerator.py` 의 impact_report.sh 틀). sphere_report.sh 에는
+  도구가 있는지 보는 사전 검사가 없다 — 대신 SIF 의 `koo_sphere_report --help` 로 그 판이 아는 옵션만 넘긴다(`has_opt`).
+  도구가 없는 SIF 면 sphere 잡은 `python3 -m koo_sphere_report` 실패로 0 이 아닌 코드로 끝난다. 이 비대칭이 의도인지는 코드·커밋에
+  적혀 있지 않다 — 사용자 판단으로 남긴다.
 - **혼합 mode_sequence 의 종합 리포트** — `report_mode_from_runner_config` 는 혼합 시퀀스에서
   **첫 step mode** 로만 라우팅한다(`PostprocessShellGenerator.py` L323). DROP+IMPACT 혼합
   케이스의 종합 리포트 정책은 단순화되어 있다.
@@ -223,8 +226,7 @@ dangling backslash 가 생기지 않는다.
   `vibration_source` 로 받지만, `relative_mode` 직렬화 측 `PerCap`/`CircuitGroup`/
   `VolumeProportional` serializer 는 아직 주석 placeholder 다
   (`StepConfigBuilder.py` L272–L280). Runner 분기에도 동일 TODO(`CumulativeScenarioRunner.py`
-  L1340, L1383). 확인 필요: `circuit_group` 입력이 P1 serializer(`Explicit`)로 평탄화되어
-  돌아가는지 vs 미지원으로 에러나는지(코드상 미등록 mode 는 L335–L336 에서 에러).
+  L1340, L1383). 예전 판은 `circuit_group` 입력이 P1 serializer(`Explicit`)로 평탄화되는지 미지원 에러인지 열어 두었다.
   → (2026-11-28 A62 확인·해결) `per_cap`·`circuit_group` 은 `(case_name, factors)` 로 평탄화되어 `Explicit`
   serializer 로 돈다. `VolumeProportional` serializer(LoadCurve + PartList + ReferencePart)를 등록했고, 세 소스가
   `relative_mode` 를 정규화해 받는다(MassProportional 등은 prepare 에서 멈춤) — scenarios/scenario_reference.md 2-6.
@@ -243,17 +245,18 @@ dangling backslash 가 생기지 않는다.
 | 후처리 인자 pass-through(`deep/sphere/impact_extra_args`) | **구현됨** | `PostprocessShellGenerator.py` L37–L54, L86/L161/L262; 커밋 8717f31 |
 | VIBRATION 모드 — explicit_factors(P1) | **구현됨** | `CumulativeDesigner.py` L200–L201, L446–L448; `CumulativeScenarioRunner.py` L1329–L1400; `StepConfigBuilder.py` L249 (`Explicit` serializer); 커밋 8e91724/381ba31 |
 | VIBRATION `per_cap`/`circuit_group`/`VolumeProportional` 직렬화 | **구현됨**(2026-11-28 A62 — per_cap·circuit_group 은 Explicit serializer 로 평탄화, `VolumeProportional` serializer = LoadCurve + PartList + ReferencePart) · 아래 근거는 옛 기록 | `StepConfigBuilder.py` L272–L280 (주석 placeholder); `CumulativeScenarioRunner.py` L1340/L1383 `TODO(P2)`; `VibrationSource.py` L596–L602 `TODO(P3)` |
-| `status` config 기반 상세 진행률 | **부분구현** | `KooChainRun` L2001–L2003 (`TODO`, "coming soon") |
-| `collect` 기본/cumulative 결과 수집 | **부분구현** | `KooChainRun` L2051–L2052 ("not yet implemented") |
+| `status` config 기반 상세 진행률 | **구현됨**(KC-06, 2026-11-17 `1fc00af9`) | `Runner/CampaignStatus.py`(DOE·단계별 상태·`doe_status.csv`), `--watch` 60초 갱신(`3e27e8af`) — 예전 판의 「coming soon」 은 낡은 표기 |
+| `collect` 기본/cumulative 결과 수집 | **구현됨**(2026-11-28 A44 `1581562`) | `Runner/CollectResults.py` — 정상 종료 + deep 리포트 Run 의 `report/` 를 `analysis_results/` 에 링크. 예전 판의 「not yet implemented」 는 낡은 표기 |
 | THERM(고온 열응력) 모드 | **구현됨**(연동) | `_find_input_file` THERM 분기 `CumulativeScenarioRunner.py` L1653–L1654; `ThermalSet.k`; 커밋 177e332. 상세 본체는 occProject 측 |
 | IMPACT 낙하속도/단위계 fix | **구현됨**(occProject 측) | 커밋 177e332/381ba31. KooChainRun/Runner 배선 외부(`occProject/Generators/...`)이므로 본 문서 범위 밖 — 상세는 02_KooMeshModifier 참조 |
 
 **총평: 구현됨(일부 부분구현/계획).** 본 문서가 다룬 최근 4개 줄기(VIBRATION 통합 P1,
 IMPACT report 배선, d3plot cleanup, extra_args pass-through)는 모두 코드에 실제 디스패치/호출
-경로가 존재한다. VIBRATION 의 비-Explicit serializer 와 `status`/`collect` 일부 경로는
-미완성 마커가 코드에 남아 있다.
+경로가 존재한다. 예전 판이 미완성으로 적은 VIBRATION 의 비-Explicit serializer(A62)와 `status`(KC-06)·`collect`(A44)는
+그 뒤 구현됐다.
 
-> 미확인/확인 필요:
-> - sphere_report.sh 에 impact 같은 old-SIF soft-degrade 가 없는 것이 의도적인지(§5).
-> - `circuit_group`/`per_cap` 입력이 현재 P1 serializer 로 실제 평탄화되어 e2e 통과하는지
->   (예제 `vibration_example.json` 은 존재하나, serializer registry 에 해당 mode 가 미등록).
+> 남은 열린 점과 그 뒤 풀린 것은 아래와 같다.
+> - sphere_report.sh 에 impact 같은 old-SIF soft-degrade 가 없는 것이 의도적인지 — 코드·커밋에 근거가 없어 사용자 판단으로 남는다(§5).
+> - `circuit_group`/`per_cap` 입력 평탄화 — 풀렸다(2026-11-28 A62). `tests/test_pre_deferred_v1.py` 가 `Examples/scenario_examples/vibration_example.json`
+>   의 per_cap·circuit_group 을 prepare → 러너 단계 설정까지 돌려 GOLDEN 과 대조하고 [A62] 가 relative_mode 를 본다. 진동 응답의 LS-DYNA 확인은 C-1.
+> - 위 6절 표의 `status`·`collect` 행은 예전 판에 「부분구현」 이었으나 그 뒤 구현돼 표를 고쳤다.

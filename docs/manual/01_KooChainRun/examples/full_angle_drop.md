@@ -267,14 +267,18 @@ DropSurface,Plane,300,300,20,30,30,2
   쓰이며, 0개면 sphere skip → "KooChainRun postprocess --deep 먼저 실행" 힌트
   출력 (PostprocessShellGenerator.py:211-216).
 - **라이선스 서버 IP**: `lsdyna_apptainer_env.LSTC_LICENSE_SERVER`가 실제 head node
-  IP여야 합니다. 실제 테스트 파일은 `10.179.100.25`이나 워크플로우 문서 예시는
-  `192.168.122.1`로 환경마다 다릅니다 — **확인 필요**(배포 환경에 맞게 일괄 수정).
+  IP여야 합니다 — 도움말(`KooChainRun --help environment`)도 「헤드노드 IP (localhost 금지)」 로 적습니다.
+  실제 테스트 파일은 `10.179.100.25`, 워크플로우 문서 예시는 `192.168.122.1` 인데 이 값은 클러스터마다 다른
+  설정값이라 코드가 정하지 않습니다 — 시나리오를 돌릴 클러스터의 LSTC 서버(헤드 노드) IP 로 적을 것.
 - **SIF는 compute node 로컬 디스크**: `/opt/apptainers/`는 NFS가 아니라 노드별
   로컬이므로 누락 시 노드별 배포 필요 (FullAngleDrop_HPC_Workflow.md §1).
 - **APPTAINER_TMPDIR**: host env var로 export됨(`--env` 아님). 테스트 디렉토리는
-  NFS(`/data/...`)여야 compute node가 볼 수 있음. Test_010은 `apptainer_tmpdir`이
-  `/tmp`로 되어 있는데(scenario.json:21) 이는 컴퓨트 노드가 못 보는 경로일 수
-  있음 — **확인 필요**.
+  NFS(`/data/...`)여야 compute node가 볼 수 있음. 반면 `apptainer_tmpdir` 는 계산 노드 **로컬** 경로가 맞다 —
+  러너가 그 노드에서 `<apptainer_tmpdir>/apptainer_job_<SLURM_JOB_ID>` 를 만들어 `APPTAINER_TMPDIR` 로 쓰고(코드 주석 「노드 로컬
+  디스크 사용 (NFS 충돌 방지)」, `CumulativeScenarioRunner` 의 Apptainer 래퍼), `use_local_scratch`(기본 true)면 LS-DYNA 도 그 아래
+  로컬 실행 폴더에서 돈 뒤 결과를 NFS 로 되돌린다. 그래서 Test_010 의 `apptainer_tmpdir: /tmp`(scenario.json:21)는 노드마다 있는
+  로컬 `/tmp` 를 쓰는 것으로, 헤드에서 보이지 않아도 된다(기본값은 `/opt/tmp`, 도움말 `KooChainRun --help environment`).
+  NFS 여야 하는 것은 테스트(출력) 디렉토리다.
 - **동시 실행 한계**: 동시 실행 수 = 노드 수 × 노드당 동시 잡 수. 큰 모델은
   `ncpu`를 올려야 하나 클러스터 용량 한계가 있음 (FullAngleDrop_HPC_Workflow.md §3.4).
 

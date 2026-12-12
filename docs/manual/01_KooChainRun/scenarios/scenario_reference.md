@@ -32,7 +32,7 @@ cumulative 포맷의 최상위 키:
 
 ### 2-1. `environment` (실행 환경)
 
-`environment` 객체는 그대로 `runner_config.json` 에 복사되어 (CumulativeDesigner.py:825) `ApptainerWrapper` 와 LS-DYNA 실행부, `SlurmSubmitter` 가 소비한다.
+`environment` 객체는 그대로 `runner_config.json` 에 복사되어 (CumulativeDesigner.py:825) `ApptainerWrapper` 와 LS-DYNA 실행부, `KooChainRun submit`(잡 스크립트의 `#SBATCH` 값)이 소비한다. 예전 판이 소비처로 적은 `SlurmSubmitter.py` 는 KooChainRun 명령이 부르지 않는 옛 단독 도구다(`tests/test_pre_deferred_c5.py` 의 `A101_LEGACY`).
 
 | 필드 | 형식 | 기본값 | 소비처 / 의미 | 코드 근거 |
 |---|---|---|---|---|
@@ -40,11 +40,11 @@ cumulative 포맷의 최상위 키:
 | `lsdyna_path` | string | `/opt/lsdyna/bin/ls-dyna` (Designer) / `/opt/lsdyna/lsdyna` (Runner) | LS-DYNA 솔버 경로 | CumulativeDesigner.py:132-133 / CumulativeScenarioRunner.py:226 |
 | `koochainrun_path` | string | — | KooChainRun 자기 자신 경로 (보조 스크립트 생성용) | 예제 공통(drop_attitude_example.json:28) |
 | `mpi_path` | string | `mpirun` | MPI 런처 경로 | CumulativeScenarioRunner.py:227 |
-| `ncpu` | int | 32(Submitter) | 잡당 CPU(=OMP/MKL 스레드, `-np`) | SlurmSubmitter.py:51, 197, 205-206 |
-| `memory` | string | `64G`(Submitter) | Slurm `--mem` (헤드/잡 메모리) | SlurmSubmitter.py:52, 198 |
+| `ncpu` | int | submit 16 / 러너 32 | submit 의 `#SBATCH --ntasks`(`--ncpu-per-job` > `ncpu` > 16)와 러너의 LS-DYNA `ncpu=`·`-np`(`ncpu` > 32). CLI `--ncpu-per-job` 는 러너에 가지 않으니 둘을 맞추려면 `ncpu` 를 적을 것 | `KooChainRun` submit 처리 / `CumulativeScenarioRunner.LSDynaSolverRunner` |
+| `memory` | string | `64G` | Slurm `--mem` (잡 메모리, CLI `--memory` 가 앞선다) | `KooChainRun` submit 처리 |
 | `lsdyna_memory` | string | `2000m` (없으면 `memory`) | LS-DYNA `memory=` 값 | CumulativeScenarioRunner.py:229 |
-| `time_limit` | string | — | 예제상 `"01:00:00"`. Submitter 자체 계산값과 별개(주의) | 예제(drop_attitude_example.json:29) / SlurmSubmitter.py:54 |
-| `partition` | string | `normal` | Slurm 파티션 (CLI `--partition` override 가능) | SlurmSubmitter.py:47, 194 |
+| `time_limit` | string | `24:00:00` | **DOE 당** Slurm `--time` 예산(CLI `--time-limit` 가 앞선다). submit 이 스텝·DR 배율이나 종료 시간 표 배율을 곱하고 파티션 최대에서 자른다(5절) | `KooChainRun` submit 처리 |
+| `partition` | string | `normal` | Slurm 파티션 (CLI `--partition` override 가능) | `KooChainRun` submit 처리 |
 | `apptainer_sif` | string | `None` | KooMeshModifier(전처리)용 SIF. 미지정 시 비-Apptainer 직접 실행 | CumulativeScenarioRunner.py:115, 135 |
 | `apptainer_bind` | string | `/data:/data` | 전처리 SIF 바인드 마운트 | CumulativeScenarioRunner.py:116, 136 |
 | `apptainer_env` | object | `{}` | 전처리 SIF 컨테이너 내부 env | CumulativeScenarioRunner.py:120, 137 |
@@ -548,8 +548,8 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 - **라이선스 서버**: `LSTC_LICENSE_SERVER` 에 `localhost` 지정 금지. 컴퓨트 노드에서 sbatch 실행 시 localhost = 컴퓨트 노드가 되어 라이선스 획득에 실패한다. 헤드노드 IP 를 명시할 것 (MEMORY.md 기재 / 예제 IP 사용).
 - **두 가지 스키마 공존**: 최상위 `mode == "drop_weight_impact"` 인 파일(예: Examples/drop_weight_impact/scenario.json)은 본 cumulative 스키마와 **다른 키 구조**(`model_file`, `output_dir`, `simulation_params.impactor`, `simulation_params.locations` 등)를 사용한다. 7장 참조.
 - **VIBRATION 범위**: `base_curve.kind` 는 `inline`·`csv`(`csv_file`)·`library_lookup` (sine·analytic 등은 없음 — 2026-11-28 A65). `load_type` 은 `Force`/`Acceleration` 만 허용 (VibrationSource.py:357-360).
-- **혼합 mode_sequence**: VIBRATION 이 포함된 시퀀스는 다른 모드보다 먼저 분기되며, 혼합 시퀀스(VIB + 타 모드) 정책은 코드 주석상 P2 결정 사항으로 표기되어 있다 (CumulativeDesigner.py:198-199). **확인 필요** — 혼합 시퀀스 실제 동작.
-- **`time_limit` 필드**: `environment.time_limit`(예제값 `"01:00:00"`)이 SlurmSubmitter 의 시간 계산(`timeout*2`, SlurmSubmitter.py:54)과 어떻게 결합/우선되는지는 본 조사 범위에서 직접 코드 경로를 확인하지 못함 — **확인 필요**.
+- **혼합 mode_sequence**: `mode_sequence` 에 VIBRATION(또는 VIB)이 하나라도 있으면 Designer 는 시퀀스 전체를 진동 처리로 보낸다(`CumulativeDesigner` 의 모드 분기 차례는 VIB > THERM > IMPACT > REMAP 만 > DROP, 코드 주석은 혼합 정책을 「P2 에서 결정」 으로 남겨 둠). 진동 처리는 `vibration_source` 만 읽으므로 DOE 수는 진동 케이스 수가 되고 `angle_source`·`position_source`·THERM `conditions` 는 경고 없이 쓰이지 않는다. 같은 시퀀스의 DROP 스텝은 자세 0/0/0(조건 이름은 진동 케이스 이름)으로 떨어진다 — `["DROP","VIBRATION"]`·`["VIBRATION","DROP"]` 에 피보나치 26 점을 줘 prepare 하면 DOE 1 개, DROP 스텝 설정은 `EulerRolling,0.0`·`EulerPitching,0.0` 이었다(2026-12-12 Designer·러너 `_create_step_config` 직접 호출). 진동과 다른 모드를 한 시나리오에 섞지 말 것 — 섞음을 막거나 알릴지는 정해지지 않았다.
+- **`time_limit` 필드**: `KooChainRun submit` 의 `#SBATCH --time` 은 `--time-limit` > `environment.time_limit` > `24:00:00` 차례로 정한 **DOE 당** 예산에 스텝·DR 배율(1 + (스텝 수 − 1) × (DR 이면 2, 아니면 1), `_step_dr_time_factor`) 또는 종료 시간 표 배율(2-4 절 `endtime_presim`)을 곱하고 파티션 최대에서 자른 값이다. `--sequential` 은 한 노드에 몰린 DOE 수(표가 있으면 슬롯 배율 합)만큼 더 곱한다. 예전 판이 견준 `SlurmSubmitter.py` 의 `timeout*2` 는 KooChainRun 명령이 부르지 않는 옛 단독 도구의 계산이라 이 경로와 섞이지 않는다(`tests/test_pre_deferred_c5.py` 의 `A101_LEGACY`).
 
 ---
 
@@ -558,7 +558,7 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 **부분구현**.
 
 - 구현됨: cumulative 포맷 전체(DROP/IMPACT/THERM 모드 전처리), VIBRATION `explicit_factors`/`per_cap`/`circuit_group`, `postprocess` 셸 생성/자동 실행, `environment` Apptainer·라이선스 전달. (근거: CumulativeDesigner.py 의 `_process_*` 메서드, VibrationSource.py 의 등록된 3개 resolver, CumulativeScenarioRunner.py 의 모드 분기, PostprocessShellGenerator.py)
-- 계획/hook 예약: `base_curve.kind` 의 analytic·composite. 혼합 mode_sequence 정책(CumulativeDesigner.py:198-199). (2026-11-28 구현: VolumeProportional A62, cap_combination A61, csv·library_lookup·curve_library A65 — 위 2-6 절)
+- 계획/hook 예약: `base_curve.kind` 의 analytic·composite. 혼합 mode_sequence 정책 — 지금은 VIBRATION 이 시퀀스 전체를 가져간다(5절, `CumulativeDesigner` 의 모드 분기 주석 「P2 에서 결정」). (2026-11-28 구현: VolumeProportional A62, cap_combination A61, csv·library_lookup·curve_library A65 — 위 2-6 절)
 
 ---
 

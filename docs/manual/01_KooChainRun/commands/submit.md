@@ -26,7 +26,7 @@
 
 ## 2. 입력 옵션 · 인자
 
-서브파서 정의: `KooChainRun:81-140`. 위치 인자 1개 + 옵션 9개입니다.
+서브파서 정의: `KooChainRun:81-140`. 위치 인자 1개 + 옵션 11개입니다(`KooChainRun submit --help`, 도움말 사용 꼴은 `KooChainRun --help submit`).
 
 | 인자 / 옵션 | 형식 | 필수 | 기본값 | 설명 | 근거 (file:line) |
 |---|---|---|---|---|---|
@@ -35,24 +35,26 @@
 | `--nodes` | `int` | 아니오 | `2` | 사용할 노드 수 (sequential 모드에서는 생성할 잡 수 — v134: ENDTIM 표가 있으면 그 안에서 무릎 칸 수만 쓰고 줄이면 ⚠️ 한 줄, 4-5) | `KooChainRun:97-102` |
 | `--jobs-per-node` | `int` | 아니오 | `4` | 노드당 동시 잡 수 | `KooChainRun:103-108` |
 | `--ncpu-per-job` | `int` | 아니오 | `None` → `environment.ncpu`, 없으면 `16` | 잡당 CPU 수 | `KooChainRun:109-114`, 적용 `KooChainRun:929,1218` |
-| `--partition` | 문자열 | 아니오 | `normal` | Slurm 파티션 | `KooChainRun:115-119` |
+| `--partition` | 문자열 | 아니오 | `None` → `environment.partition`, 없으면 `normal` | Slurm 파티션 | `KooChainRun:115-119` |
 | `--memory` | 문자열 | 아니오 | `None` → `environment.memory`, 없으면 `64G` | DOE 잡당 메모리 | `KooChainRun:120-124`, 적용 `KooChainRun:1191` |
-| `--time-limit` | 문자열 | 아니오 | `24:00:00` | DOE 잡당 시간 제한 | `KooChainRun:125-129` |
+| `--time-limit` | 문자열 | 아니오 | `None` → `environment.time_limit`, 없으면 `24:00:00` | DOE 잡당 시간 제한 | `KooChainRun:125-129` |
 | `--data-root` | 문자열 | 아니오 | `/data` | 실행 루트 디렉토리 (large-scale 모드에서 사용) | `KooChainRun:130-134`, 적용 `KooChainRun:944` |
+| `--pilot` | 문자열 | 아니오 | `None` | 디스크 예산 점검에 쓸 정상 파일럿 런(`Run_*`) — `environment.storage_budget.pilot` 대신 (KC-04) | argparse `--pilot` |
+| `--ignore-budget` | 플래그 (`store_true`) | 아니오 | `False` | 디스크 예산 점검이 통과가 아니어도 낸다 | argparse `--ignore-budget` |
 | `--sequential` | 플래그 (`store_true`) | 아니오 | `False` | 노드당 1잡, 잡 안에서 여러 DOE 순차 실행. `--nodes` 수만큼 잡 생성 (v134: ENDTIM 표가 있으면 무릎 칸 수·긴 것부터 가장 덜 찬 칸, 4-5) | `KooChainRun:135-140` |
 
 호출 디스패치: `args.command == 'submit'` → `cmd_submit(args)` (`KooChainRun:326-327`).
 
 ### CLI 기본값 vs runner_config 환경값 우선순위
 
-`cumulative` 경로에서 일부 옵션은 **CLI가 기본값과 다를 때만 CLI를 쓰고, 기본값 그대로면 `environment` 값을 사용**합니다 (`KooChainRun:1191-1193`).
+`cumulative` 경로에서 이 옵션들은 **CLI 에 주면 CLI, 안 주면 `environment` 값, 그것도 없으면 내장 기본값**을 씁니다.
 
 - `--memory`: `args.memory or env["memory"] or "64G"` (`KooChainRun:1191`)
-- `--partition`: CLI가 `normal`이 아니면 CLI, 아니면 `env["partition"]` (`KooChainRun:1192`)
-- `--time-limit`: CLI가 `24:00:00`이 아니면 CLI, 아니면 `env["time_limit"]` (`KooChainRun:1193`)
+- `--partition`: `args.partition if args.partition is not None else env.get("partition", "normal")`
+- `--time-limit`: `args.time_limit if args.time_limit is not None else env.get("time_limit", "24:00:00")`
 - `--ncpu-per-job`: `None`이면 `env["ncpu"]`, 없으면 `16` (`KooChainRun:1218`)
 
-> 주의: 파티션 기본값 `normal`을 CLI로 명시해도 코드상 `!= 'normal'` 비교 때문에 `environment.partition`이 우선됩니다(확인 필요 시 `KooChainRun:1192` 참고). 의도한 파티션이 `normal`인데 `environment`에 다른 값이 있으면 후자가 적용됩니다.
+> `--partition normal`·`--time-limit 24:00:00` 처럼 내장 기본값과 같은 값을 CLI 로 줘도 이제 CLI 값이 이긴다 — 2026-06-19 `3e27e8af` 에서 argparse 기본값을 `None` 으로 바꾸고 `is not None` 으로 비교한다. 그 전엔 `!= 'normal'`·`!= '24:00:00'` 비교라 CLI 로 `normal` 을 명시해도 `environment.partition` 이 이겼다.
 
 ---
 
@@ -245,4 +247,4 @@ KooChainRun 이 sbatch 를 부르는 곳은 모두 `Runner/SlurmSubmit.py` 의 `
 
 **구현됨.** `cmd_submit`(`KooChainRun:793-822`)과 4개 분기 경로 모두 본체가 존재하고, 실제 예제 스크립트(`Examples/HWWarrantyDropTest/Tests/Test_009/Test_010/Test_001` 등)에서 호출됩니다. cumulative(일반/sequential/batch), large-scale, postprocess 자동 제출까지 동작 로직이 코드에 모두 구현되어 있습니다.
 
-- 부분구현/확인 필요: `_maybe_submit_sphere_after`는 `report_mode_from_runner_config` 등 외부 모듈(`Runner.PostprocessShellGenerator`) import에 의존하며, import 실패 시 경고만 출력하고 건너뜁니다 (`KooChainRun:841-847`). part_validation / drop_weight_impact 경로의 세부 동작은 별도 모듈(`Runner.PartValidationWorkflow`, `Runner.DropWeightImpactWorkflow`)에 있어 본 문서 범위 밖이며 별도 검증 필요.
+- 주의: `_maybe_submit_sphere_after`는 `report_mode_from_runner_config` 등 `Runner.PostprocessShellGenerator` 를 import 하고, import 가 실패하면 `[Postprocess] Warning: PostprocessShellGenerator import 실패: …` 한 줄만 찍고 종합 리포트 잡을 건너뜁니다(제출은 계속 — `KooChainRun:841-847`). part_validation / drop_weight_impact 경로의 세부 동작은 별도 모듈(`Runner.PartValidationWorkflow`, `Runner.DropWeightImpactWorkflow`)이 맡고, 시험은 `tests/test_pre_deferred_c5.py`(두 경로의 submit 스크립트·제출 조절 — 가짜 sbatch)·`tests/test_fall_gravity.py`(DWI 단계 설정 g)·`tests/test_cli_help.py`(`--help part_validation`·`drop_weight_impact` 사례)에 있다. 실제 Slurm 제출·LS-DYNA 실행은 C-1·C-2(라이선스·계산 노드)로 남는다.

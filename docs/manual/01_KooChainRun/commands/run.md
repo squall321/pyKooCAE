@@ -169,15 +169,15 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 
 ## 5. 주의사항 · 한계
 
-- **`--resume`의 실제 효력 — 확인 필요.**
-  서브파서에는 `--resume` 플래그가 정의되어 있으나(`KooChainRun:180-184`),
-  `cmd_run()`은 이를 헤더 출력에만 사용하고(`KooChainRun:1959`)
-  `CumulativeScenarioRunner` 생성자에는 **전달하지 않습니다**(`KooChainRun:1966-1971`).
-  또한 `--doe`가 항상 필수이고, `doe_filter`가 지정되면 `run_all()`은
-  **체크포인트를 무시하고 step 1부터** 시작합니다(`CumulativeScenarioRunner.py:792-794`).
-  따라서 `run` 커맨드 경로에서 `--resume`는 사실상 동작에 영향을 주지 않는 것으로 보입니다.
-  (참고: 별도 `CumulativeScenarioRunner.main()` 진입점도 `--resume`를 받기만 하고
-  생성자에 넘기지 않음 — `CumulativeScenarioRunner.py:1665`, `1677-1682`.)
+- **`--resume`의 실제 효력 — 단계 선택에는 영향이 없다.**
+  2026-06-19 `b1250d53` 부터 `cmd_run()` 이 `resume=args.resume` 를 `CumulativeScenarioRunner` 생성자에 넘긴다(그 전엔
+  헤더 출력에만 썼다). 러너는 그 값을 `_load_checkpoint` 에서만 쓴다 — 켜면 DOE 별 `checkpoint_doe_NNN.json` 을 읽고, 끄면
+  (기본) 새로 초기화한다. 그런데 `run` 은 `--doe` 가 늘 필수이고 `doe_filter` 가 있으면 `run_all()` 이 **체크포인트를 보지 않고
+  step 1부터** 돈다(`if self.doe_filter: start_step = 1`). 끝난 단계는 `--resume` 과 상관없이 단계마다
+  `simulation_index` 기록으로 건너뛴다(`completed` + `Output/dynain`, 비최종이면 `_dti.k` 까지 — `run_single_step` 의 0단계).
+  즉 `run` 경로의 이어 돌기는 `--resume` 이 아니라 index 기록이 한다(`CumulativeScenarioRunner.run_all`·`_load_checkpoint`).
+  (참고: 별도 `CumulativeScenarioRunner.main()` 진입점은 `--resume` 를 받기만 하고 생성자에 넘기지 않아, 생성자 기본값
+  `resume=True` 로 늘 체크포인트를 읽는다.)
 
 - `--doe`는 **필수**입니다(`required=True`, `KooChainRun:177`). 생략 시 argparse 에러로 종료됩니다.
 
@@ -185,8 +185,9 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
   호출하는 Slurm 스크립트 쪽(또는 `runner_config.json`의 `environment`)에서 보장되어야 합니다.
 
 - batch 사전 생성 모드는 `--skip-koomeshmodifier`와 `--pregenerated-dir`를 **함께** 줘야
-  메시 복사 분기를 탑니다(`CumulativeScenarioRunner.py:926`). 한쪽만 주면 의도와 다르게
-  동작할 수 있습니다(확인 필요 — `--skip-koomeshmodifier` 단독 시의 폴백 경로는 본문에서 미확인).
+  메시 복사 분기를 탑니다(`CumulativeScenarioRunner.py:926` — `if self.skip_koomeshmodifier and self.pregenerated_dir:`).
+  `--skip-koomeshmodifier` 만 주면 그 조건이 거짓이라 알림 없이 **KooMeshModifier 를 평소처럼 실행**하고,
+  `--pregenerated-dir` 만 줘도 마찬가지다(else 갈래 — `run_single_step` 의 2단계).
 
 - 실패한 DOE는 `sys.exit(1)`로 종료되며, 시나리오 status 집계도 함께 갱신됩니다
   (`CumulativeScenarioRunner.py:827-829`).
@@ -197,7 +198,7 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 
 ## 6. 개발 현황
 
-**구현됨 (단, 일부 옵션 미연결).**
+**구현됨.**
 
 근거:
 - `run` 서브파서와 `cmd_run()`이 정의되어 디스패치까지 연결됨
@@ -205,5 +206,5 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 - 실제 Slurm 스크립트들이 이 커맨드를 사용 중이며 작동 사례가 Examples에 존재함
   (예: `Examples/HWWarrantyDropTest/Tests/Test_010_Sequential_Quick/output/slurm_scripts/run_doe_002.sh:56`,
   `Test_008_Fibonacci_100_v2/output/slurm_scripts/run_doe_026.sh:20`).
-- 단, `--resume` 옵션은 정의만 되어 있고 Runner로 전달되지 않아 **부분 구현/미연결** 상태
-  (`KooChainRun:1966-1971`, 5절 참조).
+- `--resume` 는 2026-06-19 `b1250d53` 부터 Runner 로 전달되지만 `--doe` 경로의 단계 선택에는 영향이 없다(5절 — 이어 돌기는
+  index 기록이 한다). 예전 판의 「미연결」 은 낡은 표기다.

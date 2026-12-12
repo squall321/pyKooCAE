@@ -237,7 +237,7 @@ KooChainRun postprocess <runner_config.json> --impact
 ### 4.6 impact_report 내부
 
 - sphere 보다 단순하다: `koo_impact_report` 의 flat-DOE 로더가 Run 마다 내부에서 unified_analyzer 를 직접 실행하므로 analysis_results symlink dance 가 불필요하고, normal-termination 사전 필터도 v1 에서는 생략(로더가 깨진 Run 을 자체 skip) (PostprocessShellGenerator.py:234-238).
-- 구버전 SIF soft-degrade: SIF 에 `koo_impact_report` 가 없으면(2.3.x 이전) 경고 후 `exit 0` 으로 skip (PostprocessShellGenerator.py:282-286).
+- 구버전 SIF soft-degrade: SIF 에 `koo_impact_report` 가 없으면(2.3.x 이전) 경고 후 종료 코드 4(`IMPACT_RC_NO_TOOL` — postprocess 는 「건너뜀」 으로 센다)로 끝난다. 2026-10-28 `ce61cd4f` 전에는 `exit 0` 이었다(PostprocessShellGenerator.py 의 impact_report.sh 틀).
 - `apptainer exec ... python3 -m koo_impact_report --test-dir "$TEST_DIR" --format html json --output ... --json ...` 실행 (PostprocessShellGenerator.py:288-294).
 
 ---
@@ -246,7 +246,7 @@ KooChainRun postprocess <runner_config.json> --impact
 
 - **종합 리포트는 mode 당 하나만 실행된다.** mixed mode 시나리오는 `report_mode_from_runner_config()` 가 첫 step mode 를 채택하므로(PostprocessShellGenerator.py:323), 혼합 시나리오에서는 한쪽 리포트만 생성된다 — 의도된 동작.
 - **sphere 는 deep_report 선행 필수.** deep_report 완료 케이스가 0개면 sphere 는 에러 종료하며 "KooChainRun postprocess --deep 먼저 실행" 힌트를 출력한다 (PostprocessShellGenerator.py:211-217).
-- **`delete_d3plot_after_deep` 는 deep 성공 시에만 삭제**되나, impact aggregate 가 d3plot 부재 시 deep output 을 재사용하려면 `koo_impact_report` 가 force_reuse 를 지원해야 한다 (PostprocessShellGenerator.py:91-92, 주석상 전제). 지원 여부는 SIF 측 구현에 의존하므로 **확인 필요**.
+- **`delete_d3plot_after_deep` 는 관문을 지난 런만 지운다**(KC-03 — `KooChainRun d3plot-delete --gate`: 리포트 JSON 완결·필수 추출·삭제 허가·health, `Runner/D3plotGate.py`). 예전 판이 적은 force_reuse 전제 주석은 지금 코드에 없다. impact 종합 리포트 쪽은 KooD3plotReader 소스(`1f13467`, 2026-12-12) 기준으로, 파트 응력·움직임은 런의 `analysis_result.json`·`motion/` 을 다시 읽어 d3plot 없이도 되지만, 충격체 궤적은 `impactor_trajectory.csv`(그 파일을 쓰는 코드는 시험 생성기뿐) 아니면 런 폴더의 `d3plot` 에서만 읽어(`koo_impact_report/loader.py` 의 `load_impactor_trajectory`) d3plot 을 지운 런은 궤적 없이 ⚠️ 로 넘어간다. IMPACT 캠페인에서 궤적이 필요하면 `delete_d3plot_after_deep` 를 끄거나 종합 리포트 뒤에 지울 것. 굽힌 Post SIF 의 판이 이 소스와 같은지는 따로 보지 않았다.
 - **separate_job 의 deep sbatch 는 dependency 없이 즉시 제출**된다 (시뮬 잡 안에서 호출되어 잡이 끝나가는 시점이므로) (CumulativeScenarioRunner.py:745).
 - **SIF 미배포 시** 모든 sh 는 `SIF not found` 로 `exit 2` 한다 (PostprocessShellGenerator.py:113-116,180-183,277-280).
 - **`impact_yield_stress` 와 `yield_stress_mpa` 는 별개 키**이다. impact 단위계가 deck 의존이라 sphere 의 값을 재사용하지 않는다 (PostprocessShellGenerator.py:245-247).
@@ -266,4 +266,4 @@ KooChainRun postprocess <runner_config.json> --impact
 
 부분/미확인:
 - impact 의 normal-termination 사전 필터는 v1 에서 생략(로더 self-skip 의존) (PostprocessShellGenerator.py:237-238).
-- d3plot 삭제 후 impact 의 deep output 재사용(force_reuse) 동작은 SIF 측 구현 의존 → **확인 필요**.
+- d3plot 삭제 뒤 impact 종합 리포트 — 파트 응력·움직임은 deep 산출물을 다시 읽지만 충격체 궤적은 d3plot 이 있어야 한다(KooD3plotReader 소스 기준, 5절). Post SIF 판과의 대조는 하지 않았다.
