@@ -286,7 +286,7 @@
 - [x] A214 (M8 발견) IMPORT_MERGE_K 가 가져온 *DEFINE_CURVE 3 과 기준 덱 원문 *DEFINE_CURVE_FUNCTION 3 을 함께 써서 LCID 3 이 두 벌(rc 0·알림 없음) — 알림으로 할지 rc 3 으로 할지 B52 · S → **M9 29833640 — ⚠️ 만(B52 전), 출력 그대로**
 - [ ] A215 (M10 발견) CIDL 부모가 점 좌표계·_NODES 일 때 거울(국부 z 뒤집힘)·배율에서는 자식 좌표계가 정확히 따라가지 않음(A192 범위 밖) · S
 - [ ] A216 (D1 발견, 🔴 파괴적) KMM 옵션 파일 이름이 .txt 가 아니면 로그가 옵션 파일을 덮어씀 · S
-- [ ] A217 (D1 발견, 멈춤) KMM RemoveEmptySpace 가 값이 모두 9999 면 무한 루프 · KAM 블록 끝 EOF 무한 루프(→ A230) · S
+- [ ] A217 (D1 발견, 멈춤) KMM RemoveEmptySpace 가 값이 모두 9999 면 무한 루프 · KAM 블록 끝 EOF 무한 루프(→ A230) · S (KAM 몫 끝 — K6 cb8b0747. RemoveEmptySpace 는 KAM WarpageSurface.py:67 에 정의, M11 이 고침)
 - [x] A218 (D1 발견) KCR 러너 LS-DYNA ncpu 기본 32 대 submit --ntasks 기본 16, --ncpu-per-job 이 러너로 안 감 — environment.ncpu 가 없으면 코어 과할당 · S → **C10 3615ab6c — 정본은 submit 이 정한 잡 코어 수(--ncpu-per-job > environment.ncpu > 16 = #SBATCH --ntasks). 러너가 KooChainRun 잡 스크립트 안이면 SLURM_NTASKS 를 LS-DYNA ncpu·-np 로(다르면 로그 한 줄), 잡 스크립트·runner_config 는 바이트 그대로. 실제 클러스터에서 SLURM_NTASKS 확인은 못 함(C-2)**
 - [ ] A219 (D1 발견) KMM 소스 결함 묶음 — CNRB_SOLID PID 덮어쓰기, DECOMPOSE SeparateMaterials True 면 재질 빠짐, DIMTOL 셸 AttributeError·WEIBULL 을 LIST 로, MORPH 셸 ValueError, CNRB_BEAM &param → 0, WEAK_COUPLING 절점 겹치면 nan, TRANSFORM 'mirror' 뒤 공백이면 무시, CAD ContactKeyword 없으면 traceback, DEFEATURE 사각면 반쪽, MEX 다중 변수, RDC 셋 종류 무시, PVS 바닥판·g 가 ton-mm-s 고정, VIBRATION 뒤 이월 없음 · M
 - [ ] A220 (D1 발견) KMM 도움말 결함 — FEM_TO_IGA 9~14 인자 누락, DIMTOL NORM 셋째 값, RIGIDIFY 제목 「접촉에서 제외」, MORPH *MorphPID 모호, CAD 사례 S2S 안 나뉨, DECOMPOSE EmitGroupSets·GroupBoundaryPolicy 무동작인데 뜻이 적힘, kmm_catalog ICPower 사례가 UnitSystem,SI 에 ton-mm-s 값(두 번 환산 — tests/test_v131_modes.py:474 도) · S
@@ -299,7 +299,7 @@
 - [x] A227 (D1 발견, 시험) tests/iga_tests/test_iga_part.py 가 없는 ElementSolid 를 import 해 ImportError · tests/test_cli_help.py [KCR] 정규식 '(\w+)' 가 하이픈 명령 5 개를 놓쳐 25 중 20 만 봄·머리말 「32 모드」(지금 33) · S → **C10 27daeea2 — test_iga_part.py 를 지금 API(SolidElement·SetXYZ·KooPart)로 고치고 판정 더함, test_cli_help 정규식 [\w-]+ 로 25 명령 모두·머리말 33 모드**
 - [ ] A228 (D1 발견, 문서) KooRemapper 문서를 어느 SIF 판에 맞출지(extract-surface --thickness 필수 여부가 판마다 다름), explicit 제거 목록이 정본 §32 와 소스 runExplicit 에서 다름 · S
 - [x] A229 (D1 발견, 다른 리포) KooD3plotReader — d3plot 을 지운 런은 load_impactor_trajectory 가 궤적을 잃음 → bf 세션에 전달 · S → **bf 판단(12-12): 지금 꼴(flat DOE output/Run_*)은 궤적을 deep_report 산출(motion/part_<충격체>_motion.csv)에서 지어 d3plot 이 지워져도 산다(load_issues deep-output-unverified). load_impactor_trajectory 는 옛 면별 폴더 꼴(F1~F6) 경로이고 지금 자료에 없음 — 고치지 않음(binout matsum 강체 속도 적분으로 대체 가능, 그 꼴 자료가 생기면). KCR 매뉴얼 규칙은 「impact 런은 d3plot 또는 deep_reports/<런> 중 하나를 남긴다」 로 C10 이 바로잡음**
-- [ ] A230 (D1 발견, KAM) 소스 결함 13 — ImportCADManager 가 문자열을 리스트로 돌며 파일을 엶·Capacitor 경로 '\\'·meshGenerationMode 무시·0 행렬 PZELECTRIC·블록 끝 EOF 무한 루프·Rotation int()·ODB++ 호 방향 조건·U 줄 죽은 조건·안 쓰는 키·inch 배율·update_thread·import 시 re-exec·기한 0시. 문서 결정 — :NNN 줄 번호 일괄 갱신, aptest·conformal 입력 커밋, *End 필수 주의, airmesh 「종료 코드 늘 0」 표현, ImportCADManager 예시 · M
+- [x] A230 (D1 발견, KAM) 소스 결함 13 — ImportCADManager 가 문자열을 리스트로 돌며 파일을 엶·Capacitor 경로 '\\'·meshGenerationMode 무시·0 행렬 PZELECTRIC·블록 끝 EOF 무한 루프·Rotation int()·ODB++ 호 방향 조건·U 줄 죽은 조건·안 쓰는 키·inch 배율·update_thread·import 시 re-exec·기한 0시. 문서 결정 — :NNN 줄 번호 일괄 갱신, aptest·conformal 입력 커밋, *End 필수 주의, airmesh 「종료 코드 늘 0」 표현, ImportCADManager 예시 · M → **K6 커밋 11 — EOF 무한 루프(ImportModellingOptions·ImportCapacitor·ODB++ CT 윤곽, 최상위 # 주석도), ImportCADManager 목록 통째, Capacitor .k 경로·meshGenerationMode(메시 키 없으면 STEP 만 — 예전 gmsh 10분 8.8 GB 폭주)·압전 0 행렬은 ⚠️, Rotation 실수(직각 아닌 PCB 회전 ⚠️), ODB++ 호 방향 cw 칸·U 줄 MM·PCB 윤곽 OC 방향·INCH 윤곽 배율, UNITS 줄 따르기(늘 UndefinedUnitAmps 곱하던 것), re-exec 는 __main__ 일 때만·update_thread UnboundLocalError, 읽기만 하는 키 ⚠️, 문서(AIRMESH 종료 코드 실제대로 등). 목록 밖: CAP 첫 키 줄 버림, PCB·ArrayPCB 모드가 늘 AttributeError(끝까지 간 적 없음 → STEP 씀). 기한 0시는 근거만(B23)**
 - [ ] A231 (D1 발견, 문서) 매뉴얼의 file:line 인용 대부분이 옛 판 기준(전면 갱신 안 함) · M
 - [ ] A232 (C10 발견) submit --mode large-scale 은 --time-limit 을 받고도 안 씀(배열 --time 은 environment.timeout) — 도움말·매뉴얼에만 적음 · S
 - [x] A233 (C10 발견) KC-03 d3plot 삭제 관문이 analysis_result.json·result.json 만 보고 motion/ 을 안 봄 — flat DOE impact 리포트는 motion/part_*_motion.csv 가 있어야 deep 산출을 다시 씀 · S → **C11 f892d2a6 — impact 런(health 와 같은 판정)이면 충격체 파트(초기 속도 카드)마다 Output/report/motion/part_<id>_motion.csv 에 줄이 있어야 지우고, 없으면 d3plot 을 남기고 까닭(retained_reasons)·d3plot-delete 끝 코드 2. 충격체를 못 찾으면 지우지 않음. 낙하 런 extraction.json 바이트 그대로**
@@ -307,6 +307,10 @@
 - [ ] A235 (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로 빠짐(R16 「A unique number is recommended」 — 겹쳐도 됨) · S
 - [ ] A236 (M9 발견) *HOURGLASS 빈 IHQ 를 5 로 씀 — R16 Remark 9 기본은 *CONTROL_HOURGLASS 를 따르거나 고체 2(말뭉치 52 줄 중 빈 IHQ 0) · S
 - [ ] A237 (M9 발견, 문구) 빈 칸이 기본값인 칸에서 A82 알림이 「'QM' → 」 처럼 끝이 비어 보임 · S
+- [ ] A238 (K6 발견) KAM PCB·ArrayPCB 블록에서 PatternFeatures 밖 키를 하나라도 빠뜨리면 IndexError(문서·도움말에만 적음) · S
+- [ ] A239 (K6 발견) KAM PKG STEP 출력에 배치 회전이 안 들어감(메시 덱에만 먹음, 옛 코드도 같음) · S
+- [ ] A240 (K6 발견) KAM ImportEdgeFeature 가 첫 OE 에서 읽기를 멈춰 PCB 피처 파일 하나에 윤곽 하나만 읽음 · S
+- [ ] A241 (K6 발견) PackageLayer.py:65·PackageGenerator.py:54 잘못된 이스케이프 "\G" SyntaxWarning(Python 3.12) · 죽은 길 ODBPPImporter.ImportFeature·Symbol.ImportSymbols 에 EOF 같은 꼴(보고만) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -350,6 +354,7 @@
 - [x] C11 → main(f892d2a6 — A233)
 - [x] M9 → main(e89cbb17 — KMM 9건, 회귀 51·바이트 578·말뭉치·넓힌 대조 194(바뀐 덱 = 결함 덱뿐), D1 과 KMM README 겹침 손으로 합침)
 - [x] C12 → main(A234 — M9 위로 얹어 c12·c11·cli_help 다시 통과)
+- [x] K6 → main(KAM 11 커밋 — 시험 k6·k1~k5·airmesh 29·kam_fixes·cli_help 통과)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
@@ -412,6 +417,8 @@
 | B52 | (M8) IMPORT_MERGE_K 가 가져온 곡선 번호가 기준 덱 원문 곡선류(_FUNCTION·TABLE)와 겹칠 때 | ⚠️ 알림만 / 🔴 rc 3 / 가져온 쪽 번호를 밀기 | 알림(보수적, M9 가 우선 알림으로) |
 | B53 | (M10) preserve_includes 가 이제 scenario.json 에서 실제로 켜짐 — 보존 인클루드는 모드 덱에 안 들어가(A87) 그 인클루드 파트를 요소가 쓰면 rc 3, 다른 카드는 ⚠️ 뒤 LS-DYNA 덱에서 빠짐 | prepare 에서 막기 / 경고만(현행) / 모드 덱에 인클루드 넣기(설계) | 사용자 판단 |
 | B54 | (D1) IMPORT_MERGE_K 로 IGA 덱(*IGA_* 카드)을 가져오기 — 지금은 원문 IGA 카드가 🔴 rc 3 으로 빠짐 | 지원(번호 밀기·*PARAMETER_LOCAL 스코프) / 그대로 막음 + 문서 | 사용자 판단 |
+| B55 | (K6, 🔴) KAM CAP SetMaterialID 인자 차례가 바뀌어 기본값 덱에서 Barrier 파트 MID 2·Terminal 파트 MID 3 — 도움말·매뉴얼 기본값과 반대(Capacitor.py 2448 근처 한 줄) | 고침(덱 출력 바뀜) / 그대로 + 문서 | 고침 권장 |
+| B56 | (K6) KAM CAP 압전(PZELECTRIC) 0 행렬 카드 — 사양 없음, 지금 ⚠️ 만 | 뺌 / 그대로 | LS-DYNA 수용 확인(C-1) 뒤 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
