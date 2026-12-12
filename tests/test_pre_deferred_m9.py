@@ -16,6 +16,7 @@
   [A211] (리뷰 M03) *PART 의 SECID·MID '1.5' 가 알림 없이 0 → 값은 예전대로, SECID·MID 🔴·그 밖 정수 칸 ⚠️
   [A196] (M7 발견·리뷰 M02) REMESH_TETRA *PID 에 같은 PID 를 두 번 적으면 두 번 리메시 → 한 번만 + ⚠️
   [A214] (M8 발견) IMPORT_MERGE_K 가져온 곡선 번호가 기준 덱 원문 곡선류와 겹쳐도 알림이 없었다 → 출력 그대로 + ⚠️(B52 전)
+  [A193] (M7 발견) IMPORT_MERGE_K 가 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER 를 옮기지 못했다(🔴 rc 3) → TID·RWID·NSID 를 밀어 옮긴다
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -395,9 +396,50 @@ def a214():
           f"rc {rc} " + log[-300:])
 
 
+
+# ── A193 IMPORT_MERGE_K 가져온 *RIGIDWALL_FORCE_TRANSDUCER ──────────────────────────────────────────────────────────
+def transducers(t):
+    """출력의 *RIGIDWALL_FORCE_TRANSDUCER → [(TID, RWID, 머리글, [NSID…])]."""
+    out = []
+    for kw, rows in C.blocks_like(t, "*RIGIDWALL_FORCE_TRANSDUCER"):
+        if not rows:
+            continue
+        f = R.try_(lambda: R.ints(rows[0][:20], 10), [None, None]) + [None, None]
+        out.append((f[0], f[1], rows[1].strip() if len(rows) > 1 else "", [R.try_(lambda: int(r[:10]), -1) for r in rows[2:]]))
+    return out
+
+
+def a193():
+    print("[A193] IMPORT_MERGE_K — 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER 를 TID·RWID·NSID 를 밀어 옮긴다(예전 🔴 종료 코드 3)")
+    tdr = lambda tid, rwid, nsid: "*RIGIDWALL_FORCE_TRANSDUCER\n" + f10(tid, rwid) + f"transducer {tid}\n" + f10(nsid)
+    nset = "*SET_NODE_LIST\n" + f10(1) + f10(1, 2, 3, 4)
+    base = R.cube_deck(pw(1, -1) + nset + tdr(1, 1, 1))
+    imp = ("*KEYWORD\n" + R.node_block({101 + j: (x, y, z + 5.0) for j, (x, y, z) in enumerate(R.CUBE)}) + "*ELEMENT_SOLID\n"
+           + R.hex_row(101, 7, 101) + R.part(7) + R.SOLID1 + R.ELASTIC + "*SET_NODE_LIST\n" + f10(1) + f10(101, 102, 103, 104)
+           + pw(3, -3) + tdr(1, 3, 1) + "*END\n")
+    imo = "*Inputfile\nbase.k\n*Mode\nIMPORT_MERGE_K,1\n**ImportMergeK,1\nImportFile,imp.k\n**End\n*End\n"
+    d, rc, log = R.run("a193", {"base.k": base, "imp.k": imp}, imo)
+    out = R.read(d, "base_imported.k")
+    td = transducers(out)
+    ws = [rid for kw, rid, _ in C.walls(out) if kw == "*RIGIDWALL_PLANAR_ID"]
+    nsids = sorted(R.try_(lambda: int(rows[0][:10]), -1) for kw, rows in C.blocks_like(out, "*SET_NODE_LIST") if rows)
+    check("[A193] 종료 코드 0·🔴 없음(예전 *RIGIDWALL_FORCE_TRANSDUCER 🔴 종료 코드 3)", rc == 0 and not any(
+        "🔴" in ln and "TRANSDUCER" in ln for ln in log.splitlines()), f"rc {rc} " + log[-400:])
+    check("[A193] 가져온 벽 RWID 3 → 4(기준 덱 최댓값 1 뒤)", ws == [1, 4], f"{ws}")
+    imp_td = [x for x in td if x[2] == "transducer 1" and x[0] != 1]
+    check("[A193] 기준 덱 변환기(TID 1·RWID 1·NSID 1)는 그대로, 가져온 변환기는 TID 2·RWID 4·NSID 2(가져온 셋)", len(td) == 2
+          and td[0][:2] == (1, 1) and td[0][3] == [1] and len(imp_td) == 1 and imp_td[0][:2] == (2, 4) and imp_td[0][3] == [2]
+          and 2 in nsids, f"{td} 셋 {nsids}")
+    # 번호 없는 벽(*RIGIDWALL_PLANAR — 정의 차례로 매기는 번호)을 가리키면 새 번호를 정할 수 없어 예전처럼 🔴
+    imp2 = imp.replace(pw(3, -3), "*RIGIDWALL_PLANAR\n" + f10(0, 0, 0, 0.0, 0.0, "1.0E+20", 1.0) + f10(0.0, 0.0, -3.0, 0.0, 0.0, -2.0, 0.0, 0.0))
+    d, rc, log = R.run("a193_noid", {"base.k": base, "imp.k": imp2.replace(tdr(1, 3, 1), tdr(1, 1, 1))}, imo)
+    check("[A193] 번호 없는 벽을 가리키는 가져온 변환기: 예전처럼 옮기지 않고 🔴(종료 코드 3)", rc == 3 and any(
+        "🔴" in ln and "TRANSDUCER" in ln for ln in log.splitlines()), f"rc {rc} " + log[-400:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213, a209, a210, a211, a196, a214):
+    for f in (a208, a213, a209, a210, a211, a196, a214, a193):
         if only and f.__name__ not in only:
             continue
         try:

@@ -1309,7 +1309,7 @@ mode("IMPORT_MERGE_K", "다른 .k 파일을 불러와 ID 충돌 없이 현재 �
      keys=[K("ImportFile", "경로", "-", "붙일 .k (파트·절점·요소·단면·셋·접촉 ID 는 기준 덱 뒤로 재번호). 상대 경로는 작업 폴더 기준 — 하위 폴더(imp/imp.k)도, 그 덱의 인클루드는 그 덱 폴더 기준")],
      notes=["재질 MID·EOS·HOURGLASS·곡선 LCID·좌표계 CID 는 번호를 지킨다(공통 DB). 같은 번호에 내용이 다른 곡선·HOURGLASS 는 기준 덱 것을 남기고 🔴(종료 코드 3). 가져온 곡선 번호가 기준 덱 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE·*DEFINE_FUNCTION 등·통과 인클루드 곡선)와 겹치면 ⚠️ 만(출력에 두 벌 — 사용자 결정 B52 전).",
             "구속(*CONSTRAINED_NODE_SET·NODAL_RIGID_BODY·INTERPOLATION·RIGID_BODIES(_SET — PIDC 는 파트 셋 번호)·EXTRA_NODES·JOINT_SPHERICAL)·부분 감쇠(*DAMPING_PART_*)·강체벽(*RIGIDWALL_PLANAR 네 꼴·"
-            "GEOMETRIC_FLAT_DISPLAY)·덱 D2R(*DEFORMABLE_TO_RIGID·_AUTOMATIC·_INERTIA)은 지닌 번호(PID·절점·셋·접촉·벽 차례·SWSET)를 같이 밀어 옮긴다. 가져온 벽은 기준 덱 벽(KMM 이 해석하지 않는 원문 벽 포함 — 한 블록 여러 벽은 R16 카드 세트로 센다) 뒤에 붙고, 가져온 D2R CODE 1·3 ENTNO 는 그 벽 수만큼 민다(*RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니다). "
+            "GEOMETRIC_FLAT_DISPLAY)·덱 D2R(*DEFORMABLE_TO_RIGID·_AUTOMATIC·_INERTIA)은 지닌 번호(PID·절점·셋·접촉·벽 차례·SWSET)를 같이 밀어 옮긴다. 가져온 벽은 기준 덱 벽(KMM 이 해석하지 않는 원문 벽 포함 — 한 블록 여러 벽은 R16 카드 세트로 센다) 뒤에 붙고, 가져온 D2R CODE 1·3 ENTNO 는 그 벽 수만큼 민다(*RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니다 — 가져온 변환기는 TID 를 기준 덱 변환기 최댓값만큼·RWID 를 옮긴 _ID 벽의 새 번호로·NSID 를 셋 오프셋만큼 밀어 옮기고, 번호 카드 없는 벽·옮기지 않은 벽을 가리키면 🔴). "
             "NSID 0(모든 절점 추적) 강체벽은 합친 모델에서 다른 덱 절점도 추적해 뜻이 바뀐다 — 옮기되 ⚠️(가져온 벽·기준 덱 벽 모두).",
             "하중(*LOAD_NODE_POINT·*LOAD_SEGMENT(_SET))·초기 조건(*INITIAL_VELOCITY(_NODE·_GENERATION)·*INITIAL_STRESS_SOLID(_SET))·원문 *BOUNDARY_NON_REFLECTING·"
             "*INTERFACE_SPRINGBACK_LSDYNA 도 절점·요소·셋·파트 번호를 밀어 옮긴다. 몸체 하중(*LOAD_BODY_*)은 기준 덱에 같은 값이 있으면 기준 덱 것을 쓴다.",

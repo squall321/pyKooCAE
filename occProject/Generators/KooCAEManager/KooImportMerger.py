@@ -358,8 +358,9 @@ def _merge_managers(target_importer, new_importer, off=None):
     handled = set()
     pids = _merge_constraints(target_importer, new_importer, off, handled)
     _merge_dampings(target_importer, new_importer, off, handled)
-    walls, wall_pids = _merge_rigidwalls(target_importer, new_importer, off, handled)
+    walls, wall_pids, rwmap = _merge_rigidwalls(target_importer, new_importer, off, handled)
     _merge_raw_d2r(target_importer, new_importer, off, walls, handled)
+    _merge_raw_transducers(target_importer, new_importer, off, rwmap, handled)
     _merge_part_inertia(target_importer, new_importer, off, handled)   # *PART 변형 원문 줄의 번호(미룬 일 A01·A118)
     # 하중·초기 조건·비반사 경계·스프링백 경계 — 지닌 번호를 밀 수 있는 꼴만(미룬 일 A106)
     _merge_loads(target_importer, new_importer, off, handled)
@@ -595,7 +596,7 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
     해석하지 않는 꼴)까지 센다 — 공용 기록기가 기준 덱 벽(원문 벽 포함)을 덱 정의 차례로 쓰고 가져온 벽은 그 뒤에 쓰므로(미룬 일 A154),
     가져온 D2R CODE 1·3 의 ENTNO(벽 정의 차례, R16 Remark 2)는 기준 덱 벽 수만큼 민다. 예전엔 기준 덱에 원문 벽이 있으면 가져온 벽을
     옮기지 않았다(🔴 — 미룬 일 A174). 원문 벽 블록을 카드 세트로 나눌 수 없으면 벽 수를 몰라 예전처럼 옮기지 않는다. *RIGIDWALL_FORCE_TRANSDUCER
-    는 벽이 아니다. → ((기준 덱 벽 수, 옮긴 가져온 벽 수, 가져온 벽을 모두 덱 차례대로 옮겼나), 옮긴 DISPLAY PID)."""
+    는 벽이 아니다. → ((기준 덱 벽 수, 옮긴 가져온 벽 수, 가져온 벽을 모두 덱 차례대로 옮겼나), 옮긴 DISPLAY PID, {옮긴 _ID 벽의 옛 RWID: 새 RWID})."""
     ta, na = target_importer.additionalManager, new_importer.additionalManager
     present = _present(new_importer, _RW_KWS)
     handled.update(present)
@@ -604,15 +605,15 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
     raw_new = any(kw != "RIGIDWALL_FORCE_TRANSDUCER" for kw, _, _ in _raw_blocks(new_importer, "RIGIDWALL_"))
     _warn_base_allnode_walls(target_importer, bool(new_importer.nodeManager.nodes))
     if not walls:
-        return (n_before, 0, not raw_new), []
+        return (n_before, 0, not raw_new), [], {}
     n_raw, bad_kw = _raw_wall_count(target_importer)
     if n_raw is None:
         _lost("강체벽", present, len(walls), f"기준 덱 원문 강체벽 *{bad_kw} 블록을 R16 카드 세트로 나눌 수 없어 기준 덱 벽 수를 셀 수 없다 — "
               "가져온 벽의 정의 차례(가져온 D2R CODE 1·3 의 ENTNO, R16 Remark 2)를 정할 수 없다")
-        return (n_before, 0, False), []
+        return (n_before, 0, False), [], {}
     n_before += n_raw
     base = max([ta.maxRWID or 0] + [k for k in ta.rigidwalls if isinstance(k, int)])
-    boxed, pids, n, allnode = [], [], 0, []
+    boxed, pids, n, allnode, rwmap = [], [], 0, [], {}
     for w in walls:
         if getattr(w, "BOXID", 0):
             boxed.append(w.kw.lstrip("*"))
@@ -627,6 +628,8 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
             w.display = (_sh(w.display[0], off['pid']),) + tuple(w.display[1:])
             if isinstance(w.display[0], int) and w.display[0] > 0:
                 pids.append(w.display[0])
+        if str(getattr(w, "kw", "")).endswith("_ID"):   # 번호 카드를 쓰는 벽만 — *RIGIDWALL_FORCE_TRANSDUCER RWID 를 그 새 번호로(미룬 일 A193)
+            rwmap[w.ID] = w.ID + base
         w.ID += base
         ta.rigidwalls[w.ID] = w
         ta.maxRWID = max(ta.maxRWID or 0, w.ID)
@@ -639,7 +642,50 @@ def _merge_rigidwalls(target_importer, new_importer, off, handled):
         print(f"  ⚠️ [IMPORT_MERGE_K] 가져온 강체벽 {', '.join(allnode)} 은 NSID 0(모든 절점을 추적 — R16 「EQ.0: All nodes are tracked」)이다 "
               f"— 합친 모델에서는 기준 덱 절점도 추적한다(가져온 덱에서는 그 덱 절점만이었다). 가져온 절점만 쓰려면 가져올 덱에서 절점 셋"
               f"(NSID)을 주고 병합할 것(덱 확인)")
-    return (n_before, n, not boxed and not raw_new), pids
+    return (n_before, n, not boxed and not raw_new), pids, rwmap
+
+
+def _merge_raw_transducers(target_importer, new_importer, off, rwmap, handled):
+    """가져온 덱의 원문 *RIGIDWALL_FORCE_TRANSDUCER — R16 카드 1 TID RWID, 카드 2 HEADING, 카드 3~ NSID(절점 셋마다 한 장, 다음 키워드까지).
+    TID 는 기준 덱 원문 변환기 TID 최댓값만큼, RWID 는 옮긴 가져온 _ID 벽의 새 번호로(_merge_rigidwalls), NSID 는 절점 셋 오프셋만큼 밀어
+    (칸 폭·콤마 꼴 그대로) 기준 덱 원문 끝에 더한다. 예전엔 원문 키워드라 옮기지 않고 🔴 종료 코드 3 이었다(미룬 일 A193). 번호 카드 없는
+    벽(정의 차례로 매기는 번호)·옮기지 않은 벽을 가리키거나 민 번호가 칸에 들지 않는 블록은 예전처럼 옮기지 않고 🔴(종료 코드 3)."""
+    from KooCAEManager.KooDynaKeyword import _whole_int
+    kw = "RIGIDWALL_FORCE_TRANSDUCER"
+    sm = new_importer.dynaManager
+    blocks = (getattr(sm, "_raw_keyword_dict", None) or {}).get(kw) or []
+    if not blocks or (getattr(new_importer, "keywordInterpreted", {}) or {}).get(kw, False):
+        return
+    fmts = (getattr(sm, "_block_formats", None) or {}).get(kw, [])
+    tid_off = _raw_card1_max(target_importer, kw)
+    bad = []
+    for bi, b in enumerate(blocks):
+        w = 20 if (bi < len(fmts) and fmts[bi] == "long") else 10
+        cards = _cards(b, w)
+        f1 = cards[0][1] + ["", ""] if cards else ["", ""]
+        tid, rwid = _whole_int(f1[0]), _whole_int(f1[1])
+        if tid is None or rwid not in rwmap:
+            bad.append(f"TID {f1[0] or '-'} RWID {f1[1] or '-'}: " + ("TID 를 읽을 수 없다" if tid is None else
+                       "옮긴 가져온 벽(번호 카드가 있는 꼴) 가운데 그 RWID 가 없다(번호 없는 벽·옮기지 않은 벽)"))
+            continue
+        new = list(b)
+        i1 = cards[0][0]
+        line = _put_field(new[i1], 0, w, tid + tid_off)
+        line = _put_field(line, 1, w, rwmap[rwid]) if line is not None else None
+        ok = line is not None
+        new[i1] = line
+        for i, f in cards[2:]:   # 카드 3~ NSID
+            ns = _whole_int(f[0]) if f else None
+            if ok and ns is not None and ns > 0 and off.get('nsid'):
+                new[i] = _put_field(new[i], 0, w, ns + off['nsid'])
+                ok = new[i] is not None
+        if not ok:
+            bad.append(f"TID {tid} RWID {rwid}: 민 번호가 {w}칸에 들지 않는다")
+            continue
+        _append_raw_block(target_importer, kw, new, new_importer, bi)
+    handled.add(kw)
+    if bad:
+        _lost("강체벽 힘 변환기", [kw], len(bad), "; ".join(bad[:4]) + (" …" if len(bad) > 4 else ""))
 
 
 def _wall_name(w):
