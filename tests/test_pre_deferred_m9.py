@@ -14,6 +14,7 @@
   [A210] (리뷰 M05) 하위 폴더 상대 경로 덱(IMPORT_MERGE_K ImportFile imp/imp.k·*Inputfile sub/model.k·DTI DynainPath Output/dynain)이
          FileNotFoundError traceback 으로 멈췄다(리더가 덱 폴더로 옮긴 뒤 같은 상대 경로를 또 붙임) → 작업 폴더를 옮기지 않고 절대 경로로
   [A211] (리뷰 M03) *PART 의 SECID·MID '1.5' 가 알림 없이 0 → 값은 예전대로, SECID·MID 🔴·그 밖 정수 칸 ⚠️
+  [A196] (M7 발견·리뷰 M02) REMESH_TETRA *PID 에 같은 PID 를 두 번 적으면 두 번 리메시 → 한 번만 + ⚠️
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -327,9 +328,49 @@ def a211():
           log[-300:])
 
 
+
+# ── A196 REMESH_TETRA *PID 같은 PID 두 번 ──────────────────────────────────────────────────────────────────────────
+def tet_deck(n=3):
+    """n×n×n 육면체를 사면체 6개씩(퇴화 8칸 꼴)으로 — 파트 1."""
+    pts, nid, k = {}, {}, 1
+    for i in range(n + 1):
+        for j in range(n + 1):
+            for l in range(n + 1):
+                pts[k] = (float(i), float(j), float(l))
+                nid[(i, j, l)] = k
+                k += 1
+    tets = []
+    for i in range(n):
+        for j in range(n):
+            for l in range(n):
+                c = [nid[(i + a, j + b, l + e)] for a, b, e in ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))]
+                tets += [[c[x] for x in t] for t in ((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6))]
+    return ("*KEYWORD\n" + R.node_block(pts) + "*ELEMENT_SOLID\n"
+            + "".join(f"{e + 1:8d}{1:8d}" + "".join(f"{q:8d}" for q in (t + [t[3]] * 4)) + "\n" for e, t in enumerate(tets))
+            + R.part(1) + "*SECTION_SOLID\n" + f10(1, 10) + R.ELASTIC + "*END\n")
+
+
+def remesh_opt(pids):
+    return ("*Inputfile\nmodel.k\n*Mode\nREMESH_TETRA,1\n**RemeshTetra,1\n*PID," + ",".join(map(str, pids)) + "\n*TargetEdgeLength,1.0\n"
+            "*PreserveSharedNodes,True\n**EndRemeshTetra\n*End\n")
+
+
+def a196():
+    print("[A196] REMESH_TETRA *PID 에 같은 PID 두 번 — 한 번만 리메시하고 ⚠️")
+    deck = tet_deck()
+    d1, rc1, log1 = R.run("a196_once", {"model.k": deck}, remesh_opt([1]))
+    d2, rc2, log2 = R.run("a196_twice", {"model.k": deck}, remesh_opt([1, 1]))
+    o1, o2 = R.read(d1, "model_remesh.k"), R.read(d2, "model_remesh.k")
+    check("[A196] *PID,1,1 산출 = *PID,1 산출(같은 메시를 두 번 리메시하지 않는다)", rc1 == rc2 == 0 and o1 != "" and o1 == o2,
+          f"rc {rc1}/{rc2} 요소 {len(R.elements(o1))}/{len(R.elements(o2))}")
+    check("[A196] 같은 PID 를 여러 번 적었다고 ⚠️ 한 줄", any("⚠️" in ln and "같은 PID" in ln and "[1]" in ln for ln in log2.splitlines())
+          and not any("같은 PID" in ln for ln in log1.splitlines()), log2[-400:])
+    check("[A196] 요약은 1/1 파트", "1/1 파트 리메시 완료" in log2, [ln for ln in log2.splitlines() if "파트 리메시 완료" in ln][:1])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213, a209, a210, a211):
+    for f in (a208, a213, a209, a210, a211, a196):
         if only and f.__name__ not in only:
             continue
         try:

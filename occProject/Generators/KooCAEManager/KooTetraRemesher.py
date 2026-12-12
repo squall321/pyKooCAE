@@ -85,6 +85,11 @@ def remesh_tetra_parts(dynaImporter, option):
         # 고른 파트가 없으면 모드가 할 일이 없다 — 예전엔 한 줄 알림에 옛 메시 그대로 종료 코드 0 이었다(미룬 일 A170)
         print("🔴 RemeshTetra: *PID 가 없다 — 리메시할 파트를 고르지 않았다. 출력 .k 를 쓰지 않고 멈춘다 (종료 코드 1)")
         sys.exit(1)
+    # 같은 PID 를 여러 번 적으면 한 번만 — 예전엔 리메시한 메시를 또 리메시해 요소가 바뀌고 알림 없이 「2/2 완료」였다(미룬 일 A196)
+    dup = sorted({p for p in pids if list(pids).count(p) > 1})
+    if dup:
+        print(f"⚠️ RemeshTetra: *PID 에 같은 PID {dup} 를 여러 번 적었다 — 한 번만 리메시한다")
+        pids = list(dict.fromkeys(pids))
 
     # 보존된 include 안의 PID를 건드리려 하는지 검사 → 모순 시 즉시 에러
     _check_pids_not_in_preserved_includes(dynaImporter, pids, "RemeshTetra")
