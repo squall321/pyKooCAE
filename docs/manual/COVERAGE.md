@@ -5,6 +5,8 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
 - **status**: 문서 작성 자체의 완료 여부 (`written` 완료 / `failed` 미완·검증 실패)
 - **dev_status**: 문서가 다루는 *기능*의 구현 상태 (`구현됨` / `부분구현`)
 
+> 2026-12-12 갱신(A78): 1~6절은 2026-06 매뉴얼 작성 때의 기록이다. 그 뒤 매뉴얼 전체의 검증 표기 243곳을 코드·시험·작은 덱 실행 근거로 다시 보아 아래 표의 많은 항목이 풀렸다 — 지금 상태는 9절과 각 문서 본문이 정본이다.
+
 ---
 
 ## 1. 집계
@@ -25,7 +27,7 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
 | 부분구현 (partial) | 13 |
 | **합계** | **63** |
 
-> 참고: 거의 모든 written 문서에 정도 차이는 있으나 "확인 필요"/예제 부재 등의 gaps가 존재한다. 아래 3·4절은 (a) status=failed, (b) dev_status=부분구현, (c) 그 외 written 중 운영상 주의가 필요한 주요 gaps 순으로 정리한다.
+> 참고(2026-06 기록): 거의 모든 written 문서에 정도 차이는 있으나 검증 표기·예제 부재 등의 gaps가 있었다. 2026-12-12 정리 뒤 남은 것은 LS-DYNA 실행(C-1)·계산 노드(C-2)·원본 자료 부재·사용자 결정처럼 까닭이 붙은 열린 점이다(9절). 아래 3·4절은 (a) status=failed, (b) dev_status=부분구현, (c) 그 외 written 중 운영상 주의가 필요한 주요 gaps 순으로 정리한다.
 
 ---
 
@@ -84,7 +86,7 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
 
 | 경로 | 제목 | 주요 gap |
 |------|------|----------|
-| [01_KooChainRun/commands/submit.md](01_KooChainRun/commands/submit.md) | submit | `--partition normal` 명시 시에도 코드의 `!= 'normal'` 비교로 environment.partition이 우선됨 — 의도 확인 필요 |
+| [01_KooChainRun/commands/submit.md](01_KooChainRun/commands/submit.md) | submit | `--partition normal` 명시 시에도 코드의 `!= 'normal'` 비교로 environment.partition이 우선됨 — (2026-12 정리: 2026-06-19 `3e27e8af` 부터 `is not None` 비교라 CLI 값이 이긴다) |
 | [01_KooChainRun/commands/run.md](01_KooChainRun/commands/run.md) | run | `--resume` 플래그가 Runner 생성자에 전달되지 않고 헤더 출력에만 사용 — 미연결/부분 구현 |
 | [01_KooChainRun/commands/stop.md](01_KooChainRun/commands/stop.md) | stop | sacct/squeue 모두 실패 시 UNKNOWN 분류 → 실행 중 작업 미취소 가능성. sequential 동일 job_id 공유 시 중복 scancel 결과 단정 불가 |
 | [01_KooChainRun/postprocess/postprocess.md](01_KooChainRun/postprocess/postprocess.md) | 후처리 자동화 | delete_d3plot 후 impact aggregate의 deep output 재사용(force_reuse)이 SmartTwinPostprocessor.sif 측 구현 의존 — 코드만으로 미검증 |
@@ -98,7 +100,7 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
 | [02_KooMeshModifier/modes/material_part/MATERIAL_EXCHANGE.md](02_KooMeshModifier/modes/material_part/MATERIAL_EXCHANGE.md) | MATERIAL_EXCHANGE | 변수 치환이 10폭 필드 완전 일치 의존. 다중 *mid 블록 시 마지막 블록만 저장될 가능성 |
 | [02_KooMeshModifier/modes/material_part/PART_MORPHING.md](02_KooMeshModifier/modes/material_part/PART_MORPHING.md) | PART_MORPHING | morphpid의 TargetPID/numX/numY가 PIDBOX 경로에서 미사용(미연동). 트리거(part_morphing) vs 블록 헤더(**partmorphing) 표기 상이 |
 | [02_KooMeshModifier/modes/doe_transform/TRANSLATION_DOE.md](02_KooMeshModifier/modes/doe_transform/TRANSLATION_DOE.md) | TRANSLATION_DOE | 부분 축 입력 시 KeyError 가능. PID/축 길이 불일치 시 IndexError 가능(길이 검증 없음). 실모델 e2e 미검증 |
-| [02_KooMeshModifier/modes/doe_transform/TRANSFORM.md](02_KooMeshModifier/modes/doe_transform/TRANSFORM.md) | TRANSFORM | scale이 중심기준 아닌 원점기준 직접 곱 — 의도 여부 확인 필요. 전용 예제/테스트 부재 |
+| [02_KooMeshModifier/modes/doe_transform/TRANSFORM.md](02_KooMeshModifier/modes/doe_transform/TRANSFORM.md) | TRANSFORM | scale이 중심기준 아닌 원점기준 직접 곱 — (2026-12 정리: 도움말 정본이 원점 기준이라 의도된 동작, 예제의 `mirror, xy` 를 고침). 전용 예제/테스트 부재 |
 | [02_KooMeshModifier/modes/material_part/WARPED_PART.md](02_KooMeshModifier/modes/material_part/WARPED_PART.md) | WARPED_PART | Direction은 Z방향만 동작(그 외 분기 부재). 비사각/회전 격자 매핑 미확인 |
 | [02_KooMeshModifier/modes/material_part/WARPED_TO_INITIAL_STRESS_PART.md](02_KooMeshModifier/modes/material_part/WARPED_TO_INITIAL_STRESS_PART.md) | WARPED_TO_INITIAL_STRESS_PART | 적용 방향 Z 하드코딩(임의 방향 미지원). warpage.dat 9999 값 의미 미확인 |
 | [02_KooMeshModifier/modes/material_part/PART_EXCHANGE.md](02_KooMeshModifier/modes/material_part/PART_EXCHANGE.md) | PART_EXCHANGE | converthexato SolidStructuredZSlack 은 2026-12-01 구현(미룬 일 A27 — 사양 문서 없이 뜻을 정함). 10폭 토큰 일치 의존 |
@@ -110,13 +112,15 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
 | [02_KooMeshModifier/modes/drop_impact/DROP_ATTITUDE.md](02_KooMeshModifier/modes/drop_impact/DROP_ATTITUDE.md) | DROP_ATTITUDE | 옵션 누락 시 KeyError/IndexError 방어 미확인. DropContact 전체 키 목록 외부 문서화 미확인 |
 | [02_KooMeshModifier/modes/loads/VIBRATION_LOAD.md](02_KooMeshModifier/modes/loads/VIBRATION_LOAD.md) | VIBRATION_LOAD | KooChainRun 진동 모드 연동 코드 직접 확인 못함. 단위 가정(9810=1g) 비변환 |
 | [99_appendix/unit_system.md](99_appendix/unit_system.md) | 단위계 | g 자동 추정 규약이 DROP/실린더 경로와 DropWeightImpactWorkflow(g=9810 고정)에서 상이 — 통일 여부 불명확 |
-| [01_KooChainRun/examples/full_angle_drop.md](01_KooChainRun/examples/full_angle_drop.md) | 예제: 전각도 낙하 | 라이선스 서버 IP가 테스트/문서 예시 상이. Test_010 apptainer_tmpdir=/tmp(컴퓨트 노드 가시성 확인 필요). sphere_report.html 산출물 미확인 |
+| [01_KooChainRun/examples/full_angle_drop.md](01_KooChainRun/examples/full_angle_drop.md) | 예제: 전각도 낙하 | 라이선스 서버 IP가 테스트/문서 예시 상이(2026-12 정리: 클러스터마다 다른 설정값). Test_010 apptainer_tmpdir=/tmp(2026-12 정리: 노드 로컬 경로가 맞다 — 러너가 그 노드에 잡 폴더를 만든다). sphere_report.html 산출물 미확인 |
 | [01_KooChainRun/examples/partial_impact.md](01_KooChainRun/examples/partial_impact.md) | 예제: 전위치 부분충격 | 메인 CLI argparse 소스 부재로 submit 인자 file:line 근거 미확보. 140-DOE e2e 통합 결과 미확인 |
-| [99_appendix/existing_docs_map.md](99_appendix/existing_docs_map.md) | 기존 문서 통합 매핑 | 흡수 완전성 일부는 제목/grep 매칭 근거(문장 수준 미비교). 권한 제한 파일 접근성 운영 확인 필요 |
+| [99_appendix/existing_docs_map.md](99_appendix/existing_docs_map.md) | 기존 문서 통합 매핑 | 흡수 완전성 일부는 제목/grep 매칭 근거(문장 수준 미비교). 권한 제한 파일은 서버 작업 트리의 둘뿐(2026-12 정리, git 은 100644) |
 
 ---
 
 ## 6. 후속 보완 대상 정리
+
+> 2026-06 기록이다. 아래 P1·P2 의 대표 항목(WEAK_COUPLING TypeError·SIMULATION_AUTOMATION·collect 일반 DOE·submit partition·run --resume·TRANSLATION_DOE KeyError·REMOVE_DUPLICATE_TIED_CONTACTS on/off)은 그 뒤 고쳐졌거나 사실이 정해졌다 — 9절.
 
 1. **P0 — failed 3건 재작성/검증** (3절): architecture.md, install_build.md, scenario_reference.md
 2. **P1 — 부분구현 기능 완성 후 문서 갱신** (4절): 특히 WEAK_COUPLING(TypeError 의심), SIMULATION_AUTOMATION(config 미저장), KooAutomatedModeller LSDYNADOE/다중 솔버 export, KooChainRun collect 일반 DOE 경로
@@ -135,7 +139,7 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
     mesh_mapping / mesh_generate / mesh_edit / surface_remesh / deform_prestress / material_assembly / load_bc_contact / solver_setup / info_meta.
   - `00_overview/composition_guide.md` — 5개 도구(KAM·KMM·KR·KCR·KooDynaPostProcessor)를 엮어 시나리오를 구성하는 통합 가이드(파이프라인·scenario/runner_config 2계층·모드 지도·REMAP 삽입·조합 레시피).
 - **04_KooRemapper/README.md 정정**: "46 op → 47 op", `modelmeta` 누락 보완, 숨은(hidden) op를 정확히 5종(extract-surface·tetremesh·meshfix·merge·strip)으로 정정, 카테고리 페이지 색인화.
-- **정본↔바이너리 불일치 발견(후속 정본 갱신 필요)**: v1.8.0 help·예제가 정본 매뉴얼과 다른 항목이 다수. 각 op 문서에 '확인 필요'로 명시. 대표.
+- **정본↔바이너리 불일치 발견(후속 정본 갱신 필요)**: v1.8.0 help·예제가 정본 매뉴얼과 다른 항목이 다수. 각 op 문서에 열린 표기로 적었다(2026-12-12 에 KooRemapper 소스 근거로 모두 사실로 바꿈 — 9절). 대표.
   - load/boundary/rbe: 정본은 노드/파트 ID 직접 지정, help·예제는 면-선택(part/mode/select) 스키마.
   - offset connection_mode: help=tied|czm|contact|none vs 정본=shared|tied|czm.
   - wrap tension 단위: help=[force/length] vs 정본=MPa.
@@ -154,3 +158,26 @@ SIF 의 KooRemapper 가 47 op(09-18 문서) → 63 op 이 되어 `04_KooRemapper
 - **REMAP 스텝 판정을 러너 배선으로 실측** — 덱을 내지 않는 op 은 rc 0 이어도 실패로 끝난다(예전 판의 info · modelmeta REMAP 예시는
   틀렸다). 그 과정에서 KooRemapper 쪽 결함을 셋 고쳤다 — applyfold · stackwrap 이 `output: x.k` 에 `x.k.k` 를 쓰던 것(`7a13f72`) ·
   모르는 YAML 키를 말없이 넘기던 셋(`888f578`) · 재결속 도움말 요약이 v1 문장이던 것(`e0e2b3f`).
+
+## 9. 2026-12-12 갱신 — 검증 표기 정리 (A78)
+
+매뉴얼 전체의 검증 표기 243곳을 코드·시험·작은 덱 실행 근거로 다시 보았다. 「사실로 바꿈」 은 근거(파일·함수·시험 이름·커밋)를 붙여 단정한 것, 「까닭 붙여 열어 둠」 은 LS-DYNA 실행(C-1, 10-16 라이선스 만료)·계산 노드(C-2, VM 꺼짐)·원본 자료 부재·사용자 결정처럼 까닭을 적고 남긴 것, 「표현만 바꿈」 은 검증이 아니라 독자 안내였던 문장이다.
+
+| 폴더 | 예전 | 사실로 바꿈 | 까닭 붙여 열어 둠 | 표현만 바꿈 | 남은 열린 점의 까닭 |
+|---|---|---|---|---|---|
+| 00_overview | 6 | 5 | 1 | 0 | 계산 노드의 SIF 자리(C-2) |
+| 01_KooChainRun | 25 | 22 | 3 | 0 | sequential stop 의 결과 분류(C-2), 140-DOE e2e(C-1·C-2), sphere 의 옛 SIF 비대칭(사용자 판단) |
+| 02_KooMeshModifier | 142 | 116 | 23 | 3 | LS-DYNA 실행(C-1), 사용자 결정(B41·PART_MORPHING 의도) |
+| 03_KooAutomatedModeller | 34 | 28 | 6 | 0 | ODB++·피처 원본 자료가 리포에 없어 e2e 를 못 함, LS-DYNA(C-1) |
+| 04_KooRemapper | 17 | 17 | 0 | 0 | — |
+| 99_appendix | 12 | 10 | 1 | 1 | 흡수 완전성 전수 대조 안 함 |
+| README·COVERAGE(메타) | 7 | — | — | — | 이 갱신으로 문장을 바꿈 |
+
+3~6절 표에서 풀린 대표 항목은 아래와 같다(자세한 근거는 각 문서 본문).
+
+- **3절 failed 3건** — architecture·install_build·scenario_reference 의 검증 표기와 낡은 표기를 정리했다(SIF 자리 실측, OCCT 라이브러리 출처, 혼합 mode_sequence·time_limit·environment 소비처). 전면 재검토는 아니라 status 표기는 그대로 둔다.
+- **KooChainRun** — status 상세 진행률(KC-06 `1fc00af9`)·`--watch`(`3e27e8af`), collect 일반 DOE(A44 `1581562`), submit `--partition`/`--time-limit` 비교(`3e27e8af`), run `--resume`(`b1250d53` 부터 러너로 가지만 `--doe` 단계 선택에는 영향 없음), stop 의 UNKNOWN 은 scancel 안 함, postprocess 의 force_reuse 전제 없음(d3plot 을 지운 런은 impact 궤적이 빠짐), VIBRATION per_cap·circuit_group 평탄화(A62), doe_methods 시드 42 고정(`affa4fe4`)·angle_spacing 은 말없이 무시·position_source 예제 있음, 명령 표는 도움말 25 명령.
+- **KooMeshModifier** — WEAK_COUPLING tuple 결함·REMOVE_DUPLICATE_TIED_CONTACTS false 플래그·TRANSLATION_DOE 부분 축 KeyError·ERODING_MIN_DT `*DT` KeyError·CONVERT_CNRB_TO_SOLID RTolerance·DEFEATURE output.stl·MATERIAL_EXCHANGE 다중 `*mid` 는 2026-06-19 `3e27e8af` 에, PART_MORPHING TargetPID·numX/numY 는 `b1250d53` 에, FEM_TO_IGA 인자는 08-28 `9f4036b1` 에 고쳐졌다. THERMAL_LOAD ICPower 구현됨, REMESH_TETRA 고도화는 12-01 A35(KooChainRun 연동은 없음), SIMULATION_AUTOMATION 은 runner_config 를 쓰지 않는 옛 경로, DROP_ATTITUDE·DWI 의 g 는 09-17 `b77f95d7` 부터 Gravity 키 > 재질 밀도, 모드 카탈로그·DROP_ATTITUDE·DWI·DYNAIN_TO_INITIAL·THERMAL_LOAD 옵션 표는 도움말 기준으로 맞췄다. 옵션 파일이 `.txt` 가 아니면 로그가 옵션 파일을 덮어쓴다는 🔴 경고를 input_format 에 더했다.
+- **KooAutomatedModeller** — 없는 generators 링크·「generators/ 비어 있음」·IP 게이트 exit(0)·Library/OCC 필수·전용 SIF 미확인 등 낡은 표기와 도움말과 어긋난 키 표를 고쳤다.
+- **KooRemapper** — 이미 생긴 정본 절·고쳐진 help 를 「없다·아직」 으로 적던 줄을 KooRemapper 소스(v1.8.0 · `8daa2e9e`) 근거로 고쳤다.
+- **부록** — 낙하 g 규약(`b77f95d7`·`5baae8d5`), jobs.json 최상위 메타 작성 주체(`KooChainRun` 의 `_submit_cumulative`), dynain 카드를 읽는 곳(KMM DYNAIN_TO_INITIAL), SEQ 별칭은 부르는 곳 없음, 소유자 전용 문서는 서버 작업 트리의 둘뿐.
