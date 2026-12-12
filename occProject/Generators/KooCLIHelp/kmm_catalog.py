@@ -613,7 +613,8 @@ mode("THERMAL_LOAD", "열 하중 — 균일 온도 변화 열응력 또는 IC �
          K("TFinal", "실수", "RampTimeS", "ENDTIM. 유지(dwell) 구간을 두려면 RampTimeS 보다 크게"),
          K("Phase", "thermal|structural", "thermal", "ICPower: pass1 열해석 / pass2 구조"),
          K("AnalysisType", "transient|steady", "transient", "ICPower 열해석 종류"),
-         K("UnitSystem", "SI 등", "SI", "ICPower 단위계"),
+         K("UnitSystem", "SI | tonmm", "SI", "ICPower Materials 값의 단위계 — SI(rho kg/m³·hc J/kg·K·tc W/m·K, KMM 이 rho×1e-12·hc×1e6 로 "
+           "ton-mm-s 덱 값으로 바꾼다) 또는 tonmm(덱 값 그대로). SI 에 ton-mm-s 값을 적으면 두 번 바뀐다"),
          K("InitialTemperatureC", "실수", "25", "ICPower 초기 온도"),
          K("TimestepIts / TimestepTmax / TimestepDtemp", "실수", "-", "*CONTROL_THERMAL_TIMESTEP"),
          K("Materials … EndMaterials", "PID, rho, hc, tc[, cte]", "{}",
@@ -653,18 +654,20 @@ UnitSystem,SI
 InitialTemperatureC,25
 TimestepIts,0.01
 Materials
-1,7.85e-09,4.6e+08,50
-2,2.33e-09,7.0e+08,150
+1,7850,460,50
+2,2330,700,150
 EndMaterials
 HeatSources
 2,1.5,8.0
 EndHeatSources
 **EndThermalLoad"""),
-                 explain=["pass2 는 같은 블록에 Phase,structural 로 다시 실행 (KooChainRun THERM 모드가 자동으로 두 번 부른다)."],
+                 explain=["UnitSystem,SI 면 Materials 는 SI 값(rho kg/m³·hc J/kg·K·tc W/m·K)이고 KMM 이 ton-mm-s 덱 값으로 바꿔 쓴다"
+                          "(rho × 1e-12, hc × 1e6, tc 그대로 — 강철 7850·460·50 → 7.85e-9·4.6e8·50). ton-mm-s 값을 그대로 적으려면 UnitSystem,tonmm.",
+                          "pass2 는 같은 블록에 Phase,structural 로 다시 실행 (KooChainRun THERM 모드가 자동으로 두 번 부른다)."],
                  verify={"mode": "THERMAL_LOAD", "id": 1, "expect": {
                      "ThermalType": "ICPower", "Phase": "thermal", "timestep.its": 0.01,
-                     "materials": {1: {"rho": 7.85e-09, "hc": 4.6e+08, "tc": 50.0},
-                                   2: {"rho": 2.33e-09, "hc": 7.0e+08, "tc": 150.0}},
+                     "materials": {1: {"rho": 7850.0, "hc": 460.0, "tc": 50.0},
+                                   2: {"rho": 2330.0, "hc": 700.0, "tc": 150.0}},
                      "heat_sources": [{"part": 2, "power_W": 1.5, "volume_mm3": 8.0}]}}),
          Example("25→-40 ℃ 뒤 다음 단계 DR 안정화(준정적 이월)", _opt("model.k", "THERMAL_LOAD,1", """**ThermalLoad,1
 ThermalType,UniformChamber
@@ -797,12 +800,15 @@ mode("PART_MORPHING", "파트 형상 국부 변형 — 박스/파트 영역을 �
      syntax=["**PartMorphing,<ID>", "*UnitScale,<배율>",
              "*MorphBox,<PID>,(x,y,z 원점),(Lx,Ly,Lz),(X방향),(Z방향),<변위>,<영향반경>,<각도>",
              "*MorphfromPIDBox,<PID>,<박스PID>,(X방향),(Z방향),<변위>,<영향반경>,<각도>",
+             "*MorphPID,<PID>,<박스PID>,(X방향),(Z방향),<변위>,<영향반경>,<각도>,<NX>,<NY>",
              "**EndPartMorphing"],
      keys=[K("*UnitScale", "실수", "1.0", "좌표 배율"),
            K("*MeshSize", "실수", "끔", "지정 시 재메시"),
            K("*MorphBox", "위 형식", "-", "박스 영역 모핑. 변위 양수 = Pull, 음수 = Push (파서 기준, 크기는 절댓값)"),
            K("*MorphfromPIDBox", "위 형식", "-", "박스PID 파트의 bbox 를 박스로 사용 (0 이나 자기 자신이면 대상 파트 bbox)"),
-           K("*MorphPID", "-", "-", "파트 전체 모핑 — 솔리드 파트 전용(솔리드가 없는 파트는 🔴 종료 코드 1, *MeshSize 재메시 제외)")],
+           K("*MorphPID", "위 형식", "-", "*MorphfromPIDBox 와 같은 박스(박스PID 파트의 bbox — 0 이나 자기 자신이면 대상 파트 bbox)를 "
+             "X방향·(Z×X)방향으로 NX×NY 칸으로 나눠 칸마다 모핑한다(1,1 이면 *MorphfromPIDBox 와 같다). NX·NY 까지 13 칸을 다 적어야 한다. "
+             "솔리드 파트 전용(솔리드가 없는 파트는 🔴 종료 코드 1, *MeshSize 재메시 제외)")],
      examples=[Example("파트 1 박스 영역 모핑 — 변위 0.01 (양수라 Pull)", _opt("model.k", "PART_MORPHING,1", """**PartMorphing,1
 *UnitScale,1
 *MorphBox,1,(0.0,0.0,0.0),(0.2,0.2,100.0),(1,0,0),(0,0,-1),0.01,0.2,5.0
@@ -864,10 +870,12 @@ mode("DIMENSIONAL_TOLERANCE", "파트 치수 공차 DOE — 목록/정규분포/
      category="파트·재료", aliases=["tolerance", "공차", "치수공차", "lhs", "doe"],
      when=["조립 공차에 따른 파트 치수 변화를 여러 케이스로 만들 때"],
      syntax=["**DimensionalTolerance,<ID>", "*PartDimTolerance,LIST            → 다음 줄들 `PID,방향,공차1,공차2,...`",
-             "*PartDimTolerance,NORM,<샘플수>    → `PID,방향,평균,표준편차`",
+             "*PartDimTolerance,NORM,<샘플수>    → `PID,방향,평균,표준편차,절단배수`",
              "*PartDimTolerance,LHS,<샘플수>     → `PID,방향,최소,최대`", "**EndDimensionalTolerance"],
-     keys=[K("*PartDimTolerance", "LIST|NORM,n|LHS,n", "LIST, 1", "공차 샘플링 방식 (그 밖 — WEIBULL 등 — 은 ⚠️ 뒤 LIST). 솔리드 파트 전용(셸·빔은 🔴)"),
-           K("PID,방향,값...", "데이터 줄", "-", "방향 X|Y|Z. `#` 줄은 주석")],
+     keys=[K("*PartDimTolerance", "LIST|NORM,n|LHS,n", "LIST, 1 (NORM·LHS 샘플수를 빼면 30)", "공차 샘플링 방식 (그 밖 — WEIBULL 등 — 은 ⚠️ 뒤 "
+             "LIST). 솔리드 파트 전용(셸·빔은 🔴)"),
+           K("PID,방향,값...", "데이터 줄", "-", "방향 X|Y|Z. `#` 줄은 주석. NORM 은 값 셋 — 평균·표준편차·절단배수 x(평균 ± x·표준편차 안의 "
+             "절단 정규분포, 아래 끝은 -50 보다 작아지지 않는다) — 셋째 값을 빼면 IndexError 로 멈춘다. LHS 는 최소·최대")],
      examples=[
          Example("목록 방식 — 파트 1 Z 방향 3 값", _opt("PlateSolid.k", "DIMENSIONAL_TOLERANCE,1", """**DimensionalTolerance,1
 *PartDimTolerance,LIST
@@ -885,7 +893,7 @@ mode("DIMENSIONAL_TOLERANCE", "파트 치수 공차 DOE — 목록/정규분포/
 
 
 # ━━ 메시 ━━
-mode("RIGIDIFY_SMALL_DT", "stable dt 가 작은 요소를 강체 파트로 분리하고 접촉에서 제외",
+mode("RIGIDIFY_SMALL_DT", "stable dt 가 작은 요소를 강체 파트로 분리 (접촉·셋 정의는 그대로)",
      category="메시", aliases=["small dt", "작은dt", "강체화", "rsdt", "timestep"],
      when=["찌그러진 몇 개 요소 때문에 해석 dt 가 무너질 때"],
      syntax=["**RigidifySmallDt,<ID>", "*DtThreshold,<dt>", "**End"],
@@ -901,7 +909,10 @@ mode("RIGIDIFY_SMALL_DT", "stable dt 가 작은 요소를 강체 파트로 분�
                        explain=["출력: model_rsdt.k. DROP_ATTITUDE 안에서 쓰려면 RigidifySmallDtThreshold 키를 쓴다."],
                        verify={"mode": "RIGIDIFY_SMALL_DT", "id": 1, "expect": {
                            "DtThreshold": 1e-08, "MaxAspectRatio": 20.0, "ExceptPIDs": {5, 6}}})],
-     notes=["재질은 파트 재질 값으로 잰다. 원문으로 나가는 읽기 전용 재질(*MAT_MOONEY-RIVLIN_RUBBER)은 RO·PR·작은 변형 영률 "
+     notes=["이 모드는 접촉·셋을 건드리지 않는다 — 새 강체 파트(새 PID·MAT_RIGID, 절점 공유)는 원본 PID·파트 셋으로 정의한 접촉에 들어가지 "
+            "않으니 필요하면 따로 정의할 것. DROP_ATTITUDE 안의 RigidifySmallDt* 는 RobustContact 를 켜면 강체화 파트를 RobustContact 세그먼트 "
+            "묶음에서 뺀다. 자동 기준(DtThreshold·MaxAspectRatio)은 사면체 요소만 보고, *ElementIDs 는 요소 종류와 상관없다.",
+            "재질은 파트 재질 값으로 잰다. 원문으로 나가는 읽기 전용 재질(*MAT_MOONEY-RIVLIN_RUBBER)은 RO·PR·작은 변형 영률 "
             "E = 4(A+B)(1+PR) 로 잰다 — 카드 2 시험 곡선 맞춤이면 E 를 몰라 ⚠️ 와 함께 그 파트를 건너뛴다."],
      related=["ERODING_MIN_DT", "REMESH_TETRA", "DROP_ATTITUDE"])
 
@@ -1037,8 +1048,13 @@ ZTolerance,0.1
 mode("FEM_TO_IGA", "FEM 파트를 IGA(NURBS) 파트로 변환",
      category="메시", aliases=["iga", "nurbs", "isogeometric"],
      when=["파트를 IGA 솔리드로 바꿔 LS-DYNA IGA 해석을 할 때"],
-     syntax=["**FEMtoIGA,<ID>", "*IGA,<PID>,<IGAID>,<출력파일>[,rr[,rs[,rt[,ratio[,ir]]]]]", "**EndFEMtoIGA"],
-     keys=[K("*IGA", "위 형식", "rr=rs=rt=0.6, ratio=1.1, ir=0", "파트별 한 줄. rr/rs/rt = 방향별 요소 크기 비, ratio = bbox 확장 배율, ir = 적분 규칙(0/1)")],
+     syntax=["**FEMtoIGA,<ID>", "*IGA,<PID>,<IGAID>,<출력파일>[,rr,rs,rt,ratio,ir,pr,ps,pt,nisr,niss,nist]  (앞 셋 필수, 뒤는 차례로 생략 가능)",
+             "**EndFEMtoIGA"],
+     keys=[K("*IGA", "위 형식", "rr=rs=rt=0.6, ratio=1.1, ir=0, pr=1, ps=pt=pr, nisr=1, niss=nist=nisr",
+             "파트별 한 줄. 4~6 rr/rs/rt = 방향별 요소 크기(element edge length), 7 ratio = bbox 확장 배율, 8 ir = 적분 규칙(0/1), "
+             "9~11 pr/ps/pt = NURBS 차수(1 이상 — 제어점 수는 max(2, 차수+1) 로 함께 오른다, ps·pt 를 빼면 pr), 12~14 nisr/niss/nist = 방향별 "
+             "Gauss 적분점 수(1 이상, 1 = reduced·2 = 정밀 — niss·nist 를 빼면 nisr). 차수가 2 이상인데 적분점이 1 이면 안내 한 줄(2 권장). "
+             "차수·적분점이 1 보다 작으면 종료 코드 1. 15번째 뒤 인자는 읽지 않는다")],
      examples=[Example("파트 1·3 을 IGA 로", _opt("MinimumModel.k", "FEM_TO_IGA,22", """**FEMtoIGA,22
 # PID 1 기본 옵션
 *IGA,1,101,iga_part_01.k
@@ -1060,16 +1076,16 @@ mode("CONTACT_AUTO_DECOMPOSITION", "큰 접촉을 근접 파트 쌍 접촉으로
      keys=[K("*SearchMarginX/Y/Z", "실수", "1.5", "근접 판정 bbox 여유 배율"),
            K("*ContactKeyword", "카드 블록", "-", "다음 줄의 *CONTACT_..._ID 카드를 템플릿으로 사용 (필수 — 없으면 🔴 종료 코드 1). ID 칸은 "
              "CID(자리표) — 숫자를 적어도 그 번호 대신 덱 접촉 최대 번호 + 1 로 넣는다(⚠️ 한 줄, 템플릿 접촉은 나눈 뒤 지워진다)")],
-     examples=[Example("여유 1.5 배, SOFT=2 템플릿", _opt("MinimumModel.k", "CONTACT_AUTO_DECOMPOSITION,1", """**ContactAutoDecomposition,1
+     examples=[Example("여유 1.5 배, 모든 파트 단면 접촉 템플릿(SSTYP 5)", _opt("MinimumModel.k", "CONTACT_AUTO_DECOMPOSITION,1", """**ContactAutoDecomposition,1
 *SearchMarginX,1.5
 *SearchMarginY,1.5
 *SearchMarginZ,1.5
 *ContactKeyword
-*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID
+*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID
 $       ID                                                               heading
        CID                                                      Body Interaction
 $     ssid      msid     sstyp     mstyp    sboxid    mboxid       spr       mpr
-         0         0         3         3         0         0         0         0
+         0         0         5         0         0         0         0         0
 $       fs        fd        dc        vc       vdc    penchk        bt        dt
        0.3         0         0         0        10         0         0     1e+20
 $      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf
@@ -1077,7 +1093,8 @@ $      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf
 **EndContactAutoDecomposition"""),
                        verify={"mode": "CONTACT_AUTO_DECOMPOSITION", "id": 1, "expect": {
                            "SearchMarginX": 1.5, "SearchMarginZ": 1.5,
-                           "ContactKeyword.0": "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", "ContactKeyword.3.0": "       0.3"}})],
+                           "ContactKeyword.0": "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID", "ContactKeyword.2.2": "         5",
+                           "ContactKeyword.3.0": "       0.3"}})],
      related=["REMOVE_DUPLICATE_TIED_CONTACTS", "DROP_ATTITUDE"])
 
 mode("REMOVE_DUPLICATE_TIED_CONTACTS", "같은 면을 중복으로 묶은 TIED 접촉 제거",
@@ -1283,10 +1300,10 @@ mode("DECOMPOSE_K", "모델을 그룹별 include 파일 세트로 분해 (master
            K("DefaultGroupName", "문자", "default", "어느 그룹에도 안 든 파트"),
            K("GroupsSubdir", "문자", "groups", "그룹 파일 하위 폴더"),
            K("SeparateMaterials", "True/False", "False", "그룹별 재료 분리 — 아직 없다(True 여도 공통 materials.k, ⚠️)"),
-           K("SharedNodesPolicy", "duplicate 등", "duplicate", "그룹 경계 공유 절점 처리"),
-           K("EmitGroupSets", "True/False", "True", "그룹 SET 출력"),
+           K("SharedNodesPolicy", "duplicate | first_group", "duplicate", "그룹 경계 공유 절점 처리 — duplicate = 쓰는 그룹 모두에, first_group = 적은 차례 첫 그룹에만"),
+           K("EmitGroupSets", "True/False", "True", "무동작 — 읽어 두기만 하고 쓰지 않는다(값을 바꿔도 출력이 같다)"),
            K("ModelIndependentSplit", "True/False", "-", "controls.k 와 globals.k 분리 — False 면 CONTROL·DATABASE 를 globals.k 에 함께 쓴다"),
-           K("GroupBoundaryPolicy", "inline 등", "inline", "그룹 간 요소 처리")],
+           K("GroupBoundaryPolicy", "문자", "inline", "무동작 — 읽어 두기만 하고 쓰지 않는다(값을 바꿔도 출력이 같다)")],
      examples=[Example("하우징·배터리 두 그룹으로 분해", _opt("MinimumModel.k", "DECOMPOSE_K,1", """**DecomposeK,1
 Group,housing,HOUSING*,COVER
 Group,battery,BATTERY_CELL,BATTERY_CAN

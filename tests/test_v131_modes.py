@@ -472,7 +472,7 @@ def main():
                 + "*SECTION_SOLID\n" + f10(1, 1) + "*MAT_ELASTIC\n" + f10(1, "7.85E-09", 210000, 0.3) + "*END\n")
     pex = "**PartExchange,1\n*PID,1\n*ConvertHexato,TShell,(0,0,1),5.0\n**EndPartExchange\n"
     therm = ("**ThermalLoad,2\nThermalType,ICPower\nPhase,thermal\nAnalysisType,transient\nUnitSystem,SI\nInitialTemperatureC,25\n"
-             "TimestepIts,0.01\nMaterials\n1,7.85e-09,4.6e+08,50\nEndMaterials\nHeatSources\n1,1.5,8.0\nEndHeatSources\n**EndThermalLoad\n")
+             "TimestepIts,0.01\nMaterials\n1,7850,460,50\nEndMaterials\nHeatSources\n1,1.5,8.0\nEndHeatSources\n**EndThermalLoad\n")
     d, rc, log = run("m7t", {"model.k": slab()}, "*Inputfile\nmodel.k\n*Mode\nPART_EXCHANGE,1\nTHERMAL_LOAD,2\n" + pex + therm + "*End\n")
     check("M7 PART_EXCHANGE ConvertHexato,TShell → THERMAL 발열원: 덱 TSHELL 과 같이 원인을 밝혀 멈춘다(rc 1)",
           rc == 1 and "TSHELL 파트 발열은 지원하지 않는다" in log, f"rc={rc} " + log[-400:])

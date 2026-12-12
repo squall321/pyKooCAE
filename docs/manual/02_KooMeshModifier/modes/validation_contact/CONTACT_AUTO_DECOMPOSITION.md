@@ -83,7 +83,7 @@ ContactKeyword
 - **Tied 쌍만 제외**: 이중 구속 방지는 Tied 접촉이 PID 쌍(SSTYP=3,MSTYP=3)일 때만 적용된다. Tied 가 Segment Set/Node Set 측을 쓰면 경고만 출력하고 제외하지 못한다 → 수동 점검 필요 (KooContact.py:1257-1262).
 - **요소 없는 파트 무시**: 요소가 없는 파트는 바운딩 박스 계산에서 제외되어 쌍 후보에서 빠진다 (KooContact.py:1197-1198).
 - **ID 칸**: `ContactKeyword` 의 `CID` 치환은 카드 첫 데이터 행 첫 10칸(`contactKeyword[1][0]`)에만 적용되고, 분해 대상은 늘 최대 CID+1 번이다 — `_ID` 키워드의 숫자 ID 도 최대 CID+1 로 바꿔 넣는다(2절, 2026-12-12 A219 전엔 숫자 ID 면 분해되지 않았다).
-- **도움말 사례는 분해되지 않는 꼴**: `KooMeshModifier --help CONTACT_AUTO_DECOMPOSITION` 사례의 템플릿은 `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID`(SSTYP·MSTYP 3) 라 위 대상 조건(Single Surface·General)에 들지 않는다 — 그대로 돌리면 S2S 접촉 하나가 더해지고 분해는 건너뛴다(아래 사내 참고 매뉴얼 예시와 같은 문제). 분해하려면 3절처럼 `*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID` 등으로 적을 것.
+- **도움말 사례는 분해되는 꼴(2026-12-12, 미룬 일 A220)**: `KooMeshModifier --help CONTACT_AUTO_DECOMPOSITION` 사례의 템플릿은 `*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID`·SSTYP 5(모든 파트) — 위 대상 조건에 들어 파트 쌍 S2S 로 나뉜다(`tests/test_pre_deferred_m12.py` a220 이 사례를 덱에 돌려 본다). 예전 사례는 `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID`(SSTYP·MSTYP 3)라 대상 조건에 들지 않아 S2S 접촉 하나가 더해지고 분해는 건너뛰었다(아래 사내 참고 매뉴얼 예시와 같은 문제).
 - **전용 예제 부재**: `Examples/` 에 입력 파일이 없어 3장 예시는 코드 근거 재구성이다. 코드 내 예제 경로(KooMeshModifier.py:3052-3055)는 주석 처리된 데드코드.
 
 ## 6. 개발 현황

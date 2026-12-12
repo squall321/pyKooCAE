@@ -4,6 +4,18 @@
 
   [A219-RDC] REMOVE_DUPLICATE_TIED_CONTACTS 가 셋 종류(SSTYP·MSTYP)를 보지 않아 파트 3·4 를 묶은 TIED 와 세그먼트 셋 3·4 를 묶은
              TIED 를 같은 쌍으로 보고 뒤의 것을 지웠다(rc 0, 알림 없음) → (셋 종류, 번호) 쌍으로 견준다
+  [A219-MEX] MATERIAL_EXCHANGE 변수가 둘이면 변수마다 그 변수만 바꾼 파일을 써 다른 변수 자리에 템플릿 글이 남았다(traceback·말없이 0)
+             → 표본마다 모든 변수를 함께 바꾼 파일 하나(변수 하나면 예전과 같다)
+  [A219-DROP] DROP_ATTITUDE 바닥판 재질 키가 없으면 RigidWall 에서도 KeyError traceback → RigidWall 은 없어도 되고 그 밖은 키를 짚어 rc 1
+  [A219-CAD] CONTACT_AUTO_DECOMPOSITION 템플릿 ID 칸이 숫자면 나누지 않았다(덱 접촉 번호면 그 접촉을 덮었다) → 최대 CID+1 로 넣는다
+  [A219-DEF] DEFEATURE_MESH 육면체 파트 사각 외곽면을 삼각형 하나로 써 STL 반쪽이 비고 gmsh 실패 → 삼각형 둘로
+  [A219-PVS] PART_VALIDATION_SPLIT 바닥판·g·크기·기본 높이가 ton-mm-s 고정 → 덱 단위계(재질 밀도), 판정 불가면 예전 값 + ⚠️
+  [A219-VIB] VIBRATION_LOAD 가 누적 체인에서 dynain 요청·dynaintoinitial.txt 가 없어 넘기는 것이 없었다 → springback·이월 입구, 다음
+             단계 DTI 가 진동 하중(*RemoveLoadbyCurveID)·곡선·하중 파트 셋을 지운다
+  [A236] *HOURGLASS 빈 IHQ 를 5 로 썼다 → 빈 칸 그대로(R16 Remark 9)
+  [A237] A82 알림이 기본값이 빈 칸인 칸에서 「'QM' → 」 로 끝이 비었다 → 「(빈 칸 — 기본값)」
+  [A220] KMM 도움말 — FEM_TO_IGA 9~14 인자·DIMTOL NORM 셋째 값·RIGIDIFY 제목·*MorphPID·CAD 사례(분해되는 꼴)·DECOMPOSE 무동작 키·
+         ICPower 사례 SI 값(두 번 환산)
 
 실행: venv312/bin/python tests/test_pre_deferred_m12.py [항목…]   (항목 없으면 모두 — 예: rdc)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -366,9 +378,57 @@ def a237():
     check("[A237] 숫자 기본값 알림은 예전 꼴 'abc' → 0.0", rc == 0 and "'abc' → 0.0 (" in line, line[:300])
 
 
+# ── A220 도움말(kmm_catalog) ────────────────────────────────────────────────────────────────────────────────────
+def help_catalog():
+    sys.path.insert(0, str(R.GEN))
+    from KooCLIHelp.kmm_catalog import CATALOG
+    from KooCLIHelp import engine as E
+    return CATALOG, E
+
+
+def help_example(cat, name, i=0):
+    m = next(x for x in cat.modes if x.name == name)
+    return m, m.examples[i].text
+
+
+def a220():
+    print("[A220] KMM 도움말 — 사례가 코드대로 돌고(CAD 분해·ICPower SI 값), 빠지거나 틀린 글이 바로잡혔다")
+    cat, E = help_catalog()
+    render = lambda name: E.render_mode(cat, next(x for x in cat.modes if x.name == name))
+    m, text = help_example(cat, "CONTACT_AUTO_DECOMPOSITION")
+    d, rc, log = R.run("m12_a220_cad", {"model.k": two_parts()}, text.replace("MinimumModel.k", "model.k") + "\n")
+    out = R.read(d, "model_cad.k")
+    s2s = [R.ints(rows[1][:40], 10) for h, rows in R.kw_blocks(out, "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID")]
+    check("[A220] CAD 도움말 사례(SINGLE_SURFACE SSTYP 5)를 덱에 돌리면 파트 1·2 쌍 S2S 하나로 나뉜다(예전 사례 S2S 템플릿은 SSID 0 그대로 남았다)",
+          rc == 0 and contact_kws(out) == ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID"] and s2s == [[1, 2, 3, 3]]
+          and "Contact decomposition completed: 1 S2S created" in log, f"rc {rc} {s2s} " + log[-300:])
+    m, text = help_example(cat, "THERMAL_LOAD", 1)
+    d, rc, log = R.run("m12_a220_icp", {"model.k": two_parts()}, text + "\n")
+    t = R.read(d, "model_therm.k")
+    mats = {}
+    for h, rows in R.kw_blocks(t, "*MAT_THERMAL_ISOTROPIC"):
+        f1, f2 = R.floats(rows[0], 10), R.floats(rows[1], 10)
+        mats[int(f1[0])] = (f1[1], f2[0], f2[1])
+    ok = (rc == 0 and set(mats) == {1, 2} and R.near(mats[1][0], 7.85e-9, 1e-3) and R.near(mats[1][1], 4.6e8, 1e-3) and R.near(mats[1][2], 50.0)
+          and R.near(mats[2][0], 2.33e-9, 1e-3) and R.near(mats[2][1], 7.0e8, 1e-3) and R.near(mats[2][2], 150.0))
+    check("[A220] ICPower 도움말 사례(UnitSystem,SI·SI 값) → *MAT_THERMAL_ISOTROPIC 강철 TRO 7.85e-9·HC 4.6e8·TC 50(예전 사례 7.85e-21·4.6e14)",
+          ok, f"rc {rc} {mats} " + log[-300:])
+    fem = render("FEM_TO_IGA")
+    check("[A220] FEM_TO_IGA 도움말에 9~14 인자(pr,ps,pt,nisr,niss,nist)", all(k in fem for k in ("pr,ps,pt,nisr,niss,nist", "9~11", "12~14")), fem[:300])
+    dim = render("DIMENSIONAL_TOLERANCE")
+    check("[A220] DIMENSIONAL_TOLERANCE NORM 줄에 셋째 값(절단배수)", "PID,방향,평균,표준편차,절단배수" in dim, "")
+    rig = render("RIGIDIFY_SMALL_DT")
+    check("[A220] RIGIDIFY_SMALL_DT 제목에 「접촉에서 제외」 가 없고 접촉을 건드리지 않는다고 적는다",
+          "접촉에서 제외" not in rig and "접촉·셋을 건드리지 않는다" in rig, rig[:200])
+    mor = render("PART_MORPHING")
+    check("[A220] PART_MORPHING *MorphPID 형식(박스PID·NX·NY)과 뜻", "*MorphPID,<PID>,<박스PID>" in mor and "NX×NY" in mor and "파트 전체 모핑" not in mor, "")
+    dec = render("DECOMPOSE_K")
+    check("[A220] DECOMPOSE_K EmitGroupSets·GroupBoundaryPolicy 는 「무동작」", dec.count("무동작") == 2 and "그룹 SET 출력" not in dec, "")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: rdc)
-    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237):
+    for f in (rdc, mex, drop_mat, cad, defeature, pvs, vib, a236, a237, a220):
         if only and f.__name__ not in only:
             continue
         try:

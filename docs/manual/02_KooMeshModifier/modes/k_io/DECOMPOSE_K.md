@@ -47,7 +47,7 @@ output_dir/
 
 - 옵션 키는 대소문자 무시(`line.lower()`)로 비교되며, 알 수 없는 라인은 경고 후 무시된다 (KooMeshModifier.py:2230-2231).
 - `**DecomposeK` 블록은 빈 줄과 `$` 주석 줄을 건너뛰며 `**End` 또는 EOF 까지 읽는다 (KooMeshModifier.py:2181-2189). 블록 끝에 `**End` 마커를 권장한다.
-- `EmitGroupSets`, `GroupBoundaryPolicy` 두 옵션은 파서가 저장하고 디코더가 `__init__` 에서 멤버(`self.emit_group_sets`·`self.group_boundary_policy`)로 보관하지만, `KooKFileDecomposer.py` 안에서 그 멤버를 읽는 곳이 없다(대입 두 줄뿐) — 값을 바꿔도 출력이 같다. 도움말(`KooMeshModifier --help DECOMPOSE_K`)의 「그룹 SET 출력」·「그룹 간 요소 처리」 설명은 아직 구현되지 않은 뜻이다.
+- `EmitGroupSets`, `GroupBoundaryPolicy` 두 옵션은 파서가 저장하고 디코더가 `__init__` 에서 멤버(`self.emit_group_sets`·`self.group_boundary_policy`)로 보관하지만, `KooKFileDecomposer.py` 안에서 그 멤버를 읽는 곳이 없다(대입 두 줄뿐) — 값을 바꿔도 출력이 같다. 도움말(`KooMeshModifier --help DECOMPOSE_K`)도 두 키를 「무동작」 으로 적는다(2026-12-12 미룬 일 A220 — 예전 도움말은 「그룹 SET 출력」·「그룹 간 요소 처리」 라는 구현되지 않은 뜻을 적었다).
 
 ## 3. 사용 예제
 

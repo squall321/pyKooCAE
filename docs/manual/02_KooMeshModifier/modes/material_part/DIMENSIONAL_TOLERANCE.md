@@ -33,7 +33,7 @@
 | LHS | `PID,방향,min,max` | `min`/`max` 범위에서 LHS 샘플링. `min==max==0`인 변수는 제외 | :6005-6042 |
 
 - LIST 모드의 샘플 개수는 첫 번째 PartOption의 첫 방향에 나열된 값 개수로 결정된다(KooDynaAdvancedModification.py:5832-5836). 길이를 검사하는 코드는 없다 — 다른 방향·파트의 값이 그보다 적으면 그 샘플에서 `IndexError` traceback(종료 코드 1)으로 멈추고, 많으면 남는 값은 알림 없이 버린다(`DimensionalToleranceList` 의 `valueList[…][i]`). 모든 방향/파트에 동일 개수의 값을 넣을 것.
-- NORM 데이터 줄은 값 셋(`avg,std,x`)을 모두 읽는다(`DimensionalToleranceNorm` 의 `valueList[…][2]`) — 셋째 값(절단 배수)을 빼면 `IndexError` 로 멈춘다. 도움말(`KooMeshModifier --help DIMENSIONAL_TOLERANCE`)의 NORM 줄 `PID,방향,평균,표준편차` 에는 셋째 값이 빠져 있으니 이 표를 따를 것.
+- NORM 데이터 줄은 값 셋(`avg,std,x`)을 모두 읽는다(`DimensionalToleranceNorm` 의 `valueList[…][2]`) — 셋째 값(절단 배수)을 빼면 `IndexError` 로 멈춘다. 도움말(`KooMeshModifier --help DIMENSIONAL_TOLERANCE`)의 NORM 줄도 `PID,방향,평균,표준편차,절단배수` 다(2026-12-12 미룬 일 A220 — 예전 도움말엔 셋째 값이 빠져 있었다).
 - NORM/LHS 모드의 샘플 개수는 `*PartDimTolerance` 줄의 3번째 인자(생략 시 30)로 결정된다(KooMeshModifier.py:637-646).
 - 동일 PID에 여러 방향 줄을 추가하면 `PartOption[pid][direction]` 으로 누적된다(KooMeshModifier.py:653-657).
 
