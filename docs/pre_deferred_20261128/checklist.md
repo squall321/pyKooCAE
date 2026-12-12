@@ -307,10 +307,11 @@
 - [ ] A235 (M9 발견, 🔴 조용한 손상) *ELEMENT_MASS 에 같은 EID 줄이 둘이면 요소 매니저가 EID 로 덮어 뒤 줄만 남고 앞 질량이 rc 0 으로 빠짐(R16 「A unique number is recommended」 — 겹쳐도 됨) · S
 - [ ] A236 (M9 발견) *HOURGLASS 빈 IHQ 를 5 로 씀 — R16 Remark 9 기본은 *CONTROL_HOURGLASS 를 따르거나 고체 2(말뭉치 52 줄 중 빈 IHQ 0) · S
 - [ ] A237 (M9 발견, 문구) 빈 칸이 기본값인 칸에서 A82 알림이 「'QM' → 」 처럼 끝이 비어 보임 · S
-- [ ] A238 (K6 발견) KAM PCB·ArrayPCB 블록에서 PatternFeatures 밖 키를 하나라도 빠뜨리면 IndexError(문서·도움말에만 적음) · S
-- [ ] A239 (K6 발견) KAM PKG STEP 출력에 배치 회전이 안 들어감(메시 덱에만 먹음, 옛 코드도 같음) · S
-- [ ] A240 (K6 발견) KAM ImportEdgeFeature 가 첫 OE 에서 읽기를 멈춰 PCB 피처 파일 하나에 윤곽 하나만 읽음 · S
-- [ ] A241 (K6 발견) PackageLayer.py:65·PackageGenerator.py:54 잘못된 이스케이프 "\G" SyntaxWarning(Python 3.12) · 죽은 길 ODBPPImporter.ImportFeature·Symbol.ImportSymbols 에 EOF 같은 꼴(보고만) · S
+- [x] A238 (K6 발견) KAM PCB·ArrayPCB 블록에서 PatternFeatures 밖 키를 하나라도 빠뜨리면 IndexError(문서·도움말에만 적음) · S → **K7 b69ee461 — 형상 전에 빠진 키를 짚는 🔴 한 줄·종료 코드 1(FileName 빠지면 예전엔 말없이 rc 0), 필수 키를 선택으로 풀지는 B58**
+- [x] A239 (K6 발견) KAM PKG STEP 출력에 배치 회전이 안 들어감(메시 덱에만 먹음, 옛 코드도 같음) · S → **K7 83c0b5bc — 회전만 STEP 에 굽음(회전 0 은 바이트 그대로), *Translation·*Mirror·*IsTop 은 B57**
+- [x] A240 (K6 발견) KAM ImportEdgeFeature 가 첫 OE 에서 읽기를 멈춰 PCB 피처 파일 하나에 윤곽 하나만 읽음 · S → **K7 bbea284f — 파일 끝까지 모든 윤곽(OE 는 윤곽 끝), 구멍은 같은 면 섬에서 뺌, 점 둘 이하 윤곽 ⚠️. 실제 top 층 윤곽 1 → 21, 예전 segfault(rc −11) → 솔리드 6·부피 1e-6 일치**
+- [x] A241 (K6 발견) PackageLayer.py:65·PackageGenerator.py:54 잘못된 이스케이프 "\G" SyntaxWarning(Python 3.12) · 죽은 길 ODBPPImporter.ImportFeature·Symbol.ImportSymbols 에 EOF 같은 꼴(보고만) · S → **K7 f17a535a — \G 둘 + Capacitor.py:90 같은 꼴(AST 같음), 죽은 길 둘은 보고만**
+- [ ] A242 (K7 발견, 다음 판 후보) KAM PCB 피처 형식의 뜻 — PCB.Generate 가 호를 현으로(OC 모서리 부피 4.9 대 4.957), 선(L·A 줄)으로 그린 외곽은 이어 붙이지 않아 형상이 안 됨, 면 극성(S N)을 안 봄, 한 블록 안 같은 키 두 번은 말없이 어긋남, Module.py·Modules.py·ModulesConnector.py 의 \G(KAM 이 안 가져옴) · M
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -355,6 +356,7 @@
 - [x] M9 → main(e89cbb17 — KMM 9건, 회귀 51·바이트 578·말뭉치·넓힌 대조 194(바뀐 덱 = 결함 덱뿐), D1 과 KMM README 겹침 손으로 합침)
 - [x] C12 → main(A234 — M9 위로 얹어 c12·c11·cli_help 다시 통과)
 - [x] K6 → main(KAM 11 커밋 — 시험 k6·k1~k5·airmesh 29·kam_fixes·cli_help 통과)
+- [x] K7 → main(b69ee461 — KAM 4건, 시험 k7 56·k1~k6·airmesh 29 통과)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
@@ -419,6 +421,8 @@
 | B54 | (D1) IMPORT_MERGE_K 로 IGA 덱(*IGA_* 카드)을 가져오기 — 지금은 원문 IGA 카드가 🔴 rc 3 으로 빠짐 | 지원(번호 밀기·*PARAMETER_LOCAL 스코프) / 그대로 막음 + 문서 | 사용자 판단 |
 | B55 | (K6, 🔴) KAM CAP SetMaterialID 인자 차례가 바뀌어 기본값 덱에서 Barrier 파트 MID 2·Terminal 파트 MID 3 — 도움말·매뉴얼 기본값과 반대(Capacitor.py 2448 근처 한 줄) | 고침(덱 출력 바뀜) / 그대로 + 문서 | 고침 권장 |
 | B56 | (K6) KAM CAP 압전(PZELECTRIC) 0 행렬 카드 — 사양 없음, 지금 ⚠️ 만 | 뺌 / 그대로 | LS-DYNA 수용 확인(C-1) 뒤 |
+| B57 | (K7) KAM PKG STEP 에 *Translation·*Mirror·*IsTop 도 넣을지 — 지금은 회전만(메시 덱·PBA 경로는 셋 다 적용, PBA 내보내기는 늘 *Translation 있음) | 셋 다 넣음(STEP 바뀜) / 회전만(현행) | 사용자 판단 |
+| B58 | (K7) KAM PCB·ArrayPCB 의 Layup·MaterialFileName·SymbolsFolder — 형상에 안 쓰는데 빠지면 rc 1 | 선택 키로 풂 / 필수(현행) | 사용자 판단 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
