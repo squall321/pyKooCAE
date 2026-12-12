@@ -128,6 +128,8 @@ def parts_from_scenario(scenario_path: str) -> List[str]:
     part_doe.file 도 prepare(PartMoveDOE·Designer)와 같게 읽는다 — 상대 경로는 scenario.json 기준, 파일 내용이 이동 설정
     (parts·cases)이고 enabled 는 블록 값 → 파일 값 → 기본값(true). 예전엔 블록만 봐 파일로만 이동을 준 시나리오가 '파트를 찾지
     못했습니다' 로 멈췄다(A176). 파일이 없거나 JSON 이 아니면 그 경로를 짚는 ValueError.
+    옮길 파트도 prepare(PartMoveDOE.parse_part_doe)와 같은 규칙 — sampling.method 가 explicit 이면 cases[].moves[].pid, lhs·grid(기본
+    lhs)면 parts[].pid 만, 그 밖 method 는 prepare 와 같은 ValueError. 예전엔 둘 다 읽어 쓰지 않는 쪽에 남은 목록의 파트도 기준이 됐다(A200).
     """
     from Runner.PartMoveDOE import _with_file
 
@@ -152,19 +154,24 @@ def parts_from_scenario(scenario_path: str) -> List[str]:
             raise ValueError(f"part_doe.file 을 읽지 못했습니다(JSON 객체여야 합니다): {pd.get('file')} ({e})")
         if not pd.get("enabled", True):
             continue
-        for p in pd.get("parts") or []:
-            if "pid" in p:
-                pids.append(str(p["pid"]))
-        for c in pd.get("cases") or []:
-            for m in c.get("moves") or []:
-                if "pid" in m:
-                    pids.append(str(m["pid"]))
+        method = str((pd.get("sampling") or {}).get("method", "lhs")).lower()
+        if method == "explicit":
+            for c in pd.get("cases") or []:
+                for m in c.get("moves") or []:
+                    if "pid" in m:
+                        pids.append(str(m["pid"]))
+        elif method in ("lhs", "grid"):
+            for p in pd.get("parts") or []:
+                if "pid" in p:
+                    pids.append(str(p["pid"]))
+        else:   # prepare(PartMoveDOE.parse_part_doe)와 같은 글
+            raise ValueError(f'지원하지 않는 part_doe.sampling.method: "{method}". lhs | grid | explicit 중 하나여야 합니다.')
 
     if not pids:
         raise ValueError(
             f"{scenario_path} 에서 part_doe 의 파트를 찾지 못했습니다. "
-            f"part_doe.parts[].pid 또는 part_doe.cases[].moves[].pid 가 필요합니다"
-            f"(part_doe.file 을 쓰면 그 파일 안에 — enabled 가 false 인 블록·파일은 건너뜁니다).")
+            f"sampling.method 가 explicit 이면 part_doe.cases[].moves[].pid, 아니면(lhs·grid, 기본 lhs) part_doe.parts[].pid 가 "
+            f"필요합니다(prepare 와 같은 규칙 — part_doe.file 을 쓰면 그 파일 안에, enabled 가 false 인 블록·파일은 건너뜁니다).")
     # 순서 보존 중복 제거
     return list(dict.fromkeys(pids))
 

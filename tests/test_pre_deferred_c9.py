@@ -40,6 +40,9 @@
          넘기고 finish-step 이 판정·deep 은 scratch 에서 돈 뒤 기록(deep_report.sh RUN_DIR·provenance·health·extraction 의 run_dir 과 그
          아래 경로)을 NFS 단계 폴더로 적는다. 판정: 실제 배열 작업(가짜 apptainer deep)·세 기록에 scratch 글 없음·postprocess --deep 이
          NFS 단계 폴더를 돌아 종료 0, scratch 아닌 캠페인은 그대로
+  [A200] (리뷰 r04) harvest --from-scenario(RiskHarvester.parts_from_scenario)가 sampling.method 를 보지 않고 parts·cases 를 모두 읽어,
+         쓰지 않는 쪽 목록이 남은 시나리오에서 prepare 가 옮기지 않는 파트도 기준으로 삼았다(explicit: prepare [2]·harvest [9, 2]) →
+         prepare(PartMoveDOE.parse_part_doe)와 같은 규칙(explicit 은 cases, lhs·grid·기본 lhs 는 parts, 그 밖 method 는 같은 ValueError)
 """
 import json
 import os
@@ -579,6 +582,59 @@ def _kcr_cli(args, cwd, path_front=None, extra_env=None, timeout=600):
     return r.returncode, r.stdout + r.stderr
 
 
+# ── [A200] harvest --from-scenario — sampling.method 로 parts·cases 가운데 prepare 가 쓰는 쪽만 ─────────────────────────
+def test_a200():
+    print("[A200] harvest --from-scenario 가 prepare 와 같은 규칙으로 — sampling.method explicit 이면 cases, 아니면(lhs·grid, 기본 lhs) parts")
+    tmp = new_tmp("c9_a200_")
+    Path(tmp, "model.k").write_text(t1.model_stack())
+    # (1)(2) 리뷰 r04 — 쓰지 않는 쪽 목록이 남아 있으면 둘이 다른 파트를 봤다(explicit: prepare [2]·harvest [9, 2])
+    pd1 = {"sampling": {"method": "explicit"}, "cases": [{"name": "C", "moves": [{"pid": 2, "dx": 1.0}]}],
+           "parts": [{"pid": 9, "dx": [-1, 1]}]}
+    scen, user = c7.scenario_with(tmp, pd1, "s1.json")
+    h1, e1 = c7.harvest_pids(scen)
+    p1 = c7.designer_pids(tmp, user)
+    check("(1) method explicit + 남은 parts(PID 9) → harvest 기준 PID = prepare 이동 PID [2] (예전 harvest [9, 2])",
+          h1 == p1 == ["2"], f"prepare {p1} · harvest {h1} {e1}")
+    Path(tmp, "moves.json").write_text(json.dumps({"sampling": {"method": "lhs", "num_samples": 2}, "parts": [{"pid": 2, "dx": [-1, 1]}],
+                                                   "cases": [{"name": "old", "moves": [{"pid": 1, "dx": 1.0}]}]}), encoding="utf-8")
+    scen, user = c7.scenario_with(tmp, {"file": "moves.json"}, "s2.json")
+    h2, e2 = c7.harvest_pids(scen)
+    p2 = c7.designer_pids(tmp, user)
+    check("(2) part_doe.file 안 method lhs + 남은 cases(PID 1) → harvest = prepare [2] (예전 harvest [2, 1])", h2 == p2 == ["2"],
+          f"prepare {p2} · harvest {h2} {e2}")
+    pd3 = {"sampling": {"method": "GRID", "nx": 2}, "parts": [{"pid": 3, "dx": [-1, 1]}], "cases": [{"name": "x", "moves": [{"pid": 4}]}]}
+    scen, user = c7.scenario_with(tmp, pd3, "s3.json")
+    h3, e3 = c7.harvest_pids(scen)
+    p3 = c7.designer_pids(tmp, user)
+    check("(3) method GRID(대소문자 무시) + 남은 cases(PID 4) → harvest = prepare [3]", h3 == p3 == ["3"], f"prepare {p3} · harvest {h3} {e3}")
+    pd4 = {"cases": [{"name": "c", "moves": [{"pid": 5, "dx": 1.0}]}]}     # method 없음 = lhs — prepare 는 'parts 가 비어 있다'
+    scen, user = c7.scenario_with(tmp, pd4, "s4.json")
+    h4, e4 = c7.harvest_pids(scen)
+    perr, _out = t1.designer_error(tmp, user)
+    check("(4) method 없음(lhs) + cases 만 → prepare 가 멈추고(parts 가 비었다) harvest 도 '파트를 찾지 못했습니다'(method 규칙을 짚는다) "
+          "— 예전 harvest 는 cases 의 PID 5 를 기준으로 했다",
+          h4 is None and "파트를 찾지 못했습니다" in e4 and "explicit" in e4 and perr is not None and "parts" in str(perr),
+          f"harvest {h4} {e4} · prepare {perr!r}")
+    pd5 = {"sampling": {"method": "sobol"}, "parts": [{"pid": 6, "dx": [-1, 1]}]}
+    scen, user = c7.scenario_with(tmp, pd5, "s5.json")
+    h5, e5 = c7.harvest_pids(scen)
+    perr5, _out = t1.designer_error(tmp, user)
+    check("(5) 모르는 method(sobol) → harvest 도 prepare 와 같은 ValueError('지원하지 않는 part_doe.sampling.method')",
+          h5 is None and "지원하지 않는 part_doe.sampling.method" in e5 and "지원하지 않는 part_doe.sampling.method" in str(perr5),
+          f"harvest {h5} {e5} · prepare {perr5!r}")
+    # (6) KooChainRun harvest --from-scenario 명령 — explicit + 남은 parts 로 수확하면 'PID 2' 만, 모르는 method 는 🔴 한 줄·종료 1
+    camp = c7.sphere_dir(tmp)
+    scen, _ = c7.scenario_with(tmp, pd1, "s6.json")
+    code, out = t1.cli(["harvest", str(camp), "--from-scenario", str(scen)], cwd=tmp)
+    check("(6) harvest --from-scenario(explicit + 남은 parts) → 종료 0 · 'PID 2' 파트 기준(9 없음)",
+          code == 0 and "part_doe → PID 2\n" in out, f"code={code} {out[-400:]}")
+    scen, _ = c7.scenario_with(tmp, pd5, "s7.json")
+    code, out = t1.cli(["harvest", str(camp), "--from-scenario", str(scen)], cwd=tmp)
+    reds = red_lines(out)
+    check("  (6) 모르는 method → 🔴 한 줄(지원하지 않는 method·종료 코드 1) · 종료 1 · traceback 없음",
+          code == 1 and len(reds) == 1 and "sobol" in reds[0] and "Traceback" not in out, f"code={code} {out[-400:]}")
+
+
 # ── [A206] KMM 인클루드 읽기 OS 오류(strerror 꼴)도 A115 분류기가 순간 오류로 — 재시도 ─────────────────────────
 EIO_LAUNCHER = r'''#!{py}
 # 시험 나무 KMM 소스를 부르되 첫 실행에서만 리더(ReadKeywordsfromFile)가 sub/parts.k 를 여는 순간 OSError(EIO) — NFS 순간 오류 흉내(리뷰 r09)
@@ -865,7 +921,7 @@ def test_a199():
 
 
 TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205, "A206": test_a206,
-         "A198": test_a198}
+         "A198": test_a198, "A200": test_a200}
 
 
 def main():
