@@ -329,7 +329,7 @@ def _merge_managers(target_importer, new_importer, off=None):
     따로 옮긴다(미룬 일 A34). 옮기지 않은 것은 _report_unmerged 가 알린다 → 옮기거나 따로 알린 키워드 집합을 돌려준다."""
     off = off or {}
     _merge_defines(target_importer.defineManager, new_importer.defineManager,
-                   _raw_ids(target_importer, "DEFINE_COORDINATE_", all_lines=True))
+                   _raw_ids(target_importer, "DEFINE_COORDINATE_", all_lines=True), _raw_curve_family_ids(target_importer))
     _merge_boundaries(target_importer.boundaryNodeManager, new_importer.boundaryNodeManager, off)
     _merge_hourglasses(target_importer.additionalManager, new_importer.additionalManager)
     _drop_branch_contacts(new_importer)
@@ -1236,17 +1236,58 @@ def _same_card(a, b):
     return ta is not None and ta == tb
 
 
-def _merge_defines(target, new, base_raw_cids=frozenset()):
+def _raw_curve_family_ids(importer):
+    """기준 덱이 곡선 매니저 밖에 정의한 곡선 번호 공간 번호 — 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE…·*DEFINE_FUNCTION… 등(CURVE_ID_SPACE,
+    기하 곡선 CURVE_ID_NOT 은 뺀다 — 미룬 일 A189 와 같은 범위)의 카드 1 첫 칸과, 통과 인클루드(KMM 이 읽지 않고 *INCLUDE 로 남긴다) 안의
+    곡선류·*DEFINE_CURVE 번호. 표가 가리키는 곡선은 정의가 아니라 넣지 않는다."""
+    from KooCAEManager.KooMeshImporter import CURVE_ID_SPACE, CURVE_ID_NOT
+    from KooCAEManager.KooDynaKeyword import keyword_line_name, split_lines_keepends, strip_trailing_ctrl_z
+    ids = set()
+    for prefix in CURVE_ID_SPACE:
+        ids |= _raw_ids(importer, prefix, skip=CURVE_ID_NOT)
+    for entry in getattr(importer.dynaManager, "_include_passthrough_data", None) or []:
+        text = entry.get("content") or ""
+        if entry.get("missing") or not text:
+            continue
+        kw, rows, fmt = None, [], None
+        for ln in strip_trailing_ctrl_z(split_lines_keepends(text)) + ["*END\n"]:
+            if ln.startswith("*"):
+                if kw and kw.startswith(CURVE_ID_SPACE) and not kw.startswith(CURVE_ID_NOT):
+                    data = [r for r in rows if r.strip()][1 if kw.endswith("_TITLE") else 0:]
+                    w = 20 if fmt == "long" else 10
+                    try:
+                        ids.add(int(round(float(_first_field(data[0], w)))))
+                    except (IndexError, ValueError, OverflowError):
+                        pass
+                kw, rows = keyword_line_name(ln), []
+                fmt = "long" if ln.split("$")[0].rstrip().endswith("+") else None
+                if kw == "END":
+                    break
+            elif kw and not ln.startswith("$"):
+                rows.append(ln.rstrip("\r\n"))
+    return ids
+
+
+def _merge_defines(target, new, base_raw_cids=frozenset(), base_raw_lcids=frozenset()):
     """곡선·좌표계 — 번호를 보존해 없는 번호만 더한다. 같은 번호·같은 내용은 하나로, 다르면 기준 덱 것을 남기고 알린다.
-    좌표계는 기준 덱 원문 좌표계(*DEFINE_COORDINATE_NODES 등)의 번호와 겹쳐도 알린다 — 예전엔 같은 CID 가 두 번 나갔다(리뷰 R4)."""
+    좌표계는 기준 덱 원문 좌표계(*DEFINE_COORDINATE_NODES 등)의 번호와 겹쳐도 알린다 — 예전엔 같은 CID 가 두 번 나갔다(리뷰 R4).
+    가져온 곡선 번호가 기준 덱 원문 곡선류(base_raw_lcids — 곡선 매니저 밖 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE 등)와 겹치면 ⚠️ 만 —
+    출력은 예전처럼 둘 다(같은 번호 두 벌, 미룬 일 A214 — 막을지·번호를 밀지는 사용자 결정 B52 전)."""
+    clash = []
     for key, d in new.defines.items():
         cur = target.defines.get(key)
         if cur is None:
+            if key in base_raw_lcids:
+                clash.append(key)
             target.defines[key] = d
             target.maxid = max(target.maxid, getattr(d, 'lcid', 0) or 0)
             continue
         if not _same_card(cur, d):
             _CONFLICTS.append(f"곡선 LCID {key}")
+    if clash:
+        print(f"  ⚠️ [IMPORT_MERGE_K] 가져온 곡선 LCID {sorted(clash)} 가 기준 덱의 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE·"
+              f"*DEFINE_FUNCTION 등 — 곡선 매니저 밖) 번호와 겹친다 — 출력에 같은 번호가 두 벌이다(R16: 곡선·표·함수는 번호를 함께 쓸 수 "
+              f"없다). 가져올 덱의 곡선 번호를 바꿀 것")
     for key, c in new.defineCoordinateSystems.items():
         cur = target.defineCoordinateSystems.get(key)
         if cur is None and key not in base_raw_cids:

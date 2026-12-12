@@ -15,6 +15,7 @@
          FileNotFoundError traceback 으로 멈췄다(리더가 덱 폴더로 옮긴 뒤 같은 상대 경로를 또 붙임) → 작업 폴더를 옮기지 않고 절대 경로로
   [A211] (리뷰 M03) *PART 의 SECID·MID '1.5' 가 알림 없이 0 → 값은 예전대로, SECID·MID 🔴·그 밖 정수 칸 ⚠️
   [A196] (M7 발견·리뷰 M02) REMESH_TETRA *PID 에 같은 PID 를 두 번 적으면 두 번 리메시 → 한 번만 + ⚠️
+  [A214] (M8 발견) IMPORT_MERGE_K 가져온 곡선 번호가 기준 덱 원문 곡선류와 겹쳐도 알림이 없었다 → 출력 그대로 + ⚠️(B52 전)
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -368,9 +369,35 @@ def a196():
     check("[A196] 요약은 1/1 파트", "1/1 파트 리메시 완료" in log2, [ln for ln in log2.splitlines() if "파트 리메시 완료" in ln][:1])
 
 
+
+# ── A214 IMPORT_MERGE_K 가져온 곡선 번호 ↔ 기준 덱 원문 곡선류 ──────────────────────────────────────────────────────────
+def a214():
+    print("[A214] IMPORT_MERGE_K — 가져온 *DEFINE_CURVE 번호가 기준 덱 원문 곡선류(_FUNCTION·TABLE·통과 인클루드 곡선)와 겹치면 ⚠️(출력은 그대로)")
+    cfunc = lambda lcid: "*DEFINE_CURVE_FUNCTION\n" + f10(lcid) + "sin(time)\n"
+    imp = lambda *ids: R.cube_deck("".join(tcurve(i) for i in ids))
+    base = R.cube_deck(tcurve(1) + cfunc(3) + table(5, [0.0, 1.0]) + tcurve(51) + tcurve(52))
+    imo = "*Inputfile\nbase.k\n*Mode\nIMPORT_MERGE_K,1\n**ImportMergeK,1\nImportFile,imp.k\n**End\n*End\n"
+    d, rc, log = R.run("a214_clash", {"base.k": base, "imp.k": imp(3, 5, 4)}, imo)
+    out = R.read(d, "base_imported.k")
+    warn = [ln for ln in log.splitlines() if "⚠️" in ln and "IMPORT_MERGE_K" in ln and "곡선류" in ln]
+    check("[A214] 가져온 곡선 3·5 가 기준 덱 원문 *DEFINE_CURVE_FUNCTION 3·*DEFINE_TABLE 5 와 겹친다고 ⚠️ 한 줄(4 는 안 겹침)",
+          rc == 0 and len(warn) == 1 and "[3, 5]" in warn[0], f"rc {rc} {warn}")
+    ids = [n for kw, n in defseq(out) if kw.startswith(("*DEFINE_CURVE", "*DEFINE_TABLE"))]
+    check("[A214] 출력은 예전 그대로 — 가져온 곡선도 들어간다(같은 번호 두 벌, 막거나 밀지는 B52 결정 전)", sorted(ids) == [1, 3, 3, 4, 5, 5, 51, 52],
+          f"{defseq(out)}")
+    d, rc, log = R.run("a214_none", {"base.k": base, "imp.k": imp(4, 6)}, imo)
+    check("[A214] 겹치지 않으면 알림 없음", rc == 0 and not any("곡선류" in ln for ln in log.splitlines()), log[-300:])
+    # 통과 인클루드(*PreserveIncludes) 안의 곡선 — KMM 이 읽지 않고 *INCLUDE 로 남기는 곡선과도
+    base_pt = R.cube_deck("*INCLUDE\nkeep.k\n")
+    d, rc, log = R.run("a214_pt", {"base.k": base_pt, "keep.k": "*KEYWORD\n" + tcurve(6, "kept") + "*END\n", "imp.k": imp(6)},
+                       imo.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode"))
+    check("[A214] 통과 인클루드 안 곡선 6 과 겹쳐도 ⚠️", rc == 0 and any("⚠️" in ln and "곡선류" in ln and "[6]" in ln for ln in log.splitlines()),
+          f"rc {rc} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213, a209, a210, a211, a196):
+    for f in (a208, a213, a209, a210, a211, a196, a214):
         if only and f.__name__ not in only:
             continue
         try:
