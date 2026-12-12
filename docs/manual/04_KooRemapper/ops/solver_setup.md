@@ -63,7 +63,7 @@ keep_dr_curves: false
 ### 주의사항
 
 - explicit op 자체엔 level 파라미터가 없다. `model`/`output`/`keep_dr_curves`만 받는다. (help)
-- `examples/explicit/level01.yaml`~`level12.yaml`는 이 explicit 복원 op이 아니라 별도 op인 **`stabilize`**(파일 내용이 `stabilize: explicit` + `level: 1~12`, 호출은 `KooRemapper stabilize levelNN.yaml`)용 예제다. explicit 복원 op과 혼동에 주의한다. **확인 필요**: explicit 복원 op에 별도 프리셋/level 체계가 있다는 근거는 없다. (examples/explicit/level01.yaml, examples/explicit/level12.yaml)
+- `examples/explicit/level01.yaml`~`level12.yaml`는 이 explicit 복원 op이 아니라 별도 op인 **`stabilize`**(파일 내용이 `stabilize: explicit` + `level: 1~12`, 호출은 `KooRemapper stabilize levelNN.yaml`)용 예제다. explicit 복원 op과 혼동에 주의한다. explicit 복원 op 에는 프리셋/level 체계가 없다 — 리더가 `level` 키를 읽지 않고(읽는 키는 위 표의 셋과 공통 `flatten_includes` 뿐이다) 모르는 키는 경고 없이 넘기므로 `level:` 을 적어도 결과가 같다. (examples/explicit/level01.yaml, examples/explicit/level12.yaml · KooRemapper 소스 `src/commands/implicit.cpp` 의 `runExplicit` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준)
 
 ### 개발 현황
 
@@ -265,7 +265,7 @@ REMAP 스텝. `params.op=ale`, `params.config={"ale_parts": [...], "fsi_pids": [
 | `pfac` | float | `0.1` | FSI penalty factor |
 | `detonation` | dict | (옵션) | `{pid, x, y, z, lt}`, tnt/c4 프리셋용 기폭점 |
 
-> **키 이름 주의**. 정본 §35 YAML 예시는 키를 `parts`/`preset`/`lagrangian_pids`로 적지만, 바이너리 help와 실제 예제 파일은 `ale_parts`/`material`/`fsi_pids`를 쓴다. help·examples 형식을 따른다. **확인 필요**(정본 §35 표기와 불일치). (help, examples/ale/*)
+> **키 이름 주의**. 예전 정본 §35 YAML 예시는 키를 `parts`/`preset`/`lagrangian_pids`로 적었지만, 바이너리가 파트·재료·FSI 파트로 읽는 키는 help·예제와 같은 `ale_parts`(항목 `pid`·`material`)/`fsi_pids` 뿐이다. 옛 이름을 읽는 곳이 없어 옛 이름만 쓰면 `YAML missing 'ale_parts' entries` 로 rc 1 이다. 지금 정본 §35 도 「v1.8.0 정정」으로 같은 이름을 쓴다. (help, examples/ale/* · KooRemapper 소스 `src/commands/ale.cpp` 의 `runAle` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준)
 
 ### 재료 프리셋 (14종)
 
@@ -303,7 +303,7 @@ ale_parts:
 
 - 프리셋 밀도/EOS 값은 t/mm/s → MPa 단위 기준이므로 모델 `.k` 단위계와 일치해야 한다. (help)
 - `detonation`은 tnt/c4 폭발물 프리셋에서만 유효하다. (help)
-- YAML 키 이름은 help/examples 형식(`ale_parts`/`material`/`fsi_pids`)을 사용한다(위 키 이름 주의 참조). **확인 필요**.
+- YAML 키 이름은 help/examples 형식(`ale_parts`/`material`/`fsi_pids`)을 사용한다 — 바이너리가 그 자리에서 읽는 이름은 이것뿐이다(위 키 이름 주의 참조 · KooRemapper 소스 `src/commands/ale.cpp` 의 `runAle`).
 
 ### 2026-10 정본 대조
 

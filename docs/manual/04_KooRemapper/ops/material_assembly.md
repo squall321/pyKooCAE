@@ -261,9 +261,9 @@ KooRemapper assemble config.yaml
 | `database` | `preset`(crash/drop/nve/all), `dt`, `dt_plot` | `*DATABASE_*` 출력 카드 일괄 삽입 | 정본 §39.20, `examples/assemble/al_cu_explicit.yaml` |
 | `matswap` | `bundle`, `pid`/`pids`/`swap_all` | 재료 번들 교체(위 matswap 참조) | 정본 §39.14, help, `examples/matswap/04_assemble_integration.yaml` |
 
-> **restack 필드 주의** — 예제·정본은 `target_pid` + `layers[].material_card`(인라인 MAT 카드) 형식을 쓴다. help `Usage:` 에는 `source_pid` + `layers[].{pid,secid,mid,hgid}` 형태도 표기되어 있어 레이어 지정 문법이 두 갈래로 보인다. 실제 REMAP 사용은 예제 형식을 따르고, `pid/secid/mid/hgid` 개별 지정 방식은 **확인 필요**.
+> **restack 필드 주의** — 예제·정본은 `target_pid` + `layers[].material_card`(인라인 MAT 카드) 형식을 쓴다. 예전에 help `Usage:` 에서 본 것으로 적었던 `source_pid` + `layers[].{pid,secid,mid,hgid}` 꼴은 소스가 읽지 않는다 — 레이어 지정 문법은 한 갈래이고, assemble 과 단독 restack 이 같은 키를 읽는다. op 키는 `target_pid`(assemble 은 `target_pids` · `pids` · `pid` 도 대상으로 받는다) · `direction` · `element_type` · `element_size` · `interface_contact` · `czm_normal`/`czm_shear` · `drop_height` · `pid_start` · `pid_refs`, 층 키는 `thickness` · `num_elements`(`nz`) · `element_type` · `title`(`name`) · `pid` · `czm_normal`/`czm_shear` · `material_card` 다. `source_pid` 는 offset 만 읽고, 층의 `secid` · `mid` · `hgid` 를 읽는 곳은 없다 — 층 PID 만 `layers[].pid` 로 못박을 수 있고 MID 는 `material_card` 의 mid 칸에서 정한다. 지금 `help restack` · `help assemble` 도 `target_pid` + `material_card` 꼴만 적는다(KooRemapper 소스 `src/assembly/AssemblyConfigReader.cpp` 의 `readString`, `src/commands/standalone_ops.cpp` 의 `runRestack` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
-정본 §39 에 나열되지만 이 페이지에서 별도 예제 근거를 확인하지 못한 하위 연산(각 인자 상세는 정본 참조, 미확인 필드는 **확인 필요**).
+정본 §39 에 나열되지만 이 페이지에 예제를 싣지 않은 하위 연산(각 인자 상세는 정본 참조). 연산마다 읽는 키는 KooRemapper 소스 `src/assembly/AssemblyConfigReader.cpp` 의 `readString`(연산 하위 키 분기)이, 값 검사는 같은 파일의 `validateOperation` 이 정한다. KooRemapper 저장소 `examples/` 에 `operations: - type: …` 꼴 예제가 있는 것은 indent · formstrain · tet10 · hex20/quad8/tria6 · refine(이 넷은 `examples/quadratic/`) · elform · disconnect · iga · offset 이고, warpage · matdb · wrap · update 는 그 꼴 예제가 없다(소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
 - `indent`(§39.5), `formstrain`(§39.6), `tet10`/`hex20`/`quad8`/`tria6` 2차 요소 변환(§39.7), `refine`(§39.8), `elform`(§39.9), `disconnect`(§39.10), `iga`(§39.11), `warpage`(§39.12), `offset`(§39.13), `matdb`(§39.15), `wrap`(§39.16), `update`(§39.18)
 
@@ -393,7 +393,7 @@ operations:
 
 - `output` 은 확장자 없는 접두사다. `.k` 와 `.dynain` 이 각각 생성된다. (근거: help Output)
 - 오퍼레이션 순서가 결과에 영향을 준다(응력 누적·ID 발급이 순차 진행). (근거: 정본 §39)
-- restack 레이어 지정 문법 이원화는 위 표 하단 주석 참조(**확인 필요**).
+- restack 레이어 지정 문법은 한 갈래다(`target_pid` + `layers[].material_card`, 층 PID 는 `layers[].pid`) — 위 표 하단 주석 참조.
 - 결과 덱(.k · .dynain · IGA include)에 `nan`/`inf` 가 하나라도 있으면 **파일을 쓰지 않고 rc=1** 이다: `출력 덱에 유한하지 않은 값(nan/inf)이 있습니다: <파일>:<줄> '<토큰>' — 출력 파일을 쓰지 않았습니다: <목록>`. 같은 경로에 있던 지난 실행 결과는 **지우지 않으므로 그 자리에 그대로 남는다** — 덱 날짜를 보고 새 결과로 오해하지 마라. 단독 op 도 같다.
 - 층·오퍼레이션의 `element_type` 은 `solid`/`tshell`/`shell` 만 받는다(대소문자 구분). 그 밖의 값은 rc=1 이고 출력이 없다 — 예전에는 조용히 `solid` 였다.
 
@@ -405,4 +405,4 @@ operations:
 
 ### 개발 현황
 
-**구현됨** — 정본 §39·help 에 최상위 키와 20여 개 하위 오퍼레이션이 명시되어 있고, `examples/assemble/`·`examples/replace_test/`·`examples/matswap/` 에 replace/squeeze/restack/generate/control/database/matswap/DR 동작 예제가 제공된다. 예제 근거가 없는 하위 연산의 개별 필드는 정본 §39 각 절을 참조하고, 미확인 필드는 **확인 필요**로 남긴다.
+**구현됨** — 정본 §39·help 에 최상위 키와 20여 개 하위 오퍼레이션이 명시되어 있고, `examples/assemble/`·`examples/replace_test/`·`examples/matswap/` 에 replace/squeeze/restack/generate/control/database/matswap/DR 동작 예제가 제공된다. 하위 연산의 개별 필드는 정본 §39 각 절과 소스 `src/assembly/AssemblyConfigReader.cpp`(`readString` · `validateOperation`)를 기준으로 한다(위 「하위 오퍼레이션(type)」 절의 끝 문단).

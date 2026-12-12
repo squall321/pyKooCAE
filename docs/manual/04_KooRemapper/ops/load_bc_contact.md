@@ -76,7 +76,7 @@ PID 10이 참여하는 tied 접촉 세그먼트를 자동 탐색해, 그중 z+ �
 
 ### 주의사항
 
-- 정본 §26 본문 표는 `type/nid/pid/dof/lcid` 형태의 노드/파트 ID 기반 구버전 스키마를 보여주나, v1.8.0 바이너리 help와 shipped 예제는 위 `part/mode/select/direction` 면-선택 스키마를 사용한다. 실제 실행 기준은 help·예제다.
+- 예전 정본 §26 본문 표는 `type/nid/pid/dof/lcid` 형태의 노드/파트 ID 기반 구버전 스키마를 보여 주었으나, 지금 정본 §26 도 v1.8.0 바이너리 help·shipped 예제와 같은 위 `part/mode/select/direction` 면-선택 스키마를 적는다. 실제 실행 기준은 help·예제다.
 
 ### 2026-10 정본 대조
 
@@ -142,8 +142,8 @@ PID 9 하단면(z-)은 z 방향만 구속하고, PID 11 상단면(z+)은 `xyz` �
 ### 주의사항
 
 - help의 `dof` 목록은 `all|x|y|z|xy|xz|yz`이나, 예제는 세 방향 병진 구속에 `xyz`도 사용한다(`boundary_partial.yaml`).
-- 정본 §27 본문 표는 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 형태의 노드 ID 기반 구버전 스키마를 보여주나, v1.8.0 help·예제는 위 `part/dof/select` 면-선택 스키마를 사용한다.
-- 바이너리의 `boundary` help 는 아직 `select: direction  # direction | all` 만 찍는데, 실제 허용값은 `direction`/`all`/`set` 이다. 위 표를 따르라.
+- 예전 정본 §27 본문 표는 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 형태의 노드 ID 기반 구버전 스키마를 보여 주었으나, 지금 정본 §27 도 v1.8.0 help·예제와 같은 위 `part/dof/select` 면-선택 스키마를 적는다.
+- 바이너리의 `boundary` help 도 이제 `select: direction  # direction | all | set` 과 `set_id` 를 찍는다(그 전 판은 `direction | all` 만 찍었다). 실제 허용값은 `direction`/`all`/`set` 이다(KooRemapper 소스 `src/main.cpp` 의 `printLegacyHelp` boundary 항목 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 - `rbe` 와 허용값이 다르다: `boundary` 는 `set` 을 받고 `rbe` 는 받지 않는다.
 
 ### 개발 현황
@@ -698,7 +698,7 @@ apptainer exec <sif> /opt/kooremapper/bin/KooRemapper hfdamp selective.yaml
 
 ### 개발 현황
 
-v1.8.0 바이너리에 구현됨(정본 섹션 없음. `--help`는 인자를 config 경로로 해석해 에러를 내므로, 호출형태·옵션은 `examples/hfdamp`와 `README` 기준).
+v1.8.0 바이너리에 구현됨(정본 §43.4. 호출형태·옵션은 `examples/hfdamp`와 `README` 기준 — 예전 판은 `--help` 를 config 경로로 읽어 에러를 냈고, 소스 v1.8.0 · 8daa2e9e(2026-12-04) 는 `hfdamp --help` · `help hfdamp` 로 도움말을 찍는다).
 
 ---
 

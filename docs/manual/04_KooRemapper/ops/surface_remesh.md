@@ -2,7 +2,7 @@
 
 솔리드에서 셸 표면을 뽑고, TET4를 재메시하고, CNRB를 솔리드로 바꾸고, 적층을 병합하고, 키워드를 제거하는 KooRemapper의 여섯 op에 대한 레퍼런스다.
 
-> 이 중 extract-surface·tetremesh·meshfix·merge·strip 5개는 `KooRemapper --help` 최상위 목록에 보이지 않는 숨은(hidden) op이고, cnrb2solid는 최상위 목록에 정식으로 등재된 명령이다. hidden op 5개는 op 이름만 주고 실행하면 고유한 Usage/YAML 스키마를 출력한다(help로 확인함).
+> 여섯 op 모두 지금 `KooRemapper --help` 최상위 목록의 `[표면·재메시]` 범주에 뜨고, `KooRemapper help <op>`(또는 `<op> --help`)로 상세 도움말을 찍는다. 예전 판에서 숨은(hidden) op 이던 extract-surface·tetremesh·meshfix·merge·strip 5개도 마찬가지다(README 「예전 판의 숨은 op 5종」 · KooRemapper 소스 `src/cli/HelpCatalogData.inc` 의 op 카탈로그와 `src/main.cpp` 의 `<op> --help` 분기 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
 ## 실행 형태 (공통)
 
@@ -25,7 +25,7 @@ KooRemapper는 `SmartTwinPreprocessor.sif` 안의 C++ CLI `/opt/kooremapper/bin/
 
 ### 용도
 
-솔리드 K파일에서 표면 셸을 추출한다. (help Usage 기준. 정본 섹션·예제 없음)
+솔리드 K파일에서 표면 셸을 추출한다. (help Usage · 정본 §43.7 기준. 예제는 KooRemapper 저장소 `examples/display_bent_prestress/README.md` 의 명령 줄과 assemble 꼴 `examples/iga/extract_surface_assemble_test.yaml`)
 
 ### 호출형태
 
@@ -49,11 +49,11 @@ REMAP 스텝: `params.op=extract-surface`, `params.argv=["<solid.k>", "<output_s
 |---|---|---|---|
 | `solid.k` | positional 1 | 예 | 입력 솔리드 K파일 |
 | `output_shell.k` | positional 2 | 예 | 출력 셸 K파일 경로 |
-| `--pid N` | 옵션 | 아니오 | 대상 파트 ID(플래그명 기준. 정확한 동작 확인 필요) |
+| `--pid N` | 옵션 | 아니오 | 이 파트의 솔리드 요소만 훑어 자유면을 뽑는다. 생략하면 모든 파트다. 그 파트에 요소가 없으면 `No solid elements found in PID N` 으로 rc 1 (소스 `runExtractSurface`) |
 | `--face top\|bottom\|all` | 옵션 | 아니오 | 추출할 면 선택(top/bottom/all) |
-| `--output-pid N` | 옵션 | 아니오 | 출력 셸에 부여할 파트 ID(플래그명 기준. 정확한 동작 확인 필요) |
+| `--output-pid N` | 옵션 | 아니오 | 산출 셸 파트 번호(기본 1). 솔리드 덱(인클루드까지)에 이미 있는 번호면 rc 1 이다 — 기본값 1 도 덱에 PID 1 이 있으면 거절된다. 새 번호에 `*PART` 와 `*SECTION_SHELL`(ELFORM 2 · NIP 2 · 새 SECID)을 짓고, MID 는 셸을 뽑은 솔리드 파트의 것이다(서로 다르면 rc 1 — `--pid` 로 한 파트만) (소스 `runExtractSurface`) |
 
-> 옵션 인자의 세부 의미는 정본 섹션·예제가 없어 help의 플래그 이름으로만 표기했다. 정확한 기본값·동작은 확인 필요.
+> 위 옵션의 기본값·동작은 KooRemapper 소스 기준이다(`src/commands/surface_extract.h` 의 `ExtractSurfaceOptions`, `surface_extract.cpp` 의 `runExtractSurface`, `src/main.cpp` 의 extract-surface 분기 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준). `--face` 기본은 `all`(옆면까지 모든 자유면)이고, `top`/`bottom` 은 자유면 중심 Z 가 그 요소 중심 Z 보다 큰지·작은지로 가른다. 이 판의 help `Usage:` 는 `[--thickness T]` 를 더 적는다 — 새 `*SECTION_SHELL` 의 두께 T1~T4 이고 없거나 0 이하면 rc 1 이라(2026-11-22 부터), 위 REMAP 예처럼 `--thickness` 없이 부르면 이 판에서는 rc 1 이다. Usage 에 없는 `--mid-surface`(윗면·아랫면 절점을 XY 로 짝지어 가운데 면 셸)도 받고, 모르는 옵션은 `Unknown option` 으로 rc 1 이다.
 
 ### 2026-10 정본 대조
 
@@ -61,7 +61,7 @@ REMAP 스텝: `params.op=extract-surface`, `params.argv=["<solid.k>", "<output_s
 
 ### 개발 현황
 
-v1.8.0 바이너리에 구현됨(help Usage 확인). 정본 문서 섹션과 예제 YAML은 없다.
+v1.8.0 바이너리에 구현됨(help Usage 확인). 정본은 §43.7, 예제는 위 「용도」 줄의 두 파일이다.
 
 ---
 
@@ -138,7 +138,7 @@ quality:
 
 ### 개발 현황
 
-v1.8.0 바이너리에 구현됨(help Usage·YAML 스키마 확인). 정본 문서 섹션은 없고 근거는 help 스키마다.
+v1.8.0 바이너리에 구현됨(help Usage·YAML 스키마 확인). 정본 §43.8 에도 절이 있고, 이 쪽 표의 근거는 help 스키마다.
 
 ---
 
@@ -323,7 +323,7 @@ PCA로 CNRB 노드 공분산 행렬을 고유값 분해해 실린더 축을 감�
 
 ### 개발 현황
 
-v1.8.0 바이너리에 구현됨(op 실행·예제 제공 확인). 정본 문서 섹션은 없고 근거는 concept 문서(`docs/cnrb2solid_concept.md`)와 예제 YAML이다.
+v1.8.0 바이너리에 구현됨(op 실행·예제 제공 확인). 정본 §43.3 에도 절이 있고, 이 쪽의 근거는 concept 문서(`docs/cnrb2solid_concept.md`)와 예제 YAML이다.
 
 ---
 
@@ -360,7 +360,7 @@ REMAP 스텝: `params.op=merge`, `params.config={config.yaml 내용을 dict로}`
 | `merge` | 리스트 | 병합 그룹 목록. 각 항목은 `pids`(합칠 PID 리스트)와 `name`(결과 파트 이름) |
 | `pid_refs` | `strict`(기본) / `warn` | 비운 PID·지운 요소·지운 노드를 가리키는 자리를 다 옮기지 못했을 때 `strict` 는 덱을 쓰고 **rc=1**, `warn` 은 같은 보고를 하고 rc=0. 아래 참조 이전 절 참고 |
 
-> help는 `Usage: KooRemapper merge <config.yaml>` 한 줄만 출력한다. 정본 섹션이 없어 위 스키마는 예제 YAML 한 개에서 확인한 범위이며, `direction`의 다른 값이나 추가 키 여부는 확인 필요.
+> 위 표는 예제 YAML 한 개에서 본 범위이고, 읽는 키 전체는 소스가 정한다(KooRemapper 소스 `src/commands/merge.cpp` 의 `mg_parseConfig` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준). `direction` 은 `x` · `y` · `z`(대소문자 무시, 기본 `z`), `method` 는 `voigt` · `reuss` · `vrh`(대소문자 무시, 기본 `vrh`)이고, 그 밖의 값은 `merge: unsupported direction '…'` · `merge: unsupported method '…'` 로 rc 1 이다. 표 밖 키로 `model` 의 다른 이름 `input`, `flatten_includes`, 그룹별 `layers`(합친 기둥을 적층 방향으로 다시 나눌 층 수, 기본 1 — 기둥의 요소 수를 넘지 않는다)가 있고, `output` 을 빼면 `<model 이름>_merged.<확장자>` 로 쓴다. 그 밖의 키는 알리지 않고 넘긴다. 지금은 help 도 사례와 주의를 함께 찍고, 정본 §43.9 에도 절이 있다.
 
 ### 예제
 
@@ -432,7 +432,7 @@ merge 는 합친 파트들의 요소를 지우고 **새 PID 하나**를 만든�
 
 ### 개발 현황
 
-v1.8.0 바이너리에 구현됨(help Usage 확인). 정본 섹션은 없고 근거는 예제 YAML(`examples/merge/`)이다.
+v1.8.0 바이너리에 구현됨(help Usage 확인). 정본 §43.9 에도 절이 있고, 이 쪽의 근거는 예제 YAML(`examples/merge/`)과 위 인자 표 아래 주석의 소스다.
 
 ---
 

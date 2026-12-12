@@ -66,7 +66,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 
 ### 주의
 
-- 호출형태는 help `Usage:` 기준(`<type> <output_prefix>`, box 하위명령, `bendtwist` 타입, `--dim-*` 옵션)이다. 정본 §8 은 `generate <type> [options] <output.k>` 형태와 `bendtwist`·box 하위명령이 빠진 예전 목록을 보여주므로 v1.8.0 은 help 를 따른다.
+- 호출형태는 help `Usage:` 기준(`<type> <output_prefix>`, box 하위명령, `bendtwist` 타입, `--dim-*` 옵션)이다. 예전 정본 §8 은 `generate <type> [options] <output.k>` 형태와 `bendtwist`·box 하위명령이 빠진 예전 목록을 보여 주었으나, 지금 정본 §8 은 help 와 같은 두 호출형태와 `bendtwist` 를 넣은 타입 목록을 적는다.
 - `generate box` 의 YAML 은 [YAML 설정 공통 규칙](../README.md#yaml-설정-공통-규칙)을 따른다: BOM 은 무시하고, 들여쓰기에 탭이 있으면 rc=1 (`[ERROR] [generate] YAML 들여쓰기에 탭을 쓸 수 없습니다 …`), `output` 의 상대 경로는 YAML 폴더 기준이다. `type` 모드는 YAML 을 받지 않는다.
 
 ### 개발 현황
@@ -140,11 +140,11 @@ flat 은 존별 `length`/`num_elements` 로 길이 방향 밀도를 배분하고
 
 ### 주의
 
-- YAML 스키마는 help(v1.8.0) 기준으로 `variable_density` + `elements_j/k` 구조다. 정본 §8 예시는 `zones:` 리스트(`id`/`nx`/`ny`/`nz`/`x_min`/`x_max`...) 형태를 보여주어 서로 다르다 — 현재 바이너리가 파싱하는 스키마는 help 형식이며, zones 형식 병행 지원 여부는 **확인 필요**.
+- YAML 스키마는 help(v1.8.0) 기준으로 `variable_density` + `elements_j/k` 구조다. 예전 정본 §8 예시는 `zones:` 리스트(`id`/`nx`/`ny`/`nz`/`x_min`/`x_max`...) 형태였으나 지금 정본 §8 은 help 형식으로 고쳐져 있다. zones 형식은 지원하지 않는다 — 리더가 `variable_density` 아래 이름이 정해진 다섯 존(`zone1_dense_start` · `zone2_increasing` · `zone3_sparse` · `zone4_decreasing` · `zone5_dense_end`)만 읽고 `zones` 를 읽는 곳이 없어, `zones:` 만 적은 flat 설정은 존 길이 합이 0 이 되어 `Invalid configuration: Total length must be positive` 로 rc 1 이 된다(KooRemapper 소스 `src/generator/YamlConfigReader.cpp` 의 `nodeToConfig`, `include/generator/VariableDensityConfig.h` 의 `validate` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
 ### 개발 현황
 
-**구현됨** — help 에 flat/curved 스키마와 옵션이 명시된다. 정본과 help 간 YAML 스키마 표기 차이는 위 주의 참조.
+**구현됨** — help 에 flat/curved 스키마와 옵션이 명시된다. 예전 정본의 `zones:` 표기와 그 지원 여부는 위 주의 참조(지금 정본 §8 은 help 와 같은 스키마다).
 
 ---
 
@@ -152,7 +152,7 @@ flat 은 존별 `length`/`num_elements` 로 길이 방향 밀도를 배분하고
 
 ### 용도
 
-배터리 셀(적층 `stacked` / 권취 `wound`) 모델을 YAML 설정에서 생성하고, 스웰링(swelling) 상태의 평형을 `CONTROL_DYNAMIC_RELAXATION` 으로 잡는 데크를 만든다(examples/battery/swell/*). 정본에는 없다.
+배터리 셀(적층 `stacked` / 권취 `wound`) 모델을 YAML 설정에서 생성하고, 스웰링(swelling) 상태의 평형을 `CONTROL_DYNAMIC_RELAXATION` 으로 잡는 데크를 만든다(examples/battery/swell/*). 정본에는 §43.1 로 실려 있다(키 표는 예제 관찰 기반).
 
 호출형태(examples/battery YAML 주석의 `Usage:` 및 help — 다음 인자를 battery config 파일로 여는 동작).
 
@@ -203,14 +203,14 @@ apptainer exec SmartTwinPreprocessor.sif \
 
 ### 주의
 
-- 정본에 없는 op 이므로 필드 정의는 예제 YAML 관찰에 근거한다. 예제에 등장하지 않는 추가 필드·기본값·검증 규칙은 **확인 필요**.
+- 위 표는 예제 YAML 관찰에 근거한다(정본 §43.1 의 키 표도 예제 관찰 기반이다). 읽는 키 전체와 기본값은 소스가 정한다 — 표 밖에도 `indenter.*` · `ground_plate.*` · `tabs.*` · `pcm.*` · `contact.*` · `materials.<층>.*` · `batch.*` · `no_fixture` · `no_impactor` · `target_thickness` 등을 읽고, 그 밖의 키는 알리지 않고 넘긴다. 기본값은 설정 구조체의 초기값이다(예: `model_type: stacked` · `mode: dent` · `output: battery`). 값 검사로는 `mode`(`dent` · `side` · `bare` · `swell` 밖이면 rc 1) · `model_type`(`stacked` · `wound` 밖이면 rc 1) · `contact.depth`(정수 0 이상이 아니면 rc 1) · (stacked) 탭을 지을 때 셀과 겹치지 않는 탭(rc 1)이 있고, `contact.soft` 는 덱에 쓰지 않고 경고만 한다(KooRemapper 소스 `src/commands/battery.cpp` 의 `parseBatteryConfig` · `buildBatteryDeck`, 기본값은 `src/battery/BatteryConfig.h` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 - help 는 config 파일 경로를 인자로 요구하며, 파일을 못 열면 `[ERROR] Cannot open battery config: ...` 로 실패한다(help).
 - **`output` 의 상대 경로는 YAML 폴더 기준이다**(2026-09-18 실행 확인). `KooRemapper battery cfg/b.yaml` 의 `output: bat_out` 은 `cfg/bat_out_tier0_phase1.k` 로 나간다 — 예전에는 작업 폴더에 떨어졌다.
 - **`dynain_file` 만은 경로 해석 대상이 아니다.** `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히고 KooRemapper 는 그 파일을 열지 않는다. 솔버가 산출 덱이 있는 폴더 기준으로 읽으므로, `dynain_file: ../state/my.dynain` 은 덱에도 `../state/my.dynain` 이 그대로 들어간다(2026-09-18 실행 확인). **산출 덱 옆에서 솔버가 찾을 이름**으로 적어라. 배치 체이닝(`use_dynain: true` + `batch.phases: [1, 2]`)에서 자동 계산되는 값도 같은 규칙이다.
 
 ### 개발 현황
 
-**구현됨** — stacked/wound 각각 다수의 동작 예제(examples/battery/swell/stacked, /wound)가 제공된다. 정본 문서화 및 help 필드 설명은 부재.
+**구현됨** — stacked/wound 각각 다수의 동작 예제(examples/battery/swell/stacked, /wound)가 제공된다. 정본 §43.1 에 절이 있으나 키 표는 예제 관찰 기반이고, help 는 필드 설명 대신 저장소 예제를 복사해 고쳐 쓰라고 안내한다 — 읽는 키 전체는 위 주의의 소스 근거를 본다.
 
 ---
 
@@ -218,7 +218,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 
 ### 용도
 
-스마트폰 스프링 접점 등 hex box 파트를 측정 힘-변위(force-deflection) 데이터에 캘리브레이션한 C형 쉘 스트립 클립으로 치환하고, 눌린(pressed) 상태로 `*INITIAL_STRESS_SHELL` 을 넣어 출력한다(help). 정본 명령 목록(§ 명령 개요, 155행)에는 한 줄 설명으로 등장하나 전용 섹션·config 필드 문서는 없다.
+스마트폰 스프링 접점 등 hex box 파트를 측정 힘-변위(force-deflection) 데이터에 캘리브레이션한 C형 쉘 스트립 클립으로 치환하고, 눌린(pressed) 상태로 `*INITIAL_STRESS_SHELL` 을 넣어 출력한다(help). 정본에는 §43.2 전용 절이 있다(키 표는 help·examples 요약).
 
 호출형태(help `Usage:`).
 
@@ -273,7 +273,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 - 강성은 닫힌 형식으로 풀며, 오차가 `tolerance` 를 넘으면 실패한다(help).
 - 곡선(`curve`) 캘리브레이션에서는 `operating_deflection`(설치 눌림량)이 필수다(examples/cclip/cclip_deck.yaml).
 - 출력 검증은 솔버 없이 `tools/cclip_check.py` 로 수행한다(help).
-- 정본 명령 목록에는 한 줄 설명만 있고 전용 섹션·config 필드 문서가 없어, 세부는 help 와 examples/cclip 근거. 그 외 필드·조합은 **확인 필요**.
+- 위 표는 help 와 examples/cclip 근거다(정본 §43.2 의 키 표도 같은 근거다). 읽는 키 전체는 소스가 정한다 — 표 밖에도 `report`(기본 `true`) · `attach_tol`(기본 0.1) · `material: {E, nu, rho, sigy}`(기본 BeCu 값) · `flatten_includes`, `calibration` 의 `calibrate`(`thickness` 기본 | `modulus` — `modulus` 는 클립의 `thickness` 필수) · `t_min` · `t_max`, 클립마다 `free_height` · `width` · `thickness` · `n_arc` · `n_flat` · `n_width` · `n_thick` · `elform`(기본 16) · `match_mass` · `keywords`(`auto: true` 가 파트 이름에서 찾을 낱말 목록 — 기본 목록을 바꾼다) · `profile.{flat_bottom, flat_top, radius, tip_rise}` 와 클립별로 덮어쓰는 `material` · `calibration` · `axis` · `open` 을 읽고, 그 밖의 키는 알리지 않고 넘긴다. 열거값은 `mode` · `stress_output` · `element` · `axis` 를 검사해 밖이면 rc 1 이고, `attach` 는 `cnrb` 가 아니면 · `open` 은 `-` 가 아니면 검사 없이 기본(`none` · `+`)처럼 다룬다(KooRemapper 소스 `src/commands/cclip.cpp` 의 `parseCclipYaml` · `runCclip`, 기본값은 `CcConfig` · `CcRule` · `CcCalib` · `CcMaterial` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
 ### 2026-10 정본 대조
 
@@ -281,7 +281,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 
 ### 개발 현황
 
-**구현됨** — help 에 config 스키마·동작·검증 도구가 명시되고, analytic/deck 예제(examples/cclip/cclip.yaml, cclip_deck.yaml)와 입력 생성용 gen_board.yaml 이 제공된다. 정본 문서화는 부재.
+**구현됨** — help 에 config 스키마·동작·검증 도구가 명시되고, analytic/deck 예제(examples/cclip/cclip.yaml, cclip_deck.yaml)와 입력 생성용 gen_board.yaml 이 제공된다. 정본은 §43.2(키 표는 help·examples 요약).
 
 ---
 

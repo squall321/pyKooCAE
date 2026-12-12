@@ -82,7 +82,7 @@ generate-var)이 같은 리더를 쓴다. 아래는 그 공통 규칙이다.
 
 > `boundary` 와 `rbe` 의 허용값이 서로 다르다. `boundary` 에는 `set` 이 있고 `all` 도 있지만,
 > `rbe` 에는 `set` 이 없다. 두 op 의 help 가 오랫동안 같은 `direction | all` 을 찍어 혼동을 키웠다
-> (바이너리의 `boundary` help 는 아직 `direction | all` 만 적어 실제와 다르다 — 위 표를 따르라).
+> (바이너리의 `boundary` help 도 이제 `direction | all | set` 을 적고 `rbe` 는 `direction | all` 만 받는다고 밝힌다 — KooRemapper 소스 `src/main.cpp` 의 `printLegacyHelp`, 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준. 그 전 판의 help 는 `direction | all` 만 적었다).
 
 ---
 

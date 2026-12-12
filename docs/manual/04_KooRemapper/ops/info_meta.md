@@ -100,7 +100,7 @@ K-파일을 읽어 파트별 기하 메트릭·재료·연결성(connectivity)�
 KooRemapper modelmeta <config.yaml>
 ```
 
-근거: `modelmeta` 는 별도의 `Usage:` help 줄을 출력하지 않는다. `--help` 를 붙여 실행하면 이를 config 파일 경로로 간주해 `[ERROR] [modelmeta] Cannot open config: --help` 로 실패하는데, 이 동작이 "첫 positional 인자 = config 파일" 임을 보여준다. 실제 호출 형태는 예제 YAML 헤더의 `KooRemapper modelmeta examples/modelmeta/modelmeta.yaml` 을 따른다.
+근거: help 가 `KooRemapper modelmeta <config.yaml>` 을 적는다(`KooRemapper help modelmeta` 또는 `modelmeta --help` — KooRemapper 소스 `src/cli/HelpCatalogData.inc` 의 카탈로그와 `src/main.cpp` 의 `<op> --help` 분기, 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준). 예전 판은 별도 `Usage:` 줄이 없어 `--help` 를 config 파일 경로로 읽고 `[ERROR] [modelmeta] Cannot open config: --help` 로 실패했다. 예제 YAML 헤더의 `KooRemapper modelmeta examples/modelmeta/modelmeta.yaml` 도 같은 꼴이다.
 
 ### config YAML 인자
 
@@ -115,11 +115,11 @@ KooRemapper modelmeta <config.yaml>
 | `material_db` | 생략 시 실행파일 옆 번들 DB | 재료 DB 경로. 상대 경로는 YAML 폴더 기준이지만 **번들 폴백이 없다**(matdb 의 `database` 와 다르다) |
 | `db_mid_fallback` | `false`(opt-in) | MID 일치 폴백. 로컬 MID 충돌 위험이 있어 명시적으로 켤 때만 사용 |
 
-`detect`/`gap_tol` 의 값은 예제에 설정된 값이며, 실제 내장 기본값 여부는 확인 필요. 그 밖의 키 존재 여부도 확인 필요.
+`detect`/`gap_tol` 의 표 값은 예제값이고, 내장 기본값은 `detect: false` · `gap_tol: 0.1` 이다. 표 밖 키로 `normal_angle`(기하 탐지에서 두 면의 법선이 이루는 각의 허용치, 기본 45 도 — 법선 방향의 앞뒤는 따지지 않는다)과 `max_edges`(접촉 카드로 낸 연결 엣지 상한, 기본 2000 — 넘으면 자르고 `connectivity.edges_truncated: true`)도 읽고, 그 밖의 키는 알리지 않고 넘긴다(KooRemapper 소스 `src/commands/modelmeta.cpp` 의 `MmConfig` · `mm_parseConfig` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
 ### 출력
 
-`output` 은 파일 이름이 아니라 **접두사**다(2026-09-18 실행 확인) — 뒤에 `_modelmeta.json` 이 항상 붙는다. `output: meta3` → `meta3_modelmeta.json`, 생략하면 `<model>_modelmeta.json`. **확장자까지 적으면 그대로 접두사가 되어** `output: meta5.json` → `meta5.json_modelmeta.json` 이 나온다. JSON 스키마의 상세 필드 구성은 확인 필요.
+`output` 은 파일 이름이 아니라 **접두사**다(2026-09-18 실행 확인) — 뒤에 `_modelmeta.json` 이 항상 붙는다. `output: meta3` → `meta3_modelmeta.json`, 생략하면 `<model>_modelmeta.json`. **확장자까지 적으면 그대로 접두사가 되어** `output: meta5.json` → `meta5.json_modelmeta.json` 이 나온다. JSON 최상위는 `model` · `conventions` · `parts` · `connectivity` 넷이다 — `model` 은 절점 · 요소 · 파트 수, 두 기준의 bbox(`bbox_*` 는 `*NODE` 전체 · `bbox_used_*` 는 요소가 쓴 절점), `orphan_nodes`, `second_order_solid_pids` 등, `conventions` 는 각 값을 무슨 기준으로 냈는지 적은 설명 글, `parts[]` 는 파트마다 `pid` · `title` · `elem_class` · `second_order` · `geometry_basis` 와 기하(`n_elems` · `bbox_min`/`bbox_max` · `area_ext` · `volume` · `proj` · `n_node` · `thickness` · `mass` · `edge_len` — 못 믿으면 `null` 과 `*_reason`), `material`(`mid` · 덱 원문 값 `kfile` · DB 매칭 `db` 또는 `null`), `connectivity` 는 `contact_edges` · `single_surface` · (`detect: true` 일 때만) `geometric_edges` · `contacts_total` · `unresolved_sides` · `unresolved_detail` · `edges_truncated` 다(KooRemapper 소스 `src/commands/modelmeta.cpp` 의 `runModelmeta` JSON 쓰기 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
 
 `material_db` 의 상대 경로는 [README §YAML 설정 공통 규칙](../README.md#yaml-설정-공통-규칙) 대로 YAML 폴더 기준이지만, **`matdb` 의 `database` 와 달리 번들 DB 폴백이 없다**(2026-09-18 실행 확인). `material_db: material_db.json` 이라고 이름만 적었는데 YAML 폴더에 그 파일이 없으면 번들로 넘어가지 않고 `[INFO] [modelmeta] Material DB: <YAML폴더>/material_db.json (0 entries)` 로 **재료 매칭이 전부 빠진 채 rc=0** 으로 끝난다 — 오류가 안 나므로 알아채기 어렵다. 키를 생략하거나 절대 경로를 써라. 생략하면 `<exe>/materials/` → `<exe>/../materials/` → 작업 폴더 `materials/` 순으로 찾는다(`matdb` 는 작업 폴더를 **먼저** 본다 — 탐색 순서도 다르다).
 
@@ -147,7 +147,7 @@ gap_tol: 0.2               # 탐지 갭 허용치 (모델 길이 단위)
 
 ### 주의사항
 
-- 정본에 없는 op 이므로, 위 인자표·동작은 help 동작과 단일 예제에서 유추한 것이다. 확인되지 않은 옵션·기본값은 실제 실행으로 검증할 것.
+- 정본 §43.5 가 있다(키 표는 예제값 기준). 인자표의 내장 기본값과 표 밖 키는 「config YAML 인자」 표 아래 문단에 소스 근거로 적었다.
 - `db_mid_fallback` 은 로컬 MID 충돌 위험 때문에 opt-in 이다. 근거 없이 켜지 말 것.
 - `model` 은 읽기 전용이다. `*INCLUDE` 는 닫힘 전체를 읽고, 못 읽은 인클루드와 따라가지 않는 변종(`*INCLUDE_TRANSFORM` 등)은 이름으로 경고한다(2026-10-16 전에는 한 단계만 따라갔고 `_TRANSFORM` 파일의 재질을 ID 오프셋 없이 그 번호 그대로 썼다).
 
