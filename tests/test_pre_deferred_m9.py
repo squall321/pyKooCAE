@@ -17,6 +17,7 @@
   [A196] (M7 발견·리뷰 M02) REMESH_TETRA *PID 에 같은 PID 를 두 번 적으면 두 번 리메시 → 한 번만 + ⚠️
   [A214] (M8 발견) IMPORT_MERGE_K 가져온 곡선 번호가 기준 덱 원문 곡선류와 겹쳐도 알림이 없었다 → 출력 그대로 + ⚠️(B52 전)
   [A193] (M7 발견) IMPORT_MERGE_K 가 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER 를 옮기지 못했다(🔴 rc 3) → TID·RWID·NSID 를 밀어 옮긴다
+  [A195] (M7 발견, 주석만) 리더 덤프의 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID DISPLAY 카드 머리 주석 → PID RO E PR
 
 실행: venv312/bin/python tests/test_pre_deferred_m9.py [항목…]   (항목 없으면 모두 — 예: a208)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … / 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …
@@ -437,9 +438,24 @@ def a193():
         "🔴" in ln and "TRANSDUCER" in ln for ln in log.splitlines()), f"rc {rc} " + log[-400:])
 
 
+
+# ── A195 _ID 꼴 FLAT_DISPLAY 덤프의 DISPLAY 카드 머리 주석 ─────────────────────────────────────────────────────────────
+def a195():
+    print("[A195] 리더 덤프(_dump.k)의 *RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID DISPLAY 카드 머리 주석이 PID RO E PR")
+    wall = ("*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID\n" + f10(7).rstrip() + "flatwall\n" + f10(0, 0, 0, 0.0, "1.0E+20")
+            + f10(0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0) + f10(1.0, 0.0, 0.0, 5.0, 5.0) + f10(90, "7.85E-09", 210000.0, 0.3))
+    d, rc, log = R.run("a195", {"model.k": R.cube_deck(wall)})
+    dump = R.read(d, "model_dump.k").splitlines()
+    i = next((k for k, ln in enumerate(dump) if ln.startswith("*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY_ID")), None)
+    blk = dump[i + 1:i + 11] if i is not None else []
+    hdr = [blk[k - 1] for k, ln in enumerate(blk) if k and ln.split()[:1] == ["90"]]
+    check("[A195] DISPLAY 카드(PID 90 …) 바로 위 주석이 'PID RO E PR'", rc == 0 and len(hdr) == 1 and hdr[0].split()[1:] == ["PID", "RO", "E", "PR"],
+          f"rc {rc} {blk}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a208)
-    for f in (a208, a213, a209, a210, a211, a196, a214, a193):
+    for f in (a208, a213, a209, a210, a211, a196, a214, a193, a195):
         if only and f.__name__ not in only:
             continue
         try:

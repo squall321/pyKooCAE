@@ -11066,7 +11066,8 @@ class RigidWallGeometricFlatDisplayID(DynaKeyword):
             formatted_elements = f"{str(parameters[3][0]):>10}{str(parameters[3][1]):>10}{str(parameters[3][2]):>10}{str(parameters[3][3]):>10}{str(parameters[3][4]):>10}\n"
             stream.write(formatted_elements)
             if len(parameters) > 4:
-                stream.write("$$    XHEV      YHEV      ZHEV      LENL\n")
+                # DISPLAY 카드(R16 Card 5 — PID RO E PR) — 예전엔 머리 주석을 카드 3 것(XHEV YHEV ZHEV LENL)으로 잘못 썼다(덤프만 — 미룬 일 A195)
+                stream.write("$$     PID        RO         E        PR\n")
                 formatted_elements = f"{str(parameters[4][0]):>10}{str(parameters[4][1]):>10}{str(parameters[4][2]):>10}{str(parameters[4][3]):>10}\n"
                 stream.write(formatted_elements)
 
