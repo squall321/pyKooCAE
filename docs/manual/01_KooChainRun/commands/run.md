@@ -130,7 +130,9 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
     다시 돌려도 같은 결과인 결정적 실패는 재시도하지 않는다 — health invalid, REMAP 출력의 `*PART` 없는 요소, 그리고 KMM 이
     입력·모델 오류로 일부러 멈춘 것(2026-12-01 A115: 출력 끝 줄이 종료 코드와 같은 `(종료 코드 1)`·요소 소실 `(종료 코드 3)` —
     예: ICPower 열물성 없음. 단계 KMM·ICPower pass1·pass2, `strict_accumulation` 의 DYNAIN_TO_INITIAL 모두). 실패 기록 `error` 에
-    KMM 알림 첫 줄과 표식 줄을 붙인다. 표식 없는 종료 코드 1(예외 traceback·메모리)·OS 오류(`[Errno …]`)는 예전처럼 재시도한다.
+    KMM 알림 첫 줄과 표식 줄을 붙인다. 표식 없는 종료 코드 1(예외 traceback·메모리)·OS 오류(`[Errno …]`, 또는 KMM 인클루드 읽기
+    오류처럼 `(<strerror>)` — `(Input/output error)`·`(Stale file handle)` 등, 2026-12-11 A206)는 예전처럼 재시도한다(NFS 순간 오류일 수
+    있다 — 예전엔 `[Errno` 만 봐 KMM 인클루드 읽기 EIO 를 결정적 실패로 보고 재시도하지 않았다).
     KMM 판 어긋남(`🔴 [KMM version skew]` — 스텝 설정의 `EndTimeTable`·`RigidAngularVelocity` 줄을 KMM 이 읽었다는 `[표식]` 이 출력에
     없음, 노드 KMM 이 v131 이하)도 같은 노드·같은 KMM 이면 다시 돌려도 같아 재시도하지 않는다(2026-12-01 A135 — 예전엔 단계를 두 번
     더 돌렸다). 실패 기록 `error` 에 `KMM 판 어긋남 — <키> 줄을 읽었다는 표식이 출력에 없다` 를 붙인다.

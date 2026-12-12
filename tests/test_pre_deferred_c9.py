@@ -31,6 +31,10 @@
          4-3 '또는 KCR_HEALTH=on')와 달랐다 — Designer 가 scenario.json "health": {} 를 버려 finish-step 이 없었고, KCR_HEALTH=on 만으로는
          _finish_step_command 가 줄을 넣지 않아 invalid 런이 .lock 을 받았다 → 빈 {} 도 runner_config 에, submit 셸 KCR_HEALTH=on 이면
          블록이 없어도 finish-step. health 없음·false·KCR_HEALTH 가 on 이 아닌 캠페인은 runner_config·배열 스크립트 바이트 그대로
+  [A206] (리뷰 r09) KMM 리더가 *INCLUDE 읽기 OSError 를 '(<e.strerror>)' 로 맺어 '[Errno' 가 없으면 A115 분류기(kmm_deterministic_failure)가
+         결정적 실패로 보아 NFS 순간 오류(EIO·ESTALE)도 재시도하지 않았다 → 분류기가 표식 줄 근처의 '(<strerror>)' 꼴(errno 표의 모든 글)도
+         OS 오류로 본다(KMM 은 손대지 않음 — 배포된 KMM 판도 그대로 맞는다). 판정: 첫 실행만 EIO 를 내는 실제 KMM 감싸개로 누적 러너
+         run_all 이 재시도해 completed, 분류기 단위(EIO·ESTALE·EACCES·[Errno] → 재시도, OS 글 없는 표식 → 결정적 그대로)
 """
 import json
 import os
@@ -438,6 +442,71 @@ def test_a205():
                       str(changed_lines(a, b))[:400])
 
 
+# ── [A206] KMM 인클루드 읽기 OS 오류(strerror 꼴)도 A115 분류기가 순간 오류로 — 재시도 ─────────────────────────
+EIO_LAUNCHER = r'''#!{py}
+# 시험 나무 KMM 소스를 부르되 첫 실행에서만 리더(ReadKeywordsfromFile)가 sub/parts.k 를 여는 순간 OSError(EIO) — NFS 순간 오류 흉내(리뷰 r09)
+import builtins, errno, os, runpy, sys
+GEN, MARK, CALLS = {gen!r}, {mark!r}, {calls!r}
+_real_open = builtins.open
+def _open(file, *a, **k):
+    f = file if isinstance(file, str) else None
+    if f and f.endswith(os.sep + "sub" + os.sep + "parts.k") and not os.path.exists(MARK):
+        if sys._getframe(1).f_code.co_name == "ReadKeywordsfromFile":
+            _real_open(MARK, "w").close()
+            raise OSError(errno.EIO, os.strerror(errno.EIO), f)
+    return _real_open(file, *a, **k)
+builtins.open = _open
+with _real_open(CALLS, "a") as fh:
+    fh.write(" ".join(sys.argv[1:]) + "\n")
+sys.path.insert(0, GEN)
+sys.argv = [os.path.join(GEN, "KooMeshModifier.py")] + sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
+
+def test_a206():
+    print("[A206] KMM 인클루드 읽기 순간 OS 오류 — KMM 이 '[Errno N]' 없이 '(<strerror>)' 로 맺어도 러너(A115 분류기)가 재시도한다")
+    t1.runner_env()
+    tools = Path(new_tmp("c9_a206_tools_"))
+    mark, calls = tools / "eio_once.mark", tools / "kmm_calls.txt"
+    kmm = tools / "kmm_eio.py"
+    kmm.write_text(EIO_LAUNCHER.format(py=PY, gen=str(CODE / "occProject" / "Generators"), mark=str(mark), calls=str(calls)))
+    os.chmod(kmm, 0o755)
+    tmp = new_tmp("c9_a206_")
+    user = t1.therm_user(tmp, ["C"], seq=("DROP",), angles=1)
+    user["simulation_params"].update(dict(t1.DROP_SIM))
+    user["environment_extra"] = {"koomeshmodifier_path": str(kmm)}
+    tmp, rcp, rc = t1.kcr_campaign("c9_a206", user)
+    head, rest = t1.model_stack().split("*NODE", 1)          # 본 파일(노드·요소) + 하위 폴더 인클루드 sub/parts.k(*PART·*SECTION·*MAT)
+    Path(tmp, "sub").mkdir(exist_ok=True)
+    Path(tmp, "sub", "parts.k").write_text("*KEYWORD\n" + head.replace("*KEYWORD\n", "") + "*END\n")
+    Path(tmp, "model.k").write_text("*KEYWORD\n*INCLUDE\nsub/parts.k\n*NODE" + rest)
+    R = t1.new_runner(rcp)
+    with t1.captured() as cap:
+        ok = R.run_all()
+    rec = next(iter(t1.runs_of(rc).values()), {})
+    n = len(read(calls).splitlines())
+    check("(1) 리뷰 r09 — 인클루드 읽기 EIO 한 번 → 러너가 재시도해 completed(KMM 2 번) · '결정적' 로그 없음 — 예전 KMM 1 번·failed",
+          ok is True and n == 2 and rec.get("status") == "completed" and "결정적" not in cap.text(),
+          f"run_all={ok} · KMM {n} 번 · status {rec.get('status')} · error {str(rec.get('error'))[:200]}")
+
+    from Runner.CumulativeScenarioRunner import kmm_deterministic_failure as kdf
+    p = f"{tmp}/sub/parts.k"
+    kmm_tail = f"🔴 *INCLUDE 파일을 읽을 수 없다: {p} (Input/output error) — 권한·경로를 확인할 것 (종료 코드 1)\n"
+    rows = {"strerror EIO": kdf(1, kmm_tail),
+            "strerror ESTALE": kdf(1, kmm_tail.replace("Input/output error", os.strerror(116))),
+            "strerror EACCES": kdf(1, kmm_tail.replace("Input/output error", "Permission denied")),
+            "[Errno 5]": kdf(1, kmm_tail.replace("(Input/output error)", "([Errno 5] Input/output error)"))}
+    check("(2) 분류기 — KMM 인클루드 OS 오류 꼴 '(<strerror>)'(EIO·ESTALE·EACCES)도 '[Errno' 꼴처럼 재시도 대상(None)",
+          all(v is None for v in rows.values()), str(rows))
+    det = {"파트 없음": kdf(1, "🔴 *PART 2 가 없다 — 덱을 확인할 것 (종료 코드 1)\n"),
+           "괄호 글": kdf(1, "🔴 Height 값이 틀렸다(숫자 아님) (종료 코드 1)\n"),
+           "요소 소실": kdf(3, "🔴 요소 12 개를 잃었다 (종료 코드 3)\n"),
+           "strerror 없는 인클루드": kdf(1, f"🔴 *INCLUDE 파일을 읽을 수 없다: {p} (알 수 없는 까닭) — 권한·경로를 확인할 것 (종료 코드 1)\n")}
+    check("  (2) 대조 — OS 오류 글이 없는 KMM 표식(입력 오류·괄호 안 한국어 글·요소 소실)은 예전처럼 결정적(재시도 없음)",
+          all(v for v in det.values()), str(det))
+
+
 # ── [A199·A204] submit·rerun 이 배열·잡을 낸 뒤(조절 기다림 밖) Ctrl-C — 낸 것은 jobs.json 에 ─────────────────────────
 class Interrupting:
     """가짜 Slurm 감싸개 — at 번째 sbatch 에서 KeyboardInterrupt(sbatch 가 도는 중 Ctrl-C). sbatch 마다 그 순간 jobs.json 글을 적어 둔다."""
@@ -658,7 +727,7 @@ def test_a199():
           code10 == 1 and "⏹" in out10 and res == ["1", "4", "7", "10"] and red_lines(out10), f"code={code10} {res} {out10[-500:]}")
 
 
-TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205}
+TESTS = {"A197": test_a197, "A202": test_a202, "A203": test_a203, "A199": test_a199, "A205": test_a205, "A206": test_a206}
 
 
 def main():

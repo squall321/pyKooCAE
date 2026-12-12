@@ -636,6 +636,13 @@ class KmmDeterministicError(RuntimeError):
 
 # KMM 이 일부러 멈출 때 🔴 알림을 맺는 표식 — 입력·모델 오류는 '(종료 코드 1)', 요소·카드 소실은 '(종료 코드 3)' 이고 그 코드로 끝난다
 _KMM_EXIT_MARK = re.compile(r"\(종료 코드 ([13])\)\s*$")
+# OS 오류 글(errno 표의 strerror) — KMM 리더의 *INCLUDE 읽기 오류는 '[Errno N]' 없이 '(<strerror>)' 로 맺는다(A206)
+_OS_ERROR_TEXTS = tuple(sorted({os.strerror(n) for n in errno.errorcode} - {""}, key=len, reverse=True))
+
+
+def _os_error_in(line):
+    """줄에 OS 오류가 보이는가 — '[Errno N] …'(str(OSError)) 또는 '(<strerror>)'(KMM 인클루드 읽기 오류 꼴, A206)."""
+    return "[Errno" in line or any(f"({s})" in line for s in _OS_ERROR_TEXTS)
 
 
 def kmm_deterministic_failure(returncode, stdout, stderr=""):
@@ -643,8 +650,8 @@ def kmm_deterministic_failure(returncode, stdout, stderr=""):
 
     KMM 은 입력·모델 오류로 멈출 때 🔴 알림의 끝 줄을 '(종료 코드 1)', 요소·카드 소실은 '(종료 코드 3)' 으로 맺고 그 코드로 끝난다 —
     같은 입력이면 다시 돌려도 같다. 보수적으로 종료 코드와 표식 숫자가 같고, 표식이 출력 끝(마지막 세 줄)에 있고, traceback·OS 오류
-    ([Errno …] — NFS 순간 오류일 수 있다)가 없을 때만 표식으로 본다. 그 밖의 실패(표식 없는 종료 코드 1 — 예외·메모리·파일 시스템,
-    신호로 죽음)는 None — 예전처럼 재시도한다."""
+    ([Errno …] 또는 '(<strerror>)' — NFS 순간 오류일 수 있다, A206)가 없을 때만 표식으로 본다. 그 밖의 실패(표식 없는 종료 코드 1 —
+    예외·메모리·파일 시스템, 신호로 죽음)는 None — 예전처럼 재시도한다."""
     if returncode not in (1, 3):
         return None
     out, err = stdout or "", stderr or ""
@@ -655,7 +662,7 @@ def kmm_deterministic_failure(returncode, stdout, stderr=""):
     for ln in reversed(tail):
         m = _KMM_EXIT_MARK.search(ln)
         if m and int(m.group(1)) == returncode:
-            if any("[Errno" in t for t in tail):
+            if any(_os_error_in(t) for t in tail):   # A206 — 예전엔 '[Errno' 만 봐 KMM 인클루드 EIO·ESTALE 을 결정적으로 봤다
                 return None
             head = next((t for t in reversed(lines) if t.startswith("🔴")), ln)   # 알림 첫 줄(무엇이 틀렸나) + 표식 줄
             return ln if head == ln else f"{head[:300]} … {ln[:300]}"
