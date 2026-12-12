@@ -9,27 +9,40 @@
 - `*LOAD_THERMAL_VARIABLE` — 전 노드 온도장 `T = tb + ts·f(t)`
 - `*MAT_ADD_THERMAL_EXPANSION` — 파트별 CTE
 
-현재 P1 범위에서는 `ThermalType=UniformChamber`(균일 챔버 온도)만 지원하며, IC 발열(`ICPower`, P2) 등은 미구현이다 (근거: `KooThermalLoad.py:32-35`). CTE 열응력은 double precision이 필요하므로 `*_mpp_d.sif`(double SIF) 사용이 전제다 (근거: `KooThermalLoad.py:6-7`, `KooDynaAdvancedModification.py:5128-5129`).
+`ThermalType` 은 `UniformChamber`(균일 챔버 온도 — 위 세 카드)와 `ICPower`(IC 발열 2-pass) 두 가지다. ICPower 는 같은 블록을 `Phase,thermal`(pass1 — `*CONTROL_SOLUTION` SOLN 1 열해석, `*CONTROL_THERMAL_SOLVER`·`*CONTROL_THERMAL_TIMESTEP`·`*MAT_THERMAL_ISOTROPIC`·`*INITIAL_TEMPERATURE_SET`·`*SET_SOLID` + `*LOAD_HEAT_GENERATION_SET_SOLID`)과 `Phase,structural`(pass2 — `*MAT_ADD_THERMAL_EXPANSION` + `*LOAD_THERMAL_D3PLOT`, 온도는 LS-DYNA 실행 줄 `T=` 의 pass1 d3plot)로 두 번 부르고, KooChainRun THERM 스텝은 한 스텝 안에서 두 패스를 자동으로 엮는다 (근거: `KooThermalLoad._apply_ic_power`·`_apply_ic_structural`, `CumulativeScenarioRunner._run_thermal_2pass`, 시험 `tests/test_thermal_chain.py` [1] ic1·ic2). CTE 열응력과 열해석은 double precision이 필요하므로 `*_mpp_d.sif`(double SIF) 사용이 전제다 (근거: `KooThermalLoad.py` 머리 주석, `KooDynaAdvancedModification.ThermalLoad`).
 
 ## 2. 입력 옵션 · 인자 (표)
 
-입력 .k 블록 `**ThermalLoad,<modeID>`에서 파싱되는 옵션 (근거: `KooMeshModifier.py:2319-2378`). 기본값은 동 블록의 `curOptions` 딕셔너리에서 발췌.
+입력 .k 블록 `**ThermalLoad,<modeID>`에서 파싱되는 옵션이다. 키 이름·기본값은 `KooMeshModifier --help THERMAL_LOAD`(정본, `occProject/Generators/KooCLIHelp/kmm_catalog.py`)와 같고, 근거 열이 비어 있으면 `KooMeshModifier.py` 의 `**thermalload` 파서 블록(`curOptions` 기본값)이 근거다.
 
 | 키워드 | 타입 | 기본값 | 의미 | 근거 |
 |---|---|---|---|---|
-| `ThermalType` | str | `UniformChamber` | 열하중 유형. P1은 `UniformChamber`만 지원 | `KooMeshModifier.py:2320,2366`; `KooThermalLoad.py:32-35` |
-| `BaseTempC` | float | `25.0` | 초기/기준 온도 [°C] (t=0) | `KooMeshModifier.py:2321,2368`; `KooThermalLoad.py:37` |
-| `TargetTempC` | float | `85.0` | 목표 온도 [°C] | `KooMeshModifier.py:2322,2370`; `KooThermalLoad.py:38` |
-| `RampTimeS` | float | `1.0e-3` | 램프 시간 [s] = 해석 종료시간(tFinal) | `KooMeshModifier.py:2323,2372`; `KooThermalLoad.py:39`; `KooDynaAdvancedModification.py:5136` |
-| `DT` | float | `1.0e-6` | explicit 출력/타임스텝 인자 | `KooMeshModifier.py:2324,2373`; `KooDynaAdvancedModification.py:5137` |
-| `DefaultCTE` | float | `1.7e-5` | 미지정 파트의 기본 열팽창계수 [1/K] (일반 금속 ~17e-6/K) | `KooMeshModifier.py:2327,2376`; `KooThermalLoad.py:57` |
-| `TempCurve` ... `EndTempCurve` | block `[t, factor]` | `[]` (빈 값) | 온도 곡선 직접 입력. 2점 이상이면 Base/Target/Ramp 기반 자동 램프를 무시 | `KooMeshModifier.py:2325,2345-2356`; `KooThermalLoad.py:42-48` |
-| `PartCTE` ... `EndPartCTE` | block `pid,cte` | `{}` (빈 값) | 파트별 CTE 지정 [1/K]. 미지정 파트는 `DefaultCTE` 적용 | `KooMeshModifier.py:2326,2347-2364`; `KooThermalLoad.py:83-87` |
+| `ThermalType` | `UniformChamber` \| `ICPower` | `UniformChamber` | 열하중 유형 — 균일 챔버 온도 / IC 발열 2-pass. 그 밖 값은 `NotImplementedError` | `KooThermalLoad.apply_thermal_load` |
+| `BaseTempC` | float | `25.0` | 초기/기준 온도 [°C] (t=0) | |
+| `TargetTempC` | float | `85.0` | 목표 온도 [°C] | |
+| `RampTimeS` | float | `1.0e-3` | 램프 시간 [s]. `TFinal` 이 없으면 해석 종료시간(ENDTIM)도 이 값 | `KooDynaAdvancedModification.ThermalLoad` |
+| `TFinal` | float | 없음(= `RampTimeS`) | ENDTIM. 유지(dwell) 구간을 두려면 `RampTimeS` 보다 크게 | 같은 곳, 시험 `tests/test_thermal_chain.py` [7] |
+| `DT` | float | `1.0e-6` | 출력 간격 — 아래 표 밑 설명 | `SetControlandDatabaseExplicit` |
+| `DTMIN` | float | 없음 | `*CONTROL_TERMINATION` DTMIN. 없으면 덱 값 그대로(덱에 카드가 없으면 1e-10) | `SetControlandDatabaseExplicit` |
+| `DefaultCTE` | float | `1.7e-5` | 미지정 파트의 기본 열팽창계수 [1/K] (일반 금속 ~17e-6/K) | |
+| `PartCTE` ... `EndPartCTE` | `pid,cte` 줄 | `{}` (빈 값) | 파트별 CTE 지정 [1/K]. 미지정 파트는 `DefaultCTE` 적용 | `KooThermalLoad.apply_thermal_load`·`_apply_ic_structural` |
+| `TempCurve` ... `EndTempCurve` | `시간,값` 줄 | `[]` (빈 값) | 온도 곡선 직접 입력. 2점 이상이면 Base/Target/Ramp 램프 대신 이 곡선을 쓴다. 값의 뜻은 `TempCurveMode` | `KooThermalLoad.apply_thermal_load` |
+| `TempCurveMode` | `factor` \| `absolute` | `factor` | factor = 0~1 배율(T = Base + (Target−Base)·f) / absolute = ℃ 절대온도(T = 0 + 1·f) | 같은 곳, 시험 `tests/test_thermal_chain.py` [7] |
 | `Ambient` ... `EndAmbient` | block `mode`·`h`·`temp_C`·`pids`·`TempCurve`(시간,온도)…`EndTempCurve` | `{}` (빈 값) | 환경 조건 — 대류(h·T∞) 또는 규정 온도, `pids` 가 없으면 전 파트 외피. 숫자가 아닌 값은 옵션 파일 이름·줄 번호(`opt.txt 17번째 줄`)와 함께 🔴 종료 코드 1 로 멈추고(예전엔 ValueError traceback), 칸이 모자란 `TempCurve` 줄은 그 점만 빼고 ⚠️ 한다(예전엔 말없이 뺐다, 2026-12-01 A134) | `KooMeshModifier.py` 의 `low == "ambient"` 블록 |
+| `RemoveCarriedVelocity` | `True` \| `False` | `True` | 앞 낙하·충격 단계에서 넘어온 초기속도를 지운다(열 스텝은 정적). 도움말 표에는 없는 키 | `KooDynaAdvancedModification._RemoveCarriedDynamicLoads` |
+| `Phase` | `thermal` \| `structural` | `thermal` | ICPower 만 — pass1 열해석 / pass2 구조(열응력) | `KooThermalLoad.apply_thermal_load` |
+| `AnalysisType` | `transient` \| `steady` | `transient` | ICPower 열해석 종류. `steady`(ATYPE 0)는 경고만 찍고 그대로 쓴다 — 경계(heat sink)가 필요하니 transient 권장 | `KooThermalLoad._apply_ic_power` |
+| `UnitSystem` | `SI` \| `tonmm` | `SI` | ICPower `Materials` 값의 단위. `SI` 면 rho kg/m³·hc J/(kg·K)·tc W/(m·K) 로 받아 덱 단위(ton-mm-s)로 rho×1e-12·hc×1e6·tc×1 바꾸고, `SI` 가 아닌 값(`tonmm`)이면 그대로 쓴다 | `KooThermalLoad._apply_ic_power` |
+| `InitialTemperatureC` | float | `25.0` | ICPower 초기 온도(`*INITIAL_TEMPERATURE_SET` NSID 0) | 같은 곳 |
+| `TimestepIts` / `TimestepTmax` / `TimestepDtemp` | float | 없음(카드 값 1.0 / 20.0 / 5.0) | `*CONTROL_THERMAL_TIMESTEP` ITS·TMAX·DTEMP (transient) | 같은 곳 |
+| `Materials` ... `EndMaterials` | `PID,rho,hc,tc[,cte]` 줄 | `{}` (빈 값) | ICPower 파트별 열물성(단위는 `UnitSystem`). pass1 은 셸·솔리드 파트마다 있어야 한다(5절 A39). `cte` 는 pass2 에서 `PartCTE`·`DefaultCTE` 보다 먼저 쓴다 | `_apply_ic_power`·`_apply_ic_structural` |
+| `HeatSources` ... `EndHeatSources` | `PID,발열W,부피mm3` 줄 | `[]` (빈 값) | ICPower 발열원 — q''' = W×1000/부피 [mW/mm³] 로 `*LOAD_HEAT_GENERATION_SET_SOLID`. 부피 0 이하·모델에 없는 파트·요소 없는 파트·TSHELL 파트면 종료 코드 1 | `_apply_ic_power`, 시험 `tests/test_v131_modes.py`(TSHELL) |
+| `DynainDynamicRelaxation` | `True` \| `False` | `False` | 다음 단계로 넘기는 열응력을 DR 로 안정화 — 5절 A40 | `KooDynaAdvancedModification.ThermalLoad` |
+| `DynainDynamicRelaxationNrcyck` / `…Tol` / `…Fctr` / `…Term` | 정수 / 실수 | DTI 기본(250·0.001·0.995) / Term = 이 단계 ENDTIM | 다음 단계 DR 의 NRCYCK·DRTOL·DRFCTR·DRTERM | 같은 곳 |
 
-블록 종료는 `**EndThermalLoad`(또는 `**end`)이며, `$`로 시작하는 줄은 주석으로 무시된다 (근거: `KooMeshModifier.py:2336-2339`). 알 수 없는 옵션 줄은 경고만 출력하고 무시한다 (근거: `KooMeshModifier.py:2377-2378`).
+블록 종료는 `**EndThermalLoad`(또는 `**end`)이며, 빈 줄과 `$`로 시작하는 줄은 건너뛴다. 알 수 없는 옵션 줄은 경고(`Warning: unknown ThermalLoad option line`)만 출력하고 무시한다.
 
-> 확인 필요: `DT` 옵션은 `KooDynaAdvancedModification.ThermalLoad`에서 `SetControlandDatabaseExplicit(tFinal, dt)`의 `dt` 인자로 전달되나, `apply_thermal_load`(KooThermalLoad.py)의 `option` 처리에는 `DT` 키가 없다. 즉 `DT`는 카드 emit이 아닌 control/database 설정에만 사용된다.
+`DT` 는 카드를 만들지 않고 출력 간격으로만 쓰인다 — `*DATABASE_BINARY_D3PLOT`(DT, NPLTC = ENDTIM/DT)·`*DATABASE_NODOUT`·`*DATABASE_ELOUT`·`*DATABASE_NCFORC`·`*DATABASE_BINARY_INTFOR` 의 간격이다(타임스텝이 아니다). ENDTIM(`TFinal`, 없으면 `RampTimeS`)과 함께 `SetControlandDatabaseExplicit` 에 넘어가 `*CONTROL_TERMINATION` ENDTIM 을 바꾸고, `DT` 나 ENDTIM 이 0 이면 control·database 를 건드리지 않는다 (근거: `KooDynaAdvancedModification.ThermalLoad`·`SetControlandDatabaseExplicit`).
 
 ## 3. 사용 예제
 
@@ -60,9 +73,31 @@ EndPartCTE
 
 `PartCTE` 블록은 옵션이 비어 있으면 생략된다 (근거: `CumulativeScenarioRunner.py:1305-1308`). 모드 등록 트리거는 `*Mode` 섹션의 `thermal_load`(대소문자 무관) 토큰이다 (근거: `KooMeshModifier.py:327-329`).
 
+ICPower pass1(열해석) 블록 — 값은 SI(rho kg/m³·hc J/(kg·K)·tc W/(m·K))이고 `UnitSystem,SI` 라 KMM 이 덱 단위(ton-mm-s)로 바꾼다. pass2 는 같은 블록을 `Phase,structural` 로 다시 부른다(KooChainRun THERM 스텝은 자동). 시험 `tests/test_thermal_chain.py` 의 ic1·ic2 와 같은 꼴이다.
+
+```
+**ThermalLoad,1
+ThermalType,ICPower
+Phase,thermal
+AnalysisType,transient
+UnitSystem,SI
+InitialTemperatureC,25
+DT,1e-05
+Materials
+1,1900,1200,0.3,1.8e-05
+2,2330,700,149.0,2.6e-06
+EndMaterials
+HeatSources
+2,2.0,50.0
+EndHeatSources
+**EndThermalLoad
+```
+
+이미 덱 단위(ton-mm-s — 강철이면 7.85e-09·4.6e+08·50 꼴)인 값을 넣을 때는 `UnitSystem,tonmm` 으로 적는다. 그 값에 `UnitSystem,SI` 를 적으면 한 번 더 바뀌어 TRO 7.85e-21·HC 4.6e+14 같은 카드가 써진다 (근거: `KooThermalLoad._apply_ic_power` 의 `rho_f`·`hc_f`).
+
 ### 3-2. scenario.json 매핑 (러너 경유)
 
-`mode == "THERM"` 분기가 위 .k 블록을 생성한다. 값 우선순위는 step별 `params` > `simulation_params.thermal` > 기본값의 3단계다 (근거: `CumulativeScenarioRunner.py:1286-1302`).
+`mode == "THERM"` 분기가 위 .k 블록을 생성한다. 값 우선순위는 조건(`thermal_conditions` 객체 → runner_config `scenario.doe_thermals`, 2026-12-01 A57) > 스텝별 `params`(`cumulative.step_params`) > `simulation_params.thermal` > 기본값이다 (근거: `CumulativeScenarioRunner` THERM 분기의 `_therm_get`, `KooChainRun --help THERM`).
 
 | scenario.json 키 | .k 블록 옵션 | 기본값 |
 |---|---|---|
@@ -70,11 +105,20 @@ EndPartCTE
 | `base_temp_C` (또는 `initial_temp_C`) | `BaseTempC` | `25` |
 | `target_temp_C` | `TargetTempC` | `85` |
 | `ramp_time_s` | `RampTimeS` | `1.0e-3` |
+| `tFinal` (또는 `tfinal`) | `TFinal` | 없음(줄을 쓰지 않음) |
 | `dt` | `DT` | `1.0e-6` |
+| `dtmin` (없으면 `simulation_params.dtmin`) | `DTMIN` | 없음 — 전역 `dynamic_relaxation` 이나 이 THERM 의 `dynamic_relaxation` 이 켜져 있으면 0.01. ICPower pass1 에는 쓰지 않는다 |
 | `default_cte_1_K` | `DefaultCTE` | `1.7e-5` |
 | `part_cte` ({pid: cte}) | `PartCTE` 블록 | `{}` |
+| `temp_curve` ([[t, 값], …]) · `temp_curve_mode` | `TempCurve` 블록 · `TempCurveMode` | 없음 |
+| `ambient` ({mode, h, temp_C, pids, temp_curve}) | `Ambient` 블록 | 없음 |
+| `remove_carried_velocity` | `RemoveCarriedVelocity` | 없음(KMM 기본 True) |
+| `dynamic_relaxation` (true \| {nrcyck, drtol, drfctr, drterm}) | `DynainDynamicRelaxation*` | 없음. ICPower pass1 에는 쓰지 않는다 |
+| `phase` | `Phase` | 러너가 pass 마다 `thermal`·`structural` 로 정한다(`_run_thermal_2pass`) |
+| `analysis_type` · `unit_system` · `initial_temperature_C` | `AnalysisType` · `UnitSystem` · `InitialTemperatureC` | `transient` · `SI` · `25` (ICPower 만) |
+| `materials` ({pid: {rho, hc, tc, cte}}) · `heat_sources` ([{part, power_W, volume_mm3}]) · `timestep` ({its, tmax, dtemp}) | `Materials` · `HeatSources` 블록 · `TimestepITS`·`TMAX`·`DTEMP` | 없음 (ICPower 만) |
 
-> 확인 필요: `Examples/` 하위에 THERMAL_LOAD를 직접 사용한 완성 scenario.json/입력 .k 예제 파일은 grep으로 발견되지 않았다. 위 예제는 러너 생성 템플릿(`CumulativeScenarioRunner.py`) 기반이다.
+시나리오 예제는 `Examples/thermal_shock_drop/` 에 있다 — `scenario_1_chamber_only.json`(UniformChamber), `scenario_2_icpower_only.json`(ICPower 2-pass, SI 물성), `scenario_3_shock_then_drop.json`(열충격 → 낙하), `scenario_4_chipheat_ambient_drop.json`(발열 + 환경 조건 → 낙하). ICPower 시나리오 틀은 `docs/thermal_icpower_scenario_TEMPLATE.json`·`docs/thermal_icpower_README.md` 다.
 
 ## 4. 동작 원리 (코드 근거)
 
@@ -86,7 +130,7 @@ EndPartCTE
    - `*DEFINE_CURVE`: `_alloc_lcid`로 기존 max+1 LCID 할당, `CreateDefineCurvewithID`로 램프 곡선(`A1=[0, ramp]`, `O1=[0, 1]`) 생성. `ts=ΔT=Target-Base`, `tb=Base` (`KooThermalLoad.py:62-70`, `49-54`). 「기존 max」 에는 KMM 이 읽지 않는 원문 곡선류(`*DEFINE_CURVE_FUNCTION`·`*DEFINE_TABLE(_2D·_3D)`·`*DEFINE_FUNCTION` 등)의 번호도 든다 — 아래 5절 A189.
    - `*LOAD_THERMAL_VARIABLE`: `CreateLoadThermalVariable(ts, tb, lcid, nsid=0)` — NSID=0 이므로 전 노드에 `T = tb + ts·f(t)` 적용 (`KooThermalLoad.py:72-75`; `KooLoad.py:864-868`).
    - `*MAT_ADD_THERMAL_EXPANSION`: 모델 내 모든 PID 순회, `PartCTE`에 있으면 지정값, 없으면 `DefaultCTE`로 `CreateAddThermalExpansionMaterial(pid, lcid=0, mult=cte)` 호출 (`KooThermalLoad.py:78-87`; `KooMaterial.py:1070-1074`).
-6. **control/database**: `RampTimeS`(tFinal)·`DT`로 `SetControlandDatabaseExplicit(tFinal, dt)` 호출 → `*CONTROL_TERMINATION`/`*CONTROL_TIMESTEP`/`*CONTROL_HOURGLASS` 등 explicit 카드 보존/생성 (`KooDynaAdvancedModification.py:5136-5139`, `1873-1902`).
+6. **control/database**: ENDTIM(`TFinal`, 없으면 `RampTimeS`)·`DT`·`DTMIN` 으로 `SetControlandDatabaseExplicit(tFinal, dt, dtmin)` 호출 → `*CONTROL_TERMINATION`/`*CONTROL_TIMESTEP`/`*CONTROL_HOURGLASS` 등 explicit 카드 보존/생성, `DT` 간격 `*DATABASE_*` 출력 (`KooDynaAdvancedModification.ThermalLoad`·`SetControlandDatabaseExplicit`).
 7. **출력 (RunDirectoryMode)**: `runDirectoryMode == True`일 때 `Run_<id>/` 폴더 생성, `ThermalSet.k` write + `Output/` 폴더 + `.done` 플래그 파일 작성 (VibrationLoad/DROP 결 답습) (`KooDynaAdvancedModification.py:5146-5177`). 비 RunDirectoryMode면 `<filePath>_therm.k`로 단순 write (`:5178-5179`).
 8. **산출 메타 (2026-12-01 미룬 일 A38)**: 덱 옆 `ThermalSet.json`(비 RunDirectoryMode 는 `<모델>_therm.json`)의 `scenario_mode` 가 `ThermalLoad` 이고 `thermal` 블록에 덱에 넣은 열 조건이 남는다 — UniformChamber: `base_temp_C`·`target_temp_C`·`ramp_time_s`·`temp_curve_mode`·`temp_curve`(덱에 쓴 곡선)·`load_thermal_variable`(tb·ts)·`default_cte_1_K`·`part_cte_1_K`(파트마다 실제 CTE), ICPower pass1: `phase` thermal·`analysis_type`·`unit_system`·`initial_temperature_C`·`materials_deck_units`(ton-mm-s TRO·HC·TC)·`heat_sources`(q)·`timestep`, pass2: `phase` structural·`part_cte_1_K`·`temperature_source`, 공통: `ambient`(있을 때)·`t_final_s`(ENDTIM)·`output_dt_s`. 예전엔 자리표시 `%DROP%` 그대로이고 온도·CTE 가 없어 산출물만으로 열 조건을 되짚을 수 없었다. 덱은 바이트 그대로다 (`KooThermalLoad.apply_thermal_load` 반환값).
 
@@ -103,9 +147,9 @@ EndPartCTE
 - **환경 조건(Ambient)은 다음 단계로 넘기지 않는다 (2026-12-12 미룬 일 A190)**: RunDirectoryMode 구조 pass(UniformChamber — ICPower pass1 은 이월 입구가 없다)의 `DynamicRelaxation/dynaintoinitial.txt` 에 이 단계가 만든 환경 조건 카드를 적는다 — 대류면 `*RemoveConvectionBoundarybySetID`·`*RemoveSegmentSetbyID`(외피 세그먼트 셋 `Ambient_PID<n>`), 규정 온도면 `*RemoveTemperatureBoundarybySetID`·`*RemoveNodeSetbyID`(외피 절점 셋), 환경 온도 곡선이 있으면 `*RemoveCurvebyID`(`Ambient_temp_curve`). 두 경계 카드에는 번호 칸이 없어 가리키는 셋 번호로 적는다. 누적 러너가 그 파일로 DYNAIN_TO_INITIAL 을 돌리면 다음 단계 덱(`ThermalSet_dti.k`)에서 그 경계·셋·곡선이 빠진다(셋·곡선은 남은 카드가 쓰지 않을 때만). 예전엔 넘어가 THERM → THERM 둘째 단계부터 대류(규정 온도)가 두 번 걸렸고 — 다음 단계 덱의 시간은 0 부터 다시 가 앞 단계 환경 온도 곡선이 처음부터 다시 걸린다 — THERM → DROP 낙하 덱에도 남았다(그 뒤 THERM 열해석에서 되살아나 겹쳤다). 낙하·충격·진동은 구조 해석이라 열 경계를 쓰지 않는다(R16 `*BOUNDARY_CONVECTION` 「for a thermal analysis」, `*BOUNDARY_TEMPERATURE` 「In a structural-only analysis, use *LOAD_THERMAL_OPTION」) — 낙하 단계 온도 유지(`ThermalCarry` hold_temperature)는 램프 곡선의 `*LOAD_THERMAL_VARIABLE` 로 하고 그 곡선은 그대로 넘긴다. 사용자 원문 열 경계(다른 셋)는 그대로 두고 DTI 가 ⚠️. Ambient 가 없으면 파일이 예전 그대로다. 옛 판이 만든 `_dti.k` 에 이미 넘어온 환경 조건은 지우지 못한다(한계).
 - **double precision SIF 필수**: 단정밀(single) 빌드는 thermal을 거부하므로 scenario.json `environment`의 LS-DYNA SIF는 `*_mpp_d.sif`여야 한다 (`KooThermalLoad.py:6-7`; `KooDynaAdvancedModification.py:5128-5129`).
 - **explicit only**: implicit 경로는 MPP_d 빌드의 `MPI_Comm_dup` 결함으로 회피하고 explicit 구조해석을 사용 (`KooThermalLoad.py:6`).
-- **균일 온도 가정**: 전 노드 동일 ΔT (NSID=0) — 비균일 발열 분포(T2/T3)는 본 모드 범위 밖 (`KooThermalLoad.py:72-75`; PLAN 문서 `docs/PLAN_ThermalStress_Automation.md:55-58`).
+- **균일 온도 가정(UniformChamber)**: 전 노드 동일 ΔT (NSID=0). 비균일 발열 분포(T2/T3)는 같은 모드의 `ICPower` 로 다룬다 (`KooThermalLoad.apply_thermal_load`·`_apply_ic_power`).
 - **파트 존재 필수**: 모델에 파트가 없으면 `ValueError` (`KooThermalLoad.py:80-82`).
-- **TempCurve 의미 모호**: 곡선이 factor(0~1)인지 절대온도인지 분기는 있으나, 코드상 `ts/tb`는 항상 `Target-Base`/`Base`로 환산되어 emit된다. 절대온도 곡선 입력 시 의도와 다를 수 있음 — 확인 필요 (`KooThermalLoad.py:42-54`).
+- **TempCurve 값의 뜻은 `TempCurveMode` 가 정한다**: `factor`(기본)면 곡선 값을 0~1 배율로 보고 `ts = Target − Base`, `tb = Base` 로, `absolute` 면 ℃ 절대온도로 보고 `ts = 1`, `tb = 0` 으로 `*LOAD_THERMAL_VARIABLE` 을 쓴다. 절대온도 곡선을 넣을 때는 `TempCurveMode,absolute` 를 함께 적을 것 — 빠뜨리면 배율로 읽혀 온도가 틀린다 (`KooThermalLoad.apply_thermal_load`, 시험 `tests/test_thermal_chain.py` [7]).
 
 ## 6. 개발 현황
 
@@ -117,4 +161,4 @@ EndPartCTE
 - 매뉴얼 dev_status에도 "구현됨"으로 등재 — `THERMAL_LOAD | 구현됨 | A:5124 ThermalLoad(LOAD_THERMAL_VARIABLE+CTE). git 177e332. M:2876/2453` (`docs/manual/02_KooMeshModifier/dev_status.md:182`).
 - 커밋 `177e332`("고온 열응력(THERMAL_LOAD) 자동화")로 도입, e2e PASS가 git 메시지에 명시된 모드로 분류됨 (`dev_status.md:201,210`).
 
-단, P1(T1 균일온도)만 구현이고 P2/P3(IC 발열 2-pass, 열응력→낙하 누적)은 PLAN 단계로 남아 있다 (`docs/PLAN_ThermalStress_Automation.md:497-531`).
+P2/P3 도 구현됐다 — IC 발열 2-pass(`ICPower`, KooChainRun `_run_thermal_2pass`)와 열응력 → 낙하 누적(THERM 구조 pass 의 dynain·`dynaintoinitial.txt` 이월, 시험 `tests/test_thermal_chain.py` [2]·[3]·[5]·[9], `tests/test_pre_deferred_t1.py`). ICPower pass1→pass2 는 클러스터 완주 기록이 있다(`docs/thermal_shock_drop/REQUIREMENTS.md` 1절). 온도장 자체는 다음 단계로 넘어가지 않는다(5절 A41). 이 밖의 덱 수준 변화(A40 DR 안정화 등)의 LS-DYNA 실행 확인은 라이선스 만료로 남아 있다(C-1).

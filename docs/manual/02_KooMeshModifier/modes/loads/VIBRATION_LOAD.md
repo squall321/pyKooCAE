@@ -207,4 +207,4 @@ EndPartList
 
 **구현됨** — 입력 파싱(`KooMeshModifier.py:324-326, 2234-2313`), 디스패치(`:2873-2875`), Generate 위임(`:2447-2451`), 카드 적용/출력(`KooDynaAdvancedModification.py:5072-5122`), 핵심 로직(`KooVibrationLoad.py:18-137`), emit(`KooLoad.py:858-862, 141-176`)이 모두 존재하고, `Examples/vibration_load/`에 3개 실행 예제 + README가 갖춰져 있음.
 
-참고(확인 필요): git 로그상 KooChainRun 진동 워크플로우 연동(`mode: vibration`) 흔적이 있으나, KooChainRun 소스 레벨의 진동 모드 연동 코드는 본 조사 범위(KooMeshModifier 측)에서 직접 확인하지 못함. KooChainRun 연동 부분은 별도 확인 필요.
+KooChainRun 연동: 시나리오 `cumulative.mode_sequence` 의 `VIBRATION`(또는 `VIB`) 스텝이 `vibration_source`(explicit_factors·per_cap·circuit_group·cap_combination·curve_library·node_set·segment_set)를 이 모드의 `**VibrationLoad` 블록으로 만든다 — 러너 `CumulativeScenarioRunner` 의 `VIBRATION`/`VIB` 분기 → `StepConfigBuilder.build_vibration_load_config`, 시나리오 키는 `KooChainRun --help VIBRATION`. 시험 `tests/test_vibration_regression.py`(R4 Designer 분기·R7 `Examples/vibration_source` 예제를 KMM 이 모르는 줄 없이 파싱·R8 덱 바이트 대조)와 `tests/test_pre_deferred_v1.py` 가 이 길을 본다. 진동 응답의 LS-DYNA 실행 확인은 라이선스 만료로 하지 못했다(C-1).
