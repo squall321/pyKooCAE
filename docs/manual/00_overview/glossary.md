@@ -132,4 +132,4 @@ deck 전반에서 `[tonne, mm, s, MPa]` 단위계를 사용한다(`Runner/StepCo
 - tied contact 카드 `occProject/Generators/KooCAEManager/KooContact.py`
 - CLI prepare/submit/status/collect `KooChainRun`
 
-근거: 위 4장의 file:line 인용 전체. 단, 일부 항목(robust_contact 의 SINGLE_SURFACE 교체 등 tied 면 제외 로직)은 KooMeshModifier 측 상세 구현으로 본 용어집 범위 밖이며, 해당 동작은 별도 모듈 문서에서 다룬다 — 본 페이지에서는 **확인 필요** 로 남긴다.
+근거: 위 4장의 file:line 인용 전체. 단, robust_contact(Tied 면을 뺀 Segment Set 으로 SINGLE_SURFACE 를 다시 만들고 SOFT=2·DEPTH=3 을 강제)의 상세는 KooMeshModifier 쪽이라 이 용어집에서는 다루지 않는다 — 정본은 도움말 `KooMeshModifier --help DROP_ATTITUDE` 의 `RobustContact`·`RobustContactTolerance` 와 [DROP_ATTITUDE.md](../02_KooMeshModifier/modes/drop_impact/DROP_ATTITUDE.md) 의 같은 행·`TiedOptions.*` 행이고, 시험은 `tests/test_pre_deferred_m3.py` [A36](맞물리지 않은 메시의 Tied 면)·`tests/test_v131_review.py` [R8](여러 각도의 Run 폴더)이다.

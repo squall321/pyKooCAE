@@ -156,11 +156,12 @@ SIF는 빌드 스크립트 산출물이 아니라 compute node `/opt/apptainers/
 
 - 4개 빌드 스크립트 모두 존재·동작:
   - `build_all_python312.sh`, `build_KooChainRun_python312.sh`, `build_without_automatedmodeller.sh` — 프로젝트 루트 확인.
-  - `build_automatedmodeller_python312.sh` — `occProject/Generators/` 에 존재(루트 아님). 지시문의 경로(루트)와 다름 → **확인 필요: 문서에서는 실제 경로 `occProject/Generators/build_automatedmodeller_python312.sh` 로 표기함.**
+  - `build_automatedmodeller_python312.sh` — 루트가 아니라 `occProject/Generators/` 에 있다(`git ls-files`). 이 문서는 그 실제 경로 `occProject/Generators/build_automatedmodeller_python312.sh` 로 적는다.
 - 배포 대상 두 곳 실재 확인: `appt313/opt/SmartTwinPreprocessor/{bin,lib,Library}`, `/data/SmartTwinPreprocessor/{bin,lib}` (3모듈 바이너리·symlink 존재).
 - `venv312` (Python 3.12.12) 실재.
 - SIF 역할은 코드 기본값(`Runner/PostprocessShellGenerator.py:28`)과 문서(`docs/FullAngleDrop_HPC_Workflow.md:23-24`)로 교차 확인.
 
-**확인 필요 항목:**
-- `Library/OCC` 는 루트에 없음 — OCC `.so` 가 Nuitka standalone 에 이미 포함되는지 여부는 스크립트 주석상의 추정(`build_all_python312.sh:200`)이며 실제 standalone 내용 검증은 안 함.
+**예전 판이 열어 둔 항목과 범위 밖**
+
+- `Library/OCC` 는 루트에 없다(루트 `Library/` 에는 `gmsh-4.14.1-Linux64`·`Evolver` 만). 배포된 standalone 을 보면(2026-12-12, `/data/SmartTwinPreprocessor/lib/KooMeshModifier/`) pythonOCC 바인딩 `OCC/Core/_*.so`(312 개)는 Nuitka 가 넣었지만 OCCT 네이티브 라이브러리(`libTK*.so`)는 들어 있지 않다 — 바인딩의 RPATH 는 `$ORIGIN/..:$ORIGIN` 뿐이라 실행 환경의 `LD_LIBRARY_PATH` 에서 찾는다. SIF 안에서는 `LD_LIBRARY_PATH` 첫 자리 `/opt/opencascade-7.9.0/lib` 에 `libTKernel` 이 있다(`apptainer exec --no-home …SmartTwinPreprocessor.sif`). 그래서 스크립트 주석(`build_all_python312.sh` 의 OCC 복사 블록 — 「standalone 에 이미 포함되었을 수 있음」)은 바인딩에만 맞고, SIF 밖 호스트에서 바이너리를 직접 돌리려면 OCCT 7.9 라이브러리 경로를 `LD_LIBRARY_PATH` 에 넣어야 한다.
 - SIF 파일 자체(`*.sif`)는 이 빌드 스크립트들이 만들지 않으며, 본 문서의 빌드 흐름 범위 밖이다(SIF 빌드/배포는 별도 도구: `docs/FullAngleDrop_HPC_Workflow.md:33`).

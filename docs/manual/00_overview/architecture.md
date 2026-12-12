@@ -191,7 +191,7 @@ ODBCADManager/PackageGenerator 로 패키지 정의(.txt)를 STEP 으로 생성 
 
 ## 5. 주의사항 · 한계
 
-- **3개 SIF 분리 필요**: 전처리(`SmartTwinPreprocessor.sif`), 솔버(`LSDynaBasic_*.sif`), 후처리(`SmartTwinPostprocessor.sif`) 가 각각 별도이며 scenario.json 의 `apptainer_sif`/`lsdyna_apptainer_sif`/`postprocess.sif_path` 로 지정해야 한다 (`Examples/scenario_examples/impact_cylinder_8pi.json:12-15`,`:77`). 현재 호스트에 존재 확인된 SIF 는 `/opt/apptainers/SmartTwinPostprocessor.sif` 뿐이며 `SmartTwinPreprocessor.sif`/`LSDynaBasic_*.sif` 의 실제 배치 경로는 **확인 필요**(설정 파일에는 `/opt/apptainers/` 로 명시).
+- **3개 SIF 분리 필요**: 전처리(`SmartTwinPreprocessor.sif`), 솔버(`LSDynaBasic_*.sif`), 후처리(`SmartTwinPostprocessor.sif`) 가 각각 별도이며 scenario.json 의 `apptainer_sif`/`lsdyna_apptainer_sif`/`postprocess.sif_path` 로 지정해야 한다 (`Examples/scenario_examples/impact_cylinder_8pi.json:12-15`,`:77`). 2026-12-12 헤드 노드에는 `/opt/apptainers/` 에 `SmartTwinPreprocessor.sif`·`SmartTwinPostprocessor.sif`(+ GUI 변종)가 있고 `LSDynaBasic_*.sif` 는 `/data/apptainers/` 에 있다(`ls`). 예제 설정의 `/opt/apptainers/LSDynaBasic_*.sif` 는 잡이 도는 **계산 노드**의 경로다 — SIF 는 클러스터 쪽 배포 스크립트(`deploy_apptainers.sh`)가 노드의 `/opt/apptainers/` 에 놓는다. 계산 노드에 그 파일이 실제로 있는지는 노드 VM 이 꺼져 있어 확인 필요(C-2).
 - **KooMeshModifier 는 SIF 내부 실행 전제**: `Library/OCC` 등 외부 런타임 의존성 때문에 단독 호스트 실행 시 LD_LIBRARY_PATH 설정이 필요하다 (`occProject/Generators/KooMeshModifier.py:21-33`).
 - **KooAutomatedModeller 는 IP/라이선스 게이트**: 등록된 IP 화이트리스트 및 만료일(2027-12-31) 체크가 있어 미등록 IP 에서는 종료된다 (`occProject/Generators/KooAutomatedModeller.py:342-389`). 또한 배포 빌드 스크립트에서 자동 배포되지 않는 경우가 있다 — 배포 범위는 `00_overview/install_build.md` 참조.
 - **누적 체이닝은 dynain 의존**: step 간 연결은 LS-DYNA 가 정상 종료해 `dynain` 을 생성해야 성립한다. 미생성 시 다음 step 입력이 비어 실패 (`Runner/CumulativeScenarioRunner.py:343-362`,`:1092-1101`).
@@ -202,8 +202,8 @@ ODBCADManager/PackageGenerator 로 패키지 정의(.txt)를 STEP 으로 생성 
 **구현됨 (부분적으로 계획 모드 혼재).**
 
 근거:
-- KooChainRun 9개 서브커맨드 모두 핸들러 연결 (`KooChainRun:325-345`, prepare/submit/run/status/collect/stop/rerun/diagnose/postprocess).
-- KooMeshModifier 30+ 모드 파싱 및 적용 루프 구현 (`occProject/Generators/KooMeshModifier.py:244-335`,`:2783-2784`).
+- KooChainRun 25개 서브커맨드 모두 핸들러 연결 (`KooChainRun` 의 `main` 디스패치 — 목록은 `KooChainRun --help commands`, 도움말 카탈로그 대조는 `tests/test_cli_help.py` [KCR] — 하이픈 든 이름 다섯은 그 정규식이 잡지 못한다). 예전 판의 「9개」 는 낡은 표기다.
+- KooMeshModifier 33 모드 파싱 및 적용 루프 구현 (`occProject/Generators/KooMeshModifier.py` 의 `GenerateModifiedFile` 분기 — 등록 모드와 도움말 카탈로그가 같은지는 `tests/test_cli_help.py` [KMM]).
 - KooAutomatedModeller ODB++→STEP→다중포맷 익스포트 구현 (`occProject/Generators/KooAutomatedModeller.py:148-160`).
 - 3개 바이너리 모두 `/data/SmartTwinPreprocessor/bin/`, `/opt/SmartTwinPreprocessor/bin/` 에 심볼릭 링크로 배포 확인됨 (`ls /data/SmartTwinPreprocessor/bin/`).
-- **계획/미확인 요소**: `REMESH_TETRA` 등 일부 모드는 프로젝트 메모리상 진행 중 항목으로 표기되어 성숙도 **확인 필요**. 전처리/솔버 SIF 의 실제 호스트 경로도 **확인 필요**.
+- **예전 판이 「계획/미확인」 으로 적은 두 항목**: `REMESH_TETRA` 는 구현돼 있다(`occProject/Generators/KooCAEManager/KooTetraRemesher.py`, 도움말 `KooMeshModifier --help REMESH_TETRA`). 작은 덱을 실제로 리메시하는 시험이 있다(`tests/test_pre_deferred_m3.py` [A35]·`m5` [A106]·`m6` [A161]·`m7` [A170]·`z2` [A141]) — 「진행 중」 은 낡은 표기다. 리메시한 덱을 LS-DYNA 로 돌린 확인은 C-1(라이선스 만료)로 남는다. SIF 경로는 5절과 같다 — 헤드는 확인했고 계산 노드는 C-2.
