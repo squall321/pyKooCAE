@@ -8,6 +8,7 @@
         (REMESH_TETRA 의 gmsh 실패는 이미 rc 1 — 미룬 일 A161)
   [A245] *HOURGLASS 빈 QM 을 0.100 으로 썼다(R16 Remark 7 — *CONTROL_HOURGLASS QH 가 0 이 아니면 뜻이 바뀜) → 빈 칸 그대로
   [A246] DROP_ATTITUDE OffsetDistance 키가 없으면 KeyError traceback → 도움말 정본이 필수라 한국어 🔴 와 rc 1(값 없는 키는 예전처럼 1e-9)
+  [A247] PART_VALIDATION_SPLIT 검증 덱 *LOAD_BODY_Z 가 LCID 0(R16 필수 칸 — 중력이 걸리지 않음) → 상수 1.0 곡선, 번호는 KMM 곡선 예약 규칙
 
 실행: venv312/bin/python tests/test_pre_deferred_m13.py [항목…]   (항목 없으면 모두 — 예: b55)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (KAM 도 같은 나무를 쓴다)
@@ -195,10 +196,42 @@ def a246():
     check("[A246] 키가 있으면 예전대로 rc 0", rc == 0 and len(R.dropsets(d)) == 1, f"rc {rc}")
 
 
+# ── A247 PVS *LOAD_BODY_Z 곡선 ─────────────────────────────────────────────────────────────────────────────────
+def pvs_curves(t):
+    """덱 *DEFINE_CURVE(_TITLE) → {LCID: [(t, v)…]}."""
+    out = {}
+    for h, rows in R.kw_blocks(t, "*DEFINE_CURVE") + R.kw_blocks(t, "*DEFINE_CURVE_TITLE"):
+        data = rows[1:] if h.split()[0].upper().endswith("_TITLE") else rows
+        lcid = R.ints(data[0][:10], 10)[0]
+        out[lcid] = [(float(r[:20]), float(r[20:40])) for r in data[1:]]
+    return out
+
+
+def a247():
+    print("[A247] PART_VALIDATION_SPLIT 검증 덱 *LOAD_BODY_Z — LCID 0(R16 LCID Default none — 곡선이 있어야 한다)이라 중력이 안 걸렸다 → 상수 곡선")
+    o = opt("PART_VALIDATION_SPLIT", "**PartValidationSplit,1\n**end\n")
+    curve = "*DEFINE_CURVE\n" + f10(7) + f"{0.0:>20}{1.0:>20}\n{1.0:>20}{1.0:>20}\n" + "*DEFINE_TABLE\n" + f10(9) + f"{1.0:>20}{7:>20}\n"
+    deck = R.cube_deck(curve)
+    d, rc, log = R.run("m13_a247", {"model.k": deck}, o)
+    t = R.read(d, "validation_split/Part_000001.k")
+    lb = [r for _, rs in R.kw_blocks(t, "*LOAD_BODY_Z") for r in rs]
+    f = R.floats(lb[0], 10) if lb else []
+    cv = pvs_curves(t)
+    lcid = int(f[0]) if f else 0
+    check("[A247] *LOAD_BODY_Z LCID 가 0 이 아니고(덱 곡선 7·원문 표 9 다음 10 — KMM 곡선 번호 예약), SF 9810(g)", rc == 0 and lcid == 10 and f[1] == 9810.0,
+          f"rc {rc} {lb}")
+    check("[A247] 그 LCID 의 상수 곡선(값 1.0 — R16 *LOAD_BODY 예제 꼴)이 덱에 있다", lcid in cv and len(cv[lcid]) >= 2 and all(v == 1.0 for _, v in cv[lcid])
+          and cv[lcid][0][0] == 0.0 and cv[lcid][-1][0] >= 0.0005, f"{cv}")
+    d, rc, log = R.run("m13_a247_nc", {"model.k": R.cube_deck()}, o)
+    t = R.read(d, "validation_split/Part_000001.k")
+    lb = [r for _, rs in R.kw_blocks(t, "*LOAD_BODY_Z") for r in rs]
+    check("[A247] 곡선 없는 덱: LCID 1 · 상수 곡선 1", rc == 0 and lb and R.ints(lb[0][:10], 10)[0] == 1 and 1 in pvs_curves(t), f"rc {rc} {lb}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: b55)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (b55, b42, a245, a246):
+    for f in (b55, b42, a245, a246, a247):
         if only and f.__name__ not in only:
             continue
         try:

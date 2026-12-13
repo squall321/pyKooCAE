@@ -49,6 +49,10 @@ def split_parts_for_validation(dynaImporter, output_dir, option=None, units=None
         option = {}
 
     U = _FLOOR_UNITS.get(units) or _FLOOR_UNITS["ton-mm-s"]
+    # 중력 *LOAD_BODY_Z 의 상수 곡선 번호 — 모델 곡선과 원문 곡선류(*DEFINE_TABLE·*DEFINE_FUNCTION 등, 읽을 때 예약한 reservedLCID) 다음
+    # (KMM 곡선 번호 예약 규칙 — VIBRATION_LOAD·THERMAL_LOAD 와 같다, 미룬 일 A189). 파트 덱마다 같은 번호(미룬 일 A247)
+    _dm = getattr(dynaImporter, "defineManager", None)
+    grav_lcid = max(list(getattr(_dm, "defines", {}) or {}) + [getattr(_dm, "reservedLCID", 0) or 0, 0]) + 1
     height = option.get("height", U["height"])
     tFinal = option.get("tFinal", 0.0005)
     dt_output = option.get("dt", 0.00001)
@@ -146,7 +150,7 @@ def split_parts_for_validation(dynaImporter, output_dir, option=None, units=None
             part_filepath, part_nodes, node_ids,
             height, tFinal, dt_output,
             floor_x, floor_y, floor_z,
-            bbox_center, bbox_min, pid, U
+            bbox_center, bbox_min, pid, U, grav_lcid
         )
 
         # manifest 기록
@@ -293,7 +297,7 @@ def _write_single_part_model(
     filepath, part_nodes, node_ids,
     height, tFinal, dt_output,
     floor_x, floor_y, floor_z,
-    bbox_center, bbox_min, pid, U=None
+    bbox_center, bbox_min, pid, U=None, grav_lcid=1
 ):
     """단일 파트 낙하 검증 모델 .k 파일 작성. U = 바닥판·중력 상수(_FLOOR_UNITS — 없으면 ton-mm-s)."""
     U = U or _FLOOR_UNITS["ton-mm-s"]
@@ -469,9 +473,16 @@ def _write_single_part_model(
     # OptCardA: SOFT=2
     stream.write(f"{'2':>10}{'0.1':>10}{'0':>10}{'1.025':>10}{'3':>10}{'35':>10}{'100':>10}{'1':>10}\n")
 
-    # 중력
+    # 중력 — R16 *LOAD_BODY Card 1 LCID Default 「none」(곡선이 있어야 한다), 예제는 값 1.0 상수 곡선 × SF = g. 예전엔 LCID 0 이라 곡선이
+    # 없어 중력이 걸리지 않을 수 있었다(미룬 일 A247). 곡선은 0 부터 ENDTIM 의 1000 배(1 이상)까지 1.0 — 양의 SF 는 -Z 로 작용(R16 Remark 1)
+    t_end = max(1.0, 1000.0 * float(tFinal))
+    stream.write("*DEFINE_CURVE_TITLE\n")
+    stream.write("PVS_Gravity\n")
+    stream.write(f"{grav_lcid:>10}{'0':>10}{'1.0':>10}{'1.0':>10}{'0.0':>10}{'0.0':>10}\n")
+    stream.write(f"{0.0:>20.6e}{1.0:>20.6e}\n")
+    stream.write(f"{t_end:>20.6e}{1.0:>20.6e}\n")
     stream.write("*LOAD_BODY_Z\n")
-    stream.write(f"{'0':>10}{U['gs'](g)}\n")
+    stream.write(f"{grav_lcid:>10}{U['gs'](g)}\n")
 
     stream.write("*END\n")
 

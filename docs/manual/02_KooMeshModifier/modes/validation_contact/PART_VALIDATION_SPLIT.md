@@ -127,7 +127,7 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 - **초기속도**: 0도 자유낙하 Z속도 `vz = -sqrt(2 * g * height)`, `g` = 덱 단위 중력(ton-mm-s 9810 mm/s² — `10.2f`, kg-m-s 9.81 m/s² — `10.4f`, 5절). 파트 노드셋에 `*INITIAL_VELOCITY` 적용 `:455-475`
 - **접촉**: `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE` (파트 ↔ 바닥판 파트, SURFATYP·SURFBTYP 3). OptCardA에 SOFT=2, DEPTH=35 설정 `:477-484`. 2026-12-01(미룬 일 A106) 전에는 키워드 뒤에 빈 '제목' 줄을 써 옵션 없는 `*CONTACT` 가 그 줄을 카드 1(모두 기본값)로 읽어 카드가 한 장씩 밀렸고, SURFATYP 4(절점 셋 — R16 은 절점 대 면 접촉에만)로 파트 노드셋을 가리켰다
 - **절점 좌표**: KMM 절점 기록기와 같은 `16.8e`(2026-12-01 전에는 `16.6f` 라 소수 여섯째 자리에서 잘려 m 단위·작은 파트의 형상이 바뀌었다)
-- **중력**: `*LOAD_BODY_Z` (`g`) `:486-488`
+- **중력**: `*LOAD_BODY_Z` — LCID 는 0~끝 시간 동안 1.0 인 상수 곡선(`*DEFINE_CURVE_TITLE` `PVS_Gravity`), SF = `g`(양수 → −Z 가속). 곡선 번호는 원본 덱 `*DEFINE_CURVE` 번호와 KMM 예약 번호의 최댓값 + 1(곡선 없는 덱이면 1 — KMM 의 곡선 번호 예약 규칙, A189 와 같다). 2026-12-13(미룬 일 A247) 전에는 LCID 칸을 0 으로 써 R16 「LCID — Default none」(필수) 에 어긋났고, 곡선이 없어 중력이 걸리지 않았다
 
 ### 부가 산출물 생성
 - `validation_manifest.json`: 파트별 파일/요소수/노드수/bbox/노드 ID 범위 + tied 정보 `:140-159`
@@ -137,7 +137,7 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 ## 5. 주의사항 / 한계
 
 - **강체(RIGID) 및 소형 파트는 자동 제외**된다 (`KooPartValidator.py:88-100, 109-111`). `min_elements` 미만, 노드 3개 미만, 재료 없음 파트도 skip.
-- **바닥판 재료·중력·크기는 덱 단위계를 따른다(2026-12-12, 미룬 일 A219 — 사용자 결정 B04 「덱 단위계 + 알림」)**: 재질 밀도 중앙값으로 단위계를 정한다(DROP_ATTITUDE 의 `_ResolveFallGravity` 와 같은 띠 — `< 1e-7` ton-mm-s, `100~1e5` kg-m-s, 재질이 짝수 개이고 가운데 두 값의 판정이 엇갈리면 ⚠️). ton-mm-s: 바닥판 `RHO=7.85E-09`·`E=2.0E+05`·`PR=0.3`, `*LOAD_BODY_Z` g `9810.0`, 바닥판 두께 1·최소 크기 10, 기본 높이 100(예전 값 그대로 — 출력 바이트 같다). kg-m-s: `7.85E+03`·`2.0E+11`·`0.3`, g `9.81`, 두께 0.001·최소 크기 0.01, 기본 높이 0.1(`*Height` 가 없을 때), 초기 속도 `10.4f`. 판정이 안 되면(kg-mm-ms 7.85e-6 등) 예전 ton-mm-s 값을 쓰고 ⚠️ 「단위계 판정 불가」 — 그런 덱은 결과 덱의 바닥판·g 를 고칠 것. 예전엔 모델 단위계를 보지 않아 SI 모델이면 바닥판이 밀도 7.85e-9 kg/m³·영률 2e5 Pa, 중력 9810 m/s² 로 들어갔다. 시험 `tests/test_pre_deferred_m12.py` pvs.
+- **바닥판 재료·중력·크기는 덱 단위계를 따른다(2026-12-12, 미룬 일 A219 — 사용자 결정 B04 「덱 단위계 + 알림」)**: 재질 밀도 중앙값으로 단위계를 정한다(DROP_ATTITUDE 의 `_ResolveFallGravity` 와 같은 띠 — `< 1e-7` ton-mm-s, `100~1e5` kg-m-s, 재질이 짝수 개이고 가운데 두 값의 판정이 엇갈리면 ⚠️). ton-mm-s: 바닥판 `RHO=7.85E-09`·`E=2.0E+05`·`PR=0.3`, `*LOAD_BODY_Z` g `9810.0`, 바닥판 두께 1·최소 크기 10, 기본 높이 100(예전 값 그대로 — A219 로는 출력 바이트가 같았다, 중력 곡선은 A247 이 바꿨다). kg-m-s: `7.85E+03`·`2.0E+11`·`0.3`, g `9.81`, 두께 0.001·최소 크기 0.01, 기본 높이 0.1(`*Height` 가 없을 때), 초기 속도 `10.4f`. 판정이 안 되면(kg-mm-ms 7.85e-6 등) 예전 ton-mm-s 값을 쓰고 ⚠️ 「단위계 판정 불가」 — 그런 덱은 결과 덱의 바닥판·g 를 고칠 것. 예전엔 모델 단위계를 보지 않아 SI 모델이면 바닥판이 밀도 7.85e-9 kg/m³·영률 2e5 Pa, 중력 9810 m/s² 로 들어갔다. 시험 `tests/test_pre_deferred_m12.py` pvs.
 - `floor_size` 옵션은 docstring에만 언급되며 실제 코드에서 읽지 않는다. 바닥판 크기는 항상 bbox 2배로 자동 계산된다 (`KooPartValidator.py:127-129`).
 - 개별 파트 모델은 원본의 **tied 접촉/연결 관계를 적용하지 않는다**. tied 정보는 manifest에 기록만 되며, 검증은 각 파트를 단독으로 본다.
 - (2026-12-01, 미룬 일 A11) 파트 요소는 KMM 공용 요소 기록기로 쓴다 — 요소별 두께(`*ELEMENT_SHELL_THICKNESS`)·2차 요소 중간 절점(TETRA10·HEXA20·TRI6·QUAD8)·TSHELL·셸과 솔리드가 섞인 파트를 그대로 쓰고, 1억(9자리) 이상 번호는 10칸(`%`)으로 쓴다. 쓰지 못한 요소는 내보내기 장부에 적혀 KMM 이 🔴 요소 소실 + 종료 코드 3 으로 멈춘다(예전 단순 기록기는 첫 요소 꼴로 셸·솔리드를 정하고 두께·중간 절점을 버렸고 8칸 고정, 없는 절점은 빼고 당겨 찢어진 요소를 썼다). 바닥판 절점도 파트 절점과 한 `*NODE` 블록에 번호 차례로 쓴다 — 예전엔 `*NODE` 머리 없이 파트 요소 블록 뒤에 써 LS-DYNA 가 요소 줄로 읽었다. 셸 요소 줄은 공용 기록기 꼴(N5~N8 빈 칸 0)이다.
@@ -153,4 +153,4 @@ Tied 접촉 정보는 모델 전체에서 수집되어 manifest의 `tied_contact
 - KooChainRun prepare/submit/collect 워크플로우 구현: `Runner/PartValidationWorkflow.py`
 - 동작 가능한 예제 제공: `Examples/part_validation/` (`scenario.json`, `README.txt`, `verify_tied_exclusion.py`)
 
-단, `floor_size` 옵션은 docstring에만 있고 미구현(부분 불일치)이며, 바닥판 재료·중력·크기는 ton-mm-s·kg-m-s 만 덱 단위계로 정한다(그 밖은 ton-mm-s 값 + ⚠️, 5절). 기록기·바닥판 절점(A11)은 `tests/test_pre_deferred_m3.py`, 도움말 사례는 `tests/test_cli_help.py` 가 본다. 개별 파트 모델의 LS-DYNA 실행은 C-1(라이선스 만료)로 확인하지 못했다.
+단, `floor_size` 옵션은 docstring에만 있고 미구현(부분 불일치)이며, 바닥판 재료·중력·크기는 ton-mm-s·kg-m-s 만 덱 단위계로 정한다(그 밖은 ton-mm-s 값 + ⚠️, 5절). 기록기·바닥판 절점(A11)은 `tests/test_pre_deferred_m3.py`, 중력 곡선(A247)은 `tests/test_pre_deferred_m13.py` a247, 도움말 사례는 `tests/test_cli_help.py` 가 본다. 개별 파트 모델의 LS-DYNA 실행은 C-1(라이선스 만료)로 확인하지 못했다.
