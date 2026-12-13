@@ -367,6 +367,7 @@
 - [x] 마지막 관문(12-13, main 0e560241) — tests/test_*.py 118개 중 117 rc 0(89분, final_gate_m12/summary.txt), test_drop_attitude_angles 는 venv312 에 pytest 가 없어 rc 1(A77, 08-28 뒤 안 바뀜) → 시스템 python3 pytest 9.0.1 로 30/30. 말뭉치·넓힌 대조는 M12 마지막 사본 gen_m12_final2(6391abe8 — 지금 main Generators 와 diff 0, 그 뒤는 문서 커밋뿐) 결과를 씀: 말뭉치 23 같음 + 08·09 rc 1/1, 18~24 *HOURGLASS(A209·A236)·19 *DEFINE_TABLE 은 의도, 넓힌 194 덱(400 실행) M12 전 main 과 바이트 같음·rc 분포 같음(0 374·1 14·3 12)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
+- [ ] M13 — B55(KAM CAP 재질 번호)·B42(gmsh 실패 rc 1)·A245~A247, 그 뒤 v143(사용자 12-13: 굽기·판정·헤드 교체·Drive)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
@@ -414,7 +415,7 @@
 | B39 | (K3) 모서리 맞닿은 상자 둘이 AIRMESH tetra 에서 E_STL_INVALID(비다양체 모서리) — 의도인지 | 그대로(의도) / 지원 | 사용자 확인 |
 | B40 | (M4) TRANSFORM 회전이 *LOAD_BODY(중력)도 모델과 함께 돌림 — 좌표 변환으로 봄. 모델만 돌리고 중력은 전역에 둘지 | 함께 돌림(현행) / 중력은 전역 | 사용자 판단 |
 | B41 | (M4) KMM ELASTIC_TO_RIGID 가 R16 에 없는 *CONSTRAINED_RIGID_BODY(단수)를 씀(R16 은 _BODIES) — LS-DYNA 가 받는지 확인 뒤 이름을 바꿀지 | _BODIES 로 / 그대로 | C-1 확인 뒤 |
-| B42 | (R6) DWI 충격체·REMESH 사면체 메시가 gmsh 실패로 0개여도 rc 0(지금은 🔴 진단만) | rc 1 / rc 3 / 그대로 | rc 1 권함(덱이 망가진 채 나감) |
+| B42 | (R6) DWI 충격체·REMESH 사면체 메시가 gmsh 실패로 0개여도 rc 0(지금은 🔴 진단만) | rc 1 / rc 3 / 그대로 | rc 1 권함(덱이 망가진 채 나감) · **사용자 결정(12-13): rc 1** → M13 |
 | B43 | (K4) PKG 층 본체 <층>_PackageMesh 가 MaterialID 를 안 받아 MID 0(옛 코드·실제 COIL 덱도 같음) — 의도인지 | 그대로(의도) / MaterialID 받기 | 사용자 확인 |
 | B44 | (K5) 솔리드 RectangleTube 벽 두께가 1.5t(바깥 L+t, 안 L−2t — 셸 꼴은 가운데 선 L) — 고치면 STEP 출력이 바뀜 | t 로 고침 / 그대로 | 사용자 판단 |
 | B45 | (M5) *PART_TITLE(R16 에 없음 — 실제 덱 3개, 예제 생성 도구) 을 *PART 별칭으로 받을지 — 지금은 원문 그대로라 그 PID 요소 rc 3 + 까닭 ⚠️ | 별칭으로 받음 / 그대로 | 사용자 판단(LS-DYNA 확인 C-1) |
@@ -427,7 +428,7 @@
 | B52 | (M8) IMPORT_MERGE_K 가 가져온 곡선 번호가 기준 덱 원문 곡선류(_FUNCTION·TABLE)와 겹칠 때 | ⚠️ 알림만 / 🔴 rc 3 / 가져온 쪽 번호를 밀기 | 알림(보수적, M9 가 우선 알림으로) |
 | B53 | (M10) preserve_includes 가 이제 scenario.json 에서 실제로 켜짐 — 보존 인클루드는 모드 덱에 안 들어가(A87) 그 인클루드 파트를 요소가 쓰면 rc 3, 다른 카드는 ⚠️ 뒤 LS-DYNA 덱에서 빠짐 | prepare 에서 막기 / 경고만(현행) / 모드 덱에 인클루드 넣기(설계) | 사용자 판단 |
 | B54 | (D1) IMPORT_MERGE_K 로 IGA 덱(*IGA_* 카드)을 가져오기 — 지금은 원문 IGA 카드가 🔴 rc 3 으로 빠짐 | 지원(번호 밀기·*PARAMETER_LOCAL 스코프) / 그대로 막음 + 문서 | 사용자 판단 |
-| B55 | (K6, 🔴) KAM CAP SetMaterialID 인자 차례가 바뀌어 기본값 덱에서 Barrier 파트 MID 2·Terminal 파트 MID 3 — 도움말·매뉴얼 기본값과 반대(Capacitor.py 2448 근처 한 줄) | 고침(덱 출력 바뀜) / 그대로 + 문서 | 고침 권장 |
+| B55 | (K6, 🔴) KAM CAP SetMaterialID 인자 차례가 바뀌어 기본값 덱에서 Barrier 파트 MID 2·Terminal 파트 MID 3 — 도움말·매뉴얼 기본값과 반대(Capacitor.py 2448 근처 한 줄) | 고침(덱 출력 바뀜) / 그대로 + 문서 | 고침 권장 · **사용자 결정(12-13): 고침** → M13 |
 | B56 | (K6) KAM CAP 압전(PZELECTRIC) 0 행렬 카드 — 사양 없음, 지금 ⚠️ 만 | 뺌 / 그대로 | LS-DYNA 수용 확인(C-1) 뒤 |
 | B57 | (K7) KAM PKG STEP 에 *Translation·*Mirror·*IsTop 도 넣을지 — 지금은 회전만(메시 덱·PBA 경로는 셋 다 적용, PBA 내보내기는 늘 *Translation 있음) | 셋 다 넣음(STEP 바뀜) / 회전만(현행) | 사용자 판단 |
 | B58 | (K7) KAM PCB·ArrayPCB 의 Layup·MaterialFileName·SymbolsFolder — 형상에 안 쓰는데 빠지면 rc 1 | 선택 키로 풂 / 필수(현행) | 사용자 판단 |
