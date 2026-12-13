@@ -77,6 +77,8 @@ sys.argv.append("Cap0603Mesh.txt")
 
 `MaterialID`의 `<부위>` 값: `Pad`, `Terminal`, `Barrier`, `Finish`, `Solder`, `Dielectric`, `Electrode`, `CeramicBody` (`:2243-2258`). 미지정 시 기본값은 각각 1,2,3,4,5,6,7,8 (`:2172-2179`).
 
+부위 값은 그 부위 파트의 `*PART` MID 가 된다 — Terminal 은 `LeftTerminalMesh`·`RightTerminalMesh`, Barrier 는 `LeftBarrierMesh`·`RightBarrierMesh`. 2026-12-13(미룬 일 B55, 사용자 결정 고침) 전엔 `SetMaterialID` 에 Terminal·Barrier 를 바꿔 넘겨, 기본값 덱에서 Barrier 파트가 MID 2·Terminal 파트가 MID 3 이었고 `MaterialID,Terminal,<id>`·`MaterialID,Barrier,<id>` 도 서로 상대 파트로 갔다(덱의 다른 줄은 같다). 시험 `tests/test_pre_deferred_m13.py` b55.
+
 `MeshSize`/`MeshSizeSolder`/`MeshSizeBody`/`NumberofElementMLCC` 중 하나라도 있으면 메시(`.k`)를 만든다(`meshGenerationMode=True` — `:2228`, `:2231`, `:2234`, `:2237` 에서 정해 `:2456` 에서 커패시터에 둔다). 하나도 없으면 `ExportMeshes` 가 「<이름>: 메시 키(…)가 없어 메시(.k)를 만들지 않는다 — STEP 만」 알림 뒤 그 커패시터를 건너뛴다(`:2489-2491`, 도움말 「하나라도 있으면 메시 생성」). `MeshPath` 만으로는 메시를 켜지 않는다. 빠진 값의 기본은 `MeshSize`·`MeshSizeSolder`·`MeshSizeBody` 0.1(입력 단위 µm), `NumberofElementMLCC` 10,5,3, `MeshPath` 작업 폴더다. 2026-12-12 전에는 `SetMeshSize` 등 setter 가 플래그를 늘 True 로 덮어 키가 없어도 기본 크기 0.1 µm 로 메시를 만들었다 — 서버의 STEP 용 입력(`Cap0603.txt`·`Cap1005.txt` 꼴)에서 gmsh 가 패드 하나를 10분 동안 RSS 8.8 GB 까지 키웠다.
 
 ### 2-4. MLCC 단면 형상 파라미터

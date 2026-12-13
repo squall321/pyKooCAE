@@ -2446,7 +2446,10 @@ class CapacitorManager():
                     newCapacitor.SetMeshSizeSolder(meshSizeSolder)
                     newCapacitor.SetMeshSizeBody(meshSizeBody)
                     newCapacitor.SetNumberofElementsforMLCC(numberofElementinX,numberofElementinY,numberofElementinZ)                    
-                    newCapacitor.SetMaterialID(matidPad,matidBarrier,matidTerminal,matidFinish,matidSolder,matidDielectric,matidElectrode,matidCeramicBody)
+                    # 인자 차례는 SetMaterialID(pad, terminal, barrier, …) 정의 차례 — 예전엔 Barrier·Terminal 을 바꿔 넘겨 기본값 덱에서 Barrier 파트가
+                    # MID 2·Terminal 파트가 MID 3 이었다(도움말·매뉴얼 기본값 Terminal 2·Barrier 3 과 반대, MaterialID,Terminal/Barrier 키도 엇갈려 감 —
+                    # 미룬 일 B55, 사용자 결정 12-13 고침)
+                    newCapacitor.SetMaterialID(matidPad,matidTerminal,matidBarrier,matidFinish,matidSolder,matidDielectric,matidElectrode,matidCeramicBody)
                     newCapacitor.SetPiezoelectricMaterial(DMat, PXMat, PYMat, PZMat)
                     newCapacitor.SetProperties(lpw,lph,rpw,rph,piw,pt,cbw,cbh,cbt,ltw,ltt,rtw,rtt,lbw,lbt,rbw,rbt,lfw,lft,rfw,rft,lst,lsv,rst,rsv,tens,solderWidthRatio,solderThicknessRatio,solderBottomWidthRatio,sgValue,tilt,Ndi,tdi,tel,epsilon,ldi)
                     
