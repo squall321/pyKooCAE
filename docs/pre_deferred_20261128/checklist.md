@@ -317,6 +317,7 @@
 - [x] A245 (M12 발견) *HOURGLASS 빈 QM 을 0.100 으로 씀 — R16 Remark 7 상 *CONTROL_HOURGLASS QH 가 0 아니면 뜻이 바뀜 · S → **M13 d2152a6f — 빈 QM 은 빈 칸 그대로 읽고 씀(R16 Remark 7), 숫자 QM(0 포함)은 그 값**
 - [x] A246 (M12 발견) DROP_ATTITUDE OffsetDistance 키가 없으면 KeyError traceback · S → **M13 c32aff12 — 도움말 정본상 필수 키 → 키 이름을 짚는 🔴 + rc 1(옛 KeyError 도 rc 1), 값만 빈 키는 예전대로 1e-9, 매뉴얼 (필수)로**
 - [x] A247 (M12 발견) PART_VALIDATION_SPLIT 검증 덱의 *LOAD_BODY_Z 가 LCID 0 — R16 상 LCID 필수라 중력이 안 걸릴 수 있음 · S → **M13 aff80a66 — 상수 1.0 곡선 *DEFINE_CURVE_TITLE PVS_Gravity 를 만들어 LCID 로(번호 = 덱 곡선·예약 최댓값 + 1, A189 규칙)**
+- [ ] A248 (kooremapper-4a 12-13 알림, 다음 판 대비) KooRemapper 큰 판부터 설정 수 칸이 엄격(「1,000」·`key: null` → rc 1), modelmeta 에 model.include_closure — KCR _dump_kooremapper_config 가 null·앞머리만 수인 값을 쓰는 곳이 있는지 · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -369,9 +370,9 @@
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [x] M13 — B55(KAM CAP 재질 번호)·B42(gmsh 실패 rc 1)·A245~A247, 그 뒤 v143(사용자 12-13: 굽기·판정·헤드 교체·Drive) → **main aff80a66 — B55 8acb6d47(CAP 기본값 덱 Barrier MID 2→3·Terminal 3→2, 163059 줄 중 4줄만), B42 91117cdb(DWI 충격체 gmsh 실패 → 🔴 rc 1·덱 안 씀, REMESH_TETRA 는 A161 로 이미 rc 1), A245·A246·A247. 시험 54 rc 0, 새 test_pre_deferred_m13 15 판정(옛 나무 12 실패), 바이트 611 중 의도 6(+ numpy-stl 머리 시각 2), 말뭉치 25 같음, 넓힌 194 차이 0. 굳혀 둔 기대값: r6 a120(rc 0→1)·m12 pvs 셋(LCID 0→1)**
-- [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
-- [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
-- [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
+- [x] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
+- [x] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
+- [x] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31) → **12-13 Pre v143 — 빌드 9131e363(build_all --clean, KMM c9fe3f5d·KCR 5e3768d9·KAM a51e4548), SIF a090bbc3·tar SmartTwinPreprocessor_20261214_v143(3751ccf8)·KooRemapper 469424ca. 판정: 컴파일본 시험 62 rc 0·study·LANG=C·KAM CAP 덱 소스와 바이트 같음, SIF 안 KMM 7·KCR 3 통과, 헤드 v142 는 m9·m12·m13 rc 1(아는 불량), KooRemapper 새 판 9/9. 헤드 교체 16:36 UTC(백업 _backup_20261213_163605 = v142). 노드(VM)는 미배포**
 
 ## B — 사용자 결정 필요
 | # | 결정할 것 | 기록된 선택지 | 권장 |
