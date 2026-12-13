@@ -7,6 +7,7 @@
   [B42] DWI 충격체 사면체 메시를 gmsh 가 못 만들어도 🔴 진단만 내고 요소 없는 충격체 덱을 rc 0 으로 썼다 → 임시 파일 정리 뒤 rc 1, 덱 안 씀
         (REMESH_TETRA 의 gmsh 실패는 이미 rc 1 — 미룬 일 A161)
   [A245] *HOURGLASS 빈 QM 을 0.100 으로 썼다(R16 Remark 7 — *CONTROL_HOURGLASS QH 가 0 이 아니면 뜻이 바뀜) → 빈 칸 그대로
+  [A246] DROP_ATTITUDE OffsetDistance 키가 없으면 KeyError traceback → 도움말 정본이 필수라 한국어 🔴 와 rc 1(값 없는 키는 예전처럼 1e-9)
 
 실행: venv312/bin/python tests/test_pre_deferred_m13.py [항목…]   (항목 없으면 모두 — 예: b55)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (KAM 도 같은 나무를 쓴다)
@@ -176,10 +177,28 @@ def a245():
     check("[A245] 왕복: 빈 QM 은 다시 읽어도 빈 칸", rc == 0 and hg_cells(R.read(d, "model_trans.k")).get(1, ("", ""))[1] == " " * 10, f"rc {rc}")
 
 
+# ── A246 DROP_ATTITUDE OffsetDistance 없음 ───────────────────────────────────────────────────────────────────────
+def a246():
+    print("[A246] DROP_ATTITUDE OffsetDistance 키가 없으면 — 도움말 정본은 필수(기본값 없음) → 한국어 🔴 와 종료 코드 1(예전 KeyError traceback)")
+    base = R.drop([0])
+    assert "OffsetDistance,0.05\n" in base
+    d, rc, log = R.run("m13_a246", {"model.k": R.cube_deck()}, base.replace("OffsetDistance,0.05\n", ""))
+    check("[A246] OffsetDistance 없음 → 🔴 키 이름을 짚고 rc 1, traceback 없음, DropSet.k 없음",
+          rc == 1 and "🔴 DROP_ATTITUDE: OffsetDistance 키가 없다" in log and R.no_tb(log) and not R.dropsets(d), f"rc {rc} " + log[-300:])
+    d, rc, log = R.run("m13_a246_rw", {"model.k": R.cube_deck()},
+                       base.replace("OffsetDistance,0.05\n", "").replace("dt,1e-6\n", "dt,1e-6\nDropSurface,RigidWall,0,0,0,10,10,10\n"))
+    check("[A246] RigidWall 바닥도 같다(간격은 바닥 종류와 상관없이 쓴다) → rc 1", rc == 1 and "OffsetDistance 키가 없다" in log and R.no_tb(log),
+          f"rc {rc} " + log[-300:])
+    d, rc, log = R.run("m13_a246_ok", {"model.k": R.cube_deck()}, base.replace("OffsetDistance,0.05\n", "OffsetDistance\n"))
+    check("[A246] 키만 있고 값 없음(OffsetDistance) → 예전처럼 1e-9 로 rc 0", rc == 0 and len(R.dropsets(d)) == 1, f"rc {rc} " + log[-300:])
+    d, rc, log = R.run("m13_a246_base", {"model.k": R.cube_deck()}, base)
+    check("[A246] 키가 있으면 예전대로 rc 0", rc == 0 and len(R.dropsets(d)) == 1, f"rc {rc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: b55)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (b55, b42, a245):
+    for f in (b55, b42, a245, a246):
         if only and f.__name__ not in only:
             continue
         try:

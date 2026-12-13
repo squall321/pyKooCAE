@@ -42,7 +42,7 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `InitialAngularVelocityX/Y/Z` | float 리스트 | 각도마다 0 | 초기 각속도. 회전 적용됨. 없으면 0(2026-11-22). `*INITIAL_VELOCITY` 의 절점 회전 속도(VXR~VZR)뿐이라 솔리드만인 기기는 돌지 않는다 — 기기 강체 회전은 `RigidAngularVelocity` 로 | 1416-1436 / 2240 |
 | `RigidAngularVelocityX/Y/Z` | float 리스트 | 없음(강체 회전 없음) | 기기 강체 각속도(바닥 좌표, rad/덱 시간, 각 케이스 — X·Y·Z 셋 모두 각도 수만큼). 각도마다 `*INITIAL_VELOCITY` 대신 `*INITIAL_VELOCITY_GENERATION`(기기 절점 셋 STYP 3·IVATN 1, 중심 = 기기 무게중심)을 쓴다. `InitialAngularVelocity` 와 같이 오거나 덱에 `*INITIAL_VELOCITY` 가 이미 있으면, 질량특성을 못 구하면, 비슷한 키 이름이면 종료 코드 1(v132, 2026-11-07) | 도움말 `--help DROP_ATTITUDE` |
 | `runid` | int 리스트 | `[]` | RunDirectoryMode에서 방향별 Run 폴더 ID 지정(미지정 시 자동 생성) | 1363-1366 / 2978-2981 |
-| `OffsetDistance` | float | `1e-9` | 충돌점과 바닥판 사이 초기 간격 | 1437-1443 / 2048,2251 |
+| `OffsetDistance` | float | (필수) | 충돌점과 바닥판 사이 초기 간격(모델 길이 단위). 키가 없으면 🔴 종료 코드 1(2026-12-13 미룬 일 A246 — 예전엔 `KeyError` traceback), 키만 있고 값이 없으면(`OffsetDistance`) `1e-9` | 1437-1443 / `DropAttitude` |
 | `Density` | float | (RigidWall 이 아니면 필수) | 바닥판 탄성재료 밀도. 바닥판 재질을 만드는 바닥(Plane·PlaneGraded·PlanewithRoughness)은 셋이 다 있어야 하고, 빠지면 키 이름을 짚고 🔴 종료 코드 1(덱을 쓰지 않는다). RigidWall 이면 쓰지 않아 없어도 된다(2026-12-12 미룬 일 A219 — 예전엔 바닥과 상관없이 `KeyError` traceback) | 1444-1447 / `DropAttitude` |
 | `YoungsModulus` | float | (RigidWall 이 아니면 필수) | 바닥판 탄성계수 | 1448-1451 / `DropAttitude` |
 | `PoissonRatio` | float | (RigidWall 이 아니면 필수) | 바닥판 포아송비 | 1452-1455 / `DropAttitude` |
@@ -255,10 +255,11 @@ InitialVelocityZ,0,0,0,0
   `InitialAngularVelocity*` 는 모두 동일 길이여야 한다. 길이를 검사하지 않고 각도 번호로 바로 읽으므로 한 줄이 짧으면
   `IndexError` traceback(종료 코드 1)으로 멈춘다(`:2188-2197`).
   옵션 누락: `InitialVelocityX/Y/Z`·`InitialAngularVelocityX/Y/Z` 는 빠지면 각도마다 0(정지 낙하)이다 — 2026-11-22 R21 B3 부터,
-  그 전엔 `KeyError` 였다(`KooDynaAdvancedModification.DropAttitude` 의 `_zeros`). `EulerRolling/Pitching/Yawing`·`Height`·
-  `OffsetDistance`·`Density`·`YoungsModulus`·`PoissonRatio` 는 파서 기본값이 없어 빠지면 `KeyError`(종료 코드 1)다 —
-  `RigidWall` 바닥이라 재질 값을 쓰지 않아도 마찬가지다(`DropAttitude` 가 `option["Density"]` 등을 바로 읽는다). 작은 덱으로
-  돌려 셋 다 확인했다(속도 키 없음 rc 0 · `Density` 없음 rc 1 `KeyError` · `EulerPitching` 짧음 rc 1 `IndexError`).
+  그 전엔 `KeyError` 였다(`KooDynaAdvancedModification.DropAttitude` 의 `_zeros`). `EulerRolling/Pitching/Yawing`·`Height` 는
+  파서 기본값이 없어 빠지면 `KeyError`(종료 코드 1)다. `OffsetDistance` 가 없으면 🔴 키를 짚고 종료 코드 1(2026-12-13 A246), 바닥판 재질 키
+  (`Density`·`YoungsModulus`·`PoissonRatio`)는 RigidWall 이면 없어도 되고 그 밖의 바닥에서 빠지면 🔴 종료 코드 1(2026-12-12 A219) — 둘 다
+  예전엔 `KeyError` traceback 이었다. 작은 덱으로 돌려 확인했다(속도 키 없음 rc 0 · `EulerPitching` 짧음 rc 1 `IndexError`,
+  `tests/test_pre_deferred_m12.py` drop_mat·`tests/test_pre_deferred_m13.py` a246).
 - **g 단위계 판정**: g 는 `Gravity` 키 > 모델 재질 밀도 중앙값 판정(`< 1e-7` → 9810, `100~1e5` → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 mm·9810, 이하 m·9.81)을 쓴다 — 2026-09-17 `b77f95d7` 전에는 옛 추정만 써서 mm 모델의 100 mm 이하 낙하가 √1000 배 느렸다. kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것.
   즉 1.5m 낙하는 `1500`(mm)으로 적어야 하며 `1.5`로 적으면 m로 오인된다.
 - **단위계 무변환**: Density/YoungsModulus/PoissonRatio/속도/높이 등은 변환 없이 deck에 그대로 기록되므로
@@ -295,5 +296,5 @@ InitialVelocityZ,0,0,0,0
 RigidWall/Plane/PlaneGraded/PlanewithRoughness, RobustContact, DeformableToRigid,
 NonReflectingBoundary, Fast DOE, RunDirectoryMode(누적 낙하용 dynaintoinitial.txt 자동 생성)까지 코드상 구현 확인됨.
 
-옵션 누락·길이 불일치 처리(예전 판이 열어 둔 것): `InitialVelocity*`·`InitialAngularVelocity*` 는 빠지면 0, 바닥판 재질 키는 RigidWall 이면 없어도 되고 그 밖의 바닥에서 빠지면 🔴 종료 코드 1(위 표), 그 밖의 필수 키가
+옵션 누락·길이 불일치 처리(예전 판이 열어 둔 것): `InitialVelocity*`·`InitialAngularVelocity*` 는 빠지면 0, 바닥판 재질 키는 RigidWall 이면 없어도 되고 그 밖의 바닥에서 빠지면 🔴 종료 코드 1(위 표), `OffsetDistance` 가 없으면 🔴 종료 코드 1, 그 밖의 필수 키가
 빠지면 `KeyError`, 리스트 길이가 다르면 `IndexError` 로 멈춘다(5절 — 작은 덱 실행으로 확인).

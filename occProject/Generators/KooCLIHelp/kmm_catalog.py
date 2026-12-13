@@ -263,7 +263,7 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
          K("InitialVelocityX/Y/Z", "실수 리스트", "-", "추가 초기 속도 (각 케이스). Height 속도와 합산", True),
          K("InitialAngularVelocityX/Y/Z", "실수 리스트", "-", "초기 각속도 (각 케이스). *INITIAL_VELOCITY 의 절점 회전 속도(VXR~VZR)뿐이라 솔리드만인 기기는 돌지 않는다 — 기기 강체 회전은 RigidAngularVelocity 로 줄 것 (RigidAngularVelocity 를 쓰면 이 키는 뺀다)", True),
          K("RigidAngularVelocityX/Y/Z", "실수 리스트", "없음 (강체 회전 없음)", "기기 강체 각속도 (바닥 좌표, rad/덱 시간, 각 케이스 — X·Y·Z 셋 모두 각도 수만큼). 각도마다 *INITIAL_VELOCITY 대신 *INITIAL_VELOCITY_GENERATION 을 쓴다: OMEGA = |RotMat·ω|, 축 = 단위(RotMat·ω), 중심 = 쓰는 덱 좌표의 기기 무게중심(RIGID_DROP_ENDTIME 과 같은 질량특성 — SPC 로 묶인 파트·바닥판 제외, 원점 이동 전에 재서 같은 만큼 옮기므로 *PART_INERTIA·*CNRB_INERTIA 질량도 제자리), VX~VZ = 기존과 같은 병진 속도, 기기 절점 셋 전체(STYP 3·IVATN 1)에 v + ω×(x − c). InitialAngularVelocity 와 같이 오거나 덱에 *INITIAL_VELOCITY 가 이미 있으면 종료 코드 1 (R16 Remark 1 — 두 키워드는 한 덱에 못 쓴다). 질량특성을 못 구하면(밀도 없는 파트·바닥판 자동 제외가 기기와 절점 공유·요소 든 미해석 *INCLUDE) 회전 중심이 틀리므로 종료 코드 1 ('[RigidAngularVelocity] CENTRE_FAILED'). 덱에 *_INERTIA 몸체가 있으면 경고(STYP 3 은 그 몸체 속도를 덮지 못한다 — IRIGID 는 STYP 3 에 안 쓰인다). 키 이름 전체가 같아야 한다 — 'RigidAngularVelocity,5' 처럼 비슷한 키는 종료 코드 1"),
-         K("OffsetDistance", "실수", "-", "바닥판과의 초기 간격", True),
+         K("OffsetDistance", "실수", "-", "바닥판과의 초기 간격(모델 길이 단위) — 없으면 🔴 종료 코드 1, 키만 있고 값이 없으면 1e-9", True),
          K("Density", "실수", "RigidWall 이 아니면 필수", "바닥판 밀도(모델 단위). 바닥판 재질을 만드는 바닥(Plane·PlaneGraded·PlanewithRoughness)은 "
            "Density·YoungsModulus·PoissonRatio 셋이 다 있어야 한다 — 빠진 키를 짚고 종료 코드 1. RigidWall 은 재질을 만들지 않아 없어도 된다"),
          K("YoungsModulus", "실수", "RigidWall 이 아니면 필수", "바닥판 탄성계수"),

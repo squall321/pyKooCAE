@@ -2720,6 +2720,12 @@ class KooDynaAdvancedModification:
         else:
             wxList, wyList, wzList = rigidOmega
         runids = option["runid"]
+        # OffsetDistance(바닥판과 기기 충돌점 사이 초기 간격)는 도움말 정본이 필수다(기본값 없음 — 키만 있고 값이 없으면 파서가 1e-9).
+        # 예전엔 키가 없으면 option[...] KeyError traceback(rc 1)이었다 — 값을 지어내지 않고 같은 끝 코드로 키를 짚어 멈춘다(미룬 일 A246)
+        if option.get("OffsetDistance") is None:
+            print("🔴 DROP_ATTITUDE: OffsetDistance 키가 없다 — 바닥판과 기기 충돌점 사이 초기 간격(모델 길이 단위)을 적을 것"
+                  "(예: OffsetDistance,0.05 — 값 없이 키만 적으면 1e-9) (종료 코드 1)")
+            sys.exit(1)
         offset_distance = option["OffsetDistance"]
         rho = option.get("Density")
         E = option.get("YoungsModulus")
