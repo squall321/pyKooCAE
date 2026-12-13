@@ -364,6 +364,7 @@
 - [x] K7 → main(b69ee461 — KAM 4건, 시험 k7 56·k1~k6·airmesh 29 통과)
 - [x] M11 → main(KMM 4 커밋 — K6·K7 위로 얹어 m11·k6·k7·airmesh·m9·cli_help 다시 통과, 바이트 578·말뭉치·넓힌 194 바뀐 덱 0)
 - [x] M12 → main(6391abe8 — KMM 14 커밋, 회귀 51·바이트 578 같음·말뭉치 같음·넓힌 194 바뀐 덱 0, M11 과 kmm_catalog 겹침 손으로 합침)
+- [x] 마지막 관문(12-13, main 0e560241) — tests/test_*.py 118개 중 117 rc 0(89분, final_gate_m12/summary.txt), test_drop_attitude_angles 는 venv312 에 pytest 가 없어 rc 1(A77, 08-28 뒤 안 바뀜) → 시스템 python3 pytest 9.0.1 로 30/30. 말뭉치·넓힌 대조는 M12 마지막 사본 gen_m12_final2(6391abe8 — 지금 main Generators 와 diff 0, 그 뒤는 문서 커밋뿐) 결과를 씀: 말뭉치 23 같음 + 08·09 rc 1/1, 18~24 *HOURGLASS(A209·A236)·19 *DEFINE_TABLE 은 의도, 넓힌 194 덱(400 실행) M12 전 main 과 바이트 같음·rc 분포 같음(0 374·1 14·3 12)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
