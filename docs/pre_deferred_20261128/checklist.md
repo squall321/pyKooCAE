@@ -314,9 +314,9 @@
 - [ ] A242 (K7 발견, 다음 판 후보) KAM PCB 피처 형식의 뜻 — PCB.Generate 가 호를 현으로(OC 모서리 부피 4.9 대 4.957), 선(L·A 줄)으로 그린 외곽은 이어 붙이지 않아 형상이 안 됨, 면 극성(S N)을 안 봄, 한 블록 안 같은 키 두 번은 말없이 어긋남, Module.py·Modules.py·ModulesConnector.py 의 \G(KAM 이 안 가져옴) · M
 - [x] A243 (M11 발견, 예전부터) IMPORT_MERGE_K 가 가져온 덱의 *ELEMENT_MASS PID 를 밀지 않음(가져온 파트 2 인데 질량 PID 는 1 — 기준 덱 파트) · S → **M12 9bf1c529 — 파트 매니저 질량(same_eid 포함) PID 도 밈**
 - [x] A244 (M11 발견) 같은 파트의 *ELEMENT_SHELL·_SHELL_THICKNESS·_BEAM 은 EID 가 겹치면 뒤 요소가 말없이 덮음(rc 0 — SOLID·TSHELL 은 이미 🔴 rc 3) · S → **M12 6391abe8 — 같은 요소면 알림만, 다르면 🔴 rc 3 + 개수, 셸·빔이 같은 파트 질량을 덮으면 질량 소실로 셈**
-- [ ] A245 (M12 발견) *HOURGLASS 빈 QM 을 0.100 으로 씀 — R16 Remark 7 상 *CONTROL_HOURGLASS QH 가 0 아니면 뜻이 바뀜 · S
-- [ ] A246 (M12 발견) DROP_ATTITUDE OffsetDistance 키가 없으면 KeyError traceback · S
-- [ ] A247 (M12 발견) PART_VALIDATION_SPLIT 검증 덱의 *LOAD_BODY_Z 가 LCID 0 — R16 상 LCID 필수라 중력이 안 걸릴 수 있음 · S
+- [x] A245 (M12 발견) *HOURGLASS 빈 QM 을 0.100 으로 씀 — R16 Remark 7 상 *CONTROL_HOURGLASS QH 가 0 아니면 뜻이 바뀜 · S → **M13 d2152a6f — 빈 QM 은 빈 칸 그대로 읽고 씀(R16 Remark 7), 숫자 QM(0 포함)은 그 값**
+- [x] A246 (M12 발견) DROP_ATTITUDE OffsetDistance 키가 없으면 KeyError traceback · S → **M13 c32aff12 — 도움말 정본상 필수 키 → 키 이름을 짚는 🔴 + rc 1(옛 KeyError 도 rc 1), 값만 빈 키는 예전대로 1e-9, 매뉴얼 (필수)로**
+- [x] A247 (M12 발견) PART_VALIDATION_SPLIT 검증 덱의 *LOAD_BODY_Z 가 LCID 0 — R16 상 LCID 필수라 중력이 안 걸릴 수 있음 · S → **M13 aff80a66 — 상수 1.0 곡선 *DEFINE_CURVE_TITLE PVS_Gravity 를 만들어 LCID 로(번호 = 덱 곡선·예약 최댓값 + 1, A189 규칙)**
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -365,9 +365,10 @@
 - [x] M11 → main(KMM 4 커밋 — K6·K7 위로 얹어 m11·k6·k7·airmesh·m9·cli_help 다시 통과, 바이트 578·말뭉치·넓힌 194 바뀐 덱 0)
 - [x] M12 → main(6391abe8 — KMM 14 커밋, 회귀 51·바이트 578 같음·말뭉치 같음·넓힌 194 바뀐 덱 0, M11 과 kmm_catalog 겹침 손으로 합침)
 - [x] 마지막 관문(12-13, main 0e560241) — tests/test_*.py 118개 중 117 rc 0(89분, final_gate_m12/summary.txt), test_drop_attitude_angles 는 venv312 에 pytest 가 없어 rc 1(A77, 08-28 뒤 안 바뀜) → 시스템 python3 pytest 9.0.1 로 30/30. 말뭉치·넓힌 대조는 M12 마지막 사본 gen_m12_final2(6391abe8 — 지금 main Generators 와 diff 0, 그 뒤는 문서 커밋뿐) 결과를 씀: 말뭉치 23 같음 + 08·09 rc 1/1, 18~24 *HOURGLASS(A209·A236)·19 *DEFINE_TABLE 은 의도, 넓힌 194 덱(400 실행) M12 전 main 과 바이트 같음·rc 분포 같음(0 374·1 14·3 12)
+- [x] M13 → main(aff80a66 — 5 커밋, 합칠 때 m13·cli_help·r6·k6 다시 통과)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
-- [ ] M13 — B55(KAM CAP 재질 번호)·B42(gmsh 실패 rc 1)·A245~A247, 그 뒤 v143(사용자 12-13: 굽기·판정·헤드 교체·Drive)
+- [x] M13 — B55(KAM CAP 재질 번호)·B42(gmsh 실패 rc 1)·A245~A247, 그 뒤 v143(사용자 12-13: 굽기·판정·헤드 교체·Drive) → **main aff80a66 — B55 8acb6d47(CAP 기본값 덱 Barrier MID 2→3·Terminal 3→2, 163059 줄 중 4줄만), B42 91117cdb(DWI 충격체 gmsh 실패 → 🔴 rc 1·덱 안 씀, REMESH_TETRA 는 A161 로 이미 rc 1), A245·A246·A247. 시험 54 rc 0, 새 test_pre_deferred_m13 15 판정(옛 나무 12 실패), 바이트 611 중 의도 6(+ numpy-stl 머리 시각 2), 말뭉치 25 같음, 넓힌 194 차이 0. 굳혀 둔 기대값: r6 a120(rc 0→1)·m12 pvs 셋(LCID 0→1)**
 - [ ] v143 굽기에 KooRemapper 새 판 469424ca(surfmesh 만 더함, 기존 op 그대로 — kooremapper 세션 12-02 알림, 급하지 않음)를 같이 실을 것
 - [ ] 묶음마다 diff 검토 → main 병합 → 시험 → push(작성자 확인)
 - [ ] 모듈 빌드(바뀐 것에 맞춰) → SIF 소스 트리 → Pre v143 굽기 → 판정 → 헤드 교체(사용자 승인 B31)
