@@ -1399,27 +1399,32 @@ class KooPart():
         command = self.gmshPath + "  -setnumber General.Verbosity 0  \"" + geoFilePath + "\" -" + str(dim) + " -algo " + self.meshAlgoOption + " -o \"" + gmshFilePath + "\" -format msh"
         print(command)
         gmsh_success = os.system(command)
+        gmsh_failed = False
         if gmsh_success == 0 and os.path.isfile(gmshFilePath):
-            
+
             self.mshImporter.import_msh_file(gmshFilePath)
             self.mshImporter.UpdateManager(0,0,dim)
-        else:   # 메시가 안 나왔다 — 예전엔 말없이 넘어가 요소 없는 파트가 됐다(DWI 충격체 등). 동작은 그대로, 무엇을 왜 못 했는지 알린다
+        else:   # 메시가 안 나왔다 — 예전엔 말없이 넘어가 요소 없는 파트가 됐다(DWI 충격체 등). 무엇을 왜 못 했는지 알리고 아래에서 멈춘다
             self._report_gmsh_failure(gmshFilePath, gmsh_success)
-        
+            gmsh_failed = True
+
         if os.path.isfile(inputFilePath):
             os.remove(inputFilePath)
         if os.path.isfile(geoFilePath):
             os.remove(geoFilePath)
         if os.path.isfile(gmshFilePath):
-            os.remove(gmshFilePath)                           
+            os.remove(gmshFilePath)
         shutil.rmtree(curdir, ignore_errors=True)
-    
+        if gmsh_failed:   # 요소 없는 파트가 든 덱을 쓰지 않는다 — 같은 입력은 같은 실패다(미룬 일 B42, 사용자 결정 12-13: rc 1)
+            sys.exit(1)
+
     def _report_gmsh_failure(self, mshPath, status):
         """GenerateTetraMeshfromShape 의 gmsh 가 메시를 만들지 못했을 때 — 쓴 gmsh·종료 상태·메시 파일·'-version' 진단을 알린다(미룬 일
-        A120 에서 찾음 — 예전엔 말없이 넘어가 그 파트가 요소 없이 남았고 종료 코드는 0 이었다). 종료 코드는 예전 그대로 둔다."""
+        A120 에서 찾음 — 예전엔 말없이 넘어가 그 파트가 요소 없이 남았고 종료 코드는 0 이었다). 부르는 쪽이 임시 파일을 지운 뒤 종료 코드
+        1 로 멈춘다(미룬 일 B42 — 2026-12-13 전엔 진단만 내고 요소 없는 파트가 든 덱을 rc 0 으로 썼다)."""
         from KooCAEManager.KooMeshManagerGMSH import _gmsh_probe
         code = os.waitstatus_to_exitcode(status) if os.name == "posix" and status >= 0 else status
-        print("🔴 gmsh 가 메시를 만들지 못했다 — 이 파트는 요소 없이 남는다(종료 코드는 예전처럼 바꾸지 않는다 — 출력 .k 를 확인할 것)")
+        print("🔴 gmsh 가 메시를 만들지 못했다 — 메시가 없는 파트가 든 덱을 쓰지 않고 멈춘다 (종료 코드 1)")
         print(f"   gmsh: {self.gmshPath} (종료 상태 {code})")
         print(f"   메시 파일: {mshPath} ({'있지만 gmsh 가 오류로 끝났다' if os.path.isfile(mshPath) else '없음'})")
         print("   " + _gmsh_probe(self.gmshPath))

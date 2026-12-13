@@ -4,6 +4,8 @@
 
   [B55] KAM CAP 이 SetMaterialID 에 Barrier·Terminal 을 바꿔 넘겨 기본값 덱에서 Barrier 파트 MID 2·Terminal 파트 MID 3(도움말·매뉴얼
         기본값 Terminal 2·Barrier 3 과 반대, MaterialID,Terminal/Barrier 키도 엇갈려 감) → 정의 차례대로
+  [B42] DWI 충격체 사면체 메시를 gmsh 가 못 만들어도 🔴 진단만 내고 요소 없는 충격체 덱을 rc 0 으로 썼다 → 임시 파일 정리 뒤 rc 1, 덱 안 씀
+        (REMESH_TETRA 의 gmsh 실패는 이미 rc 1 — 미룬 일 A161)
 
 실행: venv312/bin/python tests/test_pre_deferred_m13.py [항목…]   (항목 없으면 모두 — 예: b55)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (KAM 도 같은 나무를 쓴다)
@@ -99,10 +101,58 @@ def b55():
           + (r.stdout + r.stderr)[-400:])
 
 
+# ── B42 DWI 충격체 사면체 메시 gmsh 실패 → rc 1 ───────────────────────────────────────────────────────────────
+FAKE_BROKEN = "#!/bin/sh\necho 'Traceback (most recent call last):' >&2\necho \"ModuleNotFoundError: No module named 'gmsh'\" >&2\nexit 1\n"
+DWI_OPT = ("*Inputfile\nmodel.k\n*Mode\nDROP_WEIGHT_IMPACT_TEST,1\n**DropWeightImpactTest,1\nGenerationMode,Part\nPartIDs,1\n"
+           "LocationMode,1X1\nHeight,100\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nGravity,9810\nImpactorType,Sphere\n"
+           "ImpactorDimension,2.0\nMeshSize,1.0\nTFinal,0.0001\nDT,1e-05\nOffsetDistance,0.05\n**EndDropWeightImpactTest\n*End\n")
+NOBUNDLE_RUN = r"""
+import runpy, sys
+gen = sys.argv[1]
+sys.path.insert(0, gen)
+import KooCAEManager.KooMeshManagerGMSH as M
+M._bundled_gmsh_candidates = lambda: []        # 번들 gmsh 가 없는 호스트 흉내 — PATH 앞의 망가진 gmsh 를 쓴다
+sys.argv = [gen + "/KooMeshModifier.py", "opt.txt"]
+runpy.run_path(gen + "/KooMeshModifier.py", run_name="__main__")
+"""
+
+
+def b42():
+    print("[B42] DWI 충격체 사면체 메시를 gmsh 가 못 만들면 🔴 진단 + 종료 코드 1(예전 rc 0 — 충격체 요소 없는 덱이 나갔다)")
+    if os.path.exists("/opt/gmsh-4.14.1-Linux64/bin/gmsh"):
+        print("  (건너뜀) /opt/gmsh-4.14.1-Linux64 가 있어 망가진 gmsh 로 떨어지는 경우를 만들 수 없다")
+        return
+    d = Path(tempfile.mkdtemp(prefix="m13_b42_", dir=TMP))
+    broken = d / "broken_bin"
+    broken.mkdir()
+    (broken / "gmsh").write_text(FAKE_BROKEN)
+    (broken / "gmsh").chmod(0o755)
+    env = dict(R.ENV, PATH=f"{broken}:{R.ENV.get('PATH', '')}")
+    w = d / "dwi"
+    w.mkdir()
+    (w / "model.k").write_text(R.cube_deck())
+    (w / "opt.txt").write_text(DWI_OPT)
+    r = subprocess.run([R.PY, "-c", NOBUNDLE_RUN, str(R.GEN)], cwd=w, capture_output=True, text=True, timeout=1200, env=env)
+    out = r.stdout + r.stderr
+    check("[B42] 망가진 gmsh(번들 없는 호스트 흉내): 🔴 진단(쓴 gmsh·'-version') 뒤 종료 코드 1, traceback 없음, 덱(model_dwit.k) 안 씀",
+          r.returncode == 1 and "🔴 gmsh 가 메시를 만들지 못했다" in out and str(broken / "gmsh") in out
+          and 'File "' not in out   # KMM traceback 없음(가짜 gmsh 가 stderr 에 'Traceback' 글을 찍으므로 R.no_tb 는 쓰지 않는다)
+          and not (w / "model_dwit.k").exists() and not list(w.rglob("DropWeightImpactTestSet.k")), f"rc {r.returncode} " + out[-600:])
+    # 성공 경로 — 번들 gmsh 로 같은 DWI 는 rc 0 · 충격체 사면체가 덱에
+    w2 = d / "ok"
+    w2.mkdir()
+    (w2 / "model.k").write_text(R.cube_deck())
+    (w2 / "opt.txt").write_text(DWI_OPT)
+    r = subprocess.run(R.KMM_CMD + ["opt.txt"], cwd=w2, capture_output=True, text=True, timeout=1200, env=env)
+    t = R.read(w2, "model_dwit.k")
+    tets = sum(1 for v in R.elements(t).values() for p, ns in v if p is not None and p > 1 and len(set(ns)) == 4)
+    check("[B42] 번들 gmsh 로는 rc 0 · 충격체 사면체가 덱에(성공 경로 그대로)", r.returncode == 0 and tets > 0, f"rc {r.returncode} tets {tets}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: b55)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (b55,):
+    for f in (b55, b42):
         if only and f.__name__ not in only:
             continue
         try:

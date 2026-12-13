@@ -484,6 +484,8 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
      notes=["키 이름은 YoungsModulus (s 포함). 옛 예제의 YoungModulus·Density(접미 없음)는 인식되지 않아 기본값이 쓰인다.",
             "Type 줄은 Dimension 줄보다 앞에 둘 것 — Dimension 해석이 Type 에 따라 달라진다.",
             "블록 안 빈 줄에서 블록이 끝난다.",
+            "충격체(뒤·앞·가운데 단) 사면체 메시는 gmsh 로 만든다 — gmsh 가 메시를 만들지 못하면 쓴 gmsh·'-version' 진단과 함께 🔴 종료 코드 1, "
+            "덱을 쓰지 않는다(2026-12-13 전엔 진단만 내고 요소 없는 충격체가 든 덱을 rc 0 으로 썼다).",
             "받침 벽 처방 운동 곡선 번호는 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(*DEFINE_CURVE_FUNCTION·*DEFINE_TABLE(_2D·_3D)·"
             "*DEFINE_FUNCTION 등, 통과 인클루드 안 것도) 번호 다음이다 — LS-DYNA 는 곡선·표·함수가 번호를 함께 쓴다(예전엔 덱 곡선만 봐 같은 "
             "번호가 둘 생길 수 있었다)."],

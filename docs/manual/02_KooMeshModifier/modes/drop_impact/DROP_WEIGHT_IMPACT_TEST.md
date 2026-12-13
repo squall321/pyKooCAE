@@ -184,6 +184,7 @@ OffsetDistance,0.00001
 
 ## 5. 주의사항 · 한계
 
+- **충격체 사면체 메시가 안 나오면 종료 코드 1(2026-12-13, 미룬 일 B42 — 사용자 결정 rc 1)**: 충격체(뒤·앞·가운데 단)의 사면체 메시는 `KooPart.GenerateTetraMeshfromShape` 가 gmsh 로 만든다. gmsh 가 메시를 만들지 못하면 쓴 gmsh·종료 상태·메시 파일·`-version` 진단(🔴) 뒤 임시 파일을 지우고 종료 코드 1 로 멈춘다 — 덱(`<입력>_dwit.k`·Run 폴더 `DropWeightImpactTestSet.k`)을 쓰지 않는다. 예전엔 진단만 내고 요소 없는 충격체가 든 덱을 rc 0 으로 썼다(A120 에서 진단을 더했고 끝 코드는 B42 결정을 기다렸다). 메시가 나오는 경로는 바이트 그대로다. 시험 `tests/test_pre_deferred_m13.py` b42·`tests/test_pre_deferred_r6.py` a120.
 - **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **g 단위계 판정**: 낙하속도 환산의 g 는 `Gravity` 키 > 모델 재질 밀도 판정(ton-mm-s → 9810, kg-m-s → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 9810)을 쓴다 — kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것(2026-09-17 `b77f95d7`, 도움말 `--help units`).
 - `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1164-1205`).

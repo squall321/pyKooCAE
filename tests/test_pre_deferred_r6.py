@@ -14,7 +14,7 @@
   [A120] KooPart._find_linux_gmsh(DWI 충격체·REMESH_TETRA)가 /opt → 작업 폴더 위 Library → PATH 차례라 작업 폴더가 리포 밖이면
          PATH 의 gmsh(~/.local/bin/gmsh 같은 gmsh 모듈 없는 래퍼)로 떨어졌다 → KooMeshManagerGMSH 의 같은 함수(번들을 PATH 앞에,
          PATH 로 떨어지면 ⚠️). GenerateTetraMeshfromShape 는 메시가 안 나와도 말없이 넘어갔다(요소 없는 파트, rc 0) → 🔴 로 무엇을
-         왜(종료 코드는 그대로). 시험은 PATH 맨 앞에 망가진 가짜 gmsh 를 둔다(호스트의 ~/.local/bin 에 기대지 않는다)
+         왜(종료 코드는 B42 로 1 — 2026-12-13 M13). 시험은 PATH 맨 앞에 망가진 가짜 gmsh 를 둔다(호스트의 ~/.local/bin 에 기대지 않는다)
   [A18]  long('+') 블록(일부) — *PART 계열(*PART·*PART_CONTACT·*PART_{OPTION…}·*PART_COMPOSITE_TSHELL)은 칸 글자가 표준 폭(칸 10자,
          제목 80자)에 들면 표준 꼴로 바꿔 읽는다(예전엔 *PART + 는 🔴 종료 코드 1, 변형은 원문으로 요소 소실). 넘치면 예전처럼,
          *PART 계열 밖 해석 키워드는 예전처럼 🔴 종료 코드 1
@@ -388,8 +388,10 @@ def a120():
         rc, got, log = child(A120_NOBUNDLE, outside, cwd=outside, env=env)
         check("[A120] 번들 없는 호스트: PATH 의 gmsh 를 쓰되 ⚠️ 로 알린다(예전엔 말없이 PATH)",
               got is not None and got["outside"] == str(broken / "gmsh") and "PATH 의 gmsh 를 쓴다" in log, f"{got} " + log[-600:])
-        check("[A120] 그 gmsh 로 메시가 안 나오면 🔴 무엇을 왜(쓴 gmsh·메시 파일 없음·'-version' 진단) — 동작은 그대로(멈추지 않고 요소 없음)",
-              got is not None and got.get("exit") is None and got.get("n_elem") == 0 and "🔴 gmsh 가 메시를 만들지 못했다" in log
+        # 종료 코드는 B42(사용자 결정 12-13: rc 1)로 바뀌었다 — 예전 기대값 「멈추지 않음(exit None)」 은 요소 없는 파트가 든 덱을 rc 0 으로
+        # 쓰던 동작을 굳힌 것이라 M13 에서 exit 1 로 고쳤다(진단 글은 그대로 본다)
+        check("[A120] 그 gmsh 로 메시가 안 나오면 🔴 무엇을 왜(쓴 gmsh·메시 파일 없음·'-version' 진단) 뒤 종료 코드 1(B42 — 예전 멈추지 않고 요소 없음)",
+              got is not None and got.get("exit") == 1 and got.get("n_elem") == 0 and "🔴 gmsh 가 메시를 만들지 못했다" in log
               and str(broken / "gmsh") in log and "쓸 수 없다" in log and "No module named 'gmsh'" in log, f"{got} " + log[-900:])
     # 끝까지 — DWI 충격체 메시를 리포 밖 작업 폴더에서(PATH 맨 앞에 망가진 gmsh). 예전엔 그 gmsh 로 메시 파일이 안 나와 충격체에 요소가 없었다
     w = d / "dwi"
