@@ -19,7 +19,7 @@ class KooHourglass:
         keyword += "*HOURGLASS\n"
         keyword += format(self.HGID, ">10")
         keyword += format(self.IHQ, ">10")
-        keyword += _keep10(self.QM, ">10.3f")
+        keyword += format(self.QM, ">10") if type(self.QM) == str else _keep10(self.QM, ">10.3f")   # 빈 칸은 빈 칸(A245)
         if type(self.IBQ) == str:
             keyword += format(self.IBQ, ">10")
         else:
@@ -41,7 +41,7 @@ class KooHourglass:
         stream.write("*HOURGLASS\n")
         stream.write(format(self.HGID, ">10"))
         stream.write(format(self.IHQ, ">10"))
-        stream.write(_keep10(self.QM, ">10.3f"))
+        stream.write(format(self.QM, ">10") if type(self.QM) == str else _keep10(self.QM, ">10.3f"))   # 빈 칸은 빈 칸(A245)
         if type(self.IBQ) == str:
             stream.write(format(self.IBQ, ">10"))
         else:
@@ -492,7 +492,10 @@ class KooDynaAdditionalManager:
             # 솔리드 2(explicit)·6(implicit)·tshell 1 은 2. 예전엔 5(Flanagan-Belytschko 강성 + 정확 부피)로 써 덱에 *CONTROL_HOURGLASS 가
             # 있든 없든 그 파트의 모래시계 제어를 바꿨다(미룬 일 A236). 숫자를 적은 덱(0 포함)은 그 값 그대로
             IHQ = KooDynaInt(firstLine[1],"")
-            QM = KooDynaFloat(firstLine[2],0.1)
+            # QM 빈 칸은 빈 칸으로 — R16 *HOURGLASS Remark 7 「The default value for QM is 0.1 unless superseded by a nonzero value of QH in
+            # *CONTROL_HOURGLASS. A nonzero value of QM supersedes QH.」 빈 칸(= 0)은 *CONTROL_HOURGLASS QH 가 0 이 아니면 그 값, 아니면 0.1 이다.
+            # 예전엔 0.1 로 써 QH 를 덮었다(미룬 일 A245 — A236 의 빈 IHQ 와 같은 원칙). 숫자를 적은 덱(0 포함)은 그 값 그대로
+            QM = KooDynaFloat(firstLine[2],"")
             IBQ = KooDynaInt(firstLine[3],"")
             Q1 = KooDynaFloat(firstLine[4],1.5)
             Q2 = KooDynaFloat(firstLine[5],0.06)

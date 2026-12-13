@@ -261,6 +261,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   덱에 `*CONTROL_HOURGLASS` 가 있으면 그 IHQ, 없으면 셸 점성형(1=2=3, explicit)·솔리드 2(explicit, implicit 은 6)·tshell 1 은 2. 빈 칸(= 0)은
   `*CONTROL_HOURGLASS` 가 있든 없든 이 규칙으로 정해지므로 그대로 둔다. 예전엔 5(Flanagan-Belytschko 강성형 + 정확 부피 적분)로 써 그
   파트의 모래시계 제어를 바꿨다(1월 첫 코드부터, 말없이). 숫자를 적은 덱(0 포함)은 그 값 그대로. 실제 덱 말뭉치에는 빈 IHQ 가 없다.
+- **`*HOURGLASS` 빈 QM(2026-12-13, 미룬 일 A245)**: 빈 칸은 빈 칸으로 쓴다 — R16 `*HOURGLASS` Remark 7 「The default value for QM is 0.1
+  unless superseded by a nonzero value of QH in *CONTROL_HOURGLASS. A nonzero value of QM supersedes QH」: 빈 칸은 `*CONTROL_HOURGLASS` QH 가
+  0 이 아니면 그 값, 아니면 0.1 이다. 예전엔 0.100 으로 써 QH 를 덮었다(A236 빈 IHQ 와 같은 원칙). 숫자를 적은 덱(0 포함)은 그 값 그대로. 실제 덱
+  말뭉치 *HOURGLASS 52 줄에는 빈 QM 이 없다.
 - **하위 폴더 상대 경로 덱(2026-12-12, 미룬 일 A210)**: `*Inputfile sub/model.k`·IMPORT_MERGE_K `ImportFile,imp/imp.k`·DTI
   `**DynainPath,Output/dynain` 처럼 작업 폴더 아래 상대 경로 덱을 읽는다(인클루드는 그 덱 파일 폴더 기준). 예전엔 리더가 덱 폴더로 옮긴 뒤
   같은 상대 경로를 또 붙여 FileNotFoundError traceback(종료 코드 1). 작업 폴더는 그대로 두어 산출은 예전 규칙대로 — 본 모델 출력은 그 덱 옆

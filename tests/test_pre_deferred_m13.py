@@ -6,6 +6,7 @@
         기본값 Terminal 2·Barrier 3 과 반대, MaterialID,Terminal/Barrier 키도 엇갈려 감) → 정의 차례대로
   [B42] DWI 충격체 사면체 메시를 gmsh 가 못 만들어도 🔴 진단만 내고 요소 없는 충격체 덱을 rc 0 으로 썼다 → 임시 파일 정리 뒤 rc 1, 덱 안 씀
         (REMESH_TETRA 의 gmsh 실패는 이미 rc 1 — 미룬 일 A161)
+  [A245] *HOURGLASS 빈 QM 을 0.100 으로 썼다(R16 Remark 7 — *CONTROL_HOURGLASS QH 가 0 이 아니면 뜻이 바뀜) → 빈 칸 그대로
 
 실행: venv312/bin/python tests/test_pre_deferred_m13.py [항목…]   (항목 없으면 모두 — 예: b55)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (KAM 도 같은 나무를 쓴다)
@@ -149,10 +150,36 @@ def b42():
     check("[B42] 번들 gmsh 로는 rc 0 · 충격체 사면체가 덱에(성공 경로 그대로)", r.returncode == 0 and tets > 0, f"rc {r.returncode} tets {tets}")
 
 
+# ── A245 *HOURGLASS 빈 QM ──────────────────────────────────────────────────────────────────────────────────────
+def hg_cells(t):
+    """출력 *HOURGLASS 카드 1 → {HGID: (IHQ 칸, QM 칸)} — 10칸 글 그대로."""
+    out = {}
+    for h, rows in R.kw_blocks(t, "*HOURGLASS"):
+        for r in rows:
+            out[int(r[:10])] = (r[10:20], r[20:30])
+    return out
+
+
+def a245():
+    print("[A245] *HOURGLASS 빈 QM 은 빈 칸으로(R16 Remark 7 — *CONTROL_HOURGLASS QH 가 0 이 아니면 그 값, 아니면 0.1), 숫자는 그대로")
+    hg = ("*HOURGLASS\n" + f10(1, 6, "") + "*HOURGLASS\n" + f10(2, 6, 0.1) + "*HOURGLASS\n" + f10(3, 4, 0.05) + "*HOURGLASS\n4,5,,0\n"
+          + "*HOURGLASS\n" + f10(5, "", ""))
+    for name, extra in (("ctrl", "*CONTROL_HOURGLASS\n" + f10(4, 0.05)), ("noctrl", "")):
+        d, rc, log = R.run(f"m13_a245_{name}", {"model.k": R.cube_deck(extra + hg)})
+        got = hg_cells(R.read(d, "model_trans.k"))
+        want = {1: (f"{6:>10}", " " * 10), 2: (f"{6:>10}", "     0.100"), 3: (f"{4:>10}", "     0.050"), 4: (f"{5:>10}", " " * 10),
+                5: (" " * 10, " " * 10)}
+        check(f"[A245] ({'*CONTROL_HOURGLASS QH 0.05' if extra else '*CONTROL_HOURGLASS 없음'}) 빈 QM(10칸·쉼표) → 빈 칸(예전 '     0.100'), "
+              f"0.1·0.05 는 그대로", rc == 0 and got == want and R.no_tb(log), f"rc {rc} {got} " + log[-300:])
+    # 왕복 — 빈 칸 출력을 다시 읽어도 빈 칸
+    d, rc, log = R.run("m13_a245_rt", {"model.k": R.read(d, "model_trans.k")})
+    check("[A245] 왕복: 빈 QM 은 다시 읽어도 빈 칸", rc == 0 and hg_cells(R.read(d, "model_trans.k")).get(1, ("", ""))[1] == " " * 10, f"rc {rc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: b55)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (b55, b42):
+    for f in (b55, b42, a245):
         if only and f.__name__ not in only:
             continue
         try:
