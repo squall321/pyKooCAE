@@ -30,6 +30,9 @@
          판정: 넷 시나리오에서 Fast DOE 한 파일을 DOE 마다 펴면 누적 러너 1 단계 블록과 줄마다 같다(고치기 전 나무는 넷 다 FAIL),
          기본 배치의 고치기 전 대비 차이는 OffsetDistance 0.1 → 0.05 한 줄, 1 단계 파트 이동 DOE 면 배치 대신 일반 모드.
          SCB 리팩터는 build_drop_attitude_config 바이트 그대로(test_kcr_endtime_presim cumulative·large_scale GOLDEN)
+  [A250·A255] simulation_params.keep_deck_database·keep_deck_endtime(IMPACT 은 impact.keep_deck_* 가 앞선다) → KMM 모드 블록 키
+         KeepDeckDatabase,True·KeepDeckEndTime,True(KMM 쪽은 M14 가 만드는 중 — 이번엔 KCR 이 내는 옵션 글만). DROP(누적·배치·
+         large-scale)·IMPACT·drop_weight_impact 에서 블록 끝에 그 줄만 더해지고, 키 없음·true 가 아닌 값은 바이트 그대로(GOLDEN)
 """
 import contextlib
 import hashlib
@@ -81,6 +84,9 @@ GOLDEN = {   # 고치기 전 나무(c13_base = 9e61d49d)에서 --print-golden �
     "hf:csr_srun": "aa76e8920e915595e7110deeb74146b346a1878c9aaa9182a67eeb123fb15d75",
     "hf:ls_single": "62747a60685eeac310ecdd83fc32f575c28085c5098a278901952777d85a3931",
     "a254:ls_off": "768886d5143caa81abf88aa14f0d966aa983f0db692030a3ef8e9c64383f5148",
+    "a250:drop_off": "902e7a39bd8f31340221e56f105abfa91f990e44f303066ce04df60d6db39924",
+    "a250:impact_off": "0646e7f5d665efd8ec33627b293603e7165c90965800e5eed10995d4eaaef24b",
+    "a250:dwi_off": "0820d8cd3d127880dbca4fee828f95b2e6b49530a4e2dbb15fb1b7332af68411",
 }
 
 
@@ -700,7 +706,102 @@ def test_a256():
           bt is None and "doe_part_moves" in out and not Path(rc["project"]["output_dir"], "pregenerated").exists(), out)
 
 
-TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254, "A256": test_a256}
+# ══ [A250·A255] 덱 *DATABASE_*·ENDTIM 그대로 — KCR 키 → KMM 모드 블록 키 ═══════════════════════════════════
+IMPACT_SIM = {"height": 500.0, "dimension": 8.0, "tFinal": 1.0, "dt": 0.001, "gravity": 9810.0}
+
+
+def impact_rc(name, impact_extra=None, sim_extra=None):
+    """DROP runner_config 를 IMPACT 1 단계로 바꾼 것(Designer 의 IMPACT 위치 DOE 없이 러너 설정 글만 본다 — 위치는 (0,0))."""
+    d, rcp, rc = ls_campaign(name, sim_extra=sim_extra)
+    rc["scenario"]["steps"][0]["mode"] = "IMPACT"
+    rc["simulation_params"]["impact"] = dict(IMPACT_SIM, **(impact_extra or {}))
+    return rc
+
+
+def block_of(text, start, end):
+    ls = text.splitlines()
+    i = next(k for k, ln in enumerate(ls) if ln.startswith(start))
+    j = next(k for k, ln in enumerate(ls) if ln.startswith(end))
+    return ls[i + 1:j]
+
+
+def dwi_config(sim_extra=None, impactor_extra=None):
+    """drop_weight_impact 단계 설정 한 장(_write_dwi_step_config) 글."""
+    from Runner.DropWeightImpactWorkflow import _write_dwi_step_config
+    p = new_dir("dwi") / "dwi_0001.txt"
+    sim = dict({"offset_distance": 0.05}, **(sim_extra or {}))
+    imp = dict({"type": "Sphere", "radius": 5.0, "height": 500}, **(impactor_extra or {}))
+    _write_dwi_step_config(str(p), "/m/model.k", "/m/out", 1.0, 2.0, 1, 1, imp, 0.001, 1e-6, "DampingSpring", 0.0, sim)
+    return p.read_text(encoding="utf-8")
+
+
+def test_a250():
+    print("[A250·A255] simulation_params·impact.keep_deck_database·keep_deck_endtime → KMM KeepDeckDatabase·KeepDeckEndTime")
+    _, rcp, rc = ls_campaign("a250_drop_off", num_points=2)
+    t0 = runner_step1(rc, 1)
+    golden("a250:drop_off", t0, "누적 러너 DROP 단계 설정 — 키 없음은 그대로")
+    for keys, want in (({"keep_deck_database": True}, ["KeepDeckDatabase,True"]),
+                       ({"keep_deck_endtime": True}, ["KeepDeckEndTime,True"]),
+                       ({"keep_deck_database": True, "keep_deck_endtime": True}, ["KeepDeckDatabase,True", "KeepDeckEndTime,True"]),
+                       ({"keep_deck_database": "true", "keep_deck_endtime": False}, [])):
+        rc2 = json.loads(json.dumps(rc))
+        rc2["simulation_params"].update(keys)
+        t = runner_step1(rc2, 1)
+        blk = block_of(t, "**DropAttitude,", "**EndDropAttitude")
+        add = [ln for ln in t.splitlines() if ln not in t0.splitlines()]
+        check(f"DROP {keys}: DropAttitude 블록에 {want or '줄 없음'} 만 더해진다(DTMIN 뒤·블록 끝)",
+              add == want and blk[len(blk) - len(want):] == want and t.replace("".join("\n" + w for w in want), "") == t0,
+              f"{add}\n{blk[-4:]}")
+    rc2 = json.loads(json.dumps(rc))
+    rc2["simulation_params"].update(keep_deck_database=True, keep_deck_endtime=True)
+    rcp2 = Path(rcp).parent / "runner_config_keep.json"
+    rcp2.write_text(json.dumps(rc2, indent=1, ensure_ascii=False), encoding="utf-8")
+    bt, _ = batch_text(load_kcr(), rc2)
+    check("배치 사전 생성(Fast DOE)에도 같은 두 줄", bt is not None and "\nKeepDeckDatabase,True\nKeepDeckEndTime,True\n**EndDropAttitude" in bt,
+          (bt or "")[-300:])
+    data = Path(rcp).parent / "data"
+    code = (f"import sys\nsys.path.insert(0, {str(CODE)!r})\nfrom Runner.LargeScaleDOEManager import LargeScaleDOEManager\n"
+            f"m = LargeScaleDOEManager({str(rcp2)!r}, data_root={str(data)!r}, nodes=1, jobs_per_node=1, ncpu_per_job=1)\n"
+            f"sc = m.scenarios[0]\nst = sc['steps'][0]\n"
+            f"d = m.create_runid_directory(sc['scenario_id'], st['step_number'], st['doe_index'], "
+            f"{{'angle': st['angle'], 'template': st['template']}})\nprint(d)\n")
+    r = subprocess.run([PY, "-c", code], capture_output=True, text=True, timeout=300, cwd=str(Path(rcp).parent))
+    sc_txt = "".join(p.read_text() for p in data.rglob("step_config.txt")) if data.exists() else ""
+    check("large-scale step_config.txt 에도 같은 두 줄", "\nKeepDeckDatabase,True\nKeepDeckEndTime,True\n" in sc_txt,
+          r.stderr[-400:] + sc_txt[-300:])
+
+    # IMPACT — impact.keep_deck_* > simulation_params.keep_deck_*
+    ti0 = runner_step1(impact_rc("a250_imp_off"), 1)
+    golden("a250:impact_off", ti0, "누적 러너 IMPACT 단계 설정 — 키 없음은 그대로")
+    ti = runner_step1(impact_rc("a250_imp_on", {"keep_deck_database": True, "keep_deck_endtime": False},
+                                {"keep_deck_endtime": True, "keep_deck_database": False}), 1)
+    blk = block_of(ti, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")
+    check("IMPACT: impact.keep_deck_database true 가 simulation_params false 를 이기고, impact.keep_deck_endtime false 가 "
+          "simulation_params true 를 이긴다 → KeepDeckDatabase 한 줄만(블록 끝)",
+          blk[-1:] == ["KeepDeckDatabase,True"] and "KeepDeckEndTime" not in ti
+          and ti.replace("\nKeepDeckDatabase,True", "").replace(str(Path(rc["project"]["output_dir"]).parent.parent / "a250_imp_on"), "X")
+          == ti0.replace(str(Path(rc["project"]["output_dir"]).parent.parent / "a250_imp_off"), "X"), blk[-4:])
+    ti2 = runner_step1(impact_rc("a250_imp_sim", sim_extra={"keep_deck_endtime": True}), 1)
+    check("IMPACT: impact 에 없으면 simulation_params.keep_deck_endtime → KeepDeckEndTime",
+          block_of(ti2, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")[-1:] == ["KeepDeckEndTime,True"])
+    from Runner.ImpactGate import check_impact_keys
+    check("ImpactGate: impact.keep_deck_database·keep_deck_endtime 은 모르는 키가 아니다",
+          not check_impact_keys({"impact": {"keep_deck_database": True, "keep_deck_endtime": True}}))
+
+    # drop_weight_impact
+    d0 = dwi_config()
+    golden("a250:dwi_off", d0, "drop_weight_impact 단계 설정 — 키 없음은 그대로")
+    d1 = dwi_config({"keep_deck_database": True, "keep_deck_endtime": True})
+    check("drop_weight_impact: simulation_params.keep_deck_* → 블록 끝 두 줄",
+          block_of(d1, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")[-2:] == ["KeepDeckDatabase,True", "KeepDeckEndTime,True"]
+          and d1.replace("KeepDeckDatabase,True\nKeepDeckEndTime,True\n", "") == d0)
+    h = kcr_help("DROP") + kcr_help("IMPACT") + kcr_help("drop_weight_impact")
+    check("도움말 DROP·IMPACT·drop_weight_impact 에 keep_deck_database·keep_deck_endtime",
+          h.count("keep_deck_database") >= 3 and h.count("keep_deck_endtime") >= 3, h[-600:])
+
+
+TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254, "A256": test_a256,
+         "A250": test_a250}
 
 
 def main():

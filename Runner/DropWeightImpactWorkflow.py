@@ -635,6 +635,10 @@ def _write_dwi_step_config(config_path, model_file, output_dir,
         f"DensityWall,{wall_density}",
     ])
 
+    # 덱 *DATABASE_*·ENDTIM 그대로(simulation_params.keep_deck_database·keep_deck_endtime — A250·A255, 기본 꺼짐이면 줄 없음)
+    from Runner.StepConfigBuilder import build_keep_deck_lines
+    lines.extend(build_keep_deck_lines(sim_params.get("keep_deck_database"), sim_params.get("keep_deck_endtime")).split("\n")[1:])
+
     lines.append("**EndDropWeightImpactTest")
     lines.append("*End")
 

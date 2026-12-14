@@ -241,6 +241,7 @@ DROP 스텝만인 시나리오(첫 시나리오)에서 쓴다. 여러 DROP 스�
 | `rigidify_small_dt_threshold` | 0.0 | 작은 dt 요소 강체화 (StepConfigBuilder.py:111) |
 | `dynamic_relaxation` | false | 누적(num_steps≥2) 스텝 간 DR 안정화. `true`(간단형) 또는 `{enabled, nrcyck, drtol, drfctr, drterm}` 객체형. `_dti.k` 에 `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG=1) 주입 → 다음 낙하 deck 이 이월받아 본 해석 전 DR phase 수행. 기본 `drtol=0.01`(잔류응력 릴리즈용 완화), `drterm=tFinal`(bounded DR — 미수렴이어도 예산 소진 후 transient 진입). 주의: drtol<0.0005 는 카드 고정폭(10.3f)에 잘림 (StepConfigBuilder.py:78-100) |
 | `dtmin` | 1e-10 (비-DR) / 0.01 (DR 자동) | `*CONTROL_TERMINATION` DTMIN. LS-DYNA 는 '초기 dt 의 **DTMIN 배**로 떨어지면 종료'. 미지정 시: **`dynamic_relaxation` 켜진 DR/누적 체인은 0.01 자동주입**(발산-취약, StepConfigBuilder.py:171-181 — THERM 은 `thermal.dynamic_relaxation` 도, A114), 비-DR 은 기존 1e-10 유지(회귀 0). 명시값은 항상 우선. **DROP/IMPACT/THERM 모두 배선됨**(공용 헬퍼 `build_dtmin_line`; THERM 은 구조 pass만 — ICPower 열해석 pass1 은 explicit dt 없어 제외; IMPACT 는 `impact.dtmin` override 도 허용). VIBRATION 은 CONTROL_TERMINATION 미배선이라 dtmin 미지원. ⚠️ **주의**: erosion(ERODE=1) 발산은 요소 삭제로 dt 가 임계 바로 위에서 맴돌아 DTMIN 이 안 걸릴 수 있음(실측: 0.001·0.01 모두 자동종료 실패, wall-clock 이 잡음) → DTMIN 은 보조수단, **`timeout_per_step_seconds` 가 발산 최종 안전망** |
+| `keep_deck_database` / `keep_deck_endtime` | false / false | (2026-12-14 A250·A255 — 기본 꺼짐, 기본값은 사용자 결정 B60) `true` 면 KMM 모드 블록 키 `KeepDeckDatabase,True`·`KeepDeckEndTime,True` 를 넘긴다 — 덱에 있는 `*DATABASE_*` 카드(NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·INTFOR)·`*CONTROL_TERMINATION` ENDTIM 을 모든 칸 그대로 두고 없는 것만 시나리오 값(`dt`·`tFinal`). 키 없음은 줄이 없어 예전 그대로(KMM 이 시나리오 dt·tFinal 로 바꾼다). DROP(누적 러너·large-scale·배치)·IMPACT(`impact.keep_deck_*` 가 앞선다)·`drop_weight_impact` 에 걸린다. 그 키를 읽는 KMM 판(M14 묶음)에서만 뜻이 있다 — 옛 KMM DROP_WEIGHT_IMPACT_TEST 블록은 키를 글자 조각으로 견줘 `KeepDeckEndTime` 을 `DT` 로 잘못 읽는다 |
 
 `drop_surface.type` 값별 추가 필드 (StepConfigBuilder.py:51-73): `RigidWall` / `Plane`(`size`,`mesh`) / `PlaneGraded`(`size`,`mesh`,`num_outer_layers`,`ratio`) / 거칠기 옵션(`roughness_mode`,`r_max`,`shape_factor`,`shape_factor2`) / `deformable_to_rigid`(false).
 
@@ -317,6 +318,7 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 | `dt` | 1e-6 (시간 ms 덱 0.001) | 모델 시간 단위 |
 | `offset_distance` | 1e-5 | mm |
 | `cylinder_stages` | — | 다단 실린더(아래) |
+| `keep_deck_database` / `keep_deck_endtime` | `simulation_params` 값 | 덱 `*DATABASE_*`·ENDTIM 그대로(KMM `KeepDeckDatabase`·`KeepDeckEndTime` — DROP 표의 같은 키). 이 IMPACT 단계에서 `simulation_params.keep_deck_*` 보다 앞선다 |
 
 > 단위계 기본값(2026-11-30 A81): `height`·`dimension`·`dt`·`tFinal` 의 러너 기본값(0.5·0.008·1e-6·0.001)은 SI 크기다. 이 키를 주지 않으면 `prepare` 가 모델 덱 단위계(재질 밀도 중앙값 띠 — `prepare --check-impact` 관문과 같은 판정, 밀도로 못 정하면 `gravity`)로 바꿔 runner_config 의 `simulation_params.impact` 에 적고 알린다 — mm 덱은 높이 500·반지름 8, 시간이 ms 인 덱(mm-kg-ms·mm-g-ms)은 dt 0.001·tFinal 1 도. 바꾼 값은 `simulation_params.impact_unit_defaults`(`units`·`basis`·`filled`)에 남는다. SI 덱과 단위계를 정하지 못한 덱은 runner_config 를 건드리지 않는다(바이트 그대로, 모름이면 알림). 재질 기본값(`density` 7.85e-9·`youngs_modulus` 2.01e5·벽 1e-9·1e4)은 mm-t-s 크기라 다른 단위계 덱이면 알리기만 하고 바꾸지 않는다. prepare 때 정하므로 이미 만든 runner_config 로 rerun 하는 캠페인은 예전 값 그대로다.
 

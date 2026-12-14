@@ -51,6 +51,15 @@ def build_dtmin_line(dtmin, sim_params: dict) -> str:
     return f"\nDTMIN,{dtmin}" if dtmin is not None else ""
 
 
+def build_keep_deck_lines(keep_database, keep_endtime) -> str:
+    """덱 값을 그대로 둘지 — KMM 모드 블록 키 KeepDeckDatabase·KeepDeckEndTime 줄(A250·A255). true 일 때만 줄이 생긴다(기본 꺼짐 —
+    줄 없음은 예전 그대로: KMM 이 덱 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·INTFOR 를 시나리오 dt 로, *CONTROL_TERMINATION
+    ENDTIM 을 tFinal 로 바꾼다). 켜면 덱에 있는 카드는 모든 칸 그대로 두고 없는 것만 시나리오 값(KMM 쪽 뜻 — 다른 묶음이 만든다).
+    줄은 "\n" 으로 시작한다."""
+    return (("\nKeepDeckDatabase,True" if keep_database is True else "")
+            + ("\nKeepDeckEndTime,True" if keep_endtime is True else ""))
+
+
 def build_part_translate_block(part_moves: Optional[dict], mode_id: int = 1) -> Tuple[str, str]:
     """파트 이동 DOE → (모드 선언 줄, 옵션 블록) 두 조각을 만든다.
 
@@ -227,6 +236,8 @@ def build_drop_attitude_common(sim_params: dict, end_time_table: Optional[str] =
         control_line += f"\nControlHourglass.{key},{val}"
     # DTMIN (CONTROL_TERMINATION): dt 붕괴(발산) 자동 종료 + DR 게이팅 (공용 헬퍼)
     control_line += build_dtmin_line(sim_params.get("dtmin"), sim_params)
+    # 덱 *DATABASE_*·ENDTIM 그대로(simulation_params.keep_deck_database·keep_deck_endtime — A250·A255, 기본 꺼짐이면 "")
+    control_line += build_keep_deck_lines(sim_params.get("keep_deck_database"), sim_params.get("keep_deck_endtime"))
 
     # 각도별 종료 시간 표 — 있으면 KMM 이 tFinal 대신 표에서 찾은 이 자세의 값을 쓴다. 없으면 "" (바이트 동일)
     end_time_line = f"\nEndTimeTable,{end_time_table}" if end_time_table else ""

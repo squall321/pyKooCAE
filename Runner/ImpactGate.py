@@ -22,7 +22,8 @@ from typing import Any, Dict, List, Optional
 
 # 러너 IMPACT 갈래(CumulativeScenarioRunner._create_step_config)가 읽는 키
 IMPACT_KEYS = {"height", "type", "dimension", "cylinder_stages", "mesh_size", "dimension_damper", "density",
-               "youngs_modulus", "poisson_ratio", "poisson", "tFinal", "dt", "offset_distance", "gravity", "dtmin"}
+               "youngs_modulus", "poisson_ratio", "poisson", "tFinal", "dt", "offset_distance", "gravity", "dtmin",
+               "keep_deck_database", "keep_deck_endtime"}
 STAGE_KEYS = {"role", "diameter", "outer_diameter", "height", "density", "youngs_modulus", "poisson", "poisson_ratio"}
 RUNNER_DEFAULTS = {"height": 0.5, "dimension": 0.008, "dt": 1e-6, "tFinal": 0.001}
 

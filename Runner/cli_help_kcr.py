@@ -437,6 +437,11 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
          K("simulation_params.dynamic_relaxation", "bool | 객체", "false", "누적 스텝 사이 DR (nrcyck, drtol, drfctr, drterm)"),
          K("simulation_params.dtmin", "실수", "1e-10 (DR 이면 0.01)", "CONTROL_TERMINATION DTMIN"),
          K("simulation_params.non_reflecting_boundary / include_wall_in_general", "bool", "false", "바닥판 옵션"),
+         K("simulation_params.keep_deck_database / keep_deck_endtime", "bool", "false / false",
+           "true 면 KMM 모드 블록 키 KeepDeckDatabase·KeepDeckEndTime 을 넘긴다 — 덱에 있는 *DATABASE_* 카드(NODOUT·ELOUT·NCFORC·"
+           "BINARY_D3PLOT·INTFOR)·*CONTROL_TERMINATION ENDTIM 을 모든 칸 그대로 두고 없는 것만 시나리오 값(dt·tFinal). 기본(줄 없음)은 "
+           "예전 그대로 KMM 이 시나리오 dt·tFinal 로 바꾼다. DROP(누적·large-scale·배치)·IMPACT(impact.keep_deck_* 가 앞선다)·"
+           "drop_weight_impact 에 걸린다. 그 키를 읽는 KMM 판(다음 판)에서만 뜻이 있다 — 옛 KMM 은 줄을 무시하거나 잘못 읽는다"),
          K("postprocess.hotspot_clusters (+ hotspot_top_percent·hotspot_distance_factor·hotspot_min_elements·hotspot_max_clusters·hotspot_criterion·hotspot_time_aggregate)",
            "bool / 수 / 문자", "false", "DOE 마다 deep report 에 핫스팟 군집. 기준 7종(von_mises·max_principal·min_principal·max_shear·x/y/z_tension), 시간 집계 3종 (--help postprocess_json)"),
          K("postprocess.hotspot_part", "정수 · 목록 · \"12,15\"", "전 파트", "전각도 리포트의 핫스팟 군집을 이 파트로만"),
@@ -516,6 +521,9 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
          K("simulation_params.impact.dimension_damper", "[폭,높이,길이]", "미지정 → KMM 이 단위계로 정함", "댐퍼 보 치수 (ton-mm-s 1,1,1 / SI 0.001×3)"),
          K("simulation_params.impact.density / youngs_modulus / poisson_ratio", "실수", "7.85e-9 / 2.01e5 / 0.3", "구 재질 (실린더는 stage 값 우선, back 단 = 본체)"),
          K("simulation_params.impact.tFinal / dt / dtmin", "실수", "0.001 / 1e-6 / - (시간 ms 덱 1 / 0.001)", "시간"),
+         K("simulation_params.impact.keep_deck_database / keep_deck_endtime", "bool", "simulation_params 값",
+           "덱 *DATABASE_*·ENDTIM 을 그대로(KMM KeepDeckDatabase·KeepDeckEndTime — --help DROP 의 같은 키). 이 IMPACT 단계에서 "
+           "simulation_params.keep_deck_* 보다 앞선다"),
          K("simulation_params.wall.density / youngs_modulus / poisson_ratio / num_x,y,z", "-", "1e-9 / 1e4 / 0.3 / 10", "바닥 벽"),
      ],
      notes=["impact 아래 모르는 키·하위 객체(예 \"sphere\": {\"diameter\": …})는 러너가 읽지 않는다 — prepare 가 경고한다. 구 크기는 impact.dimension(반지름)",
@@ -750,6 +758,8 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
          K("simulation_params.locations", "객체", "-", "mode(grid|list|lhs|part_center), x_count/y_count 또는 spacing, margin"),
          K("simulation_params.generation_mode", "문자", "DampingSpring", "DampingSpring | OutsideRigidPart | OutsideRigidElement"),
          K("simulation_params.boundary_distance / offset_distance", "실수", "0 / -", "강체화 반경 / 초기 간격"),
+         K("simulation_params.keep_deck_database / keep_deck_endtime", "bool", "false / false",
+           "덱 *DATABASE_*·ENDTIM 을 그대로(KMM KeepDeckDatabase·KeepDeckEndTime — --help DROP 의 같은 키)"),
      ],
      examples=[Example("구 충격추 3×3 위치", DWI,
                        verify={"kind": "drop_weight_impact", "expect": {"mode": "drop_weight_impact"}})],

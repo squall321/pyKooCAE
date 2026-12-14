@@ -2137,6 +2137,11 @@ class CumulativeScenarioRunner:
             dr_block = build_dynamic_relaxation_lines(sim_params, impact_params.get('tFinal', 0.001))
             # DTMIN 발산 자동종료 (DROP 과 동일 — impact_params.dtmin > sim_params.dtmin, DR 게이팅)
             dtmin_block = build_dtmin_line(impact_params.get("dtmin", sim_params.get("dtmin")), sim_params)
+            # 덱 *DATABASE_*·ENDTIM 그대로(A250·A255 — impact.keep_deck_* > simulation_params.keep_deck_*, 기본 꺼짐이면 "")
+            from Runner.StepConfigBuilder import build_keep_deck_lines
+            keep_block = build_keep_deck_lines(
+                impact_params.get("keep_deck_database", sim_params.get("keep_deck_database")),
+                impact_params.get("keep_deck_endtime", sim_params.get("keep_deck_endtime")))
             # 자유낙하 g (모델 단위). 없으면 KMM 이 모델 재질 밀도로 단위계를 판정한다
             _g = impact_params.get("gravity", sim_params.get("gravity"))
             gravity_block = f"\nGravity,{_g}" if _g else ""
@@ -2266,7 +2271,7 @@ WallNumY,{wall_params.get('num_y', 10)}
 WallNumZ,{wall_params.get('num_z', 10)}
 tFinal,{impact_params.get('tFinal', 0.001)}
 dt,{impact_params.get('dt', 1e-6)}
-OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{thermal_carry_block}{dr_block}{dtmin_block}
+OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{thermal_carry_block}{dr_block}{dtmin_block}{keep_block}
 **EndDropWeightImpactTest
 *End
 """
