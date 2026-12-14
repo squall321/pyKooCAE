@@ -1340,11 +1340,49 @@ class KooContactManager:
         print("Contact decomposition completed: {0} S2S created ({1} tied excluded from {2} bbox pairs).".format(
             created, len(pairs) - created, len(pairs)))
 
+    # 중복 TIED 판정 — 역할(슬레이브·마스터)마다 짝을 이루는 칸(앞뒤가 바뀐 짝은 맞바꿔 견준다)과 역할과 상관없는 칸(미룬 일 A251)
+    _TIED_ROLE_PAIRS = (("SSID", "MSID"), ("SSTYP", "MSTYP"), ("SBOXID", "MBOXID"), ("SPR", "MPR"), ("SFS", "SFM"), ("SST", "MST"),
+                        ("SFST", "SFMT"))
+    _TIED_SHARED = ("FS", "FD", "DC", "VC", "VDC", "PENCHK", "BT", "DT", "FSF", "VSF")
+    _TIED_OPTCARDS = ("OptCardA", "OptCardB", "OptCardC", "OptCardD", "OptCardE", "OptCardF")
+
+    @staticmethod
+    def _TiedValue(v):
+        """칸 값 견주기 — 수는 수로(0·0.0·'0.0' 같다), 빈 칸은 빈 칸(0 과 다르다 — R16 기본값이 칸마다 달라 같다고 보지 않는다)."""
+        if isinstance(v, str):
+            s = v.strip()
+            if not s:
+                return ""
+            try:
+                return float(s)
+            except ValueError:
+                return s
+        if v is None:
+            return ""
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return v
+
+    def _TiedCells(self, contact, swap=False):
+        """TIED 한 장의 견줄 칸 {이름: 값} — 이름은 늘 앞 접촉 쪽(swap 이면 이 접촉의 슬레이브 칸을 마스터 이름에 둔다). 접촉 번호·제목은 뺀다."""
+        cells = {"종류(OFFSET 여부 등)": type(contact).__name__}
+        for s, m in self._TIED_ROLE_PAIRS:
+            a, b = (m, s) if swap else (s, m)
+            cells[s] = self._TiedValue(getattr(contact, a, ""))
+            cells[m] = self._TiedValue(getattr(contact, b, ""))
+        for k in self._TIED_SHARED:
+            cells[k] = self._TiedValue(getattr(contact, k, ""))
+        for k in self._TIED_OPTCARDS:
+            cells["선택 카드 " + k[-1]] = tuple(self._TiedValue(x) for x in (getattr(contact, k, None) or []))
+        return cells
+
     def RemoveDuplicateTiedContacts(self):
         """
-        중복된 Tied Contact를 제거합니다.
-        SSID/MSID 순서에 상관없이 동일한 페어에 대해 중복된 Tied Contact가 있으면
-        먼저 읽힌 것만 남기고 나머지는 삭제합니다.
+        중복된 Tied Contact를 제거합니다 — 같은 짝(SSID/MSID 순서와 상관없이 (SSTYP,SSID)·(MSTYP,MSID))이고 나머지 칸(종류·SST/MST·
+        SFS/SFM·BT/DT·선택 카드 등)도 모두 같을 때만 뒤의 것을 지우고 먼저 읽힌 것을 남깁니다. 앞뒤가 바뀐 짝은 역할별 칸(SST↔MST·
+        SFS↔SFM 등)을 맞바꿔 견줍니다. 같은 짝인데 칸이 다르면 남기고 ⚠️ 로 다른 칸을 알립니다(미룬 일 A251 — 예전엔 짝만 봐 OFFSET 여부·
+        두께·묶기 시간이 달라도 지웠다).
         """
         tiedContactTypes = (
             KooContactTiedShellEdgetoSurfaceBeamOffset,
@@ -1352,7 +1390,7 @@ class KooContactManager:
             KooContactTiedSurfacetoSurfaceOffset
         )
 
-        seenPairs = set()
+        seenPairs = {}
         contactsToRemove = []
         # 쌍 열쇠는 (셋 종류, 번호) — R16 SSTYP·MSTYP 0 세그먼트 셋·2 파트 셋·3 파트 등은 번호가 같아도 다른 것을 가리킨다. 예전엔 번호만 봐
         # 파트 3·4 를 묶은 TIED 와 세그먼트 셋 3·4 를 묶은 TIED 를 같은 쌍으로 보고 뒤의 것을 지웠다(미룬 일 A219). 빈 칸은 0(R16 기본)
@@ -1360,12 +1398,28 @@ class KooContactManager:
 
         for _, contact in self.contacts.items():
             if isinstance(contact, tiedContactTypes):
-                pair = tuple(sorted([(_n(contact.SSTYP), _n(contact.SSID)), (_n(contact.MSTYP), _n(contact.MSID))]))
+                side_s, side_m = (_n(contact.SSTYP), _n(contact.SSID)), (_n(contact.MSTYP), _n(contact.MSID))
+                pair = tuple(sorted([side_s, side_m]))
 
-                if pair in seenPairs:
+                if pair not in seenPairs:
+                    seenPairs[pair] = [contact]
+                    continue
+                kept = seenPairs[pair]
+                # 앞 접촉과 앞뒤가 같으면 그대로, 바뀌었으면 맞바꿔 견준다(같은 셋끼리 묶은 짝은 두 방향 모두)
+                orients = lambda e: [side_s != (_n(e.SSTYP), _n(e.SSID))] if side_s != side_m else [False, True]
+                if any(self._TiedCells(contact, swap=o) == self._TiedCells(e) for e in kept for o in orients(e)):
                     contactsToRemove.append(contact)
-                else:
-                    seenPairs.add(pair)
+                    continue
+                first = kept[0]
+                ref = self._TiedCells(first)
+                mine = self._TiedCells(contact, swap=side_s != (_n(first.SSTYP), _n(first.SSID)))
+                diff = [k for k in ref if ref[k] != mine[k]]
+                names = {"SST": "SST/MST", "MST": "SST/MST", "SFS": "SFS/SFM", "SFM": "SFS/SFM", "SFST": "SFST/SFMT", "SFMT": "SFST/SFMT",
+                         "SPR": "SPR/MPR", "MPR": "SPR/MPR", "SBOXID": "SBOXID/MBOXID", "MBOXID": "SBOXID/MBOXID"}
+                diff = list(dict.fromkeys(names.get(k, k) for k in diff))
+                print(f"  ⚠️ [RemoveDuplicateTiedContacts] TIED 접촉(CID {contact.cid})을 지우지 않고 남긴다 — 먼저 읽은 접촉(CID {first.cid})과 "
+                      f"짝(SSTYP:SSID {pair[0][0]}:{pair[0][1]} ↔ {pair[1][0]}:{pair[1][1]})은 같지만 칸이 다르다(다른 칸: {'·'.join(diff)})")
+                kept.append(contact)
 
         for contact in contactsToRemove:
             self.RemoveContact(contact)

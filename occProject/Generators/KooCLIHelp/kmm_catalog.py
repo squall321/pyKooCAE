@@ -289,7 +289,7 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
          K("DecomposeGeneralContact", "True/False", "False", "AUTOMATIC_GENERAL 을 파트쌍 접촉으로 자동 분해"),
          K("DecomposeContactMargin", "실수", "1.5", "분해 시 bbox 여유 배율"),
          K("DecomposeContactAbsoluteMarginX/Y/Z", "실수", "5.0/5.0/0.5", "분해 시 bbox 절대 여유"),
-         K("RobustContact", "True/False", "False", "Tied 면 제외 Segment Set 으로 SINGLE_SURFACE 재구성 (SOFT=2, DEPTH=3 강제)"),
+         K("RobustContact", "True/False", "False", "Tied 면 제외 Segment Set 으로 SINGLE_SURFACE 재구성 (SOFT=2, DEPTH=3 강제). 먼저 중복 TIED 접촉을 지운다 — REMOVE_DUPLICATE_TIED_CONTACTS 와 같은 규칙: 같은 짝((SSTYP, SSID)·(MSTYP, MSID) — 순서 무관)이고 나머지 칸(종류 — _OFFSET 여부 등·SBOXID/MBOXID·SPR/MPR·FS~DT·SFS/SFM·SST/MST·SFST/SFMT·FSF·VSF·선택 카드 A~F)도 모두 같을 때만 뒤의 것을 지우고 먼저 읽힌 것을 남긴다. 앞뒤가 바뀐 짝은 역할별 칸(SST↔MST·SFS↔SFM 등)을 맞바꿔 견준다. 같은 짝인데 칸이 다르면 남기고 ⚠️ 한 줄(다른 칸 이름). 접촉 번호·제목은 견주지 않는다 (2026-12-14 — 예전엔 짝만 봐 칸이 달라도 지웠다)"),
          K("RobustContactTolerance", "실수", "0.1", "Tied 면 판정 거리 — 파트 대 파트 Tied 는 면 중심끼리 가깝거나, 맞물리지 않은 메시면 한쪽 면 중심이 다른 쪽 면 위(이 거리 안)에 놓이고 법선이 마주 보면 Tied 면"),
          K("RigidifySmallDtThreshold", "실수", "0 (끔)", "이 값보다 stable dt 가 작은 요소를 강체 파트로 분리"),
          K("RigidifyMaxAspectRatio", "실수", "0 (끔)", "종횡비가 이 값보다 큰 요소도 강체화"),
@@ -1119,7 +1119,9 @@ remove_duplicate_tied_contacts,true
                        verify={"mode": "REMOVE_DUPLICATE_TIED_CONTACTS", "id": 1, "expect": {"RemoveDuplicateTiedContacts": True}})],
      notes=["중복 = TIED 3종(SURFACE_TO_SURFACE·_OFFSET·SHELL_EDGE_TO_SURFACE_BEAM_OFFSET) 가운데 (SSTYP, SSID)·(MSTYP, MSID) 두 쌍이 순서와 "
             "상관없이 같은 것 — 먼저 읽힌 것을 남긴다. 셋 종류가 다르면(파트 대 세그먼트 셋·파트 셋 등) 번호가 같아도 남긴다(예전엔 번호만 봐 "
-            "지웠다). 접촉 종류(_OFFSET 여부 등)는 견주지 않는다."],
+            "지웠다).",
+            "2026-12-14 부터 짝만이 아니라 나머지 칸도 본다 — 같은 짝((SSTYP, SSID)·(MSTYP, MSID) — 순서 무관)이고 나머지 칸(종류 — _OFFSET 여부 등·SBOXID/MBOXID·SPR/MPR·FS~DT·SFS/SFM·SST/MST·SFST/SFMT·FSF·VSF·선택 카드 A~F)도 모두 같을 때만 뒤의 것을 지우고 먼저 읽힌 것을 남긴다. 앞뒤가 바뀐 짝은 역할별 칸(SST↔MST·SFS↔SFM 등)을 맞바꿔 견준다. 같은 짝인데 칸이 다르면 남기고 ⚠️ 한 줄(다른 칸 이름). 접촉 번호·제목은 견주지 않는다. 예전엔 짝만 봐 OFFSET 여부·두께·묶기 시간이 "
+            "달라도 지웠다. DROP_ATTITUDE RobustContact 도 같은 함수다."],
      related=["CONTACT_AUTO_DECOMPOSITION"])
 
 mode("WEAK_COUPLING", "전체 모델 결과(d3plot) 경계 변위로 부분 모델 구동 (서브모델링)",

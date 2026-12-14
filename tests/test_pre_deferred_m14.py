@@ -11,6 +11,9 @@
          각도별 다시 쓰기 포함)·DWI 셋·THERMAL·WEAK_COUPLING 모두
   [A255] 덱에 *CONTROL_TERMINATION 이 있으면 ENDTIM 을 늘 tFinal 로 바꿨다 → 키 KeepDeckEndTime,True(기본 꺼짐)면 덱 ENDTIM 이 그 모드의
          종료 시간(NPLTC·DWI 응력파 거리·메타 t_final 도 그 값). EndTimeTable 과 함께면 rc 1, 덱에 카드가 없으면 ⚠️ 뒤 tFinal, ENDTIM 0 이하 rc 1
+  [A251] 중복 TIED 판정이 정렬한 (SSTYP,SSID)·(MSTYP,MSID) 짝뿐이라 OFFSET 여부·SST/MST·SFS/SFM·BT/DT·선택 카드가 달라도 지웠다 →
+         나머지 칸도 모두 같을 때만 지우고(앞뒤 바뀐 짝은 역할별 칸을 맞바꿔 견줌) 다르면 남기고 ⚠️. REMOVE_DUPLICATE_TIED_CONTACTS·
+         DROP RobustContact 같은 함수
 
 실행: venv312/bin/python tests/test_pre_deferred_m14.py [항목…]   (항목 없으면 모두 — 예: a249)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -304,10 +307,61 @@ def a255():
     check("[A255] WEAK_COUPLING 파싱 — KeepDeckEndTime True", code == 0 and opts.get("1", {}).get("KeepDeckEndTime") is True, f"{code} {opts}")
 
 
+# ── A251 중복 TIED ────────────────────────────────────────────────────────────────────────────────────────────
+def tied(kw, cid, ssid, msid, sfs=1.0, sfm=2.0, bt=0.0, opt_a=None):
+    """*CONTACT_TIED_…_ID 한 장(파트 대 파트, 카드 1~3 + 선택 카드 A)."""
+    return (f"*CONTACT_TIED_{kw}_ID\n" + f10(cid) + f10(ssid, msid, 3, 3, 0, 0, 0, 0) + f10(0.0, 0.0, 0.0, 0.0, 0.0, 0, bt, 1.0e20)
+            + f10(sfs, sfm, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0) + (f10(*opt_a) if opt_a else ""))
+
+
+def two_parts(extra=""):
+    return ("*KEYWORD\n" + R.node_block(R.cubes(2)) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9) + R.part(1) + R.part(2)
+            + R.SOLID1 + R.ELASTIC + extra + "*END\n")
+
+
+TIED7 = (tied("SURFACE_TO_SURFACE", 1, 1, 2)                       # 기준
+         + tied("SURFACE_TO_SURFACE", 2, 1, 2)                     # 모든 칸 같음 → 지움
+         + tied("SURFACE_TO_SURFACE", 3, 2, 1, sfs=2.0, sfm=1.0)   # 앞뒤 바뀜 + SFS·SFM 도 맞바뀜 → 같은 것 → 지움
+         + tied("SURFACE_TO_SURFACE_OFFSET", 4, 1, 2)              # OFFSET → 남김
+         + tied("SURFACE_TO_SURFACE", 5, 1, 2, bt=0.001)           # BT 다름 → 남김
+         + tied("SURFACE_TO_SURFACE", 6, 2, 1)                     # 앞뒤만 바뀜(SFS 1·SFM 2 그대로 — 역할로 보면 맞바뀐 값) → 남김
+         + tied("SURFACE_TO_SURFACE", 7, 1, 2, opt_a=(0, 0.1, 0, 1.025, 2, 2, 100, 1)))   # 선택 카드 A → 남김
+
+
+def tied_cids(t):
+    return sorted(int(rows[0][:10]) for kw in ("*CONTACT_TIED_SURFACE_TO_SURFACE_ID", "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID")
+                  for _, rows in R.kw_blocks(t, kw) if rows)
+
+
+def a251():
+    print("[A251] 중복 TIED — 같은 짝이고 나머지 칸도 모두 같을 때만 지운다(앞뒤 바뀐 짝은 역할별 칸을 맞바꿔 견줌), 다르면 남기고 ⚠️")
+    o = opt("REMOVE_DUPLICATE_TIED_CONTACTS", "**remove_duplicate_tied_contacts,1\nremove_duplicate_tied_contacts,true\n**End\n")
+    d, rc, log = R.run("m14_a251_rdc", {"model.k": two_parts(TIED7)}, o)
+    warns = [ln for ln in log.splitlines() if "⚠️ [RemoveDuplicateTiedContacts]" in ln]
+    check("[A251] REMOVE_DUPLICATE_TIED_CONTACTS — 남는 TIED CID 1·4·5·6·7(지운 것 2·3 — 같은 것·앞뒤 바뀐 같은 것). 예전엔 1 만 남겼다",
+          rc == 0 and tied_cids(R.read(d, "model_rdc.k")) == [1, 4, 5, 6, 7] and "Removed 2 duplicate" in log, f"rc {rc} "
+          f"{tied_cids(R.read(d, 'model_rdc.k'))} " + log[-300:])
+    want = {4: "종류", 5: "BT", 6: "SFS/SFM", 7: "선택 카드 A"}
+    got = {c: next((w for w in warns if f"TIED 접촉(CID {c})" in w), "") for c in want}
+    check("[A251] 남긴 넷마다 ⚠️ 한 줄 — 무엇이 다른지(4 종류·5 BT·6 SFS/SFM·7 선택 카드 A)",
+          len(warns) == 4 and all(want[c] in got[c] and "먼저 읽은 접촉(CID 1)" in got[c] for c in want), "\n".join(warns))
+    # 모두 같은 것만 있으면 예전처럼 하나만 남는다(알림 없음)
+    d, rc, log = R.run("m14_a251_same", {"model.k": two_parts(tied("SURFACE_TO_SURFACE", 1, 1, 2) + tied("SURFACE_TO_SURFACE", 2, 1, 2)
+                                                                 + tied("SURFACE_TO_SURFACE", 3, 2, 1, sfs=2.0, sfm=1.0))}, o)
+    check("[A251] 그대로 — 모든 칸 같은 셋(앞뒤 바뀐 것 포함) → CID 1 만, ⚠️ 없음",
+          rc == 0 and tied_cids(R.read(d, "model_rdc.k")) == [1] and "⚠️ [RemoveDuplicateTiedContacts]" not in log, f"rc {rc}")
+    # DROP RobustContact 도 같은 규칙(RobustContact 가 중복 TIED 를 먼저 지운다)
+    d, rc, log = R.run("m14_a251_drop", {"model.k": two_parts(TIED7)}, R.drop([0], "RunID,1\nRobustContact,True\n"))
+    t = one_dropset(d)
+    check("[A251] DROP RobustContact,True — 같은 규칙: Run 덱의 TIED CID 1·4·5·6·7, ⚠️ 넷",
+          rc == 0 and tied_cids(t) == [1, 4, 5, 6, 7] and log.count("⚠️ [RemoveDuplicateTiedContacts]") == 4, f"rc {rc} {tied_cids(t)} "
+          + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a249)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (a249, a250, a255):
+    for f in (a249, a250, a255, a251):
         if only and f.__name__ not in only:
             continue
         try:
