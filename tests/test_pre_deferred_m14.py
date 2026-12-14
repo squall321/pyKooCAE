@@ -6,6 +6,9 @@
   [A249] RunDirectoryMode(Run 폴더 덱 모드가 마지막)여도 기본 출력 <모델><접미사>.k·인클루드 사본을 입력 덱 옆에 써, 같은 덱으로 함께 돈
          실행(KCR DOE)이 서로 덮었다 → 이 실행이 마지막으로 쓴 Run 폴더(Run_<id>/)에 쓴다(이름·바이트 그대로, 통과 인클루드의 *INCLUDE 를
          지키는 유일한 출력이라 없애지 않는다 — A186·r2 [A02]·[A87])
+  [A250] SetControlandDatabaseExplicit 가 덱의 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 를 통째로 바꿨다(NCFORC 는 원문 +
+         새 카드 두 장) → 키 KeepDeckDatabase,True(기본 꺼짐)면 덱에 있는 카드는 모든 칸 그대로, 없는 카드만 시나리오 값. DROP(EndTimeTable
+         각도별 다시 쓰기 포함)·DWI 셋·THERMAL·WEAK_COUPLING 모두
 
 실행: venv312/bin/python tests/test_pre_deferred_m14.py [항목…]   (항목 없으면 모두 — 예: a249)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -32,6 +35,38 @@ def check(name, cond, detail=""):
 
 def opt(mode, block, inp="model.k", head=""):
     return f"*Inputfile\n{inp}\n{head}*Mode\n{mode},1\n{block}*End\n"
+
+
+PARSE_CHILD = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+os.chdir(sys.argv[2])
+with contextlib.redirect_stdout(io.StringIO()):
+    import KooMeshModifier as K
+    g = K.KooMeshModifier()
+    g.SetCurrentDirectory(sys.argv[2])
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf):
+        g.ImportOption("opt.txt")
+    code = 0
+except SystemExit as e:
+    code = e.code
+print("RESULT " + json.dumps({"code": code, "opts": {str(k): v for k, v in g.modeIDOption.items()}}, default=str))
+print(buf.getvalue())
+"""
+
+
+def parse_opt(text, tag):
+    """옵션 글을 그 나무(R.GEN)의 KMM ImportOption 으로만 읽는다 → (끝 코드, {모드 ID: 옵션}, 출력)."""
+    import json
+    import subprocess
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix=f"m14_parse_{tag}_", dir=TMP))
+    (d / "opt.txt").write_text(text)
+    r = subprocess.run([R.PY, "-c", PARSE_CHILD, str(R.GEN), str(d)], capture_output=True, text=True, timeout=300, env=R.ENV)
+    got = [json.loads(ln[7:]) for ln in r.stdout.splitlines() if ln.startswith("RESULT ")]
+    return (got[0]["code"], got[0]["opts"], r.stdout + r.stderr) if got else (None, {}, r.stdout + r.stderr)
 
 
 def run_mains(d, name):
@@ -111,10 +146,99 @@ def a249():
           f"rc {rc} {sorted(p.name for p in Path(d).iterdir())} " + log[-300:])
 
 
+# ── A250 KeepDeckDatabase ─────────────────────────────────────────────────────────────────────────────────────
+DB_KW = ("*DATABASE_NODOUT", "*DATABASE_ELOUT", "*DATABASE_NCFORC", "*DATABASE_BINARY_D3PLOT", "*DATABASE_BINARY_INTFOR", "*DATABASE_GLSTAT")
+DB5 = ("*DATABASE_NODOUT\n" + f10(0.012345, 3) + "*DATABASE_ELOUT\n" + f10(0.023456, 1) + "*DATABASE_NCFORC\n" + f10(0.034567, 2, 0, 1)
+       + "*DATABASE_BINARY_D3PLOT\n" + f10(0.045678, "", 0, 7) + "*DATABASE_BINARY_INTFOR\n" + f10(0.056789, 0, 0, 9)
+       + "*DATABASE_GLSTAT\n" + f10(0.0678, 1))
+
+
+def db_cards(t):
+    """덱 → {키워드: [(DT 또는 DTCYCL, NPLTC 칸 — 없으면 None)…]} (블록마다)."""
+    out = {}
+    for kw in DB_KW:
+        for h, rows in R.kw_blocks(t, kw):
+            r = rows[0] if rows else ""
+            npl = r[30:40].strip() if kw.startswith("*DATABASE_BINARY") else None
+            out.setdefault(kw, []).append((float(r[:10]) if r[:10].strip() else None, int(npl) if npl else None))
+    return out
+
+
+def one_dropset(d):
+    sets = sorted(Path(d).glob("runs/Run_*/DropSet.k"))
+    return sets[0].read_text(errors="replace") if len(sets) == 1 else ""
+
+
+def a250():
+    print("[A250] KeepDeckDatabase,True — 덱의 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 를 모든 칸 그대로(없는 카드만 시나리오 값)")
+    keep = "KeepDeckDatabase,True\n"
+    d, rc, log = R.run("m14_a250_keep", {"model.k": R.cube_deck(DB5)}, R.drop([0], "RunID,1\n" + keep))
+    c = db_cards(one_dropset(d))
+    want = {"*DATABASE_NODOUT": [(0.012345, None)], "*DATABASE_ELOUT": [(0.023456, None)], "*DATABASE_NCFORC": [(0.034567, None)],
+            "*DATABASE_BINARY_D3PLOT": [(0.045678, 7)], "*DATABASE_BINARY_INTFOR": [(0.056789, 9)], "*DATABASE_GLSTAT": [(0.0678, None)]}
+    check("[A250] 다섯 카드가 덱 값 그대로(DT 0.012345 처럼 4자리 넘는 값도, D3PLOT·INTFOR NPLTC 7·9) · NCFORC 한 장 · GLSTAT 그대로 · 알림 줄",
+          rc == 0 and c == want and "KeepDeckDatabase — 덱의" in log, f"rc {rc} {c} " + log[-300:])
+    # 기본(키 없음) — 예전처럼 통째로 바꾼다: DT = dt 1e-6, NPLTC = int(0.001/1e-6), NCFORC 는 원문 + 새 카드 두 장
+    d, rc, log = R.run("m14_a250_default", {"model.k": R.cube_deck(DB5)}, R.drop([0], "RunID,1\n"))
+    c = db_cards(one_dropset(d))
+    check("[A250] 그대로 — 키 없음: 다섯 카드를 dt 1e-6·NPLTC 1000 으로 바꾸고 NCFORC 는 덱 원문 + 새 카드(예전처럼), GLSTAT 그대로",
+          rc == 0 and c.get("*DATABASE_NODOUT") == [(1e-06, None)] and c.get("*DATABASE_BINARY_D3PLOT") == [(1e-06, 1000)]
+          and c.get("*DATABASE_BINARY_INTFOR") == [(1e-06, 1000)] and sorted(c.get("*DATABASE_NCFORC", [])) == [(1e-06, None), (0.034567, None)]
+          and c.get("*DATABASE_GLSTAT") == [(0.0678, None)] and "KeepDeckDatabase" not in log, f"rc {rc} {c}")
+    # 덱에 NODOUT 만 — 그것만 지키고 나머지 넷은 시나리오 값으로 만든다
+    d, rc, log = R.run("m14_a250_part", {"model.k": R.cube_deck("*DATABASE_NODOUT\n" + f10(0.012345, 3))}, R.drop([0], "RunID,1\n" + keep))
+    c = db_cards(one_dropset(d))
+    check("[A250] 덱에 NODOUT 만 — NODOUT 덱 값, ELOUT·NCFORC dt, D3PLOT·INTFOR dt·NPLTC 1000 (없는 카드만 만든다)",
+          rc == 0 and c.get("*DATABASE_NODOUT") == [(0.012345, None)] and c.get("*DATABASE_ELOUT") == [(1e-06, None)]
+          and c.get("*DATABASE_NCFORC") == [(1e-06, None)] and c.get("*DATABASE_BINARY_D3PLOT") == [(1e-06, 1000)]
+          and c.get("*DATABASE_BINARY_INTFOR") == [(1e-06, 1000)], f"rc {rc} {c}")
+    # EndTimeTable — 각도마다 다시 부를 때도 덱 카드는 그대로, 덱에 없던 INTFOR 는 각도 ENDTIM 으로 NPLTC
+    sys.path.insert(0, str(R.GEN))
+    from KooCAEManager.KooEndTimeTable import drop_direction, write_endtime_table
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="m14_a250_ett_", dir=TMP))
+    (d / "model.k").write_text(R.cube_deck("*DATABASE_BINARY_D3PLOT\n" + f10(0.045678, "", 0, 7)))
+    rows =[dict(name=f"A{k}", roll=float(r), pitch=0.0, yaw=0.0, dx=float(v[0]), dy=float(v[1]), dz=float(v[2]), endtim=e)
+            for k, (r, e) in enumerate(((0, 0.002), (90, 0.003))) for v in (drop_direction(r, 0, 0),)]
+    write_endtime_table(str(d / "t.csv"), rows, {"deck": "model", "units": "mm-t-s", "time_unit": "s"})
+    (d / "opt2.txt").write_text(R.drop([0, 90], "RunID,11,12\nEndTimeTable,t.csv\n" + keep))
+    import subprocess
+    r = subprocess.run(R.KMM_CMD + ["opt2.txt"], cwd=d, capture_output=True, text=True, timeout=1200, env=R.ENV)
+    got = {p.parent.name: db_cards(p.read_text(errors="replace")) for p in sorted(d.glob("runs/Run_*/DropSet.k"))}
+    check("[A250] EndTimeTable 두 각도 — 각도마다 덱 D3PLOT(0.045678·NPLTC 7) 그대로, 덱에 없던 INTFOR 는 그 각도 ENDTIM 으로 NPLTC 2000·3000",
+          r.returncode == 0 and sorted(got) == ["Run_11", "Run_12"]
+          and all(got[k].get("*DATABASE_BINARY_D3PLOT") == [(0.045678, 7)] for k in got)
+          and [got[k].get("*DATABASE_BINARY_INTFOR") for k in ("Run_11", "Run_12")] == [[(1e-06, 2000)], [(1e-06, 3000)]],
+          f"rc {r.returncode} {got} " + (r.stdout + r.stderr)[-300:])
+    # DWI·THERMAL 도 같은 키
+    d, rc, log = R.run("m14_a250_dwi", {"model.k": R.cube_deck(DB5)}, DWI_RUN.replace("OffsetDistance,0.05\n", "OffsetDistance,0.05\n" + keep))
+    hits = sorted(Path(d).glob("runs/Run_*/DropWeightImpactTestSet.k"))
+    c = db_cards(hits[0].read_text(errors="replace")) if len(hits) == 1 else {}
+    check("[A250] DWI(GenerationMode Part) — 덱 NODOUT·D3PLOT 그대로", rc == 0 and c.get("*DATABASE_NODOUT") == [(0.012345, None)]
+          and c.get("*DATABASE_BINARY_D3PLOT") == [(0.045678, 7)], f"rc {rc} {c} " + log[-300:])
+    th = opt("THERMAL_LOAD", "**ThermalLoad,1\nThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,85\nRampTimeS,0.001\nDT,1e-05\n" + keep
+             + "**EndThermalLoad\n")
+    d, rc, log = R.run("m14_a250_therm", {"model.k": R.cube_deck(DB5)}, th)
+    t = R.read(d, "model_therm.k") or "".join(p.read_text(errors="replace") for p in Path(d).rglob("ThermalSet.k"))
+    c = db_cards(t)
+    check("[A250] THERMAL_LOAD — 덱 NODOUT·D3PLOT 그대로", rc == 0 and c.get("*DATABASE_NODOUT") == [(0.012345, None)]
+          and c.get("*DATABASE_BINARY_D3PLOT") == [(0.045678, 7)], f"rc {rc} {c} " + log[-300:])
+    # WEAK_COUPLING 도 같은 키를 읽는다(d3plot 이 있어야 돌아 파싱만 본다) — 'set' 부분 문자열 검사에 걸리지 않는다
+    code, opts, out = parse_opt(opt("WEAK_COUPLING", "**WeakCoupling,1\nFilePath,/x/d3plot\nKeepDeckDatabase,True\nSet,NodeSet,101\n**End\n",
+                                    inp="local.k"), "a250_wc")
+    o = opts.get("1", {})
+    check("[A250] WEAK_COUPLING 파싱 — KeepDeckDatabase True, Set(NodeSet 101)·FilePath 그대로", code == 0 and o.get("KeepDeckDatabase") is True
+          and o.get("Mode") == "NodeSet" and o.get("SetID") == 101 and o.get("FilePath") == "/x/d3plot", f"{code} {o} " + out[-300:])
+    # 값이 True/False 가 아니면 멈춘다
+    d, rc, log = R.run("m14_a250_bad", {"model.k": R.cube_deck(DB5)}, R.drop([0], "KeepDeckDatabase,yes\n"))
+    check("[A250] KeepDeckDatabase,yes → 🔴 종료 코드 1, 덱 안 씀", rc == 1 and "KeepDeckDatabase 값은 True 나 False" in log and not R.dropsets(d)
+          and R.no_tb(log), f"rc {rc} " + log[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a249)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (a249,):
+    for f in (a249, a250):
         if only and f.__name__ not in only:
             continue
         try:

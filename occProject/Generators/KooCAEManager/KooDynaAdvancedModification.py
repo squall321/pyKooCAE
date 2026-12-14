@@ -200,6 +200,8 @@ class KooDynaAdvancedModification:
         self.metaDirectoryPath = ""
         # 이 실행이 결과 덱을 쓴 Run 폴더(Run_<id>/) 차례 — KMM 기본 출력(<모델><접미사>.k)·인클루드 사본을 마지막 것에 쓴다(미룬 일 A249)
         self.runFolders = []
+        self._deckDbCards = None   # 덱에 원래 있던 DATABASE 카드(KeepDeckDatabase — 처음 SetControlandDatabaseExplicit 때 본다, A250)
+        self._notedOnce = set()    # 한 번만 찍는 알림 줄(각도마다 다시 부를 때 되풀이하지 않게)
         
     def WriteModifiedFile(self, filePath,modifiedKeyword="",copytoOutputFolder=False):
         if ".k" in modifiedKeyword:
@@ -292,7 +294,7 @@ class KooDynaAdvancedModification:
             
         tFinal = times[-1]
         dt = tFinal/len(times)
-        self.SetControlandDatabaseExplicit(tFinal, dt)
+        self.SetControlandDatabaseExplicit(tFinal, dt, keep_database=option.get("KeepDeckDatabase", False))
           
       
     def DefeatureMesh(self, option):
@@ -2087,8 +2089,36 @@ class KooDynaAdvancedModification:
         
         return part
     
+    # KeepDeckDatabase 로 지키는 덱 카드 — 이 함수가 통째로 바꾸는 다섯(미룬 일 A250). RCFORC·MATSUM·GLSTAT 등은 원래 건드리지 않는다
+    KEEP_DECK_DB_CARDS = ("NODOUT", "ELOUT", "NCFORC", "BINARY_D3PLOT", "BINARY_INTFOR")
+
+    def _DeckDatabaseCards(self):
+        """덱에 원래 있던 그 다섯 카드 이름 — 처음 부를 때 한 번 본다(뒤 호출 — EndTimeTable 의 각도별 다시 쓰기 — 에서는 이 함수가 만든
+        카드가 매니저에 있어 덱 것으로 보면 안 된다). *DATABASE_NCFORC 는 리더가 매니저에 담지 않고 원문으로 지나므로 원문 키로 본다."""
+        if self._deckDbCards is None:
+            db = self.dynaImporter.databaseManager.database
+            raw = getattr(self.dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}
+            cards = {k for k in self.KEEP_DECK_DB_CARDS if k in db}
+            if any(k == "DATABASE_NCFORC" or k.startswith("DATABASE_NCFORC_") for k in raw):
+                cards.add("NCFORC")
+            self._deckDbCards = cards
+        return self._deckDbCards
+
+    def _NoteOnce(self, text):
+        if text not in self._notedOnce:
+            self._notedOnce.add(text)
+            print(text)
+
     def SetControlandDatabaseExplicit(self, tFinal, dt, control_timestep=None, control_hourglass=None,
-                                      dtmin=None):
+                                      dtmin=None, keep_database=False):
+        # keep_database(KeepDeckDatabase,True — 기본 꺼짐, 미룬 일 A250): 덱에 이미 있는 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
+        # BINARY_INTFOR 는 모든 칸 그대로 두고, 없는 카드만 시나리오 값(dt·NPLTC)으로 만든다. 꺼져 있으면 예전처럼 다섯을 통째로 바꾼다
+        deckDb = self._DeckDatabaseCards()
+        keepDb = sorted(deckDb) if keep_database else []
+        if keepDb:
+            self._NoteOnce("KeepDeckDatabase — 덱의 " + "·".join("*DATABASE_" + k for k in keepDb) + " 는 모든 칸 그대로 둔다"
+                           + (" (없는 " + "·".join("*DATABASE_" + k for k in self.KEEP_DECK_DB_CARDS if k not in deckDb)
+                              + " 만 시나리오 값으로 만든다)" if len(keepDb) < len(self.KEEP_DECK_DB_CARDS) else ""))
         cm = self.dynaImporter.controlManager
         # 시나리오에서 넘어온 CONTROL 카드 override (없으면 기존 기본값 유지)
         ct = control_timestep or {}
@@ -2153,20 +2183,25 @@ class KooDynaAdvancedModification:
         binary = 1
         lcur = 0
         ioopt = 1
-        self.dynaImporter.databaseManager.SetDatabaseNodout(dt, binary, lcur, ioopt)
-        self.dynaImporter.databaseManager.SetDatabaseElout(dt, binary, lcur, ioopt)
+        if "NODOUT" not in keepDb:
+            self.dynaImporter.databaseManager.SetDatabaseNodout(dt, binary, lcur, ioopt)
+        if "ELOUT" not in keepDb:
+            self.dynaImporter.databaseManager.SetDatabaseElout(dt, binary, lcur, ioopt)
         DTCYCL = dt
         LCDT = ""
         BEAM = 0
         NPLTC = int(tFinal/dt)
         PSETID = 0
         CID = 0
-        self.dynaImporter.databaseManager.SetDatabaseBinaryD3plot(DTCYCL,LCDT,BEAM,NPLTC,PSETID,CID)
+        if "BINARY_D3PLOT" not in keepDb:
+            self.dynaImporter.databaseManager.SetDatabaseBinaryD3plot(DTCYCL,LCDT,BEAM,NPLTC,PSETID,CID)
 
         # DATABASE_NCFORC: 접촉면 노드별 접촉력 출력
-        self.dynaImporter.databaseManager.SetDatabaseNcforc(dt, binary, lcur, ioopt)
+        if "NCFORC" not in keepDb:
+            self.dynaImporter.databaseManager.SetDatabaseNcforc(dt, binary, lcur, ioopt)
         # DATABASE_BINARY_INTFOR: 접촉 인터페이스 상세 출력
-        self.dynaImporter.databaseManager.SetDatabaseBinaryIntfor(DTCYCL, LCDT, BEAM, NPLTC, PSETID, CID, ioopt)
+        if "BINARY_INTFOR" not in keepDb:
+            self.dynaImporter.databaseManager.SetDatabaseBinaryIntfor(DTCYCL, LCDT, BEAM, NPLTC, PSETID, CID, ioopt)
 
         
     
@@ -2556,7 +2591,8 @@ class KooDynaAdvancedModification:
             endtim, dt,
             control_timestep=option.get("ControlTimestep"),
             control_hourglass=option.get("ControlHourglass"),
-            dtmin=option.get("DTMIN"))
+            dtmin=option.get("DTMIN"),
+            keep_database=option.get("KeepDeckDatabase", False))
         if cached_base is None:
             return None
         if cached_base.count(old) != 1:
@@ -2762,7 +2798,8 @@ class KooDynaAdvancedModification:
                 tFinal, dt,
                 control_timestep=option.get("ControlTimestep"),
                 control_hourglass=option.get("ControlHourglass"),
-                dtmin=option.get("DTMIN"))
+                dtmin=option.get("DTMIN"),
+                keep_database=option.get("KeepDeckDatabase", False))
 
 
         # Select All Nodes as node set
@@ -4858,7 +4895,7 @@ class KooDynaAdvancedModification:
             
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
-        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"))         
+        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -5538,7 +5575,7 @@ class KooDynaAdvancedModification:
             
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
-        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"))         
+        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -6261,7 +6298,7 @@ class KooDynaAdvancedModification:
        
         # 다음 단계(누적 체인)가 쓸 dynain 요청 카드 — 장치 파트를 만들기 전(시편 파트만)
         self._EnsureSpringbackCard("Dynamic Relaxation Set", "DROP/IMPACT")
-        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"))
+        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))
         
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager
@@ -7227,7 +7264,7 @@ class KooDynaAdvancedModification:
         tFinal = float(option.get("TFinal", 0.0) or 0.0) or float(option.get("RampTimeS", 1.0e-3))
         dt = float(option.get("DT", 1.0e-6))
         if dt != 0.0 and tFinal != 0.0:
-            self.SetControlandDatabaseExplicit(tFinal, dt, dtmin=option.get("DTMIN"))
+            self.SetControlandDatabaseExplicit(tFinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))
 
         # ②-b 산출 메타(<Set>.json) — 예전엔 scenario_mode 가 자리표시 "%DROP%" 그대로이고 온도·CTE 가 없어 산출물만으로 열 조건을
         # 되짚을 수 없었다(미룬 일 A38). 덱은 그대로다

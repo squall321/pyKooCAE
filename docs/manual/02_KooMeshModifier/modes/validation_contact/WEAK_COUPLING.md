@@ -40,6 +40,7 @@ KooMeshModifier 입력 파일에서 두 곳에 선언한다.
 | `FilePath` | `FilePath,<d3plot 경로>` | 필수 | 외부 LS-DYNA 결과 d3plot 파일 경로. `svector[1]` 그대로 사용(`.strip()` 없음, KooMeshModifier.py:1594-1597) → `option["FilePath"]` |
 | `Set` | `Set,<Mode>,<SetID>` | 필수 | `<Mode>`는 `NodeSet` 또는 `SegmentSet`. `<SetID>`는 `KooDynaInt`로 파싱. `option["Mode"]`, `option["SetID"]`에 저장 (KooMeshModifier.py:1598-1604) |
 | `BoundaryBox` | `BoundaryBox,<minX>,<maxX>,<minY>,<maxY>,<minZ>,<maxZ>` | 선택 | 외부 결과를 해당 박스 영역으로 한정 로드. 6개 값 모두 `KooDynaFloat`. 미지정 시 `None`으로 초기화되어 전체 결과 로드 (KooMeshModifier.py:1585-1586, 1605-1614) |
+| `KeepDeckDatabase` | `KeepDeckDatabase,True` | 선택 | 덱에 이미 있는 `*DATABASE_NODOUT`·`ELOUT`·`NCFORC`·`BINARY_D3PLOT`·`BINARY_INTFOR` 를 모든 칸 그대로 두고 없는 카드만 d3plot 시간(끝 시각·간격)으로 만든다(2026-12-14, 미룬 일 A250). 끄면(기본, 예전 그대로) 다섯을 통째로 바꾼다 — NODOUT·ELOUT·NCFORC 는 DT dt·BINARY 1·LCUR 0, D3PLOT·INTFOR 는 DTCYCL dt·LCDT 빈칸·NPLTC int(종료 시간/dt). 덱 `*DATABASE_NCFORC` 는 리더가 원문으로 넘기므로 끄면 원문 + 새 카드 두 장이 나간다(예전 그대로). RCFORC·MATSUM·GLSTAT 등은 어느 쪽이든 덱 그대로. 값이 True/False 가 아니면 종료 코드 1 (2026-12-14) |
 
 옵션 dict의 최종 키: `FilePath`, `Mode`, `SetID`, `BoundaryBox` (KooDynaAdvancedModification.py:110-114에서 동일 키로 사용).
 

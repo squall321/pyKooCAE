@@ -101,6 +101,21 @@ class _CountedLines:
         return line
 
 
+# 덱 카드를 지키는 키(기본 꺼짐) — 키 이름 소문자 → 옵션 사전 키. KeepDeckDatabase 는 덱 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
+# BINARY_INTFOR 를 모든 칸 그대로 둔다(미룬 일 A250)
+KEEP_DECK_KEYS = {"keepdeckdatabase": "KeepDeckDatabase"}
+
+
+def _BoolValue(line, context):
+    """'키,True|False' 의 값 — 다른 글이면 🔴 종료 코드 1(새 키는 값을 지어내지 않는다)."""
+    key, _, val = line.partition(",")
+    v = val.strip().lower()
+    if v not in ("true", "false"):
+        print(f"🔴 {context}: {key.strip()} 값은 True 나 False 다 — '{line.strip()}' (종료 코드 1)")
+        sys.exit(1)
+    return v == "true"
+
+
 class KooMeshModifier(KooSimulationGenerator):
     def __init__(self, dynaImporter : KooDynaImporter = None):
         if dynaImporter == None:
@@ -1238,7 +1253,10 @@ class KooMeshModifier(KooSimulationGenerator):
                         if "**end" in line.lower():
                             break
                         
-                        if line.split(",")[0].strip().lower() == "gravity":
+                        if line.split(",")[0].strip().lower() in KEEP_DECK_KEYS:
+                            # 덱 카드를 지키는 키(기본 꺼짐) — 키 이름 전체가 같을 때만, 'dt'·'type' 같은 부분 문자열 검사보다 먼저
+                            curOptions[KEEP_DECK_KEYS[line.split(",")[0].strip().lower()]] = _BoolValue(line, "DROP_WEIGHT_IMPACT_TEST")
+                        elif line.split(",")[0].strip().lower() == "gravity":
                             curOptions["Gravity"] = KooDynaFloat(line.split(",")[1])
                         elif "stresswavevelocity" in line.lower():
                             svector = line.split(",")
@@ -1635,6 +1653,10 @@ class KooMeshModifier(KooSimulationGenerator):
                                 sys.exit(1)
                             curOptions[key] = values
                             continue
+                        # 덱 카드를 지키는 키(KeepDeck…,True/False — 기본 꺼짐). 키 이름 전체가 같을 때만 — 아래 부분 문자열 검사에 걸리기 전에
+                        if line.split(",")[0].strip().lower() in KEEP_DECK_KEYS:
+                            curOptions[KEEP_DECK_KEYS[line.split(",")[0].strip().lower()]] = _BoolValue(line, "DROP_ATTITUDE")
+                            continue
                         # 새 키와 비슷하지만 이름이 정확하지 않은 줄(EndTimeTabel·'EndTimeTable;…'·쉼표 없는 'EndTimeTable /…'·축 없는
                         # RigidAngularVelocity)은 아래 부분 문자열 검사에 걸리기 전에 멈춘다 — 'EndTimeTable;/data/height/t.csv' 가 경로의
                         # height 로 Height 를 비워 IndexError, 'RigidAngularVelocity,5' 가 KeyError 로 죽었다(리뷰 R2-7)
@@ -1943,7 +1965,10 @@ class KooMeshModifier(KooSimulationGenerator):
                             break
                         if "**end" in line.lower():
                             break
-                        if "filepath" in line.lower():
+                        if line.split(",")[0].strip().lower() in KEEP_DECK_KEYS:
+                            # 덱 카드를 지키는 키(기본 꺼짐 — DROP·DWI·THERMAL 과 같은 키). 'set' 부분 문자열 검사보다 먼저
+                            curOptions[KEEP_DECK_KEYS[line.split(",")[0].strip().lower()]] = _BoolValue(line, "WEAK_COUPLING")
+                        elif "filepath" in line.lower():
                             svector = line.split(",")
                             filePath = svector[1]
                             curOptions["FilePath"] = filePath
@@ -2835,7 +2860,10 @@ class KooMeshModifier(KooSimulationGenerator):
                             else:
                                 curOptions["heat_sources"].append(src)
                             continue
-                        if low.startswith("thermaltype,"):
+                        if low.split(",")[0].strip() in KEEP_DECK_KEYS:
+                            # 덱 카드를 지키는 키(기본 꺼짐 — DROP·DWI 와 같은 키)
+                            curOptions[KEEP_DECK_KEYS[low.split(",")[0].strip()]] = _BoolValue(line, "THERMAL_LOAD")
+                        elif low.startswith("thermaltype,"):
                             curOptions["ThermalType"] = line.split(",", 1)[1].strip()
                         elif low.startswith("basetempc,"):
                             curOptions["BaseTempC"] = float(line.split(",", 1)[1].strip())

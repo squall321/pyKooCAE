@@ -49,6 +49,7 @@ LS-DYNA 입력 데크를 만드는 모드다.
 | `tFinal` | float | `0.0` | 종료시간. `dt`와 함께 0이 아니면 CONTROL/DATABASE 자동 설정 | 1456-1459 / 2054,2058 |
 | `dt` | float | `0.0` | 출력 시간간격(DATABASE) | 1460-1463 / 2053,2058 |
 | `DTMIN` | float | 없음 | `*CONTROL_TERMINATION` DTMIN — dt 붕괴 시 자동 종료 비율 | 도움말 `--help DROP_ATTITUDE` |
+| `KeepDeckDatabase` | bool | `False` | 덱에 이미 있는 `*DATABASE_NODOUT`·`ELOUT`·`NCFORC`·`BINARY_D3PLOT`·`BINARY_INTFOR` 를 모든 칸 그대로 두고 없는 카드만 시나리오 값으로 만든다(2026-12-14, 미룬 일 A250). 끄면(기본, 예전 그대로) 다섯을 통째로 바꾼다 — NODOUT·ELOUT·NCFORC 는 DT dt·BINARY 1·LCUR 0, D3PLOT·INTFOR 는 DTCYCL dt·LCDT 빈칸·NPLTC int(종료 시간/dt). 덱 `*DATABASE_NCFORC` 는 리더가 원문으로 넘기므로 끄면 원문 + 새 카드 두 장이 나간다(예전 그대로). RCFORC·MATSUM·GLSTAT 등은 어느 쪽이든 덱 그대로. 값이 True/False 가 아니면 종료 코드 1 | `SetControlandDatabaseExplicit` |
 | `EndTimeTable` | 경로 | 없음(모든 각도가 tFinal 하나) | 각도별 종료 시간 표 csv(RIGID_DROP_ENDTIME 의 `<base>_endtime.csv`). 각도마다 낙하 방향이 0.01° 안으로 같은 줄의 endtim 을 그 각도 덱의 ENDTIM 으로 쓰고 d3plot·INTFOR 간격을 다시 매긴다. 표에 없는 각도·잘못된 표·dt 없음·시간 단위 어긋남·v0 어긋남(`V0_MISMATCH`)·정지 낙하가 아님(`NOT_PURE_DROP`)·비슷한 키 이름(`UNKNOWN_KEY`)은 덱을 쓰지 않고 종료 코드 1(v132~v133) | 도움말 `--help DROP_ATTITUDE` |
 | `DropSurface` | 복합 | `Plane,0,0,0,10,10,10` | 바닥 종류. 아래 표 참조 | 1464-1506 / 2056,2100 |
 | `DeformableToRigid` | bool | `False` | 충돌 후 모델 파트 D2R 전환 스위치(`*DEFORMABLE_TO_RIGID_AUTOMATIC` 쌍 — SWSET 20 code 2: 접촉력 0 → 강체, SWSET 10 code 4: 접촉력 비0 → 변형체, 덱 D2R 이 20·10 을 쓰면 비는 번호로 옮긴다) 생성. 바닥판 접촉이 S2S 여야 켜진다(LS-DYNA 매뉴얼 Remark 1) | 1507-1509 / 2952-2963 |
