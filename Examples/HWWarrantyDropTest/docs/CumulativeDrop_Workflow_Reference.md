@@ -282,6 +282,10 @@ DropSurface,Plane,300,300,20,30,30,2
 
 ### 5.2 Dynain → 초기조건 변환
 
+> 2026-12-14(미룬 일 A249)부터 RunDirectoryMode DROP 의 기본 출력 `model_drop.k` 는 `model.k` 옆이 아니라 그 실행의 Run 폴더
+> (`Data/Results/Run_<id>/model_drop.k`)에 생긴다. 아래 `*Inputfile` 은 그 경로로 주거나, KMM 이 Run 폴더에 쓰는
+> `DynamicRelaxation/dynaintoinitial.txt` 처럼 `Run_<id>/DropSet.k` 를 쓸 것.
+
 ```
 *Inputfile
 model_drop.k
