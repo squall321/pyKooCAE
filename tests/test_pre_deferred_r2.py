@@ -53,6 +53,12 @@ def cell(block, k, w=10):
     return block[0][w * k:w * (k + 1)].strip() if block and block[0] else ""
 
 
+def run_main(d, name):
+    """RunDirectoryMode(R.drop) 기본 출력 글 — 마지막 Run 폴더에 있다(미룬 일 A249 — 예전엔 입력 옆). 없으면 빈 글."""
+    hits = sorted(Path(d).glob(f"runs/Run_*/{name}"))
+    return hits[-1].read_text(errors="replace") if len(hits) == 1 else ""
+
+
 # ── A03 ────────────────────────────────────────────────────────────────────────────────────────────────
 PRESERVE = R.TRANS.replace("*Mode", "*PreserveIncludes\nprm.k\n*Mode")
 
@@ -300,7 +306,7 @@ def a02():
           rc == 0 and len(R.elements(t, "*ELEMENT_SHELL")) == 9 and 2 not in R.part_cards(t), f"rc={rc} " + log[-300:])
     # DROP — 주 출력(model_drop.k)은 *INCLUDE 로 온전, 모드 덱(DropSet.k)은 인클루드가 없어 파트 2 카드가 빠진다 → 🔴 rc 3(예전처럼)
     d, rc, log = R.run("a02_drop", {"model.k": a02_deck(), "inc.k": INC_LOCAL}, R.drop([0]))
-    main_out = R.read(d, "model_drop.k")
+    main_out = run_main(d, "model_drop.k")
     ds = R.dropsets(d)
     check("[A02] DROP 주 출력 model_drop.k — 셸 9개 + *INCLUDE inc.k, 바닥판 PID 는 2 가 아니다(인클루드 PID 2 를 비켜 간다)",
           len(R.elements(main_out, "*ELEMENT_SHELL")) == 9 and "*INCLUDE\n inc.k" in main_out and 2 not in R.part_cards(main_out)
@@ -383,7 +389,7 @@ def a87():
     n = log.count("모드가 쓰는 덱")
     check("[A87] DROP 두 각도 — ⚠️ 한 번(iga.k·모드 덱에 없다), DropSet.k 에는 예전처럼 *INCLUDE 없음, rc 0",
           rc == 0 and n == 1 and "iga.k" in log and len(ds) == 2 and all("*INCLUDE" not in t for t in ds), f"rc={rc} n={n} " + log[-400:])
-    check("[A87] 주 출력(model_drop.k)은 예전처럼 *INCLUDE iga.k", "*INCLUDE\n iga.k" in R.read(d, "model_drop.k"), "")
+    check("[A87] 주 출력(model_drop.k — 마지막 Run 폴더, A249)은 예전처럼 *INCLUDE iga.k", "*INCLUDE\n iga.k" in run_main(d, "model_drop.k"), "")
     d, rc, log = R.run("a87_trans", {"model.k": deck, "iga.k": INC_IGA})
     check("[A87] 주 출력만 쓰는 TRANSFORM — 알림 없음", rc == 0 and "모드가 쓰는 덱" not in log, f"rc={rc} " + log[-300:])
     d, rc, log = R.run("a87_plain", {"model.k": R.cube_deck()}, R.drop([0]))

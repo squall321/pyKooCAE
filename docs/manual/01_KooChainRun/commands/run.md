@@ -192,7 +192,7 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 - 실패한 DOE는 `sys.exit(1)`로 종료되며, 시나리오 status 집계도 함께 갱신됩니다
   (`CumulativeScenarioRunner.py:827-829`).
 
-- (2026-12-12 A186) 1 단계 KMM 은 원래 모델(`project.model_file`)을 읽고 결과를 `Run_<id>/` 에 쓴다. 예전엔 KMM 이 모델 옆에 리더 덤프 `<모델>_dump.k`(읽는 곳 없음 — strace 확인)를 써서, 모델 폴더가 읽기 전용이면 그 쓰기에서 멈춰 모든 DOE 가 1 단계에서 실패했다(`KooMeshModifier failed`). 이제 RunDirectoryMode 로 Run 폴더에 덱을 쓰는 단계(DROP·IMPACT·THERM·VIBRATION)는 덤프를 쓰지 않는다. 기본 출력 `<모델>_drop.k`(IMPACT 는 `_dwit.k` — 통과 인클루드의 `*INCLUDE` 를 지키는 사본)는 예전처럼 모델 옆에 쓰고, 못 쓰면(읽기 전용·쿼터) KMM 로그에 `⚠️ RunDirectoryMode — 입력 옆 기본 출력을 쓰지 못했다 …` 한 줄 뒤 넘어간다 — 단계 결과·종료 코드는 Run 폴더 덱대로. Run 폴더 산출물은 바이트 그대로다.
+- (2026-12-12 A186) 1 단계 KMM 은 원래 모델(`project.model_file`)을 읽고 결과를 `Run_<id>/` 에 쓴다. 예전엔 KMM 이 모델 옆에 리더 덤프 `<모델>_dump.k`(읽는 곳 없음 — strace 확인)를 써서, 모델 폴더가 읽기 전용이면 그 쓰기에서 멈춰 모든 DOE 가 1 단계에서 실패했다(`KooMeshModifier failed`). 이제 RunDirectoryMode 로 Run 폴더에 덱을 쓰는 단계(DROP·IMPACT·THERM·VIBRATION)는 덤프를 쓰지 않는다. 기본 출력 `<모델>_drop.k`(IMPACT 는 `_dwit.k` — 통과 인클루드의 `*INCLUDE` 를 지키는 사본)는 (2026-12-14 A249) 모델 옆이 아니라 그 단계의 `Run_<id>/` 에 쓴다 — 예전엔 모델 옆이라 같은 모델로 함께 돈 DOE 들이 서로 덮었다. 못 쓰면(쿼터·디스크 참) KMM 로그에 `⚠️ RunDirectoryMode — 기본 출력을 쓰지 못했다 …` 한 줄 뒤 넘어간다 — 단계 결과·종료 코드는 Run 폴더 덱대로. 러너는 그 파일을 읽지 않는다(LS-DYNA 입력은 `DropSet.k` 등 고정 이름). Run 폴더 덱은 바이트 그대로다.
 
 ---
 

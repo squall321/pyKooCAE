@@ -198,6 +198,8 @@ class KooDynaAdvancedModification:
         self.runDirectoryMode = False
         self.runDirectoryPath = ""        
         self.metaDirectoryPath = ""
+        # 이 실행이 결과 덱을 쓴 Run 폴더(Run_<id>/) 차례 — KMM 기본 출력(<모델><접미사>.k)·인클루드 사본을 마지막 것에 쓴다(미룬 일 A249)
+        self.runFolders = []
         
     def WriteModifiedFile(self, filePath,modifiedKeyword="",copytoOutputFolder=False):
         if ".k" in modifiedKeyword:
@@ -220,6 +222,7 @@ class KooDynaAdvancedModification:
         if copytoOutputFolder:
             folderPath = curPath.split("/")[:-1]
             folderPath = "/".join(folderPath)
+            self.runFolders.append(folderPath)
             outputFolderPath = os.path.join(folderPath, "Output")
             if not os.path.exists(outputFolderPath):
                 os.makedirs(outputFolderPath)
@@ -2323,6 +2326,7 @@ class KooDynaAdvancedModification:
             json.dump(self.dynaImporter.metaData, f, ensure_ascii=False, indent=2)
         if copytoOutputFolder:
             folderPath = "/".join(curPath.split("/")[:-1])
+            self.runFolders.append(folderPath)
             outputFolderPath = os.path.join(folderPath, "Output")
             if not os.path.exists(outputFolderPath):
                 os.makedirs(outputFolderPath)

@@ -71,9 +71,11 @@ TOPICS = [
         "  - *RunDirectoryMode,True,<폴더> 면 DROP_ATTITUDE 는 <폴더>/Run_<시각>_<해시>/DropSet.k 로 쓴다.",
         "    마지막 모드가 Run 폴더에 덱을 쓰는 DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·VIBRATION_LOAD 면 입력 옆",
         "    <모델>_dump.k 는 쓰지 않는다(2026-12-12 — 읽는 곳이 없는 사본이라, 여러 작업이 같은 모델을 함께 읽어도 모델 폴더가",
-        "    읽기 전용이어도 돈다). 기본 결과 <모델><접미사>.k(통과 인클루드의 *INCLUDE 를 지키는 사본)는 예전처럼 쓰되, 못 쓰면",
-        "    (읽기 전용 폴더·쿼터·디스크 참) 쓰다 만 파일을 지우고 '⚠️ RunDirectoryMode — 입력 옆 기본 출력을 쓰지 못했다' 한 줄 뒤",
-        "    넘어간다 — 종료 코드는 Run 폴더 결과대로. 그 뒤에 다른 모드가 있으면 예전 그대로(덤프·기본 결과가 결과다).",
+        "    읽기 전용이어도 돈다). 기본 결과 <모델><접미사>.k(통과 인클루드의 *INCLUDE 를 지키는 사본)와 인클루드 사본은 입력 옆이",
+        "    아니라 이 실행이 마지막으로 쓴 Run 폴더(Run_<id>/ — 여러 각도·위치면 마지막 것)에 쓴다(2026-12-14 — 같은 덱으로 함께",
+        "    돈 실행이 서로 덮었다). 이름·내용은 그대로. 못 쓰면(쿼터·디스크 참) 쓰다 만 파일을 지우고 '⚠️ RunDirectoryMode — 기본",
+        "    출력을 쓰지 못했다' 한 줄 뒤 넘어간다 — 종료 코드는 Run 폴더 결과대로. 그 뒤에 다른 모드가 있으면 예전 그대로(덤프·기본",
+        "    결과가 입력 옆에 — 그것이 결과다).",
     ]),
     Topic("chain", "한 옵션 파일에 여러 모드를 순서대로 적용", aliases=["여러모드", "연쇄", "multi", "순서"], body=[
         "*Mode 목록 순서대로 같은 모델에 차례로 적용하고 마지막에 한 번 저장한다.",
@@ -316,7 +318,8 @@ mode("DROP_ATTITUDE", "제품 낙하 해석 덱 생성 — 자세(오일러각)�
                      "DropSurface": ["RigidWall"], "DropContact.FS": 0.3, "DropContact.RWKSF": 1.0,
                      "DT": 5e-05}}),
          Example("KooChainRun 이 만드는 형태 — 등급 바닥판·견고 접촉·작은 dt 강체화·질량 스케일링", DROP_ROBUST,
-                 explain=["*RunDirectoryMode 가 켜져 있어 결과는 Data/Results/Run_<시각>_<해시>/DropSet.k (Output/, DynamicRelaxation/ 폴더 함께).",
+                 explain=["*RunDirectoryMode 가 켜져 있어 결과는 Data/Results/Run_<시각>_<해시>/DropSet.k (Output/, DynamicRelaxation/ 폴더 함께). "
+                          "기본 출력 model_drop.k 도 그 Run 폴더에 (2026-12-14 — 예전엔 입력 옆).",
                           "RigidifySmallDtThreshold·DropContact.DTSTIF 처럼 이름에 dt 가 든 키도 dt 와 섞이지 않는다 (2026-09 수정).",
                           "ControlTimestep.DT2MS 음수 = 질량 스케일링 목표 dt."],
                  verify={"mode": "DROP_ATTITUDE", "id": 1, "expect": {

@@ -89,7 +89,7 @@ def no_tb(log):
     return "Traceback (most recent call last)" not in log
 
 
-def warn_lines(log, needle="입력 옆 기본 출력을 쓰지 못했다"):
+def warn_lines(log, needle="기본 출력을 쓰지 못했다"):   # A249 전 글 「입력 옆 기본 출력을 쓰지 못했다」 도 잡는다
     return [ln for ln in log.splitlines() if ln.startswith("⚠️") and needle in ln]
 
 
@@ -223,7 +223,7 @@ def direct(cfg, cfg_model, tag, model_text=None, readonly=False, extra=None, pre
 
 
 def test_a186():
-    print("[A186] RunDirectoryMode(Run 폴더 덱 모드가 마지막) — 입력 옆 리더 덤프는 쓰지 않고, 기본 출력은 예전처럼(못 쓰면 ⚠️)")
+    print("[A186] RunDirectoryMode(Run 폴더 덱 모드가 마지막) — 입력 옆 리더 덤프는 쓰지 않고, 기본 출력은 Run 폴더에(A249 — 못 쓰면 ⚠️)")
     # (1) 읽기 전용 모델 폴더 — large-scale 1 단계 배열 작업·누적 러너 1 단계(예전엔 덤프 PermissionError 로 KMM 종료 1 → DOE 모두 실패)
     tmp, rcp, rc = two_doe_campaign("a186_ro")
     data = new_tmp("m10_a186_ro_data_")
@@ -245,8 +245,9 @@ def test_a186():
           f"rc={r.returncode} " + r.stdout[-600:])
     check("  (1) 누적 러너 run --doe 1 종료 0 · completed (예전엔 'KooMeshModifier failed')",
           rcs == [0] and statuses(rc) == ["completed"], f"rc={rcs} {statuses(rc)} " + outs[0][-400:])
-    check("  (1) KMM 로그 — 기본 출력을 못 쓴 ⚠️ 한 줄(모델 경로·까닭)·PermissionError traceback 없음 · 모델 폴더 그대로",
-          len(warn_lines(kmm_logs(s1))) == 1 and str(Path(tmp, "model_drop.k")) in warn_lines(kmm_logs(s1))[0] and no_tb(logs)
+    # A249(12-14) — 기본 출력은 Run 폴더에 쓴다: 읽기 전용 모델 폴더에서도 ⚠️ 없이 Run_1/model_drop.k (예전엔 모델 옆을 못 써 ⚠️ 한 줄)
+    check("  (1) KMM 로그 — ⚠️·PermissionError traceback 없음 · 기본 출력은 Run_1/model_drop.k (A249) · 모델 폴더 그대로",
+          not warn_lines(kmm_logs(s1)) and (s1 / "Run_1" / "model_drop.k").is_file() and no_tb(logs)
           and "PermissionError" not in logs and sorted(p.name for p in Path(tmp).iterdir()) == before,
           f"{warn_lines(kmm_logs(s1))} " + logs[-500:])
 
@@ -257,8 +258,9 @@ def test_a186():
     proj, sh = Path(data, "M10Two"), c7.ls_scripts(tmp)[0]
     rcs, _ = run_tasks_at_once(sh, (0, 1))
     conc = {t: c7.deck_body(c7.read(c7.step_dir(proj, 1, t) / "Run_1" / "DropSet.k")) for t in (0, 1)}
-    check("(2) large-scale Step 1 배열 작업 둘 동시 → 둘 다 종료 0 · .lock · 모델 옆 model_dump.k 없음 · model_drop.k 는 예전처럼",
-          rcs == [0, 0] and all((c7.step_dir(proj, 1, t) / ".lock").is_file() for t in (0, 1)) and side_files(tmp) == ["model_drop.k"],
+    check("(2) large-scale Step 1 배열 작업 둘 동시 → 둘 다 종료 0 · .lock · 모델 옆 부산물 없음 · model_drop.k 는 작업마다 Run_1/ 에(A249)",
+          rcs == [0, 0] and all((c7.step_dir(proj, 1, t) / ".lock").is_file() for t in (0, 1)) and side_files(tmp) == []
+          and all((c7.step_dir(proj, 1, t) / "Run_1" / "model_drop.k").is_file() for t in (0, 1)),
           f"rc={rcs} 부산물={side_files(tmp)}")
     data2 = new_tmp("m10_a186_ls2_data_")
     c8.ls_submit(rcp, data2, c5.Rec(C1.FakeSlurmLS(2001)))
@@ -271,9 +273,10 @@ def test_a186():
     # (3) 누적 러너 run --doe 1·2 동시 — completed, 모델 옆 덤프 없음
     tmp, rcp, rc = two_doe_campaign("a186_cum")
     rcs, _ = kcr_run_at_once(rcp, (1, 2), tmp)
-    check("(3) 누적 러너 run --doe 1·2 동시 → 둘 다 종료 0 · completed · 모델 옆 model_dump.k 없음(model_drop.k 는 예전처럼)",
-          rcs == [0, 0] and statuses(rc) == ["completed", "completed"] and side_files(tmp) == ["model_drop.k"],
-          f"rc={rcs} {statuses(rc)} 부산물={side_files(tmp)}")
+    mains = sorted(Path(rc["project"]["output_dir"]).glob("Run_*/model_drop.k"))
+    check("(3) 누적 러너 run --doe 1·2 동시 → 둘 다 종료 0 · completed · 모델 옆 부산물 없음 · model_drop.k 는 DOE 마다 그 Run 폴더에(A249)",
+          rcs == [0, 0] and statuses(rc) == ["completed", "completed"] and side_files(tmp) == [] and len(mains) == 2,
+          f"rc={rcs} {statuses(rc)} 부산물={side_files(tmp)} {mains}")
 
     # (4) 상대 *INCLUDE(하위 폴더) 모델 — 기본 출력이 인클루드를 모델 폴더에 베끼는 것은 예전처럼(parts.k), 덤프만 없다
     tmp, rcp, rc = two_doe_campaign("a186_inc")
@@ -283,42 +286,52 @@ def test_a186():
     before = {p.name for p in Path(tmp).iterdir()}
     r = c7.run_array_task(c7.ls_scripts(tmp)[0], 0)
     new = sorted({p.name for p in Path(tmp).iterdir()} - before - {"apptmp"})
-    deck = c7.read(c7.step_dir(Path(data, "M10Two"), 1, 0) / "Run_1" / "DropSet.k")
-    check("(4) 하위 폴더 인클루드 모델 — 배열 작업 종료 0 · 모델 폴더 새 파일 = model_drop.k·parts.k(예전처럼, model_dump.k 만 빠짐) · "
-          "덱에 *INCLUDE 없이 두 파트",
-          r.returncode == 0 and new == ["model_drop.k", "parts.k"] and "*INCLUDE" not in deck.upper() and "Board_FR4" in deck
-          and "Chip_Si" in deck, f"rc={r.returncode} 새 파일={new}")
+    run1 = c7.step_dir(Path(data, "M10Two"), 1, 0) / "Run_1"
+    deck = c7.read(run1 / "DropSet.k")
+    check("(4) 하위 폴더 인클루드 모델 — 배열 작업 종료 0 · 모델 폴더 새 파일 없음 · 기본 출력·인클루드 사본은 Run_1/ 에(model_drop.k·parts.k — "
+          "A249) · 덱에 *INCLUDE 없이 두 파트",
+          r.returncode == 0 and new == [] and (run1 / "model_drop.k").is_file() and (run1 / "parts.k").is_file()
+          and "*INCLUDE" not in deck.upper() and "Board_FR4" in deck and "Chip_Si" in deck, f"rc={r.returncode} 새 파일={new}")
 
     # (5) 1 단계 KMM 네 모드(DROP·IMPACT·THERM·VIBRATION) — 덤프 없음, 읽기 전용 모델 폴더에서 돈다(Run 폴더 산출물은 쓸 수 있는 폴더와 같다)
     for kind in ("drop", "impact", "therm", "vib"):
         cfg, cm = step1_config(kind)
         rw = direct(cfg, cm, f"a186_{kind}_rw")
         base_out = {"drop": ["model_drop.k"], "impact": ["model_dwit.k"]}.get(kind, [])
-        check(f"(5) {kind}: 쓸 수 있는 모델 폴더 — 종료 0 · 모델 옆 = model.k + {base_out}(예전처럼) · model_dump.k 없음",
-              rw[0] == 0 and rw[2] == sorted(["model.k"] + base_out) and rw[3], f"rc={rw[0]} {rw[2]} " + rw[1][-300:])
+        check(f"(5) {kind}: 쓸 수 있는 모델 폴더 — 종료 0 · 모델 옆 = model.k 만 · 기본 출력 {base_out} 은 Run 폴더에(A249) · model_dump.k 없음",
+              rw[0] == 0 and rw[2] == ["model.k"] and rw[3] and all(b in rw[3] for b in base_out), f"rc={rw[0]} {rw[2]} " + rw[1][-300:])
         ro = direct(cfg, cm, f"a186_{kind}_ro", readonly=True)   # IMPACT 는 충격체 gmsh 임시 파일도 모델 폴더에 썼다 — 아래 (9)
-        check(f"  (5) {kind}: 읽기 전용 모델 폴더 — 종료 0 · Run 폴더 산출물 {len(rw[3])}개가 쓸 수 있는 폴더와 같다 · ⚠️ "
-              f"{'한 줄(기본 출력)' if base_out else '없음(기본 출력 없는 모드)'} · traceback 없음",
-              ro[0] == 0 and ro[3] == rw[3] and len(warn_lines(ro[1])) == (1 if base_out else 0) and no_tb(ro[1]) and ro[2] == ["model.k"],
+        check(f"  (5) {kind}: 읽기 전용 모델 폴더 — 종료 0 · Run 폴더 산출물 {len(rw[3])}개가 쓸 수 있는 폴더와 같다 · ⚠️ 없음(기본 출력도 "
+              f"Run 폴더 — A249) · traceback 없음",
+              ro[0] == 0 and ro[3] == rw[3] and not warn_lines(ro[1]) and no_tb(ro[1]) and ro[2] == ["model.k"],
               f"rc={ro[0]} 같음={ro[3] == rw[3]} warn={warn_lines(ro[1])} {ro[2]} " + ro[1][-400:])
 
     # (6) 통과 인클루드 덱(r2 [A02]·[A87] 약속) — 기본 출력 model_drop.k 는 *INCLUDE 를 지키고, 읽기 전용이면 종료 코드는 Run 폴더 결과대로
     import test_pre_deferred_r2 as R2
     d, rc6, log6 = R.run("m10_a186_iga", {"model.k": R.cube_deck("*INCLUDE\niga.k\n"), "iga.k": R2.INC_IGA}, R.drop([0]))
-    check("(6) IGA 통과 인클루드 DROP — 종료 0 · 기본 출력 model_drop.k 에 *INCLUDE iga.k (예전처럼) · model_dump.k 없음",
-          rc6 == 0 and "*INCLUDE\n iga.k" in R.read(d, "model_drop.k") and not (Path(d) / "model_dump.k").exists(),
-          f"rc={rc6} {sorted(p.name for p in Path(d).iterdir())}")
+    check("(6) IGA 통과 인클루드 DROP — 종료 0 · 기본 출력 model_drop.k(Run 폴더 — A249)에 *INCLUDE iga.k (예전처럼) · model_dump.k 없음",
+          rc6 == 0 and "*INCLUDE\n iga.k" in R2.run_main(d, "model_drop.k") and not (Path(d) / "model_dump.k").exists()
+          and not (Path(d) / "model_drop.k").exists(), f"rc={rc6} {sorted(p.name for p in Path(d).iterdir())}")
     cfg_iga = R.drop([0]).replace("*Inputfile\nmodel.k", "*Inputfile\n@MODEL@")
     for name, files, want in (("A87 덱(rc 0)", {"iga.k": R2.INC_IGA}, 0), ("A02 덱(rc 3 — Run 폴더 덱에 파트 2 카드 없음)", {"inc.k": R2.INC_LOCAL}, 3)):
         mtext = R.cube_deck("*INCLUDE\niga.k\n") if "iga.k" in files else R2.a02_deck()
         ro = direct(cfg_iga, "@MODEL@", "a186_pt_ro", model_text=mtext, readonly=True, extra=files)
-        check(f"  (6) 읽기 전용 + {name} — 종료 {want}(Run 폴더 결과대로 — 기본 출력 실패로 바뀌지 않는다) · ⚠️ 한 줄 · traceback 없음",
-              ro[0] == want and len(warn_lines(ro[1])) == 1 and no_tb(ro[1]), f"rc={ro[0]} {warn_lines(ro[1])} " + ro[1][-400:])
+        check(f"  (6) 읽기 전용 + {name} — 종료 {want}(Run 폴더 결과대로) · ⚠️ 없음(기본 출력도 Run 폴더 — A249) · 기본 출력에 *INCLUDE · "
+              f"traceback 없음",
+              ro[0] == want and not warn_lines(ro[1]) and no_tb(ro[1]) and any("*INCLUDE" in t for k, t in ro[3].items() if k == "model_drop.k"),
+              f"rc={ro[0]} {warn_lines(ro[1])} {sorted(ro[3])} " + ro[1][-400:])
 
-    # (7) 기본 출력을 쓰다 멈춤(디스크 참 — model_drop.k 를 /dev/full 로 잇는다): 쓰다 만 파일을 지우고 ⚠️, 종료 0. RunDirectoryMode 없으면 예전처럼 멈춘다
+    # (7) 기본 출력을 쓰다 멈춤(디스크 참 — Run 폴더의 model_drop.k 를 /dev/full 로 잇는다 — A249 뒤 자리): 쓰다 만 파일을 지우고 ⚠️, 종료 0.
+    #     RunDirectoryMode 없으면(모델 옆이 결과) 예전처럼 멈춘다
     cfg, cm = step1_config("drop")
+    cfg_rid = cfg.replace("**DropAttitude,1\n", "**DropAttitude,1\nRunID,77\n", 1)
+
+    def full_run(mdl):
+        run77 = mdl.parent / "work" / "out" / "Run_77"
+        run77.mkdir(parents=True)
+        os.symlink("/dev/full", run77 / "model_drop.k")
     full = lambda mdl: os.symlink("/dev/full", mdl / "model_drop.k")
-    rf = direct(cfg, cm, "a186_full", prepare=full)
+    rf = direct(cfg_rid, cm, "a186_full", prepare=full_run)
     check("(7) 기본 출력 쓰기 ENOSPC(/dev/full) — 종료 0 · ⚠️ 한 줄(No space left on device·쓰다 만 파일은 지웠다) · Run 폴더 덱 있음",
           rf[0] == 0 and len(warn_lines(rf[1])) == 1 and "No space left" in warn_lines(rf[1])[0] and "지웠다" in warn_lines(rf[1])[0]
           and "model_drop.k" not in rf[2] and "DropSet.k" in rf[3], f"rc={rf[0]} {warn_lines(rf[1])} {rf[2]} " + rf[1][-400:])

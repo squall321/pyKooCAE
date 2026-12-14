@@ -148,8 +148,8 @@ class KooMeshModifier(KooSimulationGenerator):
 
     def _RunFolderOnly(self):
         """RunDirectoryMode 이고 마지막 모드가 Run 폴더에 결과 덱을 쓰면 True. 그때 입력 옆 리더 덤프(<모델>_dump.k)는 읽는 곳이 없는 사본이라
-        쓰지 않고, 기본 출력(<모델><접미사>.k — 통과 인클루드의 *INCLUDE 를 지키는 유일한 출력)은 예전처럼 쓰되 못 쓰면 ⚠️ 로 넘긴다(미룬 일
-        A186 — KCR 1 단계는 원래 모델을 입력으로 DOE 마다 돌아, 모델 폴더가 읽기 전용이면 덤프 쓰기에서 모두 멈췄다). 마지막 모드가 그 넷이
+        쓰지 않고, 기본 출력(<모델><접미사>.k — 통과 인클루드의 *INCLUDE 를 지키는 유일한 출력)은 마지막 Run 폴더에 쓰되(A249) 못 쓰면 ⚠️ 로
+        넘긴다(미룬 일 A186 — KCR 1 단계는 원래 모델을 입력으로 DOE 마다 돌아, 모델 폴더가 읽기 전용이면 덤프 쓰기에서 모두 멈췄다). 마지막 모드가 그 넷이
         아니면(뒤 모드 결과는 기본 출력에만 있다)·RunDirectoryMode 가 없으면 예전 그대로."""
         return bool(self.advancedModification.runDirectoryMode and self.modeList
                     and self.modeList[-1] in self.RUN_FOLDER_MODES)
@@ -3689,7 +3689,7 @@ class KooMeshModifier(KooSimulationGenerator):
             print("Write LS-Dyna Modified File")
             starttime = time.time()
             if self._RunFolderOnly():
-                # 결과는 Run 폴더 덱 — 입력 옆 기본 출력은 예전처럼 쓰되, 못 쓰면(읽기 전용 모델 폴더·쿼터) ⚠️ 한 줄로 넘기고 종료 코드는
+                # 결과는 Run 폴더 덱 — 기본 출력은 마지막 Run 폴더에 쓰되(A249), 못 쓰면(쿼터·디스크 참) ⚠️ 한 줄로 넘기고 종료 코드는
                 # Run 폴더 결과대로 둔다(미룬 일 A186). 예전엔 그 자리 덤프 쓰기에서 PermissionError 로 종료 1 이었다
                 self._base_out_open = None
                 try:
@@ -3726,6 +3726,13 @@ class KooMeshModifier(KooSimulationGenerator):
             print(f"🔴 돈 모드가 없다 — *Mode 목록이 비었거나 읽히지 않았다(*Recipe 를 썼다면 그 줄을 확인할 것). "
                   f"입력 {self.inputFileName} 을 다시 쓰지 않고 멈춘다 (종료 코드 1)")
             sys.exit(1)
+        # RunDirectoryMode(Run 폴더 덱 모드가 마지막)면 기본 출력·인클루드 사본을 이 실행이 마지막으로 쓴 Run 폴더(Run_<id>/)에 쓴다 — 예전엔
+        # 입력 덱 옆에 써, 같은 덱으로 동시에 돈 실행(KooChainRun DOE 들)이 서로의 <모델><접미사>.k 를 덮었다(미룬 일 A249). 이름은 그대로다.
+        # 통과 인클루드(IGA 등)의 *INCLUDE 를 지키는 유일한 출력이라 없애지 않고 자리만 옮긴다(A186·A02·A87)
+        runFolders = getattr(self.advancedModification, "runFolders", None) or []
+        if self._RunFolderOnly() and runFolders:
+            filePath = os.path.join(runFolders[-1], os.path.basename(filePath))
+            print(f"RunDirectoryMode — 기본 출력은 Run 폴더에 쓴다: {filePath}")
         outputDir = os.path.dirname(filePath)
         passthrough_data = getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', [])
         with open(filePath, "w") as f:
@@ -3789,8 +3796,9 @@ class KooMeshModifier(KooSimulationGenerator):
                     print(f"  IGA 파일 복사: {os.path.basename(src)}")
 
     def _BaseOutputFailed(self, e, additionalword):
-        """RunDirectoryMode(Run 폴더 덱 모드가 마지막)에서 입력 옆 기본 출력·인클루드 사본을 쓰지 못했다(읽기 전용 모델 폴더·쿼터·디스크 참) —
-        결과는 Run 폴더 덱이라 멈추지 않는다. 쓰다 만 파일(연 기본 출력·베끼던 사본)은 지우고 ⚠️ 한 줄(미룬 일 A186)."""
+        """RunDirectoryMode(Run 폴더 덱 모드가 마지막)에서 기본 출력·인클루드 사본을 쓰지 못했다(쿼터·디스크 참 — Run 폴더를 쓰지 못했으면 Run
+        폴더 덱을 쓸 때 이미 멈춘다) — 결과는 Run 폴더 덱이라 멈추지 않는다. 쓰다 만 파일(연 기본 출력·베끼던 사본)은 지우고 ⚠️ 한 줄(미룬 일
+        A186). 기본 출력 자리는 마지막 Run 폴더다(A249 — 예전엔 입력 옆이라 읽기 전용 모델 폴더에서도 여기로 왔다)."""
         part, self._base_out_open = getattr(self, "_base_out_open", None), None
         removed = False
         if part:
@@ -3800,7 +3808,7 @@ class KooMeshModifier(KooSimulationGenerator):
             except OSError:
                 pass
         where = e.filename or part or f"<모델>{additionalword}.k"
-        print(f"⚠️ RunDirectoryMode — 입력 옆 기본 출력을 쓰지 못했다: {where} ({e.strerror or e})"
+        print(f"⚠️ RunDirectoryMode — 기본 출력을 쓰지 못했다: {where} ({e.strerror or e})"
               f"{' — 쓰다 만 파일은 지웠다' if removed else ''}. 결과는 Run 폴더 덱이라 넘어간다(종료 코드는 Run 폴더 결과대로) — "
               f"통과 인클루드의 *INCLUDE 를 지키는 이 사본이 필요하면 쓸 수 있는 폴더에서 다시 돌릴 것")
             

@@ -228,8 +228,13 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 - **RunDirectoryMode 의 입력 옆 출력(2026-12-12, 미룬 일 A186)**: `*RunDirectoryMode,True,…` 이고 마지막 모드가 Run 폴더에 덱을 쓰는 모드
   (DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·VIBRATION_LOAD)면 입력 옆 리더 덤프 `<모델>_dump.k` 를 쓰지 않는다(읽는 곳 없는 사본 —
   KooChainRun 1 단계는 원래 모델을 DOE 마다 함께 읽어, 모델 폴더가 읽기 전용이면 그 쓰기에서 모두 멈췄다). 기본 결과 `<모델><접미사>.k` 는
-  통과 인클루드(IGA 등)의 `*INCLUDE` 를 지키는 유일한 출력이라 예전처럼 쓴다 — 못 쓰면(읽기 전용·쿼터·디스크 참) 쓰다 만 파일·인클루드 사본을
+  통과 인클루드(IGA 등)의 `*INCLUDE` 를 지키는 유일한 출력이라 계속 쓴다 — 못 쓰면(쿼터·디스크 참) 쓰다 만 파일·인클루드 사본을
   지우고 ⚠️ 한 줄 뒤 넘어간다(종료 코드는 Run 폴더 결과대로). 그 넷 뒤에 다른 모드가 있거나 RunDirectoryMode 가 없으면 예전 그대로.
+- **RunDirectoryMode 기본 출력 자리(2026-12-14, 미룬 일 A249)**: 위 경우(Run 폴더 덱 모드가 마지막)의 기본 결과 `<모델><접미사>.k`·인클루드
+  사본(`*INCLUDE` 파일 베낌·IGA 파일)은 입력 덱 옆이 아니라 이 실행이 마지막으로 쓴 Run 폴더(`Run_<id>/` — 여러 각도·위치면 마지막 것)에 쓴다.
+  예전엔 입력 옆이라 같은 덱으로 함께 돈 실행(KooChainRun DOE 들)이 서로의 `<모델>_drop.k` 를 덮었다(쓰기 실패는 ⚠️ 만). 이름·내용(바이트)은
+  그대로, 로그에 `RunDirectoryMode — 기본 출력은 Run 폴더에 쓴다: <경로>` 한 줄. Run 폴더마다 덱 사본이 하나 더 생긴다(디스크). 읽기 전용 모델
+  폴더에서도 ⚠️ 없이 돈다. Run 폴더 덱(`DropSet.k` 등)은 바이트 그대로.
 - **리더 덤프의 FLAT_DISPLAY(2026-12-01, 미룬 일 A173)**: `<모델>_dump.k` 가 번호 없는 `*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY` 의 DISPLAY 카드
   (R16 Card 5 — PID RO E PR)도 쓴다. 예전엔 `_ID` 꼴과 같은 카드 수 조건으로 봐 빠졌다(모드 출력은 예전부터 썼다). `_ID` 꼴 덤프의 DISPLAY
   카드 머리 주석도 `PID RO E PR` 로 쓴다(2026-12-12, 미룬 일 A195 — 예전엔 카드 3 주석 `XHEV YHEV ZHEV LENL`).
