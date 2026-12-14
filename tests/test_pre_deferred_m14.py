@@ -17,6 +17,8 @@
   [A252] DWI·부분 강체·파트 DWI 충격체가 늘 탄성 재질·ELFORM 1, d3plot 간격이 이력 간격 dt 하나였다 → 키(기본 꺼짐) ImpactorElform(4절점
          사면체 ELFORM 1·4·10·13·60, 충격체 파트 모두)·ImpactorRigidBody(몸통 — 구는 구 전체, 원통은 뒤 단 — *MAT_RIGID, 밀도 같아
          질량 같음)·D3plotDt(d3plot 만 따로). 잘못된 값·MaterialIDImpactor 와 강체 함께는 rc 1
+  [A257] 운영의 「VISCOELASTIC 3자리」는 값이 4자리에 꼭 맞는 경우 — 덱 경로는 224755ff(_e10)로 이미 그대로라 시험만 더하고, 남은
+         KooDynaKeyword AddMatViscoelasticTitle 의 %10.3e 고정을 _e10 로(맨 *MAT_VISCOELASTIC → _TITLE 은 그대로)
 
 실행: venv312/bin/python tests/test_pre_deferred_m14.py [항목…]   (항목 없으면 모두 — 예: a249)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -420,10 +422,58 @@ def a252():
           and o.get("ImpactorElform") == 10, f"{code} {o.get('D3plotDt')} {o.get('DT')} {o.get('ImpactorElform')}")
 
 
+# ── A257 VISCOELASTIC 자릿수 ──────────────────────────────────────────────────────────────────────────────────
+VISCO_CHILD = r"""
+import io, sys
+sys.path.insert(0, sys.argv[1])
+from KooCAEManager.KooDynaKeyword import MatViscoelasticTitle
+k = MatViscoelasticTitle()
+k.AddMatViscoelasticTitle("v1", 5, 1.2345e-09, 1234.567, 0.12345, 0.012345, 123.456)
+k.AddMatViscoelasticTitle("v2", 6, 1.3e-09, 64.4, 48.3, 0.0, 100.0)
+s = io.StringIO()
+k.write(s)
+print(s.getvalue())
+"""
+
+
+def visco_cards(t, kw="*MAT_VISCOELASTIC_TITLE"):
+    """→ {MID: [RO, K, G0, GI, BETA 칸 글]}."""
+    out = {}
+    for _, rows in R.kw_blocks(t, kw):
+        data = rows[1:] if kw.endswith("_TITLE") else rows
+        if data:
+            r = data[0]
+            out[int(r[:10])] = [r[10 * k:10 * (k + 1)] for k in range(1, 6)]
+    return out
+
+
+def a257():
+    print("[A257] VISCOELASTIC 실수 칸 — 4자리 넘는 값도 그대로(_e10), 4자리에 꼭 맞는 값은 예전 글(1.300e-09) 그대로, 맨 *MAT_VISCOELASTIC 은 _TITLE 로")
+    vis = ("*MAT_VISCOELASTIC\n" + f10(5, "1.2345E-9", "1234.567", "0.12345", "0.012345", "123.456")
+           + "*MAT_VISCOELASTIC\n" + f10(6, "1.3E-9", "64.4", "48.3", "0.0", "100.0") + "*PART\nfoam\n" + f10(2, 1, 5))
+    d, rc, log = R.run("m14_a257", {"model.k": R.cube_deck(vis)})
+    t = R.read(d, "model_trans.k")
+    c = visco_cards(t)
+    vals = {m: [float(x) for x in v] for m, v in c.items()}
+    check("[A257] 덱 → 출력: 0.12345·0.012345·1234.567·123.456·1.2345e-9 가 그대로(유효숫자 4자리로 깎이지 않음)",
+          rc == 0 and vals.get(5) == [1.2345e-09, 1234.567, 0.12345, 0.012345, 123.456], f"rc {rc} {c} " + log[-300:])
+    check("[A257] 4자리에 꼭 맞는 값(1.3e-9·64.4·48.3)은 예전 글 그대로 — ' 1.300e-09'·' 6.440e+01'·' 4.830e+01'",
+          c.get(6, [])[:3] == [" 1.300e-09", " 6.440e+01", " 4.830e+01"], f"{c.get(6)}")
+    check("[A257] 맨 *MAT_VISCOELASTIC 은 *MAT_VISCOELASTIC_TITLE 로(폼 재질 K12 와 같은 규칙 — 그대로)",
+          "*MAT_VISCOELASTIC_TITLE" in t and not visco_cards(t, "*MAT_VISCOELASTIC"), "")
+    # 문자열 경로 — KooDynaKeyword MatViscoelasticTitle.AddMatViscoelasticTitle (예전 %10.3e 고정)
+    import subprocess
+    r = subprocess.run([R.PY, "-c", VISCO_CHILD, str(R.GEN)], capture_output=True, text=True, timeout=120, env=R.ENV)
+    c = visco_cards(r.stdout)
+    check("[A257] AddMatViscoelasticTitle — 0.12345 등 4자리 넘는 값 그대로(예전 1.234e-01 꼴), 4자리 값은 예전 글 ' 1.300e-09'",
+          r.returncode == 0 and [float(x) for x in c.get(5, [])] == [1.2345e-09, 1234.567, 0.12345, 0.012345, 123.456]
+          and c.get(6, [])[:3] == [" 1.300e-09", " 6.440e+01", " 4.830e+01"], f"rc {r.returncode} {c} " + r.stderr[-300:])
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a249)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (a249, a250, a255, a251, a252):
+    for f in (a249, a250, a255, a251, a252, a257):
         if only and f.__name__ not in only:
             continue
         try:

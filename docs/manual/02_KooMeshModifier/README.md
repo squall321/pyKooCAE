@@ -235,6 +235,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   예전엔 입력 옆이라 같은 덱으로 함께 돈 실행(KooChainRun DOE 들)이 서로의 `<모델>_drop.k` 를 덮었다(쓰기 실패는 ⚠️ 만). 이름·내용(바이트)은
   그대로, 로그에 `RunDirectoryMode — 기본 출력은 Run 폴더에 쓴다: <경로>` 한 줄. Run 폴더마다 덱 사본이 하나 더 생긴다(디스크). 읽기 전용 모델
   폴더에서도 ⚠️ 없이 돈다. Run 폴더 덱(`DropSet.k` 등)은 바이트 그대로.
+- **`*MAT_VISCOELASTIC` 실수 칸(2026-12-14, 미룬 일 A257)**: 재질 기록기는 2026-11-22(남은 결함 A9)부터 4자리에 꼭 맞는 값은 예전 글
+  (`1.300e-09`), 넘는 값은 10칸 최대 정밀도로 쓴다(0.12345 그대로) — 운영의 「VISCOELASTIC 3자리」는 값이 4자리에 꼭 맞는 경우였다. 키워드
+  객체 경로(`KooDynaKeyword` `MatViscoelasticTitle.AddMatViscoelasticTitle`)에 남아 있던 `%10.3e` 고정도 같은 규칙으로 바꿨다. 맨
+  `*MAT_VISCOELASTIC` 은 예전처럼 `*MAT_VISCOELASTIC_TITLE` 로 나간다(폼 재질과 같은 규칙).
 - **리더 덤프의 FLAT_DISPLAY(2026-12-01, 미룬 일 A173)**: `<모델>_dump.k` 가 번호 없는 `*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY` 의 DISPLAY 카드
   (R16 Card 5 — PID RO E PR)도 쓴다. 예전엔 `_ID` 꼴과 같은 카드 수 조건으로 봐 빠졌다(모드 출력은 예전부터 썼다). `_ID` 꼴 덤프의 DISPLAY
   카드 머리 주석도 `PID RO E PR` 로 쓴다(2026-12-12, 미룬 일 A195 — 예전엔 카드 3 주석 `XHEV YHEV ZHEV LENL`).

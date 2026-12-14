@@ -8820,11 +8820,14 @@ class MatViscoelasticTitle(DynaKeyword):
             self.parameters.append(parameterList)
             
     def AddMatViscoelasticTitle(self, Name, MID, RO, K, G0, GI, BETA):
-        RO = "{:10.3e}".format(RO)
-        K = "{:10.3e}".format(K)
-        G0 = "{:10.3e}".format(G0)
-        GI = "{:10.3e}".format(GI)
-        BETA = "{:10.3e}".format(BETA)
+        # 실수 칸은 재질 기록기(KooMaterial GenerateDynaKeyword)와 같은 _e10 — %10.3e 고정이 유효숫자 4자리로 깎았다(0.12345 → 1.234e-01,
+        # 미룬 일 A257). 4자리에 꼭 맞는 값은 예전 글 그대로
+        from KooCAEManager.KooMaterial import _e10
+        RO = _e10(RO)
+        K = _e10(K)
+        G0 = _e10(G0)
+        GI = _e10(GI)
+        BETA = _e10(BETA)
         parameterList = []
         parameterList.append([Name])
         parameterList.append([MID, RO, K, G0, GI, BETA])
