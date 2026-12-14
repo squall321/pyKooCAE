@@ -318,6 +318,15 @@
 - [x] A246 (M12 발견) DROP_ATTITUDE OffsetDistance 키가 없으면 KeyError traceback · S → **M13 c32aff12 — 도움말 정본상 필수 키 → 키 이름을 짚는 🔴 + rc 1(옛 KeyError 도 rc 1), 값만 빈 키는 예전대로 1e-9, 매뉴얼 (필수)로**
 - [x] A247 (M12 발견) PART_VALIDATION_SPLIT 검증 덱의 *LOAD_BODY_Z 가 LCID 0 — R16 상 LCID 필수라 중력이 안 걸릴 수 있음 · S → **M13 aff80a66 — 상수 1.0 곡선 *DEFINE_CURVE_TITLE PVS_Gravity 를 만들어 LCID 로(번호 = 덱 곡선·예약 최댓값 + 1, A189 규칙)**
 - [ ] A248 (kooremapper-4a 12-13 알림, 다음 판 대비) KooRemapper 큰 판부터 설정 수 칸이 엄격(「1,000」·`key: null` → rc 1), modelmeta 에 model.include_closure — KCR _dump_kooremapper_config 가 null·앞머리만 수인 값을 쓰는 곳이 있는지 · S
+- [ ] A249 (운영 12-14 K20, 🔴) RunDirectoryMode 에서도 주 출력 <모델>_drop.k·_dwit.k(+ 인클루드 사본)를 입력 덱 옆에 씀(KMM WriteModifiedFile) — KCR 은 늘 켜고 Run_<id>/DropSet.k 를 쓰지만 같은 덱 동시 실행 때 그 파일끼리 덮어씀(쓰기 실패는 ⚠️ 만). 고침: _RunFolderOnly 면 Run 폴더 안에 쓰거나 생략 · S
+- [ ] A250 (운영 K07) SetControlandDatabaseExplicit 가 덱의 *DATABASE_NODOUT·ELOUT·NCFORC 를 (dt, BINARY 1, LCUR 0)으로, BINARY_D3PLOT·INTFOR 를 (DTCYCL dt, LCDT 빈칸)으로 통째 바꿈(DROP 은 dt·tFinal 0 이면 건너뛰나 KCR 은 늘 줌, DWI 는 늘 바꿈). RCFORC·MATSUM·GLSTAT 은 안 건드림. 고침: 덱에 카드가 있으면 DT 만 또는 KeepDeckDatabase 키 — 기본값은 B60 · M
+- [ ] A251 (운영 K18 일부) 중복 TIED 판정 키가 정렬한 (SSTYP,SSID)·(MSTYP,MSID) 쌍뿐 — 앞뒤 바뀐 짝·OFFSET 여부·SST/MST·SFS/SFM·BT/DT 가 달라도 지움(DROP 에서 RobustContact 켤 때만, KCR 기본 robust_contact false). 고침: 카드 전체가 같을 때만 지우고 아니면 ⚠️, 도움말에 RobustContact 가 중복 TIED 도 지운다고 적기 · S
+- [ ] A252 (운영 K21) 충격체 = 탄성 재질·ELFORM 1(gmsh 사면체), d3plot·이력 간격이 dt 하나. KMM 키 MaterialIDImpactor[Front|Mid](덱 *MAT_RIGID 가능)를 KCR 이 못 넘김(ImpactGate 허용 키·DWIW). 고침: KCR impact.material_id·rigid·elform(사면체 10/13)·d3plot dt 따로, prepare --check-impact 가 ELFORM·강체 여부도 봄 — 기본값은 B61 · M
+- [ ] A253 (운영 다중 노드) CSR·LSD 가 노드 2 이상이면 srun --mpi=pmi2 고정 — environment.srun_mpi(기본 pmi2·pmix 선택). environment.mpi_launcher·mpi_path·mpi_enabled 가 KooChainRun --help 에 없음 · S
+- [ ] A254 (운영 공유 메모리) 단일 노드 런 기본 OMPI_MCA_btl=self,vader(사용자 값 우선) — 운영 같은 노드 교대 시험 계산 구간 −9%·에너지 같음. 운영 파일럿 최종(12-15 무렵) 뒤 B62 · S
+- [ ] A255 (운영 C02) 덱 *CONTROL_TERMINATION ENDTIM 을 늘 tFinal 로 바꿈(KMM, EndTimeTable 은 각도별) — keep_deck_endtime 키(NPLTC 도 덱 ENDTIM 으로). 덱 DTMIN 은 dtmin 미설정·DR 꺼짐이면 살아남는데 KooChainRun --help 의 「1e-10 (DR 이면 0.01)」이 덮는 것처럼 읽힘 · S
+- [ ] A256 (운영 K01 조사 중 발견) 배치 낙하 설정(_prepare_batch_koomeshmodifier)이 StepConfigBuilder 와 따로 놂 — OffsetDistance 0.1 고정, DTMIN·PreserveIncludes·부품 이동·thermal_carry 줄 없음 → build_drop_attitude_config 로 짓기 · S
+- [ ] A257 (운영 K13 일부) 「VISCOELASTIC 3자리」는 값이 4자리에 꼭 맞는 경우(1.300e-09·6.440e+01·4.830e+01)라 값 손실 아님 — 224755ff(_e10 왕복, v143 포함)가 넘는 자릿수는 그대로 씀. 남은 것: 맨 *MAT_VISCOELASTIC 이 _TITLE 로 바뀜, KooDynaKeyword AddMatViscoelasticTitle 의 %10.3e 고정(문자열 경로), VISCOELASTIC 시험 없음 · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -435,6 +444,9 @@
 | B57 | (K7) KAM PKG STEP 에 *Translation·*Mirror·*IsTop 도 넣을지 — 지금은 회전만(메시 덱·PBA 경로는 셋 다 적용, PBA 내보내기는 늘 *Translation 있음) | 셋 다 넣음(STEP 바뀜) / 회전만(현행) | 사용자 판단 |
 | B58 | (K7) KAM PCB·ArrayPCB 의 Layup·MaterialFileName·SymbolsFolder — 형상에 안 쓰는데 빠지면 rc 1 | 선택 키로 풂 / 필수(현행) | 사용자 판단 |
 | B59 | (M11) 옵션 파일 값에 덱 *PARAMETER(&이름)를 쓰는 것 — 지금 CNRB_BEAM 등은 0.0 + ⚠️(B17). 풀려면 모든 모드에 걸리는 새 문법 | 지원 / 그대로(알림) | 사용자 판단 |
+| B60 | (A250, 운영 K07) 덱에 *DATABASE_* 카드가 있을 때 | 덱 값 유지(DT 만 시나리오) / 키로 고름(기본 지금처럼 덮음) / 지금처럼 | 사용자 판단 |
+| B61 | (A252, 운영 K21) KCR 충격체 기본 | 강체 몸통 + 앞단 ELFORM 13 / 지금(탄성 ELFORM 1) + 키로 고름 | 사용자 판단(결과 값이 바뀜) |
+| B62 | (A254) 단일 노드 기본 OMPI_MCA_btl=self,vader | 기본 켬 / 키로만 | 운영 파일럿 최종 뒤 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
