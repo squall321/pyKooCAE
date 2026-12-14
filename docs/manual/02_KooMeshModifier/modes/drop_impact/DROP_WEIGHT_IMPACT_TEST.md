@@ -48,6 +48,9 @@ KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid
 | `BoundaryDistance` | 응력파 흡수/강체화 경계 거리(0=비활성). 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigidElement·OutsideRigidPart — 충격점 둘레와 겹치는 파트는 그대로)만 dynaintoinitial.txt 에 `*SpecimenModified`(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없으면 적지 않고 알린다(미룬 일 A152 — 예전엔 바꾼 것이 없어도 적어 DTI 가 rc 1). 충격점(공 중심)은 충격 위치 `LocationX/Y`(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면이다 — 예전엔 모델 맨 위 z 라 판보다 높은 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림), 충격체 자리는 예전 그대로(더 떨어지는 틈이 TFinal 안에 닿지 못할 만큼이면 ⚠️) | `0.0` | KooMeshModifier.py:1080-1083 / AdvMod:3606-3609 |
 | `StressWaveVelocity` + `DistanceMargin` | BoundaryDistance=0 일 때 `stressWaveDistance = v·tFinal·margin` 로 자동 산출 | `0.0` | KooMeshModifier.py:1062-1079 / AdvMod:3811-3816 |
 | `MaterialIDImpactor` / `…ImpactorFront` / `…ImpactorMid` / `…Damper` / `…Wall` | 기존 모델의 재질 ID 재사용(0=신규 생성) | `0` | KooMeshModifier.py:1120-1137 / AdvMod:3622-3640 |
+| `ImpactorElform` | 충격체 사면체 파트 모두(앞 단·가운데 단·몸통)의 `*SECTION_SOLID` ELFORM. 4절점 사면체에 맞는 R16 값만 — 1 상수 응력(퇴화 육면체)·4 S/R 2차 사면체(절점 회전)·10 1점 사면체·13 1점 절점 압력 사면체·60 1점 사면체. 다른 값(10절점용 16·17 등)은 종료 코드 1(2026-12-14, 미룬 일 A252) | `1`(예전 그대로) | `IMPACTOR_TET_ELFORMS` |
+| `ImpactorRigidBody` | 충격체 몸통(구는 구 전체, 원통은 뒤 단 — 앞 단·가운데 단은 탄성 그대로)을 `*MAT_RIGID` 로. 밀도·E·PR 은 몸통 키 값 그대로라 질량이 같다(E·PR 은 접촉 강성용). `MaterialIDImpactor` 와 함께 주면 종료 코드 1(덱 `*MAT_RIGID` 를 쓰려면 `MaterialIDImpactor` 만)(2026-12-14, A252) | `False` | `_ImpactorBodyMaterial` |
+| `D3plotDt` | d3plot 출력 간격만 따로 — `*DATABASE_BINARY_D3PLOT` DT·NPLTC `int(종료 시간/D3plotDt)`. 이력(NODOUT·ELOUT·NCFORC)·INTFOR 는 `dt` 그대로. 0 이하·숫자가 아니면 종료 코드 1. `KeepDeckDatabase` 가 덱 D3PLOT 을 지키면 그 카드가 이긴다(2026-12-14, A252) | 없음(`dt`) | `SetControlandDatabaseExplicit` |
 | `YoungsModulus*` / `PoissonRatio*` / `Density*` (Impactor/ImpactorFront/ImpactorMid/Damper/Wall) | 신규 재질 물성(키는 `YoungsModulus…` — `s` 가 빠진 `YoungModulus…` 는 ⚠️ 뒤 버려진다, 예전 판 표의 「`YoungModulus*`」 는 틀린 이름) | 없으면 모델 단위계(재질 밀도 중앙값 < 1e-7 → ton-mm-s)별 폴백 — ton-mm-s: 충격체·앞부분 E 2.07e5·ρ 7.8e-9, 댐퍼·바닥판 E 1e4·ρ 1e-9 / 그 밖(SI): E 2.07e11·ρ 7800, 댐퍼·바닥판 E 1e10·ρ 1000. ν=0.3. (DampingSpring·OutsideRigid* 경로, 2026-10-23) | KooMeshModifier.py:1084-1155 / AdvMod `_DwiFallbacks` |
 | `WallNumX/Y/Z` | 바닥판 박스 요소 분할 수 | `10` | KooMeshModifier.py:1242-1247 / AdvMod:3756-3758 |
 | `PartIDs` | (Part 모드) 충격 대상 파트 ID 리스트 | `[]` | KooMeshModifier.py:1156-1159 |
@@ -75,6 +78,8 @@ KooChainRun 의 `mode: "drop_weight_impact"` / `mode_sequence: ["IMPACT"]` 시�
 `simulation_params.wall.{density,youngs_modulus,poisson_ratio,num_x/y/z}`, `locations`(grid/list/lhs), `generation_mode`, `boundary_distance`.
 (예제: `Examples/drop_weight_impact/scenario.json`, `Examples/scenario_examples/impact_cylinder_8pi.json`)
 > scenario→`.k` 변환은 `mode_sequence: ["IMPACT"]` 이면 `Runner/CumulativeScenarioRunner.py` 의 IMPACT 분기(`GenerationMode,DampingSpring` 블록을 쓴다 — 실린더 단마다 `DensityImpactorFront/Mid`·`YoungsModulusImpactor…` 등), `mode: "drop_weight_impact"` 이면 `Runner/DropWeightImpactWorkflow.py` 가 한다. 시나리오 키의 뜻·기본값은 `KooChainRun --help IMPACT`·`--help drop_weight_impact`(정본)를 볼 것.
+
+> **충격체 구조(2026-12-14 확인 — 위 세 키의 뜻)**: 충격체 파트 — Sphere: 구 하나(몸통 = ImpactorMaterial·ImpactorSection, 시편과 닿는 면도 이것). Cylinder 5값(2단): 앞 단(ImpactorFront — 시편과 닿는 끝)·몸통(뒤 단, 질량). 7값(3단): 앞 단·가운데 단(ImpactorMid)·몸통. 단끼리는 `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET` 로 붙는다. 모두 gmsh 사면체(4절점 — N4 를 N5~N8 에 되풀이). 세 DWI 경로(DampingSpring·OutsideRigid*·Part) 모두 같다. KooChainRun 의 `impact.elform`·`impact.rigid_body`·`impact.d3plot_dt`·`impact.material_id` 가 넘길 KMM 키가 이것들(`ImpactorElform`·`ImpactorRigidBody`·`D3plotDt`·`MaterialIDImpactor`)이다(KooChainRun 쪽 배선은 따로).
 
 ## 3. 사용 예제
 

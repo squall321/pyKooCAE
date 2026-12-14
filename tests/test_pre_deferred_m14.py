@@ -14,6 +14,9 @@
   [A251] 중복 TIED 판정이 정렬한 (SSTYP,SSID)·(MSTYP,MSID) 짝뿐이라 OFFSET 여부·SST/MST·SFS/SFM·BT/DT·선택 카드가 달라도 지웠다 →
          나머지 칸도 모두 같을 때만 지우고(앞뒤 바뀐 짝은 역할별 칸을 맞바꿔 견줌) 다르면 남기고 ⚠️. REMOVE_DUPLICATE_TIED_CONTACTS·
          DROP RobustContact 같은 함수
+  [A252] DWI·부분 강체·파트 DWI 충격체가 늘 탄성 재질·ELFORM 1, d3plot 간격이 이력 간격 dt 하나였다 → 키(기본 꺼짐) ImpactorElform(4절점
+         사면체 ELFORM 1·4·10·13·60, 충격체 파트 모두)·ImpactorRigidBody(몸통 — 구는 구 전체, 원통은 뒤 단 — *MAT_RIGID, 밀도 같아
+         질량 같음)·D3plotDt(d3plot 만 따로). 잘못된 값·MaterialIDImpactor 와 강체 함께는 rc 1
 
 실행: venv312/bin/python tests/test_pre_deferred_m14.py [항목…]   (항목 없으면 모두 — 예: a249)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -358,10 +361,69 @@ def a251():
           + log[-300:])
 
 
+# ── A252 DWI 충격체 키 ─────────────────────────────────────────────────────────────────────────────────────────
+DWI_T = ("*Inputfile\nmodel.k\n*Mode\nDROP_WEIGHT_IMPACT_TEST,1\n**DropWeightImpactTest,1\nGenerationMode,{gm}\nPartIDs,1\nLocationMode,1X1\n"
+         "LocationX,0.5\nLocationY,0.5\nHeight,100\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nGravity,9810\n{shape}"
+         "MeshSize,0.5\nTFinal,0.0001\nDT,1e-05\nOffsetDistance,0.05\n{extra}**EndDropWeightImpactTest\n*End\n")
+SPH = "Type,Sphere\nDimension,2.0\n"
+CYL3 = "Type,Cylinder\nDimension,1.0,1.5,1.0,1.2,0.5,1.5,1.0\n"
+
+
+def titled(t, kw):
+    """*<kw>_TITLE 블록 → {제목: 첫 데이터 줄}."""
+    return {rows[0].strip(): rows[1] for _, rows in R.kw_blocks(t, kw + "_TITLE") if len(rows) >= 2}
+
+
+def a252():
+    print("[A252] DWI 충격체 키 — ImpactorElform(사면체 ELFORM)·ImpactorRigidBody(몸통 *MAT_RIGID, 질량 같음)·D3plotDt(d3plot 간격만 따로)")
+    keys = "ImpactorElform,13\nImpactorRigidBody,True\nD3plotDt,5e-05\n"
+    for gm in ("DampingSpring", "OutsideRigidPart", "Part"):
+        for name, shape, impactor_secs in (("구", SPH, ("ImpactorSection",)),
+                                           ("3단 원통", CYL3, ("ImpactorSection", "ImpactorFrontSection", "ImpactorMidSection"))):
+            d, rc, log = R.run(f"m14_a252_{gm}", {"model.k": R.cube_deck()}, DWI_T.format(gm=gm, shape=shape, extra=keys))
+            t = R.read(d, "model_dwit.k")
+            secs = titled(t, "*SECTION_SOLID")
+            rig, ela = titled(t, "*MAT_RIGID"), titled(t, "*MAT_ELASTIC")
+            body = rig.get("ImpactorMaterial", "")
+            front = {k: v for k, v in ela.items() if k.startswith("ImpactorFront") or k.startswith("ImpactorMaterialFront")
+                     or k.startswith("ImpactorMid")}
+            d3 = [r for _, rows in R.kw_blocks(t, "*DATABASE_BINARY_D3PLOT") for r in rows[:1]]
+            nod = [r for _, rows in R.kw_blocks(t, "*DATABASE_NODOUT") for r in rows[:1]]
+            ok = (rc == 0 and all(int(secs.get(s, "0" * 20)[10:20]) == 13 for s in impactor_secs)
+                  and int(secs.get("Section1", " " * 20)[10:20]) == 1 and body and float(body[10:20]) == 7.8e-09
+                  and "ImpactorMaterial" not in ela and (name == "구" or len(front) == 2)
+                  and d3 and float(d3[0][:10]) == 5e-05 and int(d3[0][30:40]) == 2 and nod and float(nod[0][:10]) == 1e-05)
+            check(f"[A252] {gm} {name} — 충격체 단면 ELFORM 13(시편 단면 1 그대로) · 몸통 *MAT_RIGID 밀도 7.8e-9(탄성일 때와 같음)"
+                  f"{'' if name == '구' else ' · 앞·가운데 단 탄성 그대로'} · d3plot 5e-5·NPLTC 2 · NODOUT dt 1e-5",
+                  ok, f"rc {rc} {secs} {sorted(rig)} {sorted(ela)} {d3} {nod} " + log[-300:])
+    # 키 없음 — 예전 그대로(ELFORM 1·탄성·d3plot = dt)
+    d, rc, log = R.run("m14_a252_plain", {"model.k": R.cube_deck()}, DWI_T.format(gm="Part", shape=CYL3, extra=""))
+    t = R.read(d, "model_dwit.k")
+    secs = titled(t, "*SECTION_SOLID")
+    d3 = [r for _, rows in R.kw_blocks(t, "*DATABASE_BINARY_D3PLOT") for r in rows[:1]]
+    check("[A252] 그대로 — 키 없음: 충격체 ELFORM 1 · 몸통 *MAT_ELASTIC · d3plot = dt 1e-5·NPLTC 10",
+          rc == 0 and int(secs.get("ImpactorSection", "0" * 20)[10:20]) == 1 and "ImpactorMaterial" in titled(t, "*MAT_ELASTIC")
+          and d3 and float(d3[0][:10]) == 1e-05 and int(d3[0][30:40]) == 10, f"rc {rc} {secs} {d3}")
+    # 잘못된 값 — 종료 코드 1
+    for extra, needle in (("ImpactorElform,16\n", "ImpactorElform 은 4절점 사면체에 맞는 ELFORM"),
+                          ("ImpactorElform,abc\n", "ImpactorElform 은 4절점 사면체에 맞는 ELFORM"),
+                          ("D3plotDt,0\n", "D3plotDt 는 0 보다 큰 수"),
+                          ("ImpactorRigidBody,yes\n", "ImpactorRigidBody 값은 True 나 False"),
+                          ("ImpactorRigidBody,True\nMaterialIDImpactor,1\n", "ImpactorRigidBody 와 MaterialIDImpactor 를 함께 쓸 수 없다")):
+        d, rc, log = R.run("m14_a252_bad", {"model.k": R.cube_deck()}, DWI_T.format(gm="Part", shape=SPH, extra=extra))
+        check(f"[A252] {extra.strip().replace(chr(10), ' + ')} → 🔴 종료 코드 1, 덱 안 씀", rc == 1 and needle in log and R.no_tb(log)
+              and not (Path(d) / "model_dwit.k").exists(), f"rc {rc} " + log[-300:])
+    # 파싱 — D3plotDt 가 DT 를 덮지 않는다(예전엔 부분 문자열 'dt' 로 DT 가 됐다)
+    code, opts, out = parse_opt(DWI_T.format(gm="Part", shape=SPH, extra="D3plotDt,5e-05\nImpactorElform,10\n"), "a252")
+    o = opts.get("1", {})
+    check("[A252] 파싱 — D3plotDt 5e-5 · DT 1e-5 그대로 · ImpactorElform 10", code == 0 and o.get("D3plotDt") == 5e-05 and o.get("DT") == 1e-05
+          and o.get("ImpactorElform") == 10, f"{code} {o.get('D3plotDt')} {o.get('DT')} {o.get('ImpactorElform')}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a249)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (a249, a250, a255, a251):
+    for f in (a249, a250, a255, a251, a252):
         if only and f.__name__ not in only:
             continue
         try:

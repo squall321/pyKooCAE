@@ -104,6 +104,9 @@ class _CountedLines:
 # 덱 카드를 지키는 키(기본 꺼짐) — 키 이름 소문자 → 옵션 사전 키. KeepDeckDatabase 는 덱 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
 # BINARY_INTFOR 를 모든 칸 그대로 둔다(미룬 일 A250), KeepDeckEndTime 은 덱 *CONTROL_TERMINATION ENDTIM 을 지키고 NPLTC 도 그 값으로(A255)
 KEEP_DECK_KEYS = {"keepdeckdatabase": "KeepDeckDatabase", "keepdeckendtime": "KeepDeckEndTime"}
+# DWI 충격체 ImpactorElform 이 받는 값 — 4절점 사면체(N1~N4, N4 반복)에 맞는 R16 *SECTION_SOLID ELFORM: 1 상수 응력(퇴화 육면체 — 기본),
+# 4 S/R 2차 사면체(절점 회전), 10 1점 사면체, 13 1점 절점 압력 사면체, 60 1점 사면체(미룬 일 A252). 16·17 은 10절점이라 받지 않는다
+IMPACTOR_TET_ELFORMS = (1, 4, 10, 13, 60)
 
 
 def _BoolValue(line, context):
@@ -1256,6 +1259,29 @@ class KooMeshModifier(KooSimulationGenerator):
                         if line.split(",")[0].strip().lower() in KEEP_DECK_KEYS:
                             # 덱 카드를 지키는 키(기본 꺼짐) — 키 이름 전체가 같을 때만, 'dt'·'type' 같은 부분 문자열 검사보다 먼저
                             curOptions[KEEP_DECK_KEYS[line.split(",")[0].strip().lower()]] = _BoolValue(line, "DROP_WEIGHT_IMPACT_TEST")
+                        elif line.split(",")[0].strip().lower() in ("impactorelform", "impactorrigidbody", "d3plotdt"):
+                            # 충격체 키(기본 꺼짐 — 미룬 일 A252). 키 이름 전체가 같을 때만 — D3plotDt 가 아래 'dt' 검사에 먹히지 않게 먼저
+                            k0 = line.split(",")[0].strip().lower()
+                            v0 = line.split(",", 1)[1].strip() if "," in line else ""
+                            if k0 == "impactorrigidbody":
+                                curOptions["ImpactorRigidBody"] = _BoolValue(line, "DROP_WEIGHT_IMPACT_TEST")
+                            elif k0 == "impactorelform":
+                                try:
+                                    elform = int(v0)
+                                except ValueError:
+                                    elform = None
+                                if elform not in IMPACTOR_TET_ELFORMS:
+                                    print(f"🔴 DROP_WEIGHT_IMPACT_TEST: ImpactorElform 은 4절점 사면체에 맞는 ELFORM "
+                                          f"{'·'.join(map(str, IMPACTOR_TET_ELFORMS))} 가운데 하나다(R16 *SECTION_SOLID) — '{line.strip()}' (종료 코드 1)")
+                                    sys.exit(1)
+                                curOptions["ImpactorElform"] = elform
+                            else:
+                                d3 = KooDynaFloat(v0, None) if v0 else None
+                                if d3 is None or not d3 > 0.0:
+                                    print(f"🔴 DROP_WEIGHT_IMPACT_TEST: D3plotDt 는 0 보다 큰 수(d3plot 출력 간격, 덱 시간 단위)다 — '{line.strip()}' "
+                                          f"(종료 코드 1)")
+                                    sys.exit(1)
+                                curOptions["D3plotDt"] = d3
                         elif line.split(",")[0].strip().lower() == "gravity":
                             curOptions["Gravity"] = KooDynaFloat(line.split(",")[1])
                         elif "stresswavevelocity" in line.lower():
@@ -1478,6 +1504,11 @@ class KooMeshModifier(KooSimulationGenerator):
                             #    내장 폴백(SI 단위)으로 대체돼 단위가 10^12 배 어긋난
                             #    덱이 조용히 나온다. 무시했다는 사실만이라도 알린다.
                             print(f"  ⚠️  DropWeightImpactTest: 인식하지 못한 옵션 줄 — 무시됨: {line[:60]}")
+                    if curOptions.get("ImpactorRigidBody") and curOptions.get("MaterialIDImpactor"):
+                        # 몸통 재질을 덱 재질(MaterialIDImpactor — *MAT_RIGID 도 된다)로 줄지 강체로 만들지 하나만(미룬 일 A252)
+                        print("🔴 DROP_WEIGHT_IMPACT_TEST: ImpactorRigidBody 와 MaterialIDImpactor 를 함께 쓸 수 없다 — 몸통을 덱 재질로 쓰려면 "
+                              "MaterialIDImpactor 만(덱 *MAT_RIGID 를 가리켜도 된다), 강체로 만들려면 ImpactorRigidBody 만 (종료 코드 1)")
+                        sys.exit(1)
                     self.modeIDOption[curModeID] = curOptions
 
                 elif "**translation_doe" in line.lower():

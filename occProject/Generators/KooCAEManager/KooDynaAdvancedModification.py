@@ -2133,8 +2133,16 @@ class KooDynaAdvancedModification:
               f"d3plot·INTFOR 출력 수 NPLTC 도 이 값으로)")
         option["TFinal"] = endtim
 
+    def _ImpactorBodyMaterial(self, option, name, rho, E, nu):
+        """DWI 충격체 몸통(구는 구 전체, 원통은 뒤 단 — 앞 단·가운데 단 말고) 새 재질. ImpactorRigidBody,True(기본 꺼짐, 미룬 일 A252)면
+        *MAT_RIGID — 밀도·E·PR 은 탄성 재질과 같은 값이라 질량이 같다(E·PR 은 접촉 강성용). 끄면 예전처럼 *MAT_ELASTIC."""
+        if option.get("ImpactorRigidBody"):
+            self._NoteOnce(f"DROP_WEIGHT_IMPACT_TEST: ImpactorRigidBody — 충격체 몸통을 *MAT_RIGID 로(밀도 {rho:g} 그대로 — 질량 같음)")
+            return self.dynaImporter.matManager.CreateRigidMaterial(name, rho, E, nu)
+        return self.dynaImporter.matManager.CreateElasticMaterial(name, rho, E, nu)
+
     def SetControlandDatabaseExplicit(self, tFinal, dt, control_timestep=None, control_hourglass=None,
-                                      dtmin=None, keep_database=False, keep_endtime=False):
+                                      dtmin=None, keep_database=False, keep_endtime=False, d3plot_dt=None):
         # keep_database(KeepDeckDatabase,True — 기본 꺼짐, 미룬 일 A250): 덱에 이미 있는 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
         # BINARY_INTFOR 는 모든 칸 그대로 두고, 없는 카드만 시나리오 값(dt·NPLTC)으로 만든다. 꺼져 있으면 예전처럼 다섯을 통째로 바꾼다
         deckDb = self._DeckDatabaseCards()
@@ -2220,7 +2228,10 @@ class KooDynaAdvancedModification:
         NPLTC = int(tFinal/dt)
         PSETID = 0
         CID = 0
-        if "BINARY_D3PLOT" not in keepDb:
+        if "BINARY_D3PLOT" not in keepDb and d3plot_dt:
+            # D3plotDt(DWI, 기본 없음 — 미룬 일 A252): d3plot 만 그 간격·NPLTC int(종료 시간/D3plotDt). 이력(NODOUT·ELOUT·NCFORC)·INTFOR 는 dt
+            self.dynaImporter.databaseManager.SetDatabaseBinaryD3plot(d3plot_dt, LCDT, BEAM, int(tFinal/d3plot_dt), PSETID, CID)
+        elif "BINARY_D3PLOT" not in keepDb:
             self.dynaImporter.databaseManager.SetDatabaseBinaryD3plot(DTCYCL,LCDT,BEAM,NPLTC,PSETID,CID)
 
         # DATABASE_NCFORC: 접촉면 노드별 접촉력 출력
@@ -4927,7 +4938,7 @@ class KooDynaAdvancedModification:
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
         self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
-                                           keep_endtime=option.get("KeepDeckEndTime", False))         
+                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -4941,7 +4952,7 @@ class KooDynaAdvancedModification:
                 materialImpactorFront = self._DwiDeckMaterial(matIDImpactorFront, "MaterialIDImpactorFront")
             else:
                 materialImpactorFront = matMan.CreateElasticMaterial("ImpactorFrontMaterial", rhoImpactorFront, EImpactorFront, nuImpactorFront)
-            sectionImpactorFront : KooSectionSolid = secMan.CreateSolidSection("ImpactorFrontSection", 1)
+            sectionImpactorFront : KooSectionSolid = secMan.CreateSolidSection("ImpactorFrontSection", option.get("ImpactorElform", 1))
             impactFrontElemMan : ElementManager = ElementManager(nodeMan)
             impactFrontPart = KooPart(nodeMan, impactFrontElemMan, materialImpactorFront, sectionImpactorFront, nodeSetMan)
             if materialImpactorFront is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -4953,7 +4964,7 @@ class KooDynaAdvancedModification:
                     materialImpactorMid = self._DwiDeckMaterial(matIDImpactorMid, "MaterialIDImpactorMid")
                 else:
                     materialImpactorMid = matMan.CreateElasticMaterial("ImpactorMidMaterial", rhoImpactorMid, EImpactorMid, nuImpactorMid)
-                sectionImpactorMid : KooSectionSolid = secMan.CreateSolidSection("ImpactorMidSection", 1)
+                sectionImpactorMid : KooSectionSolid = secMan.CreateSolidSection("ImpactorMidSection", option.get("ImpactorElform", 1))
                 impactMidElemMan : ElementManager = ElementManager(nodeMan)
                 impactMidPart = KooPart(nodeMan, impactMidElemMan, materialImpactorMid, sectionImpactorMid, nodeSetMan)
                 if materialImpactorMid is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -4968,8 +4979,8 @@ class KooDynaAdvancedModification:
         if matIDImpactor != 0:
             materialImpactor = self._DwiDeckMaterial(matIDImpactor, "MaterialIDImpactor")
         else:
-            materialImpactor = matMan.CreateElasticMaterial("ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)
-        sectionImpactor : KooSectionSolid = secMan.CreateSolidSection("ImpactorSection", 1)
+            materialImpactor = self._ImpactorBodyMaterial(option, "ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)
+        sectionImpactor : KooSectionSolid = secMan.CreateSolidSection("ImpactorSection", option.get("ImpactorElform", 1))
         impactElemMan : ElementManager = ElementManager(nodeMan)
         impactorPart = KooPart(nodeMan, impactElemMan, materialImpactor, sectionImpactor, nodeSetMan)
         if materialImpactor is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -5609,7 +5620,7 @@ class KooDynaAdvancedModification:
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
         self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
-                                           keep_endtime=option.get("KeepDeckEndTime", False))         
+                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -5623,7 +5634,7 @@ class KooDynaAdvancedModification:
                 materialImpactorFront = self._DwiDeckMaterial(matIDImpactorFront, "MaterialIDImpactorFront")
             else:
                 materialImpactorFront = matMan.CreateElasticMaterial("ImpactorFrontMaterial", rhoImpactorFront, EImpactorFront, nuImpactorFront)
-            sectionImpactorFront : KooSectionSolid = secMan.CreateSolidSection("ImpactorFrontSection", 1)
+            sectionImpactorFront : KooSectionSolid = secMan.CreateSolidSection("ImpactorFrontSection", option.get("ImpactorElform", 1))
             impactFrontElemMan : ElementManager = ElementManager(nodeMan)
             impactFrontPart = KooPart(nodeMan, impactFrontElemMan, materialImpactorFront, sectionImpactorFront, nodeSetMan)
             if materialImpactorFront is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -5635,7 +5646,7 @@ class KooDynaAdvancedModification:
                     materialImpactorMid = self._DwiDeckMaterial(matIDImpactorMid, "MaterialIDImpactorMid")
                 else:
                     materialImpactorMid = matMan.CreateElasticMaterial("ImpactorMidMaterial", rhoImpactorMid, EImpactorMid, nuImpactorMid)
-                sectionImpactorMid : KooSectionSolid = secMan.CreateSolidSection("ImpactorMidSection", 1)
+                sectionImpactorMid : KooSectionSolid = secMan.CreateSolidSection("ImpactorMidSection", option.get("ImpactorElform", 1))
                 impactMidElemMan : ElementManager = ElementManager(nodeMan)
                 impactMidPart = KooPart(nodeMan, impactMidElemMan, materialImpactorMid, sectionImpactorMid, nodeSetMan)
                 if materialImpactorMid is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -5662,8 +5673,8 @@ class KooDynaAdvancedModification:
         if matIDImpactor != 0:
             materialImpactor = self._DwiDeckMaterial(matIDImpactor, "MaterialIDImpactor")
         else:
-            materialImpactor = matMan.CreateElasticMaterial("ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)            
-        sectionImpactor : KooSectionSolid = secMan.CreateSolidSection("ImpactorSection", 1)
+            materialImpactor = self._ImpactorBodyMaterial(option, "ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)            
+        sectionImpactor : KooSectionSolid = secMan.CreateSolidSection("ImpactorSection", option.get("ImpactorElform", 1))
         impactElemMan : ElementManager = ElementManager(nodeMan)
         impactorPart = KooPart(nodeMan, impactElemMan, materialImpactor, sectionImpactor, nodeSetMan)
         if materialImpactor is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -6334,7 +6345,7 @@ class KooDynaAdvancedModification:
         # 다음 단계(누적 체인)가 쓸 dynain 요청 카드 — 장치 파트를 만들기 전(시편 파트만)
         self._EnsureSpringbackCard("Dynamic Relaxation Set", "DROP/IMPACT")
         self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
-                                           keep_endtime=option.get("KeepDeckEndTime", False))
+                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"))
         
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager
@@ -6623,8 +6634,8 @@ class KooDynaAdvancedModification:
         if matIDImpactor != 0:
             materialImpactor = self._DwiDeckMaterial(matIDImpactor, "MaterialIDImpactor")
         else:
-            materialImpactor = self.dynaImporter.matManager.CreateElasticMaterial("ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)
-        sectionImpactor : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorSection", 1)
+            materialImpactor = self._ImpactorBodyMaterial(option, "ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)
+        sectionImpactor : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorSection", option.get("ImpactorElform", 1))
         impactElemMan : ElementManager = ElementManager(self.dynaImporter.nodeManager)
 
         impactorPart = KooPart(self.dynaImporter.nodeManager, impactElemMan, materialImpactor, sectionImpactor, self.dynaImporter.nodeSetManager)
@@ -6672,14 +6683,14 @@ class KooDynaAdvancedModification:
         if matIDImpactor != 0:
             materialImpactor = self._DwiDeckMaterial(matIDImpactor, "MaterialIDImpactor")
         else:
-            materialImpactor = self.dynaImporter.matManager.CreateElasticMaterial("ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)
+            materialImpactor = self._ImpactorBodyMaterial(option, "ImpactorMaterial", rhoImpactor, EImpactor, nuImpactor)
 
         if matIDImpactorFront != 0:
             materialImpactorFront = self._DwiDeckMaterial(matIDImpactorFront, "MaterialIDImpactorFront")
         else:
             materialImpactorFront = self.dynaImporter.matManager.CreateElasticMaterial("ImpactorMaterialFront", rhoImpactorFront, EImpactorFront, nuImpactorFront)
 
-        sectionImpactor : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorSection", 1)
+        sectionImpactor : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorSection", option.get("ImpactorElform", 1))
         # 절점 관리자는 덱 것(구 임팩터와 같다) — 예전엔 정의 안 된 nodeMan 을 써 파트 지정 원통 DWI 가 NameError 로 죽었다(남은 결함 B5)
         impactElemMan : ElementManager = ElementManager(self.dynaImporter.nodeManager)
 
@@ -6688,7 +6699,7 @@ class KooDynaAdvancedModification:
             impactorPart.SetMaterialID(matIDImpactor)
         self.dynaImporter.partManager.CreatePartfromKooPart(impactorPart)
     
-        sectionImpactorFront : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorFrontSection", 1)
+        sectionImpactorFront : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorFrontSection", option.get("ImpactorElform", 1))
         impactFrontElemMan : ElementManager = ElementManager(self.dynaImporter.nodeManager)
         impactorPartFront = KooPart(self.dynaImporter.nodeManager, impactFrontElemMan, materialImpactorFront, sectionImpactorFront, self.dynaImporter.nodeSetManager)
         if materialImpactorFront is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -6708,7 +6719,7 @@ class KooDynaAdvancedModification:
             materialImpactorMid = self._DwiDeckMaterial(matIDImpactorMid, "MaterialIDImpactorMid")
         else:
             materialImpactorMid = self.dynaImporter.matManager.CreateElasticMaterial("ImpactorMidMaterial", rhoImpactorMid, EImpactorMid, nuImpactorMid)
-        sectionImpactorMid : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorMidSection", 1)
+        sectionImpactorMid : KooSectionSolid = self.dynaImporter.sectionManager.CreateSolidSection("ImpactorMidSection", option.get("ImpactorElform", 1))
         impactMidElemMan : ElementManager = ElementManager(self.dynaImporter.nodeManager)
         impactMidPart = KooPart(self.dynaImporter.nodeManager, impactMidElemMan, materialImpactorMid, sectionImpactorMid, self.dynaImporter.nodeSetManager)
         if materialImpactorMid is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
