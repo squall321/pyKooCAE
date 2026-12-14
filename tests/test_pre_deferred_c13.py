@@ -14,6 +14,8 @@
          정수 칸(새 판 yamlInt 칸)의 2.0 을 2 로, 한 값을 한 줄로 쓴다. 판정: 글 규칙, TAB 거부, 러너 REMAP 단계를 진짜 새·옛
          바이너리로 끝까지(rc 0 · 산출이 손으로 쓴 기준 YAML 의 산출과 같음 · 두 판이 같은 기준에서 같으면 둘이 같음).
          바이트: None·스칼라 목록·정수 칸 실수가 없는 설정은 고치기 전과 같다(GOLDEN)
+  [A253] 노드 2 이상 + mpi_launcher srun 이면 누적 러너·large-scale 배열이 srun --mpi=pmi2 고정 → environment.srun_mpi(기본 pmi2 —
+         바이트 그대로, pmix 등, 쓸 수 없는 값은 ⚠️ 뒤 pmi2). 가짜 srun 이 받은 인자·배열 스크립트 줄, 도움말·매뉴얼에 MPI 키 넷
 """
 import contextlib
 import hashlib
@@ -60,6 +62,7 @@ GOLDEN = {   # 고치기 전 나무(c13_base = 9e61d49d)에서 --print-golden �
     "a248:matdb": "72a18d5d983c84e33c3d5450b75350ece9bb1264237c1cddf1e829187ecc2a36",
     "a248:restack": "a21a445a101caee88292c49a031b4e61e9b92d458fb58959e11205860337cc35",
     "a248:matdb_fb": "12f7f12b49a82af7be854d353e67753b2ae12d29104d33b8531c5afbf257e7dc",
+    "a253:ls_srun_default": "9acb003ebf85ad91dda778d63f44b0c2eafab4dfea9b25ad2d20f2d9866d03b7",
 }
 
 
@@ -276,7 +279,158 @@ def test_a248():
             print(f"    ({label}: 두 판이 기준 YAML 에서도 다른 덱을 낸다 — 바이너리 차이, 작성기 밖)")
 
 
-TESTS = {"A248": test_a248}
+# ══ LS-DYNA 실행 줄 — 누적 러너(LSDynaSolverRunner)·large-scale 배열 스크립트 ══════════════════════════════════
+FAKE_EXE = r'''#!{py}
+# 가짜 실행 파일 — 이름과 받은 인자를 한 줄(JSON)로 적고 끝난다. scontrol show hostnames 는 C13_FAKE_HOSTS 를 한 줄씩
+import json, os, sys
+with open(os.environ["C13_FAKE_LOG"], "a") as f:
+    f.write(json.dumps([os.path.basename(sys.argv[0])] + sys.argv[1:]) + "\n")
+if os.path.basename(sys.argv[0]) == "scontrol" and sys.argv[1:3] == ["show", "hostnames"]:
+    hosts = os.environ.get("C13_FAKE_HOSTS", "")
+    if not hosts:
+        sys.exit(1)
+    print("\n".join(hosts.split(",")))
+'''
+FAKE = SESSION / "fake_bin"
+FAKE.mkdir()
+for _n in ("srun", "mpirun", "apptainer", "scontrol", "lsdyna"):
+    (FAKE / _n).write_text(FAKE_EXE.format(py=PY))
+    os.chmod(FAKE / _n, 0o755)
+
+
+@contextlib.contextmanager
+def fake_path(**environ):
+    """가짜 srun·mpirun·apptainer·scontrol 을 PATH 앞에, 주어진 환경 변수만 잠깐(값 None 은 지움). SLURM_JOB_ID 는 두지 않는다."""
+    keys = set(environ) | {"PATH", "C13_FAKE_LOG"}
+    old = {k: os.environ.get(k) for k in keys}
+    log = new_dir("fakelog") / "calls.jsonl"
+    os.environ["C13_FAKE_LOG"] = str(log)
+    os.environ["PATH"] = f"{FAKE}:{os.environ['PATH']}"
+    for k, v in environ.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = str(v)
+    try:
+        yield log
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def dyna_run(env, **environ):
+    """누적 러너 LSDynaSolverRunner(시험 나무)로 가짜 LS-DYNA 한 번 → (실행 인자 목록, 러너 로그, 성공, 실행 폴더)."""
+    from Runner.CumulativeScenarioRunner import LSDynaSolverRunner
+    d = new_dir("dyna")
+    e = {"lsdyna_path": str(FAKE / "lsdyna"), "ncpu": 4, "squashfuse_cleanup": "job",
+         "apptainer_tmpdir": str(d / "apptmp"), **env}
+    (d / "deck.k").write_text("*KEYWORD\n*END\n")
+    with fake_path(**environ) as log, captured() as cap:
+        ok = LSDynaSolverRunner({"environment": e}).run(str(d / "deck.k"), str(d), timeout=60)
+    calls = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return calls, cap.text(), ok, d
+
+
+LS_SIF = "/opt/apptainers/LSDynaBasic_aocc420_ompi4.0.5_mpp_d.sif"   # 실행하지 않는다 — 실행 줄의 글자로만 쓴다
+NODE = lambda nid, x, y, z: f"{nid:>8}{x:>16.6f}{y:>16.6f}{z:>16.6f}\n"  # noqa: E731
+MODEL = ("*KEYWORD\n*NODE\n" + "".join(NODE(i + 1, *xyz) for i, xyz in enumerate(
+    [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]))
+    + "*PART\nbox\n" + f"{1:>10}{1:>10}{1:>10}\n" + "*SECTION_SOLID\n" + f"{1:>10}{1:>10}\n"
+    + "*MAT_ELASTIC\n" + f"{1:>10}{'7.85E-09':>10}{'210000.0':>10}{'0.3':>10}\n"
+    + "*ELEMENT_SOLID\n" + "".join(f"{v:>8}" for v in (1, 1, 1, 2, 3, 4, 5, 6, 7, 8)) + "\n*END\n")
+DROP_SIM = {"height": 50, "tFinal": 0.001, "dt": 0.0001, "density": 7.85e-09, "youngs_modulus": 210000.0, "poisson_ratio": 0.3,
+            "drop_surface": {"type": "Plane", "size": [60, 60, 5], "mesh": [6, 6, 1]}}
+
+
+def designer_prepare(d, user):
+    """prepare 의 Designer 부분(시험 나무) → runner_config dict (d/runner_config.json)."""
+    from Runner.CumulativeDesigner import CumulativeDesigner
+    with captured():
+        des = CumulativeDesigner(json.loads(json.dumps(user)), scenario_dir=str(d))
+        des.save_runner_config(des.parse_user_config(), str(d / "runner_config.json"))
+    return json.loads((d / "runner_config.json").read_text(encoding="utf-8"))
+
+
+def ls_campaign(name, env_extra=None, sim_extra=None, num_points=None):
+    """large-scale 용 runner_config — 폴더 이름을 고정(GOLDEN 의 <S> 자리표가 같게). → (폴더, runner_config 경로, dict)."""
+    d = SESSION / name
+    d.mkdir()
+    (d / "model.k").write_text(MODEL)
+    src = ({"source_type": "fibonacci_lattice", "fibonacci_lattice": {"num_points": num_points}} if num_points else
+           {"source_type": "explicit", "explicit": {"angles": [{"name": "SA", "roll": 15, "pitch": 10, "yaw": 0}]}})
+    user = {"project_name": "C13LS", "base_dir": str(d), "simulation_params": dict(DROP_SIM, **(sim_extra or {})),
+            "environment": {"koomeshmodifier_path": "/opt/x/bin/KooMeshModifier", "lsdyna_path": "/opt/x/ls-dyna", "ncpu": 1,
+                            "apptainer_tmpdir": str(d / "apptmp"), **(env_extra or {})},
+            "scenarios": [{"scenario_name": "SA", "template": "model.k", "angle_source": src,
+                           "cumulative": {"num_steps": 1, "mode_sequence": ["DROP"]}}]}
+    rc = designer_prepare(d, user)
+    return d, d / "runner_config.json", rc
+
+
+def ls_script(rcp, step=1, tree=None):
+    """tree(기본 시험 나무)의 LargeScaleDOEManager 로 단계 배열 스크립트 글(write_only — sbatch 없음, 노드 1 × 1·ncpu 4)."""
+    tree = tree or CODE
+    data = Path(rcp).parent / "data"
+    code = (f"import sys\nsys.path.insert(0, {str(tree)!r})\nfrom Runner.LargeScaleDOEManager import LargeScaleDOEManager\n"
+            f"m = LargeScaleDOEManager({str(rcp)!r}, data_root={str(data)!r}, nodes=1, jobs_per_node=1, ncpu_per_job=4)\n"
+            f"p = m.submit_step_array_job(m.scenarios[0], {step}, 0, 0, None, write_only=True)\n"
+            f"print(open(p, encoding='utf-8').read(), end='')\n")
+    e = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    e.pop("KCR_HEALTH", None)
+    r = subprocess.run([PY, "-c", code], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
+                       env=e, cwd=str(Path(rcp).parent))
+    return r.stdout if r.returncode == 0 else f"<실패 rc {r.returncode}> {r.stderr[-600:]}"
+
+
+def line_with(text, token):
+    return next((ln for ln in text.splitlines() if token in ln), "")
+
+
+def kcr_help(topic):
+    r = subprocess.run([PY, str(CODE / "KooChainRun"), "--help", topic], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=120, cwd=str(SESSION))
+    return r.stdout + r.stderr
+
+
+# ══ [A253] srun --mpi 플러그인 ════════════════════════════════════════════════════════════════
+def test_a253():
+    print("[A253] 노드 2 이상 srun --mpi=pmi2 고정 → environment.srun_mpi(기본 pmi2)")
+    multi = {"nodes_per_job": 2, "mpi_enabled": True, "mpi_launcher": "srun"}
+    calls, log, ok, _ = dyna_run(multi)
+    check("누적 러너: srun_mpi 없음 → srun --mpi=pmi2 (예전 그대로)", ok and calls and calls[0][:2] == ["srun", "--mpi=pmi2"], calls)
+    calls, log, ok, _ = dyna_run(dict(multi, srun_mpi="pmix"))
+    check("누적 러너: srun_mpi pmix → srun --mpi=pmix", ok and calls and calls[0][:2] == ["srun", "--mpi=pmix"], calls)
+    calls, log, ok, _ = dyna_run(dict(multi, srun_mpi="pmi x;rm"))
+    check("누적 러너: 쓸 수 없는 값 → ⚠️ 한 줄 뒤 pmi2", ok and calls and calls[0][:2] == ["srun", "--mpi=pmi2"]
+          and "environment.srun_mpi" in log, f"{calls} {log[-300:]}")
+    calls, log, ok, _ = dyna_run(dict(multi, srun_mpi="pmix", lsdyna_apptainer_sif=LS_SIF))
+    check("누적 러너: SIF 있으면 srun --mpi=pmix apptainer exec … <SIF> lsdyna",
+          ok and calls and calls[0][:4] == ["srun", "--mpi=pmix", "apptainer", "exec"] and LS_SIF in calls[0], calls)
+
+    d, rcp, rc = ls_campaign("a253_ls_srun", {"nodes_per_job": 2, "mpi_launcher": "srun", "lsdyna_apptainer_sif": LS_SIF})
+    t = ls_script(rcp)
+    golden("a253:ls_srun_default", t, "large-scale 노드 2·srun 배열 스크립트 — srun_mpi 없음은 고치기 전 바이트 그대로")
+    check("large-scale: srun_mpi 없음 → srun --mpi=pmi2", "srun --mpi=pmi2 apptainer exec" in t, line_with(t, "srun"))
+    d2, rcp2, rc2 = ls_campaign("a253_ls_pmix", {"nodes_per_job": 2, "mpi_launcher": "srun", "lsdyna_apptainer_sif": LS_SIF,
+                                                 "srun_mpi": "pmix"})
+    t2 = ls_script(rcp2)
+    diff = [(a, b) for a, b in zip(t.replace("a253_ls_srun", "X").splitlines(), t2.replace("a253_ls_pmix", "X").splitlines())
+            if a != b]
+    check("large-scale: srun_mpi pmix → 그 한 줄의 --mpi=pmix 만 다르다",
+          len(diff) == 1 and "srun --mpi=pmix apptainer exec" in diff[0][1], diff)
+
+    h = kcr_help("environment")
+    check("KooChainRun --help environment 에 mpi_enabled·mpi_path·mpi_launcher·srun_mpi",
+          all(k in h for k in ("mpi_enabled", "mpi_path", "mpi_launcher", "srun_mpi")), h[-800:])
+    man = (ROOT / "docs/manual/01_KooChainRun/scenarios/scenario_reference.md").read_text(encoding="utf-8")
+    check("매뉴얼 environment 표에 mpi_enabled·mpi_launcher·srun_mpi 행",
+          all(f"| `{k}` |" in man for k in ("mpi_enabled", "mpi_launcher", "srun_mpi", "mpi_path")))
+
+
+TESTS = {"A248": test_a248, "A253": test_a253}
 
 
 def main():

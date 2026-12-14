@@ -476,6 +476,7 @@ class LSDynaSolverRunner:
         self.memory = env.get("lsdyna_memory", env.get("memory", "2000m"))
         self.mpi_enabled = env.get("mpi_enabled", False)
         self.mpi_launcher = env.get("mpi_launcher", "mpirun")  # "mpirun" or "srun"
+        self.env = env
         self.apptainer = ApptainerWrapper(config)
         self.last_returncode = None   # 마지막 실행의 LS-DYNA 프로세스 종료 코드(health.json 의 solver_exit_code)
 
@@ -486,7 +487,7 @@ class LSDynaSolverRunner:
         → 기존 모든 호출은 인자 미전달이라 동작 불변.
 
         멀티노드 + srun (nodes_per_job >= 2, mpi_launcher == "srun"):
-            srun --mpi=pmi2 apptainer exec ... lsdyna i=... memory=...
+            srun --mpi=<environment.srun_mpi, 기본 pmi2> apptainer exec ... lsdyna i=... memory=...
             → Slurm이 직접 프로세스 spawn, 호스트 MPI 불필요
 
         멀티노드 + mpirun (nodes_per_job >= 2, mpi_launcher == "mpirun"):
@@ -506,8 +507,9 @@ class LSDynaSolverRunner:
 
             if self.mpi_launcher == "srun":
                 # srun 방식: Slurm이 직접 프로세스 spawn, 호스트 MPI 불필요
-                # srun --mpi=pmi2 apptainer exec ... lsdyna i=... memory=...
-                cmd = ["srun", "--mpi=pmi2"]
+                # srun --mpi=<플러그인> apptainer exec ... lsdyna i=... memory=... — 플러그인은 environment.srun_mpi(기본 pmi2 — A253)
+                from Runner.MpiLaunch import srun_mpi_plugin
+                cmd = ["srun", f"--mpi={srun_mpi_plugin(self.env)}"]
                 if appt_args:
                     cmd.extend(appt_args)
                 cmd.extend([

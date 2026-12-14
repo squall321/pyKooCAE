@@ -872,15 +872,17 @@ class LargeScaleDOEManager:
 
                 if self.mpi_launcher == "srun":
                     # srun 방식: Slurm이 직접 프로세스 spawn, 호스트 MPI 불필요
-                    # srun --mpi=pmi2 apptainer exec ... lsdyna i=... memory=...
+                    # srun --mpi=<플러그인> apptainer exec ... lsdyna i=... memory=... — environment.srun_mpi(기본 pmi2 — A253)
+                    from Runner.MpiLaunch import srun_mpi_plugin
+                    srun_mpi = srun_mpi_plugin(self.environment, warn=print)
                     if appt_prefix:
                         lsdyna_cmd = (
-                            f'srun --mpi=pmi2 '
+                            f'srun --mpi={srun_mpi} '
                             f'{appt_prefix} {self.lsdyna_path} i="$OUTPUT_K" memory={self.lsdyna_memory}'
                         )
                     else:
                         lsdyna_cmd = (
-                            f'srun --mpi=pmi2 '
+                            f'srun --mpi={srun_mpi} '
                             f'{self.lsdyna_path} i="$OUTPUT_K" memory={self.lsdyna_memory}'
                         )
                 else:
