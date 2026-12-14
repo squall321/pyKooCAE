@@ -2678,15 +2678,24 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
             self._note_default(f"자세 조건 '{condition}' 모름 → roll·pitch·yaw 0")
             return {"roll": 0, "pitch": 0, "yaw": 0}
 
+    # 스텝 설정 줄 앞머리 → 그 줄을 읽고 적용한 KMM 이 출력에 찍는 [표식]. 표 줄(EndTimeTable·RigidAngularVelocity)은 v132 부터,
+    # 새 키 줄(A250·A252·A255 — 러너는 true·값이 있을 때만 쓴다)은 v143 다음 판부터 찍는다. 옛 KMM 은 표식 없이 0 으로 끝난다
+    KMM_MARKED_LINES = (("EndTimeTable,", "EndTimeTable"), ("RigidAngularVelocity", "RigidAngularVelocity"),
+                        ("KeepDeckDatabase,True", "KeepDeckDatabase"), ("KeepDeckEndTime,True", "KeepDeckEndTime"),
+                        ("ImpactorRigidBody,True", "ImpactorRigidBody"), ("ImpactorElform,", "ImpactorElform"),
+                        ("D3plotDt,", "D3plotDt"))
+    KMM_TABLE_MARKS = ("EndTimeTable", "RigidAngularVelocity")
+
     @staticmethod
     def _unread_table_keys(config_file: str, stdout: str) -> list:
-        """스텝 설정에 EndTimeTable·RigidAngularVelocity 줄이 있는데 KMM 출력에 그 [표식](읽고 적용했다는 줄)이 없으면 그 키들."""
+        """스텝 설정에 KMM_MARKED_LINES 줄(종료 시간 표·강체 각속도·덱 그대로·충격체 키)이 있는데 KMM 출력에 그 [표식](읽고 적용했다는
+        줄)이 없으면 그 키들."""
         try:
             with open(config_file, encoding="utf-8") as f:
                 lines = [line.strip() for line in f]
         except OSError:
             return []
-        return [mark for key, mark in (("EndTimeTable,", "EndTimeTable"), ("RigidAngularVelocity", "RigidAngularVelocity"))
+        return [mark for key, mark in CumulativeScenarioRunner.KMM_MARKED_LINES
                 if any(line.startswith(key) for line in lines) and f"[{mark}]" not in (stdout or "")]
 
     def _run_koomeshmodifier(self, config_file: str, working_dir: str) -> Optional[str]:
@@ -2737,16 +2746,22 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
                 return None
 
             # 종료 시간 표·강체 각속도 줄을 이 KMM 이 실제로 읽었나 — 옛 KMM(v131 이하)은 그 줄을 다른 키로 잘못 읽고도 0 으로
-            # 끝난다(prepare 의 --help 확인은 헤드 노드에서 본 것이다). 그런 줄이 없는 스텝 설정은 검사도 없다
+            # 끝난다(prepare 의 --help 확인은 헤드 노드에서 본 것이다). 덱 그대로·충격체 새 키 줄(A250·A252·A255)도 — v143 KMM 은
+            # 그 줄을 무시하고 0 으로 끝난다(덱 *DATABASE_*·ENDTIM 을 덮고 충격체는 탄성 ELFORM 1). 그런 줄이 없는 스텝 설정은 검사도 없다
             unread = self._unread_table_keys(config_file, result.stdout)
             if unread:
+                if any(k in self.KMM_TABLE_MARKS for k in unread):
+                    old, misread, need = "v131", "다른 키로 잘못 읽으므로(Height=0·tFinal 덮기 등)", "v132 이상으로"
+                else:
+                    old, misread, need = ("v143", "무시하므로(덱 *DATABASE_*·ENDTIM 덮기·충격체 탄성 ELFORM 1·d3plot 간격 = dt 등)",
+                                          "그 키를 읽는 판(v143 다음)으로")
                 logging.error(f"🔴 [KMM version skew] 스텝 설정 {config_file} 의 {', '.join(unread)} 줄을 KMM 이 읽지 않았다"
                               f"(출력에 {', '.join('[' + k + ']' for k in unread)} 표식이 없다) — 이 노드의 KMM({' '.join(cmd[:-1])})"
-                              f"이 v131 이하일 수 있다. 옛 KMM 은 그 줄을 다른 키로 잘못 읽으므로(Height=0·tFinal 덮기 등) 이 스텝을 "
-                              f"실패로 둔다. environment.apptainer_sif·koomeshmodifier_path 를 v132 이상으로 할 것")
+                              f"이 {old} 이하일 수 있다. 옛 KMM 은 그 줄을 {misread} 이 스텝을 "
+                              f"실패로 둔다. environment.apptainer_sif·koomeshmodifier_path 를 {need} 할 것")
                 # 같은 노드·같은 KMM 이면 다시 돌려도 같다 — 단계가 재시도하지 않게 결정적 실패 까닭으로 남긴다(미룬 일 A135)
                 self._kmm_fail_reason = (f"KMM 판 어긋남 — {', '.join(unread)} 줄을 읽었다는 표식이 출력에 없다"
-                                         f"(노드 KMM 이 v131 이하일 수 있다)")
+                                         f"(노드 KMM 이 {old} 이하일 수 있다)")
                 return None
 
             # stdout에서 run_id 파싱 — 마지막 매치 사용 (KooMeshModifier가 run_id를 여러 번 생성할 수 있음)

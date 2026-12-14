@@ -134,7 +134,8 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
     오류처럼 `(<strerror>)` — `(Input/output error)`·`(Stale file handle)` 등, 2026-12-11 A206)는 예전처럼 재시도한다(NFS 순간 오류일 수
     있다 — 예전엔 `[Errno` 만 봐 KMM 인클루드 읽기 EIO 를 결정적 실패로 보고 재시도하지 않았다).
     KMM 판 어긋남(`🔴 [KMM version skew]` — 스텝 설정의 `EndTimeTable`·`RigidAngularVelocity` 줄을 KMM 이 읽었다는 `[표식]` 이 출력에
-    없음, 노드 KMM 이 v131 이하)도 같은 노드·같은 KMM 이면 다시 돌려도 같아 재시도하지 않는다(2026-12-01 A135 — 예전엔 단계를 두 번
+    없음, 노드 KMM 이 v131 이하. 2026-12-14 E1 부터 덱 그대로·충격체 새 키 줄 `KeepDeckDatabase`·`KeepDeckEndTime`·`ImpactorRigidBody`·
+    `ImpactorElform`·`D3plotDt` 도 같은 이름 `[표식]` 으로 본다 — v143 이하 KMM 은 그 줄을 무시하고 0 으로 끝난다)도 같은 노드·같은 KMM 이면 다시 돌려도 같아 재시도하지 않는다(2026-12-01 A135 — 예전엔 단계를 두 번
     더 돌렸다). 실패 기록 `error` 에 `KMM 판 어긋남 — <키> 줄을 읽었다는 표식이 출력에 없다` 를 붙인다.
   - 이미 `completed`이고 `Output/dynain`이 존재하는 step은 스킵 (rerun 효율화)
     (`CumulativeScenarioRunner.py:910-919`).

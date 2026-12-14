@@ -443,7 +443,11 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
            "true 면 KMM 모드 블록 키 KeepDeckDatabase·KeepDeckEndTime 을 넘긴다 — 덱에 있는 *DATABASE_* 카드(NODOUT·ELOUT·NCFORC·"
            "BINARY_D3PLOT·INTFOR)·*CONTROL_TERMINATION ENDTIM 을 모든 칸 그대로 두고 없는 것만 시나리오 값(dt·tFinal). 기본(줄 없음)은 "
            "예전 그대로 KMM 이 시나리오 dt·tFinal 로 바꾼다. DROP(누적·large-scale·배치)·IMPACT(impact.keep_deck_* 가 앞선다)·"
-           "drop_weight_impact 에 걸린다. 그 키를 읽는 KMM 판(다음 판)에서만 뜻이 있다 — 옛 KMM 은 줄을 무시한다(충격 블록은 tFinal·dt 줄 앞에 써 옛 KMM 이 dt 로 잘못 읽어도 뒤 dt 줄이 덮는다)"),
+           "drop_weight_impact 에 걸린다. 그 키를 읽는 KMM 판(v143 다음 판)에서만 뜻이 있다 — 옛 KMM(v143 까지)은 DROP 의 KeepDeckEndTime 에서 "
+           "UNKNOWN_KEY 종료 코드 1, 다른 줄은 무시하고 0 으로 끝난다. 누적 러너(IMPACT prepare --check-impact 관문 포함)는 KMM 출력에 "
+           "[KeepDeckDatabase]·[KeepDeckEndTime] 표식이 없으면 그 스텝을 KMM 판 어긋남으로 실패(결정적)로 둔다 — large-scale 배열·배치 "
+           "사전 생성·drop_weight_impact run.sh 는 표식을 보지 않는다(옛 KMM 이면 줄이 무시된다). 충격 블록은 tFinal·dt 줄 앞에 써 옛 KMM 이 "
+           "dt 로 잘못 읽어도 뒤 dt 줄이 덮는다"),
          K("postprocess.hotspot_clusters (+ hotspot_top_percent·hotspot_distance_factor·hotspot_min_elements·hotspot_max_clusters·hotspot_criterion·hotspot_time_aggregate)",
            "bool / 수 / 문자", "false", "DOE 마다 deep report 에 핫스팟 군집. 기준 7종(von_mises·max_principal·min_principal·max_shear·x/y/z_tension), 시간 집계 3종 (--help postprocess_json)"),
          K("postprocess.hotspot_part", "정수 · 목록 · \"12,15\"", "전 파트", "전각도 리포트의 핫스팟 군집을 이 파트로만"),
@@ -543,8 +547,11 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
             "dt 가 d3plot·ELOUT·NODOUT·INTFOR 간격",
             "제출 전 관문: KooChainRun prepare scenario.json --check-impact [--sample N|all] — 충격추 요소(몸통 0 거절)·질량·VZ 대 √(2gh)·자리 오차·접촉 겹침·상태 수"
             " · 충격추 파트마다 ELFORM·강체 여부와 d3plot 간격(한 줄 + impact_gate.csv impactor_elform·impactor_rigid) — 탄성 재질에 ELFORM 1 이면 ⚠️ 만",
-            "material_id·rigid_body·elform·d3plot_dt·keep_deck_* 는 그 키를 읽는 KMM 판(다음 판)에서만 뜻이 있다. 줄은 tFinal·dt 줄 앞에 써서, "
-            "옛 KMM 이 D3plotDt·KeepDeckEndTime 을 글자 조각 'dt' 로 잘못 읽어도 뒤 dt 줄이 덮는다(옛 KMM 에선 무시되는 셈)"],
+            "material_id·rigid_body·elform·d3plot_dt·keep_deck_* 는 그 키를 읽는 KMM 판(v143 다음 판)에서만 뜻이 있다(material_id 는 옛 KMM 도 "
+            "읽는다). 옛 KMM(v143 까지)은 나머지 줄을 무시하고 0 으로 끝나는데, 러너·prepare --check-impact 관문은 KMM 출력에 "
+            "[ImpactorRigidBody]·[ImpactorElform]·[D3plotDt]·[KeepDeckDatabase]·[KeepDeckEndTime] 표식이 없으면 KMM 판 어긋남으로 그 "
+            "스텝을 실패로(관문은 거절) 둔다. 줄은 tFinal·dt 줄 앞에 써서, 옛 KMM 이 D3plotDt·KeepDeckEndTime 을 글자 조각 'dt' 로 "
+            "잘못 읽어도 뒤 dt 줄이 덮는다"],
      examples=[
          Example("반지름 8 mm 강구, 80×80 영역 3×3 위치, 500 mm 낙하", IMP_SPHERE,
                  verify={"kind": "cumulative", "doe_count": 9, "modes": ["IMPACT"], "step": 1,
