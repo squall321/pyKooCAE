@@ -239,6 +239,11 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   (`1.300e-09`), 넘는 값은 10칸 최대 정밀도로 쓴다(0.12345 그대로) — 운영의 「VISCOELASTIC 3자리」는 값이 4자리에 꼭 맞는 경우였다. 키워드
   객체 경로(`KooDynaKeyword` `MatViscoelasticTitle.AddMatViscoelasticTitle`)에 남아 있던 `%10.3e` 고정도 같은 규칙으로 바꿨다. 맨
   `*MAT_VISCOELASTIC` 은 예전처럼 `*MAT_VISCOELASTIC_TITLE` 로 나간다(폼 재질과 같은 규칙).
+- **새 키를 읽었다는 표식(2026-12-14)**: `KeepDeckDatabase`·`KeepDeckEndTime`(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·
+  WEAK_COUPLING)·`ImpactorElform`·`ImpactorRigidBody`·`D3plotDt`(DROP_WEIGHT_IMPACT_TEST)를 읽고 적용하면 로그에 `[키 이름]` 이 든 줄을
+  한 번 찍는다(`EndTimeTable`·`RigidAngularVelocity` 의 `[…]` 줄과 같은 꼴) — KooChainRun 이 스텝 설정에 그 키를 썼는데 KMM 출력에
+  표식이 없으면 옛 판 KMM(키를 무시하거나 `D3plotDt` 를 `dt` 로 잘못 읽는다)으로 본다. 키 이름 전체가 같을 때만 받으므로 새 키 줄을
+  `tFinal`·`dt` 줄 앞에 써도 `dt` 로 읽히지 않는다. 키가 없으면 표식도 없다.
 - **리더 덤프의 FLAT_DISPLAY(2026-12-01, 미룬 일 A173)**: `<모델>_dump.k` 가 번호 없는 `*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY` 의 DISPLAY 카드
   (R16 Card 5 — PID RO E PR)도 쓴다. 예전엔 `_ID` 꼴과 같은 카드 수 조건으로 봐 빠졌다(모드 출력은 예전부터 썼다). `_ID` 꼴 덤프의 DISPLAY
   카드 머리 주석도 `PID RO E PR` 로 쓴다(2026-12-12, 미룬 일 A195 — 예전엔 카드 3 주석 `XHEV YHEV ZHEV LENL`).

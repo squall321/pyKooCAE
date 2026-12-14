@@ -19,6 +19,8 @@
          질량 같음)·D3plotDt(d3plot 만 따로). 잘못된 값·MaterialIDImpactor 와 강체 함께는 rc 1
   [A257] 운영의 「VISCOELASTIC 3자리」는 값이 4자리에 꼭 맞는 경우 — 덱 경로는 224755ff(_e10)로 이미 그대로라 시험만 더하고, 남은
          KooDynaKeyword AddMatViscoelasticTitle 의 %10.3e 고정을 _e10 로(맨 *MAT_VISCOELASTIC → _TITLE 은 그대로)
+  [KCR]  KooChainRun 이 쓰는 차례(새 키 줄을 tFinal·dt 줄 바로 앞에)로도 dt·tFinal 이 바뀌지 않고, 키를 읽고 적용했다는 [키] 표식이
+         로그에 있다(러너 _unread_table_keys 판 어긋남 검사가 본다)
 
 실행: venv312/bin/python tests/test_pre_deferred_m14.py [항목…]   (항목 없으면 모두 — 예: a249)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -187,7 +189,7 @@ def a250():
     want = {"*DATABASE_NODOUT": [(0.012345, None)], "*DATABASE_ELOUT": [(0.023456, None)], "*DATABASE_NCFORC": [(0.034567, None)],
             "*DATABASE_BINARY_D3PLOT": [(0.045678, 7)], "*DATABASE_BINARY_INTFOR": [(0.056789, 9)], "*DATABASE_GLSTAT": [(0.0678, None)]}
     check("[A250] 다섯 카드가 덱 값 그대로(DT 0.012345 처럼 4자리 넘는 값도, D3PLOT·INTFOR NPLTC 7·9) · NCFORC 한 장 · GLSTAT 그대로 · 알림 줄",
-          rc == 0 and c == want and "KeepDeckDatabase — 덱의" in log, f"rc {rc} {c} " + log[-300:])
+          rc == 0 and c == want and "[KeepDeckDatabase] 덱의" in log, f"rc {rc} {c} " + log[-300:])
     # 기본(키 없음) — 예전처럼 통째로 바꾼다: DT = dt 1e-6, NPLTC = int(0.001/1e-6), NCFORC 는 원문 + 새 카드 두 장
     d, rc, log = R.run("m14_a250_default", {"model.k": R.cube_deck(DB5)}, R.drop([0], "RunID,1\n"))
     c = db_cards(one_dropset(d))
@@ -267,7 +269,7 @@ def a255():
     check("[A255] DROP — ENDTIM 덱 글 그대로(0.0012345 — tFinal 0.001 아님) · D3PLOT·INTFOR NPLTC = int(0.0012345/1e-6) = 1234 · "
           "덱 DTMIN 1e-4 그대로 · 알림 줄", rc == 0 and term(t) == (" 0.0012345", 1e-4)
           and npltc(t, "*DATABASE_BINARY_D3PLOT") == [1234] and npltc(t, "*DATABASE_BINARY_INTFOR") == [1234]
-          and "KeepDeckEndTime — 덱 ENDTIM 0.0012345 을 지킨다" in log, f"rc {rc} {term(t)} " + log[-300:])
+          and "[KeepDeckEndTime] DROP_ATTITUDE: 덱 ENDTIM 0.0012345 을 지킨다" in log, f"rc {rc} {term(t)} " + log[-300:])
     d, rc, log = R.run("m14_a255_default", {"model.k": R.cube_deck(TERM)}, R.drop([0], "RunID,1\n"))
     t = one_dropset(d)
     check("[A255] 그대로 — 키 없음: ENDTIM = tFinal 0.001 · NPLTC 1000", rc == 0 and t and float(term(t)[0]) == 0.001
@@ -470,10 +472,56 @@ def a257():
           and c.get(6, [])[:3] == [" 1.300e-09", " 6.440e+01", " 4.830e+01"], f"rc {r.returncode} {c} " + r.stderr[-300:])
 
 
+# ── KCR 이 쓰는 차례 그대로 — 새 키 줄을 tFinal·dt 줄 바로 앞에, 판 어긋남 표식 ───────────────────────────────────────
+NEW_DWI_KEYS = ("KeepDeckDatabase,True\nKeepDeckEndTime,True\nMaterialIDImpactorFront,0\nMaterialIDImpactorMid,0\nImpactorRigidBody,True\n"
+                "ImpactorElform,13\nD3plotDt,5e-05\n")
+MARKS = ("[KeepDeckDatabase]", "[KeepDeckEndTime]", "[ImpactorRigidBody]", "[ImpactorElform]", "[D3plotDt]")
+
+
+def kcr():
+    print("[KCR] 새 키 줄을 tFinal·dt 줄 바로 앞에 써도 dt·tFinal 이 바뀌지 않는다(키 이름 전체 맞춤) · 읽고 적용했다는 [키] 표식이 로그에 있다")
+    # DROP — KCR StepConfigBuilder 꼴(…PoissonRatio → 새 키 → tFinal → dt)
+    o = R.drop([0], "RunID,1\n").replace("tFinal,0.001\n", "KeepDeckDatabase,True\nKeepDeckEndTime,True\ntFinal,0.001\n")
+    code, opts, out = parse_opt(o, "kcr_drop")
+    d1 = opts.get("1", {})
+    check("[KCR] DROP 파싱 — tFinal 0.001·dt 1e-6 그대로, KeepDeckDatabase·KeepDeckEndTime True",
+          code == 0 and d1.get("TFinal") == 0.001 and d1.get("DT") == 1e-06 and d1.get("KeepDeckDatabase") is True
+          and d1.get("KeepDeckEndTime") is True, f"{code} {d1.get('TFinal')} {d1.get('DT')} " + out[-300:])
+    d, rc, log = R.run("m14_kcr_drop", {"model.k": R.cube_deck(TERM)}, o)
+    check("[KCR] DROP 실행 — 종료 0 · 로그에 [KeepDeckDatabase]·[KeepDeckEndTime] 표식",
+          rc == 0 and "[KeepDeckDatabase]" in log and "[KeepDeckEndTime]" in log, f"rc {rc} " + log[-300:])
+    # DWI — KCR IMPACT 꼴(…WallNumZ → 새 키 → tFinal → dt → OffsetDistance), 소문자 tFinal·dt
+    o = DWI_T.format(gm="Part", shape=CYL3, extra="").replace("TFinal,0.0001\nDT,1e-05\n", "").replace(
+        "MeshSize,0.5\n", "MeshSize,0.5\n" + NEW_DWI_KEYS + "tFinal,0.0001\ndt,1e-05\n")
+    code, opts, out = parse_opt(o, "kcr_dwi")
+    d1 = opts.get("1", {})
+    check("[KCR] DWI 파싱 — tFinal 1e-4·dt 1e-5 그대로(D3plotDt·KeepDeckEndTime 이 dt 로 읽히지 않는다), 새 키 여섯 모두",
+          code == 0 and d1.get("TFinal") == 0.0001 and d1.get("DT") == 1e-05 and d1.get("D3plotDt") == 5e-05
+          and d1.get("ImpactorElform") == 13 and d1.get("ImpactorRigidBody") is True and d1.get("KeepDeckDatabase") is True
+          and d1.get("KeepDeckEndTime") is True and d1.get("MaterialIDImpactorFront") == 0 and d1.get("MaterialIDImpactorMid") == 0,
+          f"{code} {d1} " + out[-300:])
+    d, rc, log = R.run("m14_kcr_dwi", {"model.k": R.cube_deck(TERM)}, o)
+    check("[KCR] DWI 실행 — 종료 0 · 로그에 다섯 표식 " + "·".join(MARKS), rc == 0 and all(m in log for m in MARKS),
+          f"rc {rc} 없는 표식 {[m for m in MARKS if m not in log]} " + log[-300:])
+    # THERMAL — TFinal·DT 줄 앞
+    th = opt("THERMAL_LOAD", "**ThermalLoad,1\nThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,85\nRampTimeS,0.001\n"
+             "KeepDeckDatabase,True\nKeepDeckEndTime,True\nTFinal,0.002\nDT,1e-05\n**EndThermalLoad\n")
+    code, opts, out = parse_opt(th, "kcr_therm")
+    d1 = opts.get("1", {})
+    check("[KCR] THERMAL 파싱 — TFinal 0.002·DT 1e-5 그대로, 두 키 True", code == 0 and d1.get("TFinal") == 0.002 and d1.get("DT") == 1e-05
+          and d1.get("KeepDeckDatabase") is True and d1.get("KeepDeckEndTime") is True, f"{code} {d1}")
+    d, rc, log = R.run("m14_kcr_therm", {"model.k": R.cube_deck(TERM)}, th)
+    check("[KCR] THERMAL 실행 — 종료 0 · 로그에 [KeepDeckDatabase]·[KeepDeckEndTime] 표식",
+          rc == 0 and "[KeepDeckDatabase]" in log and "[KeepDeckEndTime]" in log, f"rc {rc} " + log[-300:])
+    # 키 없음 — 표식이 없다(러너가 옛 KMM 과 구분하는 근거)
+    d, rc, log = R.run("m14_kcr_plain", {"model.k": R.cube_deck(TERM)}, DWI_T.format(gm="Part", shape=SPH, extra=""))
+    check("[KCR] 그대로 — 새 키가 없으면 표식도 없다", rc == 0 and not any(m in log for m in MARKS), f"rc {rc}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a249)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (a249, a250, a255, a251, a252, a257):
+    for f in (a249, a250, a255, a251, a252, a257, kcr):
         if only and f.__name__ not in only:
             continue
         try:
