@@ -2757,12 +2757,18 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
             with open(path, "w", encoding="utf-8") as f:
                 f.write(dump_kooremapper_yaml(cfg))
             return
+        # PyYAML 없는 길도 같은 규칙(A248) — None 칸 빼기·정수 칸 2.0 → 2·스칼라 목록은 흐름 꼴 [0, 0, 1]·여러 줄 카드 TAB 거부
+        from Runner.KooRemapperStep import kooremapper_config_values, check_block_cards
+        cfg = kooremapper_config_values(cfg)
+        check_block_cards(cfg)
 
         def _fmt(v):
             if isinstance(v, bool):
                 return "true" if v else "false"
             if v is None:
-                return "null"
+                return "null"   # 목록 항목의 None 만 남는다(dict 칸의 None 은 위에서 뺐다)
+            if isinstance(v, list):
+                return "[" + ", ".join(_fmt(x) for x in v) + "]"
             s = str(v)
             return '"*"' if s == "*" else s
 
@@ -2780,9 +2786,12 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
         def _is_block(v):
             return isinstance(v, str) and "\n" in v.rstrip("\n")
 
+        def _is_scalar_list(v):
+            return isinstance(v, list) and not any(isinstance(x, (dict, list)) or _is_block(x) for x in v)
+
         lines = []
         for k, v in cfg.items():
-            if isinstance(v, list):
+            if isinstance(v, list) and not _is_scalar_list(v):
                 lines.append(f"{k}:")
                 for item in v:
                     if isinstance(item, dict):

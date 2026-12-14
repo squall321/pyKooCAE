@@ -681,7 +681,10 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
             'environment.strict_accumulation 이면 그 REMAP 단계가 실패한다. 끝난 REMAP(Output/Remap_dti.k 있음)은 resume·rerun 이 '
             '건너뛴다. 시간 제한은 environment.timeout_kooremapper_seconds(없으면 timeout_koomeshmodifier_seconds).',
             'REMAP 출력에 *PART 없는 요소(메시 전용 덱)가 있으면 다음 단계가 KMM 일 때 그 REMAP 단계가 실패한다(재시도 없음 — 다음 KMM 이 '
-            '요소 소실로 종료 코드 3). 마지막 단계·다음도 REMAP·찾지 못한 *INCLUDE 나 *PART_COMPOSITE 처럼 확실하지 않으면 ⚠️ 만.'],
+            '요소 소실로 종료 코드 3). 마지막 단계·다음도 REMAP·찾지 못한 *INCLUDE 나 *PART_COMPOSITE 처럼 확실하지 않으면 ⚠️ 만.',
+            'config 를 YAML 로 쓸 때(KooRemapper 12-14 판의 엄격 읽기에 맞춤): 값이 null 인 칸은 뺀다(주지 않은 것 — 목록 항목의 null 은 '
+            '그대로), 수·글자 목록은 [0, 0, 1] 한 줄, 정수 칸(target_pid·pid·mid·new_pid·elform·num_layers·pids 등)의 2.0 은 2, '
+            '여러 줄 카드는 | 블록(TAB 이 있으면 쓰기 전에 거절). 옛 판(469424ca)도 같은 덱을 낸다.'],
      related=["DROP"])
 
 PV = _j({"project_name": "PartValidation", "mode": "part_validation", "model_file": "model.k",
