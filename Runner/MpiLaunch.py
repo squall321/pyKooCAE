@@ -8,6 +8,13 @@ hostfile  노드 2 이상 + 호스트 mpirun 길의 `-hostfile`. Slurm 은 SLURM
           Prolog 를 쓰지 않는다). 예전엔 누적 러너가 `-hostfile /dev/null`, 배열 스크립트가 빈 `-hostfile $SLURM_NODEFILE`(다음 낱말을
           파일로 먹는다)이었다. SLURM_NODEFILE 이 비지 않은 파일이면 그것, 아니면 `scontrol show hostnames "$SLURM_JOB_NODELIST"` 로
           실행 폴더에 slurm_hostfile(한 줄에 노드 하나)을 만든다.
+shm_btl   true 면 LS-DYNA 컨테이너에 `--env OMPI_MCA_btl=self,vader`(단일 노드) · `self,vader,tcp`(노드 2 이상 — 노드 안은 공유 메모리,
+          노드 사이는 TCP). 배포된 LS-DYNA SIF(LSDynaBasic_aocc420_ompi4.0.5_mpp_d·_s)의 /.singularity.d/env/90-environment.sh 가
+          `export OMPI_MCA_btl=tcp,self` 를 박아 같은 노드 랭크끼리도 TCP 를 쓴다(공유 메모리 vader 가 빠짐). 그 스크립트는 호스트에서
+          들어온 값(mpirun -x · --mca 가 랭크 환경으로 넘기는 OMPI_MCA_btl)을 덮고, `apptainer exec --env` 만 그 뒤에 걸린다(12-14 헤드에서
+          `OMPI_MCA_btl=self,vader apptainer exec <SIF> printenv OMPI_MCA_btl` → tcp,self · `--env OMPI_MCA_btl=self,vader,tcp` → 그 값).
+          그래서 다중 노드 mpirun 길도 -x 나 --mca 가 아니라 랭크마다 부르는 apptainer exec 의 --env 로 넣는다. 기본은 꺼짐(사용자 결정
+          B62 전) — 꺼짐이면 실행 줄 바이트 그대로. lsdyna_apptainer_env 에 OMPI_MCA_btl 을 주면 그 값이 이긴다(덧붙이지 않는다).
 """
 import logging
 import os
@@ -76,3 +83,35 @@ HOSTFILE_SH = (
     'fi\n'
     'echo "  호스트 파일: $KCR_HOSTFILE ($(wc -l < "$KCR_HOSTFILE") 노드)"\n'
 )
+
+
+SHM_BTL_SINGLE = "self,vader"        # 단일 노드 — 같은 노드 랭크끼리 공유 메모리
+SHM_BTL_MULTI = "self,vader,tcp"     # 노드 2 이상 — 노드 안은 공유 메모리, 노드 사이는 TCP
+
+
+def shm_btl_values(env, warn=None):
+    """environment.shm_btl → (단일 노드 값, 노드 2 이상 값) — 꺼짐·사용자 OMPI_MCA_btl 이면 (None, None). true/false 가 아니면 ⚠️ 뒤 끔(A254)."""
+    env = env or {}
+    v = env.get("shm_btl")
+    if v is None or v is False:
+        return None, None
+    if v is not True:
+        (warn or logging.warning)(f"⚠️ environment.shm_btl 값 {v!r} 은 true · false 만 받는다 — 켜지 않는다")
+        return None, None
+    if "OMPI_MCA_btl" in (env.get("lsdyna_apptainer_env") or {}):
+        return None, None     # 사용자가 lsdyna_apptainer_env 로 준 값이 이긴다
+    return SHM_BTL_SINGLE, SHM_BTL_MULTI
+
+
+def shm_btl_notes(env):
+    """켠 shm_btl 이 먹지 않는 경우의 알림 줄 — LS-DYNA SIF 가 없으면 --env 를 걸 곳이 없다, 사용자 값이 이기면 그 값."""
+    env = env or {}
+    if env.get("shm_btl") is not True:
+        return []
+    user = (env.get("lsdyna_apptainer_env") or {}).get("OMPI_MCA_btl")
+    if user is not None:
+        return [f"environment.shm_btl — lsdyna_apptainer_env 의 OMPI_MCA_btl={user} 이 이긴다(덧붙이지 않는다)"]
+    if not env.get("lsdyna_apptainer_sif"):
+        return ["⚠️ environment.shm_btl 을 켰지만 lsdyna_apptainer_sif 가 없다 — OMPI_MCA_btl 은 LS-DYNA 컨테이너의 --env 로만 넣는다"
+                "(덧붙이지 않는다)"]
+    return []

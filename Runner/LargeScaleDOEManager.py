@@ -138,6 +138,12 @@ class LargeScaleDOEManager:
         # 멀티노드 MPI 설정
         self.nodes_per_job = self.environment.get("nodes_per_job", 1)
         self.mpi_launcher = self.environment.get("mpi_launcher", "mpirun")  # "mpirun" or "srun"
+        # environment.shm_btl(A254) — 켜면 LS-DYNA 컨테이너에 --env OMPI_MCA_btl(단일 노드 self,vader · 노드 2 이상 self,vader,tcp).
+        # 꺼짐·사용자 lsdyna_apptainer_env OMPI_MCA_btl 이면 None(배열 스크립트 바이트 그대로)
+        from Runner.MpiLaunch import shm_btl_values, shm_btl_notes
+        self.lsdyna_btl_single, self.lsdyna_btl_multi = shm_btl_values(self.environment, warn=print)
+        for _n in shm_btl_notes(self.environment):
+            print(_n)
 
         # APPTAINER_TMPDIR: /tmp 대신 /data 사용 (공간 부족 방지)
         self.apptainer_tmpdir = self.environment.get("apptainer_tmpdir", "/data/tmp")
@@ -201,6 +207,9 @@ class LargeScaleDOEManager:
             os.environ["APPTAINER_TMPDIR"] = self.apptainer_tmpdir
             bind_option = f"--bind {bind}" if bind else ""
             env_options = " ".join(f"--env {k}={v}" for k, v in env_vars.items())
+            if use_lsdyna and self.lsdyna_btl_single:
+                # 단일 노드 LS-DYNA — 컨테이너 기본 OMPI_MCA_btl=tcp,self 를 --env 로 덮는다(A254, 기본 꺼짐)
+                env_options = " ".join(filter(None, [env_options, f"--env OMPI_MCA_btl={self.lsdyna_btl_single}"]))
             options = " ".join(filter(None, [bind_option, env_options]))
             return f"apptainer exec {options} {sif} {command}"
         else:
@@ -233,6 +242,10 @@ class LargeScaleDOEManager:
         os.environ["APPTAINER_TMPDIR"] = self.apptainer_tmpdir
         bind_option = f"--bind {bind}" if bind else ""
         env_options = " ".join(f"--env {k}={v}" for k, v in env_vars.items())
+        if use_lsdyna and self.lsdyna_btl_multi:
+            # 노드 2 이상 — 랭크마다 부르는 apptainer exec 의 --env(srun·호스트 mpirun 둘 다 — mpirun -x·--mca 는 컨테이너
+            # 90-environment.sh 가 덮는다, A254 기본 꺼짐)
+            env_options = " ".join(filter(None, [env_options, f"--env OMPI_MCA_btl={self.lsdyna_btl_multi}"]))
         options = " ".join(filter(None, [bind_option, env_options]))
         return f"apptainer exec {options} {sif}"
 

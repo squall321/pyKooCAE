@@ -298,6 +298,10 @@ class ApptainerWrapper:
         # 계산 노드 squashfuse 정리 범위(A48) — 기본 'user' 는 예전 그대로, 'job' 은 이 잡 것만. proc_root 는 시험이 가짜 /proc 로 바꾼다
         self.squashfuse_cleanup = squashfuse_cleanup_mode(env)
         self.proc_root = "/proc"
+        # environment.shm_btl(A254) — 켜면 LS-DYNA 컨테이너에 --env OMPI_MCA_btl(단일 노드 self,vader · 노드 2 이상 self,vader,tcp).
+        # 꺼짐·사용자 lsdyna_apptainer_env OMPI_MCA_btl 이면 None(실행 줄 그대로). 알림은 LSDynaSolverRunner 가 한 번만
+        from Runner.MpiLaunch import shm_btl_values
+        self.lsdyna_btl_single, self.lsdyna_btl_multi = shm_btl_values(env, warn=lambda _m: None)
 
     def wrap_command(self, cmd: List[str], use_lsdyna: bool = False, pwd: str = None) -> List[str]:
         """명령어를 apptainer exec로 래핑"""
@@ -325,6 +329,9 @@ class ApptainerWrapper:
             wrapped.extend(["--pwd", pwd])
         for key, value in env_vars.items():
             wrapped.extend(["--env", f"{key}={value}"])
+        if use_lsdyna and getattr(self, "lsdyna_btl_single", None):
+            # 단일 노드 LS-DYNA — 컨테이너 기본 OMPI_MCA_btl=tcp,self(90-environment.sh)를 --env 로 덮는다(A254, 기본 꺼짐)
+            wrapped.extend(["--env", f"OMPI_MCA_btl={self.lsdyna_btl_single}"])
         wrapped.append(sif)
         wrapped.extend(cmd)
         return wrapped
@@ -357,6 +364,10 @@ class ApptainerWrapper:
             args.extend(["--bind", bind])
         for key, value in env_vars.items():
             args.extend(["--env", f"{key}={value}"])
+        if use_lsdyna and getattr(self, "lsdyna_btl_multi", None):
+            # 노드 2 이상 — 랭크마다 부르는 apptainer exec 의 --env(srun·호스트 mpirun 둘 다). mpirun -x·--mca 는 랭크 환경으로 가지만
+            # 컨테이너 90-environment.sh 가 tcp,self 로 덮는다 — --env 만 그 뒤에 걸린다(A254, 기본 꺼짐)
+            args.extend(["--env", f"OMPI_MCA_btl={self.lsdyna_btl_multi}"])
         args.append(sif)
         return args
 
@@ -478,6 +489,11 @@ class LSDynaSolverRunner:
         self.mpi_launcher = env.get("mpi_launcher", "mpirun")  # "mpirun" or "srun"
         self.env = env
         self.apptainer = ApptainerWrapper(config)
+        # environment.shm_btl(A254) 알림 — 값이 틀렸거나 걸 곳(LS-DYNA SIF)이 없거나 사용자 값이 이길 때 한 번
+        from Runner.MpiLaunch import shm_btl_values, shm_btl_notes
+        shm_btl_values(env)
+        for _n in shm_btl_notes(env):
+            (logging.warning if _n.startswith("⚠️") else logging.info)(_n)
         self.last_returncode = None   # 마지막 실행의 LS-DYNA 프로세스 종료 코드(health.json 의 solver_exit_code)
 
     def run(self, input_file: str, working_dir: str, timeout: int = 7200, extra_args: List[str] = None) -> bool:

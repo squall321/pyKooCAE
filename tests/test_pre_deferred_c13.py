@@ -21,6 +21,10 @@
          있으면 그것, 없으면 scontrol show hostnames "$SLURM_JOB_NODELIST" 로 실행 폴더 slurm_hostfile, 못 만들면 실패. 판정: 가짜
          scontrol·mpirun 인자·파일 내용, 배열 스크립트 블록을 bash 로 셋(만듦·SLURM_NODEFILE·실패), bash -n, 고치기 전 나무와 차이는 그
          블록과 -hostfile 낱말뿐, 단일 노드·srun 실행 인자·단일 노드 배열 스크립트 바이트 그대로(GOLDEN)
+  [A254] 배포된 LS-DYNA SIF 의 90-environment.sh 가 OMPI_MCA_btl=tcp,self 를 박아 같은 노드 랭크끼리도 TCP — environment.shm_btl(기본
+         꺼짐)을 켜면 단일 노드 --env OMPI_MCA_btl=self,vader, 노드 2 이상은 랭크마다 부르는 apptainer exec 에 self,vader,tcp(srun·
+         mpirun 모두 — 호스트 값은 그 스크립트가 덮는다). 사용자 lsdyna_apptainer_env 값이 이긴다, 값이 틀리거나 SIF 가 없으면 ⚠️.
+         키 없음은 실행 인자·배열 스크립트 그대로(GOLDEN), 켜면 LS-DYNA 줄 하나만 달라진다(KMM 줄 그대로)
 """
 import contextlib
 import hashlib
@@ -71,6 +75,7 @@ GOLDEN = {   # 고치기 전 나무(c13_base = 9e61d49d)에서 --print-golden �
     "hf:csr_single": "8d08169a175e1e24af58699b65fd0fe6b3312b6ffe68f1b5b28cdd99704deecf",
     "hf:csr_srun": "aa76e8920e915595e7110deeb74146b346a1878c9aaa9182a67eeb123fb15d75",
     "hf:ls_single": "62747a60685eeac310ecdd83fc32f575c28085c5098a278901952777d85a3931",
+    "a254:ls_off": "768886d5143caa81abf88aa14f0d966aa983f0db692030a3ef8e9c64383f5148",
 }
 
 
@@ -517,7 +522,64 @@ def test_hostfile():
     check("  단일 노드 스크립트에 호스트 파일 블록 없음", not hostfile_block(t1) and "scontrol show hostnames" not in t1)
 
 
-TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile}
+# ══ [A254] 공유 메모리 BTL ══════════════════════════════════════════════════════════════════════════
+def env_args(argv):
+    """apptainer exec 인자 안의 --env 값 목록."""
+    return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--env"]
+
+
+def test_a254():
+    print("[A254] environment.shm_btl — 컨테이너 기본 OMPI_MCA_btl=tcp,self 를 --env 로 덮는다(기본 꺼짐)")
+    lic = {"LSTC_LICENSE_SERVER": "10.0.0.1"}
+    single = {"mpi_enabled": True, "lsdyna_apptainer_sif": LS_SIF, "lsdyna_apptainer_env": lic}
+    calls, log, ok, d = dyna_run(single)
+    check("누적 러너 단일 노드: 키 없음 → OMPI_MCA_btl 없음(예전 그대로)",
+          ok and calls and env_args(calls[0]) == ["LSTC_LICENSE_SERVER=10.0.0.1"], calls)
+    calls, log, ok, d = dyna_run(dict(single, shm_btl=True))
+    a = calls[0] if calls else []
+    check("누적 러너 단일 노드: shm_btl true → apptainer exec … --env OMPI_MCA_btl=self,vader <SIF> mpirun -np 4 lsdyna",
+          ok and a[:2] == ["apptainer", "exec"] and env_args(a) == ["LSTC_LICENSE_SERVER=10.0.0.1", "OMPI_MCA_btl=self,vader"]
+          and a.index("--env") < a.index(LS_SIF) and a[a.index(LS_SIF) + 1:a.index(LS_SIF) + 4] == ["mpirun", "-np", "4"], a)
+    for launcher, extra in (("srun", {}), ("mpirun", {"SLURM_JOB_NODELIST": "node[001-002]", "C13_FAKE_HOSTS": "node001,node002",
+                                                      "SLURM_NODEFILE": None})):
+        calls, log, ok, d = dyna_run(dict(single, shm_btl=True, nodes_per_job=2, mpi_launcher=launcher), **extra)
+        a = next((c for c in calls if c[0] == launcher), [])
+        check(f"누적 러너 노드 2 {launcher}: 랭크마다 부르는 apptainer exec 에 --env OMPI_MCA_btl=self,vader,tcp",
+              ok and "apptainer" in a and env_args(a) == ["LSTC_LICENSE_SERVER=10.0.0.1", "OMPI_MCA_btl=self,vader,tcp"]
+              and a.index("apptainer") < a.index(LS_SIF), a)
+    calls, log, ok, d = dyna_run(dict(single, shm_btl=True, lsdyna_apptainer_env=dict(lic, OMPI_MCA_btl="tcp,self")))
+    check("누적 러너: lsdyna_apptainer_env 의 OMPI_MCA_btl 이 이긴다(하나만, 사용자 값)",
+          ok and calls and env_args(calls[0]) == ["LSTC_LICENSE_SERVER=10.0.0.1", "OMPI_MCA_btl=tcp,self"]
+          and "이긴다" in log, f"{calls} {log[-300:]}")
+    calls, log, ok, d = dyna_run(dict(single, shm_btl="yes"))
+    check("누적 러너: shm_btl 이 true·false 가 아니면 ⚠️ 뒤 켜지 않는다",
+          ok and calls and "OMPI_MCA_btl=self,vader" not in env_args(calls[0]) and "environment.shm_btl" in log, f"{calls} {log}")
+    calls, log, ok, d = dyna_run({"mpi_enabled": True, "shm_btl": True})
+    check("누적 러너: LS-DYNA SIF 가 없으면 ⚠️ 한 줄, 실행 줄 그대로(mpirun -np 4 lsdyna)",
+          ok and calls and calls[0][:3] == ["mpirun", "-np", "4"] and "lsdyna_apptainer_sif" in log, f"{calls} {log[-300:]}")
+
+    kmm_sif = {"apptainer_sif": "/opt/apptainers/SmartTwinPreprocessor.sif", "lsdyna_apptainer_sif": LS_SIF,
+               "lsdyna_apptainer_env": lic}
+    _, rcp0, _ = ls_campaign("a254_ls_off", kmm_sif)
+    _, rcp1, _ = ls_campaign("a254_ls_on", dict(kmm_sif, shm_btl=True))
+    t0, t1 = ls_script(rcp0), ls_script(rcp1)
+    golden("a254:ls_off", t0, "large-scale 단일 노드(KMM·LS-DYNA SIF) 배열 스크립트 — 키 없음은 그대로")
+    diff = [(a, b) for a, b in zip(t0.replace("a254_ls_off", "X").splitlines(), t1.replace("a254_ls_on", "X").splitlines()) if a != b]
+    check("large-scale 단일 노드: shm_btl true → LS-DYNA 한 줄에만 --env OMPI_MCA_btl=self,vader(KMM 줄은 그대로)",
+          len(diff) == 1 and "--env OMPI_MCA_btl=self,vader " in diff[0][1] and LS_SIF in diff[0][1]
+          and diff[0][1].replace(" --env OMPI_MCA_btl=self,vader", "") == diff[0][0], diff)
+    for launcher in ("srun", "mpirun"):
+        _, rcp2, _ = ls_campaign(f"a254_ls_{launcher}", dict(kmm_sif, shm_btl=True, nodes_per_job=2, mpi_launcher=launcher))
+        t2 = ls_script(rcp2)
+        ln = line_with(t2, LS_SIF)
+        check(f"large-scale 노드 2 {launcher}: 랭크 apptainer exec 접두에 --env OMPI_MCA_btl=self,vader,tcp",
+              ln.lstrip().startswith(launcher) and "--env LSTC_LICENSE_SERVER=10.0.0.1 --env OMPI_MCA_btl=self,vader,tcp " + LS_SIF in ln, ln)
+    h = kcr_help("environment")
+    check("도움말: shm_btl 과 컨테이너 기본값 tcp,self(공유 메모리 빠짐)",
+          "shm_btl" in h and "tcp,self" in h and "self,vader,tcp" in h, h[-1200:])
+
+
+TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254}
 
 
 def main():
