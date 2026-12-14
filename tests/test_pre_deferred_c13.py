@@ -219,6 +219,17 @@ E2E = [
                  "curve": [[0.0, 0.0], [0.001, 1.0], [0.01, 1.0]]}]},
      "loads:\n  - part: 10\n    mode: pressure\n    value: 1.0\n    direction: [0, 0, 1]\n    select: tied\n"
      "    curve:\n      - [0.0, 0.0]\n      - [0.001, 1.0]\n      - [0.01, 1.0]\nmodel: input.k\noutput: Remap_dti.k\n"),
+    ("assemble load — part 10.0·direction·curve(파트 칸 정수)", "assemble", KR_EX / "load/mesh.k",
+     {"base_model": "input.k", "operations": [
+         {"type": "contact", "actions": [{"action": "detect", "scope": "all", "type": "tied", "auto_create": True,
+                                          "tolerance": 0.1, "title_prefix": "AUTO"}]},
+         {"type": "load", "loads": [{"part": 10.0, "mode": "pressure", "value": 1.0, "direction": [0, 0, 1], "select": "tied",
+                                     "angle": 45.0, "curve": [[0.0, 0.0], [0.001, 1.0], [0.01, 1.0]]}]}]},
+     "base_model: input.k\noperations:\n  - type: contact\n    actions:\n      - action: detect\n        scope: all\n"
+     "        type: tied\n        auto_create: true\n        tolerance: 0.1\n        title_prefix: AUTO\n  - type: load\n"
+     "    loads:\n      - part: 10\n        mode: pressure\n        value: 1.0\n        direction: [0, 0, 1]\n        select: tied\n"
+     "        angle: 45.0\n        curve:\n          - [0.0, 0.0]\n          - [0.001, 1.0]\n          - [0.01, 1.0]\n"
+     "model: input.k\noutput: Remap_dti.k\n"),
     ("boundary — direction [0, 0, -1]", "boundary", KR_EX / "load/mesh.k",
      {"boundaries": [{"part": 9, "dof": "all", "direction": [0, 0, -1], "select": "direction", "angle": 45.0}]},
      "boundaries:\n  - part: 9\n    dof: all\n    direction: [0, 0, -1]\n    select: direction\n    angle: 45.0\n"
@@ -260,8 +271,11 @@ def test_a248():
               "direction: [0, 0, 1]" in t and "direction: [0.0, 0.0, -1.0]" in t and "\n  - 0\n" not in t, t)
         check(f"{tag}: 정수 칸 target_pid 2.0 → 2, 실수 칸 thickness 2.0 은 그대로",
               "target_pid: 2\n" in t and "thickness: 2.0\n" in t, t)
-    t = dump_chain({"target_pids": [1.0, 2.0, 3.5], "pids": list(range(1, 41)), "center": [0.0, 1.0]})
+    t = dump_chain({"target_pids": [1.0, 2.0, 3.5], "pids": list(range(1, 41)), "center": [0.0, 1.0],
+                    "loads": [{"part": 10.0, "value": 1.0}, {"part": "LAYER_A"}]})
     check("정수 목록 칸 항목도 2.0 → 2(3.5 는 그대로 — 바이너리가 짚게 둔다)", "target_pids: [1, 2, 3.5]" in t, t)
+    check("파트 칸 part 10.0 → 10(새 판은 10.0 을 파트 이름으로 읽어 rc 1), 이름은 그대로, 실수 칸 value 1.0 그대로",
+          "- part: 10\n" in t and "part: LAYER_A" in t and "value: 1.0" in t, t)
     check("긴 흐름 목록도 한 줄(옛 판은 접힌 값을 이어 읽지 못한다)",
           ("pids: [" + ", ".join(str(i) for i in range(1, 41)) + "]\n") in t, t)
     t = dump_chain({"operations": [{"type": "offset", "material_cards": [CARD, CARD]}]})

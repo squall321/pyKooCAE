@@ -32,8 +32,11 @@ from pathlib import Path
 # KooRemapper 엄격 리더(바이너리 448b2dbc, 12-14 판부터)가 「정수 전체」만 받는 설정 칸 — 그 판 소스의 yamlInt 를 부르는 칸
 # (assemble·단독 wrap·update·restack·bend·indent·formstrain·convert·refine·elform·disconnect·iga·warpage·offset 리더)과
 # PID 목록 칸(target_pids, matswap pids·mids). 이 칸에 소수부가 0 인 실수(JSON 의 2.0)가 가면 새 판은 「<키> 를 수로 읽지 못했다
-# — '2.0'(정수 칸 …)」 rc 1 이다(옛 판은 std::stoi 로 2). 정수로 바꿔 쓰면 두 판 모두 같은 값이다(A248)
+# — '2.0'(정수 칸 …)」 rc 1 이다(옛 판은 std::stoi 로 2). 파트 칸(loads·boundaries·constraints 의 part — 값 전체가 정수면 PID, 아니면
+# 파트 이름)은 10.0 을 이름으로 읽어 「Cannot resolve part (pid=0, name=10.0)」 rc 1 이다(옛 판 rc 0). 정수로 바꿔 쓰면 두 판 모두
+# 같은 값이다(A248)
 _KR_INT_KEYS = frozenset({
+    "part", "parts",
     "target_pid", "target_pids", "source_pid", "output_pid", "pid", "pids", "mid", "mids", "new_pid", "new_mid",
     "new_secid", "secid", "pid_start", "set_id", "contact_id", "styp", "elform", "ir", "pt", "ps", "pr", "ratio",
     "num_layers", "layers", "num_elements", "nx", "ny", "nz", "divisions", "smooth_iter", "num_circum_nodes",
