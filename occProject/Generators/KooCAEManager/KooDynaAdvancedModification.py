@@ -294,7 +294,8 @@ class KooDynaAdvancedModification:
             
         tFinal = times[-1]
         dt = tFinal/len(times)
-        self.SetControlandDatabaseExplicit(tFinal, dt, keep_database=option.get("KeepDeckDatabase", False))
+        self.SetControlandDatabaseExplicit(tFinal, dt, keep_database=option.get("KeepDeckDatabase", False),
+                                           keep_endtime=option.get("KeepDeckEndTime", False))
           
       
     def DefeatureMesh(self, option):
@@ -2109,8 +2110,31 @@ class KooDynaAdvancedModification:
             self._notedOnce.add(text)
             print(text)
 
+    def _KeepDeckEndTime(self, option, context):
+        """KeepDeckEndTime,True(기본 꺼짐, 미룬 일 A255) — 덱 *CONTROL_TERMINATION ENDTIM 을 이 모드의 종료 시간(TFinal)으로 쓴다. 옵션 사전을
+        바꿔 두므로 종료 시간에서 셈하는 값(d3plot·INTFOR NPLTC, DWI 응력파 거리·충격체 자리 점검, DR 끝 시간 기본값, 메타 t_final)이 모두 덱
+        ENDTIM 을 따른다. EndTimeTable(각도별 ENDTIM 표)과 함께면 어느 쪽을 지킬지 모호해 rc 1. 덱에 *CONTROL_TERMINATION 이 없으면 ⚠️ 뒤
+        예전처럼 시나리오 종료 시간으로 만든다. 키가 없으면 아무것도 하지 않는다."""
+        if not option.get("KeepDeckEndTime"):
+            return
+        if option.get("EndTimeTable"):
+            print(f"🔴 {context}: KeepDeckEndTime 과 EndTimeTable 을 함께 쓸 수 없다 — 덱 ENDTIM 하나를 지킬지 각도별 표 ENDTIM 을 쓸지 "
+                  f"하나만 고를 것 (종료 코드 1)")
+            sys.exit(1)
+        ct = self.dynaImporter.controlManager.controlTermination
+        if ct is None:
+            print(f"  ⚠️ {context}: KeepDeckEndTime — 덱에 *CONTROL_TERMINATION 이 없어 지킬 ENDTIM 이 없다. 시나리오 종료 시간으로 만든다")
+            return
+        endtim = float(ct.ENDTIM)
+        if endtim <= 0.0:
+            print(f"🔴 {context}: KeepDeckEndTime — 덱 *CONTROL_TERMINATION ENDTIM 이 {endtim:g} 이라 지킬 종료 시간이 없다 (종료 코드 1)")
+            sys.exit(1)
+        print(f"{context}: KeepDeckEndTime — 덱 ENDTIM {endtim:g} 을 지킨다(시나리오 종료 시간 {option.get('TFinal', 0.0)} 대신 — "
+              f"d3plot·INTFOR 출력 수 NPLTC 도 이 값으로)")
+        option["TFinal"] = endtim
+
     def SetControlandDatabaseExplicit(self, tFinal, dt, control_timestep=None, control_hourglass=None,
-                                      dtmin=None, keep_database=False):
+                                      dtmin=None, keep_database=False, keep_endtime=False):
         # keep_database(KeepDeckDatabase,True — 기본 꺼짐, 미룬 일 A250): 덱에 이미 있는 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
         # BINARY_INTFOR 는 모든 칸 그대로 두고, 없는 카드만 시나리오 값(dt·NPLTC)으로 만든다. 꺼져 있으면 예전처럼 다섯을 통째로 바꾼다
         deckDb = self._DeckDatabaseCards()
@@ -2129,7 +2153,10 @@ class KooDynaAdvancedModification:
         # 떨어지면 종료' → 기본 1e-10 은 사실상 무한(발산 hang). 시나리오에서 0.001 등으로
         # 올리면 발산 케이스를 자동 절단. 미지정 시 기존값 유지(회귀 0).
         if cm.controlTermination is not None:
-            cm.controlTermination.ENDTIM = tFinal
+            if keep_endtime:   # KeepDeckEndTime(A255) — 덱 ENDTIM 은 그대로, 아래 NPLTC 도 그 값으로
+                tFinal = float(cm.controlTermination.ENDTIM)
+            else:
+                cm.controlTermination.ENDTIM = tFinal
             if dtmin is not None:
                 cm.controlTermination.DTMIN = dtmin
         else:
@@ -2592,7 +2619,8 @@ class KooDynaAdvancedModification:
             control_timestep=option.get("ControlTimestep"),
             control_hourglass=option.get("ControlHourglass"),
             dtmin=option.get("DTMIN"),
-            keep_database=option.get("KeepDeckDatabase", False))
+            keep_database=option.get("KeepDeckDatabase", False),
+            keep_endtime=option.get("KeepDeckEndTime", False))
         if cached_base is None:
             return None
         if cached_base.count(old) != 1:
@@ -2741,6 +2769,7 @@ class KooDynaAdvancedModification:
                   f"덱에 적힌 속도로 시작할 수 있다(덱·LS-DYNA 로 확인). 무게중심(XC·YC·ZC)은 원점 이동만큼 옮긴다")
         fileName = os.path.basename(filePath)
         fall_g = self._ResolveFallGravity(option, "DROP_ATTITUDE")
+        self._KeepDeckEndTime(option, "DROP_ATTITUDE")   # KeepDeckEndTime — 덱 ENDTIM 을 종료 시간으로(A255, 기본 꺼짐 — EndTimeTable 과 함께면 rc 1)
         RxList = option["EulerRolling"]
         RyList = option["EulerPitching"]
         RzList = option["EulerYawing"]
@@ -2799,7 +2828,8 @@ class KooDynaAdvancedModification:
                 control_timestep=option.get("ControlTimestep"),
                 control_hourglass=option.get("ControlHourglass"),
                 dtmin=option.get("DTMIN"),
-                keep_database=option.get("KeepDeckDatabase", False))
+                keep_database=option.get("KeepDeckDatabase", False),
+                keep_endtime=option.get("KeepDeckEndTime", False))
 
 
         # Select All Nodes as node set
@@ -4706,6 +4736,7 @@ class KooDynaAdvancedModification:
         # 이전 열 스텝에서 이월된 열하중 처리 — 예전엔 DampingSpring 만 타서 THERM 이 넘긴 열하중·램프 곡선·*LOAD_THERMAL_D3PLOT 이 남았다(미룬 일 A156)
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
         fall_g = self._ResolveFallGravity(option, "DROP_WEIGHT_IMPACT_TEST")
+        self._KeepDeckEndTime(option, "DROP_WEIGHT_IMPACT_TEST")   # KeepDeckEndTime — 덱 ENDTIM 을 종료 시간으로(A255, 기본 꺼짐)
         if "TFinal" in option:
             tfinal = option["TFinal"]
         else:
@@ -4895,7 +4926,8 @@ class KooDynaAdvancedModification:
             
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
-        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))         
+        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
+                                           keep_endtime=option.get("KeepDeckEndTime", False))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -5349,6 +5381,7 @@ class KooDynaAdvancedModification:
         # 이전 열 스텝에서 이월된 열하중 처리 (THERM→DROP 방향). 열하중이 없으면 무동작
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
         fall_g = self._ResolveFallGravity(option, "DROP_WEIGHT_IMPACT_TEST")
+        self._KeepDeckEndTime(option, "DROP_WEIGHT_IMPACT_TEST")   # KeepDeckEndTime — 덱 ENDTIM 을 종료 시간으로(A255, 기본 꺼짐)
         
         if "TFinal" in option:
             tfinal = option["TFinal"]
@@ -5575,7 +5608,8 @@ class KooDynaAdvancedModification:
             
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
-        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))         
+        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
+                                           keep_endtime=option.get("KeepDeckEndTime", False))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -6180,6 +6214,7 @@ class KooDynaAdvancedModification:
         # 이전 열 스텝에서 이월된 열하중 처리(미룬 일 A156 — 예전엔 이 경로가 정책을 타지 않았다)
         self._ApplyThermalCarryPolicy(option, "DROP_WEIGHT_IMPACT_TEST")
         fall_g = self._ResolveFallGravity(option, "DROP_WEIGHT_IMPACT_TEST")
+        self._KeepDeckEndTime(option, "DROP_WEIGHT_IMPACT_TEST")   # KeepDeckEndTime — 덱 ENDTIM 을 종료 시간으로(A255, 기본 꺼짐)
         if "TFinal" in option:
             tfinal = option["TFinal"]
         else:
@@ -6298,7 +6333,8 @@ class KooDynaAdvancedModification:
        
         # 다음 단계(누적 체인)가 쓸 dynain 요청 카드 — 장치 파트를 만들기 전(시편 파트만)
         self._EnsureSpringbackCard("Dynamic Relaxation Set", "DROP/IMPACT")
-        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))
+        self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
+                                           keep_endtime=option.get("KeepDeckEndTime", False))
         
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager
@@ -7261,10 +7297,12 @@ class KooDynaAdvancedModification:
         # ② explicit control + database (DROP/IMPACT/VIB 결)
         # ENDTIM — TFinal 을 주면 그 값, 없으면 RampTimeS(기존 동작).
         # 유지(dwell) 구간을 두려면 TFinal > RampTimeS 로 주고 온도 커브를 평탄하게 그린다.
+        self._KeepDeckEndTime(option, "THERMAL_LOAD")   # KeepDeckEndTime — 덱 ENDTIM 을 종료 시간으로(A255, 기본 꺼짐)
         tFinal = float(option.get("TFinal", 0.0) or 0.0) or float(option.get("RampTimeS", 1.0e-3))
         dt = float(option.get("DT", 1.0e-6))
         if dt != 0.0 and tFinal != 0.0:
-            self.SetControlandDatabaseExplicit(tFinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False))
+            self.SetControlandDatabaseExplicit(tFinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
+                                               keep_endtime=option.get("KeepDeckEndTime", False))
 
         # ②-b 산출 메타(<Set>.json) — 예전엔 scenario_mode 가 자리표시 "%DROP%" 그대로이고 온도·CTE 가 없어 산출물만으로 열 조건을
         # 되짚을 수 없었다(미룬 일 A38). 덱은 그대로다

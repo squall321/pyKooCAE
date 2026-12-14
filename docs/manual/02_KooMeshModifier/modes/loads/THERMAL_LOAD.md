@@ -25,6 +25,7 @@
 | `DT` | float | `1.0e-6` | 출력 간격 — 아래 표 밑 설명 | `SetControlandDatabaseExplicit` |
 | `DTMIN` | float | 없음 | `*CONTROL_TERMINATION` DTMIN. 없으면 덱 값 그대로(덱에 카드가 없으면 1e-10) | `SetControlandDatabaseExplicit` |
 | `KeepDeckDatabase` | bool | `False` | 덱에 이미 있는 `*DATABASE_NODOUT`·`ELOUT`·`NCFORC`·`BINARY_D3PLOT`·`BINARY_INTFOR` 를 모든 칸 그대로 두고 없는 카드만 시나리오 값으로 만든다(2026-12-14, 미룬 일 A250). 끄면(기본, 예전 그대로) 다섯을 통째로 바꾼다 — NODOUT·ELOUT·NCFORC 는 DT dt·BINARY 1·LCUR 0, D3PLOT·INTFOR 는 DTCYCL dt·LCDT 빈칸·NPLTC int(종료 시간/dt). 덱 `*DATABASE_NCFORC` 는 리더가 원문으로 넘기므로 끄면 원문 + 새 카드 두 장이 나간다(예전 그대로). RCFORC·MATSUM·GLSTAT 등은 어느 쪽이든 덱 그대로. 값이 True/False 가 아니면 종료 코드 1 | `SetControlandDatabaseExplicit` |
+| `KeepDeckEndTime` | bool | `False` | 덱 `*CONTROL_TERMINATION` ENDTIM 을 지킨다(2026-12-14, 미룬 일 A255) — 이 모드의 종료 시간이 덱 ENDTIM 이 되어, 종료 시간에서 셈하는 값(d3plot·INTFOR `NPLTC = int(ENDTIM/dt)`, DWI 응력파 거리, DR 끝 시간 기본값, 메타 t_final)도 그 값을 따른다. 끄면(기본, 예전 그대로) 덱 ENDTIM 을 `TFinal`(없으면 `RampTimeS`) 로 바꾼다. 덱에 `*CONTROL_TERMINATION` 이 없으면 ⚠️ 뒤 `TFinal`(없으면 `RampTimeS`) 로 만든다. 덱 ENDTIM 이 0 이하·값이 True/False 가 아니면 종료 코드 1. DTMIN 은 이 키와 상관없이 `DTMIN` 키를 줄 때만 바뀐다(없으면 덱 값 그대로) | `_KeepDeckEndTime` |
 | `DefaultCTE` | float | `1.7e-5` | 미지정 파트의 기본 열팽창계수 [1/K] (일반 금속 ~17e-6/K) | |
 | `PartCTE` ... `EndPartCTE` | `pid,cte` 줄 | `{}` (빈 값) | 파트별 CTE 지정 [1/K]. 미지정 파트는 `DefaultCTE` 적용 | `KooThermalLoad.apply_thermal_load`·`_apply_ic_structural` |
 | `TempCurve` ... `EndTempCurve` | `시간,값` 줄 | `[]` (빈 값) | 온도 곡선 직접 입력. 2점 이상이면 Base/Target/Ramp 램프 대신 이 곡선을 쓴다. 값의 뜻은 `TempCurveMode` | `KooThermalLoad.apply_thermal_load` |

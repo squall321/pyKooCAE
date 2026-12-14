@@ -9,6 +9,8 @@
   [A250] SetControlandDatabaseExplicit 가 덱의 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 를 통째로 바꿨다(NCFORC 는 원문 +
          새 카드 두 장) → 키 KeepDeckDatabase,True(기본 꺼짐)면 덱에 있는 카드는 모든 칸 그대로, 없는 카드만 시나리오 값. DROP(EndTimeTable
          각도별 다시 쓰기 포함)·DWI 셋·THERMAL·WEAK_COUPLING 모두
+  [A255] 덱에 *CONTROL_TERMINATION 이 있으면 ENDTIM 을 늘 tFinal 로 바꿨다 → 키 KeepDeckEndTime,True(기본 꺼짐)면 덱 ENDTIM 이 그 모드의
+         종료 시간(NPLTC·DWI 응력파 거리·메타 t_final 도 그 값). EndTimeTable 과 함께면 rc 1, 덱에 카드가 없으면 ⚠️ 뒤 tFinal, ENDTIM 0 이하 rc 1
 
 실행: venv312/bin/python tests/test_pre_deferred_m14.py [항목…]   (항목 없으면 모두 — 예: a249)
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> …
@@ -235,10 +237,77 @@ def a250():
           and R.no_tb(log), f"rc {rc} " + log[-300:])
 
 
+# ── A255 KeepDeckEndTime ──────────────────────────────────────────────────────────────────────────────────────
+def term(t):
+    """*CONTROL_TERMINATION → (ENDTIM 칸 글, DTMIN 수) — 없으면 (None, None)."""
+    rows = [r for _, rs in R.kw_blocks(t, "*CONTROL_TERMINATION") for r in rs[:1]]
+    return (rows[0][:10], float(rows[0][20:30])) if rows else (None, None)
+
+
+def npltc(t, kw):
+    return [int(r[30:40]) for _, rs in R.kw_blocks(t, kw) for r in rs[:1]]
+
+
+TERM = "*CONTROL_TERMINATION\n" + f10("0.0012345", 0, "1.0E-4", 0.0, 1.0e8)
+
+
+def a255():
+    print("[A255] KeepDeckEndTime,True — 덱 *CONTROL_TERMINATION ENDTIM 을 지키고 NPLTC 도 덱 ENDTIM 으로(예전엔 늘 tFinal 로 바꿨다)")
+    keep = "KeepDeckEndTime,True\n"
+    d, rc, log = R.run("m14_a255_keep", {"model.k": R.cube_deck(TERM)}, R.drop([0], "RunID,1\n" + keep))
+    t = one_dropset(d)
+    check("[A255] DROP — ENDTIM 덱 글 그대로(0.0012345 — tFinal 0.001 아님) · D3PLOT·INTFOR NPLTC = int(0.0012345/1e-6) = 1234 · "
+          "덱 DTMIN 1e-4 그대로 · 알림 줄", rc == 0 and term(t) == (" 0.0012345", 1e-4)
+          and npltc(t, "*DATABASE_BINARY_D3PLOT") == [1234] and npltc(t, "*DATABASE_BINARY_INTFOR") == [1234]
+          and "KeepDeckEndTime — 덱 ENDTIM 0.0012345 을 지킨다" in log, f"rc {rc} {term(t)} " + log[-300:])
+    d, rc, log = R.run("m14_a255_default", {"model.k": R.cube_deck(TERM)}, R.drop([0], "RunID,1\n"))
+    t = one_dropset(d)
+    check("[A255] 그대로 — 키 없음: ENDTIM = tFinal 0.001 · NPLTC 1000", rc == 0 and t and float(term(t)[0]) == 0.001
+          and npltc(t, "*DATABASE_BINARY_D3PLOT") == [1000], f"rc {rc} {term(t)}")
+    # 둘 다 — 덱 D3PLOT 은 그대로, 덱에 없는 INTFOR 는 덱 ENDTIM 으로 NPLTC
+    d, rc, log = R.run("m14_a255_both", {"model.k": R.cube_deck(TERM + "*DATABASE_BINARY_D3PLOT\n" + f10(0.045678, "", 0, 7))},
+                       R.drop([0], "RunID,1\n" + keep + "KeepDeckDatabase,True\n"))
+    t = one_dropset(d)
+    check("[A255] KeepDeckDatabase 와 함께 — 덱 D3PLOT NPLTC 7 그대로, 만든 INTFOR 는 덱 ENDTIM 으로 1234", rc == 0
+          and npltc(t, "*DATABASE_BINARY_D3PLOT") == [7] and npltc(t, "*DATABASE_BINARY_INTFOR") == [1234], f"rc {rc}")
+    # 덱에 *CONTROL_TERMINATION 없음 — ⚠️ 뒤 예전처럼 tFinal
+    d, rc, log = R.run("m14_a255_none", {"model.k": R.cube_deck()}, R.drop([0], "RunID,1\n" + keep))
+    t = one_dropset(d)
+    check("[A255] 덱에 *CONTROL_TERMINATION 없음 — ⚠️ 한 줄 뒤 tFinal 0.001 로 만든다", rc == 0 and t and float(term(t)[0]) == 0.001
+          and "지킬 ENDTIM 이 없다" in log, f"rc {rc} {term(t)} " + log[-300:])
+    # EndTimeTable 과 함께 — rc 1
+    d, rc, log = R.run("m14_a255_ett", {"model.k": R.cube_deck(TERM)}, R.drop([0], "EndTimeTable,t.csv\n" + keep))
+    check("[A255] EndTimeTable 과 함께 → 🔴 종료 코드 1(어느 쪽을 지킬지 모호), 덱 안 씀", rc == 1 and "KeepDeckEndTime 과 EndTimeTable" in log
+          and not R.dropsets(d) and R.no_tb(log), f"rc {rc} " + log[-300:])
+    # 덱 ENDTIM 0 — rc 1
+    d, rc, log = R.run("m14_a255_zero", {"model.k": R.cube_deck("*CONTROL_TERMINATION\n" + f10(0.0))}, R.drop([0], keep))
+    check("[A255] 덱 ENDTIM 0 → 🔴 종료 코드 1", rc == 1 and "지킬 종료 시간이 없다" in log and R.no_tb(log), f"rc {rc} " + log[-300:])
+    # DWI — ENDTIM·NPLTC 가 덱 값
+    d, rc, log = R.run("m14_a255_dwi", {"model.k": R.cube_deck(TERM)}, DWI_RUN.replace("OffsetDistance,0.05\n", "OffsetDistance,0.05\n" + keep))
+    hits = sorted(Path(d).glob("runs/Run_*/DropWeightImpactTestSet.k"))
+    t = hits[0].read_text(errors="replace") if len(hits) == 1 else ""
+    check("[A255] DWI — ENDTIM 덱 글 그대로 · NPLTC = int(0.0012345/1e-5) = 123", rc == 0 and term(t)[0] == " 0.0012345"
+          and npltc(t, "*DATABASE_BINARY_D3PLOT") == [123], f"rc {rc} {term(t)} {npltc(t, '*DATABASE_BINARY_D3PLOT')} " + log[-300:])
+    # THERMAL — ENDTIM·NPLTC·메타 t_final_s
+    th = opt("THERMAL_LOAD", "**ThermalLoad,1\nThermalType,UniformChamber\nBaseTempC,25\nTargetTempC,85\nRampTimeS,0.001\nDT,1e-05\n" + keep
+             + "**EndThermalLoad\n")
+    d, rc, log = R.run("m14_a255_therm", {"model.k": R.cube_deck(TERM)}, th)
+    t = R.read(d, "model_therm.k")
+    import json
+    meta = json.loads(R.read(d, "model_therm.json") or "{}")
+    check("[A255] THERMAL_LOAD — ENDTIM 덱 글 그대로 · NPLTC 123 · 메타 thermal.t_final_s 0.0012345", rc == 0 and term(t)[0] == " 0.0012345"
+          and npltc(t, "*DATABASE_BINARY_D3PLOT") == [123] and (meta.get("thermal") or {}).get("t_final_s") == 0.0012345,
+          f"rc {rc} {term(t)} {(meta.get('thermal') or {}).get('t_final_s')} " + log[-300:])
+    # WEAK_COUPLING 파싱(d3plot 이 있어야 돌아 파싱만)
+    code, opts, out = parse_opt(opt("WEAK_COUPLING", "**WeakCoupling,1\nFilePath,/x/d3plot\nKeepDeckEndTime,True\nSet,NodeSet,101\n**End\n",
+                                    inp="local.k"), "a255_wc")
+    check("[A255] WEAK_COUPLING 파싱 — KeepDeckEndTime True", code == 0 and opts.get("1", {}).get("KeepDeckEndTime") is True, f"{code} {opts}")
+
+
 if __name__ == "__main__":
     only = set(sys.argv[1:])   # 이름을 주면 그 묶음만(예: a249)
     TMP.mkdir(parents=True, exist_ok=True)
-    for f in (a249, a250):
+    for f in (a249, a250, a255):
         if only and f.__name__ not in only:
             continue
         try:

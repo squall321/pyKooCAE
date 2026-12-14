@@ -102,8 +102,8 @@ class _CountedLines:
 
 
 # 덱 카드를 지키는 키(기본 꺼짐) — 키 이름 소문자 → 옵션 사전 키. KeepDeckDatabase 는 덱 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
-# BINARY_INTFOR 를 모든 칸 그대로 둔다(미룬 일 A250)
-KEEP_DECK_KEYS = {"keepdeckdatabase": "KeepDeckDatabase"}
+# BINARY_INTFOR 를 모든 칸 그대로 둔다(미룬 일 A250), KeepDeckEndTime 은 덱 *CONTROL_TERMINATION ENDTIM 을 지키고 NPLTC 도 그 값으로(A255)
+KEEP_DECK_KEYS = {"keepdeckdatabase": "KeepDeckDatabase", "keepdeckendtime": "KeepDeckEndTime"}
 
 
 def _BoolValue(line, context):
