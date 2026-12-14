@@ -951,8 +951,12 @@ def _prepare_kcr_checks(rc, scenario_path, output_path, args):
     # KC-08 — 생성 덱 관문
     if getattr(args, "check_impact", False):
         from Runner.ImpactGate import run_impact_gate
+        from Runner.ImpactGate import impactor_summary
         res = run_impact_gate(str(output_path), sample=args.sample)
         print(f"[impact-gate] {res['verdict']} — 표본 {res.get('sample')} · 보고 {res.get('out_dir')}/impact_gate.csv")
+        _isum = next((impactor_summary(r) for r in res.get("rows", []) if impactor_summary(r)), None)
+        if _isum:   # A252 — 충격추 ELFORM·강체 여부·d3plot 간격(표본 첫 덱)
+            print(f"  {_isum}")
         for r in res.get("rows", []):
             if r.get("verdict") != "pass":
                 print(f"  DOE {r.get('doe')} {r.get('site') or ''}: {r.get('verdict')} — "

@@ -32,7 +32,12 @@
          SCB 리팩터는 build_drop_attitude_config 바이트 그대로(test_kcr_endtime_presim cumulative·large_scale GOLDEN)
   [A250·A255] simulation_params.keep_deck_database·keep_deck_endtime(IMPACT 은 impact.keep_deck_* 가 앞선다) → KMM 모드 블록 키
          KeepDeckDatabase,True·KeepDeckEndTime,True(KMM 쪽은 M14 가 만드는 중 — 이번엔 KCR 이 내는 옵션 글만). DROP(누적·배치·
-         large-scale)·IMPACT·drop_weight_impact 에서 블록 끝에 그 줄만 더해지고, 키 없음·true 가 아닌 값은 바이트 그대로(GOLDEN)
+         large-scale)·IMPACT·drop_weight_impact 에서 그 줄만 더해지고(DROP 은 블록 끝, 충격 블록은 tFinal·dt 줄 바로 앞 — 옛 KMM 의
+         글자 조각 'dt' 오독을 뒤 dt 줄이 덮게), 키 없음·true 가 아닌 값은 바이트 그대로(GOLDEN)
+  [A252] impact.material_id(실린더는 뒤 단 = 본체, 앞·가운데 단 material_id → Front·Mid)·rigid_body·elform·d3plot_dt → KMM
+         MaterialIDImpactor[Front|Mid]·ImpactorRigidBody·ImpactorElform·D3plotDt(drop_weight_impact 는 impactor 같은 키), ImpactGate
+         허용 키. prepare --check-impact(analyze_impact_run)가 충격추 파트마다 ELFORM·강체 여부·d3plot 간격 — 실제 DWI 덱(탄성·
+         ELFORM 1)에서 ⚠️ 한 줄(reject 아님), 단면 ELFORM 13·덱 *MAT_RIGID 면 경고 없음
 """
 import contextlib
 import hashlib
@@ -725,6 +730,19 @@ def block_of(text, start, end):
     return ls[i + 1:j]
 
 
+NEW_KMM_KEYS = ("KeepDeck", "MaterialIDImpactor", "ImpactorRigidBody", "ImpactorElform", "D3plotDt")
+
+
+def keys_before_time(blk):
+    """충격 블록에서 tFinal(TFinal) 줄 바로 앞에 붙은 새 KMM 키 줄들, 그 뒤에는 새 키가 없는가."""
+    i = next(k for k, ln in enumerate(blk) if ln.lower().startswith("tfinal,"))
+    j, out = i - 1, []
+    while j >= 0 and blk[j].startswith(NEW_KMM_KEYS):
+        out.insert(0, blk[j])
+        j -= 1
+    return out, all(not ln.startswith(NEW_KMM_KEYS) for ln in blk[i:])
+
+
 def dwi_config(sim_extra=None, impactor_extra=None):
     """drop_weight_impact 단계 설정 한 장(_write_dwi_step_config) 글."""
     from Runner.DropWeightImpactWorkflow import _write_dwi_step_config
@@ -777,13 +795,13 @@ def test_a250():
                                 {"keep_deck_endtime": True, "keep_deck_database": False}), 1)
     blk = block_of(ti, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")
     check("IMPACT: impact.keep_deck_database true 가 simulation_params false 를 이기고, impact.keep_deck_endtime false 가 "
-          "simulation_params true 를 이긴다 → KeepDeckDatabase 한 줄만(블록 끝)",
-          blk[-1:] == ["KeepDeckDatabase,True"] and "KeepDeckEndTime" not in ti
-          and ti.replace("\nKeepDeckDatabase,True", "").replace(str(Path(rc["project"]["output_dir"]).parent.parent / "a250_imp_on"), "X")
-          == ti0.replace(str(Path(rc["project"]["output_dir"]).parent.parent / "a250_imp_off"), "X"), blk[-4:])
+          "simulation_params true 를 이긴다 → KeepDeckDatabase 한 줄만(tFinal·dt 줄 바로 앞 — 옛 KMM 이 'dt' 로 잘못 읽어도 뒤 dt 가 덮는다)",
+          keys_before_time(blk) == (["KeepDeckDatabase,True"], True) and "KeepDeckEndTime" not in ti
+          and ti.replace("KeepDeckDatabase,True\n", "").replace(str(SESSION / "a250_imp_on"), "X")
+          == ti0.replace(str(SESSION / "a250_imp_off"), "X"), blk[-8:])
     ti2 = runner_step1(impact_rc("a250_imp_sim", sim_extra={"keep_deck_endtime": True}), 1)
-    check("IMPACT: impact 에 없으면 simulation_params.keep_deck_endtime → KeepDeckEndTime",
-          block_of(ti2, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")[-1:] == ["KeepDeckEndTime,True"])
+    check("IMPACT: impact 에 없으면 simulation_params.keep_deck_endtime → KeepDeckEndTime(tFinal 줄 바로 앞)",
+          keys_before_time(block_of(ti2, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")) == (["KeepDeckEndTime,True"], True))
     from Runner.ImpactGate import check_impact_keys
     check("ImpactGate: impact.keep_deck_database·keep_deck_endtime 은 모르는 키가 아니다",
           not check_impact_keys({"impact": {"keep_deck_database": True, "keep_deck_endtime": True}}))
@@ -792,16 +810,102 @@ def test_a250():
     d0 = dwi_config()
     golden("a250:dwi_off", d0, "drop_weight_impact 단계 설정 — 키 없음은 그대로")
     d1 = dwi_config({"keep_deck_database": True, "keep_deck_endtime": True})
-    check("drop_weight_impact: simulation_params.keep_deck_* → 블록 끝 두 줄",
-          block_of(d1, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")[-2:] == ["KeepDeckDatabase,True", "KeepDeckEndTime,True"]
+    check("drop_weight_impact: simulation_params.keep_deck_* → 블록 머리(TFinal·DT 줄 앞) 두 줄",
+          keys_before_time(block_of(d1, "**DropWeightImpactTest,", "**EndDropWeightImpactTest"))
+          == (["KeepDeckDatabase,True", "KeepDeckEndTime,True"], True)
           and d1.replace("KeepDeckDatabase,True\nKeepDeckEndTime,True\n", "") == d0)
     h = kcr_help("DROP") + kcr_help("IMPACT") + kcr_help("drop_weight_impact")
     check("도움말 DROP·IMPACT·drop_weight_impact 에 keep_deck_database·keep_deck_endtime",
           h.count("keep_deck_database") >= 3 and h.count("keep_deck_endtime") >= 3, h[-600:])
 
 
+# ══ [A252] 충격체 재질 번호·강체·ELFORM·d3plot 간격 ══════════════════════════════════════════════════════
+REAL_DWI_RUN = Path("/data/koopark/review_v131_R3/dwi_part/results/dwi_0001/Run_20261104_113903_85f0f3")   # 실제 DWI 덱(충격체 3)
+
+
+def test_a252():
+    print("[A252] impact.material_id·rigid_body·elform·d3plot_dt → KMM MaterialIDImpactor[Front|Mid]·ImpactorRigidBody·"
+          "ImpactorElform·D3plotDt, --check-impact 가 ELFORM·강체·d3plot 간격")
+    ti0 = runner_step1(impact_rc("a252_off"), 1)
+    ti = runner_step1(impact_rc("a252_on", {"material_id": 5.0, "rigid_body": True, "elform": 13, "d3plot_dt": 0.01}), 1)
+    blk = block_of(ti, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")
+    want = ["MaterialIDImpactor,5", "ImpactorRigidBody,True", "ImpactorElform,13", "D3plotDt,0.01"]
+    check("구 충격추: 넷이 tFinal·dt 줄 바로 앞에(material_id 5.0 → 5), 다른 줄은 그대로",
+          keys_before_time(blk) == (want, True)
+          and ti.replace("".join(w + "\n" for w in want), "").replace(str(SESSION / "a252_on"), "X")
+          == ti0.replace(str(SESSION / "a252_off"), "X"), blk[-10:])
+    ti = runner_step1(impact_rc("a252_off2", {"rigid_body": False, "material_id": None}), 1)
+    check("rigid_body false·material_id null → 줄 없음",
+          not any(ln.startswith(NEW_KMM_KEYS) for ln in ti.splitlines()), ti[-400:])
+    stages = [{"role": "front", "diameter": 6.0, "outer_diameter": 8.0, "height": 2.0, "material_id": 7},
+              {"role": "mid", "diameter": 7.0, "height": 2.0, "material_id": 8},
+              {"role": "back", "diameter": 8.0, "height": 2.0, "material_id": 9}]
+    rc = impact_rc("a252_cyl", {"type": "cylinder", "cylinder_stages": stages, "material_id": 4})
+    r = bare_runner(rc)
+    with captured() as cap:
+        p = r._create_step_config(1, rc["scenario"]["steps"][0])
+    tc = Path(p).read_text(encoding="utf-8")
+    nk, after = keys_before_time(block_of(tc, "**DropWeightImpactTest,", "**EndDropWeightImpactTest"))
+    check("3단 실린더: 본체 = 뒤 단 material_id 9(최상위 4 와 다르면 ⚠️)·앞 단 7 → Front·가운데 단 8 → Mid",
+          nk == ["MaterialIDImpactor,9", "MaterialIDImpactorFront,7", "MaterialIDImpactorMid,8"] and after
+          and "뒤 단 material_id=9" in cap.text(), f"{nk} {cap.text()[-300:]}")
+    from Runner.ImpactGate import check_impact_keys
+    check("ImpactGate: impact.material_id·rigid_body·elform·d3plot_dt·단 material_id 는 모르는 키가 아니다",
+          not check_impact_keys({"impact": {"material_id": 3, "rigid_body": True, "elform": 13, "d3plot_dt": 1e-3,
+                                            "cylinder_stages": [{"diameter": 1, "material_id": 2}]}}))
+    d0 = dwi_config()
+    d1 = dwi_config(impactor_extra={"material_id": 3, "rigid_body": True, "elform": 10, "d3plot_dt": 1e-5})
+    w1 = ["MaterialIDImpactor,3", "ImpactorRigidBody,True", "ImpactorElform,10", "D3plotDt,1e-05"]
+    check("drop_weight_impact: impactor.material_id·rigid_body·elform·d3plot_dt → 블록 머리(TFinal·DT 줄 앞)",
+          keys_before_time(block_of(d1, "**DropWeightImpactTest,", "**EndDropWeightImpactTest")) == (w1, True)
+          and d1.replace("".join(w + "\n" for w in w1), "") == d0, d1[:600])
+
+    # prepare --check-impact 보고 — 실제 DWI 덱(충격체 = 초기 속도 카드 파트 3, 탄성·ELFORM 1)
+    if not (REAL_DWI_RUN / "DropWeightImpactTestSet.k").is_file():
+        print(f"  (실제 DWI 덱이 없어 관문 판정을 건너뛴다: {REAL_DWI_RUN})")
+    else:
+        import Runner.ImpactGate as IG
+        if not hasattr(IG, "impactor_summary"):
+            check("ImpactGate.impactor_summary(충격추 ELFORM·강체·d3plot 간격 한 줄)", False)
+            return
+        src = (REAL_DWI_RUN / "DropWeightImpactTestSet.k").read_text(encoding="utf-8")
+
+        def gate(text):
+            d = new_dir("igate")
+            (d / "DropWeightImpactTestSet.k").write_text(text, encoding="utf-8")
+            return IG.analyze_impact_run(str(d), {"impact": {}})
+        r0 = gate(src)
+        s0 = r0.get("impactor_sections", {}).get("3", {})
+        check("실제 DWI 덱: 충격추 파트 3 ELFORM 1·탄성(*MAT_ELASTIC_TITLE) → ⚠️ 한 줄(막지 않음 — reject 에 없다)",
+              s0.get("elform") == 1 and s0.get("rigid") is False and any("ELFORM 1" in w for w in r0["warn"])
+              and not any("ELFORM" in x for x in r0["reject"]), json.dumps(r0.get("impactor_sections"), ensure_ascii=False))
+        summ = IG.impactor_summary(r0) or ""
+        check("요약 한 줄: 파트 3 ELFORM 1 탄성 · d3plot 간격", "파트 3 ELFORM 1 탄성" in summ and "d3plot 간격" in summ, summ)
+        # 파트 3 단면 ELFORM 13 으로 → ⚠️ 없음
+        t13 = src.replace("ImpactorSection\n         3         1", "ImpactorSection\n         3        13", 1)
+        r13 = gate(t13)
+        check("단면 ELFORM 13 → ELFORM 경고 없음", t13 != src and r13["impactor_sections"]["3"]["elform"] == 13
+              and not any("ELFORM" in w for w in r13["warn"]), r13["warn"])
+        # 파트 3 재질을 덱의 *MAT_RIGID(MID 3)로 → 강체, 경고 없음
+        lines = src.splitlines(True)
+        part3 = next((i for i, ln in enumerate(lines) if ln[:10].strip() == "3" and ln[10:20].strip() == "3"
+                      and ln[20:30].strip() == "2"), None)        # *PART 카드 PID 3·SECID 3·MID 2
+        if part3 is not None:
+            lines2 = list(lines)
+            lines2[part3] = lines[part3][:20] + f"{3:>10}" + lines[part3][30:]
+            rr = gate("".join(lines2))
+            check("충격추 재질을 덱 *MAT_RIGID 로(MaterialIDImpactor 가 하는 일) → 강체, ELFORM 경고 없음",
+                  rr["impactor_sections"]["3"]["rigid"] is True and not any("ELFORM" in w for w in rr["warn"]),
+                  rr.get("impactor_sections"))
+        else:
+            check("실제 DWI 덱에서 파트 3 카드(SECID 3·MID 2)를 찾는다", False)
+    h = kcr_help("IMPACT") + kcr_help("drop_weight_impact")
+    check("도움말 IMPACT·drop_weight_impact 에 material_id·rigid_body·elform·d3plot_dt",
+          all(k in h for k in ("material_id", "rigid_body", "elform", "d3plot_dt", "MaterialIDImpactorFront")), h[-600:])
+
+
 TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254, "A256": test_a256,
-         "A250": test_a250}
+         "A250": test_a250, "A252": test_a252}
 
 
 def main():

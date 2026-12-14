@@ -441,7 +441,7 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
            "true 면 KMM 모드 블록 키 KeepDeckDatabase·KeepDeckEndTime 을 넘긴다 — 덱에 있는 *DATABASE_* 카드(NODOUT·ELOUT·NCFORC·"
            "BINARY_D3PLOT·INTFOR)·*CONTROL_TERMINATION ENDTIM 을 모든 칸 그대로 두고 없는 것만 시나리오 값(dt·tFinal). 기본(줄 없음)은 "
            "예전 그대로 KMM 이 시나리오 dt·tFinal 로 바꾼다. DROP(누적·large-scale·배치)·IMPACT(impact.keep_deck_* 가 앞선다)·"
-           "drop_weight_impact 에 걸린다. 그 키를 읽는 KMM 판(다음 판)에서만 뜻이 있다 — 옛 KMM 은 줄을 무시하거나 잘못 읽는다"),
+           "drop_weight_impact 에 걸린다. 그 키를 읽는 KMM 판(다음 판)에서만 뜻이 있다 — 옛 KMM 은 줄을 무시한다(충격 블록은 tFinal·dt 줄 앞에 써 옛 KMM 이 dt 로 잘못 읽어도 뒤 dt 줄이 덮는다)"),
          K("postprocess.hotspot_clusters (+ hotspot_top_percent·hotspot_distance_factor·hotspot_min_elements·hotspot_max_clusters·hotspot_criterion·hotspot_time_aggregate)",
            "bool / 수 / 문자", "false", "DOE 마다 deep report 에 핫스팟 군집. 기준 7종(von_mises·max_principal·min_principal·max_shear·x/y/z_tension), 시간 집계 3종 (--help postprocess_json)"),
          K("postprocess.hotspot_part", "정수 · 목록 · \"12,15\"", "전 파트", "전각도 리포트의 핫스팟 군집을 이 파트로만"),
@@ -514,13 +514,20 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
          K("position_source.face", "문자", "-", "sites.csv 의 face 칸(TOP·BOT) — 표시만"),
          K("simulation_params.impact.type", "Sphere | cylinder", "Sphere", "충격추 형상"),
          K("simulation_params.impact.dimension", "실수", "0.008 (mm 덱 8)", "구 반지름 — 없으면 prepare 가 덱 단위계로"),
-         K("simulation_params.impact.cylinder_stages", "배열", "-", "[front, back] 또는 [front, mid, back]. 각 role, diameter, outer_diameter(front), height, density, youngs_modulus, poisson"),
+         K("simulation_params.impact.cylinder_stages", "배열", "-", "[front, back] 또는 [front, mid, back]. 각 role, diameter, outer_diameter(front), height, density, youngs_modulus, poisson, material_id"),
          K("simulation_params.impact.height", "실수", "0.5 (mm 덱 500)", "낙하 높이 (모델 단위) — 없으면 prepare 가 덱 단위계로"),
          K("simulation_params.impact.gravity", "실수", "재질 밀도로 판정", "자유낙하 g (모델 단위, --help units)"),
          K("simulation_params.impact.mesh_size / offset_distance", "실수", "미지정 → KMM 이 치수로 정함 / 1e-5", "충격추 요소 크기 / 초기 간격"),
          K("simulation_params.impact.dimension_damper", "[폭,높이,길이]", "미지정 → KMM 이 단위계로 정함", "댐퍼 보 치수 (ton-mm-s 1,1,1 / SI 0.001×3)"),
          K("simulation_params.impact.density / youngs_modulus / poisson_ratio", "실수", "7.85e-9 / 2.01e5 / 0.3", "구 재질 (실린더는 stage 값 우선, back 단 = 본체)"),
          K("simulation_params.impact.tFinal / dt / dtmin", "실수", "0.001 / 1e-6 / - (시간 ms 덱 1 / 0.001)", "시간"),
+         K("simulation_params.impact.material_id", "정수", "없음(새 재질)",
+           "충격추 본체 재질을 덱 재질 MID 로(KMM MaterialIDImpactor — 덱 *MAT_RIGID 도 된다). 실린더 단이면 본체 = 뒤 단 — "
+           "cylinder_stages[-1].material_id 가 앞서고, 앞 단·가운데 단 material_id 는 MaterialIDImpactorFront·Mid"),
+         K("simulation_params.impact.rigid_body / elform", "bool / 정수", "false / 없음(KMM 기본 — 탄성·ELFORM 1)",
+           "충격추를 강체로(KMM ImpactorRigidBody) · 충격추 솔리드 ELFORM(KMM ImpactorElform — 사면체 10·13). 기본 바꿈은 B61"),
+         K("simulation_params.impact.d3plot_dt", "실수", "없음(dt 하나)",
+           "d3plot 간격만 따로(KMM D3plotDt) — 이력 *DATABASE_*(NODOUT·ELOUT·NCFORC·INTFOR) 간격은 dt 그대로"),
          K("simulation_params.impact.keep_deck_database / keep_deck_endtime", "bool", "simulation_params 값",
            "덱 *DATABASE_*·ENDTIM 을 그대로(KMM KeepDeckDatabase·KeepDeckEndTime — --help DROP 의 같은 키). 이 IMPACT 단계에서 "
            "simulation_params.keep_deck_* 보다 앞선다"),
@@ -531,7 +538,10 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
             "impact 에 적고 알린다(mm 덱: 높이 500·반지름 8, 시간 ms 덱: dt 0.001·tFinal 1, 기록 simulation_params.impact_unit_defaults). "
             "SI 덱·단위계 모름이면 SI 크기 그대로. 재질 기본값(밀도 7.85e-9·E 2.01e5·벽 1e-9·1e4)은 mm-t-s 크기 — 다른 단위계면 알리기만 한다. "
             "dt 가 d3plot·ELOUT·NODOUT·INTFOR 간격",
-            "제출 전 관문: KooChainRun prepare scenario.json --check-impact [--sample N|all] — 충격추 요소(몸통 0 거절)·질량·VZ 대 √(2gh)·자리 오차·접촉 겹침·상태 수"],
+            "제출 전 관문: KooChainRun prepare scenario.json --check-impact [--sample N|all] — 충격추 요소(몸통 0 거절)·질량·VZ 대 √(2gh)·자리 오차·접촉 겹침·상태 수"
+            " · 충격추 파트마다 ELFORM·강체 여부와 d3plot 간격(한 줄 + impact_gate.csv impactor_elform·impactor_rigid) — 탄성 재질에 ELFORM 1 이면 ⚠️ 만",
+            "material_id·rigid_body·elform·d3plot_dt·keep_deck_* 는 그 키를 읽는 KMM 판(다음 판)에서만 뜻이 있다. 줄은 tFinal·dt 줄 앞에 써서, "
+            "옛 KMM 이 D3plotDt·KeepDeckEndTime 을 글자 조각 'dt' 로 잘못 읽어도 뒤 dt 줄이 덮는다(옛 KMM 에선 무시되는 셈)"],
      examples=[
          Example("반지름 8 mm 강구, 80×80 영역 3×3 위치, 500 mm 낙하", IMP_SPHERE,
                  verify={"kind": "cumulative", "doe_count": 9, "modes": ["IMPACT"], "step": 1,
@@ -754,7 +764,9 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
      when=["기존 drop_weight_impact 설정을 이어 쓸 때. 새 작업은 IMPACT 시나리오 권장"],
      syntax=['최상위 "mode": "drop_weight_impact"', "model_file / output_dir / simulation_params.impactor·locations·wall / environment"],
      keys=[
-         K("simulation_params.impactor", "객체", "-", "type(Sphere|Cylinder), radius, height, density, youngs_modulus, poisson_ratio"),
+         K("simulation_params.impactor", "객체", "-", "type(Sphere|Cylinder), radius, height, density, youngs_modulus, poisson_ratio, "
+           "material_id·rigid_body·elform·d3plot_dt(--help IMPACT 의 impact 같은 키 — KMM MaterialIDImpactor·ImpactorRigidBody·"
+           "ImpactorElform·D3plotDt, 기본 없음)"),
          K("simulation_params.locations", "객체", "-", "mode(grid|list|lhs|part_center), x_count/y_count 또는 spacing, margin"),
          K("simulation_params.generation_mode", "문자", "DampingSpring", "DampingSpring | OutsideRigidPart | OutsideRigidElement"),
          K("simulation_params.boundary_distance / offset_distance", "실수", "0 / -", "강체화 반경 / 초기 간격"),

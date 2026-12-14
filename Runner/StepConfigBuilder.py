@@ -60,6 +60,44 @@ def build_keep_deck_lines(keep_database, keep_endtime) -> str:
             + ("\nKeepDeckEndTime,True" if keep_endtime is True else ""))
 
 
+def _int_text(v) -> str:
+    """정수 칸 글 — JSON 의 5.0 은 5 로(KMM KooDynaInt 는 정수 꼴을 기대한다)."""
+    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+
+
+def build_impactor_lines(imp: dict, stages=None, warn=None) -> str:
+    """충격체 키(A252 — 기본 꺼짐: 키가 없으면 "") → KMM DROP_WEIGHT_IMPACT_TEST 블록 줄("\n" 으로 시작).
+
+    material_id → MaterialIDImpactor(덱 재질 재사용 — *MAT_RIGID 도 된다). 실린더 단(stages)이면 본체 = 뒤 단이라 뒤 단 material_id 가
+    앞서고(최상위와 다르면 warn), 앞 단 → MaterialIDImpactorFront, 3단이면 가운데 단 → MaterialIDImpactorMid(kmm_catalog
+    「MaterialIDImpactor[Front|Mid]」). rigid_body true → ImpactorRigidBody,True · elform → ImpactorElform · d3plot_dt → D3plotDt
+    (d3plot 간격만 — 이력 *DATABASE_* 간격은 dt 그대로)."""
+    imp = imp or {}
+    out = []
+    body = imp.get("material_id")
+    if stages:
+        back = stages[-1] or {}
+        if back.get("material_id") is not None:
+            if body is not None and _int_text(body) != _int_text(back["material_id"]) and warn:
+                warn(f"IMPACT: cylinder_stages 뒤 단 material_id={back['material_id']} 와 impact.material_id={body} 가 다릅니다 "
+                     f"— 뒤 단 값을 씁니다 (충격추 본체 = 뒤 단)")
+            body = back["material_id"]
+        front = stages[0] or {}
+        if front.get("material_id") is not None:
+            out.append(f"MaterialIDImpactorFront,{_int_text(front['material_id'])}")
+        if len(stages) >= 3 and (stages[1] or {}).get("material_id") is not None:
+            out.append(f"MaterialIDImpactorMid,{_int_text(stages[1]['material_id'])}")
+    if body is not None:
+        out.insert(0, f"MaterialIDImpactor,{_int_text(body)}")
+    if imp.get("rigid_body") is True:
+        out.append("ImpactorRigidBody,True")
+    if imp.get("elform") is not None:
+        out.append(f"ImpactorElform,{_int_text(imp['elform'])}")
+    if imp.get("d3plot_dt") is not None:
+        out.append(f"D3plotDt,{imp['d3plot_dt']}")
+    return "".join("\n" + x for x in out)
+
+
 def build_part_translate_block(part_moves: Optional[dict], mode_id: int = 1) -> Tuple[str, str]:
     """파트 이동 DOE → (모드 선언 줄, 옵션 블록) 두 조각을 만든다.
 

@@ -10,6 +10,7 @@ SI 크기 기본값: 모델이 mm 단위계인데 height·dimension·dt·tFinal 
   - 충격추 질량(요소 부피 × 밀도) 대 설계(구·원통 단) — 큰 차이만 경고(메시가 원을 깎아 몇 % 작게 나온다)
   - 초기 속도 |v| 대 √(2gh)(g 는 impact.gravity, 없으면 덱 단위계의 g — mm 면 9810) — 1 % 넘게 다르면 거절
   - 자리 오차(충격추 부피 중심 대 LocationX·Y) · 충격추 접촉이 전역 접촉과 겹치는지(경고) · d3plot 간격·상태 수·예상 크기(어림)
+  - 충격추 파트마다 ELFORM·강체 여부(재질 *MAT_RIGID) — 탄성 재질에 ELFORM 1 이면 경고만(A252, impact.elform·rigid_body·material_id)
 """
 import csv
 import difflib
@@ -23,8 +24,9 @@ from typing import Any, Dict, List, Optional
 # 러너 IMPACT 갈래(CumulativeScenarioRunner._create_step_config)가 읽는 키
 IMPACT_KEYS = {"height", "type", "dimension", "cylinder_stages", "mesh_size", "dimension_damper", "density",
                "youngs_modulus", "poisson_ratio", "poisson", "tFinal", "dt", "offset_distance", "gravity", "dtmin",
-               "keep_deck_database", "keep_deck_endtime"}
-STAGE_KEYS = {"role", "diameter", "outer_diameter", "height", "density", "youngs_modulus", "poisson", "poisson_ratio"}
+               "keep_deck_database", "keep_deck_endtime", "material_id", "rigid_body", "elform", "d3plot_dt"}
+STAGE_KEYS = {"role", "diameter", "outer_diameter", "height", "density", "youngs_modulus", "poisson", "poisson_ratio",
+              "material_id"}
 RUNNER_DEFAULTS = {"height": 0.5, "dimension": 0.008, "dt": 1e-6, "tFinal": 0.001}
 
 # A81(사용자 결정 B04) — 러너 기본값 가운데 SI 크기인 넷(길이 m: height·dimension, 시간 s: dt·tFinal)을 prepare 가 모델 덱 단위계로
@@ -316,6 +318,21 @@ def analyze_impact_run(run_dir: str, sim_params: Dict[str, Any], gravity_cfg: Op
     elif sum(1 for t in touching if t["global"]) > KMM_STD_ALL_CONTACTS:
         row["warn"].append(f"「전부」형 접촉 {sum(1 for t in touching if t['global'])}장이 충격추를 덮는다(KMM 표준 {KMM_STD_ALL_CONTACTS}장보다 많다) — "
                            f"겹친 접촉은 가짜 에너지를 낸다")
+    # 충격체 ELFORM·강체(A252) — 탄성 재질에 ELFORM 1(KMM 기본 — gmsh 사면체)이면 ⚠️ 만(막지 않는다)
+    secs = info.get("sections") or {}
+    row["impactor_sections"] = {}
+    for p in imp_pids:
+        part = info["parts"].get(str(p)) or {}
+        sec = secs.get(str(part.get("secid"))) or {}
+        mkw = (info["materials"].get(str(part.get("mid"))) or {}).get("kw")
+        rigid = bool(mkw) and mkw.startswith(("*MAT_RIGID", "*MAT_020"))
+        e = sec.get("elform")
+        if e in (None, 0) and str(sec.get("kw") or "").startswith("*SECTION_SOLID"):
+            e = 1                                      # R16 *SECTION_SOLID ELFORM 빈 칸 = 1
+        row["impactor_sections"][str(p)] = {"elform": e, "section_kw": sec.get("kw"), "material_kw": mkw, "rigid": rigid}
+        if not rigid and e == 1:
+            row["warn"].append(f"충격추 파트 {p} 가 탄성 재질({mkw or '?'})에 ELFORM 1 — 사면체 메시면 ELFORM 10·13(impact.elform) "
+                               f"또는 강체(impact.rigid_body·impact.material_id 로 덱 *MAT_RIGID)를 고려")
     # 출력 간격·크기
     row["d3plot_dt"], row["endtim"] = info.get("d3plot_dt"), info.get("endtim")
     if info.get("d3plot_dt") and info.get("endtim"):
@@ -324,6 +341,17 @@ def analyze_impact_run(run_dir: str, sim_params: Dict[str, Any], gravity_cfg: Op
         row["est_size_gb"] = round(states * state_bytes_estimate(info) / 1024 ** 3, 2)
     row["verdict"] = "reject" if row["reject"] else ("warn" if row["warn"] else "pass")
     return row
+
+
+def impactor_summary(row: Dict[str, Any]) -> Optional[str]:
+    """관문 줄 하나의 충격추 단면·재질·d3plot 간격 한 줄(A252) — 충격추를 못 찾았으면 None."""
+    isec = row.get("impactor_sections") or {}
+    if not isec:
+        return None
+    parts = " · ".join(f"파트 {p} ELFORM {v.get('elform') if v.get('elform') is not None else '?'} "
+                       f"{'강체' if v.get('rigid') else '탄성'}({v.get('material_kw') or '?'})" for p, v in isec.items())
+    st = f"(상태 {row['states']})" if row.get("states") else ""
+    return f"충격추 {parts} · d3plot 간격 {row.get('d3plot_dt') if row.get('d3plot_dt') is not None else '?'}{st}"
 
 
 def _to_g(mass, units):
@@ -397,13 +425,15 @@ def run_impact_gate(config_path: str, sample="5", out_dir: Optional[str] = None,
     with open(os.path.join(gate_dir, "impact_gate.csv"), "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["doe", "site", "verdict", "impactor_elems", "impactor_mass_g", "vz", "vz_expected", "pos_err",
-                    "contact_cards", "d3plot_dt", "states", "est_size_gb", "reasons", "run_dir"])
+                    "contact_cards", "d3plot_dt", "states", "est_size_gb", "reasons", "run_dir", "impactor_elform", "impactor_rigid"])
         for r in rows:
+            isec = r.get("impactor_sections") or {}
             w.writerow([r.get("doe"), r.get("site"), r.get("verdict"), json.dumps(r.get("impactor_elems")),
                         r.get("impactor_mass_g"), r.get("vz"), r.get("vz_expected"), r.get("pos_err"),
                         ";".join(f"{c['kw']}#{c.get('cid')}" for c in r.get("contact_cards") or []), r.get("d3plot_dt"),
                         r.get("states"), r.get("est_size_gb"), " | ".join((r.get("reject") or []) + (r.get("warn") or [])),
-                        r.get("run_dir")])
+                        r.get("run_dir"), json.dumps({p: v["elform"] for p, v in isec.items()}),
+                        json.dumps({p: v["rigid"] for p, v in isec.items()})])
     return res
 
 

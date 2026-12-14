@@ -582,10 +582,17 @@ def _write_dwi_step_config(config_path, model_file, output_dir,
         if valid:
             lines.append("*PreserveIncludes")
             lines.extend(valid)
+    # 충격체 재질 번호(덱 재질 — *MAT_RIGID 도)·강체·ELFORM·d3plot 간격(impactor.material_id·rigid_body·elform·d3plot_dt — A252)과
+    # 덱 *DATABASE_*·ENDTIM 그대로(simulation_params.keep_deck_database·keep_deck_endtime — A250·A255). 키가 없으면 줄 없음.
+    # DT 줄 앞에 둔다 — 옛 KMM 은 이 블록 키를 글자 조각으로 견줘 D3plotDt·KeepDeckEndTime 을 'dt' 로 읽는데, 뒤 DT 줄이 덮는다
+    from Runner.StepConfigBuilder import build_keep_deck_lines, build_impactor_lines
+    new_key_lines = (build_impactor_lines(impactor) + build_keep_deck_lines(
+        sim_params.get("keep_deck_database"), sim_params.get("keep_deck_endtime"))).split("\n")[1:]
     lines.extend([
         "*Mode",
         "DROP_WEIGHT_IMPACT_TEST,1",
         "**DropWeightImpactTest,1",
+        *new_key_lines,
         f"TFinal,{tFinal}",
         f"DT,{dt}",
         f"LocationX,{loc_x}",
@@ -634,10 +641,6 @@ def _write_dwi_step_config(config_path, model_file, output_dir,
         f"PoissonRatioWall,{wall_nu}",
         f"DensityWall,{wall_density}",
     ])
-
-    # 덱 *DATABASE_*·ENDTIM 그대로(simulation_params.keep_deck_database·keep_deck_endtime — A250·A255, 기본 꺼짐이면 줄 없음)
-    from Runner.StepConfigBuilder import build_keep_deck_lines
-    lines.extend(build_keep_deck_lines(sim_params.get("keep_deck_database"), sim_params.get("keep_deck_endtime")).split("\n")[1:])
 
     lines.append("**EndDropWeightImpactTest")
     lines.append("*End")

@@ -2237,10 +2237,18 @@ class CumulativeScenarioRunner:
                 )
 
             # 파트 이동 DOE — 이동 모드를 앞 번호로 선언 (없으면 두 조각 모두 빈 문자열)
-            from Runner.StepConfigBuilder import build_part_translate_block
+            from Runner.StepConfigBuilder import build_part_translate_block, build_impactor_lines
             pt_decl, pt_block = build_part_translate_block(
                 self._get_doe_part_moves(doe_index, step_num), mode_id=1)
             dwit_mode_id = 2 if pt_decl else 1
+            # 충격체 재질 번호(덱 재질 — *MAT_RIGID 도)·강체·ELFORM·d3plot 간격(A252 — 기본 꺼짐: 키가 없으면 줄이 없다)
+            impactor_block = build_impactor_lines(
+                impact_params, cyl_stages if (cyl_stages and impactor_type.lower() == "cylinder") else None,
+                warn=logging.warning)
+            # 새 KMM 키 줄(충격체·덱 그대로 — A252·A250·A255)은 tFinal·dt 줄 앞에 둔다. 옛 KMM(v143 까지)의 이 블록 읽기는 키를 글자
+            # 조각으로 견줘 D3plotDt·KeepDeckEndTime 을 'dt' 로 잘못 읽는다 — 뒤에 오는 진짜 dt 줄이 그 값을 덮어 옛 KMM 에서도 dt 가
+            # 그대로다(새 KMM 은 제 키로 읽는다). 키가 없으면 "" 라 바이트 그대로
+            new_key_lines = "".join(ln + "\n" for ln in (impactor_block + keep_block).split("\n")[1:])
 
             config_content = f"""*Inputfile
 {model_file}
@@ -2269,9 +2277,9 @@ PoissonRatioWall,{wall_params.get('poisson_ratio', 0.3)}
 WallNumX,{wall_params.get('num_x', 10)}
 WallNumY,{wall_params.get('num_y', 10)}
 WallNumZ,{wall_params.get('num_z', 10)}
-tFinal,{impact_params.get('tFinal', 0.001)}
+{new_key_lines}tFinal,{impact_params.get('tFinal', 0.001)}
 dt,{impact_params.get('dt', 1e-6)}
-OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{thermal_carry_block}{dr_block}{dtmin_block}{keep_block}
+OffsetDistance,{impact_params.get('offset_distance', 0.00001)}{gravity_block}{thermal_carry_block}{dr_block}{dtmin_block}
 **EndDropWeightImpactTest
 *End
 """

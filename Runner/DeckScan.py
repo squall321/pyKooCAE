@@ -64,7 +64,7 @@ class _Scanner:
         self.info = DeckInfo(
             files=[], includes=[], total_lines=0, keywords={}, nodes=0,
             elements={k: 0 for k in _ELEM_KINDS.values()}, elements_by_part={}, elements_by_kind_part={},
-            parts={}, materials={}, part_sets={}, initial_velocities=[], endtim=None,
+            parts={}, materials={}, sections={}, part_sets={}, initial_velocities=[], endtim=None,
             d3plot_dt=None, contacts=[], uncertain=[], i10=False, units=None, gravity=None)
         self.collect_parts = set(collect_parts or [])
         self.node_xyz = {}          # collect_parts 가 있을 때만: 그 파트 요소의 절점 좌표
@@ -196,6 +196,9 @@ class _Scanner:
             return
         if base_kw.startswith("*MAT_") and not base_kw.startswith(("*MAT_ADD_", "*MAT_THERMAL")):
             self._material(base_kw, data)
+            return
+        if base_kw.startswith("*SECTION_"):
+            self._section(base_kw, data, wide)
             return
         if base_kw.startswith("*SET_PART_LIST"):
             self._part_set(base_kw, data)
@@ -376,6 +379,29 @@ class _Scanner:
         if mid is not None:
             self.info["materials"][str(mid)] = {"kw": kw, "density": rho}
 
+    def _section(self, kw, data, wide):
+        """*SECTION_* → sections[SECID] = {kw, elform}(ELFORM 빈 칸은 None — R16 기본은 솔리드 1·셸 2). 블록의 첫 단면은 늘 읽고,
+        옵션 없는 *SECTION_SOLID(·_TITLE)만 블록 안 나머지도 읽는다(단면마다 카드 한 줄 — ELFORM 101~ 사용자 요소는 줄이 더 있어
+        거기서 멈춘다). 셸·두꺼운 셸·보는 카드 수가 칸 값에 달려 첫 단면만(A252 충격체 ELFORM 판정 — KMM 은 단면마다 블록 하나)."""
+        title = kw.endswith("_TITLE")
+        opts = set(kw.split("_")[2:]) - {"TITLE"}
+        solid_run = kw.startswith("*SECTION_SOLID") and not opts
+        width = 20 if wide else 10
+        i = 0
+        while True:
+            k = i + (1 if title else 0)
+            if k >= len(data):
+                return
+            f = self.fields(data[k], width, 2)
+            secid = _int(f[0])
+            if secid is None:
+                return
+            elform = _int(f[1]) if len(f) > 1 else None
+            self.info["sections"][str(secid)] = {"kw": kw, "elform": elform}
+            if not solid_run or (elform is not None and elform >= 101):
+                return
+            i = k + 1
+
     def _part_set(self, kw, data):
         if not data:
             return
@@ -462,7 +488,7 @@ def scan_deck(path: str, collect_parts=None) -> DeckInfo:
     """덱(과 include)을 훑는다. collect_parts=[pid,…] 를 주면 그 파트 요소의 절점 좌표를 `part_xyz` 로 준다.
 
     결과 칸: files·includes(written·path·exists·relative·parent·lines)·total_lines·keywords·nodes·elements(종류별)·
-    elements_by_part·elements_by_kind_part(종류 → 파트 → 수)·parts·materials·part_sets·initial_velocities·endtim·d3plot_dt·
+    elements_by_part·elements_by_kind_part(종류 → 파트 → 수)·parts·materials·sections·part_sets·initial_velocities·endtim·d3plot_dt·
     contacts·uncertain·i10·units·gravity
     collect_parts 없이 같은 덱을 다시 부르면 훑은 파일이 그대로일 때 앞 결과의 사본을 준다(A47).
     """
