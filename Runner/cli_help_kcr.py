@@ -435,7 +435,9 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
          K("simulation_params.tied_options", "객체", "{}", "Tied 접촉 옵션 (예: ConvertToSegment: true)"),
          K("simulation_params.control_timestep / control_hourglass", "객체", "{}", "*CONTROL_TIMESTEP(DT2MS 등) / *CONTROL_HOURGLASS 덮어쓰기"),
          K("simulation_params.dynamic_relaxation", "bool | 객체", "false", "누적 스텝 사이 DR (nrcyck, drtol, drfctr, drterm)"),
-         K("simulation_params.dtmin", "실수", "1e-10 (DR 이면 0.01)", "CONTROL_TERMINATION DTMIN"),
+         K("simulation_params.dtmin", "실수", "없음 — 덱 값 그대로 (DR 이면 0.01)",
+           "*CONTROL_TERMINATION DTMIN. 주면 그 값으로 덮는다. 주지 않고 dynamic_relaxation 도 꺼져 있으면 DTMIN 줄을 넘기지 않아 덱의 "
+           "DTMIN 이 그대로 남는다(덱에 *CONTROL_TERMINATION 이 없을 때만 KMM 이 1e-10 으로 만든다). IMPACT 는 impact.dtmin 이 앞선다"),
          K("simulation_params.non_reflecting_boundary / include_wall_in_general", "bool", "false", "바닥판 옵션"),
          K("simulation_params.keep_deck_database / keep_deck_endtime", "bool", "false / false",
            "true 면 KMM 모드 블록 키 KeepDeckDatabase·KeepDeckEndTime 을 넘긴다 — 덱에 있는 *DATABASE_* 카드(NODOUT·ELOUT·NCFORC·"
@@ -520,7 +522,8 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
          K("simulation_params.impact.mesh_size / offset_distance", "실수", "미지정 → KMM 이 치수로 정함 / 1e-5", "충격추 요소 크기 / 초기 간격"),
          K("simulation_params.impact.dimension_damper", "[폭,높이,길이]", "미지정 → KMM 이 단위계로 정함", "댐퍼 보 치수 (ton-mm-s 1,1,1 / SI 0.001×3)"),
          K("simulation_params.impact.density / youngs_modulus / poisson_ratio", "실수", "7.85e-9 / 2.01e5 / 0.3", "구 재질 (실린더는 stage 값 우선, back 단 = 본체)"),
-         K("simulation_params.impact.tFinal / dt / dtmin", "실수", "0.001 / 1e-6 / - (시간 ms 덱 1 / 0.001)", "시간"),
+         K("simulation_params.impact.tFinal / dt / dtmin", "실수", "0.001 / 1e-6 / 덱 값 그대로 (시간 ms 덱 1 / 0.001)",
+           "시간. dtmin 은 simulation_params.dtmin 보다 앞서고, 둘 다 없고 DR 도 꺼져 있으면 덱 DTMIN 이 그대로"),
          K("simulation_params.impact.material_id", "정수", "없음(새 재질)",
            "충격추 본체 재질을 덱 재질 MID 로(KMM MaterialIDImpactor — 덱 *MAT_RIGID 도 된다). 실린더 단이면 본체 = 뒤 단 — "
            "cylinder_stages[-1].material_id 가 앞서고, 앞 단·가운데 단 material_id 는 MaterialIDImpactorFront·Mid"),

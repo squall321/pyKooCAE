@@ -38,6 +38,8 @@
          MaterialIDImpactor[Front|Mid]·ImpactorRigidBody·ImpactorElform·D3plotDt(drop_weight_impact 는 impactor 같은 키), ImpactGate
          허용 키. prepare --check-impact(analyze_impact_run)가 충격추 파트마다 ELFORM·강체 여부·d3plot 간격 — 실제 DWI 덱(탄성·
          ELFORM 1)에서 ⚠️ 한 줄(reject 아님), 단면 ELFORM 13·덱 *MAT_RIGID 면 경고 없음
+  [A255] 도움말·매뉴얼 dtmin 기본값 「1e-10 (DR 이면 0.01)」 이 덱 DTMIN 을 늘 덮는 것처럼 읽혔다 — dtmin·impact.dtmin 이 없고 DR 도
+         꺼지면 DTMIN 줄이 없어 덱 값이 살아남는다(build_dtmin_line — 동작은 그대로) → 「없음 — 덱 값 그대로 (DR 이면 0.01)」
 """
 import contextlib
 import hashlib
@@ -904,8 +906,24 @@ def test_a252():
           all(k in h for k in ("material_id", "rigid_body", "elform", "d3plot_dt", "MaterialIDImpactorFront")), h[-600:])
 
 
+# ══ [A255] dtmin 도움말 — 덱 DTMIN 이 살아남는 경우 ═══════════════════════════════════════════════════════
+def test_a255():
+    print("[A255] KooChainRun --help 의 dtmin 「1e-10 (DR 이면 0.01)」 이 덱 DTMIN 을 늘 덮는 것처럼 읽힘 → 실제 동작대로")
+    from Runner.StepConfigBuilder import build_dtmin_line
+    check("동작(바뀌지 않음): dtmin·DR 없음 → DTMIN 줄 없음(덱 값 그대로), DR → 0.01, 주면 그 값",
+          build_dtmin_line(None, {}) == "" and build_dtmin_line(None, {"dynamic_relaxation": True}) == "\nDTMIN,0.01"
+          and build_dtmin_line(0.001, {}) == "\nDTMIN,0.001")
+    h = kcr_help("DROP")
+    ln = line_with(h, "simulation_params.dtmin")
+    check("--help DROP 의 dtmin 기본값이 「덱 값 그대로 (DR 이면 0.01)」 이고 「1e-10 (DR 이면 0.01)」 이 없다",
+          "1e-10 (DR 이면 0.01)" not in h and "덱 값 그대로" in ln and "DR 이면 0.01" in ln, ln)
+    man = (ROOT / "docs/manual/01_KooChainRun/scenarios/scenario_reference.md").read_text(encoding="utf-8")
+    check("매뉴얼 DROP 표 dtmin 행도 같은 뜻", "| `dtmin` | 없음 — 덱 값 그대로 (DR 이면 0.01) |" in man
+          and "1e-10 (비-DR)" not in man)
+
+
 TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254, "A256": test_a256,
-         "A250": test_a250, "A252": test_a252}
+         "A250": test_a250, "A252": test_a252, "A255": test_a255}
 
 
 def main():
