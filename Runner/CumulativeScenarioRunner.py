@@ -491,7 +491,7 @@ class LSDynaSolverRunner:
             → Slurm이 직접 프로세스 spawn, 호스트 MPI 불필요
 
         멀티노드 + mpirun (nodes_per_job >= 2, mpi_launcher == "mpirun"):
-            mpirun -np {ncpu} -hostfile $SLURM_NODEFILE apptainer exec ... lsdyna i=... memory=...
+            mpirun -np {ncpu} -hostfile <SLURM_NODEFILE 또는 실행 폴더 slurm_hostfile> apptainer exec ... lsdyna i=... memory=...
             → 호스트 MPI 필요, MPI가 apptainer 바깥에서 실행
 
         단일노드 (nodes_per_job == 1):
@@ -520,10 +520,18 @@ class LSDynaSolverRunner:
                 ])
             else:
                 # mpirun 방식: 호스트 MPI가 프로세스 spawn
-                # mpirun -np {ncpu} -hostfile $SLURM_NODEFILE apptainer exec ... lsdyna i=... memory=...
+                # mpirun -np {ncpu} -hostfile <호스트 파일> apptainer exec ... lsdyna i=... memory=...
+                # 호스트 파일 — Slurm 은 SLURM_NODEFILE 을 넣지 않는다. 예전엔 없으면 /dev/null 이었다. 비지 않은 SLURM_NODEFILE 이 있으면
+                # 그것, 없으면 scontrol show hostnames $SLURM_JOB_NODELIST 로 실행 폴더에 slurm_hostfile(Runner/MpiLaunch)
+                from Runner.MpiLaunch import slurm_hostfile
+                hostfile, note = slurm_hostfile(working_dir)
+                if hostfile is None:
+                    logging.error(note)
+                    return False
+                logging.info(note)
                 cmd = [
                     self.mpi_path, "-np", str(self.ncpu),
-                    "-hostfile", os.environ.get("SLURM_NODEFILE", "/dev/null"),
+                    "-hostfile", hostfile,
                 ]
                 if appt_args:
                     cmd.extend(appt_args)

@@ -887,15 +887,19 @@ class LargeScaleDOEManager:
                         )
                 else:
                     # mpirun 방식: 호스트 MPI가 프로세스 spawn
-                    # mpirun -np {ncpu} -hostfile $SLURM_NODEFILE apptainer exec ... lsdyna i=... memory=...
+                    # mpirun -np {ncpu} -hostfile "$KCR_HOSTFILE" apptainer exec ... lsdyna i=... memory=...
+                    # 호스트 파일 — Slurm 은 SLURM_NODEFILE 을 넣지 않는다(예전 -hostfile $SLURM_NODEFILE 은 빈 값이라 다음 낱말을 파일로
+                    # 먹었다). 비지 않은 SLURM_NODEFILE 이 있으면 그것, 없으면 scontrol show hostnames 로 실행 폴더에(Runner/MpiLaunch)
+                    from Runner.MpiLaunch import HOSTFILE_SH
+                    f.write(HOSTFILE_SH)
                     if appt_prefix:
                         lsdyna_cmd = (
-                            f'{self.mpi_path} -np {total_ncpu} -hostfile $SLURM_NODEFILE '
+                            f'{self.mpi_path} -np {total_ncpu} -hostfile "$KCR_HOSTFILE" '
                             f'{appt_prefix} {self.lsdyna_path} i="$OUTPUT_K" memory={self.lsdyna_memory}'
                         )
                     else:
                         lsdyna_cmd = (
-                            f'{self.mpi_path} -np {total_ncpu} -hostfile $SLURM_NODEFILE '
+                            f'{self.mpi_path} -np {total_ncpu} -hostfile "$KCR_HOSTFILE" '
                             f'{self.lsdyna_path} i="$OUTPUT_K" memory={self.lsdyna_memory}'
                         )
             else:

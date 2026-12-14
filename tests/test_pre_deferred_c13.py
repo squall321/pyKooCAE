@@ -16,6 +16,11 @@
          바이트: None·스칼라 목록·정수 칸 실수가 없는 설정은 고치기 전과 같다(GOLDEN)
   [A253] 노드 2 이상 + mpi_launcher srun 이면 누적 러너·large-scale 배열이 srun --mpi=pmi2 고정 → environment.srun_mpi(기본 pmi2 —
          바이트 그대로, pmix 등, 쓸 수 없는 값은 ⚠️ 뒤 pmi2). 가짜 srun 이 받은 인자·배열 스크립트 줄, 도움말·매뉴얼에 MPI 키 넷
+  [HOSTFILE] 노드 2 이상 mpirun 길이 -hostfile $SLURM_NODEFILE(누적 러너는 없으면 /dev/null) — Slurm 23.11 은 SLURM_NODEFILE 을 넣지
+         않는다(sbatch 맨 페이지 출력 환경 변수는 SLURM_JOB_NODELIST·SLURM_NODELIST, slurm.conf Prolog 없음). 비지 않은 SLURM_NODEFILE 이
+         있으면 그것, 없으면 scontrol show hostnames "$SLURM_JOB_NODELIST" 로 실행 폴더 slurm_hostfile, 못 만들면 실패. 판정: 가짜
+         scontrol·mpirun 인자·파일 내용, 배열 스크립트 블록을 bash 로 셋(만듦·SLURM_NODEFILE·실패), bash -n, 고치기 전 나무와 차이는 그
+         블록과 -hostfile 낱말뿐, 단일 노드·srun 실행 인자·단일 노드 배열 스크립트 바이트 그대로(GOLDEN)
 """
 import contextlib
 import hashlib
@@ -63,6 +68,9 @@ GOLDEN = {   # 고치기 전 나무(c13_base = 9e61d49d)에서 --print-golden �
     "a248:restack": "a21a445a101caee88292c49a031b4e61e9b92d458fb58959e11205860337cc35",
     "a248:matdb_fb": "12f7f12b49a82af7be854d353e67753b2ae12d29104d33b8531c5afbf257e7dc",
     "a253:ls_srun_default": "9acb003ebf85ad91dda778d63f44b0c2eafab4dfea9b25ad2d20f2d9866d03b7",
+    "hf:csr_single": "8d08169a175e1e24af58699b65fd0fe6b3312b6ffe68f1b5b28cdd99704deecf",
+    "hf:csr_srun": "aa76e8920e915595e7110deeb74146b346a1878c9aaa9182a67eeb123fb15d75",
+    "hf:ls_single": "62747a60685eeac310ecdd83fc32f575c28085c5098a278901952777d85a3931",
 }
 
 
@@ -430,7 +438,86 @@ def test_a253():
           all(f"| `{k}` |" in man for k in ("mpi_enabled", "mpi_launcher", "srun_mpi", "mpi_path")))
 
 
-TESTS = {"A248": test_a248, "A253": test_a253}
+# ══ [HOSTFILE] 노드 2 이상 mpirun 의 -hostfile ══════════════════════════════════════════════════════════
+BASE = Path(os.environ.get("C13_BASE") or "/data/koopark/Test_pre_deferred_20261128/c13_base")
+
+
+def hostfile_block(script):
+    """배열 스크립트에서 호스트 파일 블록(# 호스트 파일 … echo 줄)."""
+    ls = script.splitlines()
+    i = next((k for k, ln in enumerate(ls) if ln.startswith("# 호스트 파일")), None)
+    j = next((k for k, ln in enumerate(ls) if i is not None and k > i and ln.startswith('echo "  호스트 파일')), None)
+    return "\n".join(ls[i:j + 1]) + "\n" if i is not None and j is not None else ""
+
+
+def run_block(block, **environ):
+    """호스트 파일 블록을 bash 로(가짜 scontrol) → (종료 코드, 출력, 실행 폴더)."""
+    d = new_dir("hfsh")
+    with fake_path(**environ):
+        r = subprocess.run(["bash", "-c", block + 'echo "HOSTFILE=$KCR_HOSTFILE"'], cwd=d, capture_output=True, text=True,
+                           timeout=60)
+    return r.returncode, r.stdout + r.stderr, d
+
+
+def test_hostfile():
+    print("[HOSTFILE] 노드 2 이상 mpirun -hostfile — Slurm 은 SLURM_NODEFILE 을 넣지 않는다 → scontrol show hostnames")
+    multi = {"nodes_per_job": 2, "mpi_enabled": True, "mpi_launcher": "mpirun", "lsdyna_apptainer_sif": LS_SIF,
+             "mpi_path": "mpirun"}
+    calls, log, ok, d = dyna_run(multi, SLURM_NODEFILE=None, SLURM_JOB_NODELIST="node[001-002]",
+                                 C13_FAKE_HOSTS="node001,node002")
+    mp = next((c for c in calls if c[0] == "mpirun"), [])
+    hf = mp[mp.index("-hostfile") + 1] if "-hostfile" in mp else ""
+    check("누적 러너: SLURM_NODEFILE 없음 → scontrol show hostnames $SLURM_JOB_NODELIST 로 실행 폴더 slurm_hostfile",
+          ok and ["scontrol", "show", "hostnames", "node[001-002]"] in calls and hf == str(d / "slurm_hostfile")
+          and Path(hf).is_file() and Path(hf).read_text() == "node001\nnode002\n", f"{calls}\n{log[-400:]}")
+    check("  실행 줄: mpirun -np 4 -hostfile <파일> apptainer exec … <SIF> lsdyna (예전 -hostfile /dev/null)",
+          mp[:5] == ["mpirun", "-np", "4", "-hostfile", hf] and mp[5:7] == ["apptainer", "exec"] and LS_SIF in mp, mp)
+    nf = new_dir("nodefile") / "nodes"
+    nf.write_text("nodeA\nnodeB\n")
+    calls, log, ok, d = dyna_run(multi, SLURM_NODEFILE=str(nf), SLURM_JOB_NODELIST="node[001-002]", C13_FAKE_HOSTS="x")
+    mp = next((c for c in calls if c[0] == "mpirun"), [])
+    check("누적 러너: 비지 않은 SLURM_NODEFILE 이 있으면 그것(scontrol 안 부름)",
+          ok and mp[3:5] == ["-hostfile", str(nf)] and not any(c[0] == "scontrol" for c in calls), calls)
+    calls, log, ok, d = dyna_run(multi, SLURM_NODEFILE=None, SLURM_JOB_NODELIST=None, SLURM_NODELIST=None)
+    check("누적 러너: 둘 다 없음(Slurm 잡 밖) → 🔴 한 줄·단계 실패·mpirun 안 부름",
+          not ok and not any(c[0] == "mpirun" for c in calls) and "🔴" in log and "SLURM_JOB_NODELIST" in log, f"{calls} {log[-300:]}")
+    # 단일 노드·srun 길은 예전 그대로
+    calls, log, ok, d = dyna_run({"mpi_enabled": True, "lsdyna_apptainer_sif": LS_SIF}, SLURM_JOB_NODELIST="node001")
+    golden("hf:csr_single", json.dumps(calls, ensure_ascii=False).replace(str(d), "<D>"), "누적 러너 단일 노드 MPI 실행 인자 그대로(scontrol 안 부름)")
+    calls, log, ok, d = dyna_run(dict(multi, mpi_launcher="srun"), SLURM_JOB_NODELIST="node[001-002]")
+    golden("hf:csr_srun", json.dumps(calls, ensure_ascii=False).replace(str(d), "<D>"), "누적 러너 노드 2 srun 실행 인자 그대로(scontrol 안 부름)")
+
+    # large-scale 배열 스크립트
+    _, rcp, _ = ls_campaign("hf_ls_mpirun", {"nodes_per_job": 2, "mpi_launcher": "mpirun", "lsdyna_apptainer_sif": LS_SIF})
+    t = ls_script(rcp)
+    blk = hostfile_block(t)
+    check("large-scale mpirun: 호스트 파일 블록 + -hostfile \"$KCR_HOSTFILE\"(빈 $SLURM_NODEFILE 을 바로 쓰지 않는다)",
+          blk and '-hostfile "$KCR_HOSTFILE" apptainer exec' in t and "-hostfile $SLURM_NODEFILE" not in t, line_with(t, "-hostfile"))
+    r = subprocess.run(["bash", "-n"], input=t, capture_output=True, text=True)
+    check("  bash -n 통과", r.returncode == 0, r.stderr)
+    rc_, out, hd = run_block(blk, SLURM_NODEFILE=None, SLURM_JOB_NODELIST="node[003-004]", C13_FAKE_HOSTS="node003,node004")
+    check("  블록 실행: SLURM_NODEFILE 없음 → $PWD/slurm_hostfile 에 노드 둘",
+          rc_ == 0 and (hd / "slurm_hostfile").is_file() and (hd / "slurm_hostfile").read_text() == "node003\nnode004\n" and f"HOSTFILE={hd}/slurm_hostfile" in out, out)
+    rc_, out, hd = run_block(blk, SLURM_NODEFILE=str(nf), SLURM_JOB_NODELIST="x")
+    check("  블록 실행: 비지 않은 SLURM_NODEFILE → 그것", rc_ == 0 and f"HOSTFILE={nf}" in out, out)
+    rc_, out, hd = run_block(blk, SLURM_NODEFILE="", SLURM_JOB_NODELIST="x", C13_FAKE_HOSTS="")
+    check("  블록 실행: 둘 다 못 쓰면 ❌ 뒤 종료 1(LS-DYNA 안 감)", bool(blk) and rc_ == 1 and "❌" in out and "HOSTFILE=" not in out,
+          out)
+    if BASE.is_dir() and BASE != CODE:
+        b = ls_script(rcp, tree=BASE)
+        import difflib
+        rem = [ln for ln in difflib.unified_diff(b.splitlines(), t.splitlines(), lineterm="", n=0)
+               if ln.startswith(("-", "+")) and not ln.startswith(("---", "+++"))]
+        added = "\n".join(x[1:] for x in rem if x.startswith("+"))
+        check("  고치기 전 나무와 차이는 호스트 파일 블록과 -hostfile 낱말뿐",
+              all(x[1:] in blk or "-hostfile" in x for x in rem) and blk.strip() in added + "\n", rem)
+    _, rcp1, _ = ls_campaign("hf_ls_single", {"lsdyna_apptainer_sif": LS_SIF})
+    t1 = ls_script(rcp1)
+    golden("hf:ls_single", t1, "large-scale 단일 노드 배열 스크립트 그대로")
+    check("  단일 노드 스크립트에 호스트 파일 블록 없음", not hostfile_block(t1) and "scontrol show hostnames" not in t1)
+
+
+TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile}
 
 
 def main():
