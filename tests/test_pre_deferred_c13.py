@@ -25,6 +25,11 @@
          꺼짐)을 켜면 단일 노드 --env OMPI_MCA_btl=self,vader, 노드 2 이상은 랭크마다 부르는 apptainer exec 에 self,vader,tcp(srun·
          mpirun 모두 — 호스트 값은 그 스크립트가 덮는다). 사용자 lsdyna_apptainer_env 값이 이긴다, 값이 틀리거나 SIF 가 없으면 ⚠️.
          키 없음은 실행 인자·배열 스크립트 그대로(GOLDEN), 켜면 LS-DYNA 줄 하나만 달라진다(KMM 줄 그대로)
+  [A256] 배치 사전 생성(KooChainRun _prepare_batch_koomeshmodifier)이 StepConfigBuilder 와 따로 놀았다(OffsetDistance 0.1 고정, DTMIN·
+         Gravity·ThermalCarry·DR·D2R 세부·PlaneGraded/RigidWall·PreserveIncludes 없음, 재질 기본값 SI) → build_drop_attitude_common.
+         판정: 넷 시나리오에서 Fast DOE 한 파일을 DOE 마다 펴면 누적 러너 1 단계 블록과 줄마다 같다(고치기 전 나무는 넷 다 FAIL),
+         기본 배치의 고치기 전 대비 차이는 OffsetDistance 0.1 → 0.05 한 줄, 1 단계 파트 이동 DOE 면 배치 대신 일반 모드.
+         SCB 리팩터는 build_drop_attitude_config 바이트 그대로(test_kcr_endtime_presim cumulative·large_scale GOLDEN)
 """
 import contextlib
 import hashlib
@@ -579,7 +584,123 @@ def test_a254():
           "shm_btl" in h and "tcp,self" in h and "self,vader,tcp" in h, h[-1200:])
 
 
-TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254}
+# ══ [A256] 배치 사전 생성 설정 = StepConfigBuilder 줄 짓기 ═══════════════════════════════════════════════
+def load_kcr(tree=None):
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("kcr_c13", str((tree or CODE) / "KooChainRun"))
+    spec = importlib.util.spec_from_loader("kcr_c13", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def batch_text(kcr, rc):
+    """KooChainRun _prepare_batch_koomeshmodifier 의 batch_config.txt → (글 또는 None, 화면 출력)."""
+    with captured() as cap:
+        pdir, cmd = kcr._prepare_batch_koomeshmodifier(rc, rc["project"]["output_dir"], rc.get("environment", {}))
+    return (Path(pdir, "batch_config.txt").read_text(encoding="utf-8") if pdir else None), cap.stdout
+
+
+def bare_runner(rc):
+    """누적 러너 — __new__ 로 만들고 config·output_dir 만(실행 파일·잡 없이 스텝 설정만 본다)."""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    out = rc["project"]["output_dir"]
+    os.makedirs(out, exist_ok=True)
+    r = CumulativeScenarioRunner.__new__(CumulativeScenarioRunner)
+    r.config, r.output_dir, r.run_id, r.input_dir = rc, out, "t", os.path.dirname(out)
+    r.skip_koomeshmodifier, r.pregenerated_dir = False, None
+    r._get_prev_run_dir = lambda doe, step: None
+    return r
+
+
+def runner_step1(rc, doe):
+    """누적 러너가 DOE doe 의 1 단계에 쓰는 설정 글(StepConfigBuilder 경로)."""
+    r = bare_runner(rc)
+    with captured():
+        p = r._create_step_config(doe, rc["scenario"]["steps"][0])
+    t = Path(p).read_text(encoding="utf-8")
+    os.unlink(p)
+    return t
+
+
+_LISTED = {"Runid", "EulerRolling", "EulerPitching", "EulerYawing", "Height"} | {
+    f"{k}{a}" for k in ("InitialVelocity", "InitialAngularVelocity", "RigidAngularVelocity") for a in "XYZ"}
+
+
+def da_block(text):
+    ls = text.splitlines()
+    i = next(k for k, ln in enumerate(ls) if ln.startswith("**DropAttitude,"))
+    j = next(k for k, ln in enumerate(ls) if ln.startswith("**EndDropAttitude"))
+    pre = ls[ls.index(next(ln for ln in ls if ln.startswith("*Creator"))) + 1:ls.index("*Mode")]
+    return ls[i + 1:j], pre
+
+
+def batch_as_doe(text, i):
+    """Fast DOE 한 파일을 DOE i(0 부터) 하나의 블록 줄로 — 목록 줄은 i 번째 값, Runid 는 뺀다."""
+    body, pre = da_block(text)
+    out = []
+    for ln in body:
+        k, _, v = ln.partition(",")
+        if k == "Runid":
+            continue
+        out.append(f"{k},{v.split(',')[i]}" if k in _LISTED else ln)
+    return out, pre
+
+
+A256_CASES = [
+    ("기본(키 없음)", {}, {}),
+    ("간격·g·열 이월·DTMIN·DR·D2R 세부·PlaneGraded·접촉·tied·CONTROL·PreserveIncludes",
+     {"offset_distance": 0.2, "gravity": 9810.0, "thermal_carry": "hold_temperature", "dtmin": 0.001,
+      "dynamic_relaxation": {"nrcyck": 100}, "robust_contact": True, "drop_contact": {"SOFT": 2},
+      "tied_options": {"ConvertToSegment": True}, "inherit_general_contact": True, "control_timestep": {"DT2MS": -1e-7},
+      "drop_surface": {"type": "PlaneGraded", "size": [80, 80, 5], "mesh": [8, 8, 1], "num_outer_layers": 2, "ratio": 1.2,
+                       "deformable_to_rigid": {"time1": 0.0001, "lrb": 1}}},
+     {"preserve_includes": ["sub/*.k"]}),
+    ("RigidWall 바닥·재질 키 없음(SI 기본값이던 것)", {"drop_surface": {"type": "RigidWall"}, "density": None, "youngs_modulus": None}, {}),
+    ("1 단계 step_params thermal_carry", {"thermal_carry": "stress_only"}, {"step1_thermal_carry": "hold_temperature"}),
+]
+
+
+def test_a256():
+    print("[A256] 배치 사전 생성(_prepare_batch_koomeshmodifier) 설정 = 누적 러너 StepConfigBuilder 줄 짓기")
+    kcr = load_kcr()
+    base_kcr = load_kcr(BASE) if BASE.is_dir() and BASE != CODE else None
+    for k, (label, sim_extra, rc_extra) in enumerate(A256_CASES):
+        _, rcp, rc = ls_campaign(f"a256_{k}", sim_extra={kk: v for kk, v in sim_extra.items() if v is not None}, num_points=3)
+        for kk, v in sim_extra.items():
+            if v is None:
+                rc["simulation_params"].pop(kk, None)
+        if "preserve_includes" in rc_extra:
+            rc["preserve_includes"] = rc_extra["preserve_includes"]
+        if "step1_thermal_carry" in rc_extra:
+            rc["scenario"]["steps"][0].setdefault("params", {})["thermal_carry"] = rc_extra["step1_thermal_carry"]
+        bt, _ = batch_text(kcr, rc)
+        n = int(rc["scenario"]["doe_count"])
+        same, why = True, []
+        for d in range(1, n + 1):
+            got, pre_b = batch_as_doe(bt, d - 1)
+            want, pre_r = da_block(runner_step1(rc, d))
+            if got != want or pre_b != pre_r:
+                same = False
+                why.append((d, [x for x in got if x not in want], [x for x in want if x not in got], pre_b, pre_r))
+        check(f"{label}: 배치 Fast DOE 를 DOE {n} 개로 펴면 누적 러너 1 단계 블록·PreserveIncludes 와 줄마다 같다", same, why[:2])
+        if k == 0:
+            if base_kcr is not None:
+                old, _ = batch_text(base_kcr, rc)
+                ch = [(a, b) for a, b in zip(old.splitlines(), bt.splitlines()) if a != b]
+                print(f"    고치기 전 대비 기본 배치에서 바뀐 줄: {ch}")
+                check("  기본 배치: 고치기 전과 다른 줄은 OffsetDistance 하나(0.1 → 0.05), 줄 수 같음",
+                      len(old.splitlines()) == len(bt.splitlines()) and ch == [("OffsetDistance,0.1", "OffsetDistance,0.05")], ch)
+    # 파트 이동 DOE 는 배치로 못 쓴다 — 일반 모드로
+    _, rcp, rc = ls_campaign("a256_moves", num_points=2)
+    rc["scenario"]["doe_part_moves"] = {"1": {"1": {"move_name": "M1", "moves": [{"pid": 1, "dx": 1.0, "dy": 0.0, "dz": 0.0}]}}}
+    bt, out = batch_text(kcr, rc)
+    check("1 단계 파트 이동 DOE 가 있으면 배치를 만들지 않고(None) ⚠️ 한 줄 — 일반 모드(DOE 마다 PART_TRANSLATE)로",
+          bt is None and "doe_part_moves" in out and not Path(rc["project"]["output_dir"], "pregenerated").exists(), out)
+
+
+TESTS = {"A248": test_a248, "A253": test_a253, "HOSTFILE": test_hostfile, "A254": test_a254, "A256": test_a256}
 
 
 def main():

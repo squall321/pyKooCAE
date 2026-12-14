@@ -123,7 +123,7 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 | `position_source` | object | (IMPACT 전용) | 충격 위치 소스 | CumulativeDesigner.py:366 |
 | `vibration_source` | object | (VIBRATION 전용) | 진동 가진 소스 | CumulativeDesigner.py:446 |
 | `thermal_conditions` | array | (THERM 선택) | 열 조건 리스트(= DOE 수). 원소는 이름 또는 조건마다 물리값 객체 `{"name", 열 키…, "steps"}`(2-7, A57). 없으면 단일 DOE `"THERM"` | CumulativeDesigner._parse_thermal_conditions |
-| `batch_koomeshmodifier` | bool | `false` | 1-step 시나리오에서 헤드노드 일괄 전처리 | CumulativeDesigner.py:655, 815 |
+| `batch_koomeshmodifier` | bool | `false` | 1-step 시나리오에서 헤드노드 일괄 전처리(KMM Fast DOE 한 파일 `pregenerated/batch_config.txt`). 자세·높이·초기 속도 밖의 줄(OffsetDistance ~ `*CONTROL`·DTMIN)과 `*PreserveIncludes` 는 누적 러너와 같은 줄 짓기(`StepConfigBuilder.build_drop_attitude_common`)를 쓴다(2026-12-14 A256 — 예전엔 따로 지어 OffsetDistance 0.1 고정, Gravity·ThermalCarry·DR·DTMIN·D2R 세부·PlaneGraded/RigidWall 바닥·PreserveIncludes 가 빠지고 재질 기본값이 SI 였다). 1 단계 `step_params` 의 `thermal_carry` 도 누적 러너처럼 앞선다. 1 단계 파트 이동 DOE(`part_doe`)가 있으면 DOE 마다 이동이 달라 한 파일로 못 쓰므로 ⚠️ 한 줄 뒤 일반 모드로 낸다 | CumulativeDesigner.py:655, 815 · KooChainRun `_prepare_batch_koomeshmodifier` |
 
 ### 2-3. `cumulative` 서브블록
 

@@ -2102,6 +2102,11 @@ def _prepare_batch_koomeshmodifier(runner_config, output_dir, env):
     model_file = runner_config["project"]["model_file"]
     project_name = runner_config["project"]["name"]
     sim_params = runner_config.get("simulation_params", {})
+    # 파트 이동 DOE(A256)는 DOE 마다 다른 PART_TRANSLATE 라 Fast DOE 한 파일로 못 쓴다 — 배치를 쓰지 않고 일반 모드(누적 러너가 DOE 마다)
+    _moves = runner_config["scenario"].get("doe_part_moves") or {}
+    if any(((_moves.get(str(d)) or {}).get("1") or {}).get("moves") for d in range(1, doe_count + 1)):
+        print("  ⚠️ 1 단계 파트 이동 DOE(doe_part_moves)가 있어 배치 사전 생성을 쓰지 않는다 — DOE 마다 다른 이동이라 한 파일로 못 쓴다")
+        return None, None
 
     pregenerated_dir = str(Path(output_dir) / "pregenerated")
     os.makedirs(pregenerated_dir, exist_ok=True)
@@ -2121,95 +2126,19 @@ def _prepare_batch_koomeshmodifier(runner_config, output_dir, env):
             yaws.append("0")
         runids.append(str(doe_idx))
 
-    # simulation_params에서 값 가져오기
-    height = sim_params.get("height", 1500)
-    tFinal = sim_params.get("tFinal", 0.005)
-    dt = sim_params.get("dt", 0.000001)
-    density = sim_params.get("density", 7850)
-    youngs_modulus = sim_params.get("youngs_modulus", 200000000000)
-    poisson_ratio = sim_params.get("poisson_ratio", 0.3)
-
-    # drop_surface 설정
-    drop_surface = sim_params.get("drop_surface", {})
-    ds_type = drop_surface.get("type", "Plane")
-    ds_size = drop_surface.get("size", [300, 300, 20])
-    ds_mesh = drop_surface.get("mesh", [30, 30, 2])
-    drop_surface_line = f"DropSurface,{ds_type},{ds_size[0]},{ds_size[1]},{ds_size[2]},{ds_mesh[0]},{ds_mesh[1]},{ds_mesh[2]}"
-
-    # roughness 추가 (PlanewithRoughness 타입)
-    if ds_type == "PlanewithRoughness":
-        roughness = drop_surface.get("roughness_mode", "Random")
-        r_max = drop_surface.get("r_max", 0.0)
-        sf1 = drop_surface.get("shape_factor", 0.0)
-        sf2 = drop_surface.get("shape_factor2", sf1)
-        drop_surface_line += f",{roughness},{r_max},{sf1},{sf2}"
-
-    # DeformableToRigid 옵션
-    d2r_enabled = drop_surface.get("deformable_to_rigid", False)
-    d2r_line = "\nDeformableToRigid,True" if d2r_enabled else ""
-
-    # ── Contact/접촉 옵션 (StepConfigBuilder.build_drop_attitude_config 와 동일 키) ──
-    # batch 경로가 자체 config를 쓰면서 이 옵션들을 누락하면, non-batch와 달리
-    # SINGLE_SURFACE 자가접촉 part set 이 생성되지 않는다(EnsureSingleSurface 기본 False).
-    # StepConfigBuilder(76-131행)와 반드시 동기화할 것.
-    convert_to_ss = sim_params.get("convert_general_to_single_surface", True)
-    ensure_ss = sim_params.get("ensure_single_surface", False)
-    decompose_general = sim_params.get("decompose_general_contact", False)
-    robust_contact = sim_params.get("robust_contact", False)
-    include_wall_in_general = sim_params.get("include_wall_in_general", False)
-    decompose_margin = sim_params.get("decompose_contact_margin", 1.5)
-    decompose_abs_margin_x = sim_params.get("decompose_contact_absolute_margin_x", 5.0)
-    decompose_abs_margin_y = sim_params.get("decompose_contact_absolute_margin_y", 5.0)
-    decompose_abs_margin_z = sim_params.get("decompose_contact_absolute_margin_z", 0.5)
-    contact_opt_line = ""
-    if not convert_to_ss:
-        contact_opt_line += "\nConvertGeneralToSingleSurface,False"
-    if ensure_ss:
-        contact_opt_line += "\nEnsureSingleSurface,True"
-    if decompose_general:
-        contact_opt_line += "\nDecomposeGeneralContact,True"
-    if decompose_margin != 1.5:
-        contact_opt_line += f"\nDecomposeContactMargin,{decompose_margin}"
-    if decompose_abs_margin_x != 5.0:
-        contact_opt_line += f"\nDecomposeContactAbsoluteMarginX,{decompose_abs_margin_x}"
-    if decompose_abs_margin_y != 5.0:
-        contact_opt_line += f"\nDecomposeContactAbsoluteMarginY,{decompose_abs_margin_y}"
-    if decompose_abs_margin_z != 0.5:
-        contact_opt_line += f"\nDecomposeContactAbsoluteMarginZ,{decompose_abs_margin_z}"
-    if robust_contact:
-        contact_opt_line += "\nRobustContact,True"
-        rc_tolerance = sim_params.get("robust_contact_tolerance", 0.1)
-        if rc_tolerance != 1.0:
-            contact_opt_line += f"\nRobustContactTolerance,{rc_tolerance}"
-    if include_wall_in_general:
-        contact_opt_line += "\nIncludeWallInGeneral,True"
-    if sim_params.get("non_reflecting_boundary", False):
-        contact_opt_line += "\nNonReflectingBoundary,True"
-    rigidify_dt = sim_params.get("rigidify_small_dt_threshold", 0.0)
-    if rigidify_dt > 0:
-        contact_opt_line += f"\nRigidifySmallDtThreshold,{rigidify_dt}"
-    rigidify_ar = sim_params.get("rigidify_max_aspect_ratio", 0.0)
-    if rigidify_ar > 0:
-        contact_opt_line += f"\nRigidifyMaxAspectRatio,{rigidify_ar}"
-    rigidify_eids = sim_params.get("rigidify_element_ids", [])
-    if rigidify_eids:
-        contact_opt_line += "\nRigidifyElementIDs," + ",".join(str(e) for e in rigidify_eids)
-    tied_opt_line = ""
-    for key, val in sim_params.get("tied_options", {}).items():
-        tied_opt_line += f"\nTiedOptions.{key},{val}"
-    drop_contact_line = ""
-    for key, val in sim_params.get("drop_contact", {}).items():
-        drop_contact_line += f"\nDropContact.{key},{val}"
-    # *CONTROL_TIMESTEP / *CONTROL_HOURGLASS override (StepConfigBuilder 와 동기화)
-    control_line = ""
-    for key, val in sim_params.get("control_timestep", {}).items():
-        control_line += f"\nControlTimestep.{key},{val}"
-    for key, val in sim_params.get("control_hourglass", {}).items():
-        control_line += f"\nControlHourglass.{key},{val}"
-    # 각도별 종료 시간 표(prepare 의 endtime_presim) — Fast DOE 의 각도마다 KMM 이 표에서 ENDTIM 을 찾는다. 없으면 ""
+    # 자세·높이·초기 속도 밖의 줄(OffsetDistance ~ *CONTROL·DTMIN)은 누적 러너·large-scale 과 같은 줄 짓기(StepConfigBuilder
+    # build_drop_attitude_common — A256). 예전엔 여기서 따로 지어 OffsetDistance 0.1 고정이었고 Gravity·ThermalCarry·DR·DTMIN·
+    # D2R 세부·PlaneGraded/RigidWall 바닥·PreserveIncludes 줄이 빠졌으며 재질 기본값이 SI(7850·2e11)였다.
+    # 배치는 1 단계만 미리 만든다 — 1 단계 step_params 의 thermal_carry 는 누적 러너처럼 simulation_params 값보다 앞선다
+    from Runner.StepConfigBuilder import build_drop_attitude_common, build_preserve_includes_block
     from Runner.EndTimePresim import endtime_table_for_step
-    _end_time_table = endtime_table_for_step(runner_config, 1)
-    end_time_line = f"\nEndTimeTable,{_end_time_table}" if _end_time_table else ""
+    _steps = runner_config["scenario"].get("steps") or []
+    _p1 = (_steps[0].get("params") or {}) if _steps else {}
+    if "thermal_carry" in _p1:
+        sim_params = dict(sim_params, thermal_carry=_p1["thermal_carry"])
+    height = sim_params.get("height", 1500)
+    common = build_drop_attitude_common(sim_params, endtime_table_for_step(runner_config, 1))
+    preserve_block = build_preserve_includes_block(runner_config.get("preserve_includes", []))
 
     n = doe_count
     height_list = ",".join([str(height)] * n)
@@ -2235,7 +2164,7 @@ def _prepare_batch_koomeshmodifier(runner_config, output_dir, env):
 *Info,{project_name},Step1
 *Description,Batch pre-generation for {doe_count} DOEs
 *Creator,automation,auto@system.com,CAE,AUTO
-*Mode
+{preserve_block}*Mode
 DROP_ATTITUDE,1
 **DropAttitude,1
 Runid,{','.join(runids)}
@@ -2245,13 +2174,7 @@ EulerYawing,{','.join(yaws)}
 Height,{height_list}
 {velocity_lines}
 {angular_lines}
-OffsetDistance,0.1
-Density,{density}
-YoungsModulus,{youngs_modulus}
-PoissonRatio,{poisson_ratio}
-tFinal,{tFinal}{end_time_line}
-dt,{dt}
-{drop_surface_line}{d2r_line}{contact_opt_line}{tied_opt_line}{drop_contact_line}{control_line}
+{common}
 **EndDropAttitude
 *End
 """
@@ -2629,6 +2552,7 @@ def _submit_cumulative(args, config_path):
         if pregenerated_dir is None:
             print("  Batch config 생성 실패. 일반 모드로 전환합니다.")
             batch_koomesh = False
+            jobs_data["batch_koomeshmodifier"] = False   # jobs.json 도 실제로 쓴 모드로(A256 — 파트 이동 DOE 면 일반 모드)
 
     # DOE별 sbatch 스크립트 생성
     doe_scripts = {}  # doe_idx → script_path

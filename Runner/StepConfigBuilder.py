@@ -84,54 +84,21 @@ def build_part_translate_block(part_moves: Optional[dict], mode_id: int = 1) -> 
     return mode_decl, option_block
 
 
-def build_drop_attitude_config(
-    model_file: str,
-    output_dir: str,
-    project: str,
-    doe_index: int,
-    step_num: int,
-    mode: str,
-    condition: str,
-    euler: dict,
-    sim_params: dict,
-    run_directory_mode: bool = True,
-    preserve_includes: list = None,
-    part_moves: Optional[dict] = None,
-    end_time_table: Optional[str] = None,
-    initial_velocity: Optional[Sequence[float]] = None,
-    rigid_angular_velocity: Optional[Sequence[float]] = None,
-    height: Optional[float] = None,
-    run_id: Optional[int] = None,
-) -> str:
-    """DROP_ATTITUDE step_config 내용 생성
+def build_preserve_includes_block(preserve_includes) -> str:
+    """*PreserveIncludes 블록(사용자 지정 보존 패턴) — 빈 패턴만 있거나 없으면 "" (배치 사전 생성도 같이 쓴다, A256)."""
+    if preserve_includes:
+        preserve_lines = "\n".join(p for p in preserve_includes if p)
+        if preserve_lines:
+            return f"*PreserveIncludes\n{preserve_lines}\n"
+    return ""
 
-    Args:
-        model_file: 입력 모델 파일 경로
-        output_dir: 출력 디렉토리
-        project: 프로젝트 이름
-        doe_index: DOE 번호
-        step_num: Step 번호
-        mode: 모드 (DROP, IMPACT 등)
-        condition: 조건 문자열
-        euler: {'roll': float, 'pitch': float, 'yaw': float}
-        sim_params: simulation_params dict
-        run_directory_mode: RunDirectoryMode 활성화 여부
-        part_moves: 파트 이동 DOE 항목 (doe_part_moves[doe][step]).
-                    None 이면 이동 블록 자체가 생성되지 않아 기존 출력과 바이트 동일.
-        end_time_table: 각도별 종료 시간 표(<base>_endtime.csv) 절대 경로 (simulation_params.endtime_presim).
-                    KMM 이 이 자세의 ENDTIM 을 표에서 찾아 쓴다(tFinal 줄은 그대로 남는다).
-                    None 이면 줄이 없어 기존 출력과 바이트 동일.
-        initial_velocity: (vx, vy, vz) 바닥 좌표 무게중심 속도, 덱 단위 (angle_source impact_conditions).
-                    None 이면 InitialVelocity 0 그대로.
-        rigid_angular_velocity: (wx, wy, wz) 바닥 좌표 강체 각속도, rad/덱 시간 → RigidAngularVelocityX/Y/Z
-                    (KMM 이 *INITIAL_VELOCITY_GENERATION 으로 쓴다). 주면 절점 회전 속도 InitialAngularVelocity* 줄은
-                    쓰지 않는다(두 키워드는 함께 못 쓴다). None 이면 예전 줄 그대로.
-        height: 낙하 높이 덮어쓰기 (impact_conditions 는 0). None 이면 simulation_params.height.
-        run_id: RunDirectoryMode 폴더 이름을 Run_<run_id> 로 고정하는 KMM RunID 줄 (large-scale 단계 폴더 — A159).
-                    None 이면 줄이 없어 기존 출력과 바이트 동일(KMM 이 시각으로 이름을 만든다).
 
-    Returns:
-        step_config 파일 내용 문자열
+def build_drop_attitude_common(sim_params: dict, end_time_table: Optional[str] = None) -> str:
+    """DROP_ATTITUDE 블록에서 DOE(자세·높이·초기 속도)와 상관없는 줄 — OffsetDistance 부터 *CONTROL 덮어쓰기·DTMIN 까지(끝 개행 없음).
+
+    build_drop_attitude_config(누적 러너·large-scale)와 KooChainRun 배치 사전 생성(_prepare_batch_koomeshmodifier — Fast DOE 한 파일)이
+    같이 쓴다. 예전엔 배치가 따로 지어 OffsetDistance 0.1 고정·Gravity·ThermalCarry·DR·DTMIN·D2R 세부·PlaneGraded/RigidWall 바닥 줄이
+    빠졌다(A256).
     """
     # simulation_params에서 값 가져오기
     # Unit system: [tonne, mm, s, MPa] — matches the rest of the deck
@@ -141,16 +108,6 @@ def build_drop_attitude_config(
     density = sim_params.get("density", 7.85e-9)            # tonne/mm³
     youngs_modulus = sim_params.get("youngs_modulus", 2.0e5)  # MPa
     poisson_ratio = sim_params.get("poisson_ratio", 0.3)
-    sim_height = sim_params.get("height", 1500) if height is None else height   # mm
-    # 충격 조건 DOE(impact_conditions) — 초기 속도·강체 각속도. 없으면 예전 리터럴 그대로라 바이트 동일
-    if initial_velocity is None:
-        velocity_lines = "InitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0"
-    else:
-        velocity_lines = "\n".join(f"InitialVelocity{a},{v}" for a, v in zip("XYZ", initial_velocity))
-    if rigid_angular_velocity is None:
-        angular_lines = "InitialAngularVelocityX,0\nInitialAngularVelocityY,0\nInitialAngularVelocityZ,0"
-    else:
-        angular_lines = "\n".join(f"RigidAngularVelocity{a},{w}" for a, w in zip("XYZ", rigid_angular_velocity))
     # 자유낙하 g (모델 단위). 없으면 KMM 이 모델 재질 밀도로 단위계를 판정한다
     gravity_line = f"\nGravity,{sim_params['gravity']}" if sim_params.get("gravity") else ""
     # 이월된 열하중 정책 (THERM→DROP). 미지정이면 줄을 넣지 않는다 → KMM 기본 stress_only
@@ -271,6 +228,79 @@ def build_drop_attitude_config(
     # DTMIN (CONTROL_TERMINATION): dt 붕괴(발산) 자동 종료 + DR 게이팅 (공용 헬퍼)
     control_line += build_dtmin_line(sim_params.get("dtmin"), sim_params)
 
+    # 각도별 종료 시간 표 — 있으면 KMM 이 tFinal 대신 표에서 찾은 이 자세의 값을 쓴다. 없으면 "" (바이트 동일)
+    end_time_line = f"\nEndTimeTable,{end_time_table}" if end_time_table else ""
+    return (f"""OffsetDistance,{offset_distance}{gravity_line}{thermal_carry_line}
+Density,{density}
+YoungsModulus,{youngs_modulus}
+PoissonRatio,{poisson_ratio}
+tFinal,{tFinal}{end_time_line}
+dt,{dt}
+{drop_surface_line}{d2r_line}{dr_line}{contact_opt_line}{drop_contact_line}{tied_opt_line}{control_line}""")
+
+
+def build_drop_attitude_config(
+    model_file: str,
+    output_dir: str,
+    project: str,
+    doe_index: int,
+    step_num: int,
+    mode: str,
+    condition: str,
+    euler: dict,
+    sim_params: dict,
+    run_directory_mode: bool = True,
+    preserve_includes: list = None,
+    part_moves: Optional[dict] = None,
+    end_time_table: Optional[str] = None,
+    initial_velocity: Optional[Sequence[float]] = None,
+    rigid_angular_velocity: Optional[Sequence[float]] = None,
+    height: Optional[float] = None,
+    run_id: Optional[int] = None,
+) -> str:
+    """DROP_ATTITUDE step_config 내용 생성
+
+    Args:
+        model_file: 입력 모델 파일 경로
+        output_dir: 출력 디렉토리
+        project: 프로젝트 이름
+        doe_index: DOE 번호
+        step_num: Step 번호
+        mode: 모드 (DROP, IMPACT 등)
+        condition: 조건 문자열
+        euler: {'roll': float, 'pitch': float, 'yaw': float}
+        sim_params: simulation_params dict
+        run_directory_mode: RunDirectoryMode 활성화 여부
+        part_moves: 파트 이동 DOE 항목 (doe_part_moves[doe][step]).
+                    None 이면 이동 블록 자체가 생성되지 않아 기존 출력과 바이트 동일.
+        end_time_table: 각도별 종료 시간 표(<base>_endtime.csv) 절대 경로 (simulation_params.endtime_presim).
+                    KMM 이 이 자세의 ENDTIM 을 표에서 찾아 쓴다(tFinal 줄은 그대로 남는다).
+                    None 이면 줄이 없어 기존 출력과 바이트 동일.
+        initial_velocity: (vx, vy, vz) 바닥 좌표 무게중심 속도, 덱 단위 (angle_source impact_conditions).
+                    None 이면 InitialVelocity 0 그대로.
+        rigid_angular_velocity: (wx, wy, wz) 바닥 좌표 강체 각속도, rad/덱 시간 → RigidAngularVelocityX/Y/Z
+                    (KMM 이 *INITIAL_VELOCITY_GENERATION 으로 쓴다). 주면 절점 회전 속도 InitialAngularVelocity* 줄은
+                    쓰지 않는다(두 키워드는 함께 못 쓴다). None 이면 예전 줄 그대로.
+        height: 낙하 높이 덮어쓰기 (impact_conditions 는 0). None 이면 simulation_params.height.
+        run_id: RunDirectoryMode 폴더 이름을 Run_<run_id> 로 고정하는 KMM RunID 줄 (large-scale 단계 폴더 — A159).
+                    None 이면 줄이 없어 기존 출력과 바이트 동일(KMM 이 시각으로 이름을 만든다).
+
+    Returns:
+        step_config 파일 내용 문자열
+    """
+    sim_height = sim_params.get("height", 1500) if height is None else height   # mm
+    # 충격 조건 DOE(impact_conditions) — 초기 속도·강체 각속도. 없으면 예전 리터럴 그대로라 바이트 동일
+    if initial_velocity is None:
+        velocity_lines = "InitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0"
+    else:
+        velocity_lines = "\n".join(f"InitialVelocity{a},{v}" for a, v in zip("XYZ", initial_velocity))
+    if rigid_angular_velocity is None:
+        angular_lines = "InitialAngularVelocityX,0\nInitialAngularVelocityY,0\nInitialAngularVelocityZ,0"
+    else:
+        angular_lines = "\n".join(f"RigidAngularVelocity{a},{w}" for a, w in zip("XYZ", rigid_angular_velocity))
+    # 자세·높이·초기 속도 밖의 줄(OffsetDistance ~ *CONTROL·DTMIN) — 배치 사전 생성(Fast DOE)도 같은 줄 짓기를 쓴다(A256)
+    common = build_drop_attitude_common(sim_params, end_time_table)
+
     # RunDirectoryMode
     if run_directory_mode:
         run_dir_line = f"*RunDirectoryMode,True,{output_dir}"
@@ -278,19 +308,13 @@ def build_drop_attitude_config(
         run_dir_line = "*RunDirectoryMode,False"
 
     # PreserveIncludes 블록 (사용자 지정 보존 패턴)
-    preserve_block = ""
-    if preserve_includes:
-        preserve_lines = "\n".join(p for p in preserve_includes if p)
-        if preserve_lines:
-            preserve_block = f"*PreserveIncludes\n{preserve_lines}\n"
+    preserve_block = build_preserve_includes_block(preserve_includes)
 
     # 파트 이동 DOE — 이동 모드를 앞 번호로 선언해 이동 후 낙하 자세가 잡히게 한다.
     # 이동이 없으면 두 조각 모두 빈 문자열이라 기존 출력과 바이트 동일.
     pt_decl, pt_block = build_part_translate_block(part_moves, mode_id=1)
     drop_mode_id = 2 if pt_decl else 1
 
-    # 각도별 종료 시간 표 — 있으면 KMM 이 tFinal 대신 표에서 찾은 이 자세의 값을 쓴다. 없으면 "" (바이트 동일)
-    end_time_line = f"\nEndTimeTable,{end_time_table}" if end_time_table else ""
     # Run 폴더 이름 고정(large-scale — 배열 스크립트가 덱·DTI 설정 자리를 미리 안다). 없으면 "" (바이트 동일)
     run_id_line = f"\nRunID,{int(run_id)}" if run_id is not None else ""
 
@@ -309,13 +333,7 @@ EulerYawing,{euler['yaw']}
 Height,{sim_height}
 {velocity_lines}
 {angular_lines}
-OffsetDistance,{offset_distance}{gravity_line}{thermal_carry_line}
-Density,{density}
-YoungsModulus,{youngs_modulus}
-PoissonRatio,{poisson_ratio}
-tFinal,{tFinal}{end_time_line}
-dt,{dt}
-{drop_surface_line}{d2r_line}{dr_line}{contact_opt_line}{drop_contact_line}{tied_opt_line}{control_line}{run_id_line}
+{common}{run_id_line}
 **EndDropAttitude
 *End
 """

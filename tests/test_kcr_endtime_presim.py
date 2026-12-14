@@ -58,7 +58,9 @@ GOLDEN = {
     # C7 A159 에서 바뀜(예전 dffb221e…) — step_config 의 RunDirectoryMode True,<단계 폴더>·RunID,1, 2 단계 *Inputfile = 앞 단계
     # Run_1/Output/DropSet_dti.k, KCR 이 따로 쓰던 Step002/dynaintoinitial.txt 6 개는 없다(배열 작업이 앞 단계 KMM DTI 설정을 쓴다)
     "large_scale": "beabc0d3d2b0aff1ba04fa809b1bb5ffe7f8aa880748af644b2db8e9cf50ee68",
-    "batch": "8941ba5329649f48457f1d0adfb046e579a5beff6830723711ff6d12f13dcd42",
+    # C13 A256 에서 바뀜(예전 8941ba53…) — 배치 사전 생성이 StepConfigBuilder 줄 짓기를 써 OffsetDistance,0.1(고정) → 0.05(누적 러너와
+    # 같은 simulation_params.offset_distance 기본값). 이 시나리오에서 다른 줄은 그대로(29 줄 중 1 줄)
+    "batch": "1d55d83aaab87e7e5e1e8324d472ae29df015891867a4c1e7292633a6e4a7ee0",
 }
 
 # 가짜 KMM — 옵션 파일을 읽고, 진짜 KMM 처럼 템플릿 폴더로 chdir 한 뒤, 작업 폴더(둘째 인자)에 계약 모듈로 표를 쓴다
