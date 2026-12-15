@@ -330,6 +330,8 @@
 - [x] A258 (C13 발견, 🔴) 다중 노드 mpirun 길의 -hostfile $SLURM_NODEFILE — Slurm 23.11 맨 페이지·바이너리·설정에 SLURM_NODEFILE 없음(Prolog 주석) → 누적 러너는 -hostfile /dev/null, large-scale 은 빈 값이라 다음 낱말을 파일 이름으로 먹음 → **C13 3fea3cdd — 비지 않은 SLURM_NODEFILE 우선, 없으면 scontrol show hostnames "$SLURM_JOB_NODELIST" 로 실행 폴더 slurm_hostfile, 못 만들면 단계 실패(🔴)·배열은 종료 1. 실제 다중 노드는 미확인**
 - [ ] A259 (C13 한계) 누적 submit 의 DOE 잡 스크립트가 #SBATCH --nodes=1 고정 — 다중 노드를 실제로 받는 것은 large-scale 배열뿐(srun_mpi·hostfile·shm_btl 다중은 누적 submit 에선 한 노드 안) · S
 - [ ] A260 (C13 발견) DWIW run.sh 가 `apptainer exec {sif} {solver_command}` 라 --bind·--env 없음 — lsdyna_apptainer_env(라이선스 env 포함)·shm_btl 이 안 걸림. DirectInputWorkflow.py:310 은 호스트 mpirun 고정(KCR 은 안 부름) · S
+- [x] A261 (E1 발견) KCR 판 어긋남 확인(_unread_table_keys)이 새 키 표식([KeepDeckDatabase]·[KeepDeckEndTime]·[ImpactorRigidBody]·[ImpactorElform]·[D3plotDt])을 보지 않아, 옛 KMM 이 새 키를 무시하고 rc 0 이어도 통과 → **E1 98e8e655(누적 러너·IMPACT --check-impact 도 이 길) · 1dbb4fa7(large-scale 배열 스크립트가 keep_deck_* 켜면 표식 grep, 없으면 종료 1, 키 끔은 바이트 그대로)**
+- [ ] A262 (E1 한계) drop_weight_impact run.sh 와 배치 사전 생성(batch_koomeshmodifier)은 KMM 뒤 표식을 보지 않음 — 옛 KMM 이면 새 충격체 키를 무시한 채 LS-DYNA 로(E1 [OLD] 재현, 배치는 코드로만) · S
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -381,6 +383,7 @@
 - [x] M13 → main(aff80a66 — 5 커밋, 합칠 때 m13·cli_help·r6·k6 다시 통과)
 - [x] C13 → main(0c78a5b4 — KCR 9 커밋, 새 test_pre_deferred_c13 106 OK(옛 나무 69 FAIL), KCR 회귀 21 묶음·GOLDEN 은 batch 하나(A256), 합칠 때 c13·cli_help·endtime_presim·kooremapper_chain_config 다시 통과)
 - [x] M14 → main(2e8ac02e — KMM 8 커밋, C13 위로 rebase 충돌 0. 새 test_pre_deferred_m14 53 통과(옛 나무 37 FAIL), 넓은 회귀 55·바이트 626(의도 5 + DEFEATURE STL 2, A249 자리 옮김 258 은 바이트 같음)·말뭉치 25 같음·넓힌 194 차이 0. 합칠 때 m14·c13·cli_help·m10·r2·endtime_presim·kooremapper_chain_config·impact_conditions·m13·m12·cumulative_chain·t1·stcx·design_study·c12 15 통과(가짜 pkill 0))
+- [x] E1 → main(6f606ca4 — KCR→KMM 끝단 시험 test_pre_deferred_e1 41 OK(DROP 9·IMPACT 10·DWI 2·OLD 8·LS 4·MPI 7·pkill 0), 옛 판 v143 산출물로 먼저 실패 확인, A261 고침 2 커밋. 고친 뒤 c13·m14·cli_help·cumulative_chain·stcx·endtime_presim·c5·c1·c7 통과, 합칠 때 e1·c13·cli_help·endtime_presim 다시 통과. KMM_BIN(컴파일본) 판정은 빌드 뒤)
 - [x] 둘째 차례 KCR 적대 리뷰 끝(12-11, r01~r12 — K01~K11 = A197~A207, 결함 아님·못 본 곳은 review2_kcr/) → 고침 C9
 - [x] 둘째 차례 KMM 적대 리뷰 끝(12-12) — 넓힌 실제 덱 194개(T 145 같음·49 의도 / D 8·186 의도 / R 1·11 의도) **설명 안 되는 변화 0**, rc 는 1→0·3→0 쪽만(0→1·0→3 없음), 요소·재질·파트 줄어든 덱 없음. 둘째 차례 회귀 없음. 기존 결함 M01~M05 → A208~A211·A196. 표·재현 /data/koopark/Test_pre_deferred_20261128/review2_kmm/(corpus_table.tsv·k_verdicts.tsv)
 - [x] M13 — B55(KAM CAP 재질 번호)·B42(gmsh 실패 rc 1)·A245~A247, 그 뒤 v143(사용자 12-13: 굽기·판정·헤드 교체·Drive) → **main aff80a66 — B55 8acb6d47(CAP 기본값 덱 Barrier MID 2→3·Terminal 3→2, 163059 줄 중 4줄만), B42 91117cdb(DWI 충격체 gmsh 실패 → 🔴 rc 1·덱 안 씀, REMESH_TETRA 는 A161 로 이미 rc 1), A245·A246·A247. 시험 54 rc 0, 새 test_pre_deferred_m13 15 판정(옛 나무 12 실패), 바이트 611 중 의도 6(+ numpy-stl 머리 시각 2), 말뭉치 25 같음, 넓힌 194 차이 0. 굳혀 둔 기대값: r6 a120(rc 0→1)·m12 pvs 셋(LCID 0→1)**
