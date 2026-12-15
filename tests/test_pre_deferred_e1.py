@@ -3,7 +3,7 @@
 이어지는지 본다. KCR 이 지은 KMM 옵션 파일을 러너와 같은 길(_create_step_config → _run_koomeshmodifier, prepare --check-impact,
 drop_weight_impact run.sh 꼴)로 실제 KMM 에 돌리고 결과 덱의 뜻(칸 값)으로 판정한다. LS-DYNA·MPI 는 돌리지 않는다.
 
-실행: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp_e1 venv312/bin/python tests/test_pre_deferred_e1.py [DROP IMPACT DWI OLD MPI]
+실행: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp_e1 venv312/bin/python tests/test_pre_deferred_e1.py [DROP IMPACT DWI OLD LS MPI]
       (인자를 주면 그 묶음만. SLURM_JOB_ID 는 지우고, pkill·fusermount·findmnt 는 기록만 하는 가짜를 PATH 앞에 둔다 — 헤드에서
        러너 정리 길은 돌지 않는다. MemAvailable 12 GB 아래면 시작하지 않는다)
       KMM_BIN=<KooMeshModifier 실행 파일> : 소스 KMM 에 더해 그 실행 파일로도 새 판 판정(DROP·IMPACT·DWI)을 한 번 더
@@ -24,6 +24,9 @@ drop_weight_impact run.sh 꼴)로 실제 KMM 에 돌리고 결과 덱의 뜻(칸
   [OLD]    옛 판 KMM(v143)으로 같은 설정 — KCR 판 어긋남 확인이 새 키를 「안 읽음」으로 잡는다(누적 러너 DROP·IMPACT 관문),
            DROP KeepDeckEndTime 은 UNKNOWN_KEY 종료 코드 1, 충격 블록은 뒤 dt 줄이 덮어 dt 가 그대로다. 옛 판 산출물은 이 시험의
            뜻 판정에 걸린다(아는 불량으로 판정이 먼저 실패하는지)
+  [LS]     large-scale 배열 — simulation_params.keep_deck_database 면 단계 스크립트가 KMM 출력을 남겨 [KeepDeckDatabase] 표식을
+           grep 한다(키 끔은 KMM 줄 그대로). 스크립트의 KMM 부분을 bash 로 — 소스 KMM 은 지나가고 덱 값 그대로, 옛 v143 KMM 은
+           종료 0 이지만 스크립트가 판 어긋남으로 종료 1
   [MPI]    environment.srun_mpi·shm_btl — scenario → prepare → runner_config environment → 러너 LS-DYNA 실행 줄(가짜 실행 파일).
            단일 노드 --env OMPI_MCA_btl=self,vader, 노드 2 이상 self,vader,tcp(srun·mpirun), lsdyna_apptainer_env 값이 이긴다
 """
@@ -515,6 +518,71 @@ def test_old():
         note("한계 — drop_weight_impact run.sh 는 KMM 출력의 [키] 표식을 보지 않는다: 옛 KMM 이 새 키를 무시해도 케이스가 LS-DYNA 로 간다")
 
 
+# ══ [LS] large-scale 배열 — 단계 스크립트의 KMM 부분을 bash 로 ═══════════════════════════════════════════════════════
+LS_FROM, LS_TO = "# DROP_ATTITUDE 설정 파일 실행", 'echo "✅ KooMeshModifier 완료'
+
+
+def ls_kmm_part(tag, kmm, sim_extra):
+    """large-scale DROP 1 단계 — prepare(Designer) → LargeScaleDOEManager 단계 폴더(step_config.txt)·배열 스크립트(write_only) →
+    스크립트의 KMM 부분(KMM 줄부터 '✅ KooMeshModifier 완료' 까지)을 bash 로(INPUT_TXT·STEP_DIR = 그 단계 폴더).
+    → dict(script, part, rc, out, cfg, deck(Run 폴더 DropSet.k))."""
+    d = C13.new_dir(tag)
+    (d / "model.k").write_text(DROP_DECK)
+    user = {"project_name": "E1LS", "base_dir": str(d), "simulation_params": dict(DROP_SIM, **(sim_extra or {})),
+            "environment": env_of(d, kmm),
+            "scenarios": [{"scenario_name": "SA", "template": "model.k",
+                           "angle_source": {"source_type": "explicit",
+                                            "explicit": {"angles": [{"name": "SA", "roll": 15, "pitch": 10, "yaw": 0}]}},
+                           "cumulative": {"num_steps": 1, "mode_sequence": ["DROP"]}}]}
+    C13.designer_prepare(d, user)
+    rcp, data = d / "runner_config.json", d / "data"
+    code = (f"import sys\nsys.path.insert(0, {str(CODE)!r})\nfrom Runner.LargeScaleDOEManager import LargeScaleDOEManager\n"
+            f"m = LargeScaleDOEManager({str(rcp)!r}, data_root={str(data)!r}, nodes=1, jobs_per_node=1, ncpu_per_job=1)\n"
+            f"sc = m.scenarios[0]\nst = sc['steps'][0]\n"
+            f"m.create_runid_directory(sc['scenario_id'], st['step_number'], st['doe_index'], "
+            f"{{'angle': st['angle'], 'template': st['template']}})\n")
+    subprocess.run([PY, "-c", code], capture_output=True, text=True, timeout=300, cwd=str(d))
+    script = C13.ls_script(rcp)
+    cfgs = sorted(data.rglob("step_config.txt"))
+    lines = script.splitlines()
+    i = next((k for k, ln in enumerate(lines) if ln.startswith(LS_FROM)), None)
+    j = next((k for k, ln in enumerate(lines) if ln.startswith(LS_TO)), None)
+    part = "\n".join(lines[i:j + 1]) + "\n" if i is not None and j is not None else ""
+    rc, out, deck = None, "", ""
+    if cfgs and part:
+        step = cfgs[0].parent
+        r = subprocess.run(["bash", "-c", part], cwd=str(step), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env=dict(os.environ, INPUT_TXT=str(cfgs[0]), STEP_DIR=str(step)), timeout=1800)
+        rc, out = r.returncode, r.stdout + r.stderr
+        sets = sorted(step.rglob("Run_*/DropSet.k"), key=os.path.getmtime)
+        deck = sets[-1].read_text(errors="replace") if sets else ""
+    return {"script": script, "part": part, "rc": rc, "out": out, "deck": deck,
+            "cfg": cfgs[0].read_text(encoding="utf-8") if cfgs else ""}
+
+
+def test_ls():
+    print("[LS] large-scale 배열 — simulation_params.keep_deck_* 면 KMM 출력을 남겨 [KeepDeck…] 표식을 본다(옛 KMM 은 무시하고 0)")
+    on = ls_kmm_part("ls_on", KMM_SRC, {"keep_deck_database": True})
+    off = ls_kmm_part("ls_off", KMM_SRC, {})
+    want = 'if grep -q "^KeepDeckDatabase,True" "$INPUT_TXT" && ! grep -qF "[KeepDeckDatabase]" "$STEP_DIR/kmm_drop_attitude.log"; then'
+    check("배열 스크립트 — keep_deck_database 면 KMM 출력을 kmm_drop_attitude.log 에 남기고 [KeepDeckDatabase] 표식을 grep, "
+          "키 끔은 KMM 줄 그대로(tee·grep 없음)",
+          "| tee \"$STEP_DIR/kmm_drop_attitude.log\"" in on["part"] and want in on["part"] and "KeepDeckEndTime" not in on["part"]
+          and "tee" not in off["part"] and "grep" not in off["part"], on["part"][-900:])
+    check("소스 KMM — 단계 설정 KeepDeckDatabase,True · KMM 부분 종료 0·'✅ KooMeshModifier 완료'·Run 덱 *DATABASE_* 덱 값",
+          "\nKeepDeckDatabase,True\n" in on["cfg"] and on["rc"] == 0 and "✅ KooMeshModifier 완료" in on["out"]
+          and db_cards(on["deck"]) == DB_WANT, f"rc {on['rc']} {db_cards(on['deck'])} " + on["out"][-600:])
+    if OLD_VER is None or OLD_VER > 143:
+        note(f"[LS] 옛 판 대조 건너뜀 — {OLD_SIF} v{OLD_VER}")
+        return
+    old = ls_kmm_part("ls_old", KMM_OLD, {"keep_deck_database": True})
+    check(f"옛 v{OLD_VER} KMM — KMM 은 종료 0 이지만 배열 스크립트가 '❌ [KMM version skew] KMM 이 KeepDeckDatabase 줄을 읽지 않았다'·"
+          f"v143 이하로 종료 1", old["rc"] == 1 and "❌ [KMM version skew] KMM 이 KeepDeckDatabase 줄을 읽지 않았다" in old["out"]
+          and "v143 이하" in old["out"] and "✅ KooMeshModifier 완료" not in old["out"], f"rc {old['rc']} " + old["out"][-600:])
+    check("  옛 판 Run 덱은 덱 *DATABASE_* 를 dt 로 덮었다(이 시험 판정이 먼저 실패 — 아는 불량)",
+          old["deck"] and db_cards(old["deck"]) != DB_WANT, db_cards(old["deck"]))
+
+
 # ══ [MPI] environment.srun_mpi·shm_btl — scenario → runner_config → LS-DYNA 실행 줄 ════════════════════════════════════
 def test_mpi():
     print("[MPI] environment.srun_mpi·shm_btl — scenario → prepare → runner_config environment → 러너 LS-DYNA 실행 줄(가짜 실행 파일)")
@@ -565,7 +633,7 @@ def test_mpi():
     check("그대로 — shm_btl 없음: OMPI_MCA_btl 없음", ok and calls and C13.env_args(calls[0]) == ["LSTC_LICENSE_SERVER=10.0.0.1"], calls)
 
 
-TESTS = {"DROP": test_drop, "IMPACT": test_impact, "DWI": test_dwi, "OLD": test_old, "MPI": test_mpi}
+TESTS = {"DROP": test_drop, "IMPACT": test_impact, "DWI": test_dwi, "OLD": test_old, "LS": test_ls, "MPI": test_mpi}
 OLD_VER = None
 
 
@@ -576,9 +644,9 @@ def main():
     if mem is not None and mem < 12:
         print(f"❌ MemAvailable {mem:.1f} GB < 12 GB — 무거운 작업이 끝난 뒤 다시 돌릴 것")
         sys.exit(2)
-    OLD_VER = old_version() if any(k in sel for k in ("DROP", "OLD")) else None
+    OLD_VER = old_version() if any(k in sel for k in ("DROP", "OLD", "LS")) else None
     print(f"시험 나무: {CODE} · 새 판 KMM: {', '.join(n for n, _ in NEW_KMMS)} · 옛 판: "
-          + (f"{OLD_SIF} v{OLD_VER}" if OLD_VER else "묻지 않음(DROP·OLD 를 고르지 않음)·없음"))
+          + (f"{OLD_SIF} v{OLD_VER}" if OLD_VER else "묻지 않음(DROP·OLD·LS 를 고르지 않음)·없음"))
     for k in sel:
         try:
             TESTS[k]()
