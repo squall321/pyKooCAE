@@ -42,3 +42,97 @@
 2. 최적화기 — bo(GP+EI, 제약은 실현 확률)와 cmaes 로 시작한다. 다목적은 ParEGO 꼴 스칼라화 + 파레토 앞 보고로 하고, EHVI 는 다음이다.
 3. 평가 주인 — KCR 이 연구 평가의 해석 제출을 맡는다(Slurm 사슬·출처·거두기가 이미 있음). DynaForge 는 덱 짓기 op(DF-RL4·5)를 KooRemapperStep 으로 받는다. DF-RL6 은 DynaForge 세션 쪽 프로필 실행으로 나눈다. kooremapper-4a 와 맞춰 확정한다.
 4. KPI 기준값 — 연구 정의의 objectives·constraints 에 사람이 준 값을 쓴다(criterion). 사내 사전은 다음이다.
+
+---
+
+# PK-RL2 — 평가 사슬을 코드로(2026-12-20~)
+
+## 왜
+
+PK-RL1 의 `study run` 은 닫힌 식 가짜 평가기로만 돌았다. 요청서 PK-RL2 는 후보 → 덱 → 해석 → KPI → `study_tell` 이 **LLM 없이** 도는 것이다(계약 §0-1·§10).
+덱 짓기 쪽 DynaForge `deck_variants`(설명서 §53 — 기준 덱을 한 번 읽어 후보 N 개 · 번호 그대로 · 품질 관문)가 12-20 바이너리 `a1da83c5` 로 나왔다.
+사용자 결정(12-20)은 「PK-RL2 지금 시작」이다.
+
+## 범위
+
+- 평가기 `dynaforge_kcr` 를 짓는다(이미 등록된 이름 — 매뉴얼·도움말에 실린 PK-RL2 자리). 흐름은 후보 묶음 → `deck_variants` 한 번 → 후보마다 KCR 캠페인 폴더 →
+  `KooChainRun prepare`·`submit` → 잡이 끝날 때까지 기다림 → 마지막 단계 런의 후처리 산출 → StudyKpi KPI → 원장 tell 이다.
+- 원장에 재현 칸(값 지문 · 덱 sha256 · 일괄 열쇠 · 기준 덱 · KCR 캠페인 · 잡)과 비용(`cost.core_h` — sacct CPUTimeRAW)을 채운다(PK-RL6 은 칸만).
+- 뒤로 미룬 것은 다음과 같다.
+  - PK-RL4 — KMM 레시피 매개변수(`kmm_recipe_kcr` 는 아직 `not_ready`). KCR 반쪽(StudyKcr)은 덱 짓는 쪽과 나눠 두어 그대로 쓴다.
+  - PK-RL5 — MCP. CLI 꼴은 그대로다.
+  - `cad_op`(허브 사슬 HB-RL4)과 sphere·impact 종합 리포트 KPI. 이번에는 런마다 deep 산출만 쓴다.
+  - 잡 시작 꼴(아래 「묻는 것」 1)도 미룬다.
+
+## 설계
+
+| 자리 | 하는 일 |
+|---|---|
+| `Runner/StudyDeckVariants.py`(새) | `deck_variants` 부르기 — `<연구>/decks/variables.json`(연구 변수 그대로) · `calls/<후보 id 묶음 지문>/candidates.json`(§7 후보 id·values·source 만) · 절대 경로 YAML · `report.json`. 바이너리는 경로나 명령 목록(SIF 감싸개)이다. 후보마다 state·file·sha256·bytes·fingerprint·why 를 돌려준다. 사전 검사 거절(problems)·보고 없음은 `DeckBuildError` — 후보 탓이 아니라 run 을 멈춘다 |
+| `Runner/StudyKcr.py`(새) | KCR 반쪽 — 후보마다 `<연구>/evals/<후보 id>/`(eval_state.json · scenario.json · model.k → 후보 덱 심볼릭 링크 · runner_config.json · jobs.json · output/). prepare·submit 은 KCR CLI 하위 프로세스(`D3plotGate.kcr_command` — KCR 이 저를 부르는 규칙 그대로). 기다림은 `JobManager.get_doe_status`(sacct·squeue + simulation_index). 거두기는 DOE 마다 마지막 단계 `Run_*/Output` → `StudyKpi.PostOutput.metric` → 런 사이 모음(min_sf·min_p3 은 가장 작은 값, 나머지는 가장 큰 값, where {pid, run}). 끊긴 뒤 이어 가기(in-flight 훑기)도 여기 있다 |
+| `Runner/StudyEvaluator.py` | `DynaForgeKcrEvaluator`(ready) — 설정 검사와 두 모듈 잇기. `run_study` 는 연구 폴더를 평가기에 넘기고, 시작했지만 원장에 없는 후보(in-flight)를 먼저 잇는다. 평가기의 `StudyError`(체계 오류)는 묶음 실패로 바꾸지 않고 run 을 멈춘다 |
+| `Runner/StudyLedger.py` | `normalize_evaluation` 이 `repro`(객체)를 그대로 남긴다 — 그 밖은 그대로 |
+| `Runner/StudyCli.py` | create 가 연구 폴더를 평가기 검사에 넘기고, status 가 in-flight 수(`inflight`, 0 이면 칸 없음)를 싣는다 |
+
+평가기 설정(`evaluator`)은 아래와 같다. 경로는 모두 절대 경로다(계산·로그인 노드가 같이 보는 NFS).
+
+```json
+{"kind": "dynaforge_kcr", "deck": "/data/…/deck.k", "bases": ["/data/…/basis_rib_t.json"],
+ "scenario": "/data/…/scenario.json", "batch": 2, "submit_args": ["--nodes", "1"],
+ "kooremapper": "/…/KooRemapper", "poll_s": 60, "timeout_h": 72}
+```
+
+- `scenario` 는 KCR 시나리오 틀(파일 또는 객체)이다. 후보마다 `scenarios[].template` 을 후보 덱으로, `base_dir` 을 캠페인 폴더로, `project_name` 을 `<틀 이름>_<후보 id>` 로 바꿔 쓴다.
+  deep KPI 를 뽑으려면 `postprocess.enabled` 가 켜져 있어야 한다(아니면 만들 때 bad_spec). 모드 part_validation·drop_weight_impact 는 받지 않는다.
+- 변수는 `morph_basis`·`deck_param` 만 받는다(owner 가 없거나 dynaforge). `cad_op` 와 다른 owner 는 만들 때 bad_spec 이다(허브 HB-RL4 · PK-RL4 몫).
+- 평가(§7)의 칸은 다음과 같다.
+  - `deck` — 후보 덱 절대 경로
+  - `runs` — `[{ref: Run 폴더, state, job, doe}]`
+  - `kpis` — 런 사이 모음
+  - `cost.core_h` — sacct CPUTimeRAW 합 ÷ 3600, 못 읽으면 0
+  - `repro` — `deck{builder, fingerprint, candidate_id, fingerprint_is_id, batch_key, sha256, bytes, state, base_sha256, binary_sha256}` ·
+    `kcr{campaign, scenario_sha256, runner_config_sha256, jobs}` · `core_h_from`
+- 실패 갈래는 둘이다.
+  - 후보 하나의 실패 — status failed · why 한 줄이고 연구는 잇는다. 덱 거절 · 값 지문 ≠ 후보 id · prepare·submit 실패 · DOE 하나라도 끝나지 못함(failed·killed·license_error·잡은
+    끝났는데 런 기록 없음) · 기다림 시간 초과 · 목적 KPI 값이 모두 없음이 여기 든다.
+  - 체계 오류 — run 을 멈추고 원장에 쓰지 않는다. `deck_variants` 사전 검사 거절 · 바이너리 없음이나 보고 없이 끝남이 여기 든다.
+- 이어 가기는 다음과 같다.
+  - eval_state.json 의 phase 는 deck → prepared → submitted → harvested | failed 차례다.
+  - 다시 띄우면 in-flight 후보를 먼저 잇는다.
+  - jobs.json 에 잡 번호가 있으면 낸 것으로 보고 다시 내지 않는다.
+  - 같은 값 지문의 덱은 `deck_variants` 가 `existing` 으로 다시 짓지 않는다.
+
+## 시험(`tests/test_design_study_pkrl2.py` — 배선만 본 시험)
+
+실제 sbatch·LS-DYNA 는 없다. `deck_variants` 는 호스트 `a1da83c5` 를 작은 덱(DynaForge 예제 400 KB — 기저 rib_t + 셸 두께 can_t)으로 실제로 부른다.
+KCR prepare·submit 은 소스 KooChainRun 으로 실제로 돌고, Slurm 은 PATH 앞의 가짜다(sbatch·sacct·squeue·sinfo·scontrol + 가짜 pkill·fusermount·findmnt·scancel·ssh — 불리면 기록).
+가짜 잡은 분리된 프로세스로, 후보 덱에서 셸 두께·기저 절점 자리를 읽어 닫힌 식 KPI 를 report.brief.json 에 쓴다. 그래서 덱이 후보 값을 실어 날랐는지 대조할 수 있다.
+
+- [SPEC] 만들 때 검사 — 상대 경로 · cad_op · postprocess 없음 · 모르는 칸 · KPI 이름은 bad_spec 이다.
+- [LOOP] bo·lhs 한 바퀴(후보 2~3, 묶음 2)를 본다.
+  - KPI 가 후보 값의 닫힌 식과 같아야 한다.
+  - sbatch 수 = 후보 × DOE, core_h 를 본다.
+- [FAIL] 후보 실패와 체계 오류를 본다.
+  - `deck_variants` 거절(기저 valid 밖)과 런 실패(Error termination)는 failed·why 로 남고 연구는 잇는다.
+  - 사전 검사 거절은 run 을 멈추고 원장을 건드리지 않는다.
+- [RESUME] 잡을 기다리는 run 을 SIGKILL 로 끊고 다시 띄운다.
+  - (캠페인, DOE) 마다 sbatch 가 한 번뿐이어야 한다.
+  - 원장 id 가 겹치지 않고, 끊지 않은 연구와 후보 차례가 같아야 한다.
+- [FP] 원장 평가마다 값 지문 = 후보 id, 덱 파일 이름 = 지문.k, sha256 = 파일 = DynaForge 보고, 일괄 열쇠를 본다.
+- [SIZE] §11 응답 크기를 본다.
+  - run 한 줄 ≤ 300자, status summary ≤ 1,500자(압축 JSON — 들여쓰기 2 글자 수도 잰다), result 20줄 + next_cursor 여야 한다.
+  - 덱 바이트를 싣지 않아야 한다.
+- [SAFE] 가짜 pkill·scancel 이 불리지 않고 SLURM_JOB_ID 가 없어야 한다.
+- 회귀 — test_design_study_pkrl(dynaforge_kcr 가 이제 ready 라 not_ready 판정 한 줄을 「설정이 모자라면 bad_spec」 으로 바꾼다) · test_study_candidate_id_contract ·
+  KCR 시험(test_kcr_*·test_remaining_kcr).
+
+## 묻는 것
+
+1. **잡 시작 꼴**(계약 §10 「PK-RL2 에서 정한다」) — 지금은 동기 운전자다. `study run` 이 덱을 짓고 잡을 낸 뒤 끝날 때까지 기다리고, 끊기면 다시 띄워 잇는다.
+   세 가지를 정해야 한다.
+   - (가) 운전자를 어디서 돌릴지 — 로그인 노드 프로세스(nohup)인지, Slurm 운전 잡인지. 계산 노드에서는 호스트 KCR 이 glibc 로 못 돈다.
+   - (나) MCP 의 `study_run` 을 「잡 id · wait_s · 한 줄」(§11)로 할지.
+   - (다) 한 번 부를 때마다 끝난 것을 거두고 다음 묶음을 내는 tick 꼴을 더할지.
+   사용자 · 포털 · SmartTwinMCP 가 정해야 한다.
+2. **평가 칸 이름** — `repro`(재현 · 값 지문) · `runs[].job·doe` · `deck` = 후보 덱 절대 경로는 pyKooCAE 원장 칸이다. 포털이 §7 에 그대로 실을지, 다른 이름을 원할지 묻는다.
+3. **KMM 레시피 변수의 owner 낱말**(PK-RL4) — 지금은 owner 가 없거나 `dynaforge` 면 `deck_variants` 로 보낸다. KMM 레시피 변수를 가를 낱말을 포털이 정해 주면 된다.

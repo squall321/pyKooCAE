@@ -26,3 +26,26 @@
 - [x] 빌드 스크립트 --include-module 에 새 모듈, 도움말(cli_help_kcr)·매뉴얼
 - [x] 기존 KCR 시험 회귀(GOLDEN 그대로)
 - [ ] 회신(커밋·수치) — 포털이 계약 v1 로 (S1 합침 0e1ed40d — 수치는 context-notes 10)
+
+# PK-RL2 — 평가 사슬(2026-12-20~)
+
+## 준비
+- [x] 사용자 결정(12-20 「지금 시작」) · 계약 v1.7 §7·§10·§11 · 요청서 PK-RL2 · DynaForge 설명서 §53 · cae00 §1-26 읽기
+- [x] 호스트 `a1da83c5` 로 `deck_variants` 예제 실측(값 지문 = 후보 id · 다시 부르면 existing · valid 밖 거절 · 후보 줄 모르는 칸 거절)
+- [x] PLAN·checklist·context-notes PK-RL2 절
+
+## 짓기
+- [ ] StudyDeckVariants — 입력 쓰기 · 바이너리 부르기 · 보고 읽기 · 사전 검사 거절은 DeckBuildError
+- [ ] StudyKcr — 캠페인 폴더 · prepare·submit · 기다림 · 거두기 · KPI 모음 · repro · in-flight
+- [ ] StudyEvaluator — dynaforge_kcr ready · 설정 검사 · run_study in-flight 먼저 · 체계 오류는 멈춤
+- [ ] StudyLedger — normalize_evaluation 이 repro 를 남김
+- [ ] StudyCli — create 에 연구 폴더 · status inflight
+- [ ] 도움말(cli_help_kcr)·매뉴얼(study.md) 평가기 줄
+
+## 시험
+- [ ] tests/test_design_study_pkrl2.py — SPEC · LOOP(bo·lhs) · FAIL · RESUME · FP · SIZE · SAFE (배선만 본 시험)
+- [ ] 회귀 — test_design_study_pkrl · test_study_candidate_id_contract · KCR 시험
+
+## 마무리
+- [ ] context-notes 에 결과 수치
+- [ ] 묻는 것 셋 회신(잡 시작 꼴 · 평가 칸 이름 · KMM owner 낱말)

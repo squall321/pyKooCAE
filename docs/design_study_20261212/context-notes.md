@@ -14,3 +14,22 @@
 12. **⚠ 핫스폿 xyz_mm 틀** — KooD3plotReader 군집 중심은 d3plot mesh.nodes(처음 형상, 변위 없음)로 잰다. DynaForge 는 계약에 「결과(변형) 틀」이라 적었다. CAD 면 대응에는 처음(덱) 형상이 맞고, 누적 둘째 단계부터는 처음 형상이 앞 단계 dynain 형상이라 요소 번호로 원래 덱 자리를 다시 재는 쪽이 튼튼하다 → §9 에 frame 칸(initial)을 두자고 DynaForge·포털에 제안(12-12).
 13. **계약 v1.1·frame 합의(12-12)** — 포털이 제안 넷을 확정으로 받아 계약을 v1.1 로 올림(§7 KPI 값 null 이면 reason·where·verdict unknown/null, §9 elem 은 deep 산출 키·없으면 null + reason, §10 원장·최적화기 확정·cmaes 목적 하나·ask 는 원장 안 바꿈·tell 후보만이면 줄 세우기, K1·K3·K4 수치). §9 frame 칸(initial·deformed, 기본 initial)도 DynaForge 가 동의 — 그쪽 initial 도 덱 좌표(요소 번호로 원래 덱 자리를 다시 재고, 전각도처럼 자세마다 결과 틀이 돌면 회전을 덱 쪽으로 되돌림). DynaForge 는 요소 번호 키·KPI 축 낱말(AXES)을 그대로 따른다. 다음: PK-RL5 가 서면 포털 게이트웨이 목적 표에 「설계 연구」 묶음(study_create → ask → run → status → result). op 입출력 꼴 초안은 DynaForge DF-RL 착수 때.
 14. **후보 id 셈은 두 앱 공용(12-15)** — 포털 이월 계약 v1.6(§7)에 normalize_values·candidate_id 셈이 코드 그대로 실렸고, StepForge 가 설계안 id(SF-RL8, cad_op 변수만)를 같은 셈으로 짓는다. 세부는 다음과 같다. 이름 정렬 차례 [[이름, 값]] 빈칸 없는 JSON → sha256 앞 12. 실수는 %.6g·−0.0→0.0·경계로 자르고 파이썬 float repr(5.0·1e-07). 정수는 floor(x+0.5)로 −2.5→−2. choices 는 choices 쪽 원소. 고정값 시험 tests/test_study_candidate_id_contract.py 가 이것을 지킨다(%.5g 로 바꾸면 FAIL 확인). **바꿀 일이 생기면 포털(hwaxportal-71)·StepForge(stepforge-d4)에 먼저 알린다.** 변수 칸 part·address 는 원장(study.json)·status --view full 에 그대로 남는다. ask/tell 후보는 §7 꼴(id·values·source)이라 정의 칸을 다시 싣지 않는다. 섞인 연구(cad_op + deck_param)에서 설계안 id ≠ 후보 id 이고, 그 표는 허브가 쥔다(StepForge 가 포털에 청함).
+15. **PK-RL2 착수(12-20)** — 사용자 결정 「지금 시작」. 평가기 이름은 이미 등록된 `dynaforge_kcr` 다(매뉴얼·도움말이 PK-RL2 자리로 이미 실었다). `kmm_recipe_kcr` 는 PK-RL4 까지
+    not_ready 로 둔다. 덱 짓기(StudyDeckVariants)와 KCR 반쪽(StudyKcr)을 나눈 것은 PK-RL4 가 덱 짓는 쪽만 바꿔 끼우게 하려는 것이다.
+16. **deck_variants 실측(호스트 a1da83c5, 예제 400 KB 덱)** — 다섯 후보 지문이 우리 `candidate_id` 와 같다(morph_basis·deck_param 만인 연구). 다시 부르면 built 0 · existing 5 다.
+    기저 valid 를 [0.8, 1.6] 으로 좁히면 rib_t 1.9 후보만 refused(why 한 줄) · rc 1 · 지은 덱은 남는다. 후보 줄에 모르는 칸이 있으면 problems(candidates_schema) · 덱 없음 · rc 1 이다.
+    보고는 `report:` 로 자리를 정할 수 있다(일괄 열쇠를 몰라도 읽는다). 일괄 열쇠는 변수 정의 그대로(모르는 칸 포함)라, 연구 정의가 바뀌지 않으면 한 연구에 하나다.
+17. **값 지문 ≠ 후보 id 면 그 후보를 실패로** — dynaforge_kcr 는 모든 변수를 deck_variants 에 보내므로 두 셈이 같아야 한다(공용 셈 — 결정 14). 다르면 정규화가 갈린 것이라
+    엉뚱한 덱을 해석할 수 있다. 원장 `repro.deck` 에 fingerprint·candidate_id·fingerprint_is_id 를 남긴다.
+18. **실패를 둘로 나눈다** — 후보 탓이면 failed·why 로 남기고 잇는다(덱 거절 · prepare·submit · DOE 실패 · 시간 초과 · 목적 KPI 모두 없음). 정의·환경 탓이면 run 을 멈추고 원장을 쓰지 않는다
+    (deck_variants 사전 검사 거절 · 바이너리 없음). 체계 오류를 실패로 적으면 예산(평가 수)이 쓰레기 평가로 다 탄다.
+19. **이어 가기는 캠페인 폴더가 열쇠** — `<연구>/evals/<후보 id>/eval_state.json` 의 phase 와 KCR jobs.json 으로 잇는다. 잡 번호가 있으면 다시 내지 않는다(이중 제출 = 이중 코어 시간).
+    시작했지만 원장에 없는 후보(in-flight)를 run 이 먼저 잇는다. 새 묶음을 묻기 전에 잇기 때문에, 그 사이 tell 로 줄이 바뀌어도 낸 잡이 버려지지 않는다.
+    원장에 새 줄 종류를 두지 않은 것은, 옛 판 리더가 모르는 kind 를 깨진 줄로 세기 때문이다.
+20. **KPI 는 런마다 deep 산출, 런 사이는 극값** — 각도가 여럿인 캠페인은 DOE 마다 마지막 단계 Run_*/Output 의 KPI 를 낸 뒤, min_sf·min_p3 은 가장 작은 값, 나머지는 가장 큰 값을
+    고른다(where {pid, run}). DOE 하나라도 끝나지 못하면 그 평가는 실패다 — 빠진 각도가 가장 나쁜 경우일 수 있다. sphere·impact 종합 리포트 KPI 는 다음이다
+    (종합 잡이 따로 걸려 기다릴 잡이 하나 더 생긴다).
+21. **KCR 은 하위 프로세스로 부른다** — prepare·submit 을 사용자 흐름과 같은 `KooChainRun prepare|submit` 으로 돌린다(검사·도우미 스크립트·sbatch 한 곳 SlurmSubmit 그대로).
+    명령은 KCR 이 deep_report 에서 저를 부르는 `D3plotGate.kcr_command` 규칙(environment.koochainrun_path > KCR_BIN > 컴파일 바이너리 > python + 소스)을 쓴다.
+    출력은 캠페인 폴더 eval.log 에 모아, study 명령의 표준 출력은 JSON 한 줄 그대로다.
+22. **Nuitka 목록은 손대지 않는다** — KCR 빌드가 `--include-package=Runner` 라 새 모듈 둘이 저절로 든다(빌드 스크립트 수정 없음).
