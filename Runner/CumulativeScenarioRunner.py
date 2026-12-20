@@ -2793,13 +2793,14 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
             logging.error(f"KooMeshModifier execution error: {e}")
             return None
 
-    def _dump_kooremapper_config(self, cfg: Dict[str, Any], path: str):
+    def _dump_kooremapper_config(self, cfg: Dict[str, Any], path: str, op: Optional[str] = None):
         """KooRemapper config.yaml 작성.
 
         matdb 의 최소 YAML 파서는 리스트 항목이 상위 키보다 더 들여쓰여야 규칙을
         인식한다(같은 열이면 무시 → 전부 '*' 로 떨어짐). PyYAML 이 있으면 그 규칙을
         강제하는 Dumper 로 쓰고, 프리즈 런타임에 yaml 이 없을 수 있으므로 없으면
-        직접 작성한다(스칼라 + '키 아래 딕트 리스트' 지원 — matdb/assemble 등 커버)."""
+        직접 작성한다(스칼라 + '키 아래 딕트 리스트' 지원 — matdb/assemble 등 커버).
+        op = KooRemapper 하위 명령 — 리더마다 정수·실수가 갈리는 칸(depth·pr·width·height·points)을 가른다(A263)."""
         # 여러 줄 material_card 는 '|' 리터럴 블록으로 나가야 KooRemapper 가 카드로 읽는다.
         # 자체 Dumper 를 두면 규칙이 갈리므로(restack rc=1, offset 은 카드 소실 후 rc=0)
         # KooRemapperStep 의 공용 방출 함수를 쓴다.
@@ -2809,11 +2810,11 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
             dump_kooremapper_yaml = None
         if dump_kooremapper_yaml is not None:
             with open(path, "w", encoding="utf-8") as f:
-                f.write(dump_kooremapper_yaml(cfg))
+                f.write(dump_kooremapper_yaml(cfg, op))
             return
         # PyYAML 없는 길도 같은 규칙(A248) — None 칸 빼기·정수 칸 2.0 → 2·스칼라 목록은 흐름 꼴 [0, 0, 1]·여러 줄 카드 TAB 거부
         from Runner.KooRemapperStep import kooremapper_config_values, check_block_cards
-        cfg = kooremapper_config_values(cfg)
+        cfg = kooremapper_config_values(cfg, op)
         check_block_cards(cfg)
 
         def _fmt(v):
@@ -2957,7 +2958,7 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
                 cfg["output"] = out_name
                 if op == "matdb":
                     cfg.setdefault("database", "/opt/kooremapper/materials/material_db.json")
-                self._dump_kooremapper_config(cfg, os.path.join(out_dir, "kooremapper_config.yaml"))
+                self._dump_kooremapper_config(cfg, os.path.join(out_dir, "kooremapper_config.yaml"), op)
                 call_argv = [op, "kooremapper_config.yaml"]
             elif argv is not None:
                 call_argv = [op, *argv]

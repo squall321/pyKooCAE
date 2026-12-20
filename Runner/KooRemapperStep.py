@@ -35,15 +35,52 @@ from pathlib import Path
 # — '2.0'(정수 칸 …)」 rc 1 이다(옛 판은 std::stoi 로 2). 파트 칸(loads·boundaries·constraints 의 part — 값 전체가 정수면 PID, 아니면
 # 파트 이름)은 10.0 을 이름으로 읽어 「Cannot resolve part (pid=0, name=10.0)」 rc 1 이다(옛 판 rc 0). 정수로 바꿔 쓰면 두 판 모두
 # 같은 값이다(A248)
+# 12-20 판(바이너리 a1da83c5 · KooRemapper main aa96ca8f)은 나머지 리더의 정수 칸도 값 전체가 정수여야 한다(A263). 그 판 소스에서
+# 정수로 읽는 칸(yamlInt · yamlIntegerValue · yamlPartRef · 단독 contact 와 assemble contact 의 strtol 칸 · surfmesh max_triangles)을
+# 리더마다 뽑아 아래 둘째 묶음에 더했다. 단독 contact 카드 칸·stabilize·cclip 은 448b2dbc 부터 이미 엄격했는데 첫 묶음(yamlInt 만
+# 셌다)이 빠뜨렸다. load·boundary·rbe(part·set_id·contact_id·dof*)·matdb(mid)·database neiph 는 첫 묶음에 이미 있었다. pr 은 리더마다
+# 정수·실수가 갈려 _KR_INT_KEYS_BY_OP 로 옮겼다
 _KR_INT_KEYS = frozenset({
     "part", "parts",
     "target_pid", "target_pids", "source_pid", "output_pid", "pid", "pids", "mid", "mids", "new_pid", "new_mid",
-    "new_secid", "secid", "pid_start", "set_id", "contact_id", "styp", "elform", "ir", "pt", "ps", "pr", "ratio",
+    "new_secid", "secid", "pid_start", "set_id", "contact_id", "styp", "elform", "ir", "pt", "ps", "ratio",
     "num_layers", "layers", "num_elements", "nx", "ny", "nz", "divisions", "smooth_iter", "num_circum_nodes",
     "node_id_min", "node_id_max", "node_id_offset", "element_id_min", "element_id_max", "elem_id_offset",
     "czm_part_id", "czm_mid", "cohesive_part_id", "nist", "niss", "nisr", "neiph", "ihq", "hgen", "bulk_type",
     "slnten", "rwen", "rylen", "dofx", "dofy", "dofz", "dofrx", "dofry", "dofrz",
+    # ── A263 (a1da83c5) ──
+    # 단독 contact 카드 칸(Card 1·2·A~F·THRM·TIEBREAK Card 4 의 정수 칸)과 contact_index — assemble contact 는 option·bc_flag·algo
+    "contact_index", "sboxid", "mboxid", "spr", "mpr", "penchk", "soft", "lcidab", "sbopt", "bsort", "frcfrq", "thkopt", "shlthk",
+    "snlog", "isym", "i2d3d", "igap", "ignore", "cid_rcf", "q2tri", "tcso", "tiedid", "shledg", "sharec", "cparm8", "ipback",
+    "srnde", "icor", "ftorq", "region", "pstiff", "ignroff", "d2binr", "2dbinr", "ssftyp", "swtpr", "bc_flag", "bc_flg", "algo",
+    "option",
+    # database extent
+    "neips", "maxint", "strflg", "sigflg", "epsflg", "rltflg", "engflg", "cmpflg",
+    # stabilize(soft·sbopt·shlthk·ignore 는 위 contact 와 같은 이름 · level 은 relax·implicit·squeeze 와 같다)
+    "level", "erode", "osu", "inn", "esort_solid", "esort_shell", "bwc", "miter", "irnxx", "orien", "enmass", "islchk", "nsbcs",
+    # relax·squeeze · implicit · modal
+    "irelal", "nrcyck", "kfail", "lsolvr", "nsolvr", "eigmth", "nmode", "solver",
+    # ale · battery
+    "ctype", "dct", "direc", "fsi_pids", "meth", "nadv", "nquad",
+    "dr_nrcyck", "n_circ", "n_elem", "n_fillet_segs", "n_radial", "n_unit_cells", "n_winds", "n_x", "n_y", "phase", "phases",
+    "solid_elform",
+    # cclip · meshfix · tetremesh · refshell · modelmeta · section 류 · stackdiagram · surfmesh · generate
+    "n_arc", "n_flat", "n_thick", "n_width",
+    "min_layers_thin", "optimize_passes", "polish_max_iter", "refine_surface", "smooth_surface",
+    "element_ids", "laplacian_iters", "max_iterations", "max_outer_iters", "ring_expand",
+    "width_divisions", "max_edges", "max_parts", "enclosure_min_inside", "max_triangles",
+    "elements_along_curve", "elements_j", "elements_k",
 })
+
+# 같은 이름이 리더마다 정수 칸이기도 실수 칸이기도 한 것(a1da83c5 소스) — 정수인 리더(단독 op 이름, assemble 은 operations[].type)에서만
+# 2.0 → 2 로 쓰고 나머지 리더에선 글자 그대로 둔다(실수 칸 바이트는 바꾸지 않는다). op 를 모르면 바꾸지 않는다
+_KR_INT_KEYS_BY_OP = {
+    "depth": frozenset({"contact", "stabilize", "battery"}),     # 접촉 Card A DEPTH · battery contact.depth — indent 의 depth(눌림)는 실수
+    "pr": frozenset({"iga"}),                                    # IGA targets[].pr(적분 차수) — cnrb2solid 의 PR·pr(푸아송비)은 실수
+    "width": frozenset({"section", "surfview", "stackdiagram"}),   # 그림 픽셀 — generate·battery·cclip·refshell 의 width 는 실수
+    "height": frozenset({"section", "surfview", "stackdiagram"}),  # 그림 픽셀 — battery 의 height 는 실수
+    "points": frozenset({"foldsurface"}),                        # 점 개수 — indent shape.points 는 실수 좌표 목록
+}
 
 
 def _drop_none(value):
@@ -57,20 +94,29 @@ def _drop_none(value):
     return value
 
 
-def _int_fields(value, key=None):
-    """정수 칸(_KR_INT_KEYS)의 소수부 0 실수를 정수로 — 그 칸의 목록 항목도. 실수 칸(thickness 등)은 그대로 둔다(A248)"""
+def _int_fields(value, key=None, op=None):
+    """정수 칸(_KR_INT_KEYS · 그 리더의 _KR_INT_KEYS_BY_OP)의 소수부 0 실수를 정수로 — 그 칸의 목록 항목도. 실수 칸(thickness 등)은
+    그대로 둔다(A248 · A263)"""
     if isinstance(value, dict):
-        return {k: _int_fields(v, k) for k, v in value.items()}
+        return {k: _int_fields(v, k, op) for k, v in value.items()}
     if isinstance(value, list):
-        return [_int_fields(v, key) for v in value]
-    if key in _KR_INT_KEYS and isinstance(value, float) and value.is_integer():
+        return [_int_fields(v, key, op) for v in value]
+    if isinstance(value, float) and value.is_integer() and (key in _KR_INT_KEYS or op in _KR_INT_KEYS_BY_OP.get(key, ())):
         return int(value)
     return value
 
 
-def kooremapper_config_values(cfg):
-    """설정 dict 를 KooRemapper 가 받는 값으로 — None 칸 빼기 + 정수 칸 2.0 → 2 (체인 작성기 둘이 같이 쓴다, A248)"""
-    return _int_fields(_drop_none(cfg))
+def kooremapper_config_values(cfg, op=None):
+    """설정 dict 를 KooRemapper 가 받는 값으로 — None 칸 빼기 + 정수 칸 2.0 → 2 (체인 작성기 둘이 같이 쓴다, A248).
+    op = KooRemapper 하위 명령 — 리더마다 갈리는 칸(_KR_INT_KEYS_BY_OP)을 가른다. assemble 은 operations[] 항목마다 그 type(A263)"""
+    out = {}
+    for k, v in _drop_none(cfg).items():
+        if op == "assemble" and k == "operations" and isinstance(v, list):
+            out[k] = [_int_fields(o, None, o.get("type") if isinstance(o.get("type"), str) else None)
+                      if isinstance(o, dict) else _int_fields(o, k, op) for o in v]
+        else:
+            out[k] = _int_fields(v, k, op)
+    return out
 
 
 def check_block_cards(cfg):
@@ -144,8 +190,8 @@ try:
 
     _IndentDumper.add_representer(list, _represent_list)
 
-    def dump_kooremapper_yaml(cfg):
-        """KooRemapper 가 읽는 YAML 문자열을 만든다 (체인·모듈 공용).
+    def dump_kooremapper_yaml(cfg, op=None):
+        """KooRemapper 가 읽는 YAML 문자열을 만든다 (체인·모듈 공용). op = 하위 명령(리더마다 갈리는 정수 칸 — A263).
 
         여러 줄 카드는 `|` 리터럴 블록으로, 비ASCII(한글 제목 등)는 그대로 내보낸다.
         allow_unicode 가 없으면 PyYAML 이 비ASCII 를 특수문자로 보고 블록 대신
@@ -153,7 +199,7 @@ try:
         값이 None 인 칸은 빼고, 정수 칸의 2.0 은 2 로, 스칼라 목록은 흐름 꼴로 쓴다(A248 — 새 판의 엄격 읽기).
         한 값은 한 줄로 쓴다(width 무한) — PyYAML 기본 폭 80 은 긴 흐름 목록을 다음 줄로 접는데, 옛 판(469424ca)은 접힌 값을
         이어 읽지 못한다."""
-        cfg = kooremapper_config_values(cfg)
+        cfg = kooremapper_config_values(cfg, op)
         check_block_cards(cfg)
         return yaml.dump(cfg, Dumper=_IndentDumper, sort_keys=False,
                          default_flow_style=False, allow_unicode=True, width=float("inf"))
@@ -202,7 +248,7 @@ class KooRemapperModule:
         if config is not None:
             if yaml is None:
                 raise RuntimeError("PyYAML required for dict config; pass a config.yaml via argv instead")
-            (wd / config_name).write_text(dump_kooremapper_yaml(config), encoding="utf-8")
+            (wd / config_name).write_text(dump_kooremapper_yaml(config, operation), encoding="utf-8")
             call_argv = [operation, config_name]
         elif argv is not None:
             call_argv = [operation, *argv]
