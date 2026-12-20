@@ -93,9 +93,11 @@ PK-RL1 의 `study run` 은 닫힌 식 가짜 평가기로만 돌았다. 요청�
   - `repro` — `deck{builder, fingerprint, candidate_id, fingerprint_is_id, batch_key, sha256, bytes, state, base_sha256, binary_sha256}` ·
     `kcr{campaign, scenario_sha256, runner_config_sha256, jobs}` · `core_h_from`
 - 실패 갈래는 둘이다.
-  - 후보 하나의 실패 — status failed · why 한 줄이고 연구는 잇는다. 덱 거절 · 값 지문 ≠ 후보 id · prepare·submit 실패 · DOE 하나라도 끝나지 못함(failed·killed·license_error·잡은
-    끝났는데 런 기록 없음) · 기다림 시간 초과 · 목적 KPI 값이 모두 없음이 여기 든다.
-  - 체계 오류 — run 을 멈추고 원장에 쓰지 않는다. `deck_variants` 사전 검사 거절 · 바이너리 없음이나 보고 없이 끝남이 여기 든다.
+  - 후보 하나의 실패 — status failed · why 한 줄이고 연구는 잇는다. 덱 거절 · 값 지문 ≠ 후보 id · prepare 실패 · submit 이 일부만 냄 · DOE 하나라도 끝나지 못함
+    (failed·killed·license_error·잡은 끝났는데 런 기록 없음) · 기다림 시간 초과 · 목적 KPI 값이 모두 없음이 여기 든다.
+  - 체계 오류 — run 을 멈추고 원장에 쓰지 않는다. `deck_variants` 사전 검사 거절 · 바이너리 없음이나 보고 없이 끝남(`deck_build`) · KooChainRun 을 실행할 수
+    없음(`kcr_unavailable`) · submit 이 잡을 하나도 못 냄(`submit_failed` — sbatch·파티션·조절·예산은 덱과 무관하다)이 여기 든다. 고친 뒤 다시 띄우면
+    멈춘 후보부터 잇는다.
 - 이어 가기는 다음과 같다.
   - eval_state.json 의 phase 는 deck → prepared → submitted → harvested | failed 차례다.
   - 다시 띄우면 in-flight 후보를 먼저 잇는다.
@@ -115,6 +117,7 @@ KCR prepare·submit 은 소스 KooChainRun 으로 실제로 돌고, Slurm 은 PA
 - [FAIL] 후보 실패와 체계 오류를 본다.
   - `deck_variants` 거절(기저 valid 밖)과 런 실패(Error termination)는 failed·why 로 남고 연구는 잇는다.
   - 사전 검사 거절은 run 을 멈추고 원장을 건드리지 않는다.
+  - sbatch 가 잡을 하나도 못 내면 submit_failed 로 멈추고, 고친 뒤 다시 띄우면 멈춘 후보부터 잇는다.
 - [RESUME] 잡을 기다리는 run 을 SIGKILL 로 끊고 다시 띄운다.
   - (캠페인, DOE) 마다 sbatch 가 한 번뿐이어야 한다.
   - 원장 id 가 겹치지 않고, 끊지 않은 연구와 후보 차례가 같아야 한다.

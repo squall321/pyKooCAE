@@ -35,17 +35,18 @@
 - [x] PLAN·checklist·context-notes PK-RL2 절
 
 ## 짓기
-- [ ] StudyDeckVariants — 입력 쓰기 · 바이너리 부르기 · 보고 읽기 · 사전 검사 거절은 DeckBuildError
-- [ ] StudyKcr — 캠페인 폴더 · prepare·submit · 기다림 · 거두기 · KPI 모음 · repro · in-flight
-- [ ] StudyEvaluator — dynaforge_kcr ready · 설정 검사 · run_study in-flight 먼저 · 체계 오류는 멈춤
-- [ ] StudyLedger — normalize_evaluation 이 repro 를 남김
-- [ ] StudyCli — create 에 연구 폴더 · status inflight
-- [ ] 도움말(cli_help_kcr)·매뉴얼(study.md) 평가기 줄
+- [x] StudyDeckVariants — 입력 쓰기 · 바이너리 부르기 · 보고 읽기 · 사전 검사 거절은 DeckBuildError
+- [x] StudyKcr — 캠페인 폴더 · prepare·submit · 기다림 · 거두기 · KPI 모음 · repro · in-flight · 체계 오류(kcr_unavailable·submit_failed)
+- [x] StudyEvaluator — dynaforge_kcr ready · 설정 검사 · run_study in-flight 먼저 · 체계 오류는 멈춤
+- [x] StudyLedger — normalize_evaluation 이 repro 를 남김
+- [x] StudyCli — create 에 연구 폴더 · status inflight
+- [x] 도움말(cli_help_kcr)·매뉴얼(study.md) 평가기 줄
 
 ## 시험
-- [ ] tests/test_design_study_pkrl2.py — SPEC · LOOP(bo·lhs) · FAIL · RESUME · FP · SIZE · SAFE (배선만 본 시험)
-- [ ] 회귀 — test_design_study_pkrl · test_study_candidate_id_contract · KCR 시험
+- [x] tests/test_design_study_pkrl2.py — SPEC · LOOP(bo·lhs) · FAIL · RESUME · FP · SIZE · SAFE (배선만 본 시험, 73 판정 · 아는 불량 셋에 FAIL)
+- [x] 회귀 — test_design_study_pkrl · test_study_candidate_id_contract · KCR 시험
 
 ## 마무리
-- [ ] context-notes 에 결과 수치
-- [ ] 묻는 것 셋 회신(잡 시작 꼴 · 평가 칸 이름 · KMM owner 낱말)
+- [x] context-notes 에 결과 수치
+- [ ] 묻는 것 셋 회신(잡 시작 꼴 · 평가 칸 이름 · KMM owner 낱말) — 사용자·포털·SmartTwinMCP
+- [ ] 실제 클러스터 끝에서 끝(K2 — 라이선스·VM 노드가 돌아온 뒤, 가장 작은 덱·짧은 끝 시각)

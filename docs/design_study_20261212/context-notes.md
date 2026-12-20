@@ -22,7 +22,9 @@
 17. **값 지문 ≠ 후보 id 면 그 후보를 실패로** — dynaforge_kcr 는 모든 변수를 deck_variants 에 보내므로 두 셈이 같아야 한다(공용 셈 — 결정 14). 다르면 정규화가 갈린 것이라
     엉뚱한 덱을 해석할 수 있다. 원장 `repro.deck` 에 fingerprint·candidate_id·fingerprint_is_id 를 남긴다.
 18. **실패를 둘로 나눈다** — 후보 탓이면 failed·why 로 남기고 잇는다(덱 거절 · prepare·submit · DOE 실패 · 시간 초과 · 목적 KPI 모두 없음). 정의·환경 탓이면 run 을 멈추고 원장을 쓰지 않는다
-    (deck_variants 사전 검사 거절 · 바이너리 없음). 체계 오류를 실패로 적으면 예산(평가 수)이 쓰레기 평가로 다 탄다.
+    (deck_variants 사전 검사 거절 · 바이너리 없음 · KooChainRun 실행 불가 · submit 이 잡을 하나도 못 냄). 체계 오류를 실패로 적으면 예산(평가 수)이 쓰레기 평가로
+    다 탄다. submit 이 0 잡이면 체계로 본 까닭은, sbatch·파티션·조절·예산 판정이 덱을 읽지 않기 때문이다. 일부만 냈으면 그 후보 실패로 둔다.
+    prepare 실패는 후보 실패로 둔다 — 덱을 읽는 단계이고, 체계로 보면 그 후보에서 연구가 영영 멈춘다(빠져나갈 길은 tell failed 뿐이다).
 19. **이어 가기는 캠페인 폴더가 열쇠** — `<연구>/evals/<후보 id>/eval_state.json` 의 phase 와 KCR jobs.json 으로 잇는다. 잡 번호가 있으면 다시 내지 않는다(이중 제출 = 이중 코어 시간).
     시작했지만 원장에 없는 후보(in-flight)를 run 이 먼저 잇는다. 새 묶음을 묻기 전에 잇기 때문에, 그 사이 tell 로 줄이 바뀌어도 낸 잡이 버려지지 않는다.
     원장에 새 줄 종류를 두지 않은 것은, 옛 판 리더가 모르는 kind 를 깨진 줄로 세기 때문이다.
@@ -33,3 +35,26 @@
     명령은 KCR 이 deep_report 에서 저를 부르는 `D3plotGate.kcr_command` 규칙(environment.koochainrun_path > KCR_BIN > 컴파일 바이너리 > python + 소스)을 쓴다.
     출력은 캠페인 폴더 eval.log 에 모아, study 명령의 표준 출력은 JSON 한 줄 그대로다.
 22. **Nuitka 목록은 손대지 않는다** — KCR 빌드가 `--include-package=Runner` 라 새 모듈 둘이 저절로 든다(빌드 스크립트 수정 없음).
+23. **in-flight 차례는 started_ns 로** — 처음엔 started_at(초 단위 글)로 줄 세웠더니, 한 묶음 두 후보가 같은 초라 id 차례로 바뀌어 끊지 않은 연구와
+    원장 차례가 갈렸다(RESUME 첫 실행에서 FAIL). 시작 때 time_ns 를 함께 적어 묶음 안 차례를 지킨다.
+24. **PK-RL2 결과(12-20, 배선만 본 시험)** — tests/test_design_study_pkrl2.py 73 판정이 통과했다. 실제 deck_variants(a1da83c5) · 소스 KCR prepare·submit · 가짜 Slurm·잡으로 돌았다.
+    - LOOP — lhs·bo 각 후보 3 · DOE 2 · 1.6~1.8 초. KPI 가 후보 값의 닫힌 식과 상대 오차 1.2e-15 로 같다(덱이 값을 실어 나름).
+      sbatch 6 · core_h 4.0(가짜 sacct 2 잡 × 7200 s) · deck_variants 부르기 2(묶음 2 + 1).
+    - FAIL — valid 밖 후보는 「덱 짓기 거절(deck_variants refused): rib_t=1.9 가 … valid [0.8, 1.6] 밖」 · sbatch 0 이다. Error termination 후보는
+      「런이 끝나지 못했다 — DOE 1 failed(FAILED) · DOE 2 failed(FAILED)」 다. 둘 다 원장에 남고 정상 후보는 done 이다. 사전 검사 거절(param no_such_param)은
+      deck_build 로 멈추고 원장 0 줄이다. sbatch 가 하나도 못 내면 submit_failed 로 멈추고, 고친 뒤 다시 띄우면 멈춘 후보부터 이어 평가 2 다.
+    - RESUME — 잡을 기다리는 study run 을 SIGKILL 로 끊었다(낸 sbatch 4 · 캠페인 둘 submitted · 원장 0). 그 뒤 status 는 inflight 2 · idle · 다음 run 이었다.
+      다시 띄우니 sbatch 합 8(후보 4 × DOE 2, 같은 스크립트 두 번 없음) · 원장 4 · 끊지 않은 연구와 차례가 같다.
+    - FP — 평가마다 fingerprint = 후보 id · 덱 = variants/<일괄 열쇠 a00eb1a45525>/<id>.k 다. sha256 = 파일 = DynaForge 보고이고,
+      base_sha256 = 기준 덱 · binary_sha256 = a1da83c5… 다.
+    - SIZE — run 한 줄 280 자(≤ 300 이지만 연구 폴더 경로 길이에 달려 있다 — next 칸), status summary 압축 672 · 들여쓰기 2 922 자, result 859 자다.
+    - SAFE — 가짜 pkill·fusermount·findmnt·scancel·ssh 0 번이다.
+    - 아는 불량 셋을 넣으면 FAIL 이 난다(시험이 뜻을 본다). 기준 덱 해석이면 KPI 6 건(값 70.0 고정), 이어 갈 때 다시 내기면 sbatch 12 · 같은 스크립트 두 번,
+      값 지문 ≠ id 면 3 후보 모두 failed · sbatch 0 이다.
+    - 회귀 — test_design_study_pkrl 184 판정(K1 수치 그대로 — Branin bo 0.398162 · lhs 1.167595) · test_study_candidate_id_contract · test_kcr_doe_schedule ·
+      test_kcr_endtime_presim(157) · test_kcr_impact_conditions · test_remaining_kcr · test_kooremapper_chain_config · test_cli_help 가 통과했다.
+      test_kcr_stcx_requests 는 첫 실행에서 KC-08 「관문은 pkill 을 부르지 않는다」 한 건이 FAIL 이었다. 그 항목만 다시 돌리면 통과(pkill 0 번)했다.
+      그 시험의 가짜 pkill 기록(/data/koopark/Test_kcr_stcx_20261117/tmp/safe_bin/pkill.calls)은 세션끼리 같이 쓰는 자리라, 같은 때 돈 다른 실행의 기록이
+      셈 창에 든 것으로 본다. KC-08 은 이번 변경이 닿지 않는 prepare 길이다. 전체를 다시 돌리니 모두 통과(110 판정)했다.
+25. **300 자 run 답의 여유가 적다** — run 답의 next 칸이 연구 폴더 절대 경로를 싣는다. 경로가 90 자를 넘거나 KPI 가 셋 이상이면 300 자를 넘을 수 있다(PK-RL1 꼴 그대로).
+    MCP(PK-RL5)에서 next 를 도구 이름으로 줄일지는 잡 시작 꼴과 함께 정한다.
