@@ -71,7 +71,7 @@ TOPICS = [
         "  KooChainRun sites runner_config.json [--csv]                IMPACT 자리 표 sites.csv (계획 = 생성 + 빠짐)",
         "  KooChainRun gate runner_config.json [--canary 1,5]          제출 전 덱 관문(include·요소 수 3자 대조·TIED·카나리아)",
         "  KooChainRun prepare scenario.json --check-impact [--sample N|all]   IMPACT 생성 덱 관문",
-        "  KooChainRun study create|ask|tell|run|status|result <연구폴더>      설계 연구(묻고 답하기) — JSON 입출력 (--help study_json)",
+        "  KooChainRun study create|ask|tell|run|tick|status|result <연구폴더> 설계 연구(묻고 답하기) — JSON 입출력 (--help study_json)",
         "",
         "  명령별 전체 옵션: KooChainRun <명령> --help",
         "",
@@ -217,11 +217,13 @@ TOPICS = [
         "  <runner_config 폴더>/.<이름>.kcr_prepare.json    prepare 기록(scenario 경로·sha256)",
     ]),
     Topic("study_json", "설계 연구(study) 정의·입출력 — 계약 §7·§10·§11, 원장·KPI·핫스폿 꼴·dynaforge_kcr 평가기 (PK-RL1·PK-RL2·PK-RL3)",
-          aliases=["study", "연구", "설계연구", "최적화", "optimizer", "bo", "cmaes", "kpi", "hotspot", "핫스폿", "dynaforge_kcr", "deck_variants", "평가기"], body=[
+          aliases=["study", "연구", "설계연구", "최적화", "optimizer", "bo", "cmaes", "kpi", "hotspot", "핫스폿", "dynaforge_kcr", "deck_variants", "평가기",
+                   "tick", "max_inflight"], body=[
         "  KooChainRun study create <연구폴더> --spec 정의.json|-       (바꾸는 명령) 연구 폴더를 만든다 — 같은 정의면 그대로, 다르면 exists",
         "  KooChainRun study ask    <연구폴더> [--n 4]                  (읽기) 다음 후보 n 개 — 줄 선 후보(llm·human) 먼저, 원장을 바꾸지 않는다",
         "  KooChainRun study tell   <연구폴더> --input 평가.json|- [--source llm|human]   (바꾸는 명령) 평가나 평가 없는 후보(줄 세우기)",
         "  KooChainRun study run    <연구폴더> [--iterations N]         (바꾸는 명령) 평가기로 묻고·평가하고·적기 — 끊겨도 원장에서 잇는다",
+        "  KooChainRun study tick   <연구폴더> [--n N]                  (바꾸는 명령) 걸음 하나 — 잡을 기다리지 않는다(아래 tick)",
         "  KooChainRun study status <연구폴더> [--view summary|full]    (읽기) summary 1,500자 안 — 지금 최선·파레토 앞·수렴·남은 예산",
         "  KooChainRun study result <연구폴더> [--cursor C --sort seq|best --status all|done|failed]   (읽기) 한 쪽 20줄 + next_cursor·total",
         "  출력은 JSON 한 줄. 오류는 {\"error\": 낱말, \"why\": 한 줄, \"next\": 다음 명령} · 끝 코드 1. MCP 이름은 study_create … 그대로",
@@ -235,12 +237,23 @@ TOPICS = [
         "  sampler lhs·sobol·grid · optimizer bo(GP Matérn 5/2 + EI, 제약은 실현 확률, 다목적은 ParEGO)·cmaes(목적 하나)·none(표본만)",
         "  변수는 bounds(정수면 integer true) 또는 choices(고르기). n_init 기본 max(4, 2×변수 수 + 1)(none 은 예산). seed 기본 0",
         "  settings {\"bo\": {xi, restarts, pool, starts, rho}, \"cmaes\": {sigma0, popsize}} — 만들 때 기본값을 채워 study.json 에 적는다",
+        "  settings.max_inflight  동시 한도(시작했지만 원장에 없는 후보 수 위끝, 1 이상 정수) — 기본 평가기 batch, 준 때만 적는다",
         "  evaluator.kind  fake(닫힌 식 — 시험) · dynaforge_kcr(PK-RL2) · kmm_recipe_kcr(PK-RL4 자리 — run 은 not_ready, ask·tell 로 쓴다) · 없음(ask·tell)",
         '  dynaforge_kcr   {"deck": 기준 덱, "bases": [기저 머리], "scenario": KCR 시나리오 틀(파일|객체), "batch": 1, "submit_args": [],',
         '                  "kooremapper": 바이너리|[명령], "poll_s": 60, "timeout_h": 72} — 경로는 절대 경로, 변수는 morph_basis·deck_param 만',
         "                  후보 묶음 → deck_variants 한 번 → 후보마다 <연구>/evals/<id> KCR 캠페인(prepare·submit) → 기다림 → deep KPI → 원장",
         "                  틀은 postprocess.enabled 여야 한다. 값 지문 ≠ 후보 id 면 그 후보 실패. 끊겨도 낸 잡을 다시 내지 않고 잇는다(status inflight)",
         "                  체계 오류 deck_build·kcr_unavailable·submit_failed 는 원장에 쓰지 않고 멈춘다 — 고친 뒤 run 을 다시 부르면 잇는다",
+        "",
+        "tick(잡을 기다리지 않는 걸음 하나 — run 은 이 걸음을 되풀이하는 동기 운전자)",
+        "  (a) in-flight 후보의 잡 상태를 한 번 본다(sacct·squeue) (b) 다 끝난 묶음을 거두어 KPI 를 원장에 (c) 예산·동시 한도 안에서",
+        "  다음 묶음을 ask → deck_variants → prepare → submit (d) 한 줄 답. --n = 이번에 새로 낼 후보 수 위끝",
+        '  답 {"ok":true,"state":"running","jobs":"7001-7004","harvested":2,"failed":0,"submitted":2,"inflight":2,"left":2,"wait_s":60,"next":"tick"}',
+        "  state running(wait_s 뒤 다시 tick)·done(예산 끝 — result)·stopped(새 후보 없음 — status, why)·busy(다른 tick·run 이 돈다, 끝 코드 0)",
+        "  묶음은 다 끝나야 시작 차례로 함께 원장에 든다. 새 묶음은 빈 자리가 한 묶음 이상일 때만 — 기본 동시 한도면 run 과 같은 원장",
+        "  체계 오류는 run 과 같은 낱말(끝 코드 1, next 는 study tick) — 다음 tick 이 멈춘 후보부터 잇는다",
+        "  누가 부를지(포털 게이트웨이·SmartTwinMCP·cron)는 쓰는 쪽이 정한다. cron 예 — 5 분마다(겹치면 busy 로 끝난다)",
+        "    */5 * * * * KooChainRun study tick /data/<사용자>/Campaign/study_rib >> /data/<사용자>/Campaign/study_rib/tick.log 2>&1",
         "",
         "후보·평가(계약 §7)",
         '  후보 {"id": 값 지문 12, "values": {...}, "source": lhs|sobol|grid|bo|cmaes|llm|human} — 같은 값이면 같은 id',
@@ -249,7 +262,7 @@ TOPICS = [
         "  같은 id 의 done 은 다시 받지 않는다(앞 결과), failed 뒤 done 은 받는다. 기준·판정은 연구 제약으로 다시 잰다",
         "",
         "원장(연구 폴더 — 캠페인 아래 NFS)",
-        "  study.json(정의·씨앗·설정) · evaluations.jsonl(덧붙이기, fcntl 잠금) · .run.lock(run 하나만). 사람 이메일은 싣지 않는다",
+        "  study.json(정의·씨앗·설정) · evaluations.jsonl(덧붙이기, fcntl 잠금) · .run.lock(run·tick 하나만). 사람 이메일은 싣지 않는다",
         "",
         "KPI 이름(StudyKpi — KooD3plotReader deep result.json·report.brief.json, impact·sphere report.json 에서)",
         "  <축>[_part<N>] — 축 max_vm·max_eps·max_disp·peak_acc(덱 단위)·peak_g(G, impact·sphere)·max_p1·min_p3·min_sf·mass_g(d3hsp, g),",
@@ -852,10 +865,10 @@ CMDS = [
     ("suggest-circuits", "파트 이름(그룹\\이름·Group x·CIRCUIT_·CAP_, --token 이면 첫 토막)으로 진동 회로 후보 JSON — 검토용, "
      "고른 회로만 vibration_source.circuit_group.circuits 에 옮겨 적는다(KooChainRun 은 이 파일을 읽지 않는다)",
      "KooChainRun suggest-circuits model.k [-o suggested_circuits.json] [--token]"),
-    ("study", "설계 연구(묻고 답하기) — create·tell·run(바꾸는 명령)·ask·status·result(읽기 명령), 입출력 JSON 한 줄. 원장은 연구 폴더의 "
+    ("study", "설계 연구(묻고 답하기) — create·tell·run·tick(바꾸는 명령)·ask·status·result(읽기 명령), 입출력 JSON 한 줄. 원장은 연구 폴더의 "
      "study.json + evaluations.jsonl(fcntl 잠금), 후보 id 는 값 지문 12자, bo·cmaes·none, KPI <축>[_part<N>]. 정의·꼴은 "
      "KooChainRun --help study_json",
-     "KooChainRun study create|ask|tell|run|status|result <연구폴더> [--spec 정의.json] [--n 4] [--input 평가.json] "
+     "KooChainRun study create|ask|tell|run|tick|status|result <연구폴더> [--spec 정의.json] [--n 4] [--input 평가.json] "
      "[--iterations N] [--view summary|full] [--cursor C]"),
 ]
 for name, summary, usage in CMDS:
