@@ -385,6 +385,12 @@ def _tell_waves(ledger, defn, ev, fly, r):
     return bool(ready) and _tell(ledger, defn, [(cp.state["candidate"], ev.result(cp)) for cp in ready], r)
 
 
+def _count_started(camps, r):
+    r["started"] += len(camps)
+    for cp in camps:
+        r["jobs"] += sorted(set(cp.jobs().values()), key=lambda x: (len(x), x))
+
+
 def _advance_sync(ledger, ev, defn, st, room, r):
     """기다리는 평가기(fake 등) — 묻고 · 평가하고 · 적기 한 번(옛 run 바퀴 한 바퀴 그대로)."""
     from Runner.StudyOptimizer import propose
@@ -435,10 +441,10 @@ def advance(ledger, ev, defn, n=None, total=None):
     if _tell_waves(ledger, defn, ev, fly, r):
         return r
     st = ledger.state(probe_run=False)
-    # 멈췄던 in-flight(덱만 짓고 · prepare 뒤 체계 오류로 멈춤)부터 잇는다
+    # 멈췄던 in-flight(덱만 짓고 · prepare 뒤 체계 오류로 멈춤)부터 잇는다 — 이번에 낸 것으로 센다
     stuck = [cp.state["candidate"] for cp in fly if cp.cid not in st.by_id and cp.phase in ("deck", "prepared")]
     if stuck:
-        ev.start(stuck)
+        _count_started(ev.start(stuck), r)
     fly = ev.inflight(st)
     # (c) 예산·동시 한도 안에서 다음 묶음 — 빈 자리가 한 묶음 이상일 때만(묶음을 쪼개지 않는다)
     max_fly = defn["settings"].get("max_inflight") or ev.batch
@@ -458,10 +464,7 @@ def advance(ledger, ev, defn, n=None, total=None):
             r["why"] = why
             r["stopped"] = None if fly else "no_candidates"
         for i in range(0, len(cands), chunk):
-            camps = ev.start(cands[i:i + chunk], wave=time.time_ns())
-            r["started"] += len(camps)
-            for cp in camps:
-                r["jobs"] += sorted(set(cp.jobs().values()), key=lambda x: (len(x), x))
+            _count_started(ev.start(cands[i:i + chunk], wave=time.time_ns()), r)
         if cands:                   # 바로 끝난 묶음(모두 덱 거절 등)은 지금 적는다
             if _tell_waves(ledger, defn, ev, ev.inflight(st), r):
                 return r
