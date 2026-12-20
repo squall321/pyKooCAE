@@ -78,3 +78,28 @@
 32. **in-flight 후보의 뜻밖의 예외** — 거두기(collect)에서 난 예외는 그 후보의 실패(「평가기 예외: …」)로 적는다. 끝난 캠페인을 못 읽는 일이 연구 전체를 멈추면
     안 되기 때문이다. 내기(start)에서 난 체계 밖 예외는 묶음 실패로 적지 않고 internal 로 멈춘다(원장 그대로). 이미 낸 잡이 있을 수 있어서, 실패로 적으면
     그 후보를 다시 잇지 못하고 코어 시간이 버려진다. 옛 run 은 묶음 전체를 실패로 적었다(dynaforge_kcr 만 해당 — fake 는 그대로).
+33. **S3 결과(12-20, 배선만 본 시험)** — tests/test_design_study_tick.py 39 판정이 통과했다. PK-RL2 의 가짜 Slurm · 가짜 잡 · 실제 deck_variants(a1da83c5)로 돌았다.
+    - LOOP — bo · 씨앗 5 · 예산 4 · 묶음 2 가 tick 3 번(2.6 초, tick 하나 가장 길게 0.86 초)으로 끝났다. 거둔 수 합 = 낸 수 합 = 4, 답이 알린 잡 8 = jobs.json, sbatch 8 이다.
+    - SAME — 같은 정의 · 씨앗에서 run 과 tick 의 원장이 같다(seq · via · 후보 · 상태 · why · KPI 값 · 런 수 · core_h). dynaforge_kcr(bo) 4 줄, fake(bo · 묶음 2 · 예산 9) 9 줄(tick 5 번)이다.
+    - NOWAIT — 가짜 잡 20 초에서 첫 tick 이 0.81 초에 끝났다(잡 4 냄, 답이 돌아온 때 잡은 아직 돎). 도는 동안 부른 tick 은 0.12 ~ 0.13 초이고 거둠 · 냄이 0 이다.
+    - DUP — 잡이 도는 동안 tick 넷을 불러도 sbatch 4, 끝까지 가도 4 다.
+    - BUSY — 잠금을 쥔 동안 tick 은 busy(끝 코드 0 · 원장 · sbatch 그대로)다. 동시에 띄운 tick 둘은 busy 하나 · running 하나이고 sbatch 4 다.
+    - FAIL — 덱 거절 · 런 실패는 failed · why, 정상 후보는 done 이다(tick 2 번).
+    - SYS — sbatch 가 잡을 못 내면 submit_failed(끝 코드 1 · next study tick · 원장 0 줄 · phase prepared)로 멈춘다. 고친 뒤 tick 이 그 후보부터 냈다(낸 1 · 잡 2) → done 2.
+      deck_build 는 두 번 불러도 같은 낱말이고 원장 0 줄이다.
+    - WAVE — max_inflight 4 · 묶음 2 에서 묶음 A(가짜 잡 6 초)와 B(0.3 초)가 같이 돌았다. 원장은 B1 · B2 · A1 · A2 다. 묶음 안 한 후보가 덱 거절로 바로 끝나도 짝을 기다렸다.
+    - SIZE — 오류가 아닌 tick 답 23 개 가운데 가장 긴 것이 압축 136 자 · 들여쓰기 2 177 자다. 오류 답(submit_failed · deck_build)은 297 ~ 312 자다. why · next 에
+      연구 폴더 경로가 들어 경로 길이에 달린다(run 오류와 같은 꼴 — §11 오류 칸에는 글자 수 위끝이 없다).
+    - SAFE — 가짜 pkill · fusermount · findmnt · scancel · ssh 가 0 번이다.
+    - 아는 불량 넷을 넣으면 각각 FAIL 이 난다. tick 이 잡을 기다리면 첫 tick 20.9 초(NOWAIT · BUSY 3 건), propose 가 in-flight 를 모르면 같은 후보를 다시 낸다(WAVE 3 건),
+      시작 차례 앞자리만 적으면 뒤 묶음이 막힌다(WAVE 2 건), 끝난 후보를 바로 적으면 짝을 기다리지 않는다(WAVE 1 건).
+    - 회귀 — test_design_study_pkrl 184 판정(K1 그대로 — Branin bo 0.398162 · lhs 1.167595 · Rosenbrock bo 0.067132)이다. MCP C6 표지 판정 한 줄은 바꾸는 명령에
+      tick 을 더해 바꿨다. test_design_study_pkrl2 73 판정(run 한 줄 289 자 — 시험 폴더 경로가 길어진 탓, 결정 25) · test_study_candidate_id_contract · test_cli_help 가
+      통과했다. run 을 걸음 되풀이로 바꾼 뒤에도 PK-RL2 의 RESUME(SIGKILL 뒤 sbatch 8 · 끊지 않은 연구와 같은 차례)과 FAIL(submit_failed 뒤 잇기)이 그대로다.
+34. **포털 · SmartTwinMCP 에 전할 것(S3)** — 아래를 전한다(회신은 사용자 · 조율 세션 몫).
+    - MCP 이름은 CLI 그대로 `study_tick(study_dir, n?)`, destructiveHint(바꾸는 명령)다. 답은 §11 잡 시작 꼴(잡 id 묶음 · wait_s · 한 줄) — state · jobs · harvested ·
+      failed · submitted · inflight · left · wait_s · next(낱말 tick · result · status)다. busy 는 오류가 아니다(끝 코드 0).
+    - 누가 · 얼마나 자주 tick 을 부를지(게이트웨이 · SmartTwinMCP · cron)는 쓰는 쪽이 정한다. 권하는 간격은 답의 wait_s(평가기 poll_s)다. 겹쳐 불러도 안전하다(busy).
+      tick 은 로그인 노드(헤드)에서 부른다 — 계산 노드에서는 호스트 KCR 이 glibc 로 못 돈다.
+    - 계약 §10 의 「잡 시작 꼴은 PK-RL2 에서 정한다」는 「tick 꼴 — study_tick, run 은 동기 운전자로 남음」으로 고칠 수 있다.
+    - 남은 것 — ask 가 in-flight 후보를 빼지 않는다(tick 으로 도는 연구에 ask · tell 로 같은 후보를 넣지 않는다). 오류 답은 경로 때문에 300 자를 넘을 수 있다.

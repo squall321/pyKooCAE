@@ -58,17 +58,17 @@
 - [x] PLAN · checklist · context-notes S3 절
 
 ## 짓기
-- [ ] StudyOptimizer — propose 가 in-flight 후보를 빼고 예산에서 센다(bo 대기 점)
-- [ ] StudyLedger — settings.max_inflight(준 때만 적는다)
-- [ ] StudyKcr — look(한 번 보기 · noresult_ns · submitted_ns), inflight 는 캠페인 목록, wait_all 없앰
-- [ ] StudyEvaluator — advance(걸음 하나 · 묶음 단위 tell · 빈 자리 규칙) · tick_study(busy) · run_study 는 걸음 되풀이 · dynaforge_kcr start · collect
-- [ ] StudyCli — study tick(바꾸는 명령) · 한 줄 답 · KooChainRun 도움말 줄
-- [ ] 도움말(cli_help_kcr)·매뉴얼(study.md) tick 줄 · 부르는 쪽 예(cron)
+- [x] StudyOptimizer — propose 가 in-flight 후보를 빼고 예산에서 센다(bo 대기 점)
+- [x] StudyLedger — settings.max_inflight(준 때만 적는다)
+- [x] StudyKcr — look(한 번 보기 · noresult_ns · submitted_ns), inflight 는 캠페인 목록, wait_all 없앰
+- [x] StudyEvaluator — advance(걸음 하나 · 묶음 단위 tell · 빈 자리 규칙) · tick_study(busy) · run_study 는 걸음 되풀이 · dynaforge_kcr start · collect
+- [x] StudyCli — study tick(바꾸는 명령) · 한 줄 답 · KooChainRun 도움말 줄
+- [x] 도움말(cli_help_kcr)·매뉴얼(study.md) tick 줄 · 부르는 쪽 예(cron)
 
 ## 시험
-- [ ] tests/test_design_study_tick.py — LOOP · NOWAIT · DUP · BUSY · FAIL · SYS · SAME · WAVE · SIZE · SAFE (배선만 본 시험)
-- [ ] 회귀 — test_design_study_pkrl · test_design_study_pkrl2 · test_study_candidate_id_contract · test_cli_help
+- [x] tests/test_design_study_tick.py — LOOP · NOWAIT · DUP · BUSY · FAIL · SYS · SAME · WAVE · SIZE · SAFE (배선만 본 시험, 39 판정 · 아는 불량 넷에 FAIL)
+- [x] 회귀 — test_design_study_pkrl · test_design_study_pkrl2 · test_study_candidate_id_contract · test_cli_help
 
 ## 마무리
-- [ ] context-notes 에 결과 수치
+- [x] context-notes 에 결과 수치
 - [ ] 포털 · SmartTwinMCP 에 tick 꼴 전하기(MCP 이름 study_tick · 답 꼴 · 부르는 쪽 몫)
