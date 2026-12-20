@@ -332,6 +332,8 @@
 - [ ] A260 (C13 발견) DWIW run.sh 가 `apptainer exec {sif} {solver_command}` 라 --bind·--env 없음 — lsdyna_apptainer_env(라이선스 env 포함)·shm_btl 이 안 걸림. DirectInputWorkflow.py:310 은 호스트 mpirun 고정(KCR 은 안 부름) · S
 - [x] A261 (E1 발견) KCR 판 어긋남 확인(_unread_table_keys)이 새 키 표식([KeepDeckDatabase]·[KeepDeckEndTime]·[ImpactorRigidBody]·[ImpactorElform]·[D3plotDt])을 보지 않아, 옛 KMM 이 새 키를 무시하고 rc 0 이어도 통과 → **E1 98e8e655(누적 러너·IMPACT --check-impact 도 이 길) · 1dbb4fa7(large-scale 배열 스크립트가 keep_deck_* 켜면 표식 grep, 없으면 종료 1, 키 끔은 바이트 그대로)**
 - [ ] A262 (E1 한계) drop_weight_impact run.sh 와 배치 사전 생성(batch_koomeshmodifier)은 KMM 뒤 표식을 보지 않음 — 옛 KMM 이면 새 충격체 키를 무시한 채 LS-DYNA 로(E1 [OLD] 재현, 배치는 코드로만) · S
+- [ ] A263 (kooremapper-4a 12-20, a1da83c5) KooRemapper 새 판이 load·boundary·rbe·matdb·database·contact 등 나머지 리더의 정수 칸도 값 전체 정수만 받음(2.0·1.5 → rc 1) — KCR 작성기 _KR_INT_KEYS 를 넓혀야 REMAP 이 안 막힘(C13 한계 3 이 내다본 것). 사용자 결정 12-20: 고치고 v145 까지 → C14 · S
+- [ ] v145 — KooRemapper a1da83c5(K23 새 절점 세트·초기 속도·SPC, deck_variants op, hfdamp selective PART_COMPOSITE 만이면 rc 1 등) + C14. 사용자 승인 12-20: 빌드·굽기·판정·헤드 교체·Drive(C14 합친 뒤)
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
