@@ -1,0 +1,346 @@
+# 설계 연구 KCR 반쪽 — 후보 덱마다 KCR 캠페인 폴더를 짓고 prepare·submit·기다림·거두기·KPI 모음으로 계약 §7 평가를 만든다 (PK-RL2)
+"""덱을 짓는 쪽(StudyDeckVariants — PK-RL4 에서는 KMM 레시피)과 나눠, 덱 경로를 받은 뒤의 일만 한다.
+
+캠페인 폴더 <연구>/evals/<후보 id>/
+  eval_state.json   {"candidate": §7, "phase", "started_at", "started_ns", "at", "deck": {덱 짓기 결과}, "kcr": {campaign, scenario_sha256,
+                    runner_config_sha256, jobs}, "why", "evaluation"} — 임시 파일로 바꿔 쓴다
+  scenario.json     KCR 시나리오 틀 사본 — scenarios[].template = model.k, base_dir = 이 폴더, project_name = <틀 이름>_<후보 id>
+  model.k           후보 덱으로 가는 심볼릭 링크(scratch_run 의 cp <모델 폴더>/*.k 가 다른 후보 덱을 끌고 가지 않게 폴더를 나눈다)
+  runner_config.json · jobs.json · output/   KooChainRun prepare·submit 이 쓴다 · eval.log 에 두 명령의 출력
+phase — deck → prepared → submitted → harvested | failed. 다시 띄우면 이 차례로 잇는다: jobs.json 에 잡 번호가 있으면 낸 것으로 보고 다시 내지 않는다,
+harvested·failed 는 적어 둔 평가를 그대로 돌려준다. 시작했지만 원장에 없는 후보(in-flight)는 inflight() 가 돌려준다.
+기다림 — JobManager.get_doe_status(sacct·squeue + simulation_index). DOE 가 끝났는데(slurm 끝 상태) 런 기록이 없으면 2 × poll_s 동안 한 번 더
+보고(NFS 늦음) 그래도 없으면 끝난 것으로 본다. 끝 — completed 만 성공이고 failed·killed·license_error·기록 없음은 그 후보 실패다.
+KPI — DOE 마다 마지막 단계 Run_*/Output(StudyKpi.PostOutput) → 런 사이 극값(min_sf·min_p3 은 가장 작은 값, 나머지는 가장 큰 값, where {pid, run}).
+후보 실패(prepare 실패·submit 일부만·DOE 실패·시간 초과·목적 KPI 모두 없음)는 그 후보의 why 로 돌려준다. 환경 탓 — KooChainRun 을 실행할 수
+없음(kcr_unavailable)·submit 이 잡을 하나도 못 냄(submit_failed) — 은 StudyError 로 run 을 멈춘다(예산을 태우지 않게, 다시 띄우면 잇는다).
+"""
+import contextlib
+import io
+import json
+import os
+import shlex
+import subprocess
+import tempfile
+import time
+
+from Runner.StudyLedger import StudyError, one_line, utc_now
+
+EVALS = "evals"
+STATE_FILE = "eval_state.json"
+FINAL = ("completed", "failed", "killed", "license_error")
+SLURM_WAIT = ("PENDING", "RUNNING", "REQUEUED", "REQUEUE_HOLD", "REQUEUE_FED", "CONFIGURING", "COMPLETING", "SUSPENDED",
+              "RESIZING", "SIGNALING", "STAGE_OUT", "UNKNOWN", "")
+MIN_AXES = ("min_sf", "min_p3")
+REJECT_MODES = ("part_validation", "drop_weight_impact")
+
+
+def _sha(path):
+    from Runner.StudyDeckVariants import file_sha256
+    return file_sha256(path) if path and os.path.isfile(path) else None
+
+
+def _atomic_json(path, obj):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp.", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+# ── 시나리오 틀 ─────────────────────────────────────────────────────────────
+def load_template(scenario):
+    """시나리오 틀 — 파일 경로(절대)나 객체 → dict 사본."""
+    if isinstance(scenario, dict):
+        return json.loads(json.dumps(scenario))
+    with open(scenario, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def template_problems(tpl, kpi_axes):
+    """시나리오 틀의 문제 목록(빈 목록이면 쓸 수 있다). kpi_axes = 뽑을 KPI 의 축 낱말."""
+    if not isinstance(tpl, dict):
+        return ["시나리오 틀은 JSON 객체여야 한다"]
+    out = []
+    if tpl.get("mode") in REJECT_MODES:
+        out.append(f"시나리오 mode {tpl['mode']} 는 받지 않는다 — 누적 캠페인(DROP·IMPACT·THERM …)만")
+    sc = tpl.get("scenarios")
+    if not isinstance(sc, list) or not sc or not all(isinstance(s, dict) for s in sc):
+        out.append("시나리오 틀에 scenarios 목록이 없다")
+    pp = tpl.get("postprocess") or {}
+    if any(a != "mass_g" for a in kpi_axes) and not (isinstance(pp, dict) and pp.get("enabled") and pp.get("auto_deep", True)):
+        out.append("시나리오 틀에 postprocess.enabled true(auto_deep)가 없다 — 런마다 deep 산출이 없으면 KPI 를 못 뽑는다")
+    return out
+
+
+def kcr_cmd(tpl):
+    """KooChainRun 명령(목록) — KCR 이 저를 부르는 규칙(D3plotGate.kcr_command) 그대로. 모르면 None."""
+    from Runner.D3plotGate import kcr_command
+    c = kcr_command(tpl)
+    return shlex.split(c) if c else None
+
+
+# ── 캠페인 폴더 ─────────────────────────────────────────────────────────────
+class Campaign:
+    def __init__(self, study_dir, cand):
+        self.cid = cand["id"]
+        self.dir = os.path.join(os.path.abspath(study_dir), EVALS, self.cid)
+        self.path = os.path.join(self.dir, STATE_FILE)
+        self.state = None
+        if os.path.isfile(self.path):
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    self.state = json.load(f)
+            except (OSError, ValueError):
+                self.state = None
+        if not isinstance(self.state, dict) or (self.state.get("candidate") or {}).get("id") != self.cid:
+            self.state = {"candidate": {"id": cand["id"], "values": cand["values"], "source": cand["source"]}, "phase": "new"}
+
+    @property
+    def phase(self):
+        return self.state.get("phase", "new")
+
+    def save(self, **kw):
+        os.makedirs(self.dir, exist_ok=True)
+        if "started_at" not in self.state:     # 시작 차례 — 묶음 안 후보 차례를 다시 띄워도 그대로 잇게(초 단위 글은 같을 수 있다)
+            self.state.update(started_at=utc_now(), started_ns=time.time_ns())
+        self.state.update(kw, at=utc_now())
+        _atomic_json(self.path, self.state)
+
+    def log(self, text):
+        os.makedirs(self.dir, exist_ok=True)
+        with open(os.path.join(self.dir, "eval.log"), "a", encoding="utf-8") as f:
+            f.write(text if text.endswith("\n") else text + "\n")
+
+    def jobs(self):
+        """jobs.json 의 {DOE: 잡 번호} — 없거나 깨졌으면 {}."""
+        try:
+            with open(os.path.join(self.dir, "jobs.json"), encoding="utf-8") as f:
+                j = json.load(f)
+            return {int(k): str(v["job_id"]) for k, v in (j.get("jobs") or {}).items() if (v or {}).get("job_id")}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+
+def inflight(study_dir, known_ids):
+    """시작했지만 원장에 평가가 없는 후보(§7 꼴) — 시작한 차례. 원장에 있는 id 의 폴더는 읽지 않는다."""
+    root = os.path.join(os.path.abspath(study_dir), EVALS)
+    if not os.path.isdir(root):
+        return []
+    rows = []
+    for name in os.listdir(root):
+        if name in known_ids:
+            continue
+        p = os.path.join(root, name, STATE_FILE)
+        try:
+            with open(p, encoding="utf-8") as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            continue
+        c = s.get("candidate") or {}
+        if c.get("id") == name and isinstance(c.get("values"), dict) and s.get("phase") not in (None, "new"):
+            rows.append((s.get("started_ns") or 0, name, {"id": c["id"], "values": c["values"], "source": c.get("source")}))
+    return [r[2] for r in sorted(rows)]
+
+
+# ── KCR 부르기 ──────────────────────────────────────────────────────────────
+def _last_line(text):
+    keep = [x.strip() for x in text.splitlines() if x.strip() and not set(x.strip()) <= set("=-")]
+    bad = [x for x in keep if x.startswith(("❌", "🔴", "Error", "ERROR")) or "Error:" in x]
+    return one_line((bad or keep or ["(출력 없음)"])[-1], 160)
+
+
+def run_kcr(camp, cmd, args, timeout):
+    """KooChainRun <args> 를 캠페인 폴더에서 — (끝 코드, 마지막 뜻있는 줄). 출력은 eval.log 에.
+    명령을 실행할 수 없으면(OSError) 후보 탓이 아니라 StudyError(kcr_unavailable) — run 을 멈춘다."""
+    try:
+        p = subprocess.run(cmd + args, cwd=camp.dir, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        camp.log(f"$ KooChainRun {' '.join(args)}\n# {type(e).__name__}: {e}")
+        return 1, f"{type(e).__name__}: {e}"
+    except OSError as e:
+        camp.log(f"$ KooChainRun {' '.join(args)}\n# {type(e).__name__}: {e}")
+        raise StudyError("kcr_unavailable", one_line(f"KooChainRun 을 부르지 못했다({' '.join(cmd)}): {type(e).__name__}: {e}"),
+                         "KooChainRun study status {dir}")
+    camp.log(f"$ KooChainRun {' '.join(args)}\n# rc {p.returncode}\n{p.stdout}{p.stderr}")
+    return p.returncode, _last_line(p.stdout + "\n" + p.stderr)
+
+
+def write_scenario(camp, tpl, deck_path):
+    """후보 덱으로 시나리오 사본을 쓴다 → scenario.json sha256."""
+    os.makedirs(camp.dir, exist_ok=True)
+    link = os.path.join(camp.dir, "model.k")
+    if os.path.lexists(link):
+        os.unlink(link)
+    os.symlink(os.path.abspath(deck_path), link)
+    sc = json.loads(json.dumps(tpl))
+    sc["project_name"] = f"{tpl.get('project_name') or 'Study'}_{camp.cid}"
+    sc["base_dir"] = camp.dir
+    for s in sc["scenarios"]:
+        s["template"] = "model.k"
+    path = os.path.join(camp.dir, "scenario.json")
+    _atomic_json(path, sc)
+    return _sha(path)
+
+
+def prepare_submit(camp, tpl, cmd, submit_args, timeout=1800):
+    """phase deck|prepared → submitted. 후보 실패면 (False, 까닭). jobs.json 에 잡 번호가 이미 있으면 내지 않고 받아들인다.
+    submit 이 잡을 하나도 내지 못하면(sbatch·파티션·조절·예산 — 덱을 읽지 않는 단계) StudyError(submit_failed) — run 을 멈추고,
+    다시 띄우면 이 후보(phase prepared)부터 잇는다. 일부만 냈으면 그 후보 실패다(낸 잡은 stop 으로)."""
+    if not camp.jobs():
+        scen_sha = write_scenario(camp, tpl, camp.state["deck"]["path"])
+        rc, last = run_kcr(camp, cmd, ["prepare", "scenario.json"], timeout)
+        rc_path = os.path.join(camp.dir, "runner_config.json")
+        if rc != 0 or not os.path.isfile(rc_path):
+            return False, f"KooChainRun prepare 실패(rc {rc}): {last}"
+        camp.save(phase="prepared", kcr={"campaign": camp.dir, "scenario_sha256": scen_sha,
+                                         "runner_config_sha256": _sha(rc_path)})
+        if not camp.jobs():
+            rc, last = run_kcr(camp, cmd, ["submit", "runner_config.json", "--mode", "cumulative", *submit_args], timeout)
+            n = len(camp.jobs())
+            if n == 0:
+                raise StudyError("submit_failed", one_line(f"KooChainRun submit 이 잡을 하나도 내지 못했다(rc {rc}): {last} — "
+                                                           f"{camp.dir}/eval.log"), "KooChainRun study run {dir}")
+            if rc != 0:
+                return False, f"KooChainRun submit 이 일부만 냈다(rc {rc}, 낸 잡 {n}): {last} — 낸 잡은 KooChainRun stop {camp.dir}"
+    jobs = camp.jobs()
+    kcr = dict(camp.state.get("kcr") or {"campaign": camp.dir})
+    kcr["jobs"] = sorted(set(jobs.values()), key=lambda x: (len(x), x))
+    camp.save(phase="submitted", kcr=kcr)
+    return True, None
+
+
+# ── 기다림 ──────────────────────────────────────────────────────────────────
+def doe_status(camp):
+    """{DOE: {status, slurm_state, steps_completed, steps_total, job_id}} — 화면 글은 삼킨다(표준 출력은 JSON 한 줄)."""
+    from Runner.JobManager import JobManager
+    with contextlib.redirect_stdout(io.StringIO()):
+        return JobManager(camp.dir).get_doe_status(persist_index=False)
+
+
+def _doe_word(s):
+    st = s.get("status")
+    if st in FINAL:
+        return "final"
+    if st == "running":
+        return "wait"
+    if not s.get("job_id"):
+        return "noresult"
+    return "wait" if str(s.get("slurm_state") or "").upper() in SLURM_WAIT else "noresult"
+
+
+def wait_all(camps, poll_s, timeout_s, sleep=time.sleep, clock=time.monotonic):
+    """모든 캠페인의 DOE 가 끝날 때까지 — {후보 id: 상태 표 또는 None(시간 초과)}."""
+    settle = 2.0 * poll_s
+    t0 = clock()
+    seen_noresult = {}
+    done = {}
+    while True:
+        for cp in camps:
+            if cp.cid in done:
+                continue
+            st = doe_status(cp)
+            ok = bool(st)
+            for doe, s in st.items():
+                w = _doe_word(s)
+                if w == "wait":
+                    ok = False
+                elif w == "noresult":
+                    first = seen_noresult.setdefault((cp.cid, doe), clock())
+                    if clock() - first < settle:
+                        ok = False
+            if ok:
+                done[cp.cid] = st
+        if len(done) == len(camps):
+            return done
+        if clock() - t0 >= timeout_s:
+            return {cp.cid: done.get(cp.cid) for cp in camps}
+        sleep(poll_s)
+
+
+# ── 거두기 ──────────────────────────────────────────────────────────────────
+def core_hours(job_ids):
+    """(코어 시간, 출처) — sacct CPUTimeRAW(할당 CPU × 걸린 시간) 합 ÷ 3600. 못 읽으면 (0.0, "unknown")."""
+    ids = sorted(set(job_ids))
+    if not ids:
+        return 0.0, "unknown"
+    try:
+        p = subprocess.run(["sacct", "-j", ",".join(ids), "-X", "-n", "-P", "-o", "JobID,CPUTimeRAW"], capture_output=True,
+                           text=True, timeout=30, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return 0.0, "unknown"
+    total, got = 0.0, set()
+    for line in p.stdout.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) >= 2 and parts[0].split(".")[0] in ids and parts[1].strip().isdigit():
+            total += int(parts[1])
+            got.add(parts[0].split(".")[0])
+    if p.returncode != 0 or not got:
+        return 0.0, "unknown"
+    return total / 3600.0, ("sacct" if got == set(ids) else f"sacct({len(got)}/{len(ids)} 잡)")
+
+
+def _kpis(runs, names, criteria):
+    from Runner.StudyKpi import PostOutput, make_kpi, parse_kpi_name
+    pos = [(r["ref"], os.path.basename(r["ref"]), PostOutput(os.path.join(r["ref"], "Output"))) for r in runs]
+    out = {}
+    for name in names:
+        parsed = parse_kpi_name(name)
+        crit = criteria.get(name)
+        vals, reasons, unit = [], [], None
+        for _ref, run_name, po in pos:
+            try:
+                v, u, why, where = po.metric(*parsed)
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                v, u, why, where = None, None, f"산출을 읽지 못했다: {type(e).__name__}: {e}", None
+            unit = unit or u
+            if v is not None:
+                vals.append((v, run_name, (where or {}).get("pid", parsed[1])))
+            elif why:
+                reasons.append(f"{run_name}: {why}")
+        if vals:
+            v, run_name, pid = (min if parsed[0] in MIN_AXES else max)(vals, key=lambda t: t[0])
+            out[name] = make_kpi(v, unit, crit, where={"pid": pid, "run": run_name})
+        else:
+            out[name] = make_kpi(None, unit, crit, reason=one_line(reasons[0] if reasons else "런 산출이 없다"))
+    return out
+
+
+def harvest(camp, status, objectives, kpi_names, criteria):
+    """끝난 캠페인 → 평가(§7) 몸통 {runs, kpis, status, why, cost} (+ 재현 칸은 부른 쪽이)."""
+    from Runner.JobManager import JobManager
+    with open(os.path.join(camp.dir, "runner_config.json"), encoding="utf-8") as f:
+        rc = json.load(f)
+    out_dir = rc["project"]["output_dir"]
+    total = rc["scenario"]["total_steps"]
+    jm = JobManager(camp.dir)
+    with contextlib.redirect_stdout(io.StringIO()):
+        idx = jm._load_simulation_index(rc, persist=False)
+    runs_idx = ((idx.get("scenarios") or [{}])[0]).get("runs") or {}
+    runs, bad = [], []
+    for doe in sorted(status):
+        s = status[doe]
+        folder = (runs_idx.get(jm._generate_alias(rc, doe, total)) or {}).get("folder")
+        ok = s.get("status") == "completed"
+        runs.append({"ref": os.path.join(out_dir, folder) if folder else camp.dir, "state": "done" if ok else s.get("status"),
+                     "job": s.get("job_id"), "doe": doe})
+        if not ok:
+            word = s.get("status")
+            if word == "not_started":
+                word = "끝났는데 런 기록 없음" if s.get("job_id") else "내지 않음"
+            bad.append(f"DOE {doe} {word}({s.get('slurm_state')})")
+    core_h, src = core_hours([r["job"] for r in runs if r["job"]])
+    base = {"runs": runs, "cost": {"core_h": core_h}, "core_h_from": src}
+    if bad:
+        return dict(base, kpis={}, status="failed",
+                    why=f"런이 끝나지 못했다 — {' · '.join(bad[:3])}" + (f" 외 {len(bad) - 3}" if len(bad) > 3 else ""))
+    kpis = _kpis(runs, kpi_names, criteria)
+    objs = [o["kpi"] for o in objectives]
+    if objs and all(kpis[n]["value"] is None for n in objs):
+        return dict(base, kpis=kpis, status="failed", why=f"목적 KPI 값이 없다 — {objs[0]}: {kpis[objs[0]].get('reason')}")
+    return dict(base, kpis=kpis, status="done", why=None)
+
+
+def count_inflight(study_dir, known_ids):
+    return len(inflight(study_dir, known_ids))

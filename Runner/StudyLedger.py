@@ -303,8 +303,11 @@ def normalize_evaluation(definition, cid, ev):
     if not _is_num(core_h) or core_h < 0:
         raise StudyError("bad_input", "cost.core_h 는 0 이상 수")
     deck = ev.get("deck")
-    return {"candidate": cid, "deck": deck if isinstance(deck, str) else None, "runs": runs, "kpis": kpis, "status": status,
-            "why": one_line(why) if why else None, "cost": {"core_h": float(core_h)}}
+    out = {"candidate": cid, "deck": deck if isinstance(deck, str) else None, "runs": runs, "kpis": kpis, "status": status,
+           "why": one_line(why) if why else None, "cost": {"core_h": float(core_h)}}
+    if isinstance(ev.get("repro"), dict):
+        out["repro"] = ev["repro"]      # 재현 칸(PK-RL2·RL6 — 값 지문·덱 sha256·일괄 열쇠·KCR 캠페인·잡) — 그대로 남긴다
+    return out
 
 
 # ── 상태 ────────────────────────────────────────────────────────────────────

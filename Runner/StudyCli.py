@@ -44,7 +44,7 @@ def study_create(study_dir, spec):
     defn = validate_spec(spec, set(EVALUATORS))
     if defn.get("evaluator"):
         try:
-            make_evaluator(defn)           # 평가기 설정 틀림은 만들 때 거절(준비 전 자리는 만들 수 있다 — ask·tell 로 쓴다)
+            make_evaluator(defn, study_dir)   # 평가기 설정 틀림은 만들 때 거절(준비 전 자리는 만들 수 있다 — ask·tell 로 쓴다)
         except StudyError as e:
             if e.code != "not_ready":
                 raise
@@ -204,6 +204,10 @@ def study_status(study_dir, view="summary"):
         out["why"] = ("제약을 지킨 평가가 아직 없다" + (f" — 가장 덜 어긴 후보 {lv['id']}" if lv else "")) if st.usable() \
             else "쓸 수 있는 평가(성공·목적 값)가 아직 없다"
     out["converge"] = st.converge()
+    from Runner.StudyKcr import count_inflight
+    n_fly = count_inflight(led.dir, set(st.by_id))
+    if n_fly:
+        out["inflight"] = n_fly          # 시작했지만 원장에 없는 후보(덱·잡을 낸 KCR 평가 — PK-RL2). run 이 먼저 잇는다
     if st.evals:
         last = max(st.evals, key=lambda r: r["seq"])
         out["last"] = {"id": last["candidate"]["id"], "status": last["evaluation"]["status"], "why": last["evaluation"]["why"]}
