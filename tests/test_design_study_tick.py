@@ -16,7 +16,9 @@
   [SYS]    sbatch 가 잡을 하나도 못 내면 submit_failed(끝 코드 1·next 는 study tick)·원장 0 줄 — 고친 뒤 tick 이 멈춘 후보부터 잇는다.
            deck_variants 사전 검사 거절은 deck_build 로 멈추고, 다시 tick 해도 원장은 0 줄이다
   [WAVE]   settings.max_inflight 4·batch 2 — 묶음 둘이 같이 돌고(같은 후보 두 번 없음), 늦은 묶음보다 먼저 끝난 뒤 묶음이 먼저 원장에 든다.
+           묶음 안 한 후보가 덱 거절로 바로 끝나도 짝이 끝날 때까지 원장에 적지 않는다.
            max_inflight 를 주지 않은 정의는 settings 에 칸이 없다(옛 study id 그대로), 틀린 값은 bad_spec
+  아는 불량 넷(tick 이 잡을 기다림 · propose 가 in-flight 를 모름 · 묶음 대신 시작 차례 앞자리 · 끝난 후보를 바로 적기)을 넣으면 각각 FAIL 이 난다(12-20).
   [SIZE]   tick 답(오류 아닌 것)은 JSON 한 줄 ≤ 300 자 — 압축·들여쓰기 2 둘 다
   [SAFE]   가짜 pkill·fusermount·findmnt·scancel·ssh 가 불리지 않았고 SLURM_JOB_ID 가 없다
 """
@@ -313,6 +315,18 @@ def test_wave():
     check("끝 — 원장 B1·B2·A1·A2(묶음은 끝난 차례, 묶음 안은 시작 차례)·sbatch 8·같은 스크립트 두 번 없음",
           ok and outs[-1][1].get("state") == "done" and led == order[2:] + order[:2] and len(P2.sbatch_lines(d)) == 8
           and len(set(P2.sbatch_lines(d))) == 8, (led, order, [o[1] for o in outs]))
+    # 묶음 안 한 후보가 바로 끝나도(덱 거절) 짝이 끝날 때까지 기다린다 — 끝난 후보를 바로 적으면 원장 차례가 잡 끝 차례를 따른다
+    dh = P2.new_dir("tick_wave_hold_")
+    P2.SC().study_create(dh, P2.kcr_spec(budget=2, batch=2, basis=P2.setup()["narrow"]))
+    P2.SC().study_tell(dh, [{"candidate": {"values": {"rib_t": 1.9, "can_t": 0.5}}},
+                            {"candidate": {"values": {"rib_t": 1.3, "can_t": 0.55}}}], source="human")
+    c4, j4, _, _ = tick(dh, env=dict(os.environ, FAKE_JOB_DELAY="4"), label="wave-hold")
+    check("묶음 안 한 후보가 덱 거절로 바로 끝나도 짝이 도는 동안은 원장에 적지 않는다 — 거둔 0·inflight 2·원장 0 줄",
+          c4 == 0 and j4.get("harvested") == 0 and j4.get("inflight") == 2 and not P2.eval_lines(dh), j4)
+    ok = wait_jobs(expand(j4.get("jobs")), limit=60)
+    tick_until(dh, label="wave-hold-finish")
+    led = [(x["candidate"]["values"]["rib_t"], x["evaluation"]["status"]) for x in P2.eval_lines(dh)]
+    check("짝이 끝나면 둘이 시작 차례로 함께 든다 — [(1.9, failed), (1.3, done)]", ok and led == [(1.9, "failed"), (1.3, "done")], led)
 
 
 # ── [SIZE]·[SAFE] ───────────────────────────────────────────────────────────
