@@ -1,6 +1,6 @@
 # 전처리 미룬 일 묶음 C14(A263 — KooRemapper a1da83c5 의 나머지 리더 정수 칸에 KooChainRun 설정 작성기를 맞춤)를 판정하는 시험
 """
-실행: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp_c14 venv312/bin/python tests/test_pre_deferred_c14.py [KEYS E2E]
+실행: TMPDIR=/data/koopark/Test_pre_deferred_20261128/kcr_tmp_c14 venv312/bin/python tests/test_pre_deferred_c14.py [KEYS E2E NEWRC]
       (인자를 주면 그 항목만. LS-DYNA·KMM·sbatch 는 부르지 않는다. pkill·fusermount·findmnt 는 기록만 하는 가짜를 PATH 앞에 두고
        SLURM_JOB_ID 는 지우고 시작한다 — 헤드에서 러너 정리 길은 돌지 않는다. KooRemapper 는 진짜 바이너리를 읽기·실행만 한다 —
        a1da83c5(호스트 빌드) · 448b2dbc(헤드 SIF 안 /opt/kooremapper/bin — apptainer exec --no-home -B /data) · 469424ca(appt313/opt/
@@ -19,6 +19,11 @@
          설정을 진짜 바이너리 셋으로 끝까지 — rc 0 · 산출이 같은 뜻을 손으로 쓴 YAML 의 산출과 바이트 같다 · 그 정수 값이 카드 칸에
          들어갔다(뜻 — 정수 칸 하나만 다른 아는 틀린 기준은 바이트·뜻 판정 모두 걸린다). 고치기 전 작성기의 글(새 칸 2.0 그대로)은
          a1da83c5 에서 rc 1 이다(contact 카드 칸은 448b2dbc 에서도 rc 1 — 그 판부터 엄격했는데 A248 이 빠뜨렸다)
+  [NEWRC] KCR 이 hfdamp(selective)·disconnect(czm·mefem)를 부르는 길은 일반 REMAP(step_params op·config)뿐이다(전용 코드 없음 — KAM 도
+         KooRemapper 를 부르지 않는다). 그 길로 a1da83c5 의 새 rc 1 을 재현만 한다(고치지 않는다): *PART_COMPOSITE 만 있는 덱(KAM
+         PackageInfoBox 꼴 — 합성 덱, 있으면 실제 KAM 덱도)의 hfdamp selective(448b2dbc rc 0 → a1da83c5 rc 1) · 접힌 면(두 절점씩 겹쳐
+         선이 된 육면체 면)만 나누는 두 파트의 disconnect czm·mefem(448b2dbc rc 0 → a1da83c5 「no inter-part faces found」 rc 1). 모서리만
+         나누는 두 파트·파트 하나인 KAM 덱의 disconnect 는 두 판 모두 rc 1(바뀜 없음). KooRemapper 판에 매인 판정이다
 """
 import contextlib
 import hashlib
@@ -61,6 +66,7 @@ KR_A1DA = os.environ.get("C14_KR_A1DA", "/home/koopark/claude/KooRemapper/build/
 PRE_SIF = os.environ.get("C14_PRE_SIF", "/opt/apptainers/SmartTwinPreprocessor.sif")                             # 안에 448b2dbc
 APPTAINER = "/usr/local/bin/apptainer"
 KR_APPT313 = "/home/koopark/serviceApptainers/appt313/opt/kooremapper/bin/KooRemapper"                          # 469424ca 일 때만
+KAM_DECK = Path("/data/backup/pyKooCAEPrev/pyKooCAE/PackageInfoBoxMeshCompositeMaterial.k")                       # KAM 이 지은 덱(있으면)
 
 FAILS = []
 PRINT_GOLDEN = "--print-golden" in sys.argv
@@ -539,7 +545,106 @@ def test_e2e():
               orc == 1 and "정수로 읽을 수 없다" in otail, f"rc={orc} {otail}")
 
 
-TESTS = {"KEYS": test_keys, "E2E": test_e2e}
+# ══ [NEWRC] hfdamp selective · disconnect czm·mefem — 새 rc 1 재현(고치지 않는다) ═══════════════════════════════
+def node_line(nid, x, y, z):
+    return f"{nid:>8}{x:>16.6f}{y:>16.6f}{z:>16.6f}\n"
+
+
+def composite_deck():
+    """KAM PackageInfoBox 꼴 — *PART_COMPOSITE 하나(층 MID 1·2)·셸 넷·*SECTION_SHELL 없이 *PART 없음."""
+    nodes = [(i * 3 + j + 1, float(j), float(i), 0.0) for i in range(3) for j in range(3)]
+    els = [(1, 1, 2, 5, 4), (2, 2, 3, 6, 5), (3, 4, 5, 8, 7), (4, 5, 6, 9, 8)]
+    return ("*KEYWORD\n*NODE\n" + "".join(node_line(*n) for n in nodes)
+            + "*PART_COMPOSITE\nStack1_Box\n" + "".join(f"{v:>10}" for v in (1, -16, 0, 0, 0, 0, 0, 0)) + "\n"
+            + f"{1:>10}{'0.15':>10}{'0.0':>10}{'':>10}{2:>10}{'0.1':>10}{'0.0':>10}\n"
+            + "*ELEMENT_SHELL\n" + "".join(f"{e:>8}{1:>8}" + "".join(f"{n:>8}" for n in ns) + "\n" for e, *ns in els)
+            + "*MAT_ELASTIC_TITLE\nLayerA\n" + f"{1:>10}{'7.85E-09':>10}{'210000.0':>10}{'0.3':>10}\n"
+            + "*MAT_ELASTIC_TITLE\nLayerB\n" + f"{2:>10}{'1.2E-09':>10}{'3000.0':>10}{'0.35':>10}\n*END\n")
+
+
+def edge_deck():
+    """두 파트가 모서리(절점 둘)만 나누는 육면체 둘 — 파트 1 [0,1]³ · 파트 2 [1,2]×[1,2]×[0,1]."""
+    c1 = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    c2 = [(1, 1, 0), (2, 1, 0), (2, 2, 0), (1, 2, 0), (1, 1, 1), (2, 1, 1), (2, 2, 1), (1, 2, 1)]
+    ids, nodes = {}, []
+    for xyz in c1 + c2:
+        if xyz not in ids:
+            ids[xyz] = len(ids) + 1
+            nodes.append((ids[xyz], *map(float, xyz)))
+    part = lambda pid: (f"*PART\nP{pid}\n" + "".join(f"{v:>10}" for v in (pid, 1, 1, 0, 0, 0, 0, 0)) + "\n")  # noqa: E731
+    return ("*KEYWORD\n*NODE\n" + "".join(node_line(*n) for n in nodes) + part(1) + part(2)
+            + "*SECTION_SOLID\n" + f"{1:>10}{1:>10}\n" + "*MAT_ELASTIC\n" + f"{1:>10}{'7.85E-09':>10}{'210000.0':>10}{'0.3':>10}\n"
+            + "*ELEMENT_SOLID\n" + f"{1:>8}{1:>8}" + "".join(f"{ids[x]:>8}" for x in c1) + "\n"
+            + f"{2:>8}{2:>8}" + "".join(f"{ids[x]:>8}" for x in c2) + "\n*END\n")
+
+
+def folded_deck():
+    """두 파트가 접힌 면(넷 중 두 절점씩 겹쳐 선이 된 육면체 면 — 쐐기를 육면체로 쓴 꼴)만 나누는 덱. 그 「면」 은 절점 P·Q 의 선이다."""
+    P, Q = (1, 0, 0), (1, 0, 1)
+    h1 = [(0, -1, 0), P, P, (0, 1, 0), (0, -1, 1), Q, Q, (0, 1, 1)]     # x=1 면(2·3·7·6)이 P-P-Q-Q
+    h2 = [P, (2, -1, 0), (2, 1, 0), P, Q, (2, -1, 1), (2, 1, 1), Q]     # x=1 면(1·4·8·5)이 P-P-Q-Q
+    ids, nodes = {}, []
+    for xyz in h1 + h2:
+        if xyz not in ids:
+            ids[xyz] = len(ids) + 1
+            nodes.append((ids[xyz], *map(float, xyz)))
+    part = lambda pid: (f"*PART\nP{pid}\n" + "".join(f"{v:>10}" for v in (pid, 1, 1, 0, 0, 0, 0, 0)) + "\n")  # noqa: E731
+    return ("*KEYWORD\n*NODE\n" + "".join(node_line(*n) for n in nodes) + part(1) + part(2)
+            + "*SECTION_SOLID\n" + f"{1:>10}{1:>10}\n" + "*MAT_ELASTIC\n" + f"{1:>10}{'7.85E-09':>10}{'210000.0':>10}{'0.3':>10}\n"
+            + "*ELEMENT_SOLID\n" + f"{1:>8}{1:>8}" + "".join(f"{ids[x]:>8}" for x in h1) + "\n"
+            + f"{2:>8}{2:>8}" + "".join(f"{ids[x]:>8}" for x in h2) + "\n*END\n")
+
+
+def test_newrc():
+    print("[NEWRC] KCR REMAP 으로 hfdamp selective · disconnect czm·mefem — a1da83c5 의 새 rc 1 재현(고치지 않는다)")
+    import Runner.CumulativeScenarioRunner as CSR
+    src = Path(CSR.__file__).read_text(encoding="utf-8")
+    gen = ROOT / "occProject" / "Generators"
+    kam_src = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in gen.rglob("*.py")) if gen.is_dir() else ""
+    check("KCR 에 hfdamp·disconnect 전용 길이 없다 — 일반 REMAP(params.op·config)으로만 부른다",
+          "hfdamp" not in src and "disconnect" not in src, "")
+    if kam_src:   # 주석·설명에 「KooRemapper 회귀 덱」 이 나올 뿐 — 실행 경로(kooremapper_path · /opt/kooremapper)나 op 이름이 없다
+        check("KAM·KMM(occProject/Generators)은 KooRemapper 를 부르지 않는다(kooremapper·hfdamp 낱말 없음)",
+              "kooremapper" not in kam_src and "hfdamp" not in kam_src)
+    bins = [b for b in binaries() if b[0] in ("a1da83c5", "448b2dbc")]
+    if not bins:
+        print("  (KooRemapper 바이너리가 없어 건너뛴다)")
+        return
+    d = new_dir("decks")
+    (d / "composite.k").write_text(composite_deck())
+    (d / "edge.k").write_text(edge_deck())
+    (d / "folded.k").write_text(folded_deck())
+    hf = {"dt_target": 3.0e-7, "cdamp": 0.99, "fhigh_ratio": 100.0, "mode": "selective", "tssfac": 0.9}
+    cases = [("hfdamp selective — *PART_COMPOSITE 만 있는 합성 덱(KAM 꼴)", "hfdamp", d / "composite.k", hf)]
+    if KAM_DECK.is_file():
+        cases.append((f"hfdamp selective — 실제 KAM 덱 {KAM_DECK.name}", "hfdamp", KAM_DECK, hf))
+    cases += [("disconnect czm — 두 파트가 모서리만 나눈다(면 없음)", "disconnect", d / "edge.k", {"mode": "czm", "target_pid": 0}),
+              ("disconnect czm — 두 파트가 접힌 면(선)만 나눈다", "disconnect", d / "folded.k", {"mode": "czm", "target_pid": 0}),
+              ("disconnect mefem — 두 파트가 접힌 면(선)만 나눈다", "disconnect", d / "folded.k",
+               {"mode": "mefem", "target_pid": 0, "failure_strain": 0.085})]
+    if KAM_DECK.is_file():
+        cases.append((f"disconnect czm — 실제 KAM 덱 {KAM_DECK.name}(파트 하나)", "disconnect", KAM_DECK,
+                      {"mode": "czm", "target_pid": 0}))
+    # 재현 기대값 — (448b2dbc 러너 성공, a1da83c5 러너 성공, a1da83c5 글 조각). KooRemapper 판에 매인 판정이다 — 판이 바뀌면 다시 볼 것
+    expect = {"hfdamp": (True, False, "PART_COMPOSITE"), "disconnect czm — 두 파트가 모서리만": (False, False, "no inter-part faces"),
+              "disconnect": (True, False, "no inter-part faces"), "disconnect czm — 실제 KAM": (False, False, "no inter-part faces")}
+    for label, op, deck, cfg in cases:
+        res, logs = {}, {}
+        for bname, b in bins:
+            ok, odir, log = remap_campaign(b, deck, op, cfg)
+            msg = next((ln for ln in log.splitlines() if "ERROR" in ln or "no inter-part" in ln), "")
+            res[bname], logs[bname] = ok, log
+            print(f"    {label}: {bname} → {'rc 0(러너 성공)' if ok else '실패'}  {msg[:220]}")
+        if "a1da83c5" in res and "448b2dbc" in res:
+            key = next(k for k in sorted(expect, key=len, reverse=True) if label.startswith(k))
+            e448, ea1, frag = expect[key]
+            check(f"[재현] {label}: 448b2dbc {'성공' if e448 else '실패'} · a1da83c5 실패(「{frag}」)"
+                  + (" — 새 rc 1" if e448 else " — 두 판 같음"),
+                  res["448b2dbc"] == e448 and res["a1da83c5"] == ea1 and frag in logs["a1da83c5"]
+                  and f"{op} kooremapper_config.yaml" in logs["a1da83c5"], f"{res}\n{logs['a1da83c5'][-600:]}")
+
+
+TESTS = {"KEYS": test_keys, "E2E": test_e2e, "NEWRC": test_newrc}
 
 
 def main():
