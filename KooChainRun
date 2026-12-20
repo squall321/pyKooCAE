@@ -528,7 +528,7 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
     # 설계 연구(묻고 답하기) — 하위 명령은 Runner/StudyCli.py (PK-RL1)
     # ========================================================================
     study_parser = subparsers.add_parser(
-        'study', help='설계 연구(묻고 답하기) — create|ask|tell|run|status|result, 입출력 JSON 한 줄 (PK-RL1)')
+        'study', help='설계 연구(묻고 답하기) — create|ask|tell|run|tick|status|result, 입출력 JSON 한 줄 (PK-RL1·tick)')
     from Runner.StudyCli import add_study_arguments
     add_study_arguments(study_parser)
 

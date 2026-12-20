@@ -1,16 +1,17 @@
-# KooChainRun study 하위 명령 — 설계 연구(묻고 답하기) create|ask|tell|run|status|result, 입출력 JSON 한 줄 (PK-RL1)
+# KooChainRun study 하위 명령 — 설계 연구(묻고 답하기) create|ask|tell|run|tick|status|result, 입출력 JSON 한 줄 (PK-RL1·PK-RL2 tick)
 """계약 v0.2 §10(연구)·§11(응답 크기). MCP 이름·꼴은 이 CLI 그대로(study_create …) — SmartTwinMCP(PK-RL5)가 싣는다.
-  바꾸는 명령(MUTATING)  create · tell · run   → MCP destructiveHint
+  바꾸는 명령(MUTATING)  create · tell · run · tick   → MCP destructiveHint
   읽기 명령(READ_ONLY)   ask · status · result → MCP readOnlyHint (ask 는 원장을 바꾸지 않는다 — 같은 원장이면 같은 후보)
 출력은 표준 출력에 JSON 한 줄. 오류는 {"error": 짧은 낱말, "why": 한 줄, "next": 다음 명령} 과 끝 코드 1.
 status --view summary 는 1,500자 안(넘으면 줄이고 truncated true), result 는 한 쪽 20줄 + next_cursor·total.
+tick 은 걸음 하나(잡을 기다리지 않는다)이고 답은 300자 안 한 줄 — next 는 낱말(tick·result·status), busy 도 끝 코드 0.
 """
 import json
 import math
 import os
 import sys
 
-MUTATING = ("create", "tell", "run")
+MUTATING = ("create", "tell", "run", "tick")
 READ_ONLY = ("ask", "status", "result")
 SUMMARY_MAX = 1500
 PAGE = 20
@@ -154,6 +155,71 @@ def study_run(study_dir, iterations=None):
     elif len(st.objectives) > 1:
         out["pareto_n"] = len(st.pareto())
     out["next"] = f"KooChainRun study status {led.dir}"
+    return out
+
+
+def _job_ranges(ids, limit=60):
+    """잡 번호 목록 → "7001-7004,7010" (이어진 번호는 a-b). limit 자를 넘으면 앞에서 자르고 "…+N"(남은 잡 수)."""
+    nums = sorted({str(j) for j in ids}, key=lambda x: (not x.isdigit(), len(x), x))
+    parts, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j].isdigit() and nums[j + 1].isdigit() and int(nums[j + 1]) == int(nums[j]) + 1:
+            j += 1
+        parts.append((nums[i] if i == j else f"{nums[i]}-{nums[j]}", j - i + 1))
+        i = j + 1
+    text, shown = "", 0
+    for k, (part, cnt) in enumerate(parts):
+        nxt = part if not text else text + "," + part
+        rest = sum(c for _, c in parts[k + 1:])
+        if len(nxt) + (len(f",…+{rest}") if rest else 0) > limit:
+            return (text or "") + f"{',' if text else ''}…+{len(nums) - shown}"
+        text, shown = nxt, shown + cnt
+    return text
+
+
+def _num(x):
+    return int(x) if isinstance(x, (int, float)) and float(x).is_integer() else _r6(x)
+
+
+def study_tick(study_dir, n=None):
+    """걸음 하나 — in-flight 를 한 번 보고, 끝난 묶음을 원장에, 예산·동시 한도 안에서 다음 묶음을 낸다(잡을 기다리지 않는다).
+    답(§11 잡 시작 — 잡 id · wait_s · 한 줄, 300자 안) {"ok", "state": running|done|stopped|busy, "jobs"(이번에 낸 잡), "harvested",
+    "failed", "submitted", "inflight", "left", "core_h_left"?, "wait_s", "why"?, "next": tick|result|status}."""
+    from Runner.StudyEvaluator import tick_study
+    from Runner.StudyLedger import StudyError
+    if n is not None and (not isinstance(n, int) or n < 1 or n > 1000):
+        raise StudyError("bad_input", "n 은 1~1000(이번 tick 에 새로 낼 후보 수 위끝)", "KooChainRun study tick {dir} --n 2")
+    led = _ledger(study_dir)
+    try:
+        r = tick_study(led, n)
+    except StudyError as e:
+        if e.next_cmd and "study run" in e.next_cmd:      # tick 을 부르는 쪽이 동기 운전자를 띄우지 않게
+            e.next_cmd = e.next_cmd.replace("study run", "study tick")
+        raise
+    if r["busy"]:
+        return {"ok": True, "state": "busy", "why": "다른 tick·run 이 이 연구를 돌리는 중이다", "wait_s": _num(r["wait_s"]),
+                "next": "tick"}
+    st = r["state"]
+    if r["inflight"]:
+        word = "running"
+    elif st.exhausted():
+        word = "done"
+    elif r["stopped"] in ("no_candidates", "no_progress"):
+        word = "stopped"
+    else:
+        word = "running"            # 기다리는 평가기(fake) — 다음 tick 이 다음 묶음을 평가한다
+    out = {"ok": True, "state": word}
+    if r["jobs"]:
+        out["jobs"] = _job_ranges(r["jobs"])
+    out.update(harvested=r["told"], failed=r["failed"], submitted=r["started"], inflight=r["inflight"], left=st.evals_left())
+    if st.study["budget"].get("core_h") is not None:
+        out["core_h_left"] = _r6(st.core_h_left())
+    out["wait_s"] = _num(r["wait_s"]) if r["inflight"] else 0
+    if word == "stopped" and r["why"]:
+        from Runner.StudyLedger import one_line
+        out["why"] = one_line(r["why"], 100)
+    out["next"] = {"running": "tick", "done": "result", "stopped": "status"}[word]
     return out
 
 
@@ -318,7 +384,7 @@ def _best_key(st, r, span):
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
 def add_study_arguments(parser):
-    sub = parser.add_subparsers(dest="study_cmd", metavar="{create,ask,tell,run,status,result}")
+    sub = parser.add_subparsers(dest="study_cmd", metavar="{create,ask,tell,run,tick,status,result}")
     p = sub.add_parser("create", help="연구 폴더를 만든다 — 정의 JSON(계약 §10 study + seed·n_init·settings·evaluator) (바꾸는 명령)")
     p.add_argument("study_dir", help="연구 폴더(캠페인 아래 NFS — 계산·로그인 노드가 같이 읽는다)")
     p.add_argument("--spec", required=True, help="정의 JSON 파일 또는 - (표준 입력)")
@@ -332,6 +398,10 @@ def add_study_arguments(parser):
     p = sub.add_parser("run", help="평가기로 묻고·평가하고·적기를 예산이나 횟수까지 — 끊겨도 원장에서 잇는다 (바꾸는 명령)")
     p.add_argument("study_dir")
     p.add_argument("--iterations", type=int, default=None, help="평가 수 (없으면 예산 끝까지)")
+    p = sub.add_parser("tick", help="걸음 하나 — 잡 상태를 한 번 보고, 끝난 묶음을 원장에, 다음 묶음을 낸다. 잡을 기다리지 않는다 · "
+                                    "답은 300자 한 줄 · 다른 tick·run 이 돌면 busy (바꾸는 명령)")
+    p.add_argument("study_dir")
+    p.add_argument("--n", type=int, default=None, help="이번에 새로 낼 후보 수 위끝 (없으면 동시 한도 settings.max_inflight 까지)")
     p = sub.add_parser("status", help="연구 상태 — summary(1,500자 안: 지금 최선·파레토 앞·수렴·남은 예산) | full (읽기 명령)")
     p.add_argument("study_dir")
     p.add_argument("--view", choices=["summary", "full"], default="summary")
@@ -368,12 +438,14 @@ def cmd_study(args):
             out = study_tell(d, _read_json(args.input), args.source)
         elif c == "run":
             out = study_run(d, args.iterations)
+        elif c == "tick":
+            out = study_tick(d, args.n)
         elif c == "status":
             out = study_status(d, args.view)
         elif c == "result":
             out = study_result(d, args.cursor, args.sort, args.status)
         else:
-            raise StudyError("usage", "하위 명령이 없다 — create|ask|tell|run|status|result", "KooChainRun --help study")
+            raise StudyError("usage", "하위 명령이 없다 — create|ask|tell|run|tick|status|result", "KooChainRun --help study")
     except StudyError as e:
         print(_dump({"error": e.code, "why": e.why, "next": (e.next_cmd or "KooChainRun --help study").replace("{dir}", d)}))
         return 1
