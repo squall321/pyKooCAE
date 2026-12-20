@@ -383,16 +383,18 @@ def _propose_cmaes(state, k, taken, pending):
     return [], "cmaes 가 새 후보를 내지 못했다(세대 상한)"
 
 
-def propose(state, n):
-    """다음 후보 n 개(계약 §7 후보 꼴)와 모자랄 때 까닭 — 줄 선 후보 먼저, 그다음 최적화기. 원장을 바꾸지 않는다."""
-    n = min(int(n), state.evals_left())
+def propose(state, n, inflight=()):
+    """다음 후보 n 개(계약 §7 후보 꼴)와 모자랄 때 까닭 — 줄 선 후보 먼저, 그다음 최적화기. 원장을 바꾸지 않는다.
+    inflight = 시작했지만 원장에 없는 후보(tick 이 묶음 여럿을 같이 돌릴 때) — 다시 내지 않고 예산에서 세며, bo 는 대기 점으로 믿는다."""
+    busy = {c["id"] for c in inflight}
+    n = min(int(n), state.evals_left() - len(busy))
     if n <= 0:
         return [], "예산을 다 썼다"
-    out = state.queued[:n]
-    taken = state.seen() | {c["id"] for c in out}
+    out = [c for c in state.queued if c["id"] not in busy][:n]
+    taken = state.seen() | busy | {c["id"] for c in out}
     why = None
     if len(out) < n:
         fn = {"none": _propose_none, "bo": _propose_bo, "cmaes": _propose_cmaes}[state.study["optimizer"]]
-        more, why = fn(state, n - len(out), taken, out)
+        more, why = fn(state, n - len(out), taken, list(inflight) + out)
         out = out + more
     return out, (why if len(out) < n else None)

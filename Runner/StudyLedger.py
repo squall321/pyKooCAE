@@ -244,6 +244,11 @@ def validate_spec(spec, evaluator_kinds=None):
                 _bad(f"settings.{opt}.{k} 는 모르는 칸(아는 칸: {', '.join(cur)})")
             cur[k] = v
         settings[opt] = cur
+    if "max_inflight" in user:            # 동시 한도(tick·run) — 준 때만 적는다(기본 = 평가기 batch, 늘 적으면 옛 정의의 study id 가 바뀐다)
+        mi = user["max_inflight"]
+        if not isinstance(mi, int) or isinstance(mi, bool) or mi < 1:
+            _bad("settings.max_inflight 는 1 이상 정수(시작했지만 원장에 없는 후보 수 위끝 — 기본 평가기 batch)")
+        settings["max_inflight"] = mi
     ev = spec.get("evaluator")
     if ev is not None:
         if not isinstance(ev, dict) or not isinstance(ev.get("kind"), str):
