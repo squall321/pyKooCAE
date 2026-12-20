@@ -139,3 +139,71 @@ KCR prepare·submit 은 소스 KooChainRun 으로 실제로 돌고, Slurm 은 PA
    사용자 · 포털 · SmartTwinMCP 가 정해야 한다.
 2. **평가 칸 이름** — `repro`(재현 · 값 지문) · `runs[].job·doe` · `deck` = 후보 덱 절대 경로는 pyKooCAE 원장 칸이다. 포털이 §7 에 그대로 실을지, 다른 이름을 원할지 묻는다.
 3. **KMM 레시피 변수의 owner 낱말**(PK-RL4) — 지금은 owner 가 없거나 `dynaforge` 면 `deck_variants` 로 보낸다. KMM 레시피 변수를 가를 낱말을 포털이 정해 주면 된다.
+
+---
+
+# S3 — tick 꼴(2026-12-20~)
+
+## 왜
+
+PK-RL2 「묻는 것」 1(잡 시작 꼴)에 사용자가 답했다(12-20). 답은 「tick 꼴 더하기」(다)이고, 계약 §10 의 「잡 시작 꼴은 PK-RL2 에서 정한다」에 대한 답이다.
+지금 `study run` 은 잡이 끝날 때까지 기다리는 동기 운전자다. 그래서 로그인 노드에 프로세스를 오래 띄워 두거나, 끊기면 다시 띄워야 한다.
+tick 은 한 번 부르면 할 일만 하고 바로 끝난다. 누가 언제 부를지(포털 게이트웨이 · SmartTwinMCP · cron)는 쓰는 쪽이 정한다.
+
+## 범위
+
+- `KooChainRun study tick <연구 폴더> [--n N]` 를 둔다. 한 번 부르면 아래를 하고 바로 끝난다(잡을 기다리지 않는다).
+  - (a) in-flight 후보의 잡 상태를 한 번 본다(JobManager — sacct · squeue).
+  - (b) 끝난 묶음을 거두어 KPI 를 뽑고 원장에 tell 한다. 실패는 failed · why 다.
+  - (c) 예산과 동시 한도 안에서 다음 묶음을 ask → deck_variants → prepare → submit 한다. `--n` 은 이번에 새로 낼 후보 수 위끝이다.
+  - (d) 한 줄(≤ 300 자)을 돌려준다.
+- 동시 한도는 `settings.max_inflight`(시작했지만 원장에 없는 후보 수 위끝)이다. 주지 않으면 평가기 `batch` 다.
+- `study run` 은 그대로 동기 운전자다. 다만 tick 과 같은 걸음(`advance`)을 되풀이하는 꼴로 정리해, 두 길이 같은 원장을 낸다.
+- 뒤로 미룬 것은 다음과 같다.
+  - MCP 노출(PK-RL5 — 이름은 CLI 그대로 `study_tick`).
+  - `ask` 가 in-flight 후보를 빼는 것(지금은 run · tick 이 도는 동안 ask 가 같은 후보를 낼 수 있다 — 매뉴얼 5 절).
+  - 운전자 자리(누가 tick 을 부를지)는 쓰는 쪽 몫이다.
+
+## 설계
+
+| 자리 | 하는 일 |
+|---|---|
+| `Runner/StudyEvaluator.py` | `advance`(걸음 하나 — 기다리지 않음) · `tick_study`(run 잠금을 기다리지 않고 잡아 걸음 하나, 못 잡으면 busy) · `run_study`(걸음 되풀이 — in-flight 가 있고 바뀐 것이 없으면 poll_s 쉼). dynaforge_kcr 는 `start`(덱 → prepare · submit, 기다리지 않음)와 `collect`(submitted 캠페인을 한 번 보고 끝났으면 거둠)로 나눈다 |
+| `Runner/StudyKcr.py` | `look` — 캠페인을 한 번 본다. 런 기록 늦음(2 × poll_s)과 시간 초과(낸 때부터 timeout_h)를 eval_state 의 `noresult_ns` · `submitted_ns` 로 tick 사이에 잇는다. `wait_all` 은 없앤다. `inflight` 는 캠페인 목록을 돌려준다 |
+| `Runner/StudyOptimizer.py` | `propose(state, n, inflight=())` — in-flight 후보를 id 에서 빼고 예산에서 세며, bo 는 kriging believer 의 대기 점으로 넣는다. 비어 있으면 지금과 같다 |
+| `Runner/StudyLedger.py` | `settings.max_inflight`(1 이상 정수) — 준 때만 study.json 에 적는다(주지 않은 정의의 study id 는 그대로) |
+| `Runner/StudyCli.py` | `study tick` 하위 명령(바꾸는 명령)과 한 줄 답 |
+
+걸음 하나의 규칙은 다음과 같다.
+
+- 묶음(wave — 한 걸음에 함께 낸 후보, eval_state 의 `wave`)은 모두 끝나야(harvested · failed) 함께 원장에 적는다. 묶음 안 차례는 시작 차례다.
+  묶음끼리는 끝난 차례다(늦은 잡 하나가 다른 묶음을 막지 않는다).
+- 새 묶음은 빈 자리(max_inflight − in-flight)가 한 묶음(min(batch, max_inflight) — 남은 예산이 적으면 그만큼) 이상일 때만 낸다.
+  그래서 기본(max_inflight = batch)이면 한 번에 한 묶음만 돌고, run 과 같은 원장이 된다.
+- 체계 오류(deck_build · kcr_unavailable · submit_failed)는 run 과 같은 낱말로 멈추고 원장을 지킨다. 다음 tick 이 멈춘 후보(phase deck · prepared)부터 잇는다.
+
+tick 답(§11 잡 시작 — 잡 id · wait_s · 한 줄)은 아래 꼴이다.
+
+```json
+{"ok":true,"state":"running","jobs":"7001-7004","harvested":2,"failed":0,"submitted":2,"inflight":2,"left":2,"wait_s":60,"next":"tick"}
+```
+
+- `state` 는 running(다시 tick) · done(예산 끝 — result) · stopped(새 후보 없음 — status, why) · busy(다른 tick · run 이 잠금을 쥠 — 끝 코드 0) 가운데 하나다.
+- `jobs` 는 이번 tick 에 낸 잡 번호다. 이어진 번호는 a-b 로 줄이고, 60 자를 넘으면 …+N 으로 자른다.
+- `next` 는 낱말(tick · result · status)이다. 연구 폴더 경로를 싣지 않아 300 자가 경로 길이에 달리지 않는다(부르는 쪽은 폴더를 이미 안다).
+
+## 시험(`tests/test_design_study_tick.py` — 배선만 본 시험)
+
+PK-RL2 시험의 가짜 Slurm · 가짜 잡 · 실제 deck_variants(a1da83c5)를 그대로 쓴다. 실제 sbatch · LS-DYNA 는 없다.
+
+- [LOOP] tick 을 되풀이해 연구가 끝까지 간다(가짜 잡이 tick 사이에 끝남). tick 수와 시간을 잰다.
+- [NOWAIT] 잡을 기다리지 않는다 — 가짜 잡 20 초인데 tick 이 몇 초 안에 끝나고, 잡이 도는 동안 부른 tick 은 거두지도 내지도 않는다.
+- [DUP] 중복 제출 0 — (캠페인, DOE) 마다 sbatch 한 번이다.
+- [BUSY] 잠금을 쥔 동안 tick 은 busy 한 줄 · 끝 코드 0 이다. 동시에 띄운 tick 둘은 하나만 돈다.
+- [FAIL] 덱 거절 · 런 실패 후보는 failed · why 로 남고 연구는 끝까지 간다.
+- [SYS] 체계 오류(submit_failed · deck_build)는 같은 낱말로 멈추고 원장 0 줄이다. 고친 뒤 tick 이 멈춘 후보부터 잇는다.
+- [SAME] 같은 정의 · 같은 씨앗에서 run 과 tick 의 원장(차례 · id · 값 · 출처 · 상태 · KPI)이 같다.
+- [WAVE] max_inflight > batch 면 묶음 여럿이 같이 돈다(같은 후보 두 번 없음). 늦은 묶음이 끝나기 전에 뒤 묶음이 먼저 원장에 든다.
+- [SIZE] tick 답은 JSON 한 줄 ≤ 300 자(압축 — 들여쓰기 2 글자 수도 잰다).
+- [SAFE] 가짜 pkill · scancel 이 불리지 않고 SLURM_JOB_ID 가 없다.
+- 회귀 — test_design_study_pkrl · test_design_study_pkrl2 · test_study_candidate_id_contract · test_cli_help.
