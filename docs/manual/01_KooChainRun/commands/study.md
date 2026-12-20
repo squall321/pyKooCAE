@@ -9,8 +9,9 @@
 - 정본 계약: 포털 `docs/cad-revision-loop/contract.md` v0.2 — §7 변수·후보·평가, §9 핫스폿, §10 연구, §11 응답 크기.
 - 계획·결정: `docs/design_study_20261212/{PLAN,checklist,context-notes}.md`.
 - 코드: `Runner/StudyLedger.py`(원장) · `StudySampler.py`(lhs·sobol·grid) · `StudyOptimizer.py`(bo·cmaes·none) · `StudyEvaluator.py`(평가기 접점·
-  가짜 평가기·run 바퀴) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
-- 시험: `tests/test_design_study_pkrl.py`.
+  가짜 평가기·dynaforge_kcr·run 바퀴) · `StudyDeckVariants.py`(DynaForge deck_variants 부르기 — PK-RL2) · `StudyKcr.py`(KCR 캠페인 prepare·submit·
+  기다림·거두기 — PK-RL2) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
+- 시험: `tests/test_design_study_pkrl.py`(PK-RL1·RL3) · `tests/test_design_study_pkrl2.py`(PK-RL2 — 실제 deck_variants·가짜 Slurm, 배선만 본 시험).
 
 ---
 
@@ -26,7 +27,9 @@
 | `result` | `<연구폴더> [--cursor C] [--sort seq\|best] [--status all\|done\|failed]` | 읽기 | 평가 표 한 쪽 20줄 + `next_cursor`·`total` |
 
 - 출력은 표준 출력에 **JSON 한 줄**이다. 오류는 `{"error": 짧은 낱말, "why": 한 줄, "next": 다음 명령}` 과 끝 코드 1, 성공은 0.
-  오류 낱말: `no_study` · `bad_spec` · `exists` · `bad_input` · `bad_values` · `busy`(다른 run 이 돈다) · `no_evaluator` · `not_ready` · `usage` · `internal`.
+  오류 낱말: `no_study` · `bad_spec` · `exists` · `bad_input` · `bad_values` · `busy`(다른 run 이 돈다) · `no_evaluator` · `not_ready` · `usage` · `internal`,
+  dynaforge_kcr 의 체계 오류 `deck_build`(deck_variants 사전 검사 거절·바이너리 없음) · `kcr_unavailable`(KooChainRun 실행 불가) ·
+  `submit_failed`(submit 이 잡을 하나도 못 냄) — 셋 다 원장에 쓰지 않고 멈추며, 고친 뒤 `run` 을 다시 부르면 멈춘 후보부터 잇는다.
 - MCP(PK-RL5, SmartTwinMCP)는 이 CLI 를 그대로 싣는다 — 이름 `study_create` · `study_ask` · `study_tell` · `study_run` · `study_status` · `study_result`.
   바꾸는 명령(`create`·`tell`·`run`)은 destructiveHint, 읽기 명령(`ask`·`status`·`result`)은 readOnlyHint(`Runner/StudyCli.py` 의 `MUTATING`·`READ_ONLY`).
 
@@ -55,7 +58,7 @@
 | `seed` | 기본 0 — study.json `settings.seed` 에 적는다 |
 | `n_init` | 초기 표본 수 — 기본 max(4, 2×변수 수 + 1)(예산 넘지 않게), `none` 은 예산 |
 | `settings` | `bo`: `xi`(EI 개선 문턱, 표준화 단위, 기본 0) · `restarts`(GP 시작점, 3) · `pool`(획득 함수 무작위 점, 2048) · `starts`(L-BFGS-B 시작점, 5) · `rho`(ParEGO 증강 0.05). `cmaes`: `sigma0`(단위 상자, 0.3) · `popsize`(기본 4+⌊3 ln d⌋). 만들 때 기본값을 채워 적는다 |
-| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr` · `kmm_recipe_kcr`(PK-RL2 자리 — `run` 은 `not_ready`, `ask`·`tell` 로 쓴다) · 없음(바깥 평가 — `ask`·`tell`) |
+| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr`(PK-RL2 — 2-4) · `kmm_recipe_kcr`(PK-RL4 자리 — `run` 은 `not_ready`, `ask`·`tell` 로 쓴다) · 없음(바깥 평가 — `ask`·`tell`) |
 | `study.id` | 주지 않으면 정의(id 뺀 study·settings·evaluator)의 sha256 앞 12자 |
 
 ### 2-2. 후보 · 평가 · tell 입력
@@ -78,6 +81,40 @@
 | `.run.lock` | run 하나만 — 잡은 프로세스가 죽으면 풀린다 |
 
 연구 폴더는 캠페인(KCR project_dir) 아래 NFS(`/data/...`)에 둔다 — 계산·로그인 노드가 같이 읽는다. 사람 이메일은 싣지 않는다(계약 §1).
+dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<일괄 열쇠>/<값 지문>.k`)와 `evals/<후보 id>/`(KCR 캠페인)를 더 쓴다(2-4).
+
+### 2-4. 평가기 `dynaforge_kcr`(PK-RL2, 2026-12-20)
+
+후보 묶음 → DynaForge `deck_variants`(KooRemapper 설명서 §53 — 기준 덱을 한 번 읽어 후보 N 개, 모프 기저 + 덱 변수) → 후보마다 KCR 캠페인
+(`KooChainRun prepare`·`submit`) → 잡이 끝날 때까지 기다림 → DOE 마다 마지막 단계 deep 산출 → KPI → 원장.
+
+```json
+"evaluator": {"kind": "dynaforge_kcr", "deck": "/data/…/deck.k", "bases": ["/data/…/basis_rib_t.json"],
+              "scenario": "/data/…/scenario.json", "batch": 2, "submit_args": ["--nodes", "1"],
+              "kooremapper": "/…/KooRemapper", "poll_s": 60, "timeout_h": 72}
+```
+
+| 칸 | 뜻 · 기본값 |
+|---|---|
+| `deck` | 기준 덱(절대 경로) |
+| `bases` | `morph_basis` 변수의 기저 머리(hwax-morph-basis — 머리의 `variable` 이 변수 이름) 목록. 기본 `[]` |
+| `scenario` | KCR 시나리오 틀(절대 경로 파일 또는 객체). 후보마다 `scenarios[].template` = 후보 덱, `base_dir` = 캠페인 폴더, `project_name` = `<틀 이름>_<후보 id>`. deep KPI 를 뽑으려면 `postprocess.enabled`(auto_deep)가 켜져 있어야 한다. 틀 안 다른 파일 자리는 절대 경로로(캠페인 폴더 기준으로 풀린다) |
+| `batch` | 한 번에 짓고 내는 후보 수(기본 1) |
+| `submit_args` | `KooChainRun submit runner_config.json --mode cumulative` 뒤에 더할 인자(기본 없음) |
+| `kooremapper` | KooRemapper 바이너리 경로 또는 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","/opt/kooremapper/bin/KooRemapper"]`). 기본 PathResolver.find_kooremapper |
+| `flatten_includes` | deck_variants 에 그대로(인클루드가 있는 덱) |
+| `poll_s` · `timeout_h` | Slurm 을 다시 보는 간격(초, 기본 60) · 한 묶음 기다림 위끝(시간, 기본 72 — 넘으면 그 후보 실패, 잡은 그대로) |
+
+- 변수는 `morph_basis`·`deck_param`(owner 없음 또는 `dynaforge`)만 받는다. `cad_op` 는 허브 사슬(HB-RL4), 다른 owner 는 PK-RL4 몫이라 create 가 bad_spec 이다.
+- 값 지문(deck_variants 덱 이름)은 후보 id 와 같은 셈이다(포털 계약 v1.6 §7). 다르면 그 후보를 실패로 둔다.
+- 평가 칸 — `deck`(후보 덱 절대 경로) · `runs[{ref: Run 폴더, state, job, doe}]` · `kpis`(런 사이 극값 — min_sf·min_p3 은 가장 작은 값, 나머지는
+  가장 큰 값, `where {pid, run}`) · `cost.core_h`(sacct CPUTimeRAW 합 ÷ 3600, 못 읽으면 0) · `repro`(덱 `fingerprint`·`candidate_id`·`fingerprint_is_id`·
+  `batch_key`·`sha256`·`bytes`·`state`·`base_sha256`·`binary_sha256`·`report`, KCR `campaign`·`scenario_sha256`·`runner_config_sha256`·`jobs`, `core_h_from`).
+- 후보 실패(그 후보 failed·why 로 남고 연구는 잇는다) — deck_variants 거절 · 값 지문 ≠ id · prepare 실패 · submit 일부만 · DOE 하나라도 끝나지 못함
+  (failed·killed·license_error·잡은 끝났는데 런 기록 없음) · 기다림 시간 초과 · 목적 KPI 값이 모두 없음.
+- 끊고 다시 띄우기 — 캠페인 폴더 `eval_state.json` 의 phase(deck → prepared → submitted → harvested|failed)와 KCR `jobs.json` 으로 잇는다. 잡 번호가
+  있으면 다시 내지 않는다. 시작했지만 원장에 없는 후보(status 의 `inflight`)를 run 이 새로 묻기 전에 먼저 잇는다.
+- 지금 `run` 은 동기다(덱을 짓고 잡을 낸 뒤 끝날 때까지 기다린다). 잡 시작 꼴(운전자 자리 · MCP 「잡 id · wait_s」)은 포털·SmartTwinMCP 와 정할 일이다.
 
 ---
 
@@ -90,7 +127,7 @@ KooChainRun study run    /data/<사용자>/Campaign/study_rib
 KooChainRun study status /data/<사용자>/Campaign/study_rib
 KooChainRun study result /data/<사용자>/Campaign/study_rib --sort best
 
-# 바깥 평가(평가기 없음 또는 PK-RL2 자리) — 묻고 답하기
+# 바깥 평가(평가기 없음 또는 PK-RL4 자리) — 묻고 답하기
 KooChainRun study ask  /data/<사용자>/Campaign/study_rib --n 4      # → {"candidates": [...]}
 KooChainRun study tell /data/<사용자>/Campaign/study_rib --input evals.json
 
@@ -123,9 +160,10 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
      세대를 처음부터 다시 돌려 지금 세대의 아직 평가 안 된 점을 낸다. 세대 안 차례는 제약 지킴 → 목적, 어김 → 어긴 정도.
    - 씨앗이 원장 크기와 함께 정해져 **같은 원장·같은 씨앗이면 같은 후보**다(ask 를 두 번 불러도 같다, 끊고 다시 띄운 run 이 같은 차례로 잇는다).
 3. **실패** — 평가 하나가 실패(`status failed` 또는 평가기 예외)하면 까닭 한 줄과 함께 원장에 남고 연구는 계속 간다. 실패점·목적을 모르는 평가는
-   학습에서 빠진다. 평가기가 없거나(`no_evaluator`) 준비 전이면(`not_ready`) run 은 원장에 아무것도 쓰지 않고 멈춘다.
+   학습에서 빠진다. 평가기가 없거나(`no_evaluator`) 준비 전이면(`not_ready`), 또는 평가기가 체계 오류(`deck_build`·`kcr_unavailable`·
+   `submit_failed`)를 내면 run 은 원장에 아무것도 쓰지 않고 멈춘다.
 4. **run** — `.run.lock` 을 잡고(3 초 기다려 안 되면 `busy`) 예산·횟수까지 `propose → 평가 → tell` 을 되풀이한다. 평가기의 `batch`(덱 짓기 op 가
-   후보 N 개를 한 번에 지을 때)만큼 한 번에 묻는다.
+   후보 N 개를 한 번에 지을 때)만큼 한 번에 묻는다. 평가기가 in-flight 후보(시작했지만 원장에 없음 — dynaforge_kcr)를 알면 새로 묻기 전에 그것부터 잇는다.
 5. **요약·표** — summary 가 1,500자를 넘으면 파레토 줄 수 → 마지막 평가 → 최선 값 칸 → 목적·제약 목록 → 긴 글 차례로 줄이고 `truncated: true`(계약 C8).
 
 ### 4-1. KPI(`Runner/StudyKpi.py` — PK-RL3)
@@ -164,7 +202,8 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 
 ## 5. 주의사항 · 한계
 
-- 실제 평가 사슬(DynaForge op 덱 짓기 → KCR 시나리오 → KPI)은 PK-RL2 몫이다 — 지금 `dynaforge_kcr`·`kmm_recipe_kcr` 는 이름만 있고 `run` 은 `not_ready`.
+- `dynaforge_kcr` 의 KPI 는 런마다 deep 산출에서만 뽑는다(sphere·impact 종합 리포트 KPI 는 다음). `kmm_recipe_kcr` 는 이름만 있고 `run` 은 `not_ready`(PK-RL4).
+- `dynaforge_kcr` 의 in-flight 후보는 원장에 없어 `ask` 가 같은 후보를 낼 수 있다 — run 이 도는 동안에는 ask·tell 로 같은 후보를 넣지 않는다.
 - 고르기(`choices`) 변수는 최적화기 안에서 차례 칸으로 본다(순서가 없는 재질도 순서로) — 원-핫 커널은 다음 판 과제.
 - `cmaes` 는 목적 하나만(다목적은 `bo`·`none`). 다목적 획득 함수는 ParEGO 이고 EHVI 는 다음이다.
 - ask 는 원장을 바꾸지 않으므로 바깥 일꾼 여럿이 따로 ask(1) 하면 같은 후보를 받는다 — 한 번에 ask(n) 해서 나눈다.
@@ -178,4 +217,7 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 
 **구현됨(PK-RL1·PK-RL3, 2026-12-12)** — 여섯 하위 명령, 원장·잠금·다시 짓기, lhs·sobol·grid, bo·cmaes·none, 제약·다목적, 실패 기록, llm·human 후보,
 정수·고르기 변수, KPI·핫스폿 꼴. 시험 `tests/test_design_study_pkrl.py`(K1·K3·K4·KPI 실산출 대조 포함).
-**남음** — PK-RL2(실제 평가 사슬), PK-RL4(KMM 레시피 매개변수 = deck_param), PK-RL5(SmartTwinMCP 노출), PK-RL6(평가마다 RunProvenance·비용 어림 — 원장 칸 `cost.core_h` 는 있다).
+**구현됨(PK-RL2, 2026-12-20)** — 평가기 `dynaforge_kcr`(deck_variants → KCR → KPI → 원장, 재현 칸 `repro`·`cost.core_h`, 끊고 다시 띄우기).
+시험 `tests/test_design_study_pkrl2.py`(배선만 본 시험 — 실제 deck_variants, 가짜 Slurm·잡).
+**남음** — 잡 시작 꼴(운전자 자리), PK-RL4(KMM 레시피 매개변수 = deck_param — KCR 반쪽은 그대로 쓴다), PK-RL5(SmartTwinMCP 노출), PK-RL6 의 비용 어림(원장 칸은 있다),
+sphere·impact 종합 리포트 KPI, 평가마다 핫스폿(§9).
