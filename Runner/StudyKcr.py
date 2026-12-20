@@ -2,15 +2,17 @@
 """덱을 짓는 쪽(StudyDeckVariants — PK-RL4 에서는 KMM 레시피)과 나눠, 덱 경로를 받은 뒤의 일만 한다.
 
 캠페인 폴더 <연구>/evals/<후보 id>/
-  eval_state.json   {"candidate": §7, "phase", "started_at", "started_ns", "at", "deck": {덱 짓기 결과}, "kcr": {campaign, scenario_sha256,
-                    runner_config_sha256, jobs}, "why", "evaluation"} — 임시 파일로 바꿔 쓴다
+  eval_state.json   {"candidate": §7, "phase", "started_at", "started_ns", "at", "wave", "deck": {덱 짓기 결과}, "kcr": {campaign, scenario_sha256,
+                    runner_config_sha256, jobs}, "submitted_ns", "noresult_ns", "why", "evaluation"} — 임시 파일로 바꿔 쓴다
   scenario.json     KCR 시나리오 틀 사본 — scenarios[].template = model.k, base_dir = 이 폴더, project_name = <틀 이름>_<후보 id>
   model.k           후보 덱으로 가는 심볼릭 링크(scratch_run 의 cp <모델 폴더>/*.k 가 다른 후보 덱을 끌고 가지 않게 폴더를 나눈다)
   runner_config.json · jobs.json · output/   KooChainRun prepare·submit 이 쓴다 · eval.log 에 두 명령의 출력
 phase — deck → prepared → submitted → harvested | failed. 다시 띄우면 이 차례로 잇는다: jobs.json 에 잡 번호가 있으면 낸 것으로 보고 다시 내지 않는다,
-harvested·failed 는 적어 둔 평가를 그대로 돌려준다. 시작했지만 원장에 없는 후보(in-flight)는 inflight() 가 돌려준다.
-기다림 — JobManager.get_doe_status(sacct·squeue + simulation_index). DOE 가 끝났는데(slurm 끝 상태) 런 기록이 없으면 2 × poll_s 동안 한 번 더
-보고(NFS 늦음) 그래도 없으면 끝난 것으로 본다. 끝 — completed 만 성공이고 failed·killed·license_error·기록 없음은 그 후보 실패다.
+harvested·failed 는 적어 둔 평가를 그대로 돌려준다. 시작했지만 원장에 없는 캠페인(in-flight)은 inflight() 가 시작 차례로 돌려준다.
+wave 는 함께 낸 묶음 표시다 — 묶음은 모두 끝나야 함께 원장에 든다(StudyEvaluator.advance).
+보기(look) — 한 번만 본다(기다리지 않는다 — tick·run 걸음). JobManager.get_doe_status(sacct·squeue + simulation_index). DOE 가 끝났는데(slurm 끝
+상태) 런 기록이 없으면 처음 본 때(noresult_ns)부터 2 × poll_s 동안은 기다리고(NFS 늦음) 그래도 없으면 끝난 것으로 본다. 낸 때(submitted_ns)부터
+timeout 이 지나면 시간 초과다. 끝 — completed 만 성공이고 failed·killed·license_error·기록 없음은 그 후보 실패다.
 KPI — DOE 마다 마지막 단계 Run_*/Output(StudyKpi.PostOutput) → 런 사이 극값(min_sf·min_p3 은 가장 작은 값, 나머지는 가장 큰 값, where {pid, run}).
 후보 실패(prepare 실패·submit 일부만·DOE 실패·시간 초과·목적 KPI 모두 없음)는 그 후보의 why 로 돌려준다. 환경 탓 — KooChainRun 을 실행할 수
 없음(kcr_unavailable)·submit 이 잡을 하나도 못 냄(submit_failed) — 은 StudyError 로 run 을 멈춘다(예산을 태우지 않게, 다시 띄우면 잇는다).
@@ -123,7 +125,7 @@ class Campaign:
 
 
 def inflight(study_dir, known_ids):
-    """시작했지만 원장에 평가가 없는 후보(§7 꼴) — 시작한 차례. 원장에 있는 id 의 폴더는 읽지 않는다."""
+    """시작했지만 원장에 평가가 없는 캠페인(Campaign) — 시작 차례. 원장에 있는 id 의 폴더는 읽지 않는다."""
     root = os.path.join(os.path.abspath(study_dir), EVALS)
     if not os.path.isdir(root):
         return []
@@ -140,7 +142,7 @@ def inflight(study_dir, known_ids):
         c = s.get("candidate") or {}
         if c.get("id") == name and isinstance(c.get("values"), dict) and s.get("phase") not in (None, "new"):
             rows.append((s.get("started_ns") or 0, name, {"id": c["id"], "values": c["values"], "source": c.get("source")}))
-    return [r[2] for r in sorted(rows)]
+    return [Campaign(study_dir, r[2]) for r in sorted(rows)]
 
 
 # ── KCR 부르기 ──────────────────────────────────────────────────────────────
@@ -207,7 +209,7 @@ def prepare_submit(camp, tpl, cmd, submit_args, timeout=1800):
     jobs = camp.jobs()
     kcr = dict(camp.state.get("kcr") or {"campaign": camp.dir})
     kcr["jobs"] = sorted(set(jobs.values()), key=lambda x: (len(x), x))
-    camp.save(phase="submitted", kcr=kcr)
+    camp.save(phase="submitted", kcr=kcr, submitted_ns=camp.state.get("submitted_ns") or time.time_ns())
     return True, None
 
 
@@ -230,33 +232,31 @@ def _doe_word(s):
     return "wait" if str(s.get("slurm_state") or "").upper() in SLURM_WAIT else "noresult"
 
 
-def wait_all(camps, poll_s, timeout_s, sleep=time.sleep, clock=time.monotonic):
-    """모든 캠페인의 DOE 가 끝날 때까지 — {후보 id: 상태 표 또는 None(시간 초과)}."""
-    settle = 2.0 * poll_s
-    t0 = clock()
-    seen_noresult = {}
-    done = {}
-    while True:
-        for cp in camps:
-            if cp.cid in done:
-                continue
-            st = doe_status(cp)
-            ok = bool(st)
-            for doe, s in st.items():
-                w = _doe_word(s)
-                if w == "wait":
-                    ok = False
-                elif w == "noresult":
-                    first = seen_noresult.setdefault((cp.cid, doe), clock())
-                    if clock() - first < settle:
-                        ok = False
-            if ok:
-                done[cp.cid] = st
-        if len(done) == len(camps):
-            return done
-        if clock() - t0 >= timeout_s:
-            return {cp.cid: done.get(cp.cid) for cp in camps}
-        sleep(poll_s)
+def look(camp, poll_s, timeout_s, now_ns=None):
+    """submitted 캠페인을 한 번 본다(기다리지 않는다) → (끝났나, 상태 표). 시간 초과면 (True, None).
+    런 기록 없는 DOE 를 처음 본 때는 eval_state 의 noresult_ns 에 적는다 — tick 사이에도 2 × poll_s 를 잇는다."""
+    now = now_ns or time.time_ns()
+    settle = int(2.0 * poll_s * 1e9)
+    st = doe_status(camp)
+    seen = dict(camp.state.get("noresult_ns") or {})
+    ok, new_seen = bool(st), False
+    for doe, s in st.items():
+        w = _doe_word(s)
+        if w == "wait":
+            ok = False
+        elif w == "noresult":
+            if str(doe) not in seen:
+                seen[str(doe)], new_seen = now, True
+            if now - seen[str(doe)] < settle:
+                ok = False
+    if new_seen:
+        camp.save(noresult_ns=seen)
+    if ok:
+        return True, st
+    t0 = camp.state.get("submitted_ns") or camp.state.get("started_ns") or now
+    if now - t0 >= timeout_s * 1e9:
+        return True, None
+    return False, st
 
 
 # ── 거두기 ──────────────────────────────────────────────────────────────────

@@ -5,9 +5,13 @@
                   prepare·submit·기다림·거두기 → StudyKpi KPI(StudyKcr). 평가 제출은 KCR 이 맡는다(계약 §10 평가 주인).
   kmm_recipe_kcr  (PK-RL4 자리) KMM 레시피 매개변수(deck_param)로 덱을 짓고 KCR 반쪽(StudyKcr)은 그대로 쓴다.
 접점: evaluate(후보) → 평가(§7). batch 는 한 번에 받는 후보 수(덱 짓기 op 가 후보 N 개를 한 번에 지을 때) — evaluate_many 를 덮어쓴다.
-inflight(상태)가 있는 평가기는 시작했지만 원장에 없는 후보를 돌려주고, run 은 새로 묻기 전에 그것부터 잇는다(끊고 다시 띄우기).
+기다리지 않는 평가기(asynchronous — dynaforge_kcr)는 evaluate_many 대신 start(묶음을 낸다)·collect(캠페인을 한 번 보고 끝났으면 거둔다)·
+inflight(상태 — 시작했지만 원장에 없는 캠페인, 시작 차례)·result(캠페인 → 평가)를 둔다.
+걸음(advance) 하나 — (a) in-flight 를 한 번 보고 (b) 다 끝난 묶음을 원장에 적고 (c) 예산·동시 한도(settings.max_inflight, 기본 batch) 안에서
+다음 묶음을 묻고 낸다. tick 은 걸음 하나(잠금을 기다리지 않는다 — 못 잡으면 busy), run 은 걸음을 되풀이한다(in-flight 가 있고 바뀐 것이 없으면
+poll_s 쉼). 그래서 같은 정의·씨앗이면 둘의 원장이 같다(기본 동시 한도에서).
 평가 하나가 실패하면 status failed·why 한 줄로 원장에 남고 연구는 멈추지 않는다. 평가기 자체가 없거나 준비 전이면(no_evaluator·
-not_ready), 또는 평가기가 정의·환경 탓 오류(StudyError — 예 deck_build)를 내면 run 은 원장에 아무것도 쓰지 않고 멈춘다.
+not_ready), 또는 평가기가 정의·환경 탓 오류(StudyError — 예 deck_build)를 내면 run·tick 은 원장에 아무것도 쓰지 않고 멈춘다.
 """
 import hashlib
 import json
@@ -34,12 +38,15 @@ FUNCS = {"branin": branin, "rosenbrock": rosenbrock}
 
 
 class Evaluator:
-    """평가기 접점. kind = 등록 이름, ready = 지금 쓸 수 있나, batch = 한 번에 받는 후보 수, study_dir = 연구 폴더(make_evaluator 가 넣는다)."""
+    """평가기 접점. kind = 등록 이름, ready = 지금 쓸 수 있나, batch = 한 번에 받는 후보 수, study_dir = 연구 폴더(make_evaluator 가 넣는다),
+    asynchronous = 기다리지 않는 평가기(start·collect·inflight·result), poll_s = 다시 볼 간격(초 — tick 답의 wait_s)."""
     kind = None
     ready = True
     batch = 1
     plan = ""
     study_dir = None
+    asynchronous = False
+    poll_s = 0
 
     def __init__(self, config, definition):
         self.config = config or {}
@@ -161,6 +168,7 @@ class DynaForgeKcrEvaluator(Evaluator):
     (<연구>/evals/<후보 id>) → prepare·submit → 기다림 → 거두기 → KPI. 값 지문 ≠ 후보 id 면 그 후보는 실패다(공용 셈이 갈렸다).
     평가에 repro(덱 지문·sha256·일괄 열쇠·기준 덱·바이너리·KCR 캠페인·잡·코어 시간 출처)를 싣는다(PK-RL6 칸)."""
     kind = "dynaforge_kcr"
+    asynchronous = True
     KEYS = ("kind", "deck", "bases", "scenario", "batch", "submit_args", "kooremapper", "flatten_includes", "poll_s", "timeout_h")
     REPRO_DECK = ("builder", "fingerprint", "candidate_id", "fingerprint_is_id", "batch_key", "sha256", "bytes", "state",
                   "base_sha256", "binary_sha256", "report")
@@ -242,7 +250,7 @@ class DynaForgeKcrEvaluator(Evaluator):
         return find_kooremapper()
 
     def inflight(self, state):
-        """시작했지만 원장에 평가가 없는 후보 — run 이 새로 묻기 전에 먼저 잇는다."""
+        """시작했지만 원장에 평가가 없는 캠페인(시작 차례) — 걸음이 먼저 보고 잇는다."""
         from Runner.StudyKcr import inflight
         return inflight(self.study_dir, set(state.by_id)) if self.study_dir else []
 
@@ -253,7 +261,7 @@ class DynaForgeKcrEvaluator(Evaluator):
             out["core_h_from"] = core_h_from
         return out
 
-    def _result(self, cp):
+    def result(self, cp):
         ev = cp.state.get("evaluation")
         if isinstance(ev, dict):
             return ev
@@ -282,11 +290,16 @@ class DynaForgeKcrEvaluator(Evaluator):
             else:
                 cp.save(phase="deck", deck=info)
 
-    def evaluate_many(self, candidates):
+    def start(self, candidates, wave=None):
+        """후보 묶음을 낸다 — 덱 짓기 → prepare·submit(기다리지 않는다). 멈췄던 in-flight(phase deck·prepared)도 여기서 잇는다(wave 는 그대로).
+        체계 오류(deck_build·kcr_unavailable·submit_failed)는 StudyError 로 올린다 — 원장은 그대로다. → 캠페인 목록."""
         from Runner import StudyKcr as K
         if not self.study_dir:
             raise StudyError("internal", "연구 폴더 없이 dynaforge_kcr 를 부를 수 없다(make_evaluator 에 study_dir)")
         camps = [K.Campaign(self.study_dir, c) for c in candidates]
+        if wave is not None:
+            for cp in camps:
+                cp.state.setdefault("wave", wave)
         need = [cp for cp in camps if cp.phase in ("new", "deck", "prepared") and not cp.jobs()
                 and not os.path.isfile((cp.state.get("deck") or {}).get("path") or "")]
         if need:
@@ -296,21 +309,22 @@ class DynaForgeKcrEvaluator(Evaluator):
                 ok, why = K.prepare_submit(cp, self.template, self.kcr, self.submit_args)
                 if not ok:
                     cp.save(phase="failed", why=why)
-        waiting = [cp for cp in camps if cp.phase == "submitted"]
-        if waiting:
-            got = K.wait_all(waiting, self.poll_s, self.timeout_h * 3600.0)
-            objectives = self.definition["study"]["objectives"]
-            for cp in waiting:
-                st = got.get(cp.cid)
-                if st is None:
-                    cp.save(phase="failed", why=f"기다림 시간 초과({self.timeout_h:g} h) — 잡은 그대로 돈다: KooChainRun stop {cp.dir}")
-                    continue
-                body = K.harvest(cp, st, objectives, self.kpi_names, self.criteria)
-                ev = {"candidate": cp.cid, "deck": (cp.state.get("deck") or {}).get("path"), "runs": body["runs"],
-                      "kpis": body["kpis"], "status": body["status"], "why": body["why"], "cost": body["cost"],
-                      "repro": self._repro(cp, body["core_h_from"])}
-                cp.save(phase="harvested" if body["status"] == "done" else "failed", evaluation=ev, why=body["why"])
-        return [self._result(cp) for cp in camps]
+        return camps
+
+    def collect(self, cp):
+        """submitted 캠페인을 한 번 본다 — 끝났으면 거두어 phase harvested|failed 와 평가를 적는다(기다리지 않는다)."""
+        from Runner import StudyKcr as K
+        done, st = K.look(cp, self.poll_s, self.timeout_h * 3600.0)
+        if not done:
+            return
+        if st is None:
+            cp.save(phase="failed", why=f"기다림 시간 초과({self.timeout_h:g} h) — 잡은 그대로 돈다: KooChainRun stop {cp.dir}")
+            return
+        body = K.harvest(cp, st, self.definition["study"]["objectives"], self.kpi_names, self.criteria)
+        ev = {"candidate": cp.cid, "deck": (cp.state.get("deck") or {}).get("path"), "runs": body["runs"],
+              "kpis": body["kpis"], "status": body["status"], "why": body["why"], "cost": body["cost"],
+              "repro": self._repro(cp, body["core_h_from"])}
+        cp.save(phase="harvested" if body["status"] == "done" else "failed", evaluation=ev, why=body["why"])
 
 
 class KmmRecipeKcrEvaluator(Evaluator):
@@ -336,51 +350,157 @@ def make_evaluator(definition, study_dir=None):
     return obj
 
 
-def run_study(ledger, iterations=None):
-    """study run 바퀴 — 묻고(propose) · 평가하고 · 원장에 적기를 예산·횟수까지. 끊겨도 원장에서 다시 지어 같은 차례로 잇는다.
-    평가기가 in-flight 후보(시작했지만 원장에 없음)를 알면 새로 묻기 전에 그것부터 평가한다 — 낸 잡을 버리거나 다시 내지 않는다."""
+FINISHED = ("harvested", "failed")
+
+
+def _tell(ledger, defn, pairs, r):
+    """[(후보, 평가기 출력|None)] → 원장(via run). r 의 told·failed 를 더하고, 하나도 받지 않았으면 r 에 no_progress 를 적고 True."""
+    items = []
+    for c, o in pairs:
+        if o is None:
+            o = failed_evaluation(c["id"], "평가기가 이 후보의 평가를 돌려주지 않았다")
+        try:
+            norm = normalize_evaluation(defn, c["id"], o)
+        except StudyError as e:
+            norm = normalize_evaluation(defn, c["id"], failed_evaluation(c["id"], f"평가기 출력이 계약 꼴이 아니다: {e.why}"))
+        items.append({"kind": "eval", "via": "run", "candidate": c, "evaluation": norm})
+    res = ledger.tell(items)
+    if not res["accepted"]:
+        r["stopped"], r["why"] = "no_progress", (res["skipped"][0]["why"] if res["skipped"] else "원장이 받지 않았다")
+        return True
+    got = {a["id"] for a in res["accepted"]}
+    r["told"] += len(got)
+    r["failed"] += sum(1 for it in items if it["evaluation"]["status"] == "failed" and it["candidate"]["id"] in got)
+    return False
+
+
+def _wave(cp):
+    return cp.state.get("wave") or cp.cid
+
+
+def _tell_waves(ledger, defn, ev, fly, r):
+    """다 끝난 묶음(wave)의 후보를 시작 차례로 원장에 — 묶음 안 하나라도 끝나지 않았으면 그 묶음은 다음 걸음에. no_progress 면 True."""
+    open_waves = {_wave(cp) for cp in fly if cp.phase not in FINISHED}
+    ready = [cp for cp in fly if _wave(cp) not in open_waves]
+    return bool(ready) and _tell(ledger, defn, [(cp.state["candidate"], ev.result(cp)) for cp in ready], r)
+
+
+def _advance_sync(ledger, ev, defn, st, room, r):
+    """기다리는 평가기(fake 등) — 묻고 · 평가하고 · 적기 한 번(옛 run 바퀴 한 바퀴 그대로)."""
     from Runner.StudyOptimizer import propose
+    k = ev.batch if room is None else min(ev.batch, room)
+    cands, why = propose(st, k)
+    if not cands:
+        r["stopped"], r["why"] = "no_candidates", why
+        return
+    try:
+        outs = ev.evaluate_many(cands)
+    except NotImplementedError as e:
+        raise StudyError("not_ready", f"평가기 {ev.kind} 가 아직 평가를 못 한다 — {e}", "KooChainRun study ask {dir} --n 4")
+    except StudyError:
+        raise                       # 정의·환경 탓(예 deck_build) — 묶음을 실패로 적지 않고 멈춘다(예산을 쓰레기 평가로 태우지 않게)
+    except Exception as e:  # noqa: BLE001 — 묶음 전체가 터지면 묶음 후보 전부 실패로
+        outs = [failed_evaluation(c["id"], f"평가기 예외: {type(e).__name__}: {e}") for c in cands]
+    r["started"] += len(cands)
+    _tell(ledger, defn, list(zip(cands, list(outs) + [None] * (len(cands) - len(outs)))), r)
+
+
+def advance(ledger, ev, defn, n=None, total=None):
+    """걸음 하나 — 기다리지 않는다(run 잠금을 쥔 쪽이 부른다). n = 이번에 새로 낼 후보 수 위끝(tick --n),
+    total = 이번 run 에서 더 적을 평가 수(run --iterations 의 남은 수 — in-flight 도 센다).
+    → {"told", "failed", "started", "jobs"(이번에 낸 잡), "inflight"(걸음 뒤), "stopped"(budget·iterations·no_candidates·no_progress|None), "why"}.
+    stopped 가 None 이면 더 할 일이 있다(in-flight 를 기다리거나 다음 묶음)."""
+    from Runner.StudyOptimizer import propose
+    r = {"told": 0, "failed": 0, "started": 0, "jobs": [], "inflight": 0, "stopped": None, "why": None}
+    st = ledger.state(probe_run=False)
+    if not ev.asynchronous:
+        if st.exhausted():
+            r["stopped"] = "budget"
+        elif total is not None and total <= 0:
+            r["stopped"] = "iterations"
+        else:
+            _advance_sync(ledger, ev, defn, st, total, r)
+        return r
+    # (a) in-flight 를 한 번 본다 — 끝났으면 거둔다(거두기 예외는 그 후보의 실패)
+    fly = ev.inflight(st)
+    for cp in fly:
+        if cp.phase == "submitted":
+            try:
+                ev.collect(cp)
+            except StudyError:
+                raise
+            except Exception as e:  # noqa: BLE001 — 끝난 캠페인 하나를 못 읽는 일이 연구 전체를 멈추지 않게
+                cp.save(phase="failed", why=f"평가기 예외: {type(e).__name__}: {e}")
+    # (b) 다 끝난 묶음을 원장에
+    if _tell_waves(ledger, defn, ev, fly, r):
+        return r
+    st = ledger.state(probe_run=False)
+    # 멈췄던 in-flight(덱만 짓고 · prepare 뒤 체계 오류로 멈춤)부터 잇는다
+    stuck = [cp.state["candidate"] for cp in fly if cp.cid not in st.by_id and cp.phase in ("deck", "prepared")]
+    if stuck:
+        ev.start(stuck)
+    fly = ev.inflight(st)
+    # (c) 예산·동시 한도 안에서 다음 묶음 — 빈 자리가 한 묶음 이상일 때만(묶음을 쪼개지 않는다)
+    max_fly = defn["settings"].get("max_inflight") or ev.batch
+    chunk = min(ev.batch, max_fly)
+    room = st.evals_left() - len(fly)
+    if n is not None:
+        room = min(room, n)
+    if total is not None:
+        room = min(room, total - len(fly))
+    if st.exhausted():
+        r["stopped"] = None if fly else "budget"
+    elif room <= 0:
+        r["stopped"] = "iterations" if (total is not None and not fly) else None
+    elif max_fly - len(fly) >= min(chunk, room):
+        cands, why = propose(st, min(max_fly - len(fly), room), [cp.state["candidate"] for cp in fly])
+        if not cands:
+            r["why"] = why
+            r["stopped"] = None if fly else "no_candidates"
+        for i in range(0, len(cands), chunk):
+            camps = ev.start(cands[i:i + chunk], wave=time.time_ns())
+            r["started"] += len(camps)
+            for cp in camps:
+                r["jobs"] += sorted(set(cp.jobs().values()), key=lambda x: (len(x), x))
+        if cands:                   # 바로 끝난 묶음(모두 덱 거절 등)은 지금 적는다
+            if _tell_waves(ledger, defn, ev, ev.inflight(st), r):
+                return r
+            st = ledger.state(probe_run=False)
+    r["inflight"] = len(ev.inflight(st))
+    return r
+
+
+def run_study(ledger, iterations=None, sleep=time.sleep):
+    """study run — 걸음(advance)을 예산·횟수까지 되풀이한다(동기 운전자). in-flight 가 있고 이번 걸음에 바뀐 것이 없으면 poll_s 쉬고 다시 본다.
+    끊겨도 원장·캠페인 폴더에서 다시 지어 같은 차례로 잇는다 — 낸 잡을 버리거나 다시 내지 않는다."""
     defn = ledger.definition()
     ev = make_evaluator(defn, ledger.dir)
     evaluated = failed = 0
     stopped, why = None, None
     with ledger.run_lock():
         while True:
-            st = ledger.state(probe_run=False)
-            if st.exhausted():
-                stopped = "budget"
+            r = advance(ledger, ev, defn, total=None if iterations is None else iterations - evaluated)
+            evaluated += r["told"]
+            failed += r["failed"]
+            if r["stopped"]:
+                stopped, why = r["stopped"], r["why"]
                 break
-            if iterations is not None and evaluated >= iterations:
-                stopped = "iterations"
-                break
-            k = ev.batch if iterations is None else min(ev.batch, iterations - evaluated)
-            pending = ev.inflight(st)[:min(k, st.evals_left())] if hasattr(ev, "inflight") else []
-            cands, why = (pending, None) if pending else propose(st, k)
-            if not cands:
-                stopped = "no_candidates"
-                break
-            try:
-                outs = ev.evaluate_many(cands)
-            except NotImplementedError as e:
-                raise StudyError("not_ready", f"평가기 {ev.kind} 가 아직 평가를 못 한다 — {e}", "KooChainRun study ask {dir} --n 4")
-            except StudyError:
-                raise                       # 정의·환경 탓(예 deck_build) — 묶음을 실패로 적지 않고 멈춘다(예산을 쓰레기 평가로 태우지 않게)
-            except Exception as e:  # noqa: BLE001 — 묶음 전체가 터지면 묶음 후보 전부 실패로
-                outs = [failed_evaluation(c["id"], f"평가기 예외: {type(e).__name__}: {e}") for c in cands]
-            items = []
-            for c, o in zip(cands, list(outs) + [None] * (len(cands) - len(outs))):
-                if o is None:
-                    o = failed_evaluation(c["id"], "평가기가 이 후보의 평가를 돌려주지 않았다")
-                try:
-                    norm = normalize_evaluation(defn, c["id"], o)
-                except StudyError as e:
-                    norm = normalize_evaluation(defn, c["id"], failed_evaluation(c["id"], f"평가기 출력이 계약 꼴이 아니다: {e.why}"))
-                items.append({"kind": "eval", "via": "run", "candidate": c, "evaluation": norm})
-            r = ledger.tell(items)
-            if not r["accepted"]:
-                stopped, why = "no_progress", (r["skipped"][0]["why"] if r["skipped"] else "원장이 받지 않았다")
-                break
-            got = {a["id"] for a in r["accepted"]}
-            evaluated += len(got)
-            failed += sum(1 for it in items if it["evaluation"]["status"] == "failed" and it["candidate"]["id"] in got)
+            if r["inflight"] and not r["told"] and not r["started"]:
+                sleep(ev.poll_s)
     return {"evaluated": evaluated, "failed": failed, "stopped": stopped, "why": why}
+
+
+def tick_study(ledger, n=None):
+    """study tick — run 잠금을 기다리지 않고 잡아 걸음 하나(잡을 기다리지 않는다). 다른 tick·run 이 쥐었으면 {"busy": True, "wait_s"}.
+    체계 오류는 StudyError 그대로(원장은 그대로 — 다음 tick 이 멈춘 후보부터 잇는다). 성공이면 걸음 결과 + state(걸음 뒤 원장 상태)."""
+    defn = ledger.definition()
+    ev = make_evaluator(defn, ledger.dir)
+    try:
+        with ledger.run_lock(wait_s=0):
+            r = advance(ledger, ev, defn, n=n)
+            st = ledger.state(probe_run=False)
+    except StudyError as e:
+        if e.code != "busy":
+            raise
+        return {"busy": True, "wait_s": ev.poll_s}
+    return dict(r, busy=False, wait_s=ev.poll_s, state=st)
