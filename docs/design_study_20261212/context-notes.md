@@ -103,3 +103,16 @@
       tick 은 로그인 노드(헤드)에서 부른다 — 계산 노드에서는 호스트 KCR 이 glibc 로 못 돈다.
     - 계약 §10 의 「잡 시작 꼴은 PK-RL2 에서 정한다」는 「tick 꼴 — study_tick, run 은 동기 운전자로 남음」으로 고칠 수 있다.
     - 남은 것 — ask 가 in-flight 후보를 빼지 않는다(tick 으로 도는 연구에 ask · tell 로 같은 후보를 넣지 않는다). 오류 답은 경로 때문에 300 자를 넘을 수 있다.
+35. **포털 회신 · 계약 v1.8 대조(12-22)** — 묻는 것 셋의 답이 왔다. 계약 글(포털 작업 트리, 커밋 전)을 우리 코드와 맞춰 보았다.
+    - 평가 칸 이름은 그대로 받았다(§7). 원장에는 절대 경로를 그대로 두고, MCP · 허브 요약에는 경로 대신 `repro.deck.sha256` 과 `candidate` 를 싣는다(PK-RL5 때).
+      `study result` · `status` 의 후보 줄은 지금 덱 경로도 sha256 도 싣지 않으므로 PK-RL5 에서 sha256 을 더한다.
+    - `owner` 낱말은 `step_forge` · `dynaforge`(비우면 이것) · `pykoocae`(KMM 레시피 매개변수)다. PK-RL4 전까지 `pykoocae` 는 만들 때 bad_spec 이다.
+    - tick 은 §10 에 실렸다. 부르는 쪽은 LLM 이 아니라 박자(크론 · 자동 파이프라인)다.
+    - 계약 `deck_param` 표의 더 주는 칸(direction · other · axis · pivot · op · field · material)은 원장이 그대로 지나보낸다(StudyLedger `_variable`).
+    - 포털에 알린 다른 점은 다섯이다.
+      - 경로가 드는 칸이 둘 더 있다(`repro.deck.report` · `repro.kcr.campaign`).
+      - `core_h_from` 은 `sacct` · `sacct(n/m 잡)` · `unknown` 이고 덱 거절이면 없다. `unknown` 이면 `core_h` 가 0 이라 코어 시간 예산이 줄지 않는다.
+      - 덱 거절이면 `deck` 은 null · `runs` 는 빈 목록이고, 내지 못한 런의 `job` 은 null 일 수 있다.
+      - 오류 답은 `{error, why, next}` · 끝 코드 1 이고 300 자를 넘을 수 있다(잰 것 297 ~ 312 자). 이때 next 는 낱말이 아니라 명령 글이다.
+      - tick 으로 도는 연구에 ask · tell 을 섞으면 도는 중인 후보가 다시 나올 수 있다.
+    - 기저의 `nonlinearity` 는 값만 나오고 막는 자리가 없다. 최선의 확인(그 값의 cad_op 설계안으로 다시 짓기)은 허브 HB-RL4 몫이라 평가기는 바꾸지 않는다.

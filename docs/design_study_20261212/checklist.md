@@ -48,7 +48,7 @@
 
 ## 마무리
 - [x] context-notes 에 결과 수치
-- [ ] 묻는 것 셋 회신(잡 시작 꼴 · 평가 칸 이름 · KMM owner 낱말) — 사용자·포털·SmartTwinMCP
+- [x] 묻는 것 셋 회신(잡 시작 꼴 · 평가 칸 이름 · KMM owner 낱말) — 사용자 12-20(tick) · 포털 12-22(계약 v1.8, context-notes 35)
 - [ ] 실제 클러스터 끝에서 끝(K2 — 라이선스·VM 노드가 돌아온 뒤, 가장 작은 덱·짧은 끝 시각)
 
 # S3 — tick 꼴(2026-12-20~)
@@ -71,4 +71,4 @@
 
 ## 마무리
 - [x] context-notes 에 결과 수치
-- [ ] 포털 · SmartTwinMCP 에 tick 꼴 전하기(MCP 이름 study_tick · 답 꼴 · 부르는 쪽 몫)
+- [ ] 포털 · SmartTwinMCP 에 tick 꼴 전하기(MCP 이름 study_tick · 답 꼴 · 부르는 쪽 몫) — 포털은 함(12-22 계약 v1.8 §10), SmartTwinMCP 는 PK-RL5 때

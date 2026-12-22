@@ -6,7 +6,7 @@
 `KooChainRun study` 는 설계 연구(design study)를 돌리는 하위 명령 묶음이다(PK-RL1·PK-RL3, 2026-12-12). 후보를 내고(ask), 평가를 받아(tell),
 다음 후보를 고르는 바퀴가 코드로 돈다 — LLM 은 반복마다 불리지 않고 목표·설계 공간을 정하고 결과를 읽기만 한다(포털 계약 v0.2 §0-1).
 
-- 정본 계약: 포털 `docs/cad-revision-loop/contract.md` v0.2 — §7 변수·후보·평가, §9 핫스폿, §10 연구, §11 응답 크기.
+- 정본 계약: 포털 `docs/cad-revision-loop/contract.md` v1.8 — §7 변수·후보·평가, §9 핫스폿, §10 연구, §11 응답 크기.
 - 계획·결정: `docs/design_study_20261212/{PLAN,checklist,context-notes}.md`.
 - 코드: `Runner/StudyLedger.py`(원장) · `StudySampler.py`(lhs·sobol·grid) · `StudyOptimizer.py`(bo·cmaes·none) · `StudyEvaluator.py`(평가기 접점·
   가짜 평가기·dynaforge_kcr·run 바퀴) · `StudyDeckVariants.py`(DynaForge deck_variants 부르기 — PK-RL2) · `StudyKcr.py`(KCR 캠페인 prepare·submit·
