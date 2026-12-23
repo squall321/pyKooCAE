@@ -30,8 +30,8 @@ sphere_report가 한 번 실행되어 Mollweide 구면 분포 + 파트별 통계
 | `rolling_sweep` | Roll 스윕 | `roll_min`/`roll_max`/`roll_step` | 범위/스텝 |
 | `case_txt_file` | 사용자 각도 파일 | `case_txt_file` | 파일 내용 |
 
-- `num_directions`는 `num_points`의 별칭으로 둘 다 허용됩니다 (CumulativeDesigner.py:522).
-- `cuboid_geometry`는 면 6 + 모서리 12 + 꼭짓점 8 = 26방향이며 각 플래그로 부분 선택 가능 (AngleSourceParser.py:132-157).
+- `num_directions`는 `num_points`의 별칭으로 둘 다 허용됩니다 (CumulativeDesigner.py:954).
+- `cuboid_geometry`는 면 6 + 모서리 12 + 꼭짓점 8 = 26방향이며 각 플래그로 부분 선택 가능 (AngleSourceParser.py:178-232).
 
 ### 2.2 `simulation_params` — 낙하 해석 파라미터
 
@@ -45,7 +45,7 @@ sphere_report가 한 번 실행되어 Mollweide 구면 분포 + 파트별 통계
 | `drop_surface.size` / `mesh` | 바닥판 크기·메쉬 [x,y,z] | `[300,300,20]` / `[30,30,2]` |
 | `drop_surface.deformable_to_rigid` | 바닥판 강체화 | `false` |
 
-- 바닥판 타입별 `DropSurface` 카드 직렬화는 StepConfigBuilder.py:51-70 참조.
+- 바닥판 타입별 `DropSurface` 카드 직렬화는 StepConfigBuilder.py:166-185 참조.
 
 ### 2.3 `scenarios[].cumulative`
 
@@ -55,7 +55,7 @@ sphere_report가 한 번 실행되어 Mollweide 구면 분포 + 파트별 통계
 | `mode_sequence` | step별 모드 | `["DROP"]` |
 | `base_angle_index` / `angle_mixing.strategy` | 각도 인덱스/혼합 전략 | `0` / `"same_angle"` |
 
-### 2.4 `submit` CLI 인자 (KooChainRun:86-140)
+### 2.4 `submit` CLI 인자 (KooChainRun:101-166)
 
 | 인자 | 기본값 | 의미 |
 |---|---|---|
@@ -77,9 +77,9 @@ sphere_report가 한 번 실행되어 Mollweide 구면 분포 + 파트별 통계
 | `auto_deep` | `true` | 각 시뮬 직후 deep_report 실행 |
 | `auto_sphere` | `true` | 모든 시뮬 끝나면 `afterany` 의존 잡으로 sphere |
 | `sif_path` | — | compute node `SmartTwinPostprocessor.sif` 경로 |
-| `yield_stress_mpa` | `350` | sphere 안전계수 기준 (PostprocessShellGenerator.py:159) |
+| `yield_stress_mpa` | `350` | sphere 안전계수 기준 (PostprocessShellGenerator.py:597) |
 
-`enabled`/`auto_sphere`/`auto_impact` 검사 위치: KooChainRun:838, 852, 858.
+`enabled`/`auto_sphere`/`auto_impact` 검사 위치: KooChainRun:1864, 852, 858.
 
 ## 3. 사용 예제
 
@@ -191,7 +191,7 @@ KooChainRun postprocess runner_config.json --sphere   # sphere만
 
 ### 3.4 생성되는 KooMeshModifier 입력 (step_config) — DROP 카드
 
-각 각도마다 자동 생성되는 `step_config` 블록 (StepConfigBuilder.py:146-174):
+각 각도마다 자동 생성되는 `step_config` 블록 (StepConfigBuilder.py:370-388):
 
 ```
 *Inputfile
@@ -224,48 +224,48 @@ DropSurface,Plane,300,300,20,30,30,2
 
 1. **각도 생성** — `scenarios[].angle_source.source_type`에 따라 분기.
    - fibonacci: 황금각(≈137.508°) 기반 구면 균등 분포 점 생성 후 오일러
-     각도(roll/pitch/yaw)로 변환 (AngleSourceParser.py:179-207). `roll = lat-90`,
+     각도(roll/pitch/yaw)로 변환 (AngleSourceParser.py:254-314). `roll = lat-90`,
      `pitch = -lon`, `yaw = 0`.
-   - cuboid: 면/모서리/꼭짓점 26개 고정 매핑 (AngleSourceParser.py:132-157).
-   - `num_directions`는 `num_points` 별칭으로 매핑 (CumulativeDesigner.py:522).
-   - 디스패치: AngleSourceParser.py:293-330 (`parse_angle_source`).
+   - cuboid: 면/모서리/꼭짓점 26개 고정 매핑 (AngleSourceParser.py:178-232).
+   - `num_directions`는 `num_points` 별칭으로 매핑 (CumulativeDesigner.py:954).
+   - 디스패치: AngleSourceParser.py:692-729 (`parse_angle_source`).
 
 2. **prepare** — scenario.json 로드 후 `CumulativeDesigner.parse_user_config()`로
    runner_config.json 생성, output_dir/slurm_scripts 미리 생성, rerun/stop/
-   diagnose/copy.sh 헬퍼 생성 (KooChainRun:347-414, _generate_helper_scripts:417-433).
+   diagnose/copy.sh 헬퍼 생성 (KooChainRun:810-898, _generate_helper_scripts:417-433).
    `postprocess`가 있으면 항상 `sphere_report.sh`(+impact)도 생성
    (CumulativeDesigner.py:875-889).
 
 3. **DROP step_config 생성** — `mode == "DROP"`일 때
    `build_drop_attitude_config(...)` 호출하여 `DROP_ATTITUDE` 카드 작성
-   (CumulativeScenarioRunner.py:1175-1194 → StepConfigBuilder.py:146-174).
-   `drop_surface.type`에 따라 `DropSurface` 라인 직렬화 (StepConfigBuilder.py:51-70).
+   (CumulativeScenarioRunner.py:2094-2122 → StepConfigBuilder.py:370-388).
+   `drop_surface.type`에 따라 `DropSurface` 라인 직렬화 (StepConfigBuilder.py:166-185).
 
 4. **submit** — `--mode cumulative`(기본)는 DOE당 Slurm 잡 제출. submit 종료 후
    `_maybe_submit_sphere_after`가 호출되어 종합 리포트 잡을 처리
-   (KooChainRun:816-822). DROP 시나리오는 sphere, IMPACT는 impact로 라우팅
-   (`report_mode_from_runner_config`, KooChainRun:850-862).
+   (KooChainRun:1811-1817). DROP 시나리오는 sphere, IMPACT는 impact로 라우팅
+   (`report_mode_from_runner_config`, KooChainRun:1876-1893).
 
 5. **sphere 의존 잡** — `postprocess.enabled` && `auto_sphere`일 때만 진행
-   (KooChainRun:838, 858). jobs.json의 모든 job_id를 모아
+   (KooChainRun:1864, 858). jobs.json의 모든 job_id를 모아
    `--dependency=afterany:<id>:<id>...`로 sphere sbatch 제출
-   (KooChainRun:880-906). 일부 잡이 fail해도 `afterany`이므로 sphere는 진행됩니다.
+   (KooChainRun:1907-1936). 일부 잡이 fail해도 `afterany`이므로 sphere는 진행됩니다.
 
 6. **sphere_report 내부** — `Run_*/Output/{mes0000,d3hsp,*.log}`에서
    `N o r m a l    t e r m i n a t i o n` 매칭으로 정상 종료 시뮬만 필터,
    deep_report 결과를 `analysis_results/<Run_*>`로 symlink한 뒤
    `apptainer exec ... python3 -m koo_sphere_report --test-dir ... --yield-stress`
-   실행 (PostprocessShellGenerator.py:185-227). 정상 종료+deep 완료 시뮬이
-   0개면 skip (PostprocessShellGenerator.py:211-217).
+   실행 (PostprocessShellGenerator.py:634-718). 정상 종료+deep 완료 시뮬이
+   0개면 skip (PostprocessShellGenerator.py:660-666).
 
 ## 5. 주의사항·한계
 
 - **postprocess는 기본 비활성**: `enabled`(기본 `false`)를 명시적으로 켜지 않으면
-  prepare 시 sh만 만들고 자동 실행은 하지 않습니다 (KooChainRun:838). 실제
+  prepare 시 sh만 만들고 자동 실행은 하지 않습니다 (KooChainRun:1864). 실제
   Test_001~010 scenario.json에는 postprocess 블록이 없습니다.
 - **sphere는 deep_report 선행 필수**: deep_report가 끝난 시뮬만 sphere 입력으로
   쓰이며, 0개면 sphere skip → "KooChainRun postprocess --deep 먼저 실행" 힌트
-  출력 (PostprocessShellGenerator.py:211-216).
+  출력 (PostprocessShellGenerator.py:660-665).
 - **라이선스 서버 IP**: `lsdyna_apptainer_env.LSTC_LICENSE_SERVER`가 실제 head node
   IP여야 합니다 — 도움말(`KooChainRun --help environment`)도 「헤드노드 IP (localhost 금지)」 로 적습니다.
   실제 테스트 파일은 `10.179.100.25`, 워크플로우 문서 예시는 `192.168.122.1` 인데 이 값은 클러스터마다 다른

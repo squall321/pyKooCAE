@@ -16,7 +16,7 @@ KooChainRun의 DOE(Design of Experiments)는 **무엇을 어디에/어떤 자세
 - **위치 소스 (Position Source)** — 충격/낙하 위치(X, Y)를 생성한다. 두 가지 구현이 공존한다.
   - **(A) `Runner/ImpactPositionSource.py`** — `position_source` 키.
     타입: `grid_nxm`, `grid_spacing`, `manual`. `CumulativeDesigner`가 사용
-    (`Runner/CumulativeDesigner.py:366`).
+    (`Runner/CumulativeDesigner.py:711`).
   - **(B) `Runner/DropWeightImpactWorkflow.py`** — `simulation_params.locations` 키.
     모드: `grid`(+`spacing`), `list`, `part_center`, `lhs`.
     낙하추 충격(drop_weight_impact) 워크플로우 전용 (`_generate_impact_locations`, line 368).
@@ -33,7 +33,7 @@ KooChainRun의 DOE(Design of Experiments)는 **무엇을 어디에/어떤 자세
 ### 2-A. 각도 소스 (`angle_source`, `Runner/AngleSourceParser.py`)
 
 공통: `angle_source.source_type` 으로 타입 선택. 미지정 시 `cuboid_geometry`
-(`Runner/CumulativeDesigner.py:505`).
+(`Runner/CumulativeDesigner.py:936`).
 
 #### (1) `cuboid_geometry` — Face/Edge/Corner 26방향
 
@@ -134,7 +134,7 @@ principal_directions="cuboid26", num_points=100
 | `roll_fixed` | 0.0 | Roll 고정값 |
 | `yaw_fixed` | 0.0 | Yaw 고정값 |
 
-`pitch_min`~`pitch_max`를 `pitch_step` 간격으로(끝값 포함) 생성 (`AngleSourceParser.py:210-233`).
+`pitch_min`~`pitch_max`를 `pitch_step` 간격으로(끝값 포함) 생성 (`AngleSourceParser.py:551-574`).
 기본값 기준 19개.
 
 #### (4) `rolling_sweep` — Roll 스윕 (Pitch 고정)
@@ -147,14 +147,14 @@ principal_directions="cuboid26", num_points=100
 | `pitch_fixed` | 0.0 | Pitch 고정값 |
 | `yaw_fixed` | 0.0 | Yaw 고정값 |
 
-기본값 기준 36개 (`AngleSourceParser.py:236-259`).
+기본값 기준 36개 (`AngleSourceParser.py:577-600`).
 
 #### (5) `case_txt_file` — 표준 Case txt 파일
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `file_path` | (필수) | Case txt 파일 경로 |
-| `selected_indices` | `None` | 0-based 인덱스 리스트로 부분 선택 (`AngleSourceParser.py:279-286`) |
+| `selected_indices` | `None` | 0-based 인덱스 리스트로 부분 선택 (`AngleSourceParser.py:620-627`) |
 
 txt 파일 포맷은 `*Mode`, `EulerRolling/Pitching/Yawing`, 콤마 구분 case 이름 등으로 구성
 (`Runner/CaseTxtParser.py`, 예: `Examples/HWWarrantyDropTest/FullAngleDrop/26case_6F12E8C_cuboid.txt`).
@@ -183,7 +183,7 @@ txt 파일 포맷은 `*Mode`, `EulerRolling/Pitching/Yawing`, 콤마 구분 case
 ### 2-B. 각도 산포 DOE (`tolerance`, `Runner/ToleranceDOEGenerator.py`)
 
 각도 소스로 만든 base 각도에 ±산포를 더해 DOE 샘플을 만든다.
-`tolerance` 키가 있으면 적용 (`CumulativeDesigner.py:270-273`).
+`tolerance` 키가 있으면 적용 (`CumulativeDesigner.py:597-600`).
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
@@ -268,7 +268,7 @@ LHS 층화를 n 구간 그대로 두기 위해서다. 케이스 이름은 `{base
 ### 2-C. 각도 믹싱 전략 (`cumulative.angle_mixing`, `Runner/AngleMixingStrategy.py`)
 
 누적 Step별로 base 각도 목록에서 어떤 각도를 쓸지 결정.
-파싱: `CumulativeDesigner._parse_mixing_config` (`CumulativeDesigner.py:627-642`).
+파싱: `CumulativeDesigner._parse_mixing_config` (`CumulativeDesigner.py:1120-1135`).
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
@@ -281,9 +281,9 @@ LHS 층화를 n 구간 그대로 두기 위해서다. 케이스 이름은 `{base
 
 ### 2-D. 위치 소스 — 시스템 (A) `position_source` (`Runner/ImpactPositionSource.py`)
 
-공통: `position_source.source_type` (기본 `grid_nxm`, `ImpactPositionSource.py:218`).
+공통: `position_source.source_type` (기본 `grid_nxm`, `ImpactPositionSource.py:255`).
 `bbox` 미지정 + `model_file` 있으면 .k의 `*NODE`에서 X-Y bbox 자동 계산
-(`parse_bbox_from_k_file`, `ImpactPositionSource.py:24-76`, 220-228).
+(`parse_bbox_from_k_file`, `ImpactPositionSource.py:25-77`, 220-228).
 
 | 타입 | 키 | 기본값 | 설명 |
 |---|---|---|---|
@@ -303,9 +303,9 @@ LHS 층화를 n 구간 그대로 두기 위해서다. 케이스 이름은 `{base
 ### 2-E. 위치 소스 — 시스템 (B) `locations` (`Runner/DropWeightImpactWorkflow.py`)
 
 낙하추 충격(drop_weight_impact) 전용. `simulation_params.locations.mode`로 모드 선택
-(기본 `grid`, `DropWeightImpactWorkflow.py:370`).
+(기본 `grid`, `DropWeightImpactWorkflow.py:449`).
 `x_range`/`y_range` 미지정 시 모델 bbox × `margin`으로 자동 계산
-(`DropWeightImpactWorkflow.py:377-389`).
+(`DropWeightImpactWorkflow.py:456-468`).
 
 | 모드 | 키 | 기본값 | 설명 |
 |---|---|---|---|
@@ -605,7 +605,7 @@ Translate,15,0.0,0.0,0.05
 ## 4. 동작 원리 (코드 근거)
 
 ### 각도 소스
-- 디스패치: `parse_angle_source` (`AngleSourceParser.py:293-348`)가 `source_type`별 파서 호출.
+- 디스패치: `parse_angle_source` (`AngleSourceParser.py:692-752`)가 `source_type`별 파서 호출.
 - `cuboid_geometry`: 모듈 상수 `CUBOID_FACES`/`CUBOID_EDGES`/`CUBOID_CORNERS` 에
   (Roll,Pitch,Yaw) 하드코딩. `only` 가 있으면 짧은 코드/전체 이름을 대문자 키로 정규화해
   조회하고(미매칭은 `ValueError`) 그것만 반환, 없으면 포함 플래그에 따라 합침.
@@ -628,7 +628,7 @@ Translate,15,0.0,0.0,0.05
   (`:262-290`). 범위 초과 인덱스는 `ValueError`.
 
 ### 산포 DOE
-- 진입점 `apply_tolerance_doe` (`ToleranceDOEGenerator.py:313-351`):
+- 진입점 `apply_tolerance_doe` (`ToleranceDOEGenerator.py:387-425`):
   산포 없으면 원본 반환, 있으면 `doe_type`별 분기.
 - LHS: 각 변수를 `n_samples` 구간으로 나눠 구간별 1점씩 무작위 추출 후 셔플,
   [0,1]→실제 범위 매핑 (`:133-162`). 난수는 `ToleranceConfig.make_rng()` 가 만드는 로컬 `random.Random` 이다 —
@@ -639,7 +639,7 @@ Translate,15,0.0,0.0,0.05
   케이스 이름의 `_DOE###` 접미어는 base 내 순번을 유지한다(가독성).
   `CumulativeDesigner` 의 `doe_count = len(set(doe_index))` 가 총 케이스 수와 일치해야
   러너의 `range(1, doe_count+1)` 루프가 전부 실행한다.
-- Random: 각 축 범위에서 `random.uniform` (`:246-310`).
+- Random: 각 축 범위에서 `random.uniform` (`:309-384`).
 
 ### 믹싱
 - `generate_cumulative_angle_sequence` (`AngleMixingStrategy.py:241-284`)가 전략별 분기.
@@ -648,22 +648,22 @@ Translate,15,0.0,0.0,0.05
 - `custom_mapping`: 1-based Step→0-based 인덱스. 누락 Step은 `ValueError` (`:228-238`).
 
 ### 위치 — 시스템 (A)
-- `parse_position_source` (`ImpactPositionSource.py:195-243`)가 `source_type` 분기.
+- `parse_position_source` (`ImpactPositionSource.py:232-280`)가 `source_type` 분기.
 - bbox 자동계산: `*NODE` 고정폭(X=8:24, Y=24:40)에서 X/Y min·max 스캔
-  (`parse_bbox_from_k_file`, `:24-76`).
+  (`parse_bbox_from_k_file`, `:25-77`).
 - `grid_nxm`: `nx==1`/`ny==1`이면 중앙값, 아니면 `min + i·(max-min)/(n-1)` (`:110-123`).
-- `grid_spacing`: `while`로 spacing 누적, `+1e-9` 오차 허용 (`:152-167`).
+- `grid_spacing`: `while`로 spacing 누적, `+1e-9` 오차 허용 (`:153-168`).
 
 ### 위치 — 시스템 (B)
-- `_generate_impact_locations` (`DropWeightImpactWorkflow.py:368-471`)가 `mode` 분기.
-- bbox 자동: `_parse_bbox_from_kfile`로 6축 bbox, 중심±(반폭·margin) (`:377-389`).
+- `_generate_impact_locations` (`DropWeightImpactWorkflow.py:447-550`)가 `mode` 분기.
+- bbox 자동: `_parse_bbox_from_kfile`로 6축 bbox, 중심±(반폭·margin) (`:456-468`).
 - `grid`: `spacing>0`이면 `int((max-min)/spacing)+1`로 count 환산 후 `np.linspace` 곱집합
   (`:396-413`).
-- `part_center`: `_parse_part_centers_from_kfile` (`:254-365`)로 `*ELEMENT_SOLID`(2줄 1세트)/
+- `part_center`: `_parse_part_centers_from_kfile` (`:333-444`)로 `*ELEMENT_SOLID`(2줄 1세트)/
   `*ELEMENT_SHELL`에서 PID별 노드 수집 → bbox 중심. `-layers..layers` 격자, 좌표 중복 제거
   (`:437-453`).
 - `lhs`: `scipy.stats.qmc.LatinHypercube(d=2)`; ImportError 시 `np.random.rand` fallback,
-  [0,1]→`x_range/y_range` 매핑 (`:456-467`).
+  [0,1]→`x_range/y_range` 매핑 (`:535-546`).
 - 미지원 mode → 경고 후 `[0.0],[0.0]` 반환 (`:469-471`).
 
 ---
@@ -685,7 +685,7 @@ Translate,15,0.0,0.0,0.05
   산포다. 다른 세트가 필요하면 `seed` 를 바꿀 것(2-B 표). 예전 판이 적은 「시드 고정 없이」 는 그 전 동작이다.
 - **bbox 자동계산은 X-Y 평면 기준**(낙하/충격면이 XY). 모델 좌표계가 다르면 위치가 어긋날 수 있다.
 - **`part_center`는 .k 파서가 고정폭/공백분리 양쪽을 시도**하지만, 비표준 포맷이나 PID 노드 미발견 시
-  경고만 출력하고 해당 파트를 건너뛴다(`DropWeightImpactWorkflow.py:353,430`).
+  경고만 출력하고 해당 파트를 건너뛴다(`DropWeightImpactWorkflow.py:432,509`).
 - **`fibonacci_lattice.angle_spacing` 은 쓰이지 않는다.** dataclass 필드(`FibonacciLatticeConfig.angle_spacing`)는 있지만
   Designer 의 fibonacci 매핑(`CumulativeDesigner._parse_angle_source`)이 `num_points`/`num_directions`·`progressive`·
   `principal_directions`·`sampling_space`·`previous_stages` 만 넘기고 `parse_fibonacci_lattice` 도 그 필드를 보지 않는다.
@@ -707,10 +707,10 @@ scenario.json 파일이 동봉됨).
   `fibonacci_lattice` 의 `sampling_space`(기본 physical) / `principal_directions`(표준 시드 +
   최근접 제거 채움) / `previous_stages`(단계별 확장).
 - 산포 DOE 3종: `Runner/ToleranceDOEGenerator.py` (lhs/grid/random) +
-  매핑 `CumulativeDesigner.py:571-608`.
-- 믹싱 5종: `Runner/AngleMixingStrategy.py` + 매핑 `CumulativeDesigner.py:627-642`.
+  매핑 `CumulativeDesigner.py:1062-1101`.
+- 믹싱 5종: `Runner/AngleMixingStrategy.py` + 매핑 `CumulativeDesigner.py:1120-1135`.
 - 위치 (A) 3종: `Runner/ImpactPositionSource.py` (grid_nxm/grid_spacing/manual), 사용처
-  `CumulativeDesigner.py:362-370`.
+  `CumulativeDesigner.py:707-723`.
 - 위치 (B) 4종: `Runner/DropWeightImpactWorkflow.py` (grid/list/part_center/lhs),
   실제 예제 `Examples/drop_weight_impact/scenario_{grid_auto,grid_spacing,lhs,list,part_center}.json`.
 

@@ -125,7 +125,7 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 
 | 재료 | ρ (tonne/mm³) | E (MPa) | ν | 근거 |
 |------|---------------|---------|-----|------|
-| 강철 (Steel ref) | 7.85e-9 | 2.0e5 (200 GPa) | 0.3 | `drop_attitude_example.json:3`, `DropWeightImpactWorkflow.py:484-486` |
+| 강철 (Steel ref) | 7.85e-9 | 2.0e5 (200 GPa) | 0.3 | `drop_attitude_example.json:3`, `DropWeightImpactWorkflow.py:563-565` |
 | SUS (스테인리스) | 6.57e-9 ~ 6.854e-9 | 207000 (207 GPa) | 0.3 | `impact_cylinder_8pi.json:51-53`, `impact_cylinder_15pi.json:43-44` |
 | 고무 (rubber, 충격추 팁) | 1.18e-9 | 100 | 0.49 | `impact_cylinder_8pi.json:43-45` |
 | Wall (강체 바닥판) | 1.0e-9 | 1.0e4 | 0.3 | `impact_example.json:50-53`, `README.md:28` |
@@ -154,9 +154,9 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 
 사용자 입력 density/youngs_modulus는 변환 없이 deck 카드(`*MAT_ELASTIC`, `*MAT_RIGID`)에 기록된다. 입력이 없을 때의 **기본값(default)도 모두 ton-mm-s**로 정의돼 있어, g=9810과 단위 일관성이 유지된다.
 
-- IMPACT default: `DropWeightImpactWorkflow.py:485-486` — `imp_density = ...get("density", 7.85e-9)`, `imp_E = ...get("youngs_modulus", 2.0e5)`, 주석 `:482-484` "Defaults are in the LS-DYNA [tonne, mm, s, MPa] convention ... Steel reference: ρ = 7.85e-9 tonne/mm³, E = 2.0e5 MPa."
-- Wall default: `DropWeightImpactWorkflow.py:550-552` — `wall_E ...get("youngs_modulus", 1.0e4)`, `wall_density ...get("density", 1.0e-9)`
-- DROP(StepConfigBuilder) default: `StepConfigBuilder.py:44-45` — `density ...get("density", 7.85e-9)`, `youngs_modulus ...get("youngs_modulus", 2.0e5)`, 주석 `:40-41` "Unit system: [tonne, mm, s, MPa] ... Steel ref: ρ=7.85e-9, E=2.0e5."
+- IMPACT default: `DropWeightImpactWorkflow.py:564-565` — `imp_density = ...get("density", 7.85e-9)`, `imp_E = ...get("youngs_modulus", 2.0e5)`, 주석 `:561-563` "Defaults are in the LS-DYNA [tonne, mm, s, MPa] convention ... Steel reference: ρ = 7.85e-9 tonne/mm³, E = 2.0e5 MPa."
+- Wall default: `DropWeightImpactWorkflow.py:637-639` — `wall_E ...get("youngs_modulus", 1.0e4)`, `wall_density ...get("density", 1.0e-9)`
+- DROP(StepConfigBuilder) default: `StepConfigBuilder.py:155-156` — `density ...get("density", 7.85e-9)`, `youngs_modulus ...get("youngs_modulus", 2.0e5)`, 주석 `:151-152` "Unit system: [tonne, mm, s, MPa] ... Steel ref: ρ=7.85e-9, E=2.0e5."
 - Cumulative IMPACT default: `CumulativeScenarioRunner.py:1266-1267` — `DensityImpactor` 기본 7.85e-9, `YoungsModulusImpactor` 기본 2.01e5
 
 ---
@@ -178,7 +178,7 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 
 근거:
 - ton-mm-s 단위계 정책 + g 결정: `KooDynaAdvancedModification._ResolveFallGravity`(Gravity 키 > 재질 밀도 > 옛 추정), `Runner/DropWeightImpactWorkflow.py` 의 `Gravity` 줄, 시험 `tests/test_fall_gravity.py`.
-- ton-mm-s 기본값(강철/Wall): `DropWeightImpactWorkflow.py:482-486, 550-552`, `StepConfigBuilder.py:40-45`, `CumulativeScenarioRunner.py:1266-1267`.
+- ton-mm-s 기본값(강철/Wall): `DropWeightImpactWorkflow.py:561-565, 550-552`, `StepConfigBuilder.py:151-156`, `CumulativeScenarioRunner.py:1266-1267`.
 - 검증된 예제 3 mode + 실린더 충격추 2종: `Examples/scenario_examples/*.json` (README.md "2026-06 fix 후 검증된 단위계/키 이름 일관", `README.md:3`).
 
 예전 판이 열어 둔 「두 경로의 height·g 규약 통일」 은 2026-09-17 에 정리됐다 — KMM 은 `Gravity` 키 > 재질 밀도 > 옛 추정(`b77f95d7`), `drop_weight_impact` 워크플로우는 `Gravity` 를 늘 명시해 넘긴다(`5baae8d5`). 남은 차이는 워크플로우가 재질 밀도를 보지 않고 mm 를 전제한다는 것뿐이다(5절).

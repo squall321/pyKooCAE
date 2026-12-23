@@ -43,7 +43,7 @@
 | `IGA_IMPLEMENTATION_SUMMARY.md` | 구현 보고서 | IGA Part Generator 구현 결과 | `02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md` | 부분 흡수 (배경자료) |
 | `PLAN_IncludeAndIGA.md` | 계획서 | `*INCLUDE` 처리 + IGA 키워드 보존 (메인/include 분리) | `02_KooMeshModifier/modes/k_io/IMPORT_MERGE_K.md`, `.../MERGE_K.md`, `.../DECOMPOSE_K.md` + `FEM_TO_IGA.md` | 부분 흡수 |
 
-근거: FEM_TO_IGA 모드 매뉴얼 존재 (`02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md:1-12`). 코드 디스패치 `occProject/Generators/KooMeshModifier.py:319`(`modeList.append("FEM_TO_IGA")`), `:2861`(`elif mode == "FEM_TO_IGA"`), `:2916`(IGA INCLUDE 문 추가), `:2944`(IGA 파트 파일 복사). Include/IGA 키워드 입출력은 k_io 모드 매뉴얼 군이 가장 근접.
+근거: FEM_TO_IGA 모드 매뉴얼 존재 (`02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md:1-12`). 코드 디스패치 `occProject/Generators/KooMeshModifier.py:434`(`modeList.append("FEM_TO_IGA")`), `:3718`(`elif mode == "FEM_TO_IGA"`), `:3809`(IGA INCLUDE 문 추가), `:3844`(IGA 파트 파일 복사). Include/IGA 키워드 입출력은 k_io 모드 매뉴얼 군이 가장 근접.
 
 ### 3-2. 낙하·충격 (HPC 워크플로우 / 실린더 임팩터)
 
@@ -53,7 +53,7 @@
 | `PLAN_Cylinder3Stage_Impactor.md` | 설계서 | 3단 실린더(고무팁+중간+본체) 부분충격 충격추 | `02_KooMeshModifier/modes/drop_impact/DROP_WEIGHT_IMPACT_TEST.md`, `01_KooChainRun/scenarios/scenario_reference.md`, `01_KooChainRun/examples/partial_impact.md` | 부분 흡수 |
 | `PLAN_FastDOEGeneration.md` | 계획서 | KooMeshModifier DOE 생성 고속화(배치) | `01_KooChainRun/doe_methods/doe_methods.md`, `01_KooChainRun/commands/submit.md` | 부분 흡수 (배경자료) |
 
-근거: 전각도 낙하 예제 매뉴얼 `01_KooChainRun/examples/full_angle_drop.md` 존재. DOE 소스(각도/위치) 매뉴얼 `01_KooChainRun/doe_methods/doe_methods.md:1-10`, 코드 `Runner/AngleSourceParser.py:5-6`(`cuboid_geometry`, `fibonacci_lattice`), `:25-26`. 실린더 임팩터 시나리오 예제 `Examples/scenario_examples/impact_cylinder_8pi.json`, `impact_cylinder_15pi.json` 존재(부분충격 매뉴얼 `partial_impact.md`와 연결). 3단 실린더 형상 상세는 매뉴얼에 형상 표까지는 옮겨지지 않음 → 부분 흡수.
+근거: 전각도 낙하 예제 매뉴얼 `01_KooChainRun/examples/full_angle_drop.md` 존재. DOE 소스(각도/위치) 매뉴얼 `01_KooChainRun/doe_methods/doe_methods.md:1-10`, 코드 `Runner/AngleSourceParser.py:5-6`(`cuboid_geometry`, `fibonacci_lattice`), `:27-28`. 실린더 임팩터 시나리오 예제 `Examples/scenario_examples/impact_cylinder_8pi.json`, `impact_cylinder_15pi.json` 존재(부분충격 매뉴얼 `partial_impact.md`와 연결). 3단 실린더 형상 상세는 매뉴얼에 형상 표까지는 옮겨지지 않음 → 부분 흡수.
 
 ### 3-3. 열전달·열응력 / 진동
 
@@ -63,7 +63,7 @@
 | `PLAN_AutomationInventory_ThermalSimulation.md` | 인벤토리+계획 | 자동화 현황 인벤토리 + IC 발열·열응력 계획 | `00_overview/architecture.md` (Part 1 인벤토리), `02_KooMeshModifier/modes/loads/THERMAL_LOAD.md` (Part 2 계획) | 부분 흡수 (배경자료) |
 | `vibration_massive/` (디렉터리: PLAN/DESIGN/PHASES/EXAMPLES/IMPLEMENTATION/DECISIONS_OPEN/README) | 설계+구현 문서군 | 대규모 진동 가진 자동화 | `02_KooMeshModifier/modes/loads/VIBRATION_LOAD.md` | 부분 흡수 (배경자료) |
 
-근거: 로드 모드 매뉴얼 `02_KooMeshModifier/modes/loads/THERMAL_LOAD.md`, `.../VIBRATION_LOAD.md` 존재. 코드 디스패치 `occProject/Generators/KooMeshModifier.py:325`(`VIBRATION_LOAD`), `:328`(`THERMAL_LOAD`), `:2873`/`:2876`(mode 처리). 진동 예제 `Examples/scenario_examples/vibration_example.json` 존재. `vibration_massive/`는 단계별 설계·구현 상세를 담은 배경자료(매뉴얼은 정리된 요약만 보유).
+근거: 로드 모드 매뉴얼 `02_KooMeshModifier/modes/loads/THERMAL_LOAD.md`, `.../VIBRATION_LOAD.md` 존재. 코드 디스패치 `occProject/Generators/KooMeshModifier.py:440`(`VIBRATION_LOAD`), `:443`(`THERMAL_LOAD`), `:3730`/`:2876`(mode 처리). 진동 예제 `Examples/scenario_examples/vibration_example.json` 존재. `vibration_massive/`는 단계별 설계·구현 상세를 담은 배경자료(매뉴얼은 정리된 요약만 보유).
 
 ### 3-4. KooAutomatedModeller (Conformal Mesh)
 
@@ -71,7 +71,7 @@
 |---|---|---|---|---|
 | `PLAN_ConformalMeshGeneration.md` | 계획서 | PKG 모드 **완전 conformal mesh** 신규 생성(솔버 호환) | `03_KooAutomatedModeller/dev_status.md` (기존 ConformalHexa 부분), `03_KooAutomatedModeller/generators/package_pkg.md` | 미흡수 (신규 계획) |
 
-근거: 기존 **buffer 기반 ConformalHexa**는 이미 구현·매뉴얼화됨 (`03_KooAutomatedModeller/dev_status.md:170-171` "구현됨", `PackageGenerator.py:315-323`, `:336-339` `ConformalBufferThickness`). 반면 `PLAN_ConformalMeshGeneration.md`는 "완전 conformal mesh"를 새로 추가하려는 **계획**으로, 미구현 함수(`KooMeshManagerGMSH.mesh_conformal_extrude_hexa()`, `PackageLayer.GenerateConformalMesh()` 등)를 신규 구현 대상으로 명시(`docs/PLAN_ConformalMeshGeneration.md:470-480`). 따라서 매뉴얼 본문에는 아직 흡수되지 않은 계획 단계.
+근거: 기존 **buffer 기반 ConformalHexa**는 이미 구현·매뉴얼화됨 (`03_KooAutomatedModeller/dev_status.md:170-171` "구현됨", `PackageGenerator.py:538-546`, `:559-562` `ConformalBufferThickness`). 반면 `PLAN_ConformalMeshGeneration.md`는 "완전 conformal mesh"를 새로 추가하려는 **계획**으로, 미구현 함수(`KooMeshManagerGMSH.mesh_conformal_extrude_hexa()`, `PackageLayer.GenerateConformalMesh()` 등)를 신규 구현 대상으로 명시(`docs/PLAN_ConformalMeshGeneration.md:470-480`). 따라서 매뉴얼 본문에는 아직 흡수되지 않은 계획 단계.
 
 ### 3-5. KooChainRun 병렬 잡 (동시 실행 버그픽스)
 
@@ -101,8 +101,8 @@
 이 매핑 자체는 코드가 아니라 디렉터리 구조와 모드 디스패치에 근거한다. 대응 관계의 핵심 근거는 다음과 같다.
 
 - **3개 도구 ↔ 매뉴얼 3개 디렉터리**: `docs/manual/01_KooChainRun`, `02_KooMeshModifier`, `03_KooAutomatedModeller`는 각각 KCR/KMM/KAM 도구에 대응. 도구 정의는 `00_overview/architecture.md`의 도구 표(KooChainRun=`KooChainRun:1-9`, KooMeshModifier=`occProject/Generators/KooMeshModifier.py:1-6`, KooAutomatedModeller=`occProject/Generators/KooAutomatedModeller.py:1-6`).
-- **KMM 모드 문서 ↔ 코드 모드 디스패치**: 흩어진 모드 계획서(FEM_TO_IGA, THERMAL_LOAD, VIBRATION_LOAD)는 매뉴얼 `02_KooMeshModifier/modes/` 하위 동명 파일과 코드 디스패치 라인에 직접 대응. 근거: `occProject/Generators/KooMeshModifier.py:319,325,328`(모드 등록), `:2861,2873,2876`(모드 실행 분기).
-- **DOE/낙하 워크플로우 ↔ Runner 코드**: `FullAngleDrop_HPC_Workflow.md`, `PLAN_FastDOEGeneration.md`의 각도/위치 생성은 `Runner/AngleSourceParser.py:5-6,23-26`(`cuboid_geometry`, `fibonacci_lattice`)에 근거하며 매뉴얼 `01_KooChainRun/doe_methods/doe_methods.md`에 정리됨.
+- **KMM 모드 문서 ↔ 코드 모드 디스패치**: 흩어진 모드 계획서(FEM_TO_IGA, THERMAL_LOAD, VIBRATION_LOAD)는 매뉴얼 `02_KooMeshModifier/modes/` 하위 동명 파일과 코드 디스패치 라인에 직접 대응. 근거: `occProject/Generators/KooMeshModifier.py:434,440,443`(모드 등록), `:3718,3730,3733`(모드 실행 분기).
+- **DOE/낙하 워크플로우 ↔ Runner 코드**: `FullAngleDrop_HPC_Workflow.md`, `PLAN_FastDOEGeneration.md`의 각도/위치 생성은 `Runner/AngleSourceParser.py:5-6,25-28`(`cuboid_geometry`, `fibonacci_lattice`)에 근거하며 매뉴얼 `01_KooChainRun/doe_methods/doe_methods.md`에 정리됨.
 - **병렬 잡 버그픽스 ↔ JobManager**: `Runner/JobManager.py:21`(`class JobManager`), `:29`(`load_jobs`), `:48`(`_save_jobs`)가 동시 실행 시 jobs.json 경합 대상 코드.
 
 ---

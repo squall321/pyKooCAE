@@ -14,50 +14,50 @@
 - 충격 위치(LocationX/Y) 리스트만큼 DOE(여러 변형 모델) 생성
 
 세 가지 생성 방식(`GenerationMode`)이 있으며 dispatch 분기에서 분리됩니다
-(`occProject/Generators/KooMeshModifier.py:2484-2489`):
+(`occProject/Generators/KooMeshModifier.py:3172-3177`):
 - **DampingSpring** (기본) → `DropWeightImpactTest()` — 주 경로. Sphere/Cylinder, 3단 실린더, FastDOE 지원
 - **OutsideRigidElement / OutsideRigidPart** → `DropWeightImpactTestwithPartialRigid()` — 충격점 외곽 부분 강체화
 - **Part** → `DropWeightImpactTestbyPart()` — 파트별 + LocationMode(예: 3X3) 격자 충격
 
-> 입력 트리거: `drop_weight_impact_test` (modeList 등록, `KooMeshModifier.py:285-287`),
-> 입력 블록 키워드 `**DropWeightImpactTest` (파싱, `KooMeshModifier.py:1040`).
+> 입력 트리거: `drop_weight_impact_test` (modeList 등록, `KooMeshModifier.py:400-402`),
+> 입력 블록 키워드 `**DropWeightImpactTest` (파싱, `KooMeshModifier.py:1230`).
 
 ## 2. 입력 옵션 · 인자
 
 KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid>` ~ `**EndDropWeightImpactTest` 사이에
-`키,값[,값…]` 줄로 기술합니다. 파싱은 `KooMeshModifier.py:1040-1252`, 기본값/소비는 `KooDynaAdvancedModification.py:3596-3752`.
+`키,값[,값…]` 줄로 기술합니다. 파싱은 `KooMeshModifier.py:1230-1512`, 기본값/소비는 `KooDynaAdvancedModification.py:5397-5568`.
 
 | 키워드 | 의미 | 기본값 | 근거(file:line) |
 |---|---|---|---|
-| `GenerationMode` | 생성 방식: `DampingSpring`/`OutsideRigidElement`/`OutsideRigidPart`/`Part` | `DampingSpring` | KooMeshModifier.py:1050, 1066-1068 |
-| `Type` | 충격추 형상: `Sphere` / `Cylinder` | `Sphere` | KooMeshModifier.py:1214-1217 / AdvMod:3705-3708 |
-| `Dimension` | 형상 치수. Sphere=`[radius]`. Cylinder 2단=`[r,outerR,hFront,hBack,backR]`(5값), 3단=`[r,outerR,hFront,midR,hMid,backR,hBack]`(7값) | `[0.008]` | KooMeshModifier.py:1225-1241 / AdvMod:4069-4096 |
-| `DimensionDamper` | 댐퍼(beam) 단면 `[width, height, offset]` | 모델 단위계(재질 밀도 판정)별 — ton-mm-s `[1,1,1]` mm, 그 밖 `[0.001,0.001,0.001]` m | KooMeshModifier.py:1218-1224 / AdvMod `_DwiFallbacks` |
-| `MeshSize` | 충격추 테트라 메시 크기 | `0.001` | KooMeshModifier.py:1248-1251 / AdvMod:3715-3718 |
-| `LocationX` / `LocationY` | 충격 위치 X/Y 좌표 리스트(DOE, 원래 모델 좌표). 입력 덱에 원점 이동 표지(`*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` — 앞 단계 DROP 이 모델을 원점 가운데로 옮긴 양, DTI 가 적는다)가 있으면 그만큼 옮겨 친다(미룬 일 A148 — 예전엔 DROP → IMPACT 체인에서 KCR 이 원래 model_file bbox 로 만든 위치가 다른 자리·시편 밖을 쳤다). 옮긴 양만 맞추고 DTI 원복(MovetoOriginAutomatic) 회전은 보정하지 않는다 | `[0.0]` | KooMeshModifier.py:1164-1177 / AdvMod:3610-3617 |
-| `Height` | 낙하 높이 리스트(위치와 1:1). 자유낙하 속도 √(2gh) 를 InitialVelocity 에 더한다 — g 는 `Gravity` > 재질 밀도 판정 > (판정 불가일 때만) 옛 추정 | `[0.5]` | KooMeshModifier.py:1178-1184 / `_ResolveFallGravity` |
+| `GenerationMode` | 생성 방식: `DampingSpring`/`OutsideRigidElement`/`OutsideRigidPart`/`Part` | `DampingSpring` | KooMeshModifier.py:1247, 1066-1068 |
+| `Type` | 충격추 형상: `Sphere` / `Cylinder` | `Sphere` | KooMeshModifier.py:1463-1466 / AdvMod:3705-3708 |
+| `Dimension` | 형상 치수. Sphere=`[radius]`. Cylinder 2단=`[r,outerR,hFront,hBack,backR]`(5값), 3단=`[r,outerR,hFront,midR,hMid,backR,hBack]`(7값) | `[0.008]` | KooMeshModifier.py:1474-1490 / AdvMod:4069-4096 |
+| `DimensionDamper` | 댐퍼(beam) 단면 `[width, height, offset]` | 모델 단위계(재질 밀도 판정)별 — ton-mm-s `[1,1,1]` mm, 그 밖 `[0.001,0.001,0.001]` m | KooMeshModifier.py:1467-1473 / AdvMod `_DwiFallbacks` |
+| `MeshSize` | 충격추 테트라 메시 크기 | `0.001` | KooMeshModifier.py:1497-1500 / AdvMod:3715-3718 |
+| `LocationX` / `LocationY` | 충격 위치 X/Y 좌표 리스트(DOE, 원래 모델 좌표). 입력 덱에 원점 이동 표지(`*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` — 앞 단계 DROP 이 모델을 원점 가운데로 옮긴 양, DTI 가 적는다)가 있으면 그만큼 옮겨 친다(미룬 일 A148 — 예전엔 DROP → IMPACT 체인에서 KCR 이 원래 model_file bbox 로 만든 위치가 다른 자리·시편 밖을 쳤다). 옮긴 양만 맞추고 DTI 원복(MovetoOriginAutomatic) 회전은 보정하지 않는다 | `[0.0]` | KooMeshModifier.py:1389-1402 / AdvMod:3610-3617 |
+| `Height` | 낙하 높이 리스트(위치와 1:1). 자유낙하 속도 √(2gh) 를 InitialVelocity 에 더한다 — g 는 `Gravity` > 재질 밀도 판정 > (판정 불가일 때만) 옛 추정 | `[0.5]` | KooMeshModifier.py:1403-1409 / `_ResolveFallGravity` |
 | `Gravity` | 자유낙하 g(모델 단위). 없으면 재질 밀도 중앙값 `< 1e-7` → 9810, `100~1e5` → 9.81, 그 밖은 WARNING 후 옛 추정(`Height>100` 이면 9810)이라 꼭 줄 것(2026-09-17 `b77f95d7`) | 재질 밀도로 판정 | 도움말 `--help DROP_WEIGHT_IMPACT_TEST` |
-| `InitialVelocityX/Y/Z` | 추가 초기 속도 리스트 | `[0.0]` | KooMeshModifier.py:1185-1205 / AdvMod:3728-3741 |
-| `tFinal` | 해석 종료 시간(CONTROL_TERMINATION) | `0.0` | KooMeshModifier.py:1206-1209 / AdvMod:3598-3601 |
-| `dt` | 출력 시간 간격(DATABASE) | `1.0e-6` | KooMeshModifier.py:1210-1213 / AdvMod:3602-3605 |
+| `InitialVelocityX/Y/Z` | 추가 초기 속도 리스트 | `[0.0]` | KooMeshModifier.py:1410-1430 / AdvMod:3728-3741 |
+| `tFinal` | 해석 종료 시간(CONTROL_TERMINATION) | `0.0` | KooMeshModifier.py:1431-1434 / AdvMod:3598-3601 |
+| `dt` | 출력 시간 간격(DATABASE) | `1.0e-6` | KooMeshModifier.py:1459-1462 / AdvMod:3602-3605 |
 | `DTMIN` | `*CONTROL_TERMINATION` DTMIN | 없음 | 도움말 `--help DROP_WEIGHT_IMPACT_TEST` |
 | `KeepDeckDatabase` | 덱에 이미 있는 `*DATABASE_NODOUT`·`ELOUT`·`NCFORC`·`BINARY_D3PLOT`·`BINARY_INTFOR` 를 모든 칸 그대로 두고 없는 카드만 시나리오 값으로 만든다(2026-12-14, 미룬 일 A250). 끄면(기본, 예전 그대로) 다섯을 통째로 바꾼다 — NODOUT·ELOUT·NCFORC 는 DT dt·BINARY 1·LCUR 0, D3PLOT·INTFOR 는 DTCYCL dt·LCDT 빈칸·NPLTC int(종료 시간/dt). 덱 `*DATABASE_NCFORC` 는 리더가 원문으로 넘기므로 끄면 원문 + 새 카드 두 장이 나간다(예전 그대로). RCFORC·MATSUM·GLSTAT 등은 어느 쪽이든 덱 그대로. 값이 True/False 가 아니면 종료 코드 1 | `False` | `SetControlandDatabaseExplicit` |
 | `KeepDeckEndTime` | 덱 `*CONTROL_TERMINATION` ENDTIM 을 지킨다(2026-12-14, 미룬 일 A255) — 이 모드의 종료 시간이 덱 ENDTIM 이 되어, 종료 시간에서 셈하는 값(d3plot·INTFOR `NPLTC = int(ENDTIM/dt)`, DWI 응력파 거리, DR 끝 시간 기본값, 메타 t_final)도 그 값을 따른다. 끄면(기본, 예전 그대로) 덱 ENDTIM 을 `tFinal` 로 바꾼다. 덱에 `*CONTROL_TERMINATION` 이 없으면 ⚠️ 뒤 `tFinal` 로 만든다. 덱 ENDTIM 이 0 이하·값이 True/False 가 아니면 종료 코드 1. DTMIN 은 이 키와 상관없이 `DTMIN` 키를 줄 때만 바뀐다(없으면 덱 값 그대로) | `False` | `_KeepDeckEndTime` |
 | `DynainDynamicRelaxation[Nrcyck\|Tol\|Fctr\|Term]` | 누적 스텝용 동적 이완(DR) 블록과 그 파라미터 | `False` / `0` | 도움말 |
-| `OffsetDistance` | 충격추-시편 초기 간격 | `1e-9`(파서) / `1e-11`(소비측 fallback) | KooMeshModifier.py:1069-1075 / AdvMod:3748-3751 |
-| `BoundaryDistance` | 응력파 흡수/강체화 경계 거리(0=비활성). 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigidElement·OutsideRigidPart — 충격점 둘레와 겹치는 파트는 그대로)만 dynaintoinitial.txt 에 `*SpecimenModified`(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없으면 적지 않고 알린다(미룬 일 A152 — 예전엔 바꾼 것이 없어도 적어 DTI 가 rc 1). 충격점(공 중심)은 충격 위치 `LocationX/Y`(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면이다 — 예전엔 모델 맨 위 z 라 판보다 높은 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림), 충격체 자리는 예전 그대로(더 떨어지는 틈이 TFinal 안에 닿지 못할 만큼이면 ⚠️) | `0.0` | KooMeshModifier.py:1080-1083 / AdvMod:3606-3609 |
+| `OffsetDistance` | 충격추-시편 초기 간격 | `1e-9`(파서) / `1e-11`(소비측 fallback) | KooMeshModifier.py:1294-1300 / AdvMod:3748-3751 |
+| `BoundaryDistance` | 응력파 흡수/강체화 경계 거리(0=비활성). 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigidElement·OutsideRigidPart — 충격점 둘레와 겹치는 파트는 그대로)만 dynaintoinitial.txt 에 `*SpecimenModified`(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없으면 적지 않고 알린다(미룬 일 A152 — 예전엔 바꾼 것이 없어도 적어 DTI 가 rc 1). 충격점(공 중심)은 충격 위치 `LocationX/Y`(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면이다 — 예전엔 모델 맨 위 z 라 판보다 높은 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림), 충격체 자리는 예전 그대로(더 떨어지는 틈이 TFinal 안에 닿지 못할 만큼이면 ⚠️) | `0.0` | KooMeshModifier.py:1305-1308 / AdvMod:3606-3609 |
 | `StressWaveVelocity` + `DistanceMargin` | BoundaryDistance=0 일 때 `stressWaveDistance = v·tFinal·margin` 로 자동 산출 | `0.0` | KooMeshModifier.py:1062-1079 / AdvMod:3811-3816 |
-| `MaterialIDImpactor` / `…ImpactorFront` / `…ImpactorMid` / `…Damper` / `…Wall` | 기존 모델의 재질 ID 재사용(0=신규 생성) | `0` | KooMeshModifier.py:1120-1137 / AdvMod:3622-3640 |
+| `MaterialIDImpactor` / `…ImpactorFront` / `…ImpactorMid` / `…Damper` / `…Wall` | 기존 모델의 재질 ID 재사용(0=신규 생성) | `0` | KooMeshModifier.py:1345-1362 / AdvMod:3622-3640 |
 | `ImpactorElform` | 충격체 사면체 파트 모두(앞 단·가운데 단·몸통)의 `*SECTION_SOLID` ELFORM. 4절점 사면체에 맞는 R16 값만 — 1 상수 응력(퇴화 육면체)·4 S/R 2차 사면체(절점 회전)·10 1점 사면체·13 1점 절점 압력 사면체·60 1점 사면체. 다른 값(10절점용 16·17 등)은 종료 코드 1(2026-12-14, 미룬 일 A252) | `1`(예전 그대로) | `IMPACTOR_TET_ELFORMS` |
 | `ImpactorRigidBody` | 충격체 몸통(구는 구 전체, 원통은 뒤 단 — 앞 단·가운데 단은 탄성 그대로)을 `*MAT_RIGID` 로. 밀도·E·PR 은 몸통 키 값 그대로라 질량이 같다(E·PR 은 접촉 강성용). `MaterialIDImpactor` 와 함께 주면 종료 코드 1(덱 `*MAT_RIGID` 를 쓰려면 `MaterialIDImpactor` 만)(2026-12-14, A252) | `False` | `_ImpactorBodyMaterial` |
 | `D3plotDt` | d3plot 출력 간격만 따로 — `*DATABASE_BINARY_D3PLOT` DT·NPLTC `int(종료 시간/D3plotDt)`. 이력(NODOUT·ELOUT·NCFORC)·INTFOR 는 `dt` 그대로. 0 이하·숫자가 아니면 종료 코드 1. `KeepDeckDatabase` 가 덱 D3PLOT 을 지키면 그 카드가 이긴다(2026-12-14, A252) | 없음(`dt`) | `SetControlandDatabaseExplicit` |
-| `YoungsModulus*` / `PoissonRatio*` / `Density*` (Impactor/ImpactorFront/ImpactorMid/Damper/Wall) | 신규 재질 물성(키는 `YoungsModulus…` — `s` 가 빠진 `YoungModulus…` 는 ⚠️ 뒤 버려진다, 예전 판 표의 「`YoungModulus*`」 는 틀린 이름) | 없으면 모델 단위계(재질 밀도 중앙값 < 1e-7 → ton-mm-s)별 폴백 — ton-mm-s: 충격체·앞부분 E 2.07e5·ρ 7.8e-9, 댐퍼·바닥판 E 1e4·ρ 1e-9 / 그 밖(SI): E 2.07e11·ρ 7800, 댐퍼·바닥판 E 1e10·ρ 1000. ν=0.3. (DampingSpring·OutsideRigid* 경로, 2026-10-23) | KooMeshModifier.py:1084-1155 / AdvMod `_DwiFallbacks` |
-| `WallNumX/Y/Z` | 바닥판 박스 요소 분할 수 | `10` | KooMeshModifier.py:1242-1247 / AdvMod:3756-3758 |
-| `PartIDs` | (Part 모드) 충격 대상 파트 ID 리스트 | `[]` | KooMeshModifier.py:1156-1159 |
-| `LocationMode` | (Part 모드) 격자 패턴(예: `3X3`) | `[]` | KooMeshModifier.py:1160-1163 / AdvMod:4487-4488 |
+| `YoungsModulus*` / `PoissonRatio*` / `Density*` (Impactor/ImpactorFront/ImpactorMid/Damper/Wall) | 신규 재질 물성(키는 `YoungsModulus…` — `s` 가 빠진 `YoungModulus…` 는 ⚠️ 뒤 버려진다, 예전 판 표의 「`YoungModulus*`」 는 틀린 이름) | 없으면 모델 단위계(재질 밀도 중앙값 < 1e-7 → ton-mm-s)별 폴백 — ton-mm-s: 충격체·앞부분 E 2.07e5·ρ 7.8e-9, 댐퍼·바닥판 E 1e4·ρ 1e-9 / 그 밖(SI): E 2.07e11·ρ 7800, 댐퍼·바닥판 E 1e10·ρ 1000. ν=0.3. (DampingSpring·OutsideRigid* 경로, 2026-10-23) | KooMeshModifier.py:1309-1380 / AdvMod `_DwiFallbacks` |
+| `WallNumX/Y/Z` | 바닥판 박스 요소 분할 수 | `10` | KooMeshModifier.py:1491-1496 / AdvMod:3756-3758 |
+| `PartIDs` | (Part 모드) 충격 대상 파트 ID 리스트 | `[]` | KooMeshModifier.py:1381-1384 |
+| `LocationMode` | (Part 모드) 격자 패턴(예: `3X3`) | `[]` | KooMeshModifier.py:1385-1388 / AdvMod:4487-4488 |
 
 > 참고: 예제 `.txt` 에는 `YoungModulus`/`Density`/`PoissonRatio`(접미사 없는 형태)도 보이지만,
-> 파서가 처리하는 키는 위 표의 접미사 포함 키(`YoungsModulusImpactor` 등)입니다 — `KooMeshModifier.py:1084-1155`.
+> 파서가 처리하는 키는 위 표의 접미사 포함 키(`YoungsModulusImpactor` 등)입니다 — `KooMeshModifier.py:1309-1380`.
 
 > **실린더 단 ↔ 재질 슬롯**
 >
@@ -161,41 +161,41 @@ OffsetDistance,0.00001
 ## 4. 동작 원리 (코드 근거)
 
 1. **입력 트리거·파싱**
-   - modeList 등록: `KooMeshModifier.py:285-287` (`drop_weight_impact_test` → `DROP_WEIGHT_IMPACT_TEST`).
-   - 블록 파싱: `KooMeshModifier.py:1040-1252` — 기본값 세팅 후 `키,값` 줄을 소문자 부분일치로 분기 파싱, `self.modeIDOption[curModeID]` 에 저장.
+   - modeList 등록: `KooMeshModifier.py:400-402` (`drop_weight_impact_test` → `DROP_WEIGHT_IMPACT_TEST`).
+   - 블록 파싱: `KooMeshModifier.py:1230-1512` — 기본값 세팅 후 `키,값` 줄을 소문자 부분일치로 분기 파싱, `self.modeIDOption[curModeID]` 에 저장.
 
 2. **dispatch**
-   - `GenerateModifiedFile` 루프에서 `mode == "DROP_WEIGHT_IMPACT_TEST"` → `GenerateDropWeightImpactTest()` 호출, suffix `_dwit` 부여 (`KooMeshModifier.py:2828-2830`).
-   - `GenerateDropWeightImpactTest()` 가 `curOption["Mode"]` 로 3분기 (`KooMeshModifier.py:2484-2489`).
+   - `GenerateModifiedFile` 루프에서 `mode == "DROP_WEIGHT_IMPACT_TEST"` → `GenerateDropWeightImpactTest()` 호출, suffix `_dwit` 부여 (`KooMeshModifier.py:3685-3687`).
+   - `GenerateDropWeightImpactTest()` 가 `curOption["Mode"]` 로 3분기 (`KooMeshModifier.py:3172-3177`).
 
-3. **모델 생성 (DampingSpring 주 경로, `KooDynaAdvancedModification.py:3596`~)**
+3. **모델 생성 (DampingSpring 주 경로, `KooDynaAdvancedModification.py:5397`~)**
    - 모든 기존 파트로 PartSet + `INTERFACE_SPRINGBACK_LSDYNA` 생성 (`:3804-3808`).
    - explicit 제어 카드 세팅: `SetControlandDatabaseExplicit(tfinal, dt)` → CONTROL_TERMINATION(ENDTIM), TIMESTEP(TSSFAC=0.7), HOURGLASS(IHQ=5) (`:3820`, 정의 `:1873-1892`).
    - 충격추/댐퍼/바닥판 신규 파트 생성. 실린더는 front/(mid)/back 파트 분리 (`:3826-3879`). Wall 은 `CreateRigidMaterial` 강체 (`:3876`).
    - Wall 3방향 `BOUNDARY_PRESCRIBED_MOTION_RIGID` 로 고정 (`:3899-3901`).
    - 위치 리스트 `locX` 루프 (`:3920`~): 자유낙하 속도 `velocity_z = Vz - √(2·g·h)`, g 는 `_ResolveFallGravity`(`Gravity` 키 > 재질 밀도 판정 > 판정 불가일 때만 옛 추정 `h>100` 이면 9810) — 2026-09-17 `b77f95d7` 전에는 옛 추정만 썼다.
-   - 충격추 지오메트리 생성: Sphere=`CreateSphereImpactModule` 후 `GenerateTetraMeshfromShapes` (`:4060-4068`); Cylinder=`CreateCylinderwithMassImpactModule` 후 front/mid/back 각각 메시화 (`:4069-4096`).
-   - 바닥판 박스: `CreateImpactBox(wallLocation, …, numX,numY,numZ)` (`:4107`).
+   - 충격추 지오메트리 생성: Sphere=`CreateSphereImpactModule` 후 `GenerateTetraMeshfromShapes` (`:5934-5942`); Cylinder=`CreateCylinderwithMassImpactModule` 후 front/mid/back 각각 메시화 (`:5943-5970`).
+   - 바닥판 박스: `CreateImpactBox(wallLocation, …, numX,numY,numZ)` (`:5981`).
    - 접촉: 바닥판↔객체 + 충격추↔객체 `CONTACT_AUTOMATIC_SURFACE_TO_SURFACE` 생성, OptCardA/B 세팅(SOFT 등) (`:4110-4124`). 실린더 다단은 단 간 `CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET` (`:4133-4141`).
    - 초기속도: `INITIAL_VELOCITY_GENERATION` 을 impactor(및 front/mid) 파트에 부여 (`:4113-4129`).
-   - 메타데이터(`metaData["impactor"|"specimen"|"scenario_mode"]`) 기록 (`:4144-4324`).
+   - 메타데이터(`metaData["impactor"|"specimen"|"scenario_mode"]`) 기록 (`:6018-6202`).
 
 4. **출력**
-   - `runDirectoryMode` 시: `Run_<run_id>/` 폴더 + `Output/` + `DynamicRelaxation/` 생성, 모델은 `DropWeightImpactTestSet.k`(또는 입력 파일명)로 write (`:4326-4363`).
-   - 누적 해석용 `DynamicRelaxation/dynaintoinitial.txt` 자동 생성(`DYNAIN_TO_INITIAL` 모드, IncludeStress/RemoveDynamicRelaxation/MovetoOriginAutomatic, impactor 파트 제거) (`:4365-4383`).
+   - `runDirectoryMode` 시: `Run_<run_id>/` 폴더 + `Output/` + `DynamicRelaxation/` 생성, 모델은 `DropWeightImpactTestSet.k`(또는 입력 파일명)로 write (`:6204-6241`).
+   - 누적 해석용 `DynamicRelaxation/dynaintoinitial.txt` 자동 생성(`DYNAIN_TO_INITIAL` 모드, IncludeStress/RemoveDynamicRelaxation/MovetoOriginAutomatic, impactor 파트 제거) (`:5336-5354`).
    - DOE 완료 표식 `.done` 파일 생성 (`:4387-4389`).
-   - 비 runDirectoryMode + 위치 다수 시: `_MODE_DS_(CYL|SPH)_…_LOCX_…_LOCY_…_VX_…_H_…` suffix 단일 파일 출력 (`:4391-4410`).
+   - 비 runDirectoryMode + 위치 다수 시: `_MODE_DS_(CYL|SPH)_…_LOCX_…_LOCY_…_VX_…_H_…` suffix 단일 파일 출력 (`:6209-6228`).
 
 5. **FastDOE**
-   - 위치 다수(`len(locX)>1`) + `stressWaveDistance==0.0` 이면 베이스 모델을 캐시(`_CacheBaseKeyword`)해 반복 write 가속 (`:3903-3918`, write `:4360-4363`).
+   - 위치 다수(`len(locX)>1`) + `stressWaveDistance==0.0` 이면 베이스 모델을 캐시(`_CacheBaseKeyword`)해 반복 write 가속 (`:5728-5745`, write `:4360-4363`).
 
 ## 5. 주의사항 · 한계
 
 - **충격체 사면체 메시가 안 나오면 종료 코드 1(2026-12-13, 미룬 일 B42 — 사용자 결정 rc 1)**: 충격체(뒤·앞·가운데 단)의 사면체 메시는 `KooPart.GenerateTetraMeshfromShape` 가 gmsh 로 만든다. gmsh 가 메시를 만들지 못하면 쓴 gmsh·종료 상태·메시 파일·`-version` 진단(🔴) 뒤 임시 파일을 지우고 종료 코드 1 로 멈춘다 — 덱(`<입력>_dwit.k`·Run 폴더 `DropWeightImpactTestSet.k`)을 쓰지 않는다. 예전엔 진단만 내고 요소 없는 충격체가 든 덱을 rc 0 으로 썼다(A120 에서 진단을 더했고 끝 코드는 B42 결정을 기다렸다). 메시가 나오는 경로는 바이트 그대로다. 시험 `tests/test_pre_deferred_m13.py` b42·`tests/test_pre_deferred_r6.py` a120.
 - **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **g 단위계 판정**: 낙하속도 환산의 g 는 `Gravity` 키 > 모델 재질 밀도 판정(ton-mm-s → 9810, kg-m-s → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 9810)을 쓴다 — kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것(2026-09-17 `b77f95d7`, 도움말 `--help units`).
-- `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1164-1205`).
-- `OffsetDistance` 기본값이 파서(`1e-9`)와 소비측 fallback(`1e-11`)에서 다름 — 명시 지정 권장 (`KooMeshModifier.py:1052` vs `AdvMod:3751`).
+- `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1389-1430`).
+- `OffsetDistance` 기본값이 파서(`1e-9`)와 소비측 fallback(`1e-11`)에서 다름 — 명시 지정 권장 (`KooMeshModifier.py:1249` vs `AdvMod:3751`).
 - 접미사 없는 물성 키(`YoungModulus`,`Density` 등)는 인식하지 못한 줄로 ⚠️ 뒤 버려지고 그 재질은 단위계 폴백 값을 쓴다(2절 참고). `DensityImpactorBack` 처럼 접미사 뒤에 덧붙인 글은 부분 문자열로 `DensityImpactor` 에 들어간다.
 - **받침 벽 처방 운동 곡선 번호 (2026-12-12 미룬 일 A189)**: 덱 곡선과 KMM 이 읽지 않는 원문 곡선류(`*DEFINE_CURVE_FUNCTION`·`*DEFINE_TABLE(_2D·_3D)`·`*DEFINE_FUNCTION` 등, 통과 인클루드 안 것도) 번호 다음이다 — R16 은 곡선·표·함수가 한 번호 공간을 쓴다. 예전엔 덱 곡선만 봐 원문 함수·표와 같은 번호가 둘 생겼다(예: 곡선 1·5·6 + 원문 `*DEFINE_CURVE_FUNCTION` 7 → 벽 곡선 7, 이제 8 — `*RemoveCurvebyID` 도 8). 범위는 THERMAL_LOAD 5절.
 - **(2026-11-22) 덱 재질 재사용**(`MaterialIDImpactor`·`…Front`·`…Mid`·`MaterialIDDamper`·`MaterialIDWall`): KMM 이 해석한 재질이면 그 객체, 해석하지 않는 재질(`*MAT_001` 같은 번호 꼴 등)이면 원문 그대로 두고 파트가 번호만 가리킨다. 덱에 없는 번호면 🔴 + 종료 코드 1(예전엔 KeyError). 앞·가운데 단의 빈 재질 키는 재사용한 재질의 E·ρ(·ν)를 물려받는다 — E·ρ 가 둘 다 양수일 때만(아니면 단위계 폴백).
@@ -206,7 +206,7 @@ OffsetDistance,0.00001
 **구현됨 (부분 한계 있음)**
 
 근거:
-- modeList 등록 + dispatch + 3개 핸들러 메서드 실재: `KooMeshModifier.py:285-287, 2484-2489, 2828-2830`; `KooDynaAdvancedModification.py:3185, 3596, 4412`.
+- modeList 등록 + dispatch + 3개 핸들러 메서드 실재: `KooMeshModifier.py:400-402, 2484-2489, 2828-2830`; `KooDynaAdvancedModification.py:4752, 3596, 4412`.
 - Sphere/Cylinder(2·3단), 위치 DOE, 자동 접촉, 초기속도, 제어카드, Run 폴더/dynaintoinitial 출력까지 코드로 확인됨.
 - 실제 입력 예제(`dist/Examples/5.SimulationModify/*.txt`)와 운영 scenario.json(`Examples/scenario_examples/impact_cylinder_8pi.json`, `15pi.json`, `Examples/drop_weight_impact/scenario.json`) 존재.
 

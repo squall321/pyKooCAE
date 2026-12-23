@@ -10,7 +10,7 @@
 `run`은 **하나의 DOE(Design Of Experiment) 인덱스**에 대한 누적 시뮬레이션 파이프라인
 (`KooMeshModifier → LS-DYNA → dynain → 다음 step`)을 실행하는 커맨드입니다.
 
-서브파서 정의(`KooChainRun:164-168`):
+서브파서 정의(`KooChainRun:194-198`):
 
 ```
 help        = 'Run single DOE pipeline on compute node'
@@ -21,27 +21,27 @@ description = 'Execute a single DOE cumulative pipeline (MeshModifier → LS-DYN
 즉 이 커맨드는 사용자가 직접 손으로 치기보다는 **Slurm 잡 스크립트 내부에서 호출되도록 설계**되었습니다.
 실제로 `submit` / `rerun` 커맨드가 DOE별 Slurm 스크립트를 생성할 때 그 내부에
 `KooChainRun run <config> --doe N` 명령을 써 넣습니다
-(`KooChainRun:1155`, `1443`, `1445`, `1555`, `1557`, `1830`, `2271`).
+(`KooChainRun:2325`, `1443`, `1445`, `1555`, `1557`, `1830`, `2271`).
 
 내부적으로 `cmd_run()`은 `CumulativeScenarioRunner`를 생성하여 `run_all()`을 호출합니다
-(`KooChainRun:1966-1972`).
+(`KooChainRun:3274-3281`).
 
 ---
 
 ## 2. 입력 옵션 · 인자
 
-서브파서 정의 위치: `KooChainRun:164-195`
+서브파서 정의 위치: `KooChainRun:194-225`
 
 | 인자 / 옵션 | 형식 | 필수 | 기본값 | 설명 (근거 라인) |
 |---|---|---|---|---|
-| `config` | 위치 인자 (문자열) | 예 | — | `runner_config.json` 파일 경로. `KooChainRun:170-173` |
-| `--doe` | `int` | **예** (`required=True`) | — | 실행할 DOE 인덱스 (1-based). `KooChainRun:174-179` |
-| `--resume` | 플래그 (`store_true`) | 아니오 | `False` | 체크포인트에서 이어 실행. `KooChainRun:180-184` (주의사항 참조) |
-| `--skip-koomeshmodifier` | 플래그 (`store_true`) | 아니오 | `False` | KooMeshModifier 실행 생략 (batch 사전 생성 모드). `KooChainRun:185-189` |
-| `--pregenerated-dir` | 문자열 | 아니오 | `None` | 사전 생성된 `DropSet.k`(등) 파일이 있는 디렉토리 경로. `KooChainRun:190-195` |
+| `config` | 위치 인자 (문자열) | 예 | — | `runner_config.json` 파일 경로. `KooChainRun:200-203` |
+| `--doe` | `int` | **예** (`required=True`) | — | 실행할 DOE 인덱스 (1-based). `KooChainRun:204-209` |
+| `--resume` | 플래그 (`store_true`) | 아니오 | `False` | 체크포인트에서 이어 실행. `KooChainRun:210-214` (주의사항 참조) |
+| `--skip-koomeshmodifier` | 플래그 (`store_true`) | 아니오 | `False` | KooMeshModifier 실행 생략 (batch 사전 생성 모드). `KooChainRun:215-219` |
+| `--pregenerated-dir` | 문자열 | 아니오 | `None` | 사전 생성된 `DropSet.k`(등) 파일이 있는 디렉토리 경로. `KooChainRun:220-225` |
 
 `config` 경로는 `cmd_run()`에서 `Path(args.config).resolve()`로 절대경로화되며,
-존재하지 않으면 에러 출력 후 `sys.exit(1)` 합니다 (`KooChainRun:1945-1949`).
+존재하지 않으면 에러 출력 후 `sys.exit(1)` 합니다 (`KooChainRun:3253-3257`).
 
 ---
 
@@ -73,7 +73,7 @@ description = 'Execute a single DOE cumulative pipeline (MeshModifier → LS-DYN
 
 `--skip-koomeshmodifier`와 `--pregenerated-dir`가 **둘 다** 주어지면, Runner는
 `<pregenerated-dir>/Run_<doe>` 폴더에서 사전 생성된 메시를 복사해 사용합니다
-(`CumulativeScenarioRunner.py:926`, `1607`).
+(`CumulativeScenarioRunner.py:1598`, `1607`).
 
 ### 3.3 Slurm 잡 스크립트 내부 맥락
 
@@ -101,32 +101,32 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 ### 4.1 진입 흐름
 
 1. `main()`의 디스패치: `args.command == 'run'`이면 `cmd_run(args)` 호출
-   (`KooChainRun:328-329`).
+   (`KooChainRun:543-544`).
 2. `cmd_run()`:
-   - config 경로 resolve 및 존재 확인 (`KooChainRun:1945-1949`).
+   - config 경로 resolve 및 존재 확인 (`KooChainRun:3253-3257`).
    - `--skip-koomeshmodifier`, `--pregenerated-dir`를 `getattr`로 안전하게 읽음
-     (`KooChainRun:1951-1952`).
-   - 실행 정보 헤더 출력 (`KooChainRun:1954-1963`).
+     (`KooChainRun:3259-3260`).
+   - 실행 정보 헤더 출력 (`KooChainRun:3262-3271`).
    - `CumulativeScenarioRunner(config, doe_filter=args.doe, skip_koomeshmodifier=..., pregenerated_dir=...)`
-     생성 후 `runner.run_all()` 호출 (`KooChainRun:1966-1972`).
+     생성 후 `runner.run_all()` 호출 (`KooChainRun:3274-3281`).
    - 성공 시 완료 메시지, 실패 시 `sys.exit(1)`; 예외 시 traceback 출력 후 `sys.exit(1)`
-     (`KooChainRun:1973-1982`).
+     (`KooChainRun:3286-3295`).
 
 ### 4.2 Runner 측 처리
 
 - 생성자에서 `doe_filter`, `skip_koomeshmodifier`, `pregenerated_dir`를 보관
-  (`CumulativeScenarioRunner.py:382-384`).
+  (`CumulativeScenarioRunner.py:730-732`).
 - `--doe N`이 지정되면(`doe_filter is not None`) **DOE별 개별 체크포인트/로그 파일**을 사용하여
   동시 write 경합을 방지합니다:
-  - 체크포인트: `checkpoint_doe_<NNN>.json` (`CumulativeScenarioRunner.py:392-394`).
-  - 로그: `runner_doe_<NNN>.log` (`CumulativeScenarioRunner.py:406-407`).
+  - 체크포인트: `checkpoint_doe_<NNN>.json` (`CumulativeScenarioRunner.py:744-746`).
+  - 로그: `runner_doe_<NNN>.log` (`CumulativeScenarioRunner.py:772-773`).
 - `run_all()`:
   - `doe_filter`가 있으면 `doe_range = [self.doe_filter]`로 **해당 DOE만** 실행
-    (`CumulativeScenarioRunner.py:788`).
+    (`CumulativeScenarioRunner.py:1245`).
   - `doe_filter` 모드에서는 **체크포인트를 무시하고 step 1부터** 실행
-    (`CumulativeScenarioRunner.py:792-794`).
+    (`CumulativeScenarioRunner.py:1249-1251`).
   - 각 step을 `run_single_step()`으로 실행, 실패 시 `retry_on_failure` / `max_retries`
-    설정에 따라 재시도 (`CumulativeScenarioRunner.py:806-831`).
+    설정에 따라 재시도 (`CumulativeScenarioRunner.py:1263-1295`).
     다시 돌려도 같은 결과인 결정적 실패는 재시도하지 않는다 — health invalid, REMAP 출력의 `*PART` 없는 요소, 그리고 KMM 이
     입력·모델 오류로 일부러 멈춘 것(2026-12-01 A115: 출력 끝 줄이 종료 코드와 같은 `(종료 코드 1)`·요소 소실 `(종료 코드 3)` —
     예: ICPower 열물성 없음. 단계 KMM·ICPower pass1·pass2, `strict_accumulation` 의 DYNAIN_TO_INITIAL 모두). 실패 기록 `error` 에
@@ -138,12 +138,12 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
     `ImpactorElform`·`D3plotDt` 도 같은 이름 `[표식]` 으로 본다 — v143 이하 KMM 은 그 줄을 무시하고 0 으로 끝난다)도 같은 노드·같은 KMM 이면 다시 돌려도 같아 재시도하지 않는다(2026-12-01 A135 — 예전엔 단계를 두 번
     더 돌렸다). 실패 기록 `error` 에 `KMM 판 어긋남 — <키> 줄을 읽었다는 표식이 출력에 없다` 를 붙인다.
   - 이미 `completed`이고 `Output/dynain`이 존재하는 step은 스킵 (rerun 효율화)
-    (`CumulativeScenarioRunner.py:910-919`).
+    (`CumulativeScenarioRunner.py:1576-1585`).
 - 사전 생성 모드 분기: `self.skip_koomeshmodifier and self.pregenerated_dir`이면 Runner가
   `Run_<run_id>` 폴더를 직접 만들고 KooMeshModifier 호출 대신 메시를 복사
-  (`CumulativeScenarioRunner.py:926-935`, 복사 소스 경로 `1607`).
+  (`CumulativeScenarioRunner.py:1598-1607`, 복사 소스 경로 `1607`).
 - 종료 시 Apptainer tmpdir를 명시적으로 정리(orphan squashfuse/sandbox 방지)
-  (`CumulativeScenarioRunner.py:843-850`).
+  (`CumulativeScenarioRunner.py:1307-1314`).
 
 ### 4.3 알림·기록 (2026-11-28 미룬 일 C2)
 
@@ -180,18 +180,18 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
   (참고: 별도 `CumulativeScenarioRunner.main()` 진입점은 `--resume` 를 받기만 하고 생성자에 넘기지 않아, 생성자 기본값
   `resume=True` 로 늘 체크포인트를 읽는다.)
 
-- `--doe`는 **필수**입니다(`required=True`, `KooChainRun:177`). 생략 시 argparse 에러로 종료됩니다.
+- `--doe`는 **필수**입니다(`required=True`, `KooChainRun:207`). 생략 시 argparse 에러로 종료됩니다.
 
 - 컴퓨트 노드 실행 전제 설계입니다. NFS 가시성 / 라이선스 서버 / Apptainer tmpdir 등은
   호출하는 Slurm 스크립트 쪽(또는 `runner_config.json`의 `environment`)에서 보장되어야 합니다.
 
 - batch 사전 생성 모드는 `--skip-koomeshmodifier`와 `--pregenerated-dir`를 **함께** 줘야
-  메시 복사 분기를 탑니다(`CumulativeScenarioRunner.py:926` — `if self.skip_koomeshmodifier and self.pregenerated_dir:`).
+  메시 복사 분기를 탑니다(`CumulativeScenarioRunner.py:1598` — `if self.skip_koomeshmodifier and self.pregenerated_dir:`).
   `--skip-koomeshmodifier` 만 주면 그 조건이 거짓이라 알림 없이 **KooMeshModifier 를 평소처럼 실행**하고,
   `--pregenerated-dir` 만 줘도 마찬가지다(else 갈래 — `run_single_step` 의 2단계).
 
 - 실패한 DOE는 `sys.exit(1)`로 종료되며, 시나리오 status 집계도 함께 갱신됩니다
-  (`CumulativeScenarioRunner.py:827-829`).
+  (`CumulativeScenarioRunner.py:1291-1293`).
 
 - (2026-12-12 A186) 1 단계 KMM 은 원래 모델(`project.model_file`)을 읽고 결과를 `Run_<id>/` 에 쓴다. 예전엔 KMM 이 모델 옆에 리더 덤프 `<모델>_dump.k`(읽는 곳 없음 — strace 확인)를 써서, 모델 폴더가 읽기 전용이면 그 쓰기에서 멈춰 모든 DOE 가 1 단계에서 실패했다(`KooMeshModifier failed`). 이제 RunDirectoryMode 로 Run 폴더에 덱을 쓰는 단계(DROP·IMPACT·THERM·VIBRATION)는 덤프를 쓰지 않는다. 기본 출력 `<모델>_drop.k`(IMPACT 는 `_dwit.k` — 통과 인클루드의 `*INCLUDE` 를 지키는 사본)는 (2026-12-14 A249) 모델 옆이 아니라 그 단계의 `Run_<id>/` 에 쓴다 — 예전엔 모델 옆이라 같은 모델로 함께 돈 DOE 들이 서로 덮었다. 못 쓰면(쿼터·디스크 참) KMM 로그에 `⚠️ RunDirectoryMode — 기본 출력을 쓰지 못했다 …` 한 줄 뒤 넘어간다 — 단계 결과·종료 코드는 Run 폴더 덱대로. 러너는 그 파일을 읽지 않는다(LS-DYNA 입력은 `DropSet.k` 등 고정 이름). Run 폴더 덱은 바이트 그대로다.
 
@@ -203,7 +203,7 @@ DOE 실패 시 `run`은 `sys.exit(1)`을 반환하므로(아래 참조) `EXIT_CO
 
 근거:
 - `run` 서브파서와 `cmd_run()`이 정의되어 디스패치까지 연결됨
-  (`KooChainRun:164-195`, `328-329`, `1941-1982`).
+  (`KooChainRun:194-225`, `328-329`, `1941-1982`).
 - 실제 Slurm 스크립트들이 이 커맨드를 사용 중이며 작동 사례가 Examples에 존재함
   (예: `Examples/HWWarrantyDropTest/Tests/Test_010_Sequential_Quick/output/slurm_scripts/run_doe_002.sh:56`,
   `Test_008_Fibonacci_100_v2/output/slurm_scripts/run_doe_026.sh:20`).

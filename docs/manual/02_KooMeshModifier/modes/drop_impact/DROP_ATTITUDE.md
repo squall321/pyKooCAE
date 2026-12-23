@@ -17,9 +17,9 @@ LS-DYNA 입력 데크를 만드는 모드다.
 - Euler 각 리스트가 여러 개면 한 번에 다수 방향(DOE) 데크를 생성 (Fibonacci lattice, 6-face drop 등)
 - `RunDirectoryMode=True` 일 때 방향별 `Run_<id>/` 폴더에 `DropSet.k` + 다음 단계용 `dynaintoinitial.txt`(누적 낙하용 DYNAIN_TO_INITIAL 설정) 자동 생성
 
-근거: 등록부 `KooMeshModifier.py:276-278`, dispatch `KooMeshModifier.py:2819-2821`,
-구현 진입점 `KooMeshModifier.py:2471-2476`(→ `advancedModification.DropAttitude`),
-본체 `KooDynaAdvancedModification.py:2035` 이후.
+근거: 등록부 `KooMeshModifier.py:388-390`, dispatch `KooMeshModifier.py:3673-3675`,
+구현 진입점 `KooMeshModifier.py:3159-3164`(→ `advancedModification.DropAttitude`),
+본체 `KooDynaAdvancedModification.py:2778` 이후.
 
 ---
 
@@ -29,7 +29,7 @@ LS-DYNA 입력 데크를 만드는 모드다.
 각 옵션은 `키워드,값[,값...]` 형식(콤마 구분). 다수 값이 들어가는 옵션(EulerRolling 등)은
 각 인덱스 `i`가 하나의 낙하 방향(DOE 케이스)이며, 리스트 길이는 서로 일치해야 한다.
 
-파싱 근거: `KooMeshModifier.py:1347-1580`. 소비 근거: `KooDynaAdvancedModification.py:2037-2056`.
+파싱 근거: `KooMeshModifier.py:1645-1988`. 소비 근거: `KooDynaAdvancedModification.py:2795-2828`.
 
 | 키워드 | 타입 | 기본값 | 설명 | 근거(line) |
 |---|---|---|---|---|
@@ -196,16 +196,16 @@ InitialVelocityZ,0,0,0,0
 ## 4. 동작 원리 (코드 근거)
 
 1. **모드 등록 / dispatch**
-   - 입력 `*Mode`의 `DROP_ATTITUDE,<id>` → `modeList`에 등록 (`KooMeshModifier.py:276-278`)
-   - 실행 시 `GenerateDropAttitude(modeid)` 호출, 출력 접미사 `_drop` (`KooMeshModifier.py:2819-2821`)
-   - `GenerateDropAttitude` 는 `advancedModification.DropAttitude(curOption, filePath)` 로 위임 (`KooMeshModifier.py:2471-2476`)
+   - 입력 `*Mode`의 `DROP_ATTITUDE,<id>` → `modeList`에 등록 (`KooMeshModifier.py:388-390`)
+   - 실행 시 `GenerateDropAttitude(modeid)` 호출, 출력 접미사 `_drop` (`KooMeshModifier.py:3673-3675`)
+   - `GenerateDropAttitude` 는 `advancedModification.DropAttitude(curOption, filePath)` 로 위임 (`KooMeshModifier.py:3159-3164`)
 
 2. **제어/DATABASE 카드** — `dt!=0 and tFinal!=0` 이면 `SetControlandDatabaseExplicit(tFinal, dt)` 호출:
    CONTROL_TERMINATION/TIMESTEP/HOURGLASS 보강, DAMPING_PART_STIFFNESS coef<0.01 보정, DATABASE 출력 설정
-   (`KooDynaAdvancedModification.py:2058-2059`, `1873-1912`).
+   (`KooDynaAdvancedModification.py:2847-2848`, `1873-1912`).
 
 3. **초기조건 / Dynamic Relaxation**
-   - 전체 노드를 `AllNodes` node set으로 묶음 (`:2062-2066`)
+   - 전체 노드를 `AllNodes` node set으로 묶음 (`:2857-2861`)
    - 모델을 바운딩 박스 중심이 원점에 오도록 이동 (`:2079-2087`)
    - 전체 파트 대상 `*INTERFACE_SPRINGBACK_LSDYNA`(Dynamic Relaxation) 생성 (`:2132-2136`)
 
@@ -217,18 +217,18 @@ InitialVelocityZ,0,0,0,0
    - 충돌 방향 최원거리 노드 = impact point, `OffsetDistance` 만큼 띄움 (`:2244-2252`)
    - `*INITIAL_VELOCITY` 생성 (`:2253`)
 
-5. **요소 강체화 (옵션)** — dt/aspect/수동 지정 요소를 `RigidifySmallDtElements` 로 MAT_RIGID화 (`:2256-2268`).
+5. **요소 강체화 (옵션)** — dt/aspect/수동 지정 요소를 `RigidifySmallDtElements` 로 MAT_RIGID화 (`:2976-2988`).
 
 6. **접촉 처리**
-   - GENERAL→SINGLE_SURFACE(SOFT=2) 변환 (`:2336-2373`), 또는 GENERAL→S2S 분해 (`:2374-2385`),
+   - GENERAL→SINGLE_SURFACE(SOFT=2) 변환 (`:3123-3160`), 또는 GENERAL→S2S 분해 (`:3161-3172`),
      또는 SS/GENERAL 부재 시 전체 파트 SS 자동 생성 (`:2388-2407`)
    - RobustContact 시 Tied 면 제외 Segment Set으로 SS 교체(SOFT=2/DEPTH=3) (`:2412` 이후)
    - DropContact.* 키로 접촉 OptCardA~D 파라미터 주입 (`:2274-2316`)
 
 7. **바닥판 / RigidWall 생성**
-   - RigidWall: `CreateRigidwallPlanarMovingForces`, part/접촉 skip (`:2637-2660`)
-   - Plane/PlaneGraded/PlanewithRoughness: solid part 추가 후 `CreateImpactBox*` 로 바닥판 메시 생성, SPC 부여 (`:2662-2739`)
-   - NonReflectingBoundary 시 전체 SPC 제거 → 바닥면 `*BOUNDARY_NON_REFLECTING` + 꼭짓점 3개 최소 SPC (`:2742-2756`)
+   - RigidWall: `CreateRigidwallPlanarMovingForces`, part/접촉 skip (`:3645-3668`)
+   - Plane/PlaneGraded/PlanewithRoughness: solid part 추가 후 `CreateImpactBox*` 로 바닥판 메시 생성, SPC 부여 (`:3672-3756`)
+   - NonReflectingBoundary 시 전체 SPC 제거 → 바닥면 `*BOUNDARY_NON_REFLECTING` + 꼭짓점 3개 최소 SPC (`:3769-3783`)
    - 낙하 접촉(IncludeWallInGeneral / GENERAL 유지 / 외곽 파트 vs 바닥판 접촉) 구성 (`:2772-2901`)
 
 8. **DeformableToRigid 쌍 스위치 (옵션)** — 접촉력 변화 기반 D2R/R2D 페어 스위치 생성 (`:2952-2963`).
@@ -238,7 +238,7 @@ InitialVelocityZ,0,0,0,0
    - 기본 출력 `<모델>_drop.k`(통과 인클루드의 `*INCLUDE` 를 지키는 사본)와 인클루드 사본은 이 실행이 마지막으로 쓴 Run 폴더(`Run_<id>/` — 여러 각도면 마지막 각도 것)에 쓴다(2026-12-14, 미룬 일 A249 — 예전엔 입력 덱 옆이라 같은 덱으로 함께 돈 실행이 서로 덮었다). 이름·내용은 그대로. RunDirectoryMode 가 없거나 DROP 뒤에 다른 모드가 있으면 예전처럼 입력 옆
    - `dynaintoinitial.txt` 의 `*OriginShift,dx,dy,dz` — 이 덱 좌표 = 원래 모델 좌표 + (dx, dy, dz)(앞 단계에서 이어 온 이동 + 이번 원점 이동, 0 이면 줄 없음). DTI 가 다음 덱에 `*COMMENT KMM_ORIGIN_SHIFT` 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 맞춘다. 입력 덱의 표지는 DropSet.k 에서 뺀다(그 덱 좌표와 맞지 않는다 — 미룬 일 A148)
    - 비-RunDirectory + 다수 케이스: 각도/속도/높이가 인코딩된 접미사(`_NNN_DA_EX_..._H_..._VX_...`)로 별도 .k 저장 (`:3058-3077`)
-   - `metaDirectoryPath` 지정 시 `outputPathList.txt` 에 생성 경로 누적 기록 (`:2137-2154`, `:3047-3055`)
+   - `metaDirectoryPath` 지정 시 `outputPathList.txt` 에 생성 경로 누적 기록 (`:2953-2970`, `:3047-3055`)
 
 > 다수 방향(`len(EulerRolling)>1`)일 때는 베이스 키워드를 캐시하는 Fast DOE 모드가 활성화되어
 > 케이스마다 모델 재구성 없이 빠르게 데크를 찍어낸다 (`:2157-2173`, `_CacheBaseKeyword`/`_RestoreBaseState`).
@@ -273,7 +273,7 @@ InitialVelocityZ,0,0,0,0
   RigidWall이나 IncludeWallInGeneral 경로에서는 `dropContactCID=None` 이므로 D2R 스위치가 생성되지 않는다
   (`:2659-2660`, `:2800`, `:2952`).
 - **출력 파일명 차이**: RunDirectoryMode 여부에 따라 출력 구조(`Run_<id>/DropSet.k` vs 접미사 인코딩 .k)가 완전히 다르다.
-- `tFinal`/`dt` 둘 다 0이면 CONTROL/DATABASE 카드를 추가하지 않으므로 솔버 종료시간이 설정되지 않는다 (`:2058`).
+- `tFinal`/`dt` 둘 다 0이면 CONTROL/DATABASE 카드를 추가하지 않으므로 솔버 종료시간이 설정되지 않는다 (`:2847`).
 - **원문 관성 몸체(2026-11-22)**: 이 모드는 모델을 돌리지 않고(바닥판 법선·속도 벡터를 돌린다) 원점 맞춤으로 옮기기만 한다. 덱의 `*PART_INERTIA`·
   `*CONSTRAINED_NODAL_RIGID_BODY(_SPC)_INERTIA` 무게중심(XC·YC·ZC, NODEID 0 일 때)은 같은 이동만큼 옮겨 쓴다(NODEID 로 준 것은 그 절점이 따라간다).
   관성 텐서는 그대로 맞다. 초기 속도 칸(VTX…VRZ)은 낙하 속도로 바꾸지 않는다 — KMM 의 `*INITIAL_VELOCITY` 는 IRIGID 0 이고, 0 일 때 LS-DYNA 가
@@ -292,8 +292,8 @@ InitialVelocityZ,0,0,0,0
 
 ## 6. 개발 현황
 
-**구현됨** — 입력 파싱(`KooMeshModifier.py:1347-1580`), dispatch(`:276-278`, `:2819-2821`),
-본체 로직(`KooDynaAdvancedModification.py:2035-3079`)이 모두 존재하며, 다수 실제 예제
+**구현됨** — 입력 파싱(`KooMeshModifier.py:1645-1988`), dispatch(`:388-390`, `:3673-3675`),
+본체 로직(`KooDynaAdvancedModification.py:2778-4273`)이 모두 존재하며, 다수 실제 예제
 (`Examples/6face_drop`, `Examples/alldropangles`, `Examples/HWWarrantyDropTest`,
 `Examples/scenario_examples/drop_attitude_example.json`)가 동작 입력으로 제공된다.
 RigidWall/Plane/PlaneGraded/PlanewithRoughness, RobustContact, DeformableToRigid,

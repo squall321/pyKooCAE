@@ -4,11 +4,11 @@
 
 `scenario.json` 은 사용자가 작성하는 친화적 시나리오 정의 파일이다. `KooChainRun prepare scenario.json` 이 이 파일을 읽어 Runner 가 소비하는 상세 설정(`runner_config.json`)으로 변환한다.
 
-`prepare` 단계는 최상위 `mode` 값에 따라 세 갈래로 분기한다 (KooChainRun:376-389).
+`prepare` 단계는 최상위 `mode` 값에 따라 세 갈래로 분기한다 (KooChainRun:840-853).
 
 - `mode` 미지정(기본) → **cumulative** 포맷. `CumulativeDesigner` 가 `cumulative.mode_sequence` 에 따라 DROP / IMPACT / VIBRATION / THERM 시나리오를 처리한다 (KooChainRun:389).
-- `mode == "part_validation"` → `PartValidationWorkflow.prepare_part_validation` (KooChainRun:377-378).
-- `mode == "drop_weight_impact"` → `DropWeightImpactWorkflow.prepare_drop_weight_impact` (KooChainRun:383-385). 이는 **별도 스키마**(아래 7장)를 사용한다.
+- `mode == "part_validation"` → `PartValidationWorkflow.prepare_part_validation` (KooChainRun:841-842).
+- `mode == "drop_weight_impact"` → `DropWeightImpactWorkflow.prepare_drop_weight_impact` (KooChainRun:847-849). 이는 **별도 스키마**(아래 7장)를 사용한다.
 
 본 문서는 cumulative 포맷의 전체 스키마(최상위 키 + `cumulative.mode_sequence` 별 필드)를 정식 레퍼런스로 다루고, drop_weight_impact 포맷은 7장에서 보조로 정리한다.
 
@@ -16,13 +16,13 @@ cumulative 포맷의 최상위 키:
 
 | 키 | 형식 | 필수 | 설명 | 코드 근거 |
 |---|---|---|---|---|
-| `project_name` | string | 권장 | 프로젝트 이름 (기본 `"CumulativeProject"`) | CumulativeDesigner.py:114 |
-| `base_dir` | string | 권장 | 출력 기준 디렉터리 (기본 `os.getcwd()`) | CumulativeDesigner.py:115 |
-| `environment` | object | 권장 | 실행 환경 (경로·Apptainer·라이선스·자원) | CumulativeDesigner.py:126 |
-| `simulation_params` | object | 모드별 | 해석 파라미터 (DROP/IMPACT/THERM 공통·전용) | CumulativeDesigner.py:144 |
-| `postprocess` | object | 선택 | 후처리 자동 실행 옵션 (KooD3plotReader 파이프라인) | CumulativeDesigner.py:147 |
+| `project_name` | string | 권장 | 프로젝트 이름 (기본 `"CumulativeProject"`) | CumulativeDesigner.py:135 |
+| `base_dir` | string | 권장 | 출력 기준 디렉터리 (기본 `os.getcwd()`) | CumulativeDesigner.py:136 |
+| `environment` | object | 권장 | 실행 환경 (경로·Apptainer·라이선스·자원) | CumulativeDesigner.py:148 |
+| `simulation_params` | object | 모드별 | 해석 파라미터 (DROP/IMPACT/THERM 공통·전용) | CumulativeDesigner.py:169 |
+| `postprocess` | object | 선택 | 후처리 자동 실행 옵션 (KooD3plotReader 파이프라인) | CumulativeDesigner.py:173 |
 | `preserve_includes` | string[] | 선택 | KMM 이 읽지 않고 `*INCLUDE` 로 남길 인클루드 패턴(basename glob 또는 절대 경로 — KMM 옵션 `*PreserveIncludes`). (2026-12-12 A191) prepare 가 runner_config 최상위로 옮기고 누적 러너·large-scale 단계 설정이 `*PreserveIncludes` 로 넘긴다 — 예전엔 버려 runner_config 에 손으로 넣어야만 쓰였다. 글 하나면 목록 하나로, 글 목록이 아니면 ⚠️ 뒤 옮기지 않는다. 없으면 runner_config 바이트 그대로. 한계(KMM A87): 보존한 인클루드는 모드 덱(Run 폴더 `DropSet.k` 등)에 들어가지 않는다 — 그 인클루드의 `*PART` 를 요소가 쓰면 KMM 이 🔴 종료 3 으로 멈추고, 다른 카드는 ⚠️ 뒤 그 덱에서 빠진다(기본 출력 `<모델>_drop.k` 만 `*INCLUDE` 를 지킨다) | CumulativeDesigner._preserve_includes |
-| `scenarios` | array | 필수 | 시나리오 목록 (각 항목 = 1 시나리오) | CumulativeDesigner.py:136-141 |
+| `scenarios` | array | 필수 | 시나리오 목록 (각 항목 = 1 시나리오) | CumulativeDesigner.py:161-166 |
 
 단위계 주의: 예제 파일 주석상 솔버 단위계는 `[tonne, mm, s, MPa]` (ton-mm-s) 이며, KooMeshModifier 는 사용자 입력값을 변환 없이 그대로 deck 에 기록하므로 `scenario.json` 입력 단위를 model.k(deck) 단위계와 반드시 일치시켜야 한다 (Examples/scenario_examples/drop_attitude_example.json:2).
 
@@ -32,35 +32,35 @@ cumulative 포맷의 최상위 키:
 
 ### 2-1. `environment` (실행 환경)
 
-`environment` 객체는 그대로 `runner_config.json` 에 복사되어 (CumulativeDesigner.py:825) `ApptainerWrapper` 와 LS-DYNA 실행부, `KooChainRun submit`(잡 스크립트의 `#SBATCH` 값)이 소비한다. 예전 판이 소비처로 적은 `SlurmSubmitter.py` 는 KooChainRun 명령이 부르지 않는 옛 단독 도구다(`tests/test_pre_deferred_c5.py` 의 `A101_LEGACY`).
+`environment` 객체는 그대로 `runner_config.json` 에 복사되어 (CumulativeDesigner.py:1432) `ApptainerWrapper` 와 LS-DYNA 실행부, `KooChainRun submit`(잡 스크립트의 `#SBATCH` 값)이 소비한다. 예전 판이 소비처로 적은 `SlurmSubmitter.py` 는 KooChainRun 명령이 부르지 않는 옛 단독 도구다(`tests/test_pre_deferred_c5.py` 의 `A101_LEGACY`).
 
 | 필드 | 형식 | 기본값 | 소비처 / 의미 | 코드 근거 |
 |---|---|---|---|---|
-| `koomeshmodifier_path` | string | 자동 탐색(`find_koomeshmodifier()`) | KooMeshModifier 실행 파일 경로 | CumulativeDesigner.py:129-131 / CumulativeScenarioRunner.py:387 |
-| `lsdyna_path` | string | `/opt/lsdyna/bin/ls-dyna` (Designer) / `/opt/lsdyna/lsdyna` (Runner) | LS-DYNA 솔버 경로 | CumulativeDesigner.py:132-133 / CumulativeScenarioRunner.py:226 |
+| `koomeshmodifier_path` | string | 자동 탐색(`find_koomeshmodifier()`) | KooMeshModifier 실행 파일 경로 | CumulativeDesigner.py:151-153 / CumulativeScenarioRunner.py:735 |
+| `lsdyna_path` | string | `/opt/lsdyna/bin/ls-dyna` (Designer) / `/opt/lsdyna/lsdyna` (Runner) | LS-DYNA 솔버 경로 | CumulativeDesigner.py:154-155 / CumulativeScenarioRunner.py:471 |
 | `koochainrun_path` | string | — | KooChainRun 자기 자신 경로 (보조 스크립트 생성용) | 예제 공통(drop_attitude_example.json:28) |
-| `mpi_path` | string | `mpirun` | MPI 런처 경로 | CumulativeScenarioRunner.py:227 |
+| `mpi_path` | string | `mpirun` | MPI 런처 경로 | CumulativeScenarioRunner.py:472 |
 | `ncpu` | int | 16 (잡 밖 러너 32) | 잡 코어 수 — submit 의 `#SBATCH --ntasks`(`--ncpu-per-job` > `ncpu` > 16). KooChainRun 이 만든 잡 스크립트 안의 러너는 LS-DYNA `ncpu=`·`-np` 에 그 잡이 받은 `SLURM_NTASKS`(= `--ntasks`)를 쓴다(2026-12-12 A218 — 예전엔 러너가 `ncpu` > 32 를 따로 읽어 `ncpu` 가 없으면 16 코어 잡에 32 로, `--ncpu-per-job` 을 주면 그 값과 상관없이 `ncpu` 로 돌았다). 잡 밖(헤드·로컬)이나 다른 잡 스크립트에서 부른 러너는 예전대로 `ncpu` > 32. 잡 스크립트·runner_config 는 바뀌지 않는다 | `KooChainRun` submit 처리 / `CumulativeScenarioRunner.job_ncpu` |
 | `memory` | string | `64G` | Slurm `--mem` (잡 메모리, CLI `--memory` 가 앞선다) | `KooChainRun` submit 처리 |
-| `lsdyna_memory` | string | `2000m` (없으면 `memory`) | LS-DYNA `memory=` 값 | CumulativeScenarioRunner.py:229 |
+| `lsdyna_memory` | string | `2000m` (없으면 `memory`) | LS-DYNA `memory=` 값 | CumulativeScenarioRunner.py:474 |
 | `time_limit` | string | `24:00:00` | **DOE 당** Slurm `--time` 예산(CLI `--time-limit` 가 앞선다). submit 이 스텝·DR 배율이나 종료 시간 표 배율을 곱하고 파티션 최대에서 자른다(5절) | `KooChainRun` submit 처리 |
 | `partition` | string | `normal` | Slurm 파티션 (CLI `--partition` override 가능) | `KooChainRun` submit 처리 |
-| `apptainer_sif` | string | `None` | KooMeshModifier(전처리)용 SIF. 미지정 시 비-Apptainer 직접 실행 | CumulativeScenarioRunner.py:115, 135 |
-| `apptainer_bind` | string | `/data:/data` | 전처리 SIF 바인드 마운트 | CumulativeScenarioRunner.py:116, 136 |
-| `apptainer_env` | object | `{}` | 전처리 SIF 컨테이너 내부 env | CumulativeScenarioRunner.py:120, 137 |
-| `lsdyna_apptainer_sif` | string | `None` | LS-DYNA용 SIF | CumulativeScenarioRunner.py:117, 131 |
-| `lsdyna_apptainer_bind` | string | `/data:/data` | LS-DYNA SIF 바인드 마운트 | CumulativeScenarioRunner.py:118, 132 |
-| `lsdyna_apptainer_env` | object | `{}` | LS-DYNA SIF 컨테이너 내부 env (라이선스 등). `apptainer exec --env` 로 넣어 SIF 의 90-environment.sh 값(예: `OMPI_MCA_btl=tcp,self`)보다 앞선다 — `shm_btl` 행 | CumulativeScenarioRunner.py:119, 133 |
-| `apptainer_tmpdir` | string | `/opt/tmp` | APPTAINER_TMPDIR 기준 경로. 잡별 `apptainer_job_<id>` 하위 생성 | CumulativeScenarioRunner.py:124-126, 145 |
+| `apptainer_sif` | string | `None` | KooMeshModifier(전처리)용 SIF. 미지정 시 비-Apptainer 직접 실행 | CumulativeScenarioRunner.py:286, 135 |
+| `apptainer_bind` | string | `/data:/data` | 전처리 SIF 바인드 마운트 | CumulativeScenarioRunner.py:287, 136 |
+| `apptainer_env` | object | `{}` | 전처리 SIF 컨테이너 내부 env | CumulativeScenarioRunner.py:291, 137 |
+| `lsdyna_apptainer_sif` | string | `None` | LS-DYNA용 SIF | CumulativeScenarioRunner.py:288, 131 |
+| `lsdyna_apptainer_bind` | string | `/data:/data` | LS-DYNA SIF 바인드 마운트 | CumulativeScenarioRunner.py:289, 132 |
+| `lsdyna_apptainer_env` | object | `{}` | LS-DYNA SIF 컨테이너 내부 env (라이선스 등). `apptainer exec --env` 로 넣어 SIF 의 90-environment.sh 값(예: `OMPI_MCA_btl=tcp,self`)보다 앞선다 — `shm_btl` 행 | CumulativeScenarioRunner.py:290, 133 |
+| `apptainer_tmpdir` | string | `/opt/tmp` | APPTAINER_TMPDIR 기준 경로. 잡별 `apptainer_job_<id>` 하위 생성 | CumulativeScenarioRunner.py:295-297, 145 |
 | `nodes_per_job` | int | 1 | 잡 하나의 노드 수. 2 이상이면 `ncpu` 는 노드당 코어 수, LS-DYNA 랭크는 `ncpu` × 노드 수다. large-scale 배열과 누적 submit(DOE 잡·`--sequential` 칸·`rerun --sequential` — 2026-12-23 A259, 예전엔 `--nodes=1` 고정)이 `#SBATCH --nodes=N`·`--ntasks-per-node=ncpu`(누적은 `--ntasks=ncpu×N` 도)로 받는다. 누적은 `mpi_enabled: true` 를 함께 줄 때만이고(아니면 ⚠️ 뒤 노드 1 — 러너가 한 프로세스로 돈다), 노드 로컬 실행 폴더(`use_local_scratch`) 대신 공유 `Run_*/Output` 에서 돌고 `scratch_run` 은 WARNING 뒤 끈다(둘 다 첫 노드에만 있는 폴더). KMM·DTI·후처리는 첫 노드에서 스텝마다 한 번씩이다. 정수가 아니면 ❌ 뒤 종료 1. 값을 바꾸면 submit 을 다시 한다 — `rerun` 기본은 처음 잡 스크립트 그대로다 | Runner/MpiLaunch.job_nodes |
 | `mpi_enabled` | bool | `false` | 누적 러너가 LS-DYNA 를 MPI 로 돌린다. 끄면 `lsdyna i=… ncpu=<코어 수>` 한 프로세스, 켜면 단일 노드는 LS-DYNA 컨테이너 안에서 `mpi_path -np <코어 수> lsdyna …`, 노드 2 이상은 `mpi_launcher` 길. large-scale 배열은 이 키를 보지 않고 늘 `mpi_path` 로 돈다 | CumulativeScenarioRunner.LSDynaSolverRunner |
 | `mpi_launcher` | string | `mpirun` | 노드 2 이상(`nodes_per_job` ≥ 2)의 실행기. `mpirun` 은 호스트의 `mpi_path` 가 랭크마다 `apptainer exec <LS-DYNA SIF> lsdyna` 를 띄우고(`-hostfile` — 2026-12-14 부터 비지 않은 `SLURM_NODEFILE` 파일이 있으면 그것, 없으면 `scontrol show hostnames "$SLURM_JOB_NODELIST"` 로 실행 폴더에 만든 `slurm_hostfile`(한 줄에 노드 하나 — 칸 수는 MPI 가 정한다). Slurm 은 `SLURM_NODEFILE` 을 넣지 않아(23.11 sbatch 맨 페이지의 출력 환경 변수는 `SLURM_JOB_NODELIST`·`SLURM_NODELIST`, 이 클러스터는 Prolog 도 없다) 예전엔 누적 러너가 `-hostfile /dev/null`, large-scale 배열이 빈 `-hostfile $SLURM_NODEFILE` 이었다. 못 만들면 누적 러너는 🔴 뒤 그 단계 실패, 배열은 ❌ 뒤 종료 1), `srun` 은 Slurm 이 랭크를 띄운다(호스트 MPI 불필요). 단일 노드는 보지 않는다 | CumulativeScenarioRunner.LSDynaSolverRunner · LargeScaleDOEManager |
 | `srun_mpi` | string | `pmi2` | `mpi_launcher: srun` 일 때 `srun --mpi=<값>`(2026-12-14 A253 — 예전엔 `pmi2` 고정). 키가 없으면 예전 실행 줄 바이트 그대로다. `pmix`·`pmix_v4`·`none` 등 — 이 클러스터(Slurm 23.11)의 목록은 `srun --mpi=list`(none·pmix·pmi2·cray_shasta, pmix_v4), `slurm.conf` 의 기본은 `MpiDefault=pmix`. 빈 값·빈칸·기호가 든 값은 ⚠️ 한 줄 뒤 `pmi2` | Runner/MpiLaunch.srun_mpi_plugin |
 | `shm_btl` | bool | `false` | (2026-12-14 A254 — 기본 꺼짐, 기본값은 사용자 결정 B62) 켜면 LS-DYNA 컨테이너에 `--env OMPI_MCA_btl=self,vader`(단일 노드) · `self,vader,tcp`(노드 2 이상 — 노드 안은 공유 메모리, 노드 사이는 TCP)를 넣는다. **배포된 LS-DYNA SIF(`LSDynaBasic_aocc420_ompi4.0.5_mpp_d`·`_mpp_s`)는 `/.singularity.d/env/90-environment.sh` 에 `export OMPI_MCA_btl=tcp,self` 를 박아 두어 KCR 로 돈 런은 단일 노드든 다중 노드든 같은 노드 안 랭크끼리도 TCP 를 쓴다(공유 메모리 vader 가 빠져 있다)** — 운영 같은 노드 교대 시험에서 켜면 계산 구간 −9%·에너지 같음. 그 스크립트는 호스트에서 들어온 값(`mpirun -x`·`--mca` 가 랭크 환경으로 넘기는 `OMPI_MCA_btl`)을 덮고 `apptainer exec --env` 만 그 뒤에 걸린다(12-14 헤드: `OMPI_MCA_btl=self,vader apptainer exec <SIF> printenv OMPI_MCA_btl` → `tcp,self`, `--env OMPI_MCA_btl=self,vader,tcp` → 그 값). 그래서 노드 2 이상 호스트 mpirun 길도 랭크마다 부르는 `apptainer exec` 의 `--env` 로 넣는다(srun 길도 같다). `lsdyna_apptainer_env` 에 `OMPI_MCA_btl` 을 주면 그 값이 이긴다(덧붙이지 않는다). `lsdyna_apptainer_sif` 가 없으면 넣을 곳이 없어 ⚠️ 한 줄만. 붙는 곳: 누적 러너 `ApptainerWrapper.wrap_command`(단일 노드)·`build_apptainer_exec_args`(노드 2 이상), large-scale `wrap_with_apptainer`·`build_apptainer_exec_prefix`. `drop_weight_impact`(DWI run.sh)·DirectInputWorkflow 의 LS-DYNA 줄은 `lsdyna_apptainer_env` 부터 걸리지 않아 이 키도 먹지 않는다 | Runner/MpiLaunch.shm_btl_values |
-| `timeout_per_step_seconds` | int | 604800 | step wall-clock 타임아웃(초). **발산(NaN·dt붕괴) 케이스의 최종 안전망** — 기본 7일은 사실상 무한이라 발산 시나리오는 반드시 짧게(예 낙하 1스텝 실 walltime의 2~3배) 설정 권장. 초과 시 kill+failed 후 러너가 다음 스텝 진행 | CumulativeDesigner.py:819 |
-| `timeout_koomeshmodifier_seconds` | int | 604800 | KooMeshModifier 타임아웃 | CumulativeDesigner.py:820 |
+| `timeout_per_step_seconds` | int | 604800 | step wall-clock 타임아웃(초). **발산(NaN·dt붕괴) 케이스의 최종 안전망** — 기본 7일은 사실상 무한이라 발산 시나리오는 반드시 짧게(예 낙하 1스텝 실 walltime의 2~3배) 설정 권장. 초과 시 kill+failed 후 러너가 다음 스텝 진행 | CumulativeDesigner.py:1423 |
+| `timeout_koomeshmodifier_seconds` | int | 604800 | KooMeshModifier 타임아웃 | CumulativeDesigner.py:1424 |
 | `timeout_kooremapper_seconds` | int | (`timeout_koomeshmodifier_seconds`) | REMAP 단계 KooRemapper 시간 제한(초). 없으면 예전처럼 KMM 시간 제한을 쓴다(2026-11-28 A49). runner_config 를 손으로 쓰면 `execution` 에 둬도 된다 | CumulativeScenarioRunner._run_kooremapper_step |
-| `timeout_dynain_seconds` | int | 604800 | dynain 생성 타임아웃 | CumulativeDesigner.py:821 |
+| `timeout_dynain_seconds` | int | 604800 | dynain 생성 타임아웃 | CumulativeDesigner.py:1425 |
 | `max_requeue` | int | (없음) | Slurm 재큐 상한(2026-11-28 A52). 잡 스크립트는 `#SBATCH --requeue` 라 노드 장애·선점 뒤 같은 잡이 처음부터 다시 돈다(끝난 단계는 건너뜀). 러너는 재큐 실행(`SLURM_RESTART_COUNT` ≥ 1)을 ⚠️ 로 알리고, 이 값을 주면 `SLURM_RESTART_COUNT` 가 이보다 클 때 돌지 않고 종료 1. 없으면 상한 없음(예전과 같다 — 잡 스크립트는 바뀌지 않는다). 0 이상 정수가 아니면 ⚠️ 뒤 무시 | CumulativeScenarioRunner._requeue_allowed |
 | `squashfuse_cleanup` | string | `user` | 계산 노드 orphan squashfuse 정리 범위(2026-11-28 A48). `user`(기본)는 예전 그대로 그 노드의 같은 사용자 squashfuse 를 모두 죽인다(러너의 LS-DYNA·KMM·KooRemapper 뒤 정리, 잡 스크립트 시작·실패 DOE 뒤 `pkill`, `kill_dyna.sh` 노드 정리) — exclusive 가 아닌 잡이 노드를 나눠 쓰면 이웃 잡 컨테이너도, Slurm 노드이기도 한 헤드 노드에서 잡이 돌면 서비스 컨테이너도 죽는다. `job` 이면 실행 파일 이름이 `squashfuse*` 이고 cgroup 이 이 잡(`/job_<SLURM_JOB_ID>/` — proctrack/cgroup)이거나 명령줄에 이 잡 `APPTAINER_TMPDIR`(`apptainer_job_<id>`)가 있는 것만 죽이고, stale 마운트는 이 잡 `APPTAINER_TMPDIR` 아래만 풀고, 러너의 exec 뒤 고정 sleep(5·3·1 초)은 이 잡 squashfuse 가 끝날 때까지만 기다린다(잡 밖은 기다리지 않음). `kill_dyna.sh` 는 jobs.json 잡 번호의 cgroup 것만. 잡 스크립트·보조 스크립트는 `job` 일 때만 그 줄이 바뀐다(키 없음·`user` 는 바이트 그대로). 계산 노드 실검증 전이라 기본은 `user` 다. apptainer 1.1+ 의 squashfuse_ll 은 세션 폴더(`<prefix>/var/.../mnt/session/rootfs`)에 자기 마운트 이름공간으로 붙어 명령줄에 `APPTAINER_TMPDIR` 가 없다 — 실제로 가리는 것은 cgroup 이다(large-scale 배열 잡의 kill_dyna 는 배열 번호라 가리지 못해 정리하지 않는다) | CumulativeScenarioRunner.ApptainerWrapper · KooChainRun._squashfuse_cleanup_line |
 | `schedule` | bool / object | `true` | v134 — 사전 해석 ENDTIM 표가 있으면 DOE 실행 순서(긴 것부터)·`--sequential` 칸 수를 정한다. 아래 절 | Runner/DoeSchedule.py |
@@ -109,40 +109,40 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 | `I_MPI_FABRICS` | `ofi` | MPI fabric | 예제(impact_example.json:25) |
 | `LD_LIBRARY_PATH` | `/opt/openmpi/lib` | 컨테이너 내 라이브러리 경로 | 예제(impact_example.json:26) |
 
-> 주의: `lsdyna_apptainer_env` 의 키/값은 코드에서 enum 검증 없이 `env_vars` 로 그대로 Apptainer 에 전달된다 (CumulativeScenarioRunner.py:133). 위 키 목록은 예제 파일에서 발췌한 것으로, 코드가 강제하는 고정 스키마는 아니다.
+> 주의: `lsdyna_apptainer_env` 의 키/값은 코드에서 enum 검증 없이 `env_vars` 로 그대로 Apptainer 에 전달된다 (CumulativeScenarioRunner.py:311). 위 키 목록은 예제 파일에서 발췌한 것으로, 코드가 강제하는 고정 스키마는 아니다.
 
 ### 2-2. `scenarios[]` 공통 필드
 
 | 필드 | 형식 | 기본값 | 설명 | 코드 근거 |
 |---|---|---|---|---|
-| `scenario_name` | string | `"UnnamedScenario"` | 시나리오 이름 (`scenario_id = <name>_S<steps>`) | CumulativeDesigner.py:168, 250/401/494 |
-| `template` | string | `""` | 입력 모델 `.k` 경로 (scenario.json 기준 상대경로 → 절대경로 변환). 첫 시나리오 값만 사용 | CumulativeDesigner.py:171-177 |
-| `cumulative` | object | `{}` | 누적 설정 (아래) | CumulativeDesigner.py:180 |
-| `angle_source` | object | (DROP 전용) | 낙하 자세 각도 소스 | CumulativeDesigner.py:266 |
-| `tolerance` | object | (DROP 선택) | 각도 공차 DOE | CumulativeDesigner.py:270-273 |
-| `position_source` | object | (IMPACT 전용) | 충격 위치 소스 | CumulativeDesigner.py:366 |
-| `vibration_source` | object | (VIBRATION 전용) | 진동 가진 소스 | CumulativeDesigner.py:446 |
+| `scenario_name` | string | `"UnnamedScenario"` | 시나리오 이름 (`scenario_id = <name>_S<steps>`) | CumulativeDesigner.py:205, 250/401/494 |
+| `template` | string | `""` | 입력 모델 `.k` 경로 (scenario.json 기준 상대경로 → 절대경로 변환). 첫 시나리오 값만 사용 | CumulativeDesigner.py:208-214 |
+| `cumulative` | object | `{}` | 누적 설정 (아래) | CumulativeDesigner.py:224 |
+| `angle_source` | object | (DROP 전용) | 낙하 자세 각도 소스 | CumulativeDesigner.py:593 |
+| `tolerance` | object | (DROP 선택) | 각도 공차 DOE | CumulativeDesigner.py:597-600 |
+| `position_source` | object | (IMPACT 전용) | 충격 위치 소스 | CumulativeDesigner.py:711 |
+| `vibration_source` | object | (VIBRATION 전용) | 진동 가진 소스 | CumulativeDesigner.py:859 |
 | `thermal_conditions` | array | (THERM 선택) | 열 조건 리스트(= DOE 수). 원소는 이름 또는 조건마다 물리값 객체 `{"name", 열 키…, "steps"}`(2-7, A57). 없으면 단일 DOE `"THERM"` | CumulativeDesigner._parse_thermal_conditions |
-| `batch_koomeshmodifier` | bool | `false` | 1-step 시나리오에서 헤드노드 일괄 전처리(KMM Fast DOE 한 파일 `pregenerated/batch_config.txt`). 자세·높이·초기 속도 밖의 줄(OffsetDistance ~ `*CONTROL`·DTMIN)과 `*PreserveIncludes` 는 누적 러너와 같은 줄 짓기(`StepConfigBuilder.build_drop_attitude_common`)를 쓴다(2026-12-14 A256 — 예전엔 따로 지어 OffsetDistance 0.1 고정, Gravity·ThermalCarry·DR·DTMIN·D2R 세부·PlaneGraded/RigidWall 바닥·PreserveIncludes 가 빠지고 재질 기본값이 SI 였다). 1 단계 `step_params` 의 `thermal_carry` 도 누적 러너처럼 앞선다. 1 단계 파트 이동 DOE(`part_doe`)가 있으면 DOE 마다 이동이 달라 한 파일로 못 쓰므로 ⚠️ 한 줄 뒤 일반 모드로 낸다 | CumulativeDesigner.py:655, 815 · KooChainRun `_prepare_batch_koomeshmodifier` |
+| `batch_koomeshmodifier` | bool | `false` | 1-step 시나리오에서 헤드노드 일괄 전처리(KMM Fast DOE 한 파일 `pregenerated/batch_config.txt`). 자세·높이·초기 속도 밖의 줄(OffsetDistance ~ `*CONTROL`·DTMIN)과 `*PreserveIncludes` 는 누적 러너와 같은 줄 짓기(`StepConfigBuilder.build_drop_attitude_common`)를 쓴다(2026-12-14 A256 — 예전엔 따로 지어 OffsetDistance 0.1 고정, Gravity·ThermalCarry·DR·DTMIN·D2R 세부·PlaneGraded/RigidWall 바닥·PreserveIncludes 가 빠지고 재질 기본값이 SI 였다). 1 단계 `step_params` 의 `thermal_carry` 도 누적 러너처럼 앞선다. 1 단계 파트 이동 DOE(`part_doe`)가 있으면 DOE 마다 이동이 달라 한 파일로 못 쓰므로 ⚠️ 한 줄 뒤 일반 모드로 낸다 | CumulativeDesigner.py:1148, 815 · KooChainRun `_prepare_batch_koomeshmodifier` |
 
 ### 2-3. `cumulative` 서브블록
 
 | 필드 | 형식 | 기본값 | 설명 | 코드 근거 |
 |---|---|---|---|---|
-| `num_steps` | int | 1 | 누적 step 수 | CumulativeDesigner.py:181 |
-| `mode_sequence` | array of string | `["DROP"] * num_steps` | step별 모드. `DROP`/`IMPACT`/`VIB`/`VIBRATION`/`THERM`/`REMAP`. 부족하면 마지막 모드로 채움 | CumulativeDesigner.py:610-625 |
-| `base_angle_index` | int | 0 | (DROP) 믹싱 기준 각도 인덱스 | CumulativeDesigner.py:280 |
-| `angle_mixing` | object | `{}` | (DROP) 누적 step 간 각도 조합 전략 | CumulativeDesigner.py:279, 627-642 |
-| `step_params` | object | `{}` | (REMAP 등 러너 전용 스텝) step 번호(문자열 키)→params. 예 `{"2": {"op":"matdb","config":{...}}}`. 미지정 스텝은 `{}` | CumulativeDesigner.py:697-709 |
+| `num_steps` | int | 1 | 누적 step 수 | CumulativeDesigner.py:225 |
+| `mode_sequence` | array of string | `["DROP"] * num_steps` | step별 모드. `DROP`/`IMPACT`/`VIB`/`VIBRATION`/`THERM`/`REMAP`. 부족하면 마지막 모드로 채움 | CumulativeDesigner.py:1103-1118 |
+| `base_angle_index` | int | 0 | (DROP) 믹싱 기준 각도 인덱스 | CumulativeDesigner.py:617 |
+| `angle_mixing` | object | `{}` | (DROP) 누적 step 간 각도 조합 전략 | CumulativeDesigner.py:616, 627-642 |
+| `step_params` | object | `{}` | (REMAP 등 러너 전용 스텝) step 번호(문자열 키)→params. 예 `{"2": {"op":"matdb","config":{...}}}`. 미지정 스텝은 `{}` | CumulativeDesigner.py:1205-1217 |
 
-`mode_sequence` 값 → 처리 분기 (CumulativeDesigner.py:185-211):
+`mode_sequence` 값 → 처리 분기 (CumulativeDesigner.py:237-267):
 
 - `VIBRATION` 또는 `VIB` 가 포함되면 → `_process_vibration_scenario`
 - `THERM` 포함 → `_process_thermal_scenario`
 - `IMPACT` 포함 → `_process_impact_scenario`
 - 그 외 → `_process_drop_scenario` (DROP)
 
-`SimulationMode` enum 정의: `DROP`, `IMPACT`, `THERM`, `VIB`, `VIBRATION`, `REMAP` (TemplateManager.py:30-37). `VIBRATION` 은 long alias 로 `VIB` 와 별개 멤버이며 둘 다 진동 분기로 처리된다 (CumulativeDesigner.py:192-194).
+`SimulationMode` enum 정의: `DROP`, `IMPACT`, `THERM`, `VIB`, `VIBRATION`, `REMAP` (TemplateManager.py:30-37). `VIBRATION` 은 long alias 로 `VIB` 와 별개 멤버이며 둘 다 진동 분기로 처리된다 (CumulativeDesigner.py:244-246).
 
 **REMAP (KooRemapper 변환 스텝)**: LS-DYNA 를 실행하지 않는 러너 전용 스텝. 전용 `_process` 분기가 없고, 함께 쓰인 모드(보통 DROP)의 프로세서를 그대로 타고 지나간다(각도·템플릿은 러너가 REMAP 에서 무시). 실행 파라미터는 `cumulative.step_params["<step번호>"]` 로 전달한다.
 
@@ -160,18 +160,18 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 
 ### 2-4. DROP 모드 필드
 
-#### `angle_source` (CumulativeDesigner.py:503-569)
+#### `angle_source` (CumulativeDesigner.py:934-1020)
 
 | `source_type` | 서브 객체 | 주요 필드 (기본값) | 코드 근거 |
 |---|---|---|---|
-| `cuboid_geometry`(기본) | `cuboid_geometry` | `include_faces`(true), `include_edges`(true), `include_corners`(true) | CumulativeDesigner.py:508-517 |
-| `fibonacci_lattice` | `fibonacci_lattice` | `num_points` 또는 별칭 `num_directions`(26) | CumulativeDesigner.py:519-528 |
-| `pitching_sweep` | `pitching_sweep` | `pitch_min`(-90), `pitch_max`(90), `pitch_step`(10), `roll_fixed`(0), `yaw_fixed`(0) | CumulativeDesigner.py:530-541 |
-| `rolling_sweep` | `rolling_sweep` | `roll_min`(-180), `roll_max`(170), `roll_step`(10), `pitch_fixed`(0), `yaw_fixed`(0) | CumulativeDesigner.py:543-554 |
-| `case_txt_file` | `case_txt_file` | `file_path`, `selected_indices` | CumulativeDesigner.py:556-564 |
+| `cuboid_geometry`(기본) | `cuboid_geometry` | `include_faces`(true), `include_edges`(true), `include_corners`(true) | CumulativeDesigner.py:939-949 |
+| `fibonacci_lattice` | `fibonacci_lattice` | `num_points` 또는 별칭 `num_directions`(26) | CumulativeDesigner.py:951-964 |
+| `pitching_sweep` | `pitching_sweep` | `pitch_min`(-90), `pitch_max`(90), `pitch_step`(10), `roll_fixed`(0), `yaw_fixed`(0) | CumulativeDesigner.py:966-977 |
+| `rolling_sweep` | `rolling_sweep` | `roll_min`(-180), `roll_max`(170), `roll_step`(10), `pitch_fixed`(0), `yaw_fixed`(0) | CumulativeDesigner.py:979-990 |
+| `case_txt_file` | `case_txt_file` | `file_path`, `selected_indices` | CumulativeDesigner.py:992-1000 |
 | `impact_conditions` | `impact_conditions` | `num_directions`(20000), `count`(100), `impacts`([1,2]), `severity_fraction`(0.5), `table` 등 — 아래 | Runner/ImpactConditions.py |
 
-(enum: AngleSourceParser.py:23-29. `impact_conditions` 는 enum 이 아니라 CumulativeDesigner 가 따로 처리한다)
+(enum: AngleSourceParser.py:25-31. `impact_conditions` 는 enum 이 아니라 CumulativeDesigner 가 따로 처리한다)
 
 #### `angle_source.impact_conditions` — 충돌 직전 상태에서 고른 대표 충격 조건 DOE (Runner/ImpactConditions.py)
 
@@ -209,15 +209,15 @@ LS-DYNA 라이선스는 SIF 컨테이너 내부 환경변수로 전달된다. �
 
 DROP 스텝만인 시나리오(첫 시나리오)에서 쓴다. 여러 DROP 스텝이면(2026-11-30 A59) DOE 마다 같은 충격 조건(자세·`InitialVelocity`·`RigidAngularVelocity`·`Height,0`·같은 종료 시간)을 모든 스텝에 되풀이한다 — 누적 각도 섞기 기본 `same_angle` 과 같은 뜻이고, 앞 스텝 dynain 을 잇는다(사전 해석은 원래 강체 형상이라 2 스텝부터는 근사). `doe_impact_state`·`doe_endtim` 은 스텝마다 같은 값이 들어가고, `harvest --impact-map` 은 DOE 마다 마지막 스텝 Run 을 쓴다(없으면 앞 스텝을 쓰고 알린다). `angle_mixing` 을 `same_angle` 밖으로 주거나 DROP 아닌 모드가 섞이면 멈춘다. `tolerance`·`part_doe`·`simulation_params.endtime_presim`·`exclude_parts` 와 함께 쓰면 prepare 가 `[IMPACT_CONDITIONS_FAILED]` 로 멈춘다(`exclude_parts` 는 KMM `DROP_ATTITUDE` 가 회전 중심·초기 속도 절점 셋에서 파트를 빼지 못해서다). KMM 실패(3 = 덱 요소 소실, `<base>_rigidbody.json` warnings 를 볼 것), 산출 없음, 칸 빠짐, 후보 없음, 표 메타 `height`·`v0` 가 이 낙하와 다름(`table` 도), 러너 KMM 이 `EndTimeTable`·`RigidAngularVelocityX` 를 모름(`--help DROP_ATTITUDE` 로 확인, v131 이하 — `endtime_presim` 의 버전 확인과 같다), `table` 옆 rigidbody.json 의 사전 해석이 ExcludePart 로 돌았음도 같다. 표의 endtim(1~2 ms)이 `tFinal` 보다 짧으면 시간 제한은 그대로다. 대표들의 낙하 방향이 0.01° 안으로 같으면 KMM 은 그들 가운데 endtim 최대를 쓴다(prepare 가 경고한다).
 
-#### `tolerance` (선택, CumulativeDesigner.py:571-608)
+#### `tolerance` (선택, CumulativeDesigner.py:1062-1101)
 
 | 필드 | 형식 | 기본값 | 설명 |
 |---|---|---|---|
 | `roll` / `pitch` / `yaw` | object | — | `{ "tolerance": v }` 또는 `{ "min": a, "max": b }` |
-| `doe_type` | string | `lhs` | `lhs` / `grid` / `random` (ToleranceDOEGenerator.py:36-38) |
+| `doe_type` | string | `lhs` | `lhs` / `grid` / `random` (ToleranceDOEGenerator.py:43-45) |
 | `doe_count` | int | 10 | DOE 샘플 수 |
 
-#### `angle_mixing` (CumulativeDesigner.py:627-642)
+#### `angle_mixing` (CumulativeDesigner.py:1120-1135)
 
 | 필드 | 형식 | 기본값 | 값 |
 |---|---|---|---|
@@ -238,15 +238,15 @@ DROP 스텝만인 시나리오(첫 시나리오)에서 쓴다. 여러 DROP 스�
 | `height` | 1500 | mm, 낙하 높이 |
 | `offset_distance` | 0.05 | mm |
 | `drop_surface` | `{}` | 바닥면 정의 (아래) |
-| `drop_contact` | `{}` | `DropContact.<key>,<val>` 로 직렬화 (StepConfigBuilder.py:128-131) |
-| `robust_contact` | false | SINGLE_SURFACE 치환 (StepConfigBuilder.py:80, 101-103) |
-| `non_reflecting_boundary` | false | 바닥판 비반사 경계 (StepConfigBuilder.py:108) |
-| `rigidify_small_dt_threshold` | 0.0 | 작은 dt 요소 강체화 (StepConfigBuilder.py:111) |
+| `drop_contact` | `{}` | `DropContact.<key>,<val>` 로 직렬화 (StepConfigBuilder.py:259-262) |
+| `robust_contact` | false | SINGLE_SURFACE 치환 (StepConfigBuilder.py:211, 101-103) |
+| `non_reflecting_boundary` | false | 바닥판 비반사 경계 (StepConfigBuilder.py:239) |
+| `rigidify_small_dt_threshold` | 0.0 | 작은 dt 요소 강체화 (StepConfigBuilder.py:242) |
 | `dynamic_relaxation` | false | 누적(num_steps≥2) 스텝 간 DR 안정화. `true`(간단형) 또는 `{enabled, nrcyck, drtol, drfctr, drterm}` 객체형. `_dti.k` 에 `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG=1) 주입 → 다음 낙하 deck 이 이월받아 본 해석 전 DR phase 수행. 기본 `drtol=0.01`(잔류응력 릴리즈용 완화), `drterm=tFinal`(bounded DR — 미수렴이어도 예산 소진 후 transient 진입). 주의: drtol<0.0005 는 카드 고정폭(10.3f)에 잘림 (StepConfigBuilder.py:78-100) |
 | `dtmin` | 없음 — 덱 값 그대로 (DR 이면 0.01) | `*CONTROL_TERMINATION` DTMIN. LS-DYNA 는 '초기 dt 의 **DTMIN 배**로 떨어지면 종료'. 미지정 시: **`dynamic_relaxation` 켜진 DR/누적 체인은 0.01 자동주입**(발산-취약, StepConfigBuilder.py:171-181 — THERM 은 `thermal.dynamic_relaxation` 도, A114), 비-DR 은 DTMIN 줄을 넘기지 않아 **덱의 `*CONTROL_TERMINATION` DTMIN 이 그대로 남는다**(덱에 그 카드가 없을 때만 KMM 이 1e-10 으로 만든다 — `SetControlandDatabaseExplicit`. 2026-12-14 A255: 예전 표·도움말의 「1e-10」 은 덱 DTMIN 을 늘 덮는 것처럼 읽혔다). 명시값은 항상 우선. **DROP/IMPACT/THERM 모두 배선됨**(공용 헬퍼 `build_dtmin_line`; THERM 은 구조 pass만 — ICPower 열해석 pass1 은 explicit dt 없어 제외; IMPACT 는 `impact.dtmin` override 도 허용). VIBRATION 은 CONTROL_TERMINATION 미배선이라 dtmin 미지원. ⚠️ **주의**: erosion(ERODE=1) 발산은 요소 삭제로 dt 가 임계 바로 위에서 맴돌아 DTMIN 이 안 걸릴 수 있음(실측: 0.001·0.01 모두 자동종료 실패, wall-clock 이 잡음) → DTMIN 은 보조수단, **`timeout_per_step_seconds` 가 발산 최종 안전망** |
 | `keep_deck_database` / `keep_deck_endtime` | false / false | (2026-12-14 A250·A255 — 기본 꺼짐, 기본값은 사용자 결정 B60) `true` 면 KMM 모드 블록 키 `KeepDeckDatabase,True`·`KeepDeckEndTime,True` 를 넘긴다 — 덱에 있는 `*DATABASE_*` 카드(NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·INTFOR)·`*CONTROL_TERMINATION` ENDTIM 을 모든 칸 그대로 두고 없는 것만 시나리오 값(`dt`·`tFinal`). 키 없음은 줄이 없어 예전 그대로(KMM 이 시나리오 dt·tFinal 로 바꾼다). DROP(누적 러너·large-scale·배치)·IMPACT(`impact.keep_deck_*` 가 앞선다)·`drop_weight_impact` 에 걸린다. 그 키를 읽는 KMM 판(M14 묶음 — v143 다음 판)에서만 뜻이 있다 — 옛 KMM(v143 까지)은 DROP 의 `KeepDeckEndTime` 에서 UNKNOWN_KEY 종료 코드 1, 다른 줄은 무시하고 0 으로 끝난다. 누적 러너(IMPACT `prepare --check-impact` 관문 포함)는 KMM 출력에 `[KeepDeckDatabase]`·`[KeepDeckEndTime]` 표식이 없으면 그 스텝을 KMM 판 어긋남(`🔴 [KMM version skew]`, 결정적 실패)으로 두고, `--mode large-scale` 배열 스크립트도 KMM 출력을 `kmm_drop_attitude.log` 에 남겨 그 표식을 grep 해 없으면 종료 1 이다(2026-12-14 E1). 배치 사전 생성(`batch_koomeshmodifier`)은 그 표식이 `batch_koomeshmodifier.log` 에 보인 뒤에만 DOE 잡을 내고, KMM 이 끝났는데도 없으면 한 건도 내지 않고 🔴 종료 1, `drop_weight_impact` run.sh 는 KMM 출력을 `results/dwi_NNNN/kmm.log` 에 남겨 표식이 없으면 LS-DYNA 를 돌리지 않고 `status.txt` 에 `FAIL (KMM version skew: …)` 를 쓴 뒤 종료 1 이다(2026-12-23 A262 — 예전엔 두 길이 표식을 보지 않아 줄이 무시된 덱으로 돌았다)(IMPACT·DWI 블록은 키를 글자 조각으로 견줘 `KeepDeckEndTime` 을 `dt` 로 잘못 읽으므로 그 블록에서는 `tFinal`·`dt` 줄 앞에 써 뒤 `dt` 줄이 덮게 했다) |
 
-`drop_surface.type` 값별 추가 필드 (StepConfigBuilder.py:51-73): `RigidWall` / `Plane`(`size`,`mesh`) / `PlaneGraded`(`size`,`mesh`,`num_outer_layers`,`ratio`) / 거칠기 옵션(`roughness_mode`,`r_max`,`shape_factor`,`shape_factor2`) / `deformable_to_rigid`(false).
+`drop_surface.type` 값별 추가 필드 (StepConfigBuilder.py:166-188): `RigidWall` / `Plane`(`size`,`mesh`) / `PlaneGraded`(`size`,`mesh`,`num_outer_layers`,`ratio`) / 거칠기 옵션(`roughness_mode`,`r_max`,`shape_factor`,`shape_factor2`) / `deformable_to_rigid`(false).
 
 `simulation_params.remesh_tetra`(`Examples/remesh_tetra/README.txt` 의 「scenario.json (KooChainRun 연동)」 발췌)는 KooChainRun 이 읽지 않는다 — prepare·validate-scenario 가 ⚠️ 한 줄을 내고 리메시 없이 그대로 돈다(2026-12-12 A222, 예전엔 말없이 빠졌다). 잇지 않은 까닭: 사면체 리메시는 DOE(자세·위치)와 상관없는 모델 손질이라 잡마다 같은 gmsh 리메시를 DOE 수만큼 되풀이할 까닭이 없고, 리메시는 초기 응력·변형을 잃어 앞 단계를 이어받는 뒤 단계엔 쓸 수 없다. prepare 전에 `KooMeshModifier` REMESH_TETRA(옵션 파일 `Examples/remesh_tetra/step_config.txt` 꼴)로 모델을 한 번 고쳐 `template` 으로 쓴다.
 
@@ -297,13 +297,13 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 
 | `source_type` | 서브 객체 | 필드 | 코드 근거 |
 |---|---|---|---|
-| `grid_nxm`(기본) | `grid_nxm` | `nx`(5), `ny`(5), `bbox`[xmin,ymin,xmax,ymax] | ImpactPositionSource.py:87-126, 230-232 |
-| `grid_spacing` | `grid_spacing` | `spacing_x`, `spacing_y`, `bbox` | ImpactPositionSource.py:128-, 234- |
-| `manual` | (config) | (수동 좌표 목록) | ImpactPositionSource.py:171-193 |
+| `grid_nxm`(기본) | `grid_nxm` | `nx`(5), `ny`(5), `bbox`[xmin,ymin,xmax,ymax] | ImpactPositionSource.py:88-127, 230-232 |
+| `grid_spacing` | `grid_spacing` | `spacing_x`, `spacing_y`, `bbox` | ImpactPositionSource.py:129-, 234- |
+| `manual` | (config) | (수동 좌표 목록) | ImpactPositionSource.py:172-230 |
 
-> `bbox` 미지정 시 `template` 모델 `.k` 의 bounding box 에서 자동 계산된다 (ImpactPositionSource.py:218-227, CumulativeDesigner.py:367).
+> `bbox` 미지정 시 `template` 모델 `.k` 의 bounding box 에서 자동 계산된다 (ImpactPositionSource.py:255-264, CumulativeDesigner.py:720).
 
-#### IMPACT용 `simulation_params.impact` / `.wall` (CumulativeScenarioRunner.py:1200-1280)
+#### IMPACT용 `simulation_params.impact` / `.wall` (CumulativeScenarioRunner.py:2128-2282)
 
 `simulation_params.impact`:
 
@@ -331,9 +331,9 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 
 > 단위계 기본값(2026-11-30 A81): `height`·`dimension`·`dt`·`tFinal` 의 러너 기본값(0.5·0.008·1e-6·0.001)은 SI 크기다. 이 키를 주지 않으면 `prepare` 가 모델 덱 단위계(재질 밀도 중앙값 띠 — `prepare --check-impact` 관문과 같은 판정, 밀도로 못 정하면 `gravity`)로 바꿔 runner_config 의 `simulation_params.impact` 에 적고 알린다 — mm 덱은 높이 500·반지름 8, 시간이 ms 인 덱(mm-kg-ms·mm-g-ms)은 dt 0.001·tFinal 1 도. 바꾼 값은 `simulation_params.impact_unit_defaults`(`units`·`basis`·`filled`)에 남는다. SI 덱과 단위계를 정하지 못한 덱은 runner_config 를 건드리지 않는다(바이트 그대로, 모름이면 알림). 재질 기본값(`density` 7.85e-9·`youngs_modulus` 2.01e5·벽 1e-9·1e4)은 mm-t-s 크기라 다른 단위계 덱이면 알리기만 하고 바꾸지 않는다. prepare 때 정하므로 이미 만든 runner_config 로 rerun 하는 캠페인은 예전 값 그대로다.
 
-`cylinder_stages` (type=cylinder 시, CumulativeScenarioRunner.py:1212-1244): 2단 `[front, back]` 또는 3단 `[front, mid, back]`. 각 stage 필드 — `role`, `diameter`, `outer_diameter`(front 필렛, 기본=diameter), `height`, `density`, `youngs_modulus`, `poisson`.
+`cylinder_stages` (type=cylinder 시, CumulativeScenarioRunner.py:2163-2234): 2단 `[front, back]` 또는 3단 `[front, mid, back]`. 각 stage 필드 — `role`, `diameter`, `outer_diameter`(front 필렛, 기본=diameter), `height`, `density`, `youngs_modulus`, `poisson`.
 
-`simulation_params.wall` (CumulativeScenarioRunner.py:1269-1274):
+`simulation_params.wall` (CumulativeScenarioRunner.py:2271-2276):
 
 | 필드 | 기본값 | 의미 |
 |---|---|---|
@@ -346,28 +346,28 @@ KMM 실패(종료 코드≠0·시간 초과), 표 없음, 빠진 자세, `endtim
 
 #### `vibration_source` (VibrationSource.parse_vibration_source:147-)
 
-공통 필드 — `source_type`(필수), `direction`(`X`/`Y`/`Z`, VibrationSource.py:188-214), `load_type`(`Force`/`Acceleration`, 기본 `Force`), `relative_mode`(기본 `Explicit`), `base_curve`.
+공통 필드 — `source_type`(필수), `direction`(`X`/`Y`/`Z`, VibrationSource.py:272-298), `load_type`(`Force`/`Acceleration`, 기본 `Force`), `relative_mode`(기본 `Explicit`), `base_curve`.
 
 `relative_mode`(2026-11-28 A62, VibrationSource.normalize_relative_mode) — 세 소스 모두 받는다. `Explicit`(기본): 소스 계수(factor·amplitude)가 KMM `PartFactors`. `VolumeProportional`(별칭 `volume_proportional`, 대소문자·밑줄 무시): DOE 파트가 KMM `PartList` 이고 계수는 KMM 이 부피 비(파트 부피 ÷ 기준 파트 부피)로 정한다 — 그래서 소스 계수·amplitude 는 모두 1.0 이어야 한다(아니면 prepare 오류). 기준 파트는 `reference_part`(vibration_source 전체) 또는 `circuit_group.circuits.<이름>.reference_part`(회로별, 앞섬) — 그 DOE 파트 안이어야 하고(아니면 prepare 오류), 없으면 KMM 이 첫 파트를 쓴다. runner_config `doe_vibrations` 항목에 `part_list`·`reference_part` 가 더해진다(Explicit 은 그대로). 진동 DOE 가 1000 을 넘으면(2026-11-28 A68) `doe_vibrations` 대신 `scenario.vibration_common`(방향·종류·relative_mode·공통 곡선 한 번)과 `scenario.doe_index_file`(runner_config 옆 `doe_index.jsonl` 절대 경로, 한 줄 = DOE 하나)을 쓰고, 러너는 제 DOE 줄만 읽어 합친다(적힌 경로가 없으면 runner_config 옆을 찾는다 — 계산 노드가 NFS 로 보는 자리여야 한다). 1000 이하는 예전 그대로다. `MassProportional`·`Equal`·그 밖의 글은 KMM 에 없어 prepare 가 멈춘다. 예전엔 per_cap·explicit_factors 가 relative_mode 를 말없이 Explicit 으로 두었고, circuit_group 은 받은 글을 그대로 넘겨 Explicit 밖은 계산 노드의 step config 생성에서 죽었다.
 
-`base_curve` 는 `kind` discriminated union — `inline`: `{ "kind": "inline", "points": [[t, v], ...] }` (≥2점, VibrationSource.py:238-252). `csv`(별칭 `csv_file`, 2026-11-28 A65): `{ "kind": "csv", "path": "./curves/x.csv", "t_col": 0, "v_col": 1, "skiprows": 0 }` — path 는 scenario.json 폴더 기준, 앞 skiprows 줄을 버린 뒤 빈 줄·`#`·`$` 줄은 건너뛰고 쉼표(없으면 공백·탭)로 칸을 나눈다(BOM 무시). 수로 못 읽는 줄·유한하지 않은 값·시간이 앞 줄보다 작은 줄·점 2 개 미만은 줄 번호와 함께 prepare 오류. `library_lookup`: `{ "kind": "library_lookup", "library_path": "./vibration_curves", "history_id": "vib_001" }` → `<library_path>/vib_001.csv`(확장자를 주면 그대로). 곡선 파일은 prepare(헤드 노드)에서 읽어 runner_config 에 점으로 적는다 — 계산 노드는 파일을 보지 않는다.
+`base_curve` 는 `kind` discriminated union — `inline`: `{ "kind": "inline", "points": [[t, v], ...] }` (≥2점, VibrationSource.py:393-407). `csv`(별칭 `csv_file`, 2026-11-28 A65): `{ "kind": "csv", "path": "./curves/x.csv", "t_col": 0, "v_col": 1, "skiprows": 0 }` — path 는 scenario.json 폴더 기준, 앞 skiprows 줄을 버린 뒤 빈 줄·`#`·`$` 줄은 건너뛰고 쉼표(없으면 공백·탭)로 칸을 나눈다(BOM 무시). 수로 못 읽는 줄·유한하지 않은 값·시간이 앞 줄보다 작은 줄·점 2 개 미만은 줄 번호와 함께 prepare 오류. `library_lookup`: `{ "kind": "library_lookup", "library_path": "./vibration_curves", "history_id": "vib_001" }` → `<library_path>/vib_001.csv`(확장자를 주면 그대로). 곡선 파일은 prepare(헤드 노드)에서 읽어 runner_config 에 점으로 적는다 — 계산 노드는 파일을 보지 않는다.
 
 `source_type` 별 핵심 입력:
 
 | `source_type` | 핵심 입력 | DOE 수 | 코드 근거 |
 |---|---|---|---|
-| `explicit_factors` | `explicit_factors`: `[[pid, factor], ...]` 또는 `{"part_factors": {pid: factor}}`, 선택 `case_name`(기본 `VIB_EXPLICIT`) | 1 | VibrationSource.py:324-417 |
-| `per_cap` | `per_cap`: `{"cap_pids": [...], "amplitude": 1.0}` | len(cap_pids) | VibrationSource.py:424-505 |
-| `circuit_group` | `circuit_group.circuits`: `{name: {"parts": [...], "amplitude": v}}` | 회로 수 | VibrationSource.py:507-594 |
+| `explicit_factors` | `explicit_factors`: `[[pid, factor], ...]` 또는 `{"part_factors": {pid: factor}}`, 선택 `case_name`(기본 `VIB_EXPLICIT`) | 1 | VibrationSource.py:565-664 |
+| `per_cap` | `per_cap`: `{"cap_pids": [...], "amplitude": 1.0}` | len(cap_pids) | VibrationSource.py:671-758 |
+| `circuit_group` | `circuit_group.circuits`: `{name: {"parts": [...], "amplitude": v}}` | 회로 수 | VibrationSource.py:760-1095 |
 | `curve_library` | `curve_library`: `{"library_path": "./vibration_curves", "histories": ["vib_001", ...](없으면 폴더의 *.csv 전부, 이름 차례), "parts": [pid, ...], "amplitude": 1.0}` 또는 `part_factors`, `t_col`·`v_col`·`skiprows`. 곡선마다 DOE 1 개(이름 `VIB_<history>`), 파트는 모든 DOE 가 같고 곡선은 DOE 마다 다르다 (runner_config 항목마다 그 곡선). `base_curve` 는 쓰지 않는다(⚠️). 곡선 수로 가드를 먼저 부른다(2026-11-28 A65) | 곡선 수 | VibrationSource._parse_curve_library |
 | `node_set` · `segment_set` | `node_set`(또는 `segment_set`): `{"cases": {이름: {"sets": [셋 번호, ...], "amplitude": 1.0}}}` — 덱의 `*SET_NODE`·`*SET_SEGMENT` 번호. 사례마다 DOE(`VIB_<이름>`), KMM `LoadTarget NodeSet`(*LOAD_NODE_SET, 절점마다 계수 ÷ 절점 수, DOF = direction)·`SegmentSet`(*LOAD_SEGMENT_SET_ID 압력, 계수 ÷ 넓이 — 면 법선 방향이라 direction 을 쓰지 않는다). 곡선은 대상 셋 하나의 합력(파트 대상 Force 와 같은 규약). `load_type` Force·`relative_mode` Explicit 만 — 셋 하중의 단위·가속도 규약은 사용자 결정 B13 전이다. runner_config 항목에 `load_target`(NodeSet·SegmentSet)이 더해지고 factors 의 번호가 셋 번호다(2026-11-28 A63) | 사례 수 | VibrationSource._parse_set_cases |
 | `cap_combination` | `cap_combination`: `{"cap_pool": [pid, ...], "select_k": k, "amplitude": 1.0}` (최상위 `cap_pool`·`select_k` 도 받음). 조합 차례 = `itertools.combinations(cap_pool, k)`, 이름 `VIB_COMB_<pid>-<pid>-…`(80 자를 넘으면 `VIB_COMB_<번호>`). 조합 수를 먼저 세어 `[VIB] cap_combination: C(n, k) = N 조합` 한 줄을 찍고 가드를 부른다 — 넘으면 조합을 만들지 않는다(2026-11-28 A61) | C(len(cap_pool), select_k) | VibrationSource._parse_cap_combination |
 
 DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 500 + prepare ⚠️ 한 줄)를 넘으면 prepare 가 runner_config 를 쓰지 않고 종료 코드 2 로 멈춘다(2026-11-28 A83, 사용자 결정 B12 — DECISIONS_OPEN Q8 의 「명시 강제」를 바꿈). 그대로 낼 것이면 `KooChainRun prepare --yes`(⚠️ `[DOE Guard]` 한 줄 뒤 계속) — `--yes` 없이 stdin 이 터미널이면 한 번 묻고(기본 N), 잡·MCP·파이프처럼 터미널이 아니면 묻지 않고 멈춘다(2026-11-28 A61). prepare 는 소스마다 `[VIB] <source_type>: DOE N 개 × 스텝 S (상한 …)` 미리보기 한 줄을 찍는다.
 
-#### VIBRATION용 `simulation_params.vibration` (CumulativeScenarioRunner.py:1346-1385)
+#### VIBRATION용 `simulation_params.vibration` (CumulativeScenarioRunner.py:2448-2490)
 
-대부분의 진동 인자(direction/load_type/relative_mode/load_curve/part_factors)는 `vibration_source` 파싱 결과(`doe_vibrations` 카탈로그)에서 가져온다. `simulation_params.vibration` 은 전역 fallback 으로만 사용되며 우선순위는 `params(step별) > doe_vibrations > vibration` 이다 (CumulativeScenarioRunner.py:1360-1367).
+대부분의 진동 인자(direction/load_type/relative_mode/load_curve/part_factors)는 `vibration_source` 파싱 결과(`doe_vibrations` 카탈로그)에서 가져온다. `simulation_params.vibration` 은 전역 fallback 으로만 사용되며 우선순위는 `params(step별) > doe_vibrations > vibration` 이다 (CumulativeScenarioRunner.py:2465-2472).
 
 ### 2-7. THERM 모드 필드
 
@@ -397,15 +397,15 @@ DOE 상한 — 진동 DOE 수가 `environment.max_doe_count`(없으면 기본 50
 | 필드 | 기본값 | 의미 | 코드 근거 |
 |---|---|---|---|
 | `enabled` | false | 후처리 셸 자동 실행 여부 (셸 자체는 항상 생성) | PostprocessShellGenerator.py:13-14 |
-| `sif_path` | `/opt/apptainers/...`(DEFAULT_SIF_PATH) | SmartTwinPostprocessor.sif 경로 | PostprocessShellGenerator.py:75, 157, 255 |
+| `sif_path` | `/opt/apptainers/...`(DEFAULT_SIF_PATH) | SmartTwinPostprocessor.sif 경로 | PostprocessShellGenerator.py:440, 157, 255 |
 | `auto_deep` | false | per-job deep_report 자동 실행 | PostprocessShellGenerator.py:14 |
 | `auto_deep_mode` | — | deep 실행 방식 (예: `inline`) | 예제(impact_cylinder_8pi.json:79) |
 | `auto_sphere` | false | sphere 종합 리포트 자동 실행 | PostprocessShellGenerator.py:14 |
 | `auto_impact` | — | impact 종합 리포트 자동 실행 | 예제(impact_cylinder_8pi.json:81) |
-| `delete_d3plot_after_deep` | false | deep 성공 후 d3plot 삭제(디스크 절약) | PostprocessShellGenerator.py:93-95 |
+| `delete_d3plot_after_deep` | false | deep 성공 후 d3plot 삭제(디스크 절약) | PostprocessShellGenerator.py:461-463 |
 | `deep_extra_args` | — | koo_deep_report 명령에 추가 인자 | PostprocessShellGenerator.py:18 |
 | `sphere_extra_args` | — | koo_sphere_report 추가 인자 | PostprocessShellGenerator.py:19 |
-| `impact_extra_args` | — | koo_impact_report 추가 인자 | PostprocessShellGenerator.py:20 |
+| `impact_extra_args` | — | koo_impact_report 추가 인자 | PostprocessShellGenerator.py:22 |
 
 ---
 
@@ -555,17 +555,17 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 
 ## 4. 동작 원리 (코드 근거)
 
-1. `prepare` 진입 시 `user_config.get("mode")` 로 분기: `part_validation`(KooChainRun:377) / `drop_weight_impact`(KooChainRun:383) / 그 외 cumulative(KooChainRun:389).
-2. cumulative 경로에서 `CumulativeDesigner(user_config, scenario_dir=...).parse_user_config()` 가 최상위 키를 읽는다 — `environment`(CumulativeDesigner.py:126), `scenarios`(:136), `simulation_params`(:144), `postprocess`(:147).
-3. 각 시나리오는 `_process_scenario` 에서 `cumulative.mode_sequence` 를 파싱(`_parse_mode_sequence`, :610-625)하여 모드 집합을 판별하고 분기한다 (:185-211). 우선순위는 VIBRATION → THERM → IMPACT → DROP.
+1. `prepare` 진입 시 `user_config.get("mode")` 로 분기: `part_validation`(KooChainRun:841) / `drop_weight_impact`(KooChainRun:847) / 그 외 cumulative(KooChainRun:389).
+2. cumulative 경로에서 `CumulativeDesigner(user_config, scenario_dir=...).parse_user_config()` 가 최상위 키를 읽는다 — `environment`(CumulativeDesigner.py:148), `scenarios`(:161), `simulation_params`(:169), `postprocess`(:173).
+3. 각 시나리오는 `_process_scenario` 에서 `cumulative.mode_sequence` 를 파싱(`_parse_mode_sequence`, :1103-1118)하여 모드 집합을 판별하고 분기한다 (:237-267). 우선순위는 VIBRATION → THERM → IMPACT → DROP.
 4. 모드별 처리:
-   - DROP: `angle_source`→각도 목록, `tolerance`→DOE 확장, `angle_mixing`→step 간 각도 조합 (`_process_drop_scenario`, :258-).
-   - IMPACT: `position_source`→충격 위치 목록(`parse_position_source`), 각 위치 1 DOE (`_process_impact_scenario`, :355-408). bbox 미지정 시 모델 bbox 자동 계산 (:367).
-   - VIBRATION: `vibration_source`→`VibrationLoadSpec`, `doe_factors_list` 길이만큼 DOE (`_process_vibration_scenario`, :410-501).
-   - THERM: `thermal_conditions` 개수만큼 DOE (`_process_thermal_scenario`, :213-256).
-5. `save_runner_config` 가 결과를 `runner_config.json` 으로 직렬화한다. `environment`/`simulation_params`/`postprocess` 는 조건부로 그대로 복사되고(:825-829), VIBRATION 은 `doe_vibrations` 카탈로그가 추가된다(:776-793).
-6. 실행 단계에서 `CumulativeScenarioRunner` 가 step 별 KooMeshModifier 입력(`config_content`)을 모드 분기로 생성한다 — DROP(:1175-1194), IMPACT(:1196-1280), THERM(:1282-1327), VIBRATION(:1329-). 이때 `simulation_params.*` 의 기본값이 적용된다.
-7. `ApptainerWrapper` 가 `environment` 의 SIF/bind/env/tmpdir 를 읽어 KooMeshModifier·LS-DYNA 명령을 Apptainer 로 래핑한다 (CumulativeScenarioRunner.py:113-145).
+   - DROP: `angle_source`→각도 목록, `tolerance`→DOE 확장, `angle_mixing`→step 간 각도 조합 (`_process_drop_scenario`, :585-).
+   - IMPACT: `position_source`→충격 위치 목록(`parse_position_source`), 각 위치 1 DOE (`_process_impact_scenario`, :700-772). bbox 미지정 시 모델 bbox 자동 계산 (:720).
+   - VIBRATION: `vibration_source`→`VibrationLoadSpec`, `doe_factors_list` 길이만큼 DOE (`_process_vibration_scenario`, :823-932).
+   - THERM: `thermal_conditions` 개수만큼 DOE (`_process_thermal_scenario`, :350-447).
+5. `save_runner_config` 가 결과를 `runner_config.json` 으로 직렬화한다. `environment`/`simulation_params`/`postprocess` 는 조건부로 그대로 복사되고(:825-829), VIBRATION 은 `doe_vibrations` 카탈로그가 추가된다(:1354-1373).
+6. 실행 단계에서 `CumulativeScenarioRunner` 가 step 별 KooMeshModifier 입력(`config_content`)을 모드 분기로 생성한다 — DROP(:2094-2122), IMPACT(:2124-2282), THERM(:2284-2429), VIBRATION(:1329-). 이때 `simulation_params.*` 의 기본값이 적용된다.
+7. `ApptainerWrapper` 가 `environment` 의 SIF/bind/env/tmpdir 를 읽어 KooMeshModifier·LS-DYNA 명령을 Apptainer 로 래핑한다 (CumulativeScenarioRunner.py:284-338).
 
 ---
 
@@ -574,7 +574,7 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 - **단위 일관성**: 모든 dimensional 입력(치수, height, mesh_size, density, youngs_modulus, base_curve.points 등)은 deck(model.k) 단위계와 반드시 일치해야 한다. KooMeshModifier 는 무변환으로 그대로 카드에 기록한다 (Examples 주석: drop_attitude_example.json:2, impact_example.json:2).
 - **라이선스 서버**: `LSTC_LICENSE_SERVER` 에 `localhost` 지정 금지. 컴퓨트 노드에서 sbatch 실행 시 localhost = 컴퓨트 노드가 되어 라이선스 획득에 실패한다. 헤드노드 IP 를 명시할 것 (MEMORY.md 기재 / 예제 IP 사용).
 - **두 가지 스키마 공존**: 최상위 `mode == "drop_weight_impact"` 인 파일(예: Examples/drop_weight_impact/scenario.json)은 본 cumulative 스키마와 **다른 키 구조**(`model_file`, `output_dir`, `simulation_params.impactor`, `simulation_params.locations` 등)를 사용한다. 7장 참조.
-- **VIBRATION 범위**: `base_curve.kind` 는 `inline`·`csv`(`csv_file`)·`library_lookup` (sine·analytic 등은 없음 — 2026-11-28 A65). `load_type` 은 `Force`/`Acceleration` 만 허용 (VibrationSource.py:357-360).
+- **VIBRATION 범위**: `base_curve.kind` 는 `inline`·`csv`(`csv_file`)·`library_lookup` (sine·analytic 등은 없음 — 2026-11-28 A65). `load_type` 은 `Force`/`Acceleration` 만 허용 (VibrationSource.py:599-602).
 - **혼합 mode_sequence**: `mode_sequence` 에 VIBRATION(또는 VIB)이 하나라도 있으면 Designer 는 시퀀스 전체를 진동 처리로 보낸다(`CumulativeDesigner` 의 모드 분기 차례는 VIB > THERM > IMPACT > REMAP 만 > DROP, 코드 주석은 혼합 정책을 「P2 에서 결정」 으로 남겨 둠). 진동 처리는 `vibration_source` 만 읽으므로 DOE 수는 진동 케이스 수가 되고 `angle_source`·`tolerance`·`cumulative.angle_mixing`·`part_doe`·`position_source`·`thermal_conditions` 는 쓰이지 않는다. 같은 시퀀스의 DROP 스텝은 자세 0/0/0(조건 이름은 진동 케이스 이름)으로 떨어지고 IMPACT 스텝 충격 위치는 러너 기본 (0,0) 이다 — `["DROP","VIBRATION"]`·`["VIBRATION","DROP"]` 에 피보나치 26 점을 줘 prepare 하면 DOE 1 개, DROP 스텝 설정은 `EulerRolling,0.0`·`EulerPitching,0.0` 이었다(2026-12-12 Designer·러너 `_create_step_config` 직접 호출). 진동과 다른 모드를 한 시나리오에 섞지 말 것 — 섞음을 허용할지 막을지는 정해지지 않았고(동작은 그대로), prepare·validate-scenario 가 한 줄로 알린다(2026-12-12 A224): `[VIB] mode_sequence [...] 에 진동(VIBRATION)과 다른 모드(DROP)가 섞여 있다 — 진동 처리가 시퀀스 전체를 맡아 DOE 는 진동 케이스뿐이고 DROP 스텝 자세는 0/0/0 이다. 쓰지 않는 키: angle_source …`. 위 키 가운데 시나리오에 적힌 것이 있으면 🔴, 없으면 ⚠️(낙하·충격 스텝 기본값만), REMAP 만 섞이면 빠지는 것이 없어 알리지 않는다. runner_config·종료 코드는 그대로다.
 - **`time_limit` 필드**: `KooChainRun submit` 의 `#SBATCH --time` 은 `--time-limit` > `environment.time_limit` > `24:00:00` 차례로 정한 **DOE 당** 예산에 스텝·DR 배율(1 + (스텝 수 − 1) × (DR 이면 2, 아니면 1), `_step_dr_time_factor`) 또는 종료 시간 표 배율(2-4 절 `endtime_presim`)을 곱하고 파티션 최대에서 자른 값이다. `--sequential` 은 한 노드에 몰린 DOE 수(표가 있으면 슬롯 배율 합)만큼 더 곱한다. 예전 판이 견준 `SlurmSubmitter.py` 의 `timeout*2` 는 KooChainRun 명령이 부르지 않는 옛 단독 도구의 계산이라 이 경로와 섞이지 않는다(`tests/test_pre_deferred_c5.py` 의 `A101_LEGACY`).
 
@@ -591,7 +591,7 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 
 ## 7. 부록 — `mode: drop_weight_impact` 별도 스키마
 
-최상위 `mode == "drop_weight_impact"` 이면 cumulative 와 다른 워크플로우(`DropWeightImpactWorkflow.prepare_drop_weight_impact`)로 처리된다 (KooChainRun:383-385). 아래는 Examples/drop_weight_impact/scenario.json 에서 발췌한 최상위/주요 키이다.
+최상위 `mode == "drop_weight_impact"` 이면 cumulative 와 다른 워크플로우(`DropWeightImpactWorkflow.prepare_drop_weight_impact`)로 처리된다 (KooChainRun:847-849). 아래는 Examples/drop_weight_impact/scenario.json 에서 발췌한 최상위/주요 키이다.
 
 | 키 | 의미 |
 |---|---|

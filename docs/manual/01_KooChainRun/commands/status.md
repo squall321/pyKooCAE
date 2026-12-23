@@ -6,7 +6,7 @@
 
 핵심 동작은 Slurm 큐(`squeue -u $USER`) 출력을 표시하는 것이며, 선택적으로 `runner_config.json` 경로를 인자로 받아 해당 설정 파일의 존재 여부를 확인한다.
 
-서브파서 정의상 description 은 "Monitor progress of running simulations" 이다 (KooChainRun:148). `runner_config.json` 을 주면 DOE·단계마다 상태를 세어 요약한다(KC-06 — `Runner/CampaignStatus.py`, 2026-11-17 `1fc00af9`). 예전 판의 「상세 진행률 미구현(플레이스홀더)」·「`--watch` 무동작」 은 낡은 표기다.
+서브파서 정의상 description 은 "Monitor progress of running simulations" 이다 (KooChainRun:174). `runner_config.json` 을 주면 DOE·단계마다 상태를 세어 요약한다(KC-06 — `Runner/CampaignStatus.py`, 2026-11-17 `1fc00af9`). 예전 판의 「상세 진행률 미구현(플레이스홀더)」·「`--watch` 무동작」 은 낡은 표기다.
 
 ---
 
@@ -14,7 +14,7 @@
 
 | 인자 / 옵션 | 형식 | 필수 여부 | 기본값 | 설명 | 코드 근거 |
 |---|---|---|---|---|---|
-| `config` | 위치 인자 (positional), `nargs='?'` | 선택 | 없음 (생략 가능) | `runner_config.json` 파일 경로. 생략 가능 | KooChainRun:150-154 |
+| `config` | 위치 인자 (positional), `nargs='?'` | 선택 | 없음 (생략 가능) | `runner_config.json` 파일 경로. 생략 가능 | KooChainRun:176-180 |
 | `--watch` | 플래그 (`action='store_true'`) | 선택 | `False` | 화면을 지우고 60초마다 다시 찍는다(Ctrl+C 로 끝). 2026-06-19 `3e27e8af` 부터 동작 | `cmd_status` 의 `while` 루프 |
 | `--csv [경로]` | 선택 값 (`nargs='?'`) | 선택 | 없음 | DOE·단계별 상태 표 `doe_status.csv` 를 쓴다. 경로를 안 주면 `<output_dir>/doe_status.csv` (KC-06) | `Runner/CampaignStatus.write_csv` |
 
@@ -29,7 +29,7 @@ status_parser = subparsers.add_parser(
     description='Monitor progress of running simulations'
 )
 ```
-(KooChainRun:145-149)
+(KooChainRun:171-175)
 
 > 참고: `--watch` 는 `cmd_status` 가 `getattr(args, 'watch', False)` 로 읽어, 켜면 화면을 지우고 60초마다 큐·상태를 다시 찍는다(2026-06-19 `3e27e8af` — 그 전엔 플래그만 있고 읽는 곳이 없었다).
 
@@ -92,17 +92,17 @@ Commands:
 
 ## 4. 동작 원리 (코드 근거)
 
-`cmd_status(args)` (KooChainRun:1985) 의 실행 흐름:
+`cmd_status(args)` (KooChainRun:3298) 의 실행 흐름:
 
 1. **헤더 출력**: "KooChainRun - Execution Status" 배너를 출력한다 (KooChainRun:1987-1990).
-2. **Slurm 큐 조회**: `os.system("squeue -u $USER")` 를 직접 호출하여 현재 사용자의 Slurm 작업 목록을 그대로 표준 출력에 흘려보낸다 (KooChainRun:1993-1996). 즉 큐 상태는 셸 명령 출력을 그대로 보여주는 방식이다.
-3. **config 처리 분기** (KooChainRun:1998-2005):
+2. **Slurm 큐 조회**: `os.system("squeue -u $USER")` 를 직접 호출하여 현재 사용자의 Slurm 작업 목록을 그대로 표준 출력에 흘려보낸다 (KooChainRun:3311-3314). 즉 큐 상태는 셸 명령 출력을 그대로 보여주는 방식이다.
+3. **config 처리 분기** (KooChainRun:3316-3340):
    - `args.config` 가 주어지면 `Path(args.config).resolve()` 로 절대경로화한다 (KooChainRun:1999).
    - 파일이 존재하면 `runner_config.json` 과 옆의 `jobs.json`(있으면)을 읽어 `CampaignStatus.campaign_status` 로 DOE·단계별 상태를 세고 `summary_lines` 를 찍는다. `--csv` 면 `write_csv` 로 표를 쓴다(KC-06).
    - 파일이 없으면 경고 `⚠️  Warning: Config file not found: <경로>` 를 출력한다 (KooChainRun:2004-2005).
-4. **수동 명령 안내**: 사용자가 직접 활용할 수 있는 보조 명령(`squeue`, `scancel`, `find ... -name '*.lock'`)을 안내한다 (KooChainRun:2008-2011).
+4. **수동 명령 안내**: 사용자가 직접 활용할 수 있는 보조 명령(`squeue`, `scancel`, `find ... -name '*.lock'`)을 안내한다 (KooChainRun:3343-3346).
 
-커맨드 디스패치는 `args.command == 'status'` 일 때 `cmd_status(args)` 를 호출한다 (KooChainRun:330-331).
+커맨드 디스패치는 `args.command == 'status'` 일 때 `cmd_status(args)` 를 호출한다 (KooChainRun:545-546).
 
 > 주목할 점: config 를 주면 `runner_config.json`·`jobs.json`·`simulation_index(_doe_NNN).json`·런 폴더 기록을 읽어 상태를 센다(아무것도 쓰지 않는다 — `--csv` 표만 쓴다). `--watch` 면 60초마다 되풀이한다.
 

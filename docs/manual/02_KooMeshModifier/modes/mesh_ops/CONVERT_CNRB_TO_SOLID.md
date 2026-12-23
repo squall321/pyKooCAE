@@ -11,7 +11,7 @@
 - 기존(원래 CNRB가 묶던) 노드와 새 실린더를 `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`로 연결한다.
 - 원본 CNRB 카드와 그 중심(PNODE) 노드를 삭제한다.
 
-근거: 입력 트리거 등록부 `KooMeshModifier.py:291-293`, dispatch 분기 `KooMeshModifier.py:2837-2839`, 옵션 파서 `KooMeshModifier.py:821-873`, 핸들러 `KooMeshModifier.py:2565-2567`, 실제 동작 `KooDynaAdvancedModification.py:5224-5568`.
+근거: 입력 트리거 등록부 `KooMeshModifier.py:406-408`, dispatch 분기 `KooMeshModifier.py:3694-3696`, 옵션 파서 `KooMeshModifier.py:1007-1063`, 핸들러 `KooMeshModifier.py:3351-3353`, 실제 동작 `KooDynaAdvancedModification.py:7509-7863`.
 
 ## 2. 입력 옵션·인자
 
@@ -21,26 +21,26 @@
 
 | 항목 | 값 | 설명 | 근거 |
 |------|-----|------|------|
-| 키워드 토큰 | `convert_cnrb_to_solid` | `*Mode` 블록 내 한 줄로 작성 (대소문자 무시) | `KooMeshModifier.py:291` |
-| `<modeID>` | 정수 | 토큰 다음 콤마로 구분된 모드 ID. 옵션 블록과 매칭됨 | `KooMeshModifier.py:292-293` |
+| 키워드 토큰 | `convert_cnrb_to_solid` | `*Mode` 블록 내 한 줄로 작성 (대소문자 무시) | `KooMeshModifier.py:406` |
+| `<modeID>` | 정수 | 토큰 다음 콤마로 구분된 모드 ID. 옵션 블록과 매칭됨 | `KooMeshModifier.py:407-408` |
 
 ### 2-2. `**ConvertCNRBtoSolid` 옵션 블록
 
-옵션 라인 형식은 `키,값` 이며, 매칭은 키 문자열의 부분일치(대소문자 무시)로 이루어진다. `**end` 또는 빈 줄을 만나면 블록이 종료된다(`KooMeshModifier.py:835-841`).
+옵션 라인 형식은 `키,값` 이며, 매칭은 키 문자열의 부분일치(대소문자 무시)로 이루어진다. `**end` 또는 빈 줄을 만나면 블록이 종료된다(`KooMeshModifier.py:1022-1028`).
 
 | 옵션 | 형식 | 기본값 | 설명 | 근거 |
 |------|------|--------|------|------|
-| 블록 헤더 | `**ConvertCNRBtoSolid,<modeID>` | — | `<modeID>`는 `*Mode`에서 등록한 ID와 일치해야 함 | `KooMeshModifier.py:821-823` |
-| `ALL` | `ALL,<True\|False>` | `True` | 대상 선택 방식. `True`면 모델 내 모든 CNRB를 변환. `false`(문자열 비교, 대소문자 무시)일 때만 `False` | `KooMeshModifier.py:825, 842-844`; `KooDynaAdvancedModification.py:5244-5247` |
-| `CNRB_IDs` | `CNRB_IDs,<id1>,<id2>,...` | `[]` | `ALL,False`일 때 변환할 CNRB ID 목록 | `KooMeshModifier.py:845-847`; `KooDynaAdvancedModification.py:5247` |
-| `E` | `E,<value>` | `200000000000` | 생성 실린더 `*MAT_ELASTIC`의 영률 | `KooMeshModifier.py:827, 848-850`; `KooDynaAdvancedModification.py:5234, 5255` |
-| `PR` | `PR,<value>` | `0.3` | 푸아송비 | `KooMeshModifier.py:828, 851-853`; `KooDynaAdvancedModification.py:5234` |
-| `RHO` | `RHO,<value>` | `7850` | 밀도 | `KooMeshModifier.py:829, 854-856`; `KooDynaAdvancedModification.py:5235` |
-| `RadiusScale` | `RadiusScale,<value>` | `0.999` | 추정 반경에 곱하는 스케일. 실린더 외경을 원본보다 약간 작게 만들어 tied 접촉 관통을 방지 | `KooMeshModifier.py:830, 857-859`; `KooDynaAdvancedModification.py:5236, 5441` |
-| `NumCircumNodes` | `NumCircumNodes,<int>` | `0` | 원주 방향 노드 수. `0`이면 자동 결정(레벨별 최대 노드 수와 6 중 큰 값). 내부적으로 4의 배수로 반올림됨 | `KooMeshModifier.py:831, 860-862`; `KooDynaAdvancedModification.py:5237, 5377-5380, 5401-5403` |
-| `AxisDirection` | `AxisDirection,<Auto\|X\|Y\|Z>` | `Auto` | 실린더 축 방향. `Auto`는 노드 분포 PCA(최대 분산 방향) 사용 | `KooMeshModifier.py:832, 863-865`; `KooDynaAdvancedModification.py:5238, 5299-5311` |
-| `InnerRadiusRatio` | `InnerRadiusRatio,<value>` | `0.3` | O-grid 코어(중앙 사각 격자) 크기 비율 | `KooMeshModifier.py:833, 866-868`; `KooDynaAdvancedModification.py:5239, 5405` |
-| `ZTolerance` | `ZTolerance,<value>` | `0.01` | 축 방향(Z) 레벨 그룹화 허용오차(mm) | `KooMeshModifier.py:834, 869-871`; `KooDynaAdvancedModification.py:5240, 5325` |
+| 블록 헤더 | `**ConvertCNRBtoSolid,<modeID>` | — | `<modeID>`는 `*Mode`에서 등록한 ID와 일치해야 함 | `KooMeshModifier.py:1007-1009` |
+| `ALL` | `ALL,<True\|False>` | `True` | 대상 선택 방식. `True`면 모델 내 모든 CNRB를 변환. `false`(문자열 비교, 대소문자 무시)일 때만 `False` | `KooMeshModifier.py:1011, 842-844`; `KooDynaAdvancedModification.py:7529-7532` |
+| `CNRB_IDs` | `CNRB_IDs,<id1>,<id2>,...` | `[]` | `ALL,False`일 때 변환할 CNRB ID 목록 | `KooMeshModifier.py:1032-1034`; `KooDynaAdvancedModification.py:7532` |
+| `E` | `E,<value>` | `200000000000` | 생성 실린더 `*MAT_ELASTIC`의 영률 | `KooMeshModifier.py:1013, 848-850`; `KooDynaAdvancedModification.py:7519, 5255` |
+| `PR` | `PR,<value>` | `0.3` | 푸아송비 | `KooMeshModifier.py:1014, 851-853`; `KooDynaAdvancedModification.py:7519` |
+| `RHO` | `RHO,<value>` | `7850` | 밀도 | `KooMeshModifier.py:1015, 854-856`; `KooDynaAdvancedModification.py:7520` |
+| `RadiusScale` | `RadiusScale,<value>` | `0.999` | 추정 반경에 곱하는 스케일. 실린더 외경을 원본보다 약간 작게 만들어 tied 접촉 관통을 방지 | `KooMeshModifier.py:1016, 857-859`; `KooDynaAdvancedModification.py:7521, 5441` |
+| `NumCircumNodes` | `NumCircumNodes,<int>` | `0` | 원주 방향 노드 수. `0`이면 자동 결정(레벨별 최대 노드 수와 6 중 큰 값). 내부적으로 4의 배수로 반올림됨 | `KooMeshModifier.py:1017, 860-862`; `KooDynaAdvancedModification.py:7522, 5377-5380, 5401-5403` |
+| `AxisDirection` | `AxisDirection,<Auto\|X\|Y\|Z>` | `Auto` | 실린더 축 방향. `Auto`는 노드 분포 PCA(최대 분산 방향) 사용 | `KooMeshModifier.py:1018, 863-865`; `KooDynaAdvancedModification.py:7523, 5299-5311` |
+| `InnerRadiusRatio` | `InnerRadiusRatio,<value>` | `0.3` | O-grid 코어(중앙 사각 격자) 크기 비율 | `KooMeshModifier.py:1019, 866-868`; `KooDynaAdvancedModification.py:7524, 5405` |
+| `ZTolerance` | `ZTolerance,<value>` | `0.01` | 축 방향(Z) 레벨 그룹화 허용오차(mm) | `KooMeshModifier.py:1020, 869-871`; `KooDynaAdvancedModification.py:7525, 5325` |
 | `RTolerance` | `RTolerance,<value>` | `0.5` | 반경 방향 클러스터링 허용오차 | `KooMeshModifier.py` 의 `**convertcnrbtosolid` 파서(`rtolerance` 분기); `ConvertCNRBtoSolidCylinder` 의 `option.get("RTolerance", 0.5)` |
 
 `RTolerance` 는 파서가 읽어 동작 코드로 넘긴다(도움말 `ZTolerance / RTolerance` 와 같다). 2026-06-19 `3e27e8af` 전에는 파서 분기가 없어 늘 기본값 `0.5` 였다.
@@ -74,7 +74,7 @@ ZTolerance,0.1
 
 `NonUniform` 예제(`ConvertCNRBtoSolid_NonUniform/step_config.txt`)는 거의 동일하나 `NumCircumNodes,0`(자동), `ZTolerance,0.5` 로 설정되어 있다.
 
-> 참고: 블록 종료 토큰을 `**EndConvertCNRBtoSolid`로 적어도 파서는 `**end` 부분일치로 종료를 인식한다(`KooMeshModifier.py:840`).
+> 참고: 블록 종료 토큰을 `**EndConvertCNRBtoSolid`로 적어도 파서는 `**end` 부분일치로 종료를 인식한다(`KooMeshModifier.py:1027`).
 
 ### 3-2. 원본 .k의 CNRB 블록 (변환 대상)
 
@@ -104,7 +104,7 @@ $MESHMOD step_config.txt
 
 ### 3-4. 출력
 
-`*Inputfile`의 베이스 이름에 접미사 `_cnrb2solid`가 붙은 .k 파일이 생성된다(예: `sample_cnrb_cnrb2solid.k`). 접미사는 dispatch 단계에서 `additionalword += "_cnrb2solid"`로 결정된다(`KooMeshModifier.py:2839`).
+`*Inputfile`의 베이스 이름에 접미사 `_cnrb2solid`가 붙은 .k 파일이 생성된다(예: `sample_cnrb_cnrb2solid.k`). 접미사는 dispatch 단계에서 `additionalword += "_cnrb2solid"`로 결정된다(`KooMeshModifier.py:3696`).
 
 출력 `sample_cnrb_cnrb2solid.k`에서 확인되는 결과 카드:
 
@@ -125,14 +125,14 @@ ConvertCNRBtoSolidCylinder: 1 CNRBs to convert
 ConvertCNRBtoSolidCylinder completed
 ```
 
-> 주의: 위 로그는 이전 버전에서 생성된 것으로, 현재 코드의 hexa 개수 출력 문구는 `Total: {n} hexa elements for CNRB {id}` 형식이다(`KooDynaAdvancedModification.py:5545`). 동작 의미(생성 개수)는 동일하다.
+> 주의: 위 로그는 이전 버전에서 생성된 것으로, 현재 코드의 hexa 개수 출력 문구는 `Total: {n} hexa elements for CNRB {id}` 형식이다(`KooDynaAdvancedModification.py:7840`). 동작 의미(생성 개수)는 동일하다.
 
 ## 4. 동작 원리
 
-핸들러 `GenerateConvertCNRBtoSolid`(`KooMeshModifier.py:2565-2567`)는 옵션 dict를 그대로 `advancedModification.ConvertCNRBtoSolidCylinder(option)`에 전달한다. 핵심 로직(`KooDynaAdvancedModification.py:5224-5568`)은 다음 순서로 동작한다.
+핸들러 `GenerateConvertCNRBtoSolid`(`KooMeshModifier.py:3351-3353`)는 옵션 dict를 그대로 `advancedModification.ConvertCNRBtoSolidCylinder(option)`에 전달한다. 핵심 로직(`KooDynaAdvancedModification.py:7509-7863`)은 다음 순서로 동작한다.
 
-1. **대상 CNRB 수집** — `ALL=True`면 전체 CNRB, 아니면 `CNRB_IDs` 목록을 대상으로 한다 (`KooDynaAdvancedModification.py:5242-5251`). 대상이 없으면 종료.
-2. **공통 section/material 생성** — `*SECTION_SOLID`(`CreateSolidSection`)와 `*MAT_ELASTIC`(`CreateElasticMaterial`, `RHO/E/PR` 사용)를 1회 생성해 모든 변환에 공유 (`KooDynaAdvancedModification.py:5254-5255`).
+1. **대상 CNRB 수집** — `ALL=True`면 전체 CNRB, 아니면 `CNRB_IDs` 목록을 대상으로 한다 (`KooDynaAdvancedModification.py:7527-7536`). 대상이 없으면 종료.
+2. **공통 section/material 생성** — `*SECTION_SOLID`(`CreateSolidSection`)와 `*MAT_ELASTIC`(`CreateElasticMaterial`, `RHO/E/PR` 사용)를 1회 생성해 모든 변환에 공유 (`KooDynaAdvancedModification.py:7539-7540`).
 3. **노드 수집 / 중심 결정** — CNRB의 노드셋(`nsid`)에서 노드를 모은다. 노드 3개 미만이면 skip (`5269-5278`). 중심은 PNODE가 있으면 그 좌표, 없으면 노드 무게중심 (`5280-5296`).
 4. **축 방향 결정** — `Auto`면 노드 분포 공분산의 최대 고유값 방향(PCA)을 축으로, `X/Y/Z`면 해당 단위벡터를 사용 (`5298-5311`).
 5. **원통좌표 변환** — 각 노드를 (R, θ, Z_local)로 변환 (`5313-5322`).
@@ -143,23 +143,23 @@ ConvertCNRBtoSolidCylinder completed
 10. **O-grid hexa 메시 생성** — `InnerRadiusRatio`로 코어 사각 격자를 만들고, `R_max·RadiusScale`까지 동심 링을 쌓아 코어+링 hexa 요소를 Z 레이어별로 생성한다. 각 Z 구간의 로컬 R 한도를 넘는 링은 생략(비균일 형상 대응) (`5390-5545`).
 11. **Tied 접촉 생성** — 원본 노드들을 노드셋으로 묶어 새 실린더 파트와 `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`로 연결 (`5547-5556`).
 12. **CNRB/중심노드 삭제** — 원본 CNRB 카드 삭제, PNODE가 있으면 중심 노드도 삭제 (`5558-5565`).
-13. 최종적으로 `SyncronizeMaxID()` 호출 후 종료 (`5567-5568`). 이후 dispatch에서 `WriteModifiedFile(additionalword)`로 결과 .k를 기록한다 (`KooMeshModifier.py:2837-2839, 2886-2888`).
+13. 최종적으로 `SyncronizeMaxID()` 호출 후 종료 (`5567-5568`). 이후 dispatch에서 `WriteModifiedFile(additionalword)`로 결과 .k를 기록한다 (`KooMeshModifier.py:3694-3696, 2886-2888`).
 
 ## 5. 주의사항·한계
 
-- **대상 형상**: 본 모드는 CNRB 노드 분포가 **원통(실린더) 형상**임을 가정한다. 단면을 O-grid(butterfly) hexa로 메싱하므로 비원통/판상 분포에는 적합하지 않다 (`KooDynaAdvancedModification.py:5313-5403`).
+- **대상 형상**: 본 모드는 CNRB 노드 분포가 **원통(실린더) 형상**임을 가정한다. 단면을 O-grid(butterfly) hexa로 메싱하므로 비원통/판상 분포에는 적합하지 않다 (`KooDynaAdvancedModification.py:7598-7688`).
 - **skip 조건**: 노드 3개 미만(`5276`), Z 레벨 2개 미만(`5337`), 유효 실린더 체인 없음(`5372`)일 경우 해당 CNRB는 변환되지 않고 건너뛴다. 노드셋(`nsid`)을 찾지 못해도 skip된다(`5270-5272`).
 - **재료/단면 공유**: 모든 변환 대상이 동일한 `*MAT_ELASTIC`/`*SECTION_SOLID`를 공유한다. CNRB별 개별 재료 지정은 불가 (`5254-5255`).
 - **PID 재사용**: 신규 실린더 파트가 원본 CNRB의 PID를 그대로 사용한다(R16 CNRB PID 는 파트 번호 공간이다). PID 가 비었거나(0) 덱의 다른 파트(`*PART`·강체·IGA 파트)·앞서 만든 실린더 파트와 겹치면 새 파트 번호(덱의 파트·CNRB·강체벽 표시 파트 번호 다음)로 만들고 ⚠️ 한 줄을 낸다 — 2026-12-12(미룬 일 A219) 전에는 같은 번호의 파트를 덮어 그 파트가 요소째 종료 코드 0 으로 사라지거나 PID 0 파트가 생겼다 (`ConvertCNRBtoSolidCylinder` 의 「Part 생성 (CNRB PID 재사용)」).
 - **`RTolerance`**: 위 2절 표대로 `RTolerance,<값>` 으로 조정한다(2026-06-19 `3e27e8af` 부터).
 - **단위계**: `ZTolerance`/`RadiusScale` 등은 모델 단위(주석상 mm 가정)를 따른다. 단위가 다르면 그룹화/스케일이 부적절해질 수 있다 (`5240`).
-- **`E` 키 파싱**: `E` 옵션은 `line.lower().startswith("e,")`로 매칭한다(`KooMeshModifier.py:848`). 다른 옵션 키가 `e,`로 시작하지 않으므로 충돌은 없으나, 키 표기는 정확히 `E,`로 시작해야 한다.
+- **`E` 키 파싱**: `E` 옵션은 `line.lower().startswith("e,")`로 매칭한다(`KooMeshModifier.py:1035`). 다른 옵션 키가 `e,`로 시작하지 않으므로 충돌은 없으나, 키 표기는 정확히 `E,`로 시작해야 한다.
 
 ## 6. 개발 현황
 
 **구현됨.**
 
 근거:
-- 입력 트리거가 `modeList`에 정식 등록되어 있고(`KooMeshModifier.py:291-293`), dispatch 분기(`KooMeshModifier.py:2837-2839`)와 핸들러(`KooMeshModifier.py:2565-2567`)가 존재한다.
-- 옵션 파서(`KooMeshModifier.py:821-873`)와 핵심 동작 로직(`KooDynaAdvancedModification.py:5224-5568`)이 모두 완전히 구현되어 있다.
+- 입력 트리거가 `modeList`에 정식 등록되어 있고(`KooMeshModifier.py:406-408`), dispatch 분기(`KooMeshModifier.py:3694-3696`)와 핸들러(`KooMeshModifier.py:3351-3353`)가 존재한다.
+- 옵션 파서(`KooMeshModifier.py:1007-1063`)와 핵심 동작 로직(`KooDynaAdvancedModification.py:7509-7863`)이 모두 완전히 구현되어 있다.
 - 동작 가능한 예제 2종(`Examples/meshmodifier/ConvertCNRBtoSolid`, `ConvertCNRBtoSolid_NonUniform`)이 입력(`sample_*.k`, `step_config.txt`), 출력(`*_cnrb2solid.k`), 실행 로그(`step_config.log`)와 함께 존재하며, 로그상 변환이 정상 완료(`ConvertCNRBtoSolidCylinder completed`)됨을 확인했다.

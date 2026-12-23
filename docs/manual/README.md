@@ -134,3 +134,5 @@ KooAutomatedModeller        KooMeshModifier            KooChainRun
 ## 문서 커버리지
 
 본 매뉴얼은 2026-12-12 기준 마크다운 80개 문서(이 README·COVERAGE 제외 — 처음 작성 때는 66개)로 구성됩니다. 작성 상태와 각 문서의 남은 열린 점(gaps)은 [COVERAGE.md](COVERAGE.md)에서 확인하세요 — 2026-12-12 에 검증 표기를 코드·시험 근거로 정리했고, 남은 것은 까닭(C-1 LS-DYNA 라이선스·C-2 계산 노드·원본 자료 부재·사용자 결정)과 함께 각 문서에 적혀 있습니다(COVERAGE 9절).
+
+본문의 `파일:줄` 인용은 2026-12-23 소스 기준입니다(커밋 `0b296518`). 소스가 바뀌면 `python3 tools/remap_manual_lines.py --apply` 로 옮기고 이 줄의 커밋을 고칩니다. 그 줄이 지워졌거나 파일 이름 없이 줄 번호만 적힌 346곳은 도구가 옮기지 못해 옛 줄 번호 그대로입니다(`-v` 로 목록).

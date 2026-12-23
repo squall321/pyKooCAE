@@ -26,12 +26,12 @@ CAD/BOM 표준은 *모델 내부 파트* 이름이다.
 
 | 필드 | 형식 | 값 출처 | 근거 |
 |------|------|---------|------|
-| `project` | 문자열(자유) | `runner_config["project"]["name"]` | `CumulativeScenarioRunner.py:653` |
-| `CUM{n}` | `CUM` + 3자리 0패딩 | `scenario["total_steps"]` (시나리오의 **총 step 수**) | `CumulativeScenarioRunner.py:654-655` |
-| `DOE{n}` | `DOE` + 3자리 0패딩 | `doe_index` (1-based) | `CumulativeScenarioRunner.py:655` |
-| `S{n}` | `S` + 3자리 0패딩 | `step` (1-based, 현재 step 번호) | `CumulativeScenarioRunner.py:655` |
-| `mode` | 대문자 토큰 | `step_config["mode"]` (DROP, THERM, IMPACT, VIB 등) | `CumulativeScenarioRunner.py:893` |
-| `condition` | 조건 식별자 | DOE별 `position_name`/`angle_name` 우선, 없으면 `step_config["condition"]` | `CumulativeScenarioRunner.py:897-905` |
+| `project` | 문자열(자유) | `runner_config["project"]["name"]` | `CumulativeScenarioRunner.py:1009` |
+| `CUM{n}` | `CUM` + 3자리 0패딩 | `scenario["total_steps"]` (시나리오의 **총 step 수**) | `CumulativeScenarioRunner.py:1010-1011` |
+| `DOE{n}` | `DOE` + 3자리 0패딩 | `doe_index` (1-based) | `CumulativeScenarioRunner.py:1011` |
+| `S{n}` | `S` + 3자리 0패딩 | `step` (1-based, 현재 step 번호) | `CumulativeScenarioRunner.py:1011` |
+| `mode` | 대문자 토큰 | `step_config["mode"]` (DROP, THERM, IMPACT, VIB 등) | `CumulativeScenarioRunner.py:1545` |
+| `condition` | 조건 식별자 | DOE별 `position_name`/`angle_name` 우선, 없으면 `step_config["condition"]` | `CumulativeScenarioRunner.py:1549-1557` |
 
 > 주의: `CUM{n}`의 `n`은 "현재 step"이 아니라 **시나리오 전체 step 수**(`total_steps`)다.
 > 현재 step 번호는 `S{n}` 필드에 들어간다. 예) 1-step 시나리오는 모든 Run이 `CUM001_..._S001`.
@@ -40,10 +40,10 @@ CAD/BOM 표준은 *모델 내부 파트* 이름이다.
 
 | 모드 계열 | condition 값 | 근거 |
 |-----------|--------------|------|
-| DROP(낙하 각도) | 각도 이름(`angle_name`), 예 `F1`, `P0001` | `CumulativeDesigner.py:701`, `714` |
-| IMPACT(부분충격) | 위치 이름(`position_name`) | `CumulativeScenarioRunner.py:903`, `CumulativeDesigner.py:732` |
-| THERM(열) | thermal 조건 식별자(`angle_name`에 보존) | `CumulativeDesigner.py:239` |
-| VIBRATION | 케이스 이름(`case_name`, `angle_name`에 보존) | `CumulativeDesigner.py:483` |
+| DROP(낙하 각도) | 각도 이름(`angle_name`), 예 `F1`, `P0001` | `CumulativeDesigner.py:1222`, `714` |
+| IMPACT(부분충격) | 위치 이름(`position_name`) | `CumulativeScenarioRunner.py:1555`, `CumulativeDesigner.py:1264` |
+| THERM(열) | thermal 조건 식별자(`angle_name`에 보존) | `CumulativeDesigner.py:430` |
+| VIBRATION | 케이스 이름(`case_name`, `angle_name`에 보존) | `CumulativeDesigner.py:914` |
 
 ### 2.2 SEQ 패턴 (순차 시나리오)
 
@@ -59,8 +59,8 @@ DOE 없이 순차 누적만 하는 경우 `SEQ` 패턴이 정의되어 있다(�
 
 | 항목 | 형식 | 근거 |
 |------|------|------|
-| `run_id` | `{YYYYMMDD}_{HHMMSS}_{md5 6자리}` | `CumulativeScenarioRunner.py:647-649` |
-| Run 폴더명 | `Run_{run_id}` | `CumulativeScenarioRunner.py:929` |
+| `run_id` | `{YYYYMMDD}_{HHMMSS}_{md5 6자리}` | `CumulativeScenarioRunner.py:1003-1005` |
+| Run 폴더명 | `Run_{run_id}` | `CumulativeScenarioRunner.py:1601` |
 
 ### 2.4 CAD/BOM/CAE 파트 이름 5필드 (설계안, 미구현)
 
@@ -118,7 +118,7 @@ Test_010_Sequential_Quick_CUM001_DOE003_S001_DROP_P0003 | run_id=20260419_092027
 ```
 
 DOE 2 / step 1 처리 시:
-`doe_angles["2"]["1"]["angle_name"]` = `"P0002"` 가 condition을 덮어써(`CumulativeScenarioRunner.py:904-905`)
+`doe_angles["2"]["1"]["angle_name"]` = `"P0002"` 가 condition을 덮어써(`CumulativeScenarioRunner.py:1556-1557`)
 → `Test_010_Sequential_Quick_CUM001_DOE002_S001_DROP_P0002`.
 
 ### 3.3 별칭 조회 CLI (AliasManager)
@@ -154,7 +154,7 @@ PHONE_BATTERY_CELL_JELLYROLL_001 → 젤리롤   (Solid, MAT_126, internal)
 
 세 곳에서 **동일한 f-string**으로 생성한다(중복 정의 — 4.4 주의 참조):
 
-- `CumulativeScenarioRunner.py:651-655`
+- `CumulativeScenarioRunner.py:1007-1011`
   ```python
   def _generate_alias(self, doe_index, step, mode, condition):
       project = self.config["project"]["name"]
@@ -164,7 +164,7 @@ PHONE_BATTERY_CELL_JELLYROLL_001 → 젤리롤   (Solid, MAT_126, internal)
 - `JobManager.py:105-123` — `JobManager._generate_alias()` (주석: "`CumulativeScenarioRunner._generate_alias()`와 동일한 패턴").
 - `AliasManager.py:64-67` — `generate_alias_cumulative()` (모듈 함수).
 
-condition 결정 로직은 `run_single_step()`에서 수행된다(`CumulativeScenarioRunner.py:890-907`):
+condition 결정 로직은 `run_single_step()`에서 수행된다(`CumulativeScenarioRunner.py:1542-1559`):
 `step_config["condition"]`을 기본값으로 두고, DOE별 `doe_positions`(IMPACT) → `doe_angles`(DROP/THERM/VIB) 순으로 실제 값을 덮어쓴 뒤 `_generate_alias()`에 넘긴다.
 
 ### 4.2 별칭 파싱
@@ -178,10 +178,10 @@ condition 결정 로직은 `run_single_step()`에서 수행된다(`CumulativeSce
 
 ### 4.3 별칭의 용도 — index 역참조 / 체인
 
-`simulation_index.json`의 `scenarios[].runs`는 **별칭을 key**로 Run 정보(`run_id`, `folder`, `mode`, `condition`, `status`, `prev`)를 저장한다(`CumulativeScenarioRunner.py:934-936`, `990-992`).
+`simulation_index.json`의 `scenarios[].runs`는 **별칭을 key**로 Run 정보(`run_id`, `folder`, `mode`, `condition`, `status`, `prev`)를 저장한다(`CumulativeScenarioRunner.py:1606-1608`, `990-992`).
 `AliasManager`는 이를 읽어 `alias→run_id`, `run_id→alias` 역참조 테이블을 만들고(`AliasManager.py:85-97`),
 `get_chain()`(`AliasManager.py:125-148`)은 같은 `project`+`scenario_type`+`total_steps`+`doe_index`를 공유하는 별칭들을 step 순으로 모아 한 DOE의 누적 체인을 복원한다.
-이전 step 별칭은 `_get_prev_alias()`(`CumulativeScenarioRunner.py:657-676`)가 같은 규칙으로 생성한다.
+이전 step 별칭은 `_get_prev_alias()`(`CumulativeScenarioRunner.py:1013-1032`)가 같은 규칙으로 생성한다.
 
 ### 4.4 CAD/BOM 표준 — 설계 문서상의 동작
 
@@ -197,7 +197,7 @@ HTML 문서는 파트 이름 5필드에서 다음을 자동 추론한다고 기�
 ## 5. 주의사항·한계
 
 - **CUM 숫자 = total_steps**. 현재 step 번호가 아니다. 혼동 주의(2.1 표 주석).
-- **별칭 생성기가 3곳에 중복 정의**되어 있다(`CumulativeScenarioRunner.py:655`, `JobManager.py:123`, `AliasManager.py:67`).
+- **별칭 생성기가 3곳에 중복 정의**되어 있다(`CumulativeScenarioRunner.py:1011`, `JobManager.py:123`, `AliasManager.py:67`).
   포맷 변경 시 세 곳을 모두 고쳐야 정합성이 유지된다. (현재 세 f-string은 동일.)
 - **condition에 언더스코어가 들어가면 파싱이 흔들릴 수 있다.** 파서의 condition 그룹은 `.+`(탐욕적)이라
   마지막 필드를 통째로 가져가므로 단일 condition은 안전하지만, mode 그룹은 `[A-Z]+`라서
@@ -212,7 +212,7 @@ HTML 문서는 파트 이름 5필드에서 다음을 자동 추론한다고 기�
 
 | 항목 | 상태 | 근거 |
 |------|------|------|
-| CUM 별칭 생성·파싱·역참조 | **구현됨** | `CumulativeScenarioRunner.py:651-676`, `AliasManager.py:30-198`, `JobManager.py:105-123`; 실제 별칭 `/data/koopark/Test_010_Sequential_Quick/output/simulation_index.json` 에 존재 |
+| CUM 별칭 생성·파싱·역참조 | **구현됨** | `CumulativeScenarioRunner.py:1007-1032`, `AliasManager.py:30-198`, `JobManager.py:105-123`; 실제 별칭 `/data/koopark/Test_010_Sequential_Quick/output/simulation_index.json` 에 존재 |
 | SEQ 별칭 생성·파싱 | **부분구현**(쓰는 곳 없음) | 생성기/파서는 존재(`AliasManager.py` 의 `generate_alias_sequential`·`parse_alias`)하나 부르는 곳이 없고 Designer 출력은 cumulative 고정(`CumulativeDesigner.py` 의 `"type": "cumulative"`) — 5절 |
 | CAD/BOM/CAE 파트 이름 표준 (5필드, 재질·요소·서브셋 자동 추론) | **계획** | 설계 문서(`docs/CAD_BOM_CAE_Automation_NamingStandard.html`)에만 존재. `subset_filter`, `bom_version`, `material_library`, `can_rigidify`, `SmartTwinCluster` 키워드를 코드 전역 grep 시 HTML 외 매칭 0건 — 코드 미구현 |
 
