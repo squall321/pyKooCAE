@@ -36,6 +36,8 @@
   [A274] 배치 KMM 이 덱을 다 만들지 못해 DOE 잡을 덜 냈는데 submit 종료 0 → 누적 submit 의 다른 길처럼 하나라도 못 내면 🔴 종료 1
   [A273] submit --mode large-scale 이 --partition·--memory 도 받고 쓰지 않았다 → 준 값이 environment 를 이긴다(단계 배열·못 낸 단계의 rerun·
          종합 리포트 잡 아님)
+  [A276] large-scale + scratch_run + nodes_per_job 2 이상 — scratch 는 첫 노드의 로컬 폴더라 다른 노드 랭크가 덱을 못 본다 → 누적과 같이
+         WARNING 뒤 scratch 를 끈다
 """
 import json
 import os
@@ -827,8 +829,29 @@ def test_a273():
     same_as_base("둘 다 없음 — sbatch 인자·스크립트·화면·jobs.json(unsubmitted 까지) 모두", make)
 
 
+def test_a276():
+    print("[A276] large-scale + scratch_run + nodes_per_job 2 이상 → scratch 를 끈다")
+    scr = {"scratch_run": {"enabled": True, "scratch_base": "/scratch"}}
+    d, rcp = drop_campaign(new_dir("a276"), steps=2, env={**scr, "nodes_per_job": 2})
+    p, log = ls_submit(CODE, d, rcp)
+    check("(1) WARNING 한 번 · 두 단계 배열 --nodes=2 · 스크립트에 scratch 가 없다(공유 단계 폴더에서 돈다)", p.returncode == 0
+          and p.stdout.count("nodes_per_job 2 이상 + scratch_run") == 1 and "Scratch Run: 활성" not in p.stdout
+          and [directives(s).get("nodes") for s in sent(log)] == ["2", "2"] and not any("SCRATCH_DIR" in s or "/scratch" in s for s in sent(log)),
+          f"{p.returncode} {[('SCRATCH_DIR' in s) for s in sent(log)]} {p.stdout[-700:]}")
+    d2, rcp2 = drop_campaign(new_dir("a276_plain"), steps=2, env={"nodes_per_job": 2})
+    _p, log2 = ls_submit(CODE, d2, rcp2)
+    check("  그 스크립트는 scratch_run 을 주지 않은 것과 같다", [s.replace(str(d), "<D>") for s in sent(log)] == [s.replace(str(d2), "<D>") for s in sent(log2)])
+
+    for label, env in (("노드 1 + scratch_run", scr), ("노드 2, scratch 없음", {"nodes_per_job": 2})):
+        def make(tree, dd, env=env):
+            d0, rc = drop_campaign(dd / "c", steps=2, env=env)
+            q, lg = ls_submit(tree, d0, rc)
+            return "\n".join([q.stdout, json.dumps(calls(lg)), *sent(lg)])
+        same_as_base(f"{label} — 화면·스크립트 그대로", make)
+
+
 TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274,
-         "A273": test_a273}
+         "A273": test_a273, "A276": test_a276}
 
 
 def main():

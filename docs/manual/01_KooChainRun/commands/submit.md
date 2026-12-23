@@ -237,6 +237,7 @@ KooChainRun 이 sbatch 를 부르는 곳은 모두 `Runner/SlurmSubmit.py` 의 `
 - **partition CLI 기본값 함정**: `--partition normal`을 명시해도 `!= 'normal'` 비교(`KooChainRun:1192`)로 인해 `environment.partition`이 우선됩니다. 의도와 다르면 `environment.partition`을 확인하세요.
 - **memory와 exclusive**: `exclusive=True`(기본)일 때 `--mem`은 `0`(전체 메모리)으로 강제되어 `--memory` 값이 무시됩니다 (`KooChainRun:1410`). `--memory`를 살리려면 `environment.exclusive=false` 필요.
 - **`--sequential` + scratch_run 미지원**: 조합 시 경고 출력 후 scratch를 무시하고 non-scratch로 실행 (`KooChainRun:1723-1726`).
+- **`nodes_per_job` 2 이상 + scratch_run 미지원**: scratch 는 첫 노드의 로컬 폴더라 다른 노드의 랭크가 덱을 보지 못한다. 누적(2026-12-23 A259)·large-scale(A276 — 예전엔 그대로 scratch 스크립트를 냈다) 모두 WARNING 두 줄 뒤 scratch 를 무시하고 공유 폴더에서 돈다.
 - **`--jobs-per-node`의 효과**: cumulative 일반/ sequential 모드에서 sbatch 스크립트는 DOE당(또는 슬롯당) `--nodes=1`로 생성됩니다(`environment.nodes_per_job` 2 이상 + `mpi_enabled: true` 면 그 노드 수 — 2026-12-23 A259. 이때 `--sequential --nodes K` 는 칸 K 개라 노드는 K × `nodes_per_job` 대를 쓴다). `--jobs-per-node`는 large-scale 모드에서 실제 동시성에 반영되며, cumulative에서는 주로 병렬 슬롯 안내 출력 계산(`nodes * jobs_per_node`)에만 쓰입니다 (`KooChainRun:1252,938 / 1420`).
 - **batch 모드 부분 실패 허용**: KooMeshModifier가 일부 DOE의 `.done`을 못 만들면 해당 DOE는 제출하지 않고, 이미 제출된 잡만 실행됩니다. 끝에서 🔴 줄과 종료 코드 1 이다(4-2 의 12, A274).
 - **`sbatch`/`sinfo`/`scontrol`/`ssh` 부재 시**: 대부분 try/except로 advisory 처리되나, 첫 DOE에서 `sbatch not found`이면 일반 모드는 중단됩니다 (`KooChainRun:1649-1651,1913-1916`).

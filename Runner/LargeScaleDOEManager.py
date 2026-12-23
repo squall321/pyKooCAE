@@ -157,6 +157,10 @@ class LargeScaleDOEManager:
         # Scratch Run 설정
         scratch_cfg = self.environment.get("scratch_run", {})
         self.scratch_enabled = scratch_cfg.get("enabled", False)
+        if self.scratch_enabled and self.nodes_per_job >= 2:   # 누적 submit 과 같은 규칙(A259) — 다른 노드 랭크가 덱을 못 본다(A276)
+            print("  WARNING: nodes_per_job 2 이상 + scratch_run 조합은 미지원(scratch 는 첫 노드의 로컬 폴더).")
+            print("           scratch 설정을 무시하고 non-scratch 모드로 실행합니다.")
+            self.scratch_enabled = False
         self.scratch_base = scratch_cfg.get("scratch_base", "/scratch")
         self.scratch_cleanup = scratch_cfg.get("cleanup_on_success", True)
 
