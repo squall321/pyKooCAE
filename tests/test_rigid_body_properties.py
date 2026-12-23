@@ -352,7 +352,7 @@ def test_small_solids():
 
     print("[1d] 10절점 사면체 (ten nodes format, 곧은 변)")
     c4 = {51: (0, 0, 0), 52: (1, 0, 0), 53: (0, 1, 0), 54: (0, 0, 1)}
-    mids = {55: (51, 52), 56: (52, 53), 57: (53, 51), 58: (51, 54), 59: (52, 54), 60: (53, 54)}
+    mids = {55: (51, 52), 56: (52, 53), 57: (53, 51), 58: (52, 54), 59: (53, 54), 60: (51, 54)}   # R16 Vol I 그림 19-31
     nodes = dict(c4)
     nodes.update({k: tuple((np.add(c4[a], c4[b]) / 2).tolist()) for k, (a, b) in mids.items()})
     imp, _ = load("tet10", kdeck(solid_part(1, RHO), kw_nodes(nodes), ["*ELEMENT_SOLID (ten nodes format)",

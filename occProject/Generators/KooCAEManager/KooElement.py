@@ -1160,7 +1160,7 @@ class SolidElement(Element):
             n8 = self.nodes[7]
             n9 = self.nodes[8]
             n10 = self.nodes[9]
-            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n8,n9,n10]
+            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n9,n8,n10]   # 8=2-4·9=3-4·10=1-4(R16 그림 19-31, A265)
         elif self.type == "PENTA6":
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1234,7 +1234,7 @@ class SolidElement(Element):
             n8 = self.nodes[7]
             n9 = self.nodes[8]
             n10 = self.nodes[9]
-            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n8,n9,n10]
+            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n9,n8,n10]   # 8=2-4·9=3-4·10=1-4(R16 그림 19-31, A265)
         elif self.type == "PENTA6":
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1296,7 +1296,7 @@ class SolidElement(Element):
             n8 = self.nodes[7]
             n9 = self.nodes[8]
             n10 = self.nodes[9]
-            self.nodes = [n2,n1,n3,n4,n6,n5,n7,n9,n8,n10]
+            self.nodes = [n2,n1,n3,n4,n5,n7,n6,n10,n9,n8]   # 새 변 2-1·1-3·3-2·1-4·3-4·2-4(R16 그림 19-31, A265)
         elif self.type == "PENTA6":
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1364,7 +1364,7 @@ class SolidElement(Element):
             n8 = self.nodes[7]
             n9 = self.nodes[8]
             n10 = self.nodes[9]
-            self.nodes = [n2,n1,n3,n4,n6,n5,n7,n9,n8,n10]
+            self.nodes = [n2,n1,n3,n4,n5,n7,n6,n10,n9,n8]   # 새 변 2-1·1-3·3-2·1-4·3-4·2-4(R16 그림 19-31, A265)
         elif self.type == "PENTA6":
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1426,7 +1426,7 @@ class SolidElement(Element):
             n8 = self.nodes[7]
             n9 = self.nodes[8]
             n10 = self.nodes[9]
-            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n8,n9,n10]
+            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n9,n8,n10]   # 8=2-4·9=3-4·10=1-4(R16 그림 19-31, A265)
         elif self.type == "PENTA6":
             n1 = self.nodes[0]
             n2 = self.nodes[1]
@@ -1488,7 +1488,7 @@ class SolidElement(Element):
             n8 = self.nodes[7]
             n9 = self.nodes[8]
             n10 = self.nodes[9]
-            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n8,n9,n10]
+            self.nodes = [n1,n3,n2,n4,n7,n6,n5,n9,n8,n10]   # 8=2-4·9=3-4·10=1-4(R16 그림 19-31, A265)
         elif self.type == "PENTA6":
             n1 = self.nodes[0]
             n2 = self.nodes[1]
