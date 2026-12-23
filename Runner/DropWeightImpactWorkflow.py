@@ -649,6 +649,26 @@ def _write_dwi_step_config(config_path, model_file, output_dir,
         f.write("\n".join(lines) + "\n")
 
 
+def _dwi_exec_options(env, sif_path):
+    """run.sh 의 LS-DYNA apptainer exec 에 넣을 --bind·--env 글(뒤 빈칸 하나, 없으면 빈 글) — A260. 누적 러너와 같은 도우미
+    (ApptainerWrapper.exec_options)로 environment.lsdyna_apptainer_env(라이선스 env 등)·shm_btl(배열 작업 하나 = 노드 하나라 self,vader,
+    사용자 OMPI_MCA_btl 이 이긴다)·lsdyna_apptainer_bind 를 넣는다. 준 키만 — 러너와 달리 bind 기본값(/data:/data)은 넣지 않는다
+    (키가 없으면 run.sh 가 예전 그대로). LS-DYNA SIF 의 90-environment.sh 가 OMPI_MCA_btl 을 박아 두어 --env 만 이긴다(A254)."""
+    from Runner.CumulativeScenarioRunner import ApptainerWrapper
+    from Runner.MpiLaunch import shm_btl_notes, shm_btl_values
+    shm_btl_values(env, warn=lambda m: print(f"  {m}"))   # 틀린 값 알림
+    env = dict(env, lsdyna_apptainer_sif=sif_path, lsdyna_apptainer_bind=env.get("lsdyna_apptainer_bind"),
+               lsdyna_apptainer_env=env.get("lsdyna_apptainer_env") or {})
+    opts = ApptainerWrapper({"environment": env}).exec_options(use_lsdyna=True)
+    if opts and not sif_path:
+        print("  ⚠️ environment.lsdyna_apptainer_env·lsdyna_apptainer_bind·shm_btl 은 LS-DYNA 컨테이너(environment.sif_path)의 "
+              "apptainer exec 에만 넣는다 — sif_path 가 없어 넣지 않는다(solver_command 에 apptainer 를 직접 쓰면 거기에 --env 를 줄 것)")
+        return ""
+    for note in shm_btl_notes(env) if sif_path else []:
+        print(f"  {note}")
+    return shlex.join(opts) + " " if opts else ""
+
+
 def _generate_dwi_run_sh(run_sh_path, output_dir, config_dir, total_cases, environment,
                          project_name="DWI", deep_sh=None, deep_timeout=7200, deep_sbatch=None):
     """Slurm array job용 run.sh. deep_sh 가 있으면 LS-DYNA 정상 종료(rc 0·d3plot) 뒤 그 실행 폴더로 deep_report 를 돈다.
@@ -732,8 +752,9 @@ echo "  Deck: $KFILE"
 cd "$(dirname "$KFILE")"
 """
 
+    exec_opts = _dwi_exec_options(env, sif_path)
     if sif_path:
-        script += f"""apptainer exec {sif_path} {solver_cmd} i=$(basename "$KFILE") ncpu={ncpu} memory={lsdyna_memory}
+        script += f"""apptainer exec {exec_opts}{sif_path} {solver_cmd} i=$(basename "$KFILE") ncpu={ncpu} memory={lsdyna_memory}
 """
     else:
         script += f"""{solver_cmd} i=$(basename "$KFILE") ncpu={ncpu} memory={lsdyna_memory}

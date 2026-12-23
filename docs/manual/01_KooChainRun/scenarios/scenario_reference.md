@@ -607,5 +607,6 @@ KooChainRun prepare scenario.json -o /data/koopark/myrun/runner_config.json
 | `simulation_params.offset_distance` | 충격자-모델 간격(mm) |
 | `simulation_params.wall` | 바닥판 물성(`youngs_modulus`, `poisson_ratio`, `density`) |
 | `environment` | `koomeshmodifier_path`, `koochainrun_path`, `ncpu`, `memory`, `partition`, `sif_path`, `solver_command` 등 |
+| `environment.lsdyna_apptainer_env`·`shm_btl`·`lsdyna_apptainer_bind` | 2절의 같은 키 — `sif_path` 가 있으면 run.sh 의 LS-DYNA 줄이 `apptainer exec --bind … --env … <sif_path> <solver_command> …` 가 된다(2026-12-23 A260 — 예전엔 `--bind`·`--env` 가 없어 라이선스 env·`shm_btl` 이 걸리지 않았다). 누적 러너와 같은 도우미(`ApptainerWrapper.exec_options`)로 짓고, 배열 작업 하나 = 노드 하나라 `shm_btl` 값은 `self,vader`, 사용자 `OMPI_MCA_btl` 이 이긴다. 준 키만 넣는다 — 누적 러너와 달리 bind 기본값(`/data:/data`)은 넣지 않으며, 키가 하나도 없으면 run.sh 바이트가 예전 그대로다. `sif_path` 없이 주면 ⚠️ 뒤 넣지 않는다 |
 
 > 본 부록의 필드 의미는 예제 파일(scenario.json:1-65, scenario_part_center.json:1-38)의 `_comment` 주석 기준이다. drop_weight_impact 워크플로우의 정식 필드 스키마는 `Runner/DropWeightImpactWorkflow.py` 별도 문서에서 다룬다 — 본 문서 범위 밖.

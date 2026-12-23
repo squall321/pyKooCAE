@@ -303,17 +303,32 @@ class ApptainerWrapper:
         from Runner.MpiLaunch import shm_btl_values
         self.lsdyna_btl_single, self.lsdyna_btl_multi = shm_btl_values(env, warn=lambda _m: None)
 
-    def wrap_command(self, cmd: List[str], use_lsdyna: bool = False, pwd: str = None) -> List[str]:
-        """명령어를 apptainer exec로 래핑"""
+    def exec_options(self, use_lsdyna: bool = False, pwd: str = None, multi: bool = False) -> List[str]:
+        """apptainer exec 의 --bind·--pwd·--env 인자 목록 — 폴더·환경 변수를 만들지 않는다(글만). wrap_command(단일 노드)·
+        build_apptainer_exec_args(multi — 노드 2 이상)·drop_weight_impact run.sh(A260)가 같이 쓴다."""
         if use_lsdyna:
-            sif = self.lsdyna_apptainer_sif
             bind = self.lsdyna_apptainer_bind
             env_vars = self.lsdyna_apptainer_env
         else:
-            sif = self.apptainer_sif
             bind = self.apptainer_bind
             env_vars = self.apptainer_env
+        opts = []
+        if bind:
+            opts.extend(["--bind", bind])
+        if pwd:
+            opts.extend(["--pwd", pwd])
+        for key, value in env_vars.items():
+            opts.extend(["--env", f"{key}={value}"])
+        # LS-DYNA — 컨테이너 기본 OMPI_MCA_btl=tcp,self(90-environment.sh)를 --env 로 덮는다(A254, 기본 꺼짐). 노드 2 이상은 랭크마다
+        # 부르는 apptainer exec 의 --env(srun·호스트 mpirun 둘 다) — mpirun -x·--mca 는 랭크 환경으로 가지만 그 스크립트가 덮는다
+        btl = getattr(self, "lsdyna_btl_multi" if multi else "lsdyna_btl_single", None) if use_lsdyna else None
+        if btl:
+            opts.extend(["--env", f"OMPI_MCA_btl={btl}"])
+        return opts
 
+    def wrap_command(self, cmd: List[str], use_lsdyna: bool = False, pwd: str = None) -> List[str]:
+        """명령어를 apptainer exec로 래핑"""
+        sif = self.lsdyna_apptainer_sif if use_lsdyna else self.apptainer_sif
         if not sif:
             return cmd
 
@@ -322,19 +337,7 @@ class ApptainerWrapper:
         # 호스트 환경변수에 APPTAINER_TMPDIR 설정 (sandbox 추출에 필요)
         os.environ["APPTAINER_TMPDIR"] = self.apptainer_tmpdir
 
-        wrapped = ["apptainer", "exec"]
-        if bind:
-            wrapped.extend(["--bind", bind])
-        if pwd:
-            wrapped.extend(["--pwd", pwd])
-        for key, value in env_vars.items():
-            wrapped.extend(["--env", f"{key}={value}"])
-        if use_lsdyna and getattr(self, "lsdyna_btl_single", None):
-            # 단일 노드 LS-DYNA — 컨테이너 기본 OMPI_MCA_btl=tcp,self(90-environment.sh)를 --env 로 덮는다(A254, 기본 꺼짐)
-            wrapped.extend(["--env", f"OMPI_MCA_btl={self.lsdyna_btl_single}"])
-        wrapped.append(sif)
-        wrapped.extend(cmd)
-        return wrapped
+        return ["apptainer", "exec", *self.exec_options(use_lsdyna, pwd), sif, *cmd]
 
     def build_apptainer_exec_args(self, use_lsdyna: bool = False) -> List[str]:
         """apptainer exec 인자 목록 생성 (멀티노드 MPI용)
@@ -342,15 +345,7 @@ class ApptainerWrapper:
         멀티노드에서는 mpirun이 apptainer 바깥에서 실행되므로,
         각 MPI rank가 실행할 'apptainer exec ... <binary>' 형태가 필요.
         """
-        if use_lsdyna:
-            sif = self.lsdyna_apptainer_sif
-            bind = self.lsdyna_apptainer_bind
-            env_vars = self.lsdyna_apptainer_env
-        else:
-            sif = self.apptainer_sif
-            bind = self.apptainer_bind
-            env_vars = self.apptainer_env
-
+        sif = self.lsdyna_apptainer_sif if use_lsdyna else self.apptainer_sif
         if not sif:
             return []
 
@@ -359,17 +354,7 @@ class ApptainerWrapper:
         # 호스트 환경변수에 APPTAINER_TMPDIR 설정 (sandbox 추출에 필요)
         os.environ["APPTAINER_TMPDIR"] = self.apptainer_tmpdir
 
-        args = ["apptainer", "exec"]
-        if bind:
-            args.extend(["--bind", bind])
-        for key, value in env_vars.items():
-            args.extend(["--env", f"{key}={value}"])
-        if use_lsdyna and getattr(self, "lsdyna_btl_multi", None):
-            # 노드 2 이상 — 랭크마다 부르는 apptainer exec 의 --env(srun·호스트 mpirun 둘 다). mpirun -x·--mca 는 랭크 환경으로 가지만
-            # 컨테이너 90-environment.sh 가 tcp,self 로 덮는다 — --env 만 그 뒤에 걸린다(A254, 기본 꺼짐)
-            args.extend(["--env", f"OMPI_MCA_btl={self.lsdyna_btl_multi}"])
-        args.append(sif)
-        return args
+        return ["apptainer", "exec", *self.exec_options(use_lsdyna, multi=True), sif]
 
     def cleanup_after_exec(self):
         """apptainer exec 후 orphan squashfuse 및 stale mount 정리 — Slurm 잡(계산 노드) 안에서만.

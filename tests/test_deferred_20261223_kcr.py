@@ -10,6 +10,12 @@
   [A232] submit --mode large-scale 이 --time-limit 을 받고도 쓰지 않았다(배열 --time 은 늘 environment.timeout) → 준 값이 단계 배열의
          #SBATCH --time 으로 들어간다. 판정: 가짜 sbatch 가 받은 스크립트의 --time, 종료 시간 표 배율·파티션 최대, 못 낸 단계를 rerun 이
          같은 값으로 내는지, 주지 않으면 sbatch 인자·스크립트·화면이 고치기 전과 같다
+  [A260] drop_weight_impact run.sh 의 LS-DYNA 줄이 'apptainer exec <sif> <solver_command>' 라 environment.lsdyna_apptainer_env(라이선스
+         env)·shm_btl·lsdyna_apptainer_bind 가 걸리지 않았다 → 누적 러너와 같은 도우미(ApptainerWrapper.exec_options)로 넣는다. 판정:
+         prepare 가 만든 run.sh 를 bash 로 돌려 가짜 apptainer 가 받은 인자(누적 러너가 부른 --bind·--env 와 같다, 빈칸·$·따옴표가 든
+         값도 그대로), 사용자 OMPI_MCA_btl 이 이긴다, sif_path 가 없으면 ⚠️, 진짜 LS-DYNA SIF 가 있으면 컨테이너 안 OMPI_MCA_btl 값
+         (LS-DYNA 는 돌리지 않는다 — printenv), 키가 없으면 prepare 가 쓴 파일·화면이 고치기 전과 같다. 누적 러너의 실행 줄은 도우미를
+         떼어낸 뒤에도 그대로(고치기 전 나무와 견줌)
 """
 import json
 import os
@@ -66,7 +72,8 @@ elif name == "scontrol" and args[:2] == ["show", "hostnames"]:
 '''
 FAKE = SESSION / "fake_bin"
 FAKE.mkdir()
-for _n in ("sbatch", "sinfo", "scontrol", "sacct", "squeue", "scancel", "pkill", "fusermount", "findmnt"):
+for _n in ("sbatch", "sinfo", "scontrol", "sacct", "squeue", "scancel", "pkill", "fusermount", "findmnt", "apptainer", "ls-dyna", "srun",
+           "mpirun"):
     (FAKE / _n).write_text(FAKE_EXE.format(py=PY), encoding="utf-8")
     os.chmod(FAKE / _n, 0o755)
 
@@ -208,7 +215,135 @@ def test_a232():
           p.returncode == 1 and q.returncode == 0 and times(log2) == ["09:00:00"], f"{p.returncode} {q.returncode} {times(log2)} {q.stdout[-900:]}")
 
 
-TESTS = {"A232": test_a232}
+# ══ drop_weight_impact — prepare 가 만든 run.sh 를 bash 로 ══════════════════════════════════════════════════════
+FAKE_KMM = r'''#!{py}
+# 가짜 KMM — <옵션 파일> 의 RunDirectoryMode 폴더에 Run_1/Output/DropWeightImpactTestSet.k 를 쓰고, D23_KMM_MARKS(쉼표) 의 [표식]을 찍는다
+import os, re, sys
+cfg = open(sys.argv[1], encoding="utf-8").read()
+out = re.search(r"\*RunDirectoryMode,True,(\S+)", cfg).group(1)
+print("KMM 시작", sys.argv[1], flush=True)
+for m in [x for x in os.environ.get("D23_KMM_MARKS", "").split(",") if x]:
+    print(f"  [{{m}}] 읽었다")
+if os.environ.get("D23_KMM_RC"):
+    print("요소 소실 (종료 코드 3)", file=sys.stderr)
+    sys.exit(int(os.environ["D23_KMM_RC"]))
+os.makedirs(os.path.join(out, "Run_1", "Output"), exist_ok=True)
+open(os.path.join(out, "Run_1", "Output", "DropWeightImpactTestSet.k"), "w").write("*KEYWORD\n*END\n")
+print("KMM 끝")
+'''
+KMM = SESSION / "KooMeshModifier"
+KMM.write_text(FAKE_KMM.format(py=PY), encoding="utf-8")
+os.chmod(KMM, 0o755)
+# 90-environment.sh 가 OMPI_MCA_btl=tcp,self 를 박은 LS-DYNA SIF(배포판) — 읽기·printenv 만. /data/apptainers 의 2025-12-30 판에는 그 줄이 없다
+LS_SIF = os.environ.get("D23_LS_SIF", "/home/koopark/serviceApptainers/LSDynaBasic_aocc420_ompi4.0.5_mpp_d.sif")
+
+
+def dwi_prepare(tree, d, env=None, imp=None, sim=None):
+    """drop_weight_impact 시나리오(충격 위치 둘)를 prepare 로 → (끝난 프로세스, run.sh 경로)."""
+    d = Path(d)
+    (d / "model.k").write_text(MODEL)
+    user = {"project_name": "D23Dwi", "mode": "drop_weight_impact", "model_file": "model.k", "output_dir": "dwi_output",
+            "simulation_params": {"tFinal": 0.0001, "dt": 1e-05, "impactor": {"type": "Sphere", "radius": 2.0, "height": 100, **(imp or {})},
+                                  "locations": {"mode": "list", "points": [[0.2, 0.3], [0.7, 0.6]]}, **(sim or {})},
+            "environment": {"koomeshmodifier_path": str(KMM), "ncpu": 4, "memory": "2G", **(env or {})}}
+    (d / "scenario.json").write_text(json.dumps(user, indent=1, ensure_ascii=False), encoding="utf-8")
+    return kcr(tree, ["prepare", "scenario.json"], d, new_dir("log")), d / "dwi_output" / "run.sh"
+
+
+def dwi_run(run_sh, task=1, **environ):
+    """배열 작업 하나를 bash 로(실제 Slurm 없이) → (끝난 프로세스, 가짜 기록 폴더, status.txt 글)."""
+    log = new_dir("log")
+    p = run(["bash", run_sh], run_sh.parent, log, SLURM_ARRAY_TASK_ID=task, SLURM_ARRAY_JOB_ID=1001, **environ)
+    st = run_sh.parent / "results" / f"dwi_{task:04d}" / "status.txt"
+    return p, log, st.read_text(encoding="utf-8").strip() if st.exists() else None
+
+
+def runner_calls(tree, env):
+    """그 나무의 누적 러너 LSDynaSolverRunner 로 가짜 apptainer·srun·mpirun 한 번 → 부른 명령 목록(별도 프로세스)."""
+    d, log = new_dir("rn"), new_dir("log")
+    (d / "deck.k").write_text("*KEYWORD\n*END\n")
+    e = {"lsdyna_path": "ls-dyna", "ncpu": 4, "squashfuse_cleanup": "job", "apptainer_tmpdir": "/data/koopark/Test_deferred_20261223/t1/tmp/a",
+         **env}
+    code = (f"import sys, json\nsys.path.insert(0, {str(tree)!r})\nfrom Runner.CumulativeScenarioRunner import LSDynaSolverRunner\n"
+            f"LSDynaSolverRunner({{'environment': json.loads({json.dumps(e)!r})}}).run('deck.k', {str(d)!r}, timeout=60)\n")
+    p = run([PY, "-c", code], d, log, SLURM_JOB_NODELIST="node[001-002]")
+    got = [[a.replace(str(d), "<D>") for a in c] for c in calls(log)]
+    return got or [["<없음>", p.stdout[-400:]]]
+
+
+def test_a260():
+    print("[A260] drop_weight_impact run.sh — LS-DYNA apptainer exec 에 --bind·--env(누적 러너와 같은 도우미)")
+    keys = {"lsdyna_apptainer_bind": "/data:/data,/opt/lic:/opt/lic", "shm_btl": True,
+            "lsdyna_apptainer_env": {"LSTC_LICENSE_SERVER": "10.0.0.7", "LSTC_NOTE": "a b$HOME'c"}}
+    d = new_dir("a260")
+    p, sh = dwi_prepare(CODE, d, {"sif_path": "/opt/x/LS.sif", "solver_command": "ls-dyna", **keys})
+    q, log, st = dwi_run(sh)
+    got = calls(log, "apptainer")
+    want = ["apptainer", "exec", "--bind", "/data:/data,/opt/lic:/opt/lic", "--env", "LSTC_LICENSE_SERVER=10.0.0.7",
+            "--env", "LSTC_NOTE=a b$HOME'c", "--env", "OMPI_MCA_btl=self,vader", "/opt/x/LS.sif", "ls-dyna",
+            "i=DropWeightImpactTestSet.k", "ncpu=4", "memory=2G"]
+    check("(1) run.sh 를 bash 로 → 가짜 apptainer 가 받은 인자에 --bind·--env 라이선스·--env OMPI_MCA_btl=self,vader(값 글자 그대로)·PASS",
+          p.returncode == 0 and got == [want] and st == "PASS", f"{got} {st} {p.stdout[-300:]} {q.stdout[-500:]}")
+    rn = [c for c in runner_calls(CODE, {"lsdyna_apptainer_sif": "/opt/x/LS.sif", **keys}) if c[0] == "apptainer"]
+    opts = rn[0][:rn[0].index("/opt/x/LS.sif")] if rn and "/opt/x/LS.sif" in rn[0] else []
+    if "--pwd" in opts:
+        del opts[opts.index("--pwd"):opts.index("--pwd") + 2]   # run.sh 는 cd 뒤에 부른다
+    check("  누적 러너(단일 노드)가 같은 키로 부른 apptainer 의 --bind·--env 와 같다", opts == want[:want.index("/opt/x/LS.sif")], opts)
+
+    d = new_dir("a260_user")
+    p, sh = dwi_prepare(CODE, d, {"sif_path": "/opt/x/LS.sif", "shm_btl": True, "lsdyna_apptainer_env": {"OMPI_MCA_btl": "self,tcp"}})
+    q, log, st = dwi_run(sh)
+    got = calls(log, "apptainer")
+    check("(2) lsdyna_apptainer_env 의 OMPI_MCA_btl 이 shm_btl 을 이긴다(한 번만) · bind 키가 없으면 --bind 를 넣지 않는다",
+          len(got) == 1 and got[0][:5] == ["apptainer", "exec", "--env", "OMPI_MCA_btl=self,tcp", "/opt/x/LS.sif"]
+          and "이 이긴다" in p.stdout, f"{got} {p.stdout[-400:]}")
+    d = new_dir("a260_nosif")
+    p, sh = dwi_prepare(CODE, d, {"shm_btl": True, "lsdyna_apptainer_env": {"LSTC_LICENSE_SERVER": "10.0.0.7"}})
+    q, log, st = dwi_run(sh)
+    check("(3) sif_path 가 없으면 걸 곳이 없다 — prepare 가 ⚠️ 한 줄, 솔버는 예전처럼 바로",
+          p.returncode == 0 and "⚠️" in p.stdout and "sif_path" in p.stdout and not calls(log, "apptainer")
+          and [c[:2] for c in calls(log, "ls-dyna")] == [["ls-dyna", "i=DropWeightImpactTestSet.k"]], f"{p.stdout[-500:]} {calls(log)}")
+    d = new_dir("a260_bad")
+    p, sh = dwi_prepare(CODE, d, {"sif_path": "/opt/x/LS.sif", "shm_btl": "yes"})
+    q, log, st = dwi_run(sh)
+    check("(4) shm_btl 값이 true/false 가 아니면 ⚠️ 뒤 끔", "shm_btl" in p.stdout and "⚠️" in p.stdout
+          and calls(log, "apptainer")[0][:3] == ["apptainer", "exec", "/opt/x/LS.sif"], f"{p.stdout[-400:]} {calls(log, 'apptainer')}")
+
+    # 진짜 SIF — 90-environment.sh 가 박은 값을 --env 가 이기는지(LS-DYNA 는 돌리지 않는다)
+    real = shutil.which("apptainer", path=os.environ["PATH"])
+    if real and os.path.isfile(LS_SIF):
+        vals = {}
+        for tag, extra in (("off", {}), ("on", {"shm_btl": True})):
+            d = new_dir(f"a260_real_{tag}")
+            p, sh = dwi_prepare(CODE, d, {"sif_path": LS_SIF, "solver_command": "printenv OMPI_MCA_btl", **extra})
+            text = sh.read_text(encoding="utf-8").replace("\napptainer exec ", f"\n{real} exec ")
+            sh.write_text(text, encoding="utf-8")
+            q, log, st = dwi_run(sh)
+            vals[tag] = next((ln for ln in q.stdout.splitlines() if ln.startswith(("tcp", "self"))), q.stdout[-300:])
+        check("(5) 진짜 LS-DYNA SIF 안 OMPI_MCA_btl — 키 없음 tcp,self(이미지가 박은 값) · shm_btl self,vader",
+              vals == {"off": "tcp,self", "on": "self,vader"}, vals)
+    else:
+        print(f"  (진짜 LS-DYNA SIF·apptainer 가 없어 (5) 를 건너뛴다: {LS_SIF})")
+
+    # 키 없음 — prepare 가 쓴 파일·화면 바이트 그대로(sif_path 있음·없음, 다른 모드 키 lsdyna_apptainer_sif 가 있어도)
+    for label, env in (("sif_path 있음", {"sif_path": "/opt/x/LS.sif", "solver_command": "ls-dyna -x"}), ("sif_path 없음", {}),
+                       ("shm_btl false·빈 lsdyna_apptainer_env", {"sif_path": "/opt/x/LS.sif", "shm_btl": False, "lsdyna_apptainer_env": {}})):
+        def make(tree, dd, env=env):
+            q, _sh = dwi_prepare(tree, dd, env)
+            return q.stdout + "".join(f"{x}\n{x.read_text(encoding='utf-8')}" for x in sorted(dd.rglob("*")) if x.is_file())
+        same_as_base(f"drop_weight_impact prepare — {label}: 화면·run.sh·configs·runner_config", make)
+    if (BASE / "Runner").exists():
+        grid = [dict(m, **s, **x) for m in ({}, {"mpi_enabled": True}, {"nodes_per_job": 2, "mpi_enabled": True, "mpi_launcher": "srun"},
+                                             {"nodes_per_job": 2, "mpi_enabled": True})
+                for s in ({}, {"lsdyna_apptainer_sif": "/opt/x/LS.sif"})
+                for x in ({}, {"shm_btl": True}, dict(keys), {"lsdyna_apptainer_bind": "", "lsdyna_apptainer_env": {"A": 1}})]
+        a, b = [[runner_calls(t, g) for g in grid] for t in (CODE, BASE)]
+        check(f"[바이트] 누적 러너의 LS-DYNA 실행 줄 {len(grid)} 꼴(노드·실행기·SIF·키) — 고치기 전 나무와 같다",
+              a == b and sum(any(c[0] == "apptainer" or "apptainer" in c for c in x) for x in a) >= 8,
+              [(g, x, y) for g, x, y in zip(grid, a, b) if x != y][:2])
+
+
+TESTS = {"A232": test_a232, "A260": test_a260}
 
 
 def main():

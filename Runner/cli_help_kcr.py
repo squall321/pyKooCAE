@@ -817,6 +817,10 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
          K("simulation_params.boundary_distance / offset_distance", "실수", "0 / -", "강체화 반경 / 초기 간격"),
          K("simulation_params.keep_deck_database / keep_deck_endtime", "bool", "false / false",
            "덱 *DATABASE_*·ENDTIM 을 그대로(KMM KeepDeckDatabase·KeepDeckEndTime — --help DROP 의 같은 키)"),
+         K("environment.sif_path / solver_command", "문자", "- / ls-dyna",
+           "LS-DYNA 컨테이너 SIF / 솔버 명령. sif_path 를 주면 run.sh 의 apptainer exec 에 environment.lsdyna_apptainer_env(라이선스 "
+           "env)·shm_btl(self,vader)·lsdyna_apptainer_bind 를 준 것만 넣는다(--help environment 의 같은 키 — bind 기본값은 넣지 "
+           "않는다). sif_path 없이 그 키들을 주면 ⚠️ 뒤 넣지 않는다"),
      ],
      examples=[Example("구 충격추 3×3 위치", DWI,
                        verify={"kind": "drop_weight_impact", "expect": {"mode": "drop_weight_impact"}})],
