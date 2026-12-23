@@ -56,6 +56,7 @@ class ODBCADManager():
         self.PCBArraySymbolsFolderList = []
         self.PCBArrayWarpageList = []
         self.PCBArrayMissingKeys = []   # 블록마다 빠진 키 — ImportArrayPCBs 가 형상 전에 본다(미룬 일 A238)
+        self.PCBArrayRepeatedKeys = []   # 블록마다 두 번 이상 적힌 키(미룬 일 A242)
 
         ## ODB File list
         self.ODBFile = [] 
@@ -91,6 +92,7 @@ class ODBCADManager():
         self.PCBSymbolsFolderList = []
         self.PCBWarpageList = []
         self.PCBMissingKeys = []   # 블록마다 빠진 키 — ImportPCBs 가 형상 전에 본다(미룬 일 A238)
+        self.PCBRepeatedKeys = []   # 블록마다 두 번 이상 적힌 키(미룬 일 A242)
 
         self.PackageFileList = []
         self.PackageSolderThickness = []
@@ -190,6 +192,7 @@ class ODBCADManager():
                                 pass
                         self.PCBArrayPatternFeaturesList.append(patternFeatures)
                         self.PCBArrayMissingKeys.append(self._block_missing_keys("PCBArray", keyCounts))
+                        self.PCBArrayRepeatedKeys.append(self._block_repeated_keys("PCBArray", keyCounts))
                         self._note_read_only("*ArrayPCB", readOnly)
                     elif sline.find("*PCB") == 0:
                         print("PCB options found")
@@ -262,6 +265,7 @@ class ODBCADManager():
                                 pass                       
                         self.PCBPatternFeaturesList.append(patternFeatures)
                         self.PCBMissingKeys.append(self._block_missing_keys("PCB", keyCounts))
+                        self.PCBRepeatedKeys.append(self._block_repeated_keys("PCB", keyCounts))
                         self._note_read_only("*PCB", readOnly)
                     elif sline.find("*Packages") ==0:
                         solderThickness = {}
@@ -434,7 +438,7 @@ class ODBCADManager():
 
     def ImportArrayPCBs(self):
         print("Import array PCBs start")
-        self._exit_if_missing_keys("*ArrayPCB", self.PCBArrayMissingKeys)
+        self._exit_if_missing_keys("*ArrayPCB", self.PCBArrayMissingKeys, self.PCBArrayRepeatedKeys)
         curPath = os.getcwd()
         for i in range(len(self.PCBArrayFileList)):
             print("Import array PCB: ", self.PCBArrayFileList[i])
@@ -504,8 +508,9 @@ class ODBCADManager():
 
     def ImportPCBs(self):
         print("Import PCBs start")
-        self._exit_if_missing_keys("*PCB", self.PCBMissingKeys)
+        self._exit_if_missing_keys("*PCB", self.PCBMissingKeys, self.PCBRepeatedKeys)
         curPath = os.getcwd()
+        empty = []   # 솔리드가 하나도 안 나온 PCB — 예전엔 STEP 없이 종료 코드 0(미룬 일 A242)
         for i in range(len(self.PCBFileList)):
             print("Import PCB: ", self.PCBFileList[i])
             curPCB = self.load_PCB(curPath, self.PCBFileList[i])
@@ -555,6 +560,8 @@ class ODBCADManager():
                 curShapeList = curPCB.GenerateSolidwithSurface()            
             # warpage 포함 Surface 생성 
             #curShapeList = curPCB.GenerateSurfacewithWarpage()
+            if len(curShapeList) == 0:
+                empty.append(self.PCBFileList[i])
             if os.environ.get("QT_QPA_PLATFORM") != "offscreen":   # 화면이 있을 때만 표시 — 예전엔 조건이 뒤집혀 offscreen(KAM 은 늘)에서 더미 함수에 DisplayShape 를 불러 STEP 을 쓰기 전에 AttributeError(미룬 일 A230 함께 찾은 것)
                 for curShape in curShapeList:
                     display.DisplayShape(curShape, update=True)
@@ -585,6 +592,10 @@ class ODBCADManager():
             
                         
 
+        if len(empty) > 0:
+            print("🔴 솔리드를 하나도 못 만든 *PCB {n}개(STEP 없음): {f} — 피처 파일에 솔리드가 될 면(S…SE 의 OB…OE)이 없다. L·A 줄은 외곽이 아니라 "
+                  "심볼 폭의 획이라 이어 붙여 채우지 않는다 — 보드 외곽은 ODB++ 의 profile 파일에 있다 (종료 코드 1)".format(n=len(empty), f=", ".join(empty)))
+            sys.exit(1)
         print("Import PCBs end")    
   
     def ImportPCBDetail(self):
@@ -1040,14 +1051,23 @@ class ODBCADManager():
         """블록을 읽은 뒤에도 목록 길이가 그대로인 키 = 그 블록에 없던 키."""
         return [key for (key, lst), n in zip(_PCB_BLOCK_KEYS, counts) if len(getattr(self, prefix + lst)) == n]
 
-    def _exit_if_missing_keys(self, block, missingList):
+    def _block_repeated_keys(self, prefix, counts):
+        """블록을 읽은 뒤 목록이 둘 이상 는 키 = 그 블록에 두 번 이상 적힌 키."""
+        return [key for (key, lst), n in zip(_PCB_BLOCK_KEYS, counts) if len(getattr(self, prefix + lst)) > n + 1]
+
+    def _exit_if_missing_keys(self, block, missingList, repeatedList):
         """형상 전에 — 키가 빠진 블록이 있으면 블록 차례와 빠진 키를 짚고 종료 코드 1. 예전엔 키마다 [i] 로 꺼내다 IndexError
-        traceback 이었고, FileName 이 빠지면 말없이 아무것도 안 만들고, 블록이 여럿이면 뒤 블록 값이 앞 블록에 붙었다(미룬 일 A238)."""
+        traceback 이었고, FileName 이 빠지면 말없이 아무것도 안 만들고, 블록이 여럿이면 뒤 블록 값이 앞 블록에 붙었다(미룬 일 A238).
+        같은 키가 두 번 이상 적힌 블록도 짚고 종료 코드 1 — 예전엔 말없이 앞 값을 쓰고, 뒤 값은 다음 블록 값이 됐다(미룬 일 A242)."""
         bad = [(i, keys) for i, keys in enumerate(missingList) if keys]
+        repeated = [(i, keys) for i, keys in enumerate(repeatedList) if keys]
         for i, keys in bad:
             print("🔴 {b} 블록 {n}번째에 키가 빠졌다: {k} — PatternFeatures 밖의 키({a})는 블록마다 넣는다 (종료 코드 1)".format(
                 b=block, n=i + 1, k="·".join(keys), a="·".join(key for key, lst in _PCB_BLOCK_KEYS)))
-        if bad:
+        for i, keys in repeated:
+            print("🔴 {b} 블록 {n}번째에 같은 키가 두 번 이상 있다: {k} — 블록마다 한 번만 적는다(층이 여럿이면 한 줄에 쉼표로) (종료 코드 1)".format(
+                b=block, n=i + 1, k="·".join(keys)))
+        if bad or repeated:
             sys.exit(1)
 
     def _block_eof(self, block):

@@ -29,7 +29,7 @@ import scipy.integrate
 import scipy.optimize
 from KooODBCADManager.Module import Module
 if __name__ == "__main__":
-    path = os.path.join(os.getcwd(), "occProject\Generators")
+    path = os.path.join(os.getcwd(), r"occProject\Generators")
     sys.path.append(path)
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         # 오프스크린 모드: GUI 함수들을 더미로 정의

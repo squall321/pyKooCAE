@@ -23,7 +23,7 @@ class ODBPPImporter():
     
     def __init__(self,unitamp = 25.4):
         self.unitAmp = unitamp
-        self.edgeContours = {}   # ImportEdgeFeature 가 읽은 윤곽(OB…OE) 키 → (면 S…SE 번호, 구멍 OB … H 여부)
+        self.edgeContours = {}   # ImportEdgeFeature 가 읽은 윤곽(OB…OE) 키 → (면 S…SE 번호, 구멍 OB … H 여부, 음극 면 S N 여부)
         pass
 
     def SetUnitAmp(self,unitamp):
@@ -163,10 +163,13 @@ class ODBPPImporter():
     def ImportPCBFeature(self, polyMan, stream):
         edgesUnitList = self.ImportEdgeFeature(stream)
         unitPolygonList = self.RawEdgeListtoPolygons(polyMan,edgesUnitList)
-        for key, (surface, isHole) in self.edgeContours.items():   # 윤곽마다 면 번호·구멍 여부 — PCB.Generate 가 구멍을 같은 면의 섬에서 뺀다(미룬 일 A240)
+        for key, (surface, isHole, isNegative) in self.edgeContours.items():   # 윤곽마다 면 번호·구멍 여부 — PCB.Generate 가 구멍을 같은 면의 섬에서 뺀다(미룬 일 A240)
             if key in unitPolygonList:
                 unitPolygonList[key].surfaceID = surface
                 unitPolygonList[key].isHole = isHole
+                unitPolygonList[key].isNegative = isNegative   # S N — PCB.Generate 가 앞선 면에서 지운다(미룬 일 A242)
+        for key in unitPolygonList:
+            unitPolygonList[key].isStroke = key not in self.edgeContours   # L·A 줄 — 윤곽이 아니라 심볼 폭의 획(미룬 일 A242)
         return unitPolygonList
 
     def ImportEdgeFeature(self, stream):
@@ -175,6 +178,7 @@ class ODBPPImporter():
         edgesUnitList = {}
         self.edgeContours = {}
         surface = 0   # 면(S…SE) 번호 — S 밖의 윤곽은 0
+        negative = False   # 이 면이 음극(S N)인가
         unit = "MM"
         unitamp = 1.0 
         xprev = 0.0 
@@ -223,13 +227,14 @@ class ODBPPImporter():
                 curKey = curKey + 1
             elif svector[0] == "S":   # 면 시작 — 구멍은 같은 면의 섬에서만 뺀다(미룬 일 A240)
                 surface = surface + 1
+                negative = len(svector) > 1 and svector[1].strip().upper() == "N"   # S P|N dcode
             elif sline.find('OB') == 0:   # 윤곽 좌표에도 단위 줄 배율 — 예전엔 A·L 줄에만 먹어 INCH 파일의 윤곽이 인치 값 그대로였다(미룬 일 A230)
                 x = float(svector[1])*unitamp
                 y = float(svector[2])*unitamp
                 xprev = x
                 yprev = y
                 curKey = curKey + 1
-                self.edgeContours[curKey] = (surface, len(svector) > 3 and svector[3].strip().upper() == "H")   # OB x y I|H — H 는 구멍
+                self.edgeContours[curKey] = (surface, len(svector) > 3 and svector[3].strip().upper() == "H", negative)   # OB x y I|H — H 는 구멍
 
             elif sline.find('OS') == 0:
                 x = float(svector[1])*unitamp

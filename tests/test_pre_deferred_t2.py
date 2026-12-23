@@ -11,6 +11,9 @@
   [A225] IMPORT_MERGE_K 는 IGA 덱의 *IGA_·*SECTION_IGA_ 를 원문이라 옮기지 못한다고만 알렸다(rc 3) → R16 원문에서 번호 칸을 확인한 카드는
          번호를 밀어 옮긴다. 판정은 출력 덱의 IGA 셸·솔리드를 번호를 따라 풀어 쓴 모델(패치 제어점·모서리·점·절점·단면·세분·셋·질량)이
          기준 덱 + 가져온 덱을 따로 푼 것과 같은가다. 모르는 카드(*IGA_DEV_… 등)·읽을 수 없는 칸이 하나라도 있으면 하나도 옮기지 않는다
+  [A242] KAM *PCB 피처(ODB++ features)의 뜻 — ① 호(OC)를 꼭짓점·중심을 곧게 이은 현으로 만들었다 → 원호 ② L·A 줄은 외곽이 아니라 심볼 폭의
+         획이라(ODB++ 8.1 — 외곽은 profile 의 면) 채우지 않는다. A 줄 하나가 삼각형 솔리드가 되던 것·솔리드가 하나도 없는데 종료 0 이던 것만
+         고침 ③ 음극 면(S N)도 솔리드로 냈다 → 앞선 면만 지운다 ④ 한 블록에 같은 키가 두 번이면 뒤 블록 값이 밀렸다 → 🔴 종료 1 ⑤ \\G 경고
 """
 import math
 import os
@@ -491,7 +494,180 @@ def test_a225():
     check("[A225] *SECTION_IGA_SHELL_TITLE — 종료 0, 겹침·끊김 없음, 제목 그대로", rc == 0 and not bad and len(m) == 3 and "sec &tag tt" in t, f"rc={rc} {bad} " + log[-400:])
 
 
-TESTS = {"A215": test_a215, "A225": test_a225}
+# ── [A242] KAM PCB 피처 형식(ODB++ 호·획·극성, 한 블록 겹친 키, \G) ─────────────────────────────────────────────────
+ODB_SAMPLE = Path("/home/koopark/claude/KooTheorySearcher/downloads/02_odb_samples/designodb_rigidflex.tgz")   # 공개 ODB++ 샘플(있을 때만)
+SQ = "OB {x0} {y0} {k}\nOS {x0} {y1}\nOS {x1} {y1}\nOS {x1} {y0}\nOS {x0} {y0}\nOE\n"   # 시계 — 섬
+HO = "OB {x0} {y0} {k}\nOS {x1} {y0}\nOS {x1} {y1}\nOS {x0} {y1}\nOS {x0} {y0}\nOE\n"   # 반시계 — 구멍
+
+
+def sq(x0, y0, x1, y1, k="I"):
+    return (SQ if k == "I" else HO).format(x0=x0, y0=y0, x1=x1, y1=y1, k=k)
+
+
+def surf(pol, *contours):
+    return f"S {pol} 0\n" + "".join(contours) + "SE\n"
+
+
+def odb_areas(text):
+    """피처 글에서 섬·구멍 윤곽 넓이 — 신발끈 + 호마다 활꼴(ODB++: OC xe ye xc yc cw, 시작 = 끝이면 한 바퀴)."""
+    amp, isl, hol, a, p, kind = 1.0, [], [], 0.0, None, "I"
+    for ln in text.splitlines():
+        v = ln.split(" ")
+        if ln.startswith(("UNITS", "U ")):
+            amp = 25.4 if "INCH" in ln else 1.0
+        elif v[0] == "OB":
+            p, a, kind = (float(v[1]) * amp, float(v[2]) * amp), 0.0, v[3].strip()
+        elif v[0] in ("OS", "OC"):
+            q = (float(v[1]) * amp, float(v[2]) * amp)
+            a += 0.5 * (p[0] * q[1] - q[0] * p[1])
+            if v[0] == "OC":
+                c = (float(v[3]) * amp, float(v[4]) * amp)
+                s = (math.atan2(q[1] - c[1], q[0] - c[0]) - math.atan2(p[1] - c[1], p[0] - c[0])) % (2 * math.pi)
+                if v[5].strip().upper() == "Y":
+                    s -= 2 * math.pi
+                if math.dist(p, q) < 1e-9:
+                    s = 2 * math.pi
+                a += 0.5 * math.dist(p, c) * math.dist(q, c) * (s - math.sin(s))
+            p = q
+        elif v[0] == "OE":
+            (hol if kind == "H" else isl).append(abs(a))
+    return isl, hol
+
+
+CORNER = "OB 0 0 I\nOS 0 8\nOC 2 10 2 8 Y\nOS 10 10\nOS 10 0\nOS 0 0\nOE\n"                      # 반지름 2 볼록 모서리(시계)
+NOTCH = "OB 0 0 I\nOS 0 10\nOS 4 10\nOC 6 10 5 10 N\nOS 10 10\nOS 10 0\nOS 0 0\nOE\n"             # 윗변에서 파인 반원(반시계)
+KEY = "OB 0 0 I\nOS 0 6\nOC 2 6 1 7 Y\nOS 2 0\nOS 0 0\nOE\n"                                      # 270° 호 머리의 열쇠 꼴
+DISK, DISK_H = "OB 5 0 I\nOC 5 0 0 0 Y\nOE\n", "OB 6 5 H\nOC 6 5 5 5 N\nOE\n"                    # 시작 = 끝 → 360°
+
+
+def test_a242():
+    import ast
+    import json
+    import tarfile
+    import warnings
+    os.environ.setdefault("KAM_GEN", str(GEN))
+    import test_pre_deferred_k7 as K7
+    d = K7.BASE / "a242"
+    d.mkdir()
+    mm = "U MM\n"
+
+    def near_vols(got, want):
+        return got is not None and len(got["vols"]) == len(want) and all(abs(a - b) <= 2e-6 for a, b in zip(got["vols"], sorted(want)))
+
+    print("[A242] ① OC 호를 현으로 잇던 것 — 부피 = (섬 − 구멍 넓이) × 0.05")
+    for name, body, rots in (("corner", surf("P", CORNER), ((0, False), (0, True), (90, True), (180, True), (270, False), (270, True))),
+                             ("notch", surf("P", NOTCH), ((0, False), (90, False), (0, True))),
+                             ("key270", surf("P", KEY), ((0, False), (0, True))),
+                             ("disk360", surf("P", DISK), ((0, False), (180, True))),
+                             ("round_hole", surf("P", sq(0, 0, 10, 10), DISK_H), ((0, False), (90, True)))):
+        isl, hol = odb_areas(mm + body)
+        want = (sum(isl) - sum(hol)) * 0.05
+        for rot, mir in rots:
+            got, log = K7.pcbgen_run(d, name + ".txt", mm + body, rot, mir)
+            check(f"[A242] {name} 회전 {rot}·거울 {mir}: 부피 {want:.6f}, 알림 없음", near_vols(got, [want]) and "⚠️" not in got["log"], log[-300:])
+    got, log = K7.pcbgen_run(d, "open.txt", mm + surf("P", CORNER.replace("OS 0 0\nOE", "OE"), sq(20, 0, 30, 10)))
+    check("[A242] 끝점이 OB 와 다른(규격 밖) 호 윤곽은 ⚠️ 뒤 건너뛰고 옆 섬은 그대로 [5]", near_vols(got, [5.0])
+          and "닫힌 외곽이 안 되는 윤곽 1개" in got["log"], log[-300:])
+    if ODB_SAMPLE.exists():   # 실제 자료 — 보드 외곽(호 37)·호 네 층
+        with tarfile.open(ODB_SAMPLE) as t:
+            top = "designodb_rigidflex/steps/cellular_flip-phone/"
+            for mem in ("profile", "layers/rigid_area/features", "layers/bend_area/features", "layers/fab_drc/features", "layers/flex_6/profile"):
+                text = t.extractfile(top + mem).read().decode("latin1")
+                isl, hol = odb_areas(text)
+                want = (sum(isl) - sum(hol)) * 0.05
+                got, log = K7.pcbgen_run(d, "sample.txt", text)
+                check(f"[A242] 공개 ODB++ 샘플 {mem}(섬 {len(isl)}·구멍 {len(hol)}): 부피 {want:.6f} (상대 1e-6)", got is not None
+                      and len(got["vols"]) == len(isl) and abs(sum(got["vols"]) - want) <= 1e-6 * want + 1e-6 * len(isl), log[-200:] + str(got and sum(got["vols"])))
+    else:
+        print("  (공개 ODB++ 샘플이 없어 실제 자료는 건너뜀)")
+
+    print("[A242] ③ 면 극성 — S N 은 앞선 면만 지우고 솔리드가 아니다")
+    P, N = sq(0, 0, 10, 10), sq(2, 2, 6, 6)
+    for name, body, want in (
+            ("P 뒤 N: 4×4 를 지움", surf("P", P) + surf("N", N), [4.2]),
+            ("N 뒤 P 는 다시 덮음", surf("P", P) + surf("N", N) + surf("P", sq(3, 3, 4, 4)), [0.05, 4.2]),
+            ("P 앞의 N 은 지울 것이 없음", surf("N", N) + surf("P", P), [5.0]),
+            ("N 의 구멍 자리는 남음", surf("P", P) + surf("N", N, sq(3, 3, 5, 5, "H")), [4.4]),
+            ("N 이 섬 둘에 걸침", surf("P", sq(0, 0, 4, 10), sq(5, 0, 10, 10)) + surf("N", sq(3, 4, 6, 6)), [1.9, 2.4]),
+            ("N 이 섬 하나를 다 지움", surf("P", sq(0, 0, 1, 1)) + surf("P", sq(5, 0, 10, 10)) + surf("N", sq(-1, -1, 2, 2)), [2.5]),
+            ("둥근 N(호)", surf("P", P) + surf("N", DISK_H.replace("H", "I").replace(" N", " Y")), [5 - math.pi * 0.05])):
+        for rot, mir in ((0, False), (90, True)):
+            got, log = K7.pcbgen_run(d, "neg.txt", mm + body, rot, mir)
+            check(f"[A242] {name} (회전 {rot}·거울 {mir}): 부피 {[round(v, 6) for v in want]}", near_vols(got, want), log[-300:] + str(got and got["vols"]))
+    got, log = K7.pcbgen_run(d, "neg_attr.txt", mm + surf("P", P) + surf("N", N).replace("S N 0", "S N 0;1=2,3 ;ID=7"))
+    check("[A242] S N 줄에 속성·ID 가 붙어도 음극", near_vols(got, [4.2]), log[-300:])
+
+    print("[A242] ② L·A 줄은 외곽이 아니라 획 — 채우지 않고, 솔리드가 하나도 없으면 🔴·종료 코드 1")
+    rect = "L 0 0 0 10 0 P 0\nL 0 10 10 10 0 P 0\nL 10 10 10 0 0 P 0\nL 10 0 0 0 0 P 0\n"
+    got, log = K7.pcbgen_run(d, "arc_line.txt", mm + surf("P", P) + "A 1 2 2 1 1 1 0 P 0 Y\n" + rect)
+    check("[A242] A 줄 하나는 시작·끝·중심 삼각형 솔리드가 되지 않는다 [5] · ⚠️", near_vols(got, [5.0]) and "A 줄 1개는 건너뛴다" in got["log"]
+          and "윤곽 4개(점 둘 이하" in got["log"], log[-300:] + str(got and got["vols"]))
+    head = "*PCB\nFileName,{f}\nLocation,0.0,0.0,0.0\nRotation,0\n"
+    tail = K7.PCB_TAIL.format(mir="False")
+
+    def kam_pcb(name, *files):
+        w = d / name
+        w.mkdir()
+        opt = ""
+        for i, text in enumerate(files):
+            K7.write(w, f"f{i}.txt", mm + text)
+            opt += (head.format(f=f"f{i}.txt") + tail).replace("*End\n", "")
+        K7.write(w, "pcb.txt", opt + "*End\n")
+        rc, out = K7.kam(["PCB", "pcb.txt", w, "false"], timeout=300)
+        return rc, out, [K7.stepbox(w / f"PCB_{i}.stp") if (w / f"PCB_{i}.stp").exists() else None for i in range(len(files))]
+
+    rc, out, st = kam_pcb("outline", rect, surf("P", CORNER) + surf("N", N))
+    want = (100 - (4 - math.pi)) * 0.05 - 0.8
+    check("[A242] KAM PCB 둘(L 줄 외곽만·면): 종료 1 · 🔴 가 첫 파일 이름을 짚고 profile 을 안내 · 둘째 STEP 은 나온다", rc == 1 and st[0] is None
+          and "🔴 솔리드를 하나도 못 만든 *PCB 1개(STEP 없음): f0.txt" in out and "profile" in out and "Traceback" not in out
+          and st[1] is not None and abs(st[1]["volume"] - want) <= 1e-5, f"rc={rc} {st} " + out[-300:])
+    rc, out, st = kam_pcb("good", surf("P", CORNER) + surf("N", N))
+    check(f"[A242] KAM PCB 끝까지(둥근 모서리·음극 면): 종료 0 · STEP 솔리드 1 · 부피 {want:.6f}", rc == 0 and "🔴" not in out and st[0] is not None
+          and len(st[0]["solids"]) == 1 and abs(st[0]["volume"] - want) <= 1e-5, f"rc={rc} {st} " + out[-300:])
+
+    print("[A242] ④ 한 블록 안 같은 키 두 번")
+    (d / "feature.txt").write_text((GEN / "KooODBCADManager" / "feature.txt").read_text())
+    K7.write(d, "array_feature.txt", K7.ARRAY_FEATURE)
+    cases, names = [], []
+    for blk, mode in (("*PCB", "PCB"), ("*ArrayPCB", "ArrayPCB")):
+        full = K7.FULL[blk]
+        for k in K7.REQUIRED:
+            line = next(ln for ln in full.splitlines(True) if ln.startswith(k + ","))
+            K7.write(d, f"{mode}_dup_{k}.txt", full.replace(line, line * 2))
+            cases.append((f"{mode}_dup_{k}.txt", mode, f"🔴 {blk} 블록 1번째에 같은 키가 두 번 이상 있다: {k} "))
+        two = full.replace("*End\n", "") + full.replace("Rotation,0\n", "Rotation,90\nRotation,0\n")
+        K7.write(d, f"{mode}_dup_second.txt", two)
+        cases.append((f"{mode}_dup_second.txt", mode, f"🔴 {blk} 블록 2번째에 같은 키가 두 번 이상 있다: Rotation "))
+        pat = "PatternFeatures,./l1/features,A\n"
+        K7.write(d, f"{mode}_two_patterns.txt", full.replace(pat, pat + pat.replace(",A", ",B")))
+    K7.write(d, "read_dup.txt", K7.FULL["*PCB"].replace("Rotation,0\n", "Rotation,0\nRotation,90\n"))
+    names = [[c[0], c[1]] for c in cases] + [["PCB_two_patterns.txt", "PCB"], ["ArrayPCB_two_patterns.txt", "ArrayPCB"], ["read_dup.txt", "read"]]
+    rc, got, log = K7.child(K7.KEYS_CHILD, json.dumps(names), timeout=600, cwd=d)
+    res = {r["name"]: r for r in got} if got else {}
+    for name, mode, line in cases:
+        r = res.get(name)
+        check(f"[A242] {name}: 종료 1 · 「{line.strip()}」 한 줄", r is not None and r["exit"] == 1 and r["err"] is None and r["log"].count(line) == 1
+              and r["log"].count("🔴") == 1, json.dumps(r, ensure_ascii=False)[-300:] if r else log[-300:])
+    for name in ("PCB_two_patterns.txt", "ArrayPCB_two_patterns.txt", "read_dup.txt"):
+        r = res.get(name)
+        check(f"[A242] {name}: 멈추지 않는다(PatternFeatures 는 층마다 한 줄 · 읽기만 하는 길은 그대로)", r is not None and r["exit"] is None
+              and r["err"] is None and "🔴" not in r["log"], json.dumps(r, ensure_ascii=False)[-300:] if r else log[-300:])
+
+    print("[A242] ⑤ 잘못된 이스케이프 \\G — KooODBCADManager 의 모든 파일")
+    bad = []
+    for p in sorted((GEN / "KooODBCADManager").glob("*.py")):
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            compile(p.read_bytes(), p.name, "exec")
+        bad += [f"{p.name}:{x.lineno}" for x in w if issubclass(x.category, SyntaxWarning)]
+    check("[A242] SyntaxWarning 이 나는 파일 없음", not bad, bad)
+    for n in ("Module.py", "Modules.py", "ModulesConnector.py"):
+        src = (GEN / "KooODBCADManager" / n).read_bytes()
+        vals = [c.value for c in ast.walk(ast.parse(src)) if isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.startswith("occProject")]
+        check(f"[A242] {n}: 문자열 값은 그대로 occProject\\Generators", vals == ["occProject\\Generators"], vals)
+
+
+TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242}
 
 
 def main():

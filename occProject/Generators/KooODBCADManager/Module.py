@@ -25,7 +25,7 @@ from OCC.Extend.TopologyUtils import TopologyExplorer
 
 
 if __name__ == "__main__":
-    path = os.path.join(os.getcwd(), "occProject\Generators")
+    path = os.path.join(os.getcwd(), r"occProject\Generators")
     sys.path.append(path)
     
 

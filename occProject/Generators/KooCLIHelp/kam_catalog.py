@@ -256,8 +256,11 @@ mode("PCB", "ODB++ 추출 피처로 다층 PCB 형상(STEP) 생성",
             "파일 끝에 *End 를 둔다 — 없으면 ⚠️ 와 함께 파일 끝에서 블록을 끝낸다 (2026-12-12 전에는 파서가 끝나지 않았다).",
             "FileName 피처는 파일 끝까지 모든 윤곽(OB…OE)을 읽는다 — 섬(OB … I)은 솔리드 하나씩, 구멍(OB … H)은 같은 면(S…SE)의 섬에서 뺀다. "
             "점 둘 이하라 면이 안 되는 윤곽(L 줄 하나 등)은 ⚠️ 뒤 건너뛴다 (2026-12-12 전에는 첫 OE 에서 멈춰 윤곽 하나만 읽었다).",
-            "PatternFeatures 밖의 키는 블록마다 다 넣는다 — 하나라도 빠지면 형상 전에 블록 차례·빠진 키를 짚고 종료 코드 1 "
-            "(2026-12-12 전에는 IndexError traceback).",
+            "호(OC)는 원호로, 음극 면(S N)은 파일에서 앞선 면을 지우는 데 쓴다 (2026-12-23 전에는 호를 현으로 잇고 S N 도 솔리드로 냈다).",
+            "L·A 줄은 외곽이 아니라 심볼 폭의 획이라 이어 붙여 채우지 않는다 — 보드 외곽은 ODB++ 의 steps/<step>/profile 파일을 FileName 으로 준다. "
+            "솔리드가 하나도 안 나오면 종료 코드 1.",
+            "PatternFeatures 밖의 키는 블록마다 한 번씩 다 넣는다 — 하나라도 빠지거나 두 번 이상 있으면 형상 전에 블록 차례·키를 짚고 종료 코드 1 "
+            "(빠진 키는 2026-12-12 전에 IndexError traceback, 두 번 적은 키는 2026-12-23 전에 말없이 다음 블록으로 밀렸다).",
             "2026-12-12 전에는 표시 분기 조건이 뒤집혀 STEP 을 쓰기 전에 늘 AttributeError 였다(PCB·ArrayPCB)."],
      related=["ArrayPCB", "PBA"])
 
@@ -272,8 +275,8 @@ mode("ArrayPCB", "어레이(판넬) PCB 형상 생성 — *PCB 와 같은 키, �
                            "PCBArrayFileList": ["ArrayFeature.txt"], "PCBArrayMirrorList": [False],
                            "PCBArrayThicknessList": [[0.02, 0.03, 0.012]], "PCBArrayWarpageList": ["ArrayWarpage.txt"]}})],
      notes=["모드 이름은 정확히 ArrayPCB (대소문자 구분).", "파일 끝에 *End 를 둔다 — 없으면 ⚠️ 와 함께 파일 끝에서 블록을 끝낸다.",
-            "PatternFeatures 밖의 키는 블록마다 다 넣는다 — 하나라도 빠지면 형상 전에 블록 차례·빠진 키를 짚고 종료 코드 1 "
-            "(2026-12-12 전에는 IndexError traceback)."],
+            "PatternFeatures 밖의 키는 블록마다 한 번씩 다 넣는다 — 하나라도 빠지거나 두 번 이상 있으면 형상 전에 블록 차례·키를 짚고 종료 코드 1 "
+            "(빠진 키는 2026-12-12 전에 IndexError traceback, 두 번 적은 키는 2026-12-23 전에 말없이 다음 블록으로 밀렸다)."],
      related=["PCB"])
 
 ODB_PBA = """*ODB

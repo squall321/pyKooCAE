@@ -27,7 +27,7 @@ from OCC.Core.BRepFill import brepfill_Shell
 
 
 if __name__ == "__main__":
-    path = os.path.join(os.getcwd(), "occProject\Generators")
+    path = os.path.join(os.getcwd(), r"occProject\Generators")
     sys.path.append(path)    
 
     # 디스플레이 초기화
