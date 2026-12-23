@@ -45,6 +45,9 @@ if __name__ == '__main__':
 else:
     from KooODBCADManager.Symbol import Symbol
 
+_COPPER = ("SIGNAL", "POWER_GROUND", "MIXED")   # ODB++ matrix 의 동박 층 종류
+
+
 class Layer: 
     def __init__(self, name="", thickness=0.1,udSymbolMap = {}):
         self.name = name         
@@ -92,6 +95,21 @@ class Layer:
         else:
             self.patternSymbolIDList.append(-1)
             surface.append(i)
+
+    def positive(self, outline):
+        """음극으로 그린 층(matrix 의 POLARITY=NEGATIVE — 그린 곳이 빈 곳)을 양극으로 고쳐 적는다: 구리 한 판(보드 외곽 outline 의 상자)을 앞에
+        깔고 피처의 극성을 뒤집는다. 드릴(비아)을 합치기 전에 부른다 — 비아는 그 위의 구리다(미룬 일 A298)."""
+        if self.polarity != 0:
+            return
+        X, Y = ([v for m in side for seg in m for v in (seg if isinstance(seg, list) else [seg])] for side in (outline.patternXList, outline.patternYList))
+        x0, x1, y0, y1 = min(X), max(X), min(Y), max(Y)
+        self.patternXList.insert(0, [[x0, x1], [x1, x1], [x1, x0], [x0, x0]])
+        self.patternYList.insert(0, [[y0, y0], [y0, y1], [y1, y1], [y1, y0]])
+        self.patternSymbolIDList.insert(0, -1)
+        self.patternClockwiseList.insert(0, [None]*4)
+        self.patternPolarityList = [1] + [1 - v for v in self.patternPolarityList]
+        self.patternHoles = {i + 1: [k + 1 for k in holes] for i, holes in self.patternHoles.items()}
+        self.polarity = 1
 
     def SetStartName(self, startName):
         self.startName = startName
@@ -545,7 +563,8 @@ class PrintedCircuitBoard():
         solderMaskFeatureList = []
         for i in range(len(self.layers)):
             layer = self.layers[i]
-            if layer.type == "SIGNAL":
+            if layer.type in _COPPER:   # 예전엔 SIGNAL 만 쌓아 전원·접지층이 말없이 빠졌다(rc 0, 미룬 일 A299)
+                layer.positive(self.features[i])
                 layerList.append(layer)                
             elif layer.type == "SOLDER_PASTE":
                 solderPasteLayerList.append(layer)
@@ -566,7 +585,7 @@ class PrintedCircuitBoard():
             print(layerList[i].name,layerList[i].startName,layerList[i].endName)
 
         for i in range(len(layerList)):
-            feature = self.features[i]
+            feature = self.features[i] if i < len(self.features) else copy.copy(self.features[0])   # 모두 같은 보드 외곽 — 층 줄보다 많이 쌓일 수 있다
             featureList.append(feature)
         # SP/SM features are now populated by type matching above (lines 698-703)
         # instead of hardcoded index offsets which pointed to wrong layers (e.g. DRILL)
@@ -1944,6 +1963,7 @@ class AISLayer():
         thickness = layer.thickness
 
         shapeList = []
+        neg = None   # 이어진 음극 피처의 첫 자리 — 모아서 한 번에 지운다
 
         for i in range(len(patternXList)):
             xVec = patternXList[i]
@@ -1952,7 +1972,12 @@ class AISLayer():
             symbolID = patternSymbolIDList[i]
             polarity = patternPolarityList[i]
             cwList = patternClockwiseList[i] if i < len(patternClockwiseList) else []
-            first, firstODB = len(shapeList), len(self.odbShapeList)
+            if polarity == 0 and neg is None:   # 음극(N) — 앞선 구리를 지운다. 예전엔 구리로 지었다(미룬 일 A296)
+                neg = len(shapeList), len(self.odbShapeList)
+            elif polarity != 0 and neg is not None:
+                del shapeList[neg[0]:]
+                self.erase_with(neg[1], box)
+                neg = None
 
             if symbolID == -1:
                 if len(xVec) <= 2 and not any(cw is not None for cw in cwList):   # 변 하나·둘은 호가 있어야 면이다(원)
@@ -1967,9 +1992,9 @@ class AISLayer():
                 curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness)
                 if curShapeList is not None:
                     shapeList.extend(curShapeList)
-            if polarity == 0:   # 음극(N) — 앞선 구리를 지운다. 예전엔 구리로 지었다(미룬 일 A296)
-                del shapeList[first:]
-                self.erase_with(firstODB, box)
+        if neg is not None:
+            del shapeList[neg[0]:]
+            self.erase_with(neg[1], box)
 
         return shapeList
     

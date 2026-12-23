@@ -300,7 +300,7 @@ mode("PBA", "ODB++ 압축파일(.zip/.tgz)에서 PCB + 부품 실장 보드(PBA)
      keys=[
          K("ODBFile", "파일", "-", "ODB++ 압축 파일"),
          K("ZLocation", "실수", "-", "보드 기준 z"),
-         K("Thickness", "실수...", "-", "층별 두께 (m, ×1000)"),
+         K("Thickness", "실수...", "-", "층별 두께 (m, ×1000) — 동박(SIGNAL·POWER_GROUND·MIXED) N 층과 그 사이 절연까지 2N-1 개, 모자라면 끝 값을 되풀이"),
          K("ThicknessSolderPaste / ThicknessSolderMask", "실수", "-", "솔더 페이스트·마스크 두께 (m, ×1000)"),
          K("MinimumSize", "실수", "-", "이보다 작은 형상 무시 (m, ×1000)"),
          K("BoundaryBox", "xmin,ymin,xmax,ymax", "없음", "이 영역만 상세 모델링 (m, ×1000)"),

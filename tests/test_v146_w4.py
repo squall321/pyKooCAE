@@ -326,6 +326,27 @@ def t_hole():
     check("보드의 따낸 자리(profile 의 H) — _pcb.stp 가 200 - 12", rc == 0 and near(vols(box(d, "in_pcb.stp")), [188.0]), (rc, vols(box(d, "in_pcb.stp"))))
 
 
+def t_stack():
+    print("[A298·A299] 전원·접지 동박 층과 음극으로 그린 층")
+    layer = "LAYER {{\n   ROW={0}\n   CONTEXT=BOARD\n   TYPE={1}\n   NAME={2}\n   POLARITY={3}\n   START_NAME={4}\n   END_NAME={5}\n   OLD_NAME=\n}}\n"
+    pad = "UNITS=MM\nS P 0\n" + sq(1, 1, 7, 4) + "SE\n"                      # 18 mm²
+    f = board_files(20, 10, [], [])
+    f["matrix/matrix"] = "STEP {\n   COL=1\n   NAME=PCB\n}\n" + "".join(layer.format(i + 1, *r) for i, r in enumerate([
+        ("SIGNAL", "TOP", "POSITIVE", "", ""), ("POWER_GROUND", "GND", "NEGATIVE", "", ""), ("MIXED", "PWR", "POSITIVE", "", ""),
+        ("DRILL", "D1", "POSITIVE", "GND", "PWR")]))
+    f.update({"steps/pcb/layers/top/features": pad, "steps/pcb/layers/pwr/features": pad,
+              "steps/pcb/layers/gnd/features": pad + "S N 0\n" + sq(5, 2, 6, 3) + "SE\n",       # 음극 층에서 다시 음극 = 구리
+              "steps/pcb/layers/d1/features": "UNITS=MM\n$0 r1000\nP 9 1 0 P 0 0\nP 3 2 0 P 0 0\n"})   # 비아 하나는 구리 판에, 하나는 그린 빈 곳에
+    d, rc, log = run("stack", odb("a.zip", 0.0, "1e-3,2e-3,1e-3,2e-3,1e-3", "BoundaryBox,0.0,0.0,0.01,0.005\n") + "*End\n", {"a.zip": f})
+    cu, ppg = ([vols(box(d, "in_pcb_multiscale_%s_%d.stp" % (k, i))) for i in range(5)] for k in ("CU", "PPG"))
+    via = math.pi / 4
+    want = [[18.0], [], [32.0, via, 1.0], [2 * via, 2 * via], [18.0]]
+    check("동박 세 층(SIGNAL·POWER_GROUND·MIXED)과 그 사이 절연 둘 — 종료 0", rc == 0 and all((x is None) == (not w) for x, w in zip(cu, want)), (rc, cu, log[-600:]))
+    check("음극 접지층 — 그린 곳만 비고(32), 그 안의 비아와 다시 음극인 면은 구리", near(cu[2], want[2]), cu[2])
+    check("전원층 18, 접지~전원 비아 둘은 절연층을 지난다", near(cu[4], want[4]) and near(cu[3], want[3]), (cu[3], cu[4]))
+    check("층마다 동박 + 절연 = 구역 부피", all(abs(sum(ppg[i] or []) + sum(cu[i] or []) - t * 50) < 1e-4 for i, t in enumerate((1, 2, 1, 2, 1))), ppg)
+
+
 def t_read():
     print("[A297] 층 파일을 끝까지 읽는다")
     big = "".join("P {0} {1} 0 P 0 0\n".format(round(0.5 + 0.9 * (i % 10), 3), round(0.5 + 0.8 * (i // 10), 3)) for i in range(50))   # 지름 0.4 패드 50개
@@ -358,8 +379,8 @@ def t_order():
 
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·hole·read·order)
-    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_hole, t_read, t_order):
+    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·hole·stack·read·order)
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_hole, t_stack, t_read, t_order):
         if not sys.argv[1:] or t.__name__[2:] in sys.argv[1:]:
             t()
     print()
