@@ -6563,7 +6563,7 @@ class ElementSolid(DynaKeyword):
         #    절삭 카드 뒤에 2개씩 넘긴 카드가 오면 모양만으론 경계를 못 가린다 → 🔴 로 알린다.
         #    미리 보기는 block 을 인덱스로 직접 본다(줄 목록을 새로 만들지 않는다 — 대형 덱 메모리).
         # 🔴 카드 3(2026-11-28, A06): 10절점을 다 받은 요소 바로 뒤의 '0 아닌 정수 10칸' 줄은 20절점 육면체 같은 고차 요소의
-        #    카드 3(N11~N20)이다. R16 은 그 카드를 키워드 옵션(*ELEMENT_SOLID_H20 등)에서만 받는다 — 예전엔 그 줄을 버리고
+        #    카드 3(N11~N20)이다(R16 Vol I 19-119 — 고차 요소에 「as many … as needed」). 예전엔 그 줄을 버리고
         #    요소를 10절점 사면체로 읽었다(rc 0). 파싱 결과는 그대로 두고 stats['card3']·['card3_eid'] 로 세어 돌려준다
         #    (parse 가 🔴 종료 코드 1 로 멈춘다).
         parameterList = []
@@ -6831,12 +6831,13 @@ class ElementSolid(DynaKeyword):
                 parameterList.append(parameters)
             self.parameters.append(parameterList)
         if card3:
-            # 옵션 없는 *ELEMENT_SOLID 는 카드 1(EID PID)·카드 2(N1~N10)만 받는다 — 카드 3(N11~)은 고차 요소 옵션에서만(R16).
-            # 예전엔 카드 3 을 버리고 10절점 사면체로 읽어 rc 0 이었다(엉뚱한 요소). 정본 *ELEMENT_SOLID_H20 은 원문 그대로 지나간다.
+            # 이 리더는 옵션 없는 *ELEMENT_SOLID 를 카드 1(EID PID)·카드 2(N1~N10)로만 읽는다. R16(Vol I 19-119)은 카드 3 을 고차 요소에 필요한
+            # 만큼 넣으라고만 적어 덱이 틀렸다고는 할 수 없다(미룬 일 A281 — 예전 글은 옵션에서만 쓴다고 단정했다). 더 예전엔 카드 3 을 버리고
+            # 10절점 사면체로 읽어 rc 0 이었다(엉뚱한 요소). 정본 *ELEMENT_SOLID_H20 은 원문 그대로 지나간다.
             print(f"🔴 *ELEMENT_SOLID 2줄 꼴 블록에 카드 3(N11~N20, 0 아닌 정수 10칸)이 붙은 요소가 {card3}개 있다(첫 EID {card3_eid}). "
-                  "R16 에서 카드 3 은 20절점 육면체 같은 고차 요소의 키워드 옵션(*ELEMENT_SOLID_H20·_H27·_T20 등)에서만 쓴다 — "
-                  "옵션 없는 *ELEMENT_SOLID 로는 10절점 사면체로 잘못 읽힌다. 키워드를 정본 *ELEMENT_SOLID_H20 으로 고치면 "
-                  "KMM 이 원문 그대로 넘긴다 (종료 코드 1)")
+                  "KMM 은 옵션 없는 *ELEMENT_SOLID 를 카드 2(10절점)까지만 읽어, 그대로 두면 10절점 사면체로 잘못 읽는다. R16(Vol I 19-119)은 "
+                  "카드 3 을 20절점 육면체 같은 고차 요소에 필요한 만큼 넣으라고만 적으니 덱이 틀렸다는 뜻은 아니다. 키워드에 요소 종류를 "
+                  "적으면(20절점 육면체는 *ELEMENT_SOLID_H20, 그 밖은 _H27·_T20 등) KMM 이 원문 그대로 넘긴다 (종료 코드 1)")
             raise SystemExit(1)
     
     def write(self, stream):

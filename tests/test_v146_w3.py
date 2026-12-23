@@ -15,6 +15,7 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
         주 출력에 같은 번호가 두 벌이던 것 → 남긴 파일의 번호 뒤에서 매긴다
   [A292] 거울 TRANSFORM 이 CID·ICID 로 적은 성분을 말없이 그대로 두던 것 → LS-DYNA 좌표계는 늘 오른손이라 한 축(보통 국부 z)이 거울상의 반대로
         서므로, 그 축의 힘·속도(극성)와 나머지 두 축 둘레 돌림(축성)의 부호를 바꾸고, 바꾸지 못하는 카드는 🔴 로 알린다(종료 코드 0)
+  [A281] 옵션 없는 *ELEMENT_SOLID 의 카드 3 에서 멈추는 글이 「R16 은 옵션에서만」 이라고 단정하던 것 → 매뉴얼이 적은 만큼만
   [B36] *MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 0 으로 썼다(인장 절단 응력 0 인 폼) → R16 기본값 1e20·1·0.05·1(Vol II 2-437)
 """
 import math
@@ -576,7 +577,21 @@ def local_cells(text):
     return {k: v for k, v in physics(keep.replace("*END", unit + "*END")).items() if k[2:] != ("XC",) or "GENERALIZED" in k[0]}
 
 
-SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289), ("A290", a290), ("A292", a292)]
+# ── [A281] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a281():
+    print("[A281] 옵션 없는 *ELEMENT_SOLID 의 카드 3 — 멈추는 것(종료 코드 1)은 그대로, 글은 R16(Vol I 19-119)이 적은 만큼만")
+    import test_pre_deferred_r1 as P
+    d, rc, log = R.run("a281", {"model.k": P.a06_deck("*ELEMENT_SOLID")}, R.TRANS)
+    red = " ".join(l for l in log.splitlines() if "🔴" in l and "카드 3" in l)
+    check("🔴 종료 코드 1 · 카드 3 은 옵션에서만 쓴다고 단정하지 않는다 · 덱이 틀렸다는 뜻은 아님 · 고칠 키워드", rc == 1 and "옵션" in red
+          and "에서만 쓴다" not in red and "19-119" in red and "틀렸다는 뜻은 아니다" in red and "*ELEMENT_SOLID_H20" in red, f"rc={rc} {red}")
+    for kw in ("*ELEMENT_SOLID_H20", "*ELEMENT_SOLID_H27", "*ELEMENT_SOLID_T20"):   # 글이 권하는 키워드는 정말 원문 그대로 지나간다
+        deck = P.a06_deck(kw)
+        d, rc, log = R.run("a281_opt", {"model.k": deck}, R.TRANS)
+        check(f"  {kw} 은 원문 그대로 · 종료 0", rc == 0 and rows(R.read(d, "model_trans.k"), kw) == rows(deck, kw) != [], f"rc={rc} " + log[-300:])
+
+
+SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289), ("A290", a290), ("A292", a292), ("A281", a281)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}
