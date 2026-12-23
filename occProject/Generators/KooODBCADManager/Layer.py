@@ -78,7 +78,7 @@ class Layer:
         self.patternHoles.update({n + i: [n + k for k in holes] for i, holes in layer.patternHoles.items()})
         self.patternXList.extend(layer.patternXList)
         self.patternYList.extend(layer.patternYList)
-        # 심볼 번호는 층마다 0 부터라 새로 매긴다 — 예전엔 표를 덮어써 앞서 든 비아가 나중 드릴 층의 지름을 받았다(rc 0, 미룬 일 A302)
+        # 심볼 번호는 층마다 0 부터라 새로 매긴다 — 예전엔 표를 덮어써 앞서 든 비아와 동박 배선이 나중 드릴 층의 지름을 받았다(rc 0, 미룬 일 A302)
         base = max(self.symbolMap, default=-1) + 1
         self.patternSymbolIDList.extend(k + base if k >= 0 else k for k in layer.patternSymbolIDList)
         self.patternPolarityList.extend(layer.patternPolarityList)

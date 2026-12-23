@@ -345,7 +345,7 @@ def t_stack():
     f["matrix/matrix"] = "STEP {\n   COL=1\n   NAME=PCB\n}\n" + "".join(layer.format(i + 1, *r) for i, r in enumerate([
         ("SIGNAL", "TOP", "POSITIVE", "", ""), ("POWER_GROUND", "GND", "NEGATIVE", "", ""), ("MIXED", "PWR", "POSITIVE", "", ""),
         ("DRILL", "D1", "POSITIVE", "GND", "PWR"), ("DRILL", "D2", "POSITIVE", "TOP", "PWR")]))
-    f.update({"steps/pcb/layers/top/features": pad, "steps/pcb/layers/pwr/features": pad,
+    f.update({"steps/pcb/layers/top/features": pad.replace("UNITS=MM\n", "UNITS=MM\n$0 r300\n") + "L 8 2 9 2 0 P 0\n", "steps/pcb/layers/pwr/features": pad,
               "steps/pcb/layers/gnd/features": pad + "S N 0\n" + sq(5, 2, 6, 3) + "SE\n",       # 음극 층에서 다시 음극 = 구리
               "steps/pcb/layers/d1/features": "UNITS=MM\n$0 r1000\nP 9 1 0 P 0 0\nP 3 2 0 P 0 0\n"})   # 비아 하나는 구리 판에, 하나는 그린 빈 곳에
     f["steps/pcb/layers/d2/features"] = "UNITS=MM\n$0 r400\nP 9 4.5 0 P 0 0\n"      # 심볼 번호는 층마다 0 부터다 — D1 의 지름 1 과 섞이면 안 된다
@@ -353,11 +353,13 @@ def t_stack():
     cu, ppg = ([vols(box(d, "in_pcb_multiscale_%s_%d.stp" % (k, i))) for i in range(5)] for k in ("CU", "PPG"))
     via = math.pi / 4
     small = math.pi * 0.04
-    want = [[18.0, small], [2 * small], [32.0, via, 1.0], [2 * via, 2 * via, 2 * small], [18.0]]
+    trace = 0.3 + math.pi * 0.0225                                              # 폭 0.3·길이 1 — 심볼 0 은 D2 에도 있다
+    want = [[18.0, trace, small], [2 * small], [32.0, via, 1.0], [2 * via, 2 * via, 2 * small], [18.0]]
     check("동박 세 층(SIGNAL·POWER_GROUND·MIXED)과 그 사이 절연 둘 — 종료 0", rc == 0 and all((x is None) == (not w) for x, w in zip(cu, want)), (rc, cu, log[-600:]))
     check("음극 접지층 — 그린 곳만 비고(32), 그 안의 비아와 다시 음극인 면은 구리", near(cu[2], want[2]), cu[2])
     check("전원층 18, 접지~전원 비아 둘은 절연층을 지난다", near(cu[4], want[4]) and cu[3] and near(sorted(cu[3])[-2:], want[3][:2]), (cu[3], cu[4]))
     check("[A302] 드릴 층 둘 — 비아마다 제 드릴 층의 지름(1.0·0.4)", all(near(cu[i], want[i]) for i in (0, 1, 3)), (cu[0], cu[1], cu[3]))
+    check("[A302] 드릴 층을 합친 동박 층의 배선은 제 폭 그대로(0.3)", cu[0] is not None and any(abs(v - trace) < 1e-4 for v in cu[0]), cu[0])
     check("층마다 동박 + 절연 = 구역 부피", all(abs(sum(ppg[i] or []) + sum(cu[i] or []) - t * 50) < 1e-4 for i, t in enumerate((1, 2, 1, 2, 1))), ppg)
 
 
