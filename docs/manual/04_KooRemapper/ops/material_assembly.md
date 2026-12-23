@@ -1,6 +1,6 @@
 # KooRemapper ops — 재료·어셈블리(matdb · matswap · assemble)
 
-LS-DYNA 데크의 재료 카드를 DB/번들로 일괄 교체하고 여러 파트 연산을 순차 결합해 초기응력까지 누적하는 KooRemapper 재료·어셈블리 계열 op 레퍼런스다.
+LS-DYNA 데크의 재료 카드를 DB/번들로 일괄 교체하고 여러 파트 연산을 순차 결합해 초기응력까지 누적하는 KooRemapper 재료·어셈블리 계열 op 레퍼런스다. 어느 판을 적었는지는 [README 기준 판](../README.md#기준-판)에 있다.
 
 ---
 
@@ -23,7 +23,7 @@ yaml-config op 이므로 REMAP 스텝에서는 config 를 파일로 두는 대�
 - `params.op` — op 이름(`matdb` / `matswap` / `assemble`)
 - `params.config` — YAML config 본문에 해당하는 dict
 
-이때 `model`(또는 assemble 의 `base_model`)과 `output` 은 체인 러너가 이전 스텝 산출물/작업 디렉터리 기준으로 **자동 주입**하므로 REMAP 스텝 `params.config` 에는 원칙적으로 적지 않는다. 나머지 op 고유 키(matdb 의 `database`·`materials`, matswap 의 `swaps`, assemble 의 `operations` 등)만 채운다.
+러너가 넣어 주는 키는 **`model` 과 `output` 둘뿐**이다. matdb · matswap 은 그것으로 충분하니 나머지 고유 키(matdb 의 `materials`, matswap 의 `swaps`)만 채운다. **assemble 은 `base_model` 을 읽으므로 `"base_model": "input.k"` 를 직접 적는다** — 없으면 rc 1 `base_model not specified in assembly config` 다(첫 op 이 `generate` 면 필요 없다). 번들 · 상세 메시처럼 덱 밖의 파일은 절대 경로로 준다.
 
 ---
 
@@ -51,44 +51,46 @@ KooRemapper matdb config.yaml
 | `mat_type` | str | 기본 구조 카드 유형(예: `MAT_ELASTIC`, `MAT_024`) | 정본 §24, help |
 | `thermal` | bool | 열 재료 카드 기본 삽입 여부(기본 `false`) | 정본 §24, help |
 | `damping_preset` | str | 감쇠 프리셋(선택). **`smartphone_drop` / `smartphone_drop_aggressive` / `quasi_static` / `off` 만** 받는다(대소문자 무시). 그 밖의 값은 rc=1 `matdb: unsupported damping_preset '<값>' (allowed: …)` — 옛 문서의 `light`/`moderate`/`heavy`/`custom` 은 이제 오류다. `off` 는 프리셋이 아니라 '감쇠 세기는 그대로 두고 묵은 `*DAMPING_PART_*` 만 지운다' 는 관용구다 | 실행 확인 |
-| `materials` | list | 개별 매칭 규칙 목록(선택). 아래 하위 키 참조 | 정본 §24, help |
+| `materials` | list | 재질 규칙 목록. 위에서부터 모두 적용하고 **뒤 규칙이 앞 규칙을 덮는다**. 생략하면 `match: "*"` 하나와 같다 | 실행 확인 |
+| `target_pid` / `target_pids` | int / list | 이 파트들의 재질만 바꾼다. 고르지 않은 파트와 나눠 쓰는 재질은 두고 고른 파트에 새 MID 를 준다. **v144 는 이 키를 무시하고 덱 전체를 바꿨다** | 실행 확인, help |
 
-`materials[]` 항목 하위 키.
+`materials[]` 항목은 **어느 재질을 바꿀지**와 **무엇으로 바꿀지**를 정한다. 아래 표의 결과는 재질 셋(`AL7003H Frame` · `OCA Rigid Standard` · `Glass GG5`)인 작은 덱으로 돌려 확인했다.
 
-| 키 | 설명 | 근거 |
+| 규칙 | 바뀌는 재질 | 무엇으로 |
 |---|---|---|
-| `match` | 파트 title 을 DB 의 name/tag 와 부분 문자열 매칭(대소문자 무시). `"*"` 는 미매칭 재료 전체에 자동 매칭 시도(catch-all) | 정본 §24, help |
-| `mid` | 파트 이름 대신 재료 ID(MID) 직접 지정 | 정본 §24, help |
-| `mat_type` | 해당 규칙에만 적용할 구조 카드 유형 override | 정본 §24, help |
-| `thermal` | 해당 규칙에만 적용할 열 재료 삽입 override | 정본 §24, help |
+| `match: "*"` | 제목 있는 모든 재질 | 재질 제목과 가장 맞는 DB 재질을 자동으로 고른다. 맞는 것이 없으면 그대로 둔다 |
+| `match_part: "*Frame*"` + `match: "AL7003H"` | `*PART` 제목이 패턴에 맞는 파트. `*` · `?` 글롭이고 대소문자를 가리지 않는다. 패턴의 빈칸은 「그리고」 다 — 조각마다 제목 **전체**에 맞아야 하므로 빈칸 든 제목은 `"*Alu* *Frame*"` 로 적는다(`"*Alu Frame*"` 는 아무것도 못 고른다) | `match` 에 적은 DB 재질. 그 파트에 **새 MID** 를 준다 — 같은 재질을 쓰던 다른 파트는 그대로다 |
+| `match_part: "*Frame*"` + `mid: 4` | 위와 같다 | DB 열쇠 번호가 4 인 재질 |
+| `match: "<글>"` 만 — 글이 DB 의 이름 · 태그와 **같음**(대소문자 무시) | **제목 있는 재질 전부** | 그 DB 재질. 덱 전체가 한 재질이 된다 |
+| `match: "<글>"` 만 — 글이 DB 이름 · 태그와 다름 | 재질 제목에 그 글이 든 것 | 자동으로 고른다(`"*"` 와 다른 DB 재질이 잡힐 수 있으니 산출의 재질 제목을 본다) |
+| `mid: N` 만 | 덱의 MID 가 N 인 재질 | DB 열쇠 번호가 N 인 재질. `match` 를 같이 적어도 쓰지 않는다 |
+
+항목마다 `mat_type`(구조 카드 유형)과 `thermal`(열 재료 삽입)로 최상위 값을 덮어쓸 수 있다. `mat_type` 은 **고른 DB 재질이 가진 카드**여야 한다 — 없으면 rc 1 이다(예: `DB MID=5 (PC_QF1035) has no card for MAT_PIECEWISE_LINEAR_PLASTICITY`).
 
 ### 예제
 
-번들 DB + 이름 매칭 리스트 형식(정본/현행 config 형식 기준).
+번들 DB 로 전체를 자동으로 바꾸고, 프레임과 OCA 파트만 따로 지정한다. **`"*"` 를 맨 앞에 둔다** — 뒤에 두면 앞의 두 규칙이 고른 재질까지 자동 매칭으로 다시 덮인다.
 
 ```yaml
-# model / output 은 REMAP 스텝에서 러너가 자동 주입
-database: material_db.json      # 생략 시 번들 525종 DB 자동 사용
+# model / output 은 REMAP 스텝에서 러너가 자동 주입. database 를 생략하면 번들 DB
 mat_type: MAT_ELASTIC          # 기본 구조 카드
 thermal: false
 materials:
-  - match: "AL7003H"
+  - match: "*"                       # 먼저 전부 자동 매칭
+  - match_part: "*Frame*"            # 파트 제목에 Frame 이 든 파트
+    match: "AL7003H"
     mat_type: MAT_PIECEWISE_LINEAR_PLASTICITY
-  - match: "SUS304_annealed"
-    mat_type: MAT_PIECEWISE_LINEAR_PLASTICITY
-  - match: "OCA Rigid Standard"
+  - match_part: "*OCA*"
+    match: "OCA Rigid Standard"
     mat_type: MAT_VISCOELASTIC
-  - mid: 5                      # 이름 대신 MID 직접 지정
-    thermal: true
-  - match: "*"                  # 나머지 전부 자동 매칭
 ```
 
-(근거: 정본 §24, `materials/matdb_smartphone.yaml`; 주석의 525종은 materials/MATERIAL_DB_REPORT.md)
+파트 제목이 `Alu Frame` · `OCA film` · `Glass GG5` 인 덱에 돌리면 콘솔에 `part "Alu Frame" (MID=101) → new MID=104 → DB AL7003H (MID=4)` 처럼 파트마다 무엇이 됐는지 나온다.
 
 ### 동작 원리
 
-- 매칭은 파트 title 과 DB 의 name/tag 를 부분 문자열로 대조하며 대소문자를 무시한다. (근거: 정본 §24, help)
-- `match: "*"` 는 앞선 규칙에서 매칭되지 않은 재료에 대해 자동 매칭을 시도하는 catch-all 이다. (근거: 정본 §24)
+- 규칙을 차례로 적용한다. 정본 §24 와 help 는 `"*"` 를 「앞 규칙에 맞지 않은 나머지」 라고 적지만, 실제로는 앞 규칙이 바꾼 재질도 다시 맞춘다.
+- 맞는 재질이 하나도 없어도 rc 0 이다 — `[matdb] WARNING: No DB match for MID=…` · `No materials matched` 를 로그에서 본다.
 - `thermal: true` 이면 `*MAT_THERMAL_ISOTROPIC` 과 `*MAT_ADD_THERMAL_EXPANSION` 을 자동 삽입하고 TMID 링크를 자동 연결한다. (근거: 정본 §24, help)
 - assemble 내부에서도 `- type: matdb` 로 동일 알고리즘을 호출할 수 있다(정본 §39.15).
 
@@ -96,12 +98,13 @@ materials:
 
 - `database` 를 생략하면 번들 DB 를 쓴다 — 작업 폴더 `materials/material_db.json` → `<exe>/materials/` → `<exe>/../materials/` 순. SIF 안에서는 `<exe>/../materials/` 가 `/opt/kooremapper/materials/material_db.json` 으로 걸리므로 **생략이 가장 이식성 있다**. 사용자 지정 DB 를 쓰려면 경로를 명시한다.
 - REMAP 스텝에서는 `model`/`output` 을 러너가 주입하므로 `params.config` 에 직접 적지 않는다.
-- `database` 도 이제 `model`/`output` 과 같은 경로 규칙이다(2026-09-18 실행 확인). 폴더가 붙었든(`mats/material_db.json`) 홑이름이든(`mdb.json`) **YAML 폴더 기준**으로 풀린다.
+- `database` 도 `model`/`output` 과 같은 경로 규칙이다. 폴더가 붙었든(`mats/material_db.json`) 홑이름이든(`mdb.json`) **YAML 폴더 기준**으로 풀린다.
   - 그 자리에 파일이 없고 값이 **홑이름**이면, 같은 파일 이름을 번들 DB 자리(작업 폴더 `materials/` → `<exe>/materials/` → `<exe>/../materials/`)에서 한 번 더 찾는다. `database: material_db.json` 처럼 번들 이름만 적던 사용법을 지키려는 단계이고, 폴백이 일어나면 `[matdb] WARNING: '<YAML폴더>/material_db.json' not found - using bundled '<경로>'` 를 남긴다.
   - **폴더가 붙은 상대 경로는 번들로 넘어가지 않는다.** 오타 난 경로를 조용히 다른 DB 로 바꿔치기하지 않고 `[ERROR] [matdb] ERROR: Cannot load database from: <YAML폴더>/<값>` 으로 rc=1 이다.
   - 절대 경로는 적은 자리 그대로 쓰고 번들 폴백이 없다.
-  - 어느 파일을 실제로 읽었는지 `[matdb] Loaded N materials from <경로>` 로 항상 남는다(예전 문구는 경로 없는 `… from DB` 였다 — 이 줄을 긁는 도구가 있으면 고쳐야 한다).
+  - 어느 파일을 실제로 읽었는지 `[matdb] Loaded N materials from <경로>` 로 항상 남는다.
 - 매칭된 DB 재료의 감쇠 카드는 `damping_preset` 유무와 상관없이 항상 삽입된다. 묵은 `*DAMPING_PART_*` 제거는 값을 줬을 때만 일어나므로, 프리셋 없이 두 번 돌리면 감쇠 카드가 중복된다.
+- **알려진 결함** — `match_part` 에 맞는 파트가 둘 이상이고 **제목이 같으면서 MID 를 나눠 쓰면** 마지막 파트만 새 재질이 된다(rc 0, 재현함). MID 가 서로 다르면 둘 다 바뀐다. 제목을 파트마다 다르게 하거나 `target_pids` 로 고른다.
 
 ### 개발 현황
 
@@ -196,9 +199,8 @@ swaps:
 - 번들 파일은 반드시 `*PARAMETER` 블록과 위 접두사 규칙을 따르는 ID 를 가져야 한다. (근거: 정본 §23, help)
 - `mid`/`mids` 로 타겟하면 SECTION 은 교체되지 않는다. (근거: 정본 §23)
 
-### 2026-10 정본 대조
-
-- 새 번호를 인클루드 닫힘까지 센 최대값 위에서 낸다(2026-10-16 — 위치 인자판 포함).
+- 새 번호는 인클루드 닫힘까지 센 최대값 위에서 낸다.
+- 덱에 없는 `pid` 는 rc 1 이다. REMAP 스텝에서는 `bundle` 을 절대 경로로 준다.
 
 ### 개발 현황
 
@@ -223,7 +225,7 @@ KooRemapper assemble config.yaml
 ### 출력
 
 - `<output>.k` — 조립된 모델(모든 키워드 보존)
-- `<output>.dynain` — 누적 초기응력(`*INITIAL_STRESS_SOLID`)
+- `<output>.dynain` — 누적 초기응력(`*INITIAL_STRESS_SOLID`). `.k` 에는 `*INCLUDE` 한 줄이 들어간다. `dynain_embed: true` 면 이 파일 없이 카드가 `.k` 안에 들어간다
 
 (근거: help Output, 정본 §39)
 
@@ -231,12 +233,12 @@ KooRemapper assemble config.yaml
 
 | 키 | 타입 | 설명 | 근거 |
 |---|---|---|---|
-| `base_model` | str | 입력 K 파일. 첫 오퍼레이션이 `generate` 면 생략 가능(REMAP 스텝에서는 러너 자동 주입) | 정본 §39, help, `examples/assemble/al_cu_explicit.yaml` |
+| `base_model` | str | 입력 K 파일. 첫 오퍼레이션이 `generate` 면 생략 가능. **REMAP 스텝에서는 `input.k` 라고 직접 적는다**(러너가 넣는 키는 `model` 이라 읽히지 않는다) | 정본 §39, help, `examples/assemble/al_cu_explicit.yaml` |
 | `output` | str | 출력 접두사(확장자 없음, REMAP 스텝에서는 러너 자동 주입) | 정본 §39, help |
-| `dynamic_relaxation` | bool | `true` 시 `*CONTROL_DYNAMIC_RELAXATION` 삽입 | 정본 §39, help, `examples/replace_test/assemble_dr_test.yaml` |
-| `dynain_embed` | bool | `true` 시 dynain 을 인라인 임베드(별도 `.dynain` 파일 없음) | 정본 §39, help |
+| `dynamic_relaxation` | bool | `true` 시 `*CONTROL_DYNAMIC_RELAXATION` 삽입. ⚠ **이완이 돌지 않는다** — 아래 알려진 결함 | 정본 §39, help, `examples/replace_test/assemble_dr_test.yaml` |
+| `dynain_embed` | bool | `true` 시 dynain 을 인라인 임베드(별도 `.dynain` 파일 없음). REMAP 스텝에서는 켠다 — 다음 REMAP 스텝은 `.k` 만 복사한다 | 정본 §39, help |
 | `material` | map | 전역 재료. `E`(Young's modulus), `nu`(Poisson's ratio) | 정본 §39, help, `examples/replace_test/assemble_replace.yaml` |
-| `operations` | list | 순차 실행할 오퍼레이션 목록. 각 항목은 `type` + 연산별 인자 | 정본 §39, help |
+| `operations` | list | 순차 실행할 오퍼레이션 목록. 각 항목은 `type` + 연산별 인자이고 **`type` 이 첫 키여야 한다**(아니면 rc 1) | 정본 §39, help |
 
 ### 공통 특성
 
@@ -261,9 +263,9 @@ KooRemapper assemble config.yaml
 | `database` | `preset`(crash/drop/nve/all), `dt`, `dt_plot` | `*DATABASE_*` 출력 카드 일괄 삽입 | 정본 §39.20, `examples/assemble/al_cu_explicit.yaml` |
 | `matswap` | `bundle`, `pid`/`pids`/`swap_all` | 재료 번들 교체(위 matswap 참조) | 정본 §39.14, help, `examples/matswap/04_assemble_integration.yaml` |
 
-> **restack 필드 주의** — 예제·정본은 `target_pid` + `layers[].material_card`(인라인 MAT 카드) 형식을 쓴다. 예전에 help `Usage:` 에서 본 것으로 적었던 `source_pid` + `layers[].{pid,secid,mid,hgid}` 꼴은 소스가 읽지 않는다 — 레이어 지정 문법은 한 갈래이고, assemble 과 단독 restack 이 같은 키를 읽는다. op 키는 `target_pid`(assemble 은 `target_pids` · `pids` · `pid` 도 대상으로 받는다) · `direction` · `element_type` · `element_size` · `interface_contact` · `czm_normal`/`czm_shear` · `drop_height` · `pid_start` · `pid_refs`, 층 키는 `thickness` · `num_elements`(`nz`) · `element_type` · `title`(`name`) · `pid` · `czm_normal`/`czm_shear` · `material_card` 다. `source_pid` 는 offset 만 읽고, 층의 `secid` · `mid` · `hgid` 를 읽는 곳은 없다 — 층 PID 만 `layers[].pid` 로 못박을 수 있고 MID 는 `material_card` 의 mid 칸에서 정한다. 지금 `help restack` · `help assemble` 도 `target_pid` + `material_card` 꼴만 적는다(KooRemapper 소스 `src/assembly/AssemblyConfigReader.cpp` 의 `readString`, `src/commands/standalone_ops.cpp` 의 `runRestack` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
+> **restack 필드** — 대상은 `target_pid`(`target_pids` · `pids` · `pid` 도 받는다), 층은 `layers[]` 의 `thickness` · `num_elements`(`nz`) · `element_type` · `title`(`name`) · `pid` · `czm_normal`/`czm_shear` · `material_card` 로 적는다. 층의 MID 는 `material_card` 의 mid 칸이 정하고, `secid` · `mid` · `hgid` 키는 읽지 않는다. `source_pid` 는 offset 의 키다. 자세한 것은 [mesh_edit.md#restack](mesh_edit.md#restack).
 
-정본 §39 에 나열되지만 이 페이지에 예제를 싣지 않은 하위 연산(각 인자 상세는 정본 참조). 연산마다 읽는 키는 KooRemapper 소스 `src/assembly/AssemblyConfigReader.cpp` 의 `readString`(연산 하위 키 분기)이, 값 검사는 같은 파일의 `validateOperation` 이 정한다. KooRemapper 저장소 `examples/` 에 `operations: - type: …` 꼴 예제가 있는 것은 indent · formstrain · tet10 · hex20/quad8/tria6 · refine(이 넷은 `examples/quadratic/`) · elform · disconnect · iga · offset 이고, warpage · matdb · wrap · update 는 그 꼴 예제가 없다(소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
+정본 §39 에 나열되지만 이 페이지에 예제를 싣지 않은 하위 연산(각 인자는 같은 이름의 단독 op 절과 정본 참조). KooRemapper 저장소 `examples/` 에 `operations: - type: …` 꼴 예제가 있는 것은 indent · formstrain · tet10 · hex20/quad8/tria6 · refine · elform · disconnect · iga · offset 이다.
 
 - `indent`(§39.5), `formstrain`(§39.6), `tet10`/`hex20`/`quad8`/`tria6` 2차 요소 변환(§39.7), `refine`(§39.8), `elform`(§39.9), `disconnect`(§39.10), `iga`(§39.11), `warpage`(§39.12), `offset`(§39.13), `matdb`(§39.15), `wrap`(§39.16), `update`(§39.18)
 
@@ -272,11 +274,12 @@ KooRemapper assemble config.yaml
 replace 후 squeeze 순차 결합 + 전역 재료.
 
 ```yaml
-# base_model / output 은 REMAP 스텝에서 러너가 자동 주입
+base_model: base_model.k     # REMAP 스텝에서는 input.k 라고 적는다
+output: result               # REMAP 스텝에서는 러너가 넣는다
 operations:
   - type: replace
     target_pid: 1
-    detail_flat: detail_flat.k
+    detail_flat: detail_flat.k   # REMAP 스텝에서는 절대 경로
     shell_bent: shell_bent.k
     prestress: true
 
@@ -293,11 +296,11 @@ material:
 
 (근거: `examples/replace_test/assemble_replace_squeeze.yaml`)
 
-restack 재적층(두께 일치 + MID 공유) + Dynamic Relaxation.
+restack 재적층(두께 일치 + MID 공유).
 
 ```yaml
-dynamic_relaxation: true
-
+base_model: base_model.k     # REMAP 스텝에서는 input.k
+output: restack_result
 operations:
   - type: restack
     target_pid: 1
@@ -326,6 +329,27 @@ material:
 ```
 
 (근거: `examples/replace_test/assemble_restack_test.yaml`)
+
+REMAP 스텝으로 쓰는 꼴 — 평판을 쪼갠 뒤 출력 카드를 넣는다.
+
+```json
+{
+  "mode": "REMAP",
+  "params": {
+    "op": "assemble",
+    "config": {
+      "base_model": "input.k",
+      "dynain_embed": true,
+      "operations": [
+        {"type": "refine", "target_pid": 1, "ratio": 2},
+        {"type": "database", "preset": "drop"}
+      ]
+    }
+  }
+}
+```
+
+로그에 `[WARN] [assemble] 모르는 키 model` 이 한 줄 남는다 — 러너가 넣은 `model` 이고 해가 없다.
 
 generate → restack → control → database 원샷.
 
@@ -387,7 +411,7 @@ operations:
 
 - `operations` 목록 순서대로 각 연산을 적용하고, 동일 요소에 응력이 겹치면 합산해 최종 dynain 하나로 출력한다. (근거: 정본 §39)
 - `base_model` 없이 첫 오퍼레이션이 `generate` 면 메시를 인라인 생성해 어셈블리를 시작한다. (근거: 정본 §39.17, `examples/assemble/al_cu_explicit.yaml`)
-- `dynamic_relaxation: true` 는 `*CONTROL_DYNAMIC_RELAXATION` 을, `dynain_embed: true` 는 dynain 인라인 임베드를 유발한다. (근거: 정본 §39, help)
+- `dynain_embed: true` 는 dynain 인라인 임베드를 유발한다. (근거: 정본 §39, help)
 
 ### 주의사항
 
@@ -395,13 +419,21 @@ operations:
 - 오퍼레이션 순서가 결과에 영향을 준다(응력 누적·ID 발급이 순차 진행). (근거: 정본 §39)
 - restack 레이어 지정 문법은 한 갈래다(`target_pid` + `layers[].material_card`, 층 PID 는 `layers[].pid`) — 위 표 하단 주석 참조.
 - 결과 덱(.k · .dynain · IGA include)에 `nan`/`inf` 가 하나라도 있으면 **파일을 쓰지 않고 rc=1** 이다: `출력 덱에 유한하지 않은 값(nan/inf)이 있습니다: <파일>:<줄> '<토큰>' — 출력 파일을 쓰지 않았습니다: <목록>`. 같은 경로에 있던 지난 실행 결과는 **지우지 않으므로 그 자리에 그대로 남는다** — 덱 날짜를 보고 새 결과로 오해하지 마라. 단독 op 도 같다.
-- 층·오퍼레이션의 `element_type` 은 `solid`/`tshell`/`shell` 만 받는다(대소문자 구분). 그 밖의 값은 rc=1 이고 출력이 없다 — 예전에는 조용히 `solid` 였다.
+- 층·오퍼레이션의 `element_type` 은 `solid`/`tshell`/`shell` 만 받는다(대소문자 구분). 그 밖의 값은 rc=1 이고 출력이 없다.
+- **파트를 고르지 않는 단계의 `target_pid` 는 rc 1 이다** — `control` · `database` · `update` · `identity` · `strip` · `generate` 는 그 줄을 지우고, `load` · `boundary` · `rbe` · `contact` 는 제 파트 칸(`loads[].part` · `boundaries[].part` · `constraints[].part` · `slave`/`master`)에 적는다. v144 는 이 키를 무시했다.
+- **`disconnect` 뒤에 같은 파트를 `refine` · `contact` · `boundary` · `load` 하면 rc 1 일 수 있다** — 어느 mode 에서 멈추는지는 [disconnect](mesh_edit.md#disconnect) 에 있다. 실행(REMAP 스텝)을 둘로 나눈다.
+- `replace` 로 지운 절점을 `*BOUNDARY_SPC_NODE` · `*SET_NODE_LIST` 가 가리키면 **rc 1 이고 덱을 쓰지 않는다**(v144 는 없는 절점 번호가 남은 덱을 rc 0 으로 냈다). 그 카드를 먼저 빼고(`strip`) 매핑한 뒤 `boundary` 로 다시 건다.
+- `restack` 이 참조를 못 옮기면 rc 1 이다 — `pid_refs` · `strict_no_write` 는 [restack](mesh_edit.md#restack) 과 같다.
 
-### 2026-10 정본 대조
+알려진 결함(이 판에서 작은 덱으로 재현 — 모두 rc 0).
 
-- **`type: identity`**(2026-10-16) — 아무것도 고치지 않는 연산. 읽고 쓰기를 그대로 태워 산출이 입력과 **sha256 이 같아야** 한다(무편집 진입점 — 말미 개행 · i10 · 2줄 카드 덱 모두 같다). 쓰기 경로 시험용이다.
-- 새 번호 커서(절점 · 요소 · 파트 · 섹션 · 재질 · 세트 · 곡선 · 접촉 …)가 **인클루드 닫힘까지** 센다 — 쪼갠 덱과 쪼개지 않은 덱이 같은 번호를 낸다. 함께 고친 것 — 새 MID 가 리더가 모르는 재질 종류의 MID 와 겹치던 것(실사용 덱 13% 가 그런 재질을 가진다) · 새 PID 가 `*PART` 변형의 PID 와 겹치던 것 · 새 셸 EID 가 요소 EID 와 겹치던 것 · 새 LCID 가 `*DEFINE_CURVE_TITLE` 과 겹치던 것.
-- 마스터 덱(메시가 인클루드에 있는 덱)의 산출에 빈 `*NODE` 가 끼던 것을 고쳤다.
+- **`dynamic_relaxation: true` 는 `IDRFLG` 0 을 쓴다** — LS-DYNA 에서 0 은 「돌지 않음」 이라(R16 Vol I `*CONTROL_DYNAMIC_RELAXATION`) 응력이 평형화되지 않은 채 본 해석이 시작된다. 산출 덱에 [`relax`](load_bc_contact.md#relax) 를 따로 돌린다. scenario.json 의 `simulation_params.dynamic_relaxation` 은 KooMeshModifier 의 옵션이라 이 결함과 무관하다.
+- **셸과 솔리드가 같은 EID 를 쓰는 덱에 `refine` 을 걸면 그 솔리드가 산출에서 빠진다** — 먼저 `info` 로 겹침을 본다([README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)).
+- **`*END` 가 없는 덱**에는 `database` · `control` 의 새 카드가 들어가지 않는다(`offset` 은 rc 1). 덱 끝에 `*END` 를 둔다.
+- `replace` 는 셸 면 밖이라 매핑하지 못한 상세 메시 절점을 평평한 자리에 그대로 두고 `[WARN]` 한 줄만 남긴다.
+
+- `type: identity` 는 아무것도 고치지 않는 연산이다 — 산출이 입력과 바이트까지 같다. 쓰기 경로를 확인할 때 쓴다.
+- 새 번호(절점 · 요소 · 파트 · 섹션 · 재질 · 세트 · 곡선 · 접촉)는 **인클루드 닫힘까지** 센 최대값 위에서 낸다.
 
 ### 개발 현황
 

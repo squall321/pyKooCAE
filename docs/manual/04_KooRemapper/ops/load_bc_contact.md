@@ -1,6 +1,6 @@
 # KooRemapper ops — 하중·경계·접촉(load · boundary · rbe · contact · relax · stabilize · database · hfdamp · cnrb2spring)
 
-LS-DYNA 데크에 하중·경계조건·RBE·접촉·완화(relaxation)·안정화·출력제어·고주파 댐핑 키워드를 삽입/관리하는 KooRemapper의 여덟 개 YAML-config op에 대한 레퍼런스다.
+LS-DYNA 데크에 하중·경계조건·RBE·접촉·완화(relaxation)·안정화·출력제어·고주파 댐핑 키워드를 삽입/관리하는 KooRemapper의 YAML-config op 아홉에 대한 레퍼런스다. 어느 판을 적었는지는 [README 기준 판](../README.md#기준-판)에 있다.
 
 ## 실행 형태 (공통)
 
@@ -10,7 +10,7 @@ KooRemapper는 `SmartTwinPreprocessor.sif` 안의 C++ CLI `/opt/kooremapper/bin/
 - KooChainRun의 `REMAP` 스텝: 아래 각 op의 "REMAP 스텝" 줄 참조.
 - YAML 설정의 BOM·탭·상대 경로 공통 규칙과 새로 거절되는 열거값은 [README §YAML 설정 공통 규칙](../README.md#yaml-설정-공통-규칙) 참조.
 
-이 페이지의 여덟 op는 모두 **YAML-config op**다. 인자로 설정 파일 경로 하나만 받으며, `model`(입력 k-file)과 `output`(출력 k-file)을 config 안에 지정한다. 따라서 REMAP 스텝에서는 `params.op=<op>` 와 함께 설정을 `params.config`(dict, 곧 YAML 내용)로 전달한다.
+이 페이지의 op는 모두 **YAML-config op**다. 인자로 설정 파일 경로 하나만 받으며, `model`(입력 k-file)과 `output`(출력 k-file)을 config 안에 지정한다. 따라서 REMAP 스텝에서는 `params.op=<op>` 와 함께 설정을 `params.config`(dict, 곧 YAML 내용)로 전달한다.
 
 > 스키마 근거 우선순위: 호출형태는 바이너리 `--help`의 `Usage:` 줄, config 필드는 shipped 예제(`examples/<op>/`)를 1차 근거로 한다. 일부 op는 정본 매뉴얼 본문(정본 §N)이 예제와 다른 구버전 스키마를 보여주므로, 아래 각 op의 주의사항에 명시했다.
 
@@ -20,7 +20,7 @@ KooRemapper는 `SmartTwinPreprocessor.sif` 안의 C++ CLI `/opt/kooremapper/bin/
 
 ### 용도
 
-파트의 면을 선택해 압력/힘/중력 하중을 부여한다. `*LOAD_*`, `*DEFINE_CURVE`, `*SET_*` 키워드를 삽입한다. (help, 정본 §26)
+파트의 면을 선택해 압력/힘 하중을 부여한다. `*LOAD_*`, `*DEFINE_CURVE`, `*SET_*` 키워드를 삽입한다. (help, 정본 §26)
 
 ### 호출형태
 
@@ -43,7 +43,7 @@ model: mesh.k
 output: mesh_loaded.k
 loads:
   - part: 10
-    mode: pressure          # pressure | force | gravity
+    mode: pressure          # pressure | normal_pressure | force
     value: 1.0              # 하중 크기
     direction: [0, 0, 1]    # 하중 방향 벡터
     select: tied            # direction | set | tied  ('all' 은 없다)
@@ -56,10 +56,10 @@ loads:
 
 | 키 | 설명 |
 |---|---|
-| `part` | 하중 대상 파트 ID |
-| `mode` | `pressure` / `force` / `gravity` |
+| `part` | 하중 대상 파트 ID. 덱에 없는 번호는 rc=1(v144 는 경고 뒤 하중 없는 덱을 rc=0 으로 냈다) |
+| `mode` | `pressure`(압력) / `normal_pressure`(노출면 전체에 압력, `direction` 불필요) / `force`(총 힘을 투영면적으로 나눠 압력으로). 그 밖의 값은 rc=1 — 중력(`gravity`)은 이 op 에 없다 |
 | `value` | 하중 크기 |
-| `direction` | 하중 방향 벡터 `[x, y, z]` |
+| `direction` | 하중 방향 벡터 `[x, y, z]`(`normal_pressure` 외 필수) |
 | `select` | 면 선택 방식. `direction`(방향벡터 각도 내 법선 면) / `set`(기존 `*SET_SEGMENT`, `set_id` 필요) / `tied`(tied 접촉 참여 면). **`all` 은 `load` 에 없다** — 주면 rc=1 `[load] loads[0]: unsupported select 'all' (allowed: direction, set, tied)` |
 | `angle` | 면 선택 각도 허용치(°) |
 | `curve` | 선택. `[[t, f], ...]` 시간-하중 곡선 |
@@ -72,15 +72,15 @@ loads:
 apptainer exec <sif> /opt/kooremapper/bin/KooRemapper load load_tied.yaml
 ```
 
-PID 10이 참여하는 tied 접촉 세그먼트를 자동 탐색해, 그중 z+ 방향 면에만 시간 곡선 압력을 부과한다. (`examples/load/load_tied.yaml`)
+PID 10이 참여하는 tied 접촉 세그먼트를 자동 탐색해, 그중 z 방향 면에 시간 곡선 압력을 부과한다. (`examples/load/load_tied.yaml` — 아래 주의대로 윗면과 아랫면이 함께 골라진다)
 
 ### 주의사항
 
 - 예전 정본 §26 본문 표는 `type/nid/pid/dof/lcid` 형태의 노드/파트 ID 기반 구버전 스키마를 보여 주었으나, 지금 정본 §26 도 v1.8.0 바이너리 help·shipped 예제와 같은 위 `part/mode/select/direction` 면-선택 스키마를 적는다. 실제 실행 기준은 help·예제다.
-
-### 2026-10 정본 대조
-
-- 새 곡선 LCID 가 `*DEFINE_CURVE_TITLE` 의 LCID 와 겹치던 것을 고쳤다(2026-10-16 — 제목줄을 LCID 줄로 읽었다).
+- **`direction` 은 부호를 가리지 않는다** — `[0, 0, 1]` 을 줘도 윗면과 **아랫면이 함께** 골라진다(두 판 모두, 작은 상자와 `load_tied.yaml` 로 확인).
+  마주 보는 두 면에 안쪽으로 같은 압력이 걸려 합력이 0 이 되고, `mode: force` 도 두 면의 넓이로 나눠 똑같이 지워진다. 한 면에만 걸려면 그 면의 `*SET_SEGMENT` 를 덱에 두고 `select: set` · `set_id` 로 고른다.
+- assemble 의 `- type: load` 항목에 `target_pid` 를 적으면 rc 1 이다(v144 는 무시했다) — 대상 파트는 `loads[]` 의 `part` 에만 적는다.
+- `select: tied` 에서 `contact_id` 가 없는 번호이거나 tied 접촉이 아니거나 면이 0 개면 rc 1 이다.
 
 ### 개발 현황
 
@@ -137,13 +137,20 @@ boundaries:
 apptainer exec <sif> /opt/kooremapper/bin/KooRemapper boundary boundary_partial.yaml
 ```
 
-PID 9 하단면(z-)은 z 방향만 구속하고, PID 11 상단면(z+)은 `xyz` 병진 구속(회전 자유)한다. (`examples/boundary/boundary_partial.yaml`)
+PID 9 의 z 방향 면은 z 만, PID 11 의 z 방향 면은 `xyz` 병진을 구속(회전 자유)한다. (`examples/boundary/boundary_partial.yaml` — 예제 주석은 하단면 · 상단면이라고 적지만 아래 주의대로 두 면이 함께 묶인다)
 
 ### 주의사항
 
 - help의 `dof` 목록은 `all|x|y|z|xy|xz|yz`이나, 예제는 세 방향 병진 구속에 `xyz`도 사용한다(`boundary_partial.yaml`).
 - 예전 정본 §27 본문 표는 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 형태의 노드 ID 기반 구버전 스키마를 보여 주었으나, 지금 정본 §27 도 v1.8.0 help·예제와 같은 위 `part/dof/select` 면-선택 스키마를 적는다.
-- 바이너리의 `boundary` help 도 이제 `select: direction  # direction | all | set` 과 `set_id` 를 찍는다(그 전 판은 `direction | all` 만 찍었다). 실제 허용값은 `direction`/`all`/`set` 이다(KooRemapper 소스 `src/main.cpp` 의 `printLegacyHelp` boundary 항목 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
+- **`direction` 은 부호를 가리지 않는다** — `[0, 0, -1]` 을 줘도 아랫면과 **윗면이 함께** 골라진다(두 판 모두, 작은 상자와 저장소 예제로 확인).
+  아랫면만 묶으려던 판이 윗면까지 고정된다. 한 면만 묶으려면 그 면의 `*SET_NODE` 를 덱에 두고 `select: set` · `set_id` 로 고른다.
+- 2차 요소(20절점 육면체 · 10절점 사면체 · 8 · 6절점 셸)의 면이면 모서리 중간절점도 함께 묶는다. v144 는 코너만 묶어 면이 덜 고정됐다
+  (작은 HEX20 상자에서 132 → 362 절점).
+- 덱에 없는 `part` 는 rc 1 이다(v144 는 경고 뒤 rc 0).
+- 옛 차례의 10절점 사면체가 든 덱은 rc 1 이다 — `convert` `type: tet10` 을 먼저 돌린다([README](../README.md#10절점-사면체의-중간절점-차례)).
+- 한 assemble 안에서 `disconnect`(czm · full)로 절점을 나눈 파트에는 이어 걸 수 없다(rc 1) — 실행을 둘로 나눈다.
+- 셸과 솔리드의 EID 가 겹친 덱에서는 `[WARNING]` 만 내고 그 구속을 건너뛴 채 rc 0 이다(재현함).
 - `rbe` 와 허용값이 다르다: `boundary` 는 `set` 을 받고 `rbe` 는 받지 않는다.
 
 ### 개발 현황
@@ -188,8 +195,8 @@ rbe:
 
 | 키 | 설명 |
 |---|---|
-| `part` | 대상 파트 ID |
-| `select` | `direction`(방향 면) / `all`(면 전체). 이 둘뿐이다 — `set` 이나 오타는 rc=1 `rbe: constraints[i]: unsupported select '<값>' (allowed: direction, all)` 이고, 예전처럼 조용히 `all` 로 떨어지지 않는다 |
+| `part` | 대상 파트 ID. 덱에 없는 번호는 rc=1 |
+| `select` | `direction`(방향 면) / `all`(면 전체). 이 둘뿐이다 — `set` 이나 오타는 rc=1 `rbe: constraints[i]: unsupported select '<값>' (allowed: direction, all)` 이다 |
 | `direction` | 면 선택 방향 벡터 |
 | `angle` | 면 선택 각도 허용치(°) |
 | `type` | `rbe2`(강체: 슬레이브가 마스터와 정확히 동일 이동) / `rbe3`(보간: 마스터 이동이 슬레이브 가중 평균) |
@@ -203,11 +210,14 @@ rbe:
 apptainer exec <sif> /opt/kooremapper/bin/KooRemapper rbe rbe_spider.yaml
 ```
 
-PID 9 하단면(z-)에 centroid 노드 1개 + `*CONSTRAINED_INTERPOLATION`(RBE3 spider)을 생성한다. `mode: face`로 바꾸면 면마다 centroid를 만든다. (`examples/boundary/rbe_spider.yaml`, `rbe_face.yaml`)
+PID 9 의 z 방향 면에 centroid 노드 1개 + `*CONSTRAINED_INTERPOLATION`(RBE3 spider)을 생성한다. `mode: face`로 바꾸면 면마다 centroid를 만든다. (`examples/boundary/rbe_spider.yaml`, `rbe_face.yaml`)
 
 ### 주의사항
 
 - 정본 §28 본문 표는 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 형태의 노드 ID 직접 지정 구버전 스키마를 보여주나, v1.8.0 help·예제는 위 `part/select/mode` 면-선택 스키마를 사용한다.
+- **`direction` 은 부호를 가리지 않는다** — 마주 보는 두 면이 함께 골라져 중심 절점이 파트 가운데에 놓인다(두 판 모두, 작은 상자로 확인).
+  `rbe` 에는 `select: set` 이 없어 한 면만 고를 수 없다 — 한 면만 필요하면 카드를 직접 쓴다.
+- 옛 차례의 10절점 사면체가 든 덱에서 `rbe2` 는 rc 1, `rbe3` 는 `[WARN]` 뒤 rc 0 이다 — `convert` `type: tet10` 을 먼저 돌린다.
 
 ### 개발 현황
 
@@ -263,7 +273,7 @@ contacts:
 | 형태 | 결과 (SSTYP/MSTYP) |
 |---|---|
 | `{ pid: N }` | 파트 ID 직접 (SSTYP=3) |
-| `{ pids: [a, b, ...] }` | `*SET_PART` 자동 생성 (SSTYP=2). 인라인 목록과 블록 목록(`pids:` 다음 줄부터 `- a` / `- b`)은 같은 덱을 만든다 — 예전에는 블록 목록이 조용히 무시돼 `*SET_PART` 가 안 생겼다 |
+| `{ pids: [a, b, ...] }` | `*SET_PART` 자동 생성 (SSTYP=2). 인라인 목록과 블록 목록(`pids:` 다음 줄부터 `- a` / `- b`)은 같은 덱을 만든다 |
 | `{ pid: N, as_segment: true }` | 외곽면 추출 → `*SET_SEGMENT` (SSTYP=0) |
 | `{ pid: N, as_segment: true, facing: true }` | 세그먼트 중 마주보는 면만 추출(얇은 파트에서 반대면 포함 방지) |
 
@@ -271,7 +281,7 @@ contacts:
 
 ### type 값 (create)
 
-단독 `contact` 명령의 약칭 표(assemble 과 다르다 — 아래 주의 참조).
+단독 `contact` 와 assemble 안의 contact 가 같이 쓰는 약칭 표다.
 
 | 약칭 | 만들어지는 키워드 |
 |---|---|
@@ -291,8 +301,7 @@ contacts:
 키워드 목록에 없으면 경고를 함께 찍는다:
 `[WARN] [contact] create: type '<값>' is not a known contact keyword — writing *CONTACT_<값> as-is`.
 쓰는 카드는 언제나 Card 1·2 (+선택 THERMAL/TIEBREAK)이므로 다른 카드 구성을 요구하는 키워드는
-LS-DYNA 쪽에서 거절된다. 예전에는 키를 생략하면 이름 없는 `*CONTACT_` 가, `type: auto` 는 실재하지
-않는 `*CONTACT_AUTO` 가 나왔다. (정본 §25.2, `examples/contact/15_create_thermal.yaml`, `16_create_tiebreak.yaml`)
+LS-DYNA 쪽에서 거절된다. (정본 §25.2, `examples/contact/15_create_thermal.yaml`, `16_create_tiebreak.yaml`)
 
 ### contact_type 프리셋 (detect)
 
@@ -301,7 +310,7 @@ LS-DYNA 쪽에서 거절된다. 예전에는 키를 생략하면 이름 없는 `
 > **`create` 의 `type` 과 같은 값 공간이 아니다.** `detect` 의 `contact_type` 은 위 약칭 11개만 받는 닫힌 목록이라,
 > `create` 라면 그대로 써 주는 전체 LS-DYNA 키워드(`automatic_surface_to_surface`, `automatic_nodes_to_surface` 등)를 여기 주면
 > **rc=1** 로 죽는다: `[ERROR] [contact] unsupported contact_type '<값>' (allowed: auto, tied, tied_thermal, tiebreak, mortar, tied_mortar, single, eroding, forming)`.
-> 찍히는 `allowed` 목록에는 `automatic`·`thermal` 이 빠져 있지만 둘 다 실제로는 통과한다(src/commands/contact.cpp 의 화이트리스트 11개).
+> 찍히는 `allowed` 목록에는 `automatic`·`thermal` 이 빠져 있지만 둘 다 실제로는 통과한다.
 > 정리하면 — `detect` 에는 약칭만, 전체 키워드는 `create` 의 `type` 에만 쓴다.
 
 (help, `examples/contact/README.md`, 실행 확인)
@@ -379,12 +388,13 @@ contacts:
 
 - convert/modify/remove의 `contact_index`는 먼저 `analyze`로 확인한 번호를 써야 한다. (정본 §25, help Workflow)
 - tied 변환에는 마주보는 면만 남기는 `facing: true`가 사실상 필수다(얇은 파트에서 반대면이 tied에 포함되는 문제 방지). (`examples/contact/04, 05`)
-- **`assemble` 안의 contact create 도 이제 같은 약칭 표를 쓴다**(2026-09-18 실행 확인). 코드에서 표가 한 곳(`ct_getPreset`)으로 합쳐져 단독 `contact` 와 `assemble` 의 `- type: contact` 가 같은 11종 약칭을 받고 같은 키워드를 낸다 — `assemble` 에서 `type: tied_thermal` 은 `*CONTACT_TIED_SURFACE_TO_SURFACE_THERMAL_TITLE`, `type: tiebreak` 는 `*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK_TITLE` 로 나간다. 대소문자를 가리지 않고 `-` 를 `_` 로 읽는 것도 같다. 예전에는 `assemble` 에만 `tied_thermal`·`thermal`·`tiebreak` 가 없어 LS-DYNA 에 없는 `*CONTACT_TIED_THERMAL`·`*CONTACT_THERMAL`·`*CONTACT_TIEBREAK` 가 나갔다 — 그 우회로 전체 키워드를 적어 둔 기존 설정은 여전히 그대로 동작한다.
+- `assemble` 안의 `- type: contact` 도 같은 약칭 11종을 받아 같은 키워드를 낸다. 대소문자를 가리지 않고 `-` 를 `_` 로 읽는 것도 같다.
 - 모르는 `type` 은 단독·assemble 모두 rc=0 이고 경고만 찍는다(단독은 `[WARN] `, assemble 은 `[WARNING] ` 접두). 출력 덱은 만들어지므로 오타를 눈치채려면 로그를 봐야 한다.
 
-### 2026-10 정본 대조
-
-- 새 세트 · 접촉 번호를 인클루드 닫힘까지 센 최대값 위에서 낸다(2026-10-15 — 그 전에는 주 덱만 세고 「겹칠 수 있다」고 경고만 했다).
+- `slave` · `master` 에 덱에 없는 PID 를 적으면 rc 1 이다(v144 는 없는 파트를 가리키는 접촉을 rc 0 으로 썼다). 못 읽은 인클루드가 있으면 멈추지 않고 `[WARN]` 만 낸다(KooRemapper 쪽 보고).
+- 한 assemble 안에서 `disconnect` 뒤에 contact 를 걸면 rc 1 이다 — 실행을 둘로 나눈다.
+- 분석만 하는 설정(`action: analyze`)은 덱을 쓰지 않는다. REMAP 스텝에 넣으면 `Remap_dti.k` 가 없어 실패한다.
+- 새 세트 · 접촉 번호는 인클루드 닫힘까지 센 최대값 위에서 낸다.
 
 ### 개발 현황
 
@@ -460,6 +470,8 @@ apptainer exec <sif> /opt/kooremapper/bin/KooRemapper relax relax_implicit_test.
 
 - `strip: true`는 `*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거한다. (정본 §31)
 - 세부 오버라이드(nrcyck 등)를 생략하면 레벨 기본값이 쓰인다. (help)
+- 이완이 필요하면 이 op 을 쓴다. assemble 최상위의 `dynamic_relaxation: true` 는 `IDRFLG` 0(돌지 않음)을 쓰는 결함이 있다([assemble 주의](material_assembly.md#assemble)). scenario.json 의 `simulation_params.dynamic_relaxation` 은 KooMeshModifier 의 옵션이라 이 결함과 무관하다.
+- relax 로 넣은 이완 카드는 뒤에 `implicit` · `modal` · `explicit` 을 돌리면 지워진다([solver_setup.md](solver_setup.md)). relax 는 그 뒤에 둔다.
 
 ### 개발 현황
 
@@ -626,7 +638,8 @@ apptainer exec <sif> /opt/kooremapper/bin/KooRemapper database database_drop.yam
 ### 주의사항
 
 - 기존 `*DATABASE_*` 키워드는 스캔되어 중복 삽입을 건너뛴다(`[SKIP]` 표시). (정본 §37)
-- 출력 블록은 `*END` 직전에 삽입된다. (정본 §37)
+- 출력 블록은 `*END` 직전에 삽입된다. (정본 §37) 덱에 `*END` 가 없으면 단독 `database` 는 카드와 `*END` 를 함께 쓰지만, **assemble 안의 database 는 카드를 넣지 못한 채 rc 0 으로 끝난다**(재현함) — 덱 끝에 `*END` 를 둔다.
+- 파트를 고르지 않는 op 이라 assemble 의 `- type: database` 항목에 `target_pid` 를 적으면 rc 1 이다(v144 는 무시했다). 그 줄을 지운다.
 - 프리셋과 개별 지정이 모두 없으면 `all` 프리셋이 자동 적용된다. (정본 §37)
 
 ### 개발 현황
@@ -674,6 +687,7 @@ tssfac:      0.9       # selective 전용. 요소 dt 추정 안전계수(기본 
 | `fhigh_ratio` | 100.0 | `FHIGH = FLOW × ratio`, 권장 10~300 |
 | `mode` | global | `global`: PSID=0(전 파트) / `selective`: 요소 dt ≤ dt_target 파트만 `*SET_PART_LIST` 생성(재료 E·PR·RHO 필요) |
 | `tssfac` | 0.9 | selective 전용. `dt_element = tssfac × L / c` 추정, 모델 TSSFAC와 맞춘다 |
+| `target_pid` / `target_pids` | (덱 전체) | 이 파트들의 `*SET_PART_LIST` 에만 감쇠를 건다. v144 는 이 키를 무시하고 덱 전체(PSID 0)에 걸었다 |
 
 근거: `examples/hfdamp/hfdamp_full.yaml`, `examples/hfdamp/basic.yaml`, `examples/hfdamp/selective.yaml`, `examples/hfdamp/README.md`.
 
@@ -691,14 +705,12 @@ apptainer exec <sif> /opt/kooremapper/bin/KooRemapper hfdamp selective.yaml
 - DEFORM 옵션은 동적 강성을 약 CDAMP% 증가시킨다. 필요하면 E를 소폭 낮춰 보정한다. (`examples/hfdamp/hfdamp_full.yaml`)
 - `selective` 모드는 K-파일에 재료 물성(E, PR, RHO)이 있어야 한다. (`examples/hfdamp/hfdamp_full.yaml`)
 
-### 2026-10 정본 대조
-
-- ★선택형(`mode: selective`)은 **인클루드 닫힘 안의 파트**를 본다(2026-10-16). 그 전에는 분석이 주 덱만 봐서, 메시를 인클루드한 마스터 덱에서 「dt 조건을 만족하는 파트가 없다」며 **전체 감쇠(PSID=0)로 조용히 바뀌었다**. 새 세트와 키워드는 여전히 주 덱에 쓴다.
-- 인클루드를 다 못 읽었는데 대상 파트가 없으면 전체로 바꾸지 않고 **멈춘다** — 종료 코드 1 · 산출 없음(`인클루드를 찾게 하거나 mode: global 로 주라`). 대상이 있는데 닫힘이 불완전하면 못 읽은 인클루드의 파트는 보지 않았다고 경고한다. 회귀 `test_hfdamp_include_closure.py`.
+- `mode: selective` 는 **인클루드 닫힘 안의 파트**까지 본다. 새 세트와 키워드는 주 덱에 쓴다.
+- 인클루드를 다 못 읽었는데 대상 파트가 없으면 전체로 바꾸지 않고 **멈춘다** — 종료 코드 1 · 산출 없음(`인클루드를 찾게 하거나 mode: global 로 주라`). 대상이 있는데 닫힘이 불완전하면 못 읽은 인클루드의 파트는 보지 않았다고 경고한다.
 
 ### 개발 현황
 
-v1.8.0 바이너리에 구현됨(정본 §43.4. 호출형태·옵션은 `examples/hfdamp`와 `README` 기준 — 예전 판은 `--help` 를 config 경로로 읽어 에러를 냈고, 소스 v1.8.0 · 8daa2e9e(2026-12-04) 는 `hfdamp --help` · `help hfdamp` 로 도움말을 찍는다).
+v1.8.0 바이너리에 구현됨(정본 §43.4, `help hfdamp`, `examples/hfdamp`).
 
 ---
 
@@ -716,7 +728,7 @@ config YAML 파일 경로를 위치 인자로 받는 yaml-config op 다.
 KooRemapper cnrb2spring <config.yaml>
 ```
 
-근거 — 바이너리 `help cnrb2spring` 의 사용법(2026-10-16 · SmartTwinPreprocessor.sif 판).
+근거 — 바이너리 `help cnrb2spring` 의 사용법.
 
 ### config YAML 인자
 
@@ -799,4 +811,4 @@ params:
 
 ### 개발 현황
 
-바이너리(v1.8.0 · 63 op 판, 2026-10-16 SIF)에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §43.11 · 회귀 `tools/regress/test_cnrb2spring.py`.
+[기준 판](../README.md#기준-판) 바이너리에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §43.11 · 회귀 `tools/regress/test_cnrb2spring.py`.

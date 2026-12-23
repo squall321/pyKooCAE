@@ -1,18 +1,27 @@
 # KooRemapper ops — 변형·초기응력(strain · prestress · formstrain · warpage · bend · indent · squeeze · foldsurface · stackwrap · applyfold)
 
-SmartTwinPreprocessor.sif 안 `/opt/kooremapper/bin/KooRemapper`(C++ CLI, v1.8.0)의 변형·초기응력 계열 op 7종 레퍼런스다. 각 op는 컨테이너에서 직접 실행하거나 KooChainRun 의 REMAP 스텝으로 호출한다.
+SmartTwinPreprocessor.sif 안 `/opt/kooremapper/bin/KooRemapper`(C++ CLI, v1.8.0 — [기준 판](../README.md#기준-판))의 변형·초기응력 계열 op 10종 레퍼런스다. 각 op는 컨테이너에서 직접 실행하거나 KooChainRun 의 REMAP 스텝으로 호출한다.
 
 ## 공통 실행 형태
 
 - 직접 실행: `apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper <op> ...`
-- REMAP 스텝: `params.op` 로 op를 선택하고, positional 계열은 `params.argv`(리스트), yaml-config 계열은 `params.config`(dict)로 인자를 전달한다. `squeeze` 는 positional 3인자(`<mesh.k> <config.yaml> <output_prefix>`)라 `params.argv` 로 전달하며, config.yaml 은 파일 경로로 준다.
+- REMAP 스텝: `params.op` 로 op를 선택하고, positional 계열은 `params.argv`(리스트), yaml-config 계열은 `params.config`(dict)로 인자를 전달한다. `squeeze` 는 positional 3인자(`<mesh.k> <config.yaml> <output_prefix>`)라 `params.argv` 로 전달하며, config.yaml 은 파일 경로로 준다. `strain` · `foldsurface` 는 덱을 내지 않아 REMAP 스텝으로 쓸 수 없다.
+- yaml-config 계열의 REMAP 스텝에는 **`dynain_embed: true`** 를 준다 — 빼면 응력이 `Remap_dti.dynain` 에 따로 나가 다음 REMAP 스텝에서 사라진다([README](../README.md#remap-스텝으로-쓸-수-있나) 「초기응력」). `model` · `output` 은 러너가 넣으므로 적지 않는다(`base_model` 대신 `model` 을 읽는다).
 - YAML 설정의 BOM·탭·상대 경로 공통 규칙과 새로 거절되는 열거값은 [README §YAML 설정 공통 규칙](../README.md#yaml-설정-공통-규칙) 참조.
 
 호출형태 분류(help `Usage:` 기준).
 
 - positional 계열: `strain`, `prestress`
 - positional + config 파일 계열: `squeeze`(config.yaml 을 positional 인자로 받음)
-- yaml-config 계열: `formstrain`, `warpage`, `bend`, `indent`
+- yaml-config 계열: `formstrain`, `warpage`, `bend`, `indent`, `foldsurface`, `stackwrap`, `applyfold`
+
+네 가지가 `formstrain` · `warpage` · `bend` · `indent` 에 공통이다.
+
+- 덱에 없는 파트 번호가 목록에 하나라도 있으면 rc 1 이고 출력을 쓰지 않는다. 여럿은 `target_pids: [1, 3]` 으로 적는다. `warpage` · `indent` 는
+  파트를 꼭 적어야 한다(`all` 도 rc 1).
+- `operations[]` 의 각 항목은 `type` 을 첫 키로 적는다.
+- 옮길 절점이 `*INCLUDE` 안에만 있으면 rc 1 이다. `flatten_includes: true` 를 주면 한 덱으로 펼쳐 지나간다. `squeeze` 에는 이 키가 없어 펼친 한 파일을 준다.
+- 셸과 솔리드가 같은 요소 번호를 쓰는 덱은 [README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)를 먼저 본다 — `bend` 는 rc 1 이다.
 
 각 op의 `사용법` 줄은 help `Usage:` 와 정확히 일치한다. yaml-config 계열의 config 스키마는 help의 `YAML Config Format` 과 예제 YAML을 정본으로 삼고, 정본 매뉴얼 §N 이 추가로 문서화한 파라미터는 그 출처를 명시해 구분한다.
 
@@ -48,14 +57,14 @@ apptainer exec SmartTwinPreprocessor.sif \
 두 메시의 동일 토폴로지 요소 간 절점 변위로부터 변형률 텐서를 구하고, 각 요소의 εxx, εyy, εzz, εxy, εyz, εxz 6성분을 CSV로 기록한다(정본 §10).
 
 ### REMAP 스텝
-positional 계열이므로 `params.op: strain` + `params.argv: ["ref.k", "def.k", "strain.csv", "--type", "green"]`.
+**쓸 수 없다.** 산출이 CSV 라 `Remap_dti.k` 가 없다. 출력 이름을 억지로 `Remap_dti.k` 로 주면 스텝은 성공으로 끝나고 CSV 가 다음 스텝의 덱이 된다 — 직접 실행한다.
 
 ### 주의
-- 두 메시는 동일 토폴로지여야 한다(변위 매칭 전제, 정본 §10).
+- 두 메시는 동일 토폴로지여야 한다(변위 매칭 전제, 정본 §10). 절점 수가 다르면 rc 1 `Mesh node counts do not match` 다.
 - 출력은 CSV뿐이며 초기응력 dynain은 생성하지 않는다. 응력이 필요하면 `prestress` 를 쓴다(help).
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인).
+[기준 판](../README.md#기준-판) 바이너리에 있다.
 
 ---
 
@@ -93,34 +102,32 @@ apptainer exec SmartTwinPreprocessor.sif \
 ```
 
 ### 출력 (바이너리 동작)
-- `<output>`: `*INITIAL_STRESS_SOLID`(dynain). `pre.k` 처럼 `.k` 로 끝나면 `pre.dynain` 으로 쓴다(메시 사본과 같은 파일이 되어 dynain 이 덮어써지고 자기 자신을 `*INCLUDE` 하던 결함 수정).
+- `<output>`: `*INITIAL_STRESS_SOLID`(dynain). `pre.k` 처럼 `.k` 로 끝나면 `pre.dynain` 으로 쓴다.
 - `<output 에서 확장자를 뗀 이름>.k`: 변형 메시 사본 + dynain `*INCLUDE`.
 - `<output 에서 확장자를 뗀 이름>.csv`: `--csv` 일 때. 재료를 못 찾으면 dynain 대신 `<output>` 에 CSV 만 쓴다.
 
 위 예제(`prestress_out`)는 `prestress_out`(dynain) + `prestress_out.k` + `prestress_out.csv` 를 만든다. 알아보기 쉬운 이름을 원하면 `prestress_out.dynain` 을 준다.
 
 ### REMAP 스텝
-positional 계열이므로 `params.op: prestress` + `params.argv: ["ref.k", "def.k", "prestress_out", "--E", "210000", "--nu", "0.3", "--csv"]`.
+`params.op: prestress` + `params.argv: ["/절대/ref.k", "input.k", "Remap_dti.dynain", "--E", "210000", "--nu", "0.3"]`. 체인의 덱이 변형 메시다. `Remap_dti.k`(변형 메시 사본 + `*INCLUDE`)와 `Remap_dti.dynain` 이 나온다 — 응력을 덱 안에 넣는 옵션이 없으므로 다음 스텝도 REMAP 이면 응력이 빠진다.
 
 ### 주의
 - 두 메시는 동일 토폴로지여야 한다(help).
 - 재료가 없고 `--E`/`--nu` 도 없으면 응력을 계산할 수 없다(변형률만, 정본 §6·help).
 - `--strain` 기본값은 help 기준 `green` 이다(정본 §6 본문의 기본값 서술과 차이가 있으므로 v1.8.0 바이너리 기준 `green` 을 따른다).
-
-### 2026-10 정본 대조
-
-- **솔리드 네이티브**다 — `*INITIAL_STRESS_SOLID` 를 쓰므로 대상은 솔리드 요소다. 셸만 있는 덱은 계산할 요소가 없어 **종료 코드 1** 로 끊는다(2026-10-02 전에는 rc 0 으로 빈 블록을 썼다). 셸 적층이면 `restack` 으로 솔리드 층을 만든 뒤 쓴다.
-- `*INITIAL_STRESS_SOLID` 카드 1 을 매뉴얼 그대로 **I10×8** 로 쓴다(2026-10-16 — 그 전에는 `I10 + I8×5`). 값은 같고 바이트만 다르다.
+- 쓰는 파일(dynain · 메시 사본 · CSV) 가운데 하나가 입력 메시와 같은 파일이면 rc 1 이다(help).
+- **솔리드 네이티브**다 — `*INITIAL_STRESS_SOLID` 를 쓰므로 대상은 솔리드 요소다. 셸만 있는 덱은 계산할 요소가 없어 **종료 코드 1** 로 끊는다. 셸 적층이면 `restack` 으로 솔리드 층을 만든 뒤 쓴다.
+- `*INITIAL_STRESS_SOLID` 카드 1 을 매뉴얼 그대로 **I10×8** 로 쓴다.
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인).
+[기준 판](../README.md#기준-판) 바이너리에 있다.
 
 ---
 
 ## formstrain
 
 ### 용도
-셸 메시의 이면각(dihedral angle)으로부터 굽힘 곡률 κ=θ/L 을 구해 성형 등가 소성 변형률(EPS)을 추정하고 초기 변형률 카드로 내보낸다(help). (정본 §15 는 출력 카드를 `*INITIAL_STRESS_SHELL`(초기 응력)로 서술해 help 의 `*INITIAL_STRAIN_SHELL`(초기 변형률)와 상충하므로 카드 종류는 v1.8.0 바이너리 기준 help 를 따른다.)
+셸 메시의 이면각(dihedral angle)으로부터 굽힘 곡률 κ=θ/L 을 구해 성형 등가 소성 변형률(EPS)을 추정하고 초기 상태 카드로 내보낸다. 카드는 **`*INITIAL_STRESS_SHELL`** 이다 — 응력 칸은 0 이고 소성 변형률이 두께 점 T = ±1 의 EPS 칸에 든다.
 
 ### 사용법
 ```
@@ -132,7 +139,7 @@ KooRemapper formstrain <config.yaml>
 |---|---|---|
 | `base_model` | top | 굽힘 셸 메시 k-파일 |
 | `output` | top | 출력 접두 |
-| `dynain_embed` | top | 출력에 초기 변형률 셸 카드 임베드(true/false) |
+| `dynain_embed` | top | `true` 면 셸 초기 카드를 `<output>.k` 안에 넣는다. 기본 `false` 는 `<output>.dynain` + `*INCLUDE` |
 | `operations[].type` | op | `formstrain` |
 | `operations[].target_pid` | op | 대상 파트. 생략 시 전체 셸 파트 자동 감지 |
 | `operations[].shell_thickness` | op | 두께 오버라이드(선택) |
@@ -153,14 +160,15 @@ operations:
 인접 셸 요소 쌍의 이면각 θ와 중심 간 거리 L 로 곡률 κ=θ/L 을 얻고, 두께 t 에 대해 EPS = t·θ/(√3·L) 로 등가 소성 변형률을 산정한다. 재료 항복응력 sigy 는 `*MAT_024` 에서 읽어 EPS 스케일에 쓴다. 동일 요소에 여러 이웃 곡률이 겹치면 합산이 아니라 최대값(max)으로 병합한다(정본 §15; help).
 
 ### REMAP 스텝
-yaml-config 계열이므로 `params.op: formstrain` + `params.config: {base_model, output, dynain_embed, operations: [...]}`.
+`params.op: formstrain` + `params.config: {"dynain_embed": true, "operations": [{"type": "formstrain"}]}`.
 
 ### 주의
-- `*ELEMENT_SHELL` 을 가진 굽힘 셸 메시가 필요하다(help).
+- `*ELEMENT_SHELL` 을 가진 굽힘 셸 메시가 필요하고, 재질이 `*MAT_024`(SIGY > 0)인 셸 파트만 대상이다(help).
+- 셸 두께는 `shell_thickness` → 요소 두께(`*ELEMENT_SHELL_THICKNESS` 등) → `*SECTION_SHELL` T1 차례로 고른다(help).
 - EPS 병합은 max() 이며 sum() 이 아니다(정본 §15; help).
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인). 동작 예제 `examples/formstrain/`(formstrain_test.yaml, shield_can_test.yaml) 제공.
+[기준 판](../README.md#기준-판) 바이너리에 있다. 동작 예제 `examples/formstrain/`(formstrain_test.yaml, shield_can_test.yaml) 제공.
 
 ---
 
@@ -180,7 +188,9 @@ KooRemapper warpage <config.yaml>
 | `base_model` | top | 기준 메시 k-파일 |
 | `output` | top | 출력 접두 |
 | `operations[].type` | op | `warpage` |
-| `operations[].target_pid` | op | 대상 파트 |
+| `material.E` · `material.nu` | top | `mode: prestress` 면 **필수** — 없으면 rc 1 `재질 E 가 없다` |
+| `dynain_embed` | top | `true` 면 초기응력 카드를 `<output>.k` 안에 넣는다. 기본 `false` 는 `<output>.dynain` + `*INCLUDE` |
+| `operations[].target_pid` | op | 대상 파트(필수, 0 보다 커야 한다). `target_pids: [2, 3]` 은 그 파트들을 **한 판**으로 본다 — 한 중면 · 한 `data_bbox`. 파트마다 따로 하려면 항목을 나눈다 |
 | `operations[].dat_file` | op | 처짐값 격자 파일(필수, YAML 폴더 기준 상대 경로) |
 | `operations[].plane` | op | `xy`(기본) / `yz` / `zx` |
 | `operations[].deflection_axis` | op | `+z`(기본 `z`) / `-z` / `±x` / `±y` |
@@ -192,12 +202,15 @@ KooRemapper warpage <config.yaml>
 | `operations[].mask_value` / `noise_threshold` | op | 결측 값(기본 9999, 주변 보간) / 노이즈 임계값(기본 1e-10) |
 | `operations[].data_bbox.{x_min,x_max,y_min,y_max}` | op | 격자가 덮는 평면 범위(생략 시 파트 bbox) |
 
-이전 help 와 이 문서가 적었던 `source`·`dat_top`·`dat_bottom`·op 바로 아래 `x_min~y_max` 는 warpage 파서가 읽지 않는 키였다(오류 없이 무시, 바이너리 help 도 정정됨). `mode` 는 `curvature/raw` 가 아니라 `prestress/deform` 이다.
+`source` · `dat_top` · `dat_bottom` 은 `warpage` 의 키가 아니다(`bend` 의 키다).
 
 ### 예제
 ```yaml
 base_model: flat.k
 output: warped
+material:
+  E: 210000.0
+  nu: 0.3
 operations:
   - type: warpage
     target_pid: 1
@@ -219,14 +232,16 @@ operations:
 처짐값 행렬을 `data_bbox`(생략 시 파트 bbox)에 펼친다. **열 0 = 평면 1축 최소, 행 0 = 2축 최소**다(bend 의 dat 는 행 0 = x2 최대로 반대). 노드 위치의 처짐은 바이리니어 보간으로 구하고, prestress 모드는 유한 차분 곡률 → Kirchhoff/von Kármán 굽힘 변형률 → 초기응력을, deform 모드는 노드를 처짐만큼 이동한다(정본 §21).
 
 ### REMAP 스텝
-yaml-config 계열이므로 `params.op: warpage` + `params.config: {base_model, output, operations: [...]}`.
+`params.op: warpage` + `params.config: {"dynain_embed": true, "material": {"E": 210000.0, "nu": 0.3}, "operations": [{"type": "warpage", "target_pid": 1, "dat_file": "/절대/warpage.dat"}]}`.
 
 ### 주의
 - dat 파일은 x y z 열이 아니라 처짐값 행렬이다(값 단위는 `unit`, 기본 um).
-- YAML 이 작업 폴더에 있을 때 `dat_file` 을 루트(`/파일`)에서 찾던 결함은 수정됐다(REMAP 스텝처럼 작업 폴더에서 실행하는 경우).
+- `prestress` 의 응력은 두께 방향으로 선형이다 — 중면에서 0, 위아래 면에서 반대 부호다.
+- **두께 방향 한 층뿐인 솔리드**는 요소 중심이 중면이라 굽힘 응력이 0 이다 — `[WARN]` 뒤 rc 0. 2층 이상으로 나누거나 ELFORM 2 · -1 · -2 를 쓴다(그때는 적분점 8개마다 쓴다 — help).
+- 대상이 두께 셸(`*ELEMENT_TSHELL`)뿐이면 rc 1 이다. 셸은 `*INITIAL_STRESS_SHELL` 로 나온다.
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인).
+[기준 판](../README.md#기준-판) 바이너리에 있다.
 
 ---
 
@@ -253,6 +268,7 @@ KooRemapper bend <config.yaml>
 | `operations[].expression` | op | 처짐 w(x1, x2) 수식(`source: formula`) |
 | `operations[].dat_file` / `dat_top`·`dat_bottom` | op | `source: dat` 격자 / `dat_pair` 상·하면 격자 |
 | `material.E`·`material.nu` | top | 선택(생략 시 대상 파트의 `*MAT_ELASTIC`) |
+| `dynain_embed` | top | `true` 면 초기응력 카드를 `<output>.k` 안에 넣는다 |
 
 수식 변수: `x1`, `x2`(바운딩 박스 최소값 기준 상대 좌표), `L1`, `L2`(바운딩 박스 치수), `pi`. 지원 함수 sin/cos/tan/sqrt/exp/log/abs/pow. dat 격자는 파트 평면 bbox 에 펼치며 행 0 = x2 최대, 열 0 = x1 최소다.
 
@@ -273,14 +289,14 @@ operations:
 처짐 함수 w 로부터 곡률 κ1, κ2, κ12(= −∂²w) 를 구하고, 중립면에서 거리 d 인 지점의 굽힘 변형률 ε = d·κ 를 적용한다. 응력은 절점 변위 적용 전에 계산해 중립면 위치를 보존한다(정본 §13).
 
 ### REMAP 스텝
-yaml-config 계열이므로 `params.op: bend` + `params.config: {base_model, output, operations: [...]}`.
+`params.op: bend` + `params.config: {"dynain_embed": true, "operations": [{"type": "bend", "target_pid": 1, "plane": "xy", "mode": "deform", "source": "formula", "expression": "0.001*x1"}]}`.
 
 ### 주의
 - 응력은 노드 변위 적용 전에 계산된다(중립면 보존, 정본 §13).
-- `plane` 은 `xy`/`yz`/`zx` 다. 이전 help 와 이 문서의 `xz`·`mode: formula` 는 설정 검사에서 거부되는 값이었다(바이너리 help 도 정정됨). 단독 `bend` 는 예전엔 검사 없이 `source` 가 없으면 비정상 종료(SIGSEGV)했으나 이제 assemble 과 같은 오류를 낸다.
+- `plane` 은 `xy`/`yz`/`zx` 다(`xz` 는 rc 1). `source` 가 없어도 rc 1 이다.
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인).
+[기준 판](../README.md#기준-판) 바이너리에 있다.
 
 ---
 
@@ -309,7 +325,8 @@ KooRemapper indent <config.yaml>
 | `operations[].bottom_ratio` | op | 반대 면 변위 비율(기본 0 = 반대 면 고정) |
 | `operations[].stress` | op | 초기 응력 계산 여부(기본 false) |
 | `operations[].shell_thickness` | op | 셸 응력 두께(기본 0 = `*SECTION_SHELL`) |
-| `operations[].shape.type` | op | `polygon` / `spline` |
+| `dynain_embed` | top | `true` 면 초기응력 카드를 `<output>.k` 안에 넣는다 |
+| `operations[].shape.type` | op | `polygon` / `spline`(`circle` 은 없다) |
 | `operations[].shape.points` | op | 평평한 바닥 윤곽 `- [x1, x2]` 3점 이상(모델 좌표) |
 
 ### 예제
@@ -338,15 +355,15 @@ operations:
 윤곽 안쪽은 depth 만큼 평평하게 누르고, 윤곽 바깥 거리 d 에서 r1 호(0 ≤ d < r1) → r2 호(r1 ≤ d < r1+r2) 로 표면까지 되돌린다(k = depth/(r1+r2)). 두께 방향으로는 눌리는 면 h → 반대 면 bottom_ratio·h 로 선형 보간하며, depth < 0 이면 바깥으로 당기는 엠보싱이 된다. 응력은 절점 변위 전에 계산하고, h''(d) 특이점은 상한으로 제한한다(정본 §14).
 
 ### REMAP 스텝
-yaml-config 계열이므로 `params.op: indent` + `params.config: {base_model, output, operations: [...]}`.
+`params.op: indent` + `params.config: {"dynain_embed": true, "operations": [{"type": "indent", "target_pid": 1, …, "shape": {"type": "polygon", "points": [[6, 3], [12, 3], [12, 7]]}}]}`.
 
 ### 주의
 - depth < 0 은 엠보싱(바깥으로 돌출)이다(help; 정본 §14).
-- `shape.type: circle` 은 없다(이전 help 표기 오류, 바이너리 help 정정됨). 단독 `indent` 는 예전엔 points·r1/r2 가 없으면 비정상 종료(abort)했으나 이제 assemble 과 같은 오류를 낸다.
-- 셸 요소 응력 두께는 `shell_thickness`(0 이면 `*SECTION_SHELL` 값)다.
+- `points` · `r1` · `r2` 가 없거나 점을 괄호 없이 적으면(`- 8, 6`) rc 1 이다.
+- 셸 요소 응력 두께는 `shell_thickness` → 요소 두께(`*ELEMENT_SHELL_THICKNESS` 등) → `*SECTION_SHELL` T1 차례로 고른다(help).
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인).
+[기준 판](../README.md#기준-판) 바이너리에 있다.
 
 ---
 
@@ -360,7 +377,7 @@ yaml-config 계열이므로 `params.op: indent` + `params.config: {base_model, o
 KooRemapper squeeze <mesh.k> <config.yaml> <output_prefix>
 ```
 
-positional 로 입력 메시·config·출력 접두를 받지만, config 는 파트별 변형 조건을 담는 yaml-config 계열이다. 출력은 `<prefix>.k`(압축 메시 + `*INCLUDE` dynain)와 `<prefix>.dynain`(역방향 `*INITIAL_STRESS_SOLID`)이다. 접두어 끝의 `.k` 는 뗀다(예전엔 `out.k.k`).
+positional 로 입력 메시·config·출력 접두를 받지만, config 는 파트별 변형 조건을 담는 yaml-config 계열이다. 출력은 `<prefix>.k`(압축 메시 + `*INCLUDE` dynain)와 `<prefix>.dynain`(역방향 `*INITIAL_STRESS_SOLID`)이다. 접두어 끝의 `.k` 는 뗀다.
 
 ### config 스키마 (help / examples)
 | 키 | 위치 | 설명 |
@@ -398,16 +415,17 @@ parts:
 각 파트에 대해 바운딩 박스 중심(중립면)을 구하고, 그 중심 기준으로 지정 변형률만큼 절점을 압축한 뒤 Hooke의 법칙으로 역방향(인장) 초기 응력을 생성한다. LS-DYNA 동적 이완(dynamic relaxation)과 함께 써서 간섭 끼워맞춤을 모델링한다(정본 §7; help).
 
 ### REMAP 스텝
-positional 3인자 계열이므로 `params.op: squeeze` + `params.argv: ["mesh.k", "config.yaml", "output_prefix"]` 로 전달한다. 여기서 `config.yaml` 은 파트별 변형 조건(`parts`, `material`)을 담은 YAML 파일의 경로이며, `mesh.k` 와 `output_prefix` 는 positional 인자라 `params.config`(dict)만으로는 전달할 수 없다.
+`params.op: squeeze` + `params.argv: ["input.k", "/절대/config.yaml", "Remap_dti"]`. `config.yaml` 은 파트별 변형 조건(`parts`, `material`)을 담은 파일이다 — 위치 인자라 `params.config`(dict)로는 줄 수 없다. 응력은 `Remap_dti.dynain` 에 따로 나가므로, 다음 스텝도 REMAP 이면 [`assemble`](material_assembly.md#assemble) 의 `type: squeeze` 에 `dynain_embed: true` 를 쓴다.
 
 ### 주의
 - `swelling` 과 `eps_x/y/z` 는 같은 파트에 동시 사용할 수 없다(정본 §7).
 - `swelling` 파트는 K-파일에 해당 파트의 `*MAT_*` 카드가 반드시 있어야 한다(MID 연결, examples/squeeze/ex04_swelling.yaml).
-- `squeeze` 의 config 리더도 이제 파일 앞의 UTF-8 BOM 을 걸러낸다(2026-09-18 실행 확인 — BOM 을 붙인 config 로 `<prefix>.k`·`<prefix>.dynain` 이 rc=0 으로 나온다). 들여쓰기 탭은 다른 op 처럼 rc=1 로 거절한다.
-  - 다만 바이너리의 `help squeeze` 주의는 아직 "이 op 만은 아직 BOM 이 붙으면 rc=1" 이라고 적고 있다 — **help 문구가 뒤처진 것**이고 위 동작이 실제다.
+- 솔리드만 다룬다 — 셸 · 두께 셸뿐인 파트는 아무것도 쓰지 않고 rc 1 이다.
+- `parts[].pid` 에 덱에 없는 번호가 있으면 rc 1 이다(v144 는 `[WARN] Part 99 not found in mesh, skipping` 뒤 rc 0).
+- config 앞의 UTF-8 BOM 은 무시한다. `help squeeze` 가 「BOM 이 붙으면 rc=1」 이라고 적은 것은 낡은 문구다.
 
 ### 개발현황
-구현됨(v1.8.0 바이너리 내장, help 확인). 동작 예제 `examples/squeeze/`(ex01~ex05: 응력/재료/무재료/swelling/혼합) 제공. 입력 덱 `examples/squeeze/squeeze_box.k`(2파트 HEX8, PID 1 강철 / PID 2 알루미늄)와 러너 `examples/squeeze/run.sh` 가 같은 폴더에 있어 `bash run.sh` 로 바로 돌릴 수 있다.
+[기준 판](../README.md#기준-판) 바이너리에 있다. 동작 예제 `examples/squeeze/`(ex01~ex05: 응력/재료/무재료/swelling/혼합) 제공. 입력 덱 `examples/squeeze/squeeze_box.k`(2파트 HEX8, PID 1 강철 / PID 2 알루미늄)와 러너 `examples/squeeze/run.sh` 가 같은 폴더에 있어 `bash run.sh` 로 바로 돌릴 수 있다.
 
 ---
 
@@ -427,7 +445,7 @@ config YAML 파일 경로를 위치 인자로 받는 yaml-config op 다.
 KooRemapper foldsurface <config.yaml>
 ```
 
-근거 — 바이너리 `help foldsurface` 의 사용법(2026-10-16 · SmartTwinPreprocessor.sif 판).
+근거 — 바이너리 `help foldsurface` 의 사용법.
 
 ### config YAML 인자
 
@@ -472,7 +490,7 @@ apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper foldsu
 
 ### 개발 현황
 
-바이너리(v1.8.0 · 63 op 판, 2026-10-16 SIF)에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §44.2 · 회귀 `tools/regress/test_foldsurface.py`.
+[기준 판](../README.md#기준-판) 바이너리에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §44.2 · 회귀 `tools/regress/test_foldsurface.py`.
 
 ---
 
@@ -492,7 +510,7 @@ config YAML 파일 경로를 위치 인자로 받는 yaml-config op 다.
 KooRemapper stackwrap <config.yaml>
 ```
 
-근거 — 바이너리 `help stackwrap` 의 사용법(2026-10-16 · SmartTwinPreprocessor.sif 판).
+근거 — 바이너리 `help stackwrap` 의 사용법.
 
 ### config YAML 인자
 
@@ -523,16 +541,16 @@ output: wrapped
 apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper stackwrap sw.yaml
 ```
 
-필요한 입력 — `examples/stackwrap/ref_shell.k`
+필요한 입력 — `examples/stackwrap/ref_shell.k` · `examples/stackwrap/flat_stack.k`
 
-**체인(REMAP 스텝)으로 쓸 수 있다.** 체인의 입력 덱은 쓰지 않는다(러너가 넣는 `model` 은 경고와 함께 무시된다). `bent_shell`·`flat_stack` 을 **절대 경로**로 준다(러너는 입력 덱만 Output 폴더에 복사한다). 2026-10-16(`7a13f72`) 전 바이너리는 `Remap_dti.k.k` 를 써서 실패했다.
+**체인(REMAP 스텝)으로 쓸 수 있다.** 체인의 입력 덱은 쓰지 않는다(러너가 넣는 `model` 은 경고와 함께 무시된다). `bent_shell`·`flat_stack` 을 **절대 경로**로 준다(러너는 입력 덱만 Output 폴더에 복사한다).
 
 ```yaml
 params:
   op: stackwrap
   config:
-    bent_shell: examples/stackwrap/ref_shell.k
-    flat_stack: examples/stackwrap/flat_stack.k
+    bent_shell: /절대/ref_shell.k
+    flat_stack: /절대/flat_stack.k
 ```
 
 `model` 과 `output` 은 러너가 넣는다(`input.k` → `Remap_dti.k`).
@@ -548,7 +566,7 @@ params:
 
 ### 개발 현황
 
-바이너리(v1.8.0 · 63 op 판, 2026-10-16 SIF)에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §44.5 · 회귀 `tools/regress/test_stackwrap.py`.
+[기준 판](../README.md#기준-판) 바이너리에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §44.5 · 회귀 `tools/regress/test_stackwrap.py`.
 
 ---
 
@@ -568,7 +586,7 @@ config YAML 파일 경로를 위치 인자로 받는 yaml-config op 다.
 KooRemapper applyfold <config.yaml>
 ```
 
-근거 — 바이너리 `help applyfold` 의 사용법(2026-10-16 · SmartTwinPreprocessor.sif 판).
+근거 — 바이너리 `help applyfold` 의 사용법.
 
 ### config YAML 인자
 
@@ -596,15 +614,15 @@ output: arm_refolded
 apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper applyfold af.yaml
 ```
 
-필요한 입력 — `examples/linkage_fit/arm_flat.k`
+필요한 입력 — `examples/linkage_fit/arm_flat.k` · `examples/linkage_fit/fold_groups.yaml`
 
-**체인(REMAP 스텝)으로 쓸 수 있다.** `groups` 를 **절대 경로**로 준다(러너는 입력 덱만 Output 폴더에 복사한다). 2026-10-16(`7a13f72`) 전 바이너리는 `Remap_dti.k.k` 를 써서 실패했다.
+**체인(REMAP 스텝)으로 쓸 수 있다.** `groups` 를 **절대 경로**로 준다(러너는 입력 덱만 Output 폴더에 복사한다).
 
 ```yaml
 params:
   op: applyfold
   config:
-    groups: examples/linkage_fit/fold_groups.yaml
+    groups: /절대/fold_groups.yaml
 ```
 
 `model` 과 `output` 은 러너가 넣는다(`input.k` → `Remap_dti.k`).
@@ -619,4 +637,4 @@ params:
 
 ### 개발 현황
 
-바이너리(v1.8.0 · 63 op 판, 2026-10-16 SIF)에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §44.7 · 회귀 `tools/regress/test_applyfold.py`.
+[기준 판](../README.md#기준-판) 바이너리에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §44.7 · 회귀 `tools/regress/test_applyfold.py`.

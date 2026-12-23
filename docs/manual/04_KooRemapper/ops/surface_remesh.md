@@ -2,7 +2,7 @@
 
 솔리드에서 셸 표면을 뽑고, TET4를 재메시하고, CNRB를 솔리드로 바꾸고, 적층을 병합하고, 키워드를 제거하는 KooRemapper의 여섯 op에 대한 레퍼런스다.
 
-> 여섯 op 모두 지금 `KooRemapper --help` 최상위 목록의 `[표면·재메시]` 범주에 뜨고, `KooRemapper help <op>`(또는 `<op> --help`)로 상세 도움말을 찍는다. 예전 판에서 숨은(hidden) op 이던 extract-surface·tetremesh·meshfix·merge·strip 5개도 마찬가지다(README 「예전 판의 숨은 op 5종」 · KooRemapper 소스 `src/cli/HelpCatalogData.inc` 의 op 카탈로그와 `src/main.cpp` 의 `<op> --help` 분기 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준).
+> 어느 판을 적었는지는 [README 기준 판](../README.md#기준-판)에 있다. 여섯 op 모두 `KooRemapper help <op>`(또는 `<op> --help`)로 도움말을 찍는다.
 
 ## 실행 형태 (공통)
 
@@ -29,19 +29,21 @@ KooRemapper는 `SmartTwinPreprocessor.sif` 안의 C++ CLI `/opt/kooremapper/bin/
 
 ### 호출형태
 
-positional op다. help의 `Usage:` 줄과 정확히 일치한다.
+positional op다.
 
 ```
-KooRemapper extract-surface <solid.k> <output_shell.k> [--pid N] [--face top|bottom|all] [--output-pid N]
+KooRemapper extract-surface <solid.k> <output_shell.k> --thickness T [--pid N] [--face top|bottom|all] [--output-pid N]
 ```
+
+**`--thickness` 는 필수다** — 도움말은 대괄호로 적지만, 빼거나 0 이하로 주면 rc 1 `새 셸 파트(PID N)의 *SECTION_SHELL 두께가 없다 — --thickness T 를 주라` 이고 파일을 쓰지 않는다(v144 도 같다).
 
 컨테이너 실행 예.
 
 ```
-apptainer exec <sif> /opt/kooremapper/bin/KooRemapper extract-surface <solid.k> <output_shell.k> [--pid N] [--face top|bottom|all] [--output-pid N]
+apptainer exec <sif> /opt/kooremapper/bin/KooRemapper extract-surface solid.k shell.k --thickness 0.5 --face top --output-pid 100
 ```
 
-REMAP 스텝: `params.op=extract-surface`, `params.argv=["<solid.k>", "<output_shell.k>"]`(옵션 사용 시 `"--pid", "N"`, `"--face", "all"`, `"--output-pid", "N"` 등을 뒤에 이어 붙인다).
+REMAP 스텝: `params.op=extract-surface`, `params.argv=["input.k", "Remap_dti.k", "--thickness", "0.5", "--face", "top", "--output-pid", "100"]`. 산출은 셸 파트만 든 덱이다 — 솔리드는 들어가지 않는다.
 
 ### 인자
 
@@ -51,13 +53,10 @@ REMAP 스텝: `params.op=extract-surface`, `params.argv=["<solid.k>", "<output_s
 | `output_shell.k` | positional 2 | 예 | 출력 셸 K파일 경로 |
 | `--pid N` | 옵션 | 아니오 | 이 파트의 솔리드 요소만 훑어 자유면을 뽑는다. 생략하면 모든 파트다. 그 파트에 요소가 없으면 `No solid elements found in PID N` 으로 rc 1 (소스 `runExtractSurface`) |
 | `--face top\|bottom\|all` | 옵션 | 아니오 | 추출할 면 선택(top/bottom/all) |
-| `--output-pid N` | 옵션 | 아니오 | 산출 셸 파트 번호(기본 1). 솔리드 덱(인클루드까지)에 이미 있는 번호면 rc 1 이다 — 기본값 1 도 덱에 PID 1 이 있으면 거절된다. 새 번호에 `*PART` 와 `*SECTION_SHELL`(ELFORM 2 · NIP 2 · 새 SECID)을 짓고, MID 는 셸을 뽑은 솔리드 파트의 것이다(서로 다르면 rc 1 — `--pid` 로 한 파트만) (소스 `runExtractSurface`) |
+| `--thickness T` | 옵션 | **예** | 새 `*SECTION_SHELL` 의 두께 T1~T4(> 0) |
+| `--output-pid N` | 옵션 | 덱에 PID 1 이 있으면 예 | 산출 셸 파트 번호(기본 1). 솔리드 덱(인클루드까지)에 이미 있는 번호면 rc 1 이다 — 기본값 1 도 덱에 PID 1 이 있으면 거절된다. 새 번호에 `*PART` 와 `*SECTION_SHELL`(ELFORM 2 · NIP 2 · 새 SECID)을 짓고, MID 는 셸을 뽑은 솔리드 파트의 것이다(서로 다르면 rc 1 — `--pid` 로 한 파트만) (소스 `runExtractSurface`) |
 
-> 위 옵션의 기본값·동작은 KooRemapper 소스 기준이다(`src/commands/surface_extract.h` 의 `ExtractSurfaceOptions`, `surface_extract.cpp` 의 `runExtractSurface`, `src/main.cpp` 의 extract-surface 분기 — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준). `--face` 기본은 `all`(옆면까지 모든 자유면)이고, `top`/`bottom` 은 자유면 중심 Z 가 그 요소 중심 Z 보다 큰지·작은지로 가른다. 이 판의 help `Usage:` 는 `[--thickness T]` 를 더 적는다 — 새 `*SECTION_SHELL` 의 두께 T1~T4 이고 없거나 0 이하면 rc 1 이라(2026-11-22 부터), 위 REMAP 예처럼 `--thickness` 없이 부르면 이 판에서는 rc 1 이다. Usage 에 없는 `--mid-surface`(윗면·아랫면 절점을 XY 로 짝지어 가운데 면 셸)도 받고, 모르는 옵션은 `Unknown option` 으로 rc 1 이다.
-
-### 2026-10 정본 대조
-
-- ✔ **사면체 자유면이 맞다**(2026-10-05). 그 전에는 면 표가 육면체 기준이라 TET4 한 개에서 자유면을 5개(가짜 사변형 1 · 선으로 퇴화한 2 · 진짜 삼각형 2) 냈다. 이제 요소 위상이 한 곳(`topo::facesOf`)에서 나와 삼각형 4개를 내고 `surfview` 와 같은 답이다(정본 §46).
+> `--face` 기본은 `all`(옆면까지 모든 자유면)이고, `top`/`bottom` 은 자유면 중심 Z 가 그 요소 중심 Z 보다 큰지·작은지로 가른다. Usage 에 없는 `--mid-surface`(윗면·아랫면 절점을 XY 로 짝지어 가운데 면 셸)도 받고, 모르는 옵션은 `Unknown option` 으로 rc 1 이다. 사면체도 삼각형 자유면을 낸다(정본 §46).
 
 ### 개발 현황
 
@@ -124,17 +123,14 @@ quality:
 ### 동작 원리 (help)
 
 - **백엔드 `localimprove`** — 스무딩 + 2-3 face-edge swap + 세분화. 외부 라이브러리가 없어 항상 사용 가능하다.
-- **백엔드 `tetgen`** — `third_party/tetgen`을 통한 제약 들로네 사면체화. 빌드 플래그 `KOOREMAPPER_BUILD_TETGEN`이 ON이어야 한다(TetGen은 AGPL v3).
+- **백엔드 `tetgen`** — `third_party/tetgen`을 통한 제약 들로네 사면체화. 이 판의 리눅스 바이너리에는 TetGen 1.6.0(AGPL v3)이 들어 있다.
 
 ### 주의사항
 
-- `tetgen` 백엔드는 해당 빌드 플래그가 켜진 바이너리에서만 동작한다. 없으면 `localimprove`만 쓸 수 있다. (help)
+- TetGen 이 없는 빌드에서 `backend: tetgen` 을 주면 경고 한 줄 뒤 `localimprove` 로 돈다. (help)
 - `report_only: true`로 먼저 품질 스캔만 돌려 대상을 파악한 뒤 재메시하는 것이 안전하다. (help)
-- **`model`·`output` 의 상대 경로는 이제 YAML 폴더 기준이다**(2026-09-18 실행 확인). `KooRemapper tetremesh cfg/tet.yaml` 은 `cfg/` 에서 읽고 `cfg/` 에 쓴다 — 예전에는 작업 폴더 기준이었다. `meshfix` 도 같다.
-
-### 2026-10 정본 대조
-
-- 새 절점 · 요소 번호를 인클루드 닫힘까지 센 최대값 위에서 낸다(2026-10-16 — 그 전에는 주 덱만 세고 경고만 했다).
+- `model`·`output` 의 상대 경로는 YAML 폴더 기준이다. `meshfix` 도 같다.
+- 새 절점 · 요소 번호는 인클루드 닫힘까지 센 최대값 위에서 낸다.
 
 ### 개발 현황
 
@@ -146,7 +142,7 @@ v1.8.0 바이너리에 구현됨(help Usage·YAML 스키마 확인). 정본 §43
 
 ### 용도
 
-기존 TET4 파트를 Gmsh로 **완전 재메시**하여 요소 품질을 개선한다. STL 경계 추출 → Gmsh 실행 → MSH2 파싱 → 원본 K파일 스플라이스 파이프라인으로 동작한다. Gmsh 실행 파일이 `dist/gmsh/gmsh.exe`(또는 `dist/gmsh-<ver>/gmsh.exe`)에 있어야 한다. (정본 §40, help)
+기존 TET4 파트를 Gmsh로 **완전 재메시**하여 요소 품질을 개선한다. STL 경계 추출 → Gmsh 실행 → MSH2 파싱 → 원본 K파일 스플라이스 파이프라인으로 동작한다. Gmsh 실행 파일이 있어야 한다(찾는 자리는 아래 주의사항). (정본 §40, help)
 
 ### 호출형태
 
@@ -189,6 +185,9 @@ REMAP 스텝: `params.op=meshfix`, `params.config={config.yaml 내용을 dict로
 | `polish` | `false` | (실험적) 나쁜 요소 국소 재메시 |
 | `polish_jac` | `0.10` | polish 대상 임계값(J < 값) |
 | `polish_max_iter` | `2` | polish 최대 반복 |
+| `gmsh_timeout_s` | `900` | gmsh 한 번의 벽시계 상한(초). 넘으면 rc 1 |
+| `gmsh_log_max_mb` | `64` | gmsh 로그 상한(MB). 넘으면 rc 1 |
+| `preview` | `false` | `true` 면 gmsh 를 돌리지 않고 지워질 절점을 가리키는 칸만 짚는다. 덱을 쓰지 않으므로 REMAP 스텝에는 쓰지 않는다 |
 
 > 정본 §40의 옵션 요약표(표 40-1)는 일부 기본값이 help와 다르다(예: `adaptive`가 §40은 true, help는 false / §40은 `refine_surface: auto`, `optimize_passes: 3`을 추가로 기술). 위 표는 v1.8.0 바이너리 help 스키마를 기준으로 했고, 세부 파이프라인은 정본 §40을 참고하라.
 
@@ -221,18 +220,14 @@ K파일 로드 → TET4 추출 → 메시 분석(`lc_min/max` 자동 계산, geo
 
 ### 주의사항 (정본 §40, help)
 
-- **Gmsh 필수** — 탐색 순서는 (0) `$KOOREMAPPER_GMSH`(실행 파일 전체 경로) → (1) 바이너리 옆 `gmsh/gmsh(.exe)` → (2) 바이너리 옆 `gmsh-<ver>/[bin/]gmsh(.exe)` → (3) `PATH` → (4) `/opt/gmsh-*/bin/gmsh` 다. **작업 폴더의 `dist/gmsh/` 는 탐색 대상이 아니다**(2026-09-18 실행 확인 — 거기에 두기만 하면 `[ERROR] Gmsh not found — set KOOREMAPPER_GMSH, or place gmsh(.exe) in gmsh/ or gmsh-<ver>/[bin/] next to KooRemapper, …` 로 rc=1). SIF 안에서는 (1) 로 걸린다.
+- **Gmsh 필수** — 탐색 순서는 (0) `$KOOREMAPPER_GMSH`(실행 파일 전체 경로) → (1) 바이너리 옆 `gmsh/gmsh(.exe)` → (2) 바이너리 옆 `gmsh-<ver>/[bin/]gmsh(.exe)` → (3) `PATH` → (4) `/opt/gmsh-*/bin/gmsh` 다. **작업 폴더의 `dist/gmsh/` 는 탐색 대상이 아니다**(거기에 두기만 하면 `[ERROR] Gmsh not found — set KOOREMAPPER_GMSH, or place gmsh(.exe) in gmsh/ or gmsh-<ver>/[bin/] next to KooRemapper, …` 로 rc=1). SIF 안에서는 (1) 로 걸린다.
 - **TET4 전용** — 입력 파트는 TET4(또는 퇴화 HEX8)여야 한다.
 - **처리 시간** — 10만 요소 이상에서 수 분 걸릴 수 있다.
 - **기하 한계** — 90° 직각 코너 인접 TET4는 기하 구속으로 이론적 최솟값($J_{s,min}^{corner} \approx 0.03{\sim}0.07$)이 있어, 기하 수정(코너 라운딩·필렛) 없이는 개선 불가하다.
 - **polish 제한** — `polish: true`는 실험적 기능이며 90° 코너 구속 형상에서는 자동 스킵된다.
-- **`model`·`output` 의 상대 경로는 이제 YAML 폴더 기준이다**(2026-09-18 실행 확인). `KooRemapper meshfix cfg/meshfix.yaml` 은 `cfg/` 에서 읽고 `cfg/` 에 쓴다 — 예전에는 작업 폴더 기준이었다.
-
-### 2026-10 정본 대조
-
-- ★**지울 절점을 가리키는 칸은 같은 자리 새 절점으로 바꿔 쓴다 — 못 풀면 덱을 쓰지 않는다**(2026-10-16). 다시 짠 파트의 옛 절점을 `*SET_NODE_LIST` · `*BOUNDARY_SPC_NODE` · `*DATABASE_HISTORY_NODE` 등이 가리키면, 그 파트의 새 절점 가운데 옛 자리에서 `snap_tolerance`(기본 0.001) 안의 가장 가까운 것으로 바꿔 쓴다(이웃 파트로는 옮기지 않는다). 내부 절점 · 인클루드 안 · 자유형식 줄은 제자리에 바꿀 수 없어 그 줄을 짚고 rc 1 · 산출 없음. 예전에는 지운 절점을 그대로 가리키는 덱을 rc 0 으로 냈다(LS-DYNA 가 키워드 단계에서 멈추는 덱). 쓴 뒤 `info --strict` 와 같은 칸 표로 다시 본다.
+- **지울 절점을 가리키는 칸은 같은 자리 새 절점으로 바꿔 쓴다 — 못 풀면 덱을 쓰지 않는다.** 다시 짠 파트의 옛 절점을 `*SET_NODE_LIST` · `*BOUNDARY_SPC_NODE` · `*DATABASE_HISTORY_NODE` 등이 가리키면, 그 파트의 새 절점 가운데 옛 자리에서 `snap_tolerance`(기본 0.001) 안의 가장 가까운 것으로 바꿔 쓴다(이웃 파트로는 옮기지 않는다). 내부 절점 · 인클루드 안 · 자유형식 줄은 제자리에 바꿀 수 없어 그 줄을 짚고 rc 1 · 산출 없음.
 - **`preview: true`** — gmsh 를 찾지도 돌리지도 않고, 다시 짜면 지워질 절점을 가리키는 칸을 위 규칙대로 갈라 짚는다(멈출 칸이 있으면 rc 1 · 덱을 쓰지 않는다). 표면 절점이면 `boundary_nodes: fixed` 가 짝을 찾은 원래 번호를 지킨다.
-- 새 번호는 인클루드 닫힘까지 센 최대값 위에서 낸다(2026-10-16). 정본 §40 · 회귀 `test_dangling_node_refs.py`.
+- 새 번호는 인클루드 닫힘까지 센 최대값 위에서 낸다. 정본 §40.
 
 ### 개발 현황
 
@@ -248,7 +243,7 @@ FE 모델의 `*CONSTRAINED_NODAL_RIGID_BODY`(CNRB, 강체 볼트 구속)를 O-gr
 
 ### 호출형태
 
-yaml-config op다. 바이너리에 `--help`를 주면 버전 배너(v1.8.0)만 찍고 인자를 config 경로로 여겨 `Cannot open: --help`를 낸다. 즉 config 파일 하나를 받는다(concept 문서 §3.1, examples/cnrb2solid).
+yaml-config op다. config 파일 하나를 받는다(`help cnrb2solid`, concept 문서 §3.1, examples/cnrb2solid).
 
 ```
 KooRemapper cnrb2solid <config.yaml>
@@ -317,9 +312,8 @@ PCA로 CNRB 노드 공분산 행렬을 고유값 분해해 실린더 축을 감�
 - 노드가 4개 미만이면 O-grid를 만들 수 없어 에러를 낸다.
 - 재료값(E/PR/RHO)은 변환 없이 그대로 쓰이므로 모델 K파일 단위계(예제는 t-mm-s)와 반드시 일치시켜야 한다.
 
-### 2026-10 정본 대조
-
-- 새 tied 접촉 CID 가 덱의 기존 `_ID` 접촉 CID 위에서 난다(2026-10-16 — 그 전에는 1 부터 내 겹쳤다). 새 번호는 인클루드 닫힘까지 센다. i10 덱에 8칸으로 쓰던 것도 고쳤다.
+- CNRB 의 중심노드(PNODE)는 변환하면서 지운다. `*DATABASE_HISTORY_NODE` 등 다른 카드가 그 절점을 가리키면 **rc 1 이고 덱을 쓰지 않는다**(v144 는 없는 절점을 가리키는 덱을 rc 0 으로 냈다) — 그 카드를 먼저 빼거나 볼트 둘레의 남는 절점으로 바꾼다.
+- 새 tied 접촉 CID 와 그 밖의 새 번호는 인클루드 닫힘까지 센 최대값 위에서 낸다.
 
 ### 개발 현황
 
@@ -360,7 +354,7 @@ REMAP 스텝: `params.op=merge`, `params.config={config.yaml 내용을 dict로}`
 | `merge` | 리스트 | 병합 그룹 목록. 각 항목은 `pids`(합칠 PID 리스트)와 `name`(결과 파트 이름) |
 | `pid_refs` | `strict`(기본) / `warn` | 비운 PID·지운 요소·지운 노드를 가리키는 자리를 다 옮기지 못했을 때 `strict` 는 덱을 쓰고 **rc=1**, `warn` 은 같은 보고를 하고 rc=0. 아래 참조 이전 절 참고 |
 
-> 위 표는 예제 YAML 한 개에서 본 범위이고, 읽는 키 전체는 소스가 정한다(KooRemapper 소스 `src/commands/merge.cpp` 의 `mg_parseConfig` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준). `direction` 은 `x` · `y` · `z`(대소문자 무시, 기본 `z`), `method` 는 `voigt` · `reuss` · `vrh`(대소문자 무시, 기본 `vrh`)이고, 그 밖의 값은 `merge: unsupported direction '…'` · `merge: unsupported method '…'` 로 rc 1 이다. 표 밖 키로 `model` 의 다른 이름 `input`, `flatten_includes`, 그룹별 `layers`(합친 기둥을 적층 방향으로 다시 나눌 층 수, 기본 1 — 기둥의 요소 수를 넘지 않는다)가 있고, `output` 을 빼면 `<model 이름>_merged.<확장자>` 로 쓴다. 그 밖의 키는 알리지 않고 넘긴다. 지금은 help 도 사례와 주의를 함께 찍고, 정본 §43.9 에도 절이 있다.
+> `direction` 은 `x` · `y` · `z`(대소문자 무시, 기본 `z`), `method` 는 `voigt` · `reuss` · `vrh`(대소문자 무시, 기본 `vrh`)이고, 그 밖의 값은 rc 1 이다. 표 밖 키로 `model` 의 다른 이름 `input`, `flatten_includes`, `strict_no_write`(못 옮긴 자리가 남으면 덱을 쓰지 않는다), 그룹별 `layers`(합친 기둥을 적층 방향으로 다시 나눌 층 수, 기본 1 — 기둥의 요소 수를 넘지 않는다)가 있고, `output` 을 빼면 `<model 이름>_merged.<확장자>` 로 쓴다. 정본 §43.9.
 
 ### 예제
 
@@ -376,10 +370,10 @@ merge:
     name: "Homogenized_Stack"
 ```
 
-### 참조 이전과 `pid_refs` — **기본이 rc=1 이다** (2026-09-18 실행 확인)
+### 참조 이전과 `pid_refs` — **기본이 rc=1 이다**
 
 merge 는 합친 파트들의 요소를 지우고 **새 PID 하나**를 만든다. 원 `*PART` 카드는 요소 0 개로 남아,
-그 파트·요소·노드를 가리키던 카드가 아무 일도 하지 않는 채 덱에 남는다. 지금은 도구가
+그 파트·요소·노드를 가리키던 카드가 아무 일도 하지 않는 채 덱에 남는다. 도구는
 **죽은 PID / 지워진 요소(EID) / 지워진 노드(NODE)** 세 축을 훑어 옮길 수 있는 것은 옮기고 나머지는 보고한다.
 
 - 체적 의미의 `*SET_PART_LIST/_TITLE/_COLUMN` 은 합친 PID 로 바뀐다.
@@ -401,7 +395,7 @@ merge 는 합친 파트들의 요소를 지우고 **새 PID 하나**를 만든�
 > `RuntimeError(f"KooRemapper {operation} failed (exit {proc.returncode}): …")` 를 던지고,
 > `Runner/CumulativeScenarioRunner.py` 의 `_run_kooremapper_step` 은 `result.returncode != 0` 에
 > 스텝을 `status: "failed"` 로 적고 `False` 를 돌려준다. 어느 쪽도 stdout 경고를 읽지 않으므로,
-> **예전에 rc=0 으로 조용히 지나가던 덱이 이제 체인을 멈춘다.** 산출 덱은 그래도 쓰여 있다.
+> 못 옮긴 자리가 남은 덱은 체인을 멈춘다. 산출 덱은 그래도 쓰여 있다.
 > 조치 순서: (1) 산출 덱 머리의 `$ KOOREMAPPER-PIDREF` 블록에서 무엇이 `left`/`manual` 인지 읽고 그 카드를 고친다,
 > (2) 알고도 넘기려면 그 op 에 `pid_refs: warn` 을 준다(같은 보고, rc=0). `warn` 은 참조를 고쳐 주지 않는다.
 >
@@ -425,10 +419,10 @@ merge 는 합친 파트들의 요소를 지우고 **새 PID 하나**를 만든�
 
 > `_run_kooremapper_step` 이 `params.config` 에 `model`/`output` 을 자동 주입하므로 위 dict 에는 적지 않는다.
 
-### 2026-10 정본 대조
+### 주의사항
 
-- 2줄 `*ELEMENT_SOLID` 카드(머리 줄 `EID PID` + 절점 줄)를 요소로 알아보고 합친다(2026-10-16 — 그 전에는 합치지 않았다).
-- i10 덱(`*KEYWORD I10=Y`)에는 새 카드를 10칸으로 쓴다(그 전에는 8칸으로 썼다).
+- **알려진 결함 — 사면체 파트를 합치면 음수 부피 요소가 나온다**(rc 0, 재현함). 사면체로 쪼갠 세 층(요소 144 개)을 합쳤더니 24 개의 부피가 음수였고 부호를 살린 부피 합이 600 이 아니라 400 이었다. 육면체 적층은 맞다. 사면체 적층에는 쓰지 않는다.
+- 2줄 `*ELEMENT_SOLID` 카드(머리 줄 `EID PID` + 절점 줄)도 읽는다. i10 덱(`*KEYWORD I10=Y`)에는 새 카드를 10칸으로 쓴다.
 
 ### 개발 현황
 
@@ -464,7 +458,7 @@ REMAP 스텝: `params.op=strip`, `params.config={config.yaml 내용을 dict로}`
 |---|---|
 | `model` | 입력 K파일 |
 | `output` | 출력 K파일 |
-| `keywords` | 제거할 키워드 문자열 리스트(예: `*NODE`, `*ELEMENT_SOLID`, `*ELEMENT_SHELL`, `*INITIAL_STRESS_SOLID`, `*INITIAL_STRESS_SHELL`) |
+| `keywords` | 제거할 키워드 문자열 리스트. 비우고 `flatten_includes: true` 만 주면 인클루드를 펼친 한 덱을 그대로 쓴다(예: `*NODE`, `*ELEMENT_SOLID`, `*ELEMENT_SHELL`, `*INITIAL_STRESS_SOLID`, `*INITIAL_STRESS_SHELL`) |
 
 ### 예제
 

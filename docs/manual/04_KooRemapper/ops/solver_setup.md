@@ -1,6 +1,6 @@
 # KooRemapper ops — 솔버 설정(explicit · implicit · modal · ale · optimize)
 
-LS-DYNA `.k` 모델의 솔버 설정을 변환·복원하는 KooRemapper의 다섯 가지 yaml-config op(explicit 복원 · implicit 변환 · modal 해석 · ALE 변환 · 재료 최적화)에 대한 레퍼런스다.
+LS-DYNA `.k` 모델의 솔버 설정을 변환·복원하는 KooRemapper의 다섯 가지 yaml-config op(explicit 복원 · implicit 변환 · modal 해석 · ALE 변환 · 재료 최적화)에 대한 레퍼런스다. 어느 판을 적었는지는 [README 기준 판](../README.md#기준-판)에 있다.
 
 ## 실행 형태 (공통)
 
@@ -18,7 +18,7 @@ KooRemapper는 `SmartTwinPreprocessor.sif` 안의 C++ CLI `/opt/kooremapper/bin/
 
 ### 용도
 
-모델에서 DR + Implicit + Modal 관련 키워드를 모두 제거해 순수 Explicit 설정으로 복원한다. implicit/modal/relax 변환이 삽입한 제어 카드를 한 번에 정리하는 역변환이다. (정본 §32, help)
+모델에서 DR + Implicit + Modal 관련 키워드를 제거해 순수 Explicit 설정으로 복원한다. implicit/modal/relax 변환이 삽입한 제어 카드를 한 번에 정리하는 역변환이다. (정본 §32, help)
 
 ### 호출형태
 
@@ -42,9 +42,20 @@ REMAP 스텝. `params.op=explicit`, `params.config={"keep_dr_curves": false}`.
 | `output` | str | (러너 자동 주입) | 출력 K 파일 |
 | `keep_dr_curves` | bool | `false` | `true`면 SIDR=1 DEFINE_CURVE 유지, 기본은 제거 (help) |
 
-### 제거 대상 (정본 §32)
+### 제거 대상 — 카드를 모두 넣은 덱으로 잰 결과
 
-`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`(relax 계열), `*CONTROL_IMPLICIT_GENERAL/DYNAMICS/SOLUTION/AUTO/STABILIZATION/SOLVER`(implicit 계열), `*CONTROL_IMPLICIT_EIGENVALUE/MODAL_DYNAMIC/ROTATIONAL_DYNAMICS/INERTIA_RELIEF`(modal 계열), `*DEFINE_CURVE`(SIDR=1, `keep_dr_curves=false`일 때).
+| 구분 | 카드 |
+|---|---|
+| 지운다 | `*CONTROL_DYNAMIC_RELAXATION` · `*DATABASE_BINARY_D3DRLF` |
+| 지운다 | `*CONTROL_IMPLICIT_` 의 `GENERAL` · `DYNAMICS` · `SOLUTION` · `AUTO` · `STABILIZATION` · `SOLVER` · `EIGENVALUE` · `ROTATIONAL_DYNAMICS` · `BUCKLE` · `FORMING` |
+| 지운다 | `*DEFINE_CURVE` 가운데 SIDR=1 이고 다른 카드가 가리키지 않는 것(`keep_dr_curves: false` 일 때) |
+| **남긴다** | `*CONTROL_IMPLICIT_` 의 `MODAL_DYNAMIC` · `MODAL_DYNAMIC_DAMPING` · `INERTIA_RELIEF` · `JOINTS` · `CONSISTENT_MASS` · `ACCELERATION` · `SSD` · `TERMINATION` · `EXPLICIT_HYBRID` |
+
+> 정본 §32 는 `MODAL_DYNAMIC` 과 `INERTIA_RELIEF` 도 지운다고 적지만 바이너리는 남긴다(v144 도 같다). 이런 카드가 든 덱은 `strip` 의 `keywords` 에 그 이름을 적어 따로 지운다.
+
+- **다른 카드가 가리키는 SIDR=1 곡선은 `[WARN]` 을 남기고 남긴다.** v144 는 지워서 없는 곡선을 가리키는 덱을 냈다.
+- `*CONTROL_DYNAMIC_RELAXATION` 의 `IDRFLG` 가 -999 면(이완 끔 표시) 그 카드 · `D3DRLF` · SIDR=1 곡선을 모두 남긴다. v144 는 지웠다.
+- 지울 카드가 인클루드 안에 있으면 rc 1 이다 — `flatten_includes: true` 를 준다(소스로 확인, 돌려 보지는 않았다).
 
 ### 예제
 
@@ -58,12 +69,13 @@ keep_dr_curves: false
 
 ### 동작 원리
 
-세 계열(DR·implicit·modal)의 제어 카드를 일괄 제거한다. 개별 op의 `strip: true`가 자기 계열 키워드만 지우는 것과 달리, explicit는 세 계열을 통째로 정리해 explicit 상태로 되돌린다. (help)
+세 계열(DR·implicit·modal)의 제어 카드를 일괄 제거한다. 개별 op의 `strip: true`가 자기 계열 키워드만 지우는 것과 달리, explicit는 위 표의 세 계열을 한 번에 정리한다. (help)
 
 ### 주의사항
 
 - explicit op 자체엔 level 파라미터가 없다. `model`/`output`/`keep_dr_curves`만 받는다. (help)
-- `examples/explicit/level01.yaml`~`level12.yaml`는 이 explicit 복원 op이 아니라 별도 op인 **`stabilize`**(파일 내용이 `stabilize: explicit` + `level: 1~12`, 호출은 `KooRemapper stabilize levelNN.yaml`)용 예제다. explicit 복원 op과 혼동에 주의한다. explicit 복원 op 에는 프리셋/level 체계가 없다 — 리더가 `level` 키를 읽지 않고(읽는 키는 위 표의 셋과 공통 `flatten_includes` 뿐이다) 모르는 키는 경고 없이 넘기므로 `level:` 을 적어도 결과가 같다. (examples/explicit/level01.yaml, examples/explicit/level12.yaml · KooRemapper 소스 `src/commands/implicit.cpp` 의 `runExplicit` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준)
+- 켜진 `*CONTROL_DYNAMIC_RELAXATION`(예: 앞서 [`relax`](load_bc_contact.md#relax) 로 넣은 것)도 지우고 로그에는 `Removed : *CONTROL_DYNAMIC_RELAXATION` 안내 한 줄만 남긴다. 이완이 필요하면 이 op 뒤에 relax 를 다시 건다.
+- `examples/explicit/level01.yaml`~`level12.yaml`는 이 explicit 복원 op이 아니라 별도 op인 **`stabilize`**(파일 내용이 `stabilize: explicit` + `level: 1~12`, 호출은 `KooRemapper stabilize levelNN.yaml`)용 예제다. explicit 복원 op과 혼동에 주의한다. explicit 복원 op 에는 프리셋/level 체계가 없다 — `level:` 을 적으면 `[WARN] [explicit] 모르는 키 level` 을 남기고 무시한다. (examples/explicit/level01.yaml, examples/explicit/level12.yaml)
 
 ### 개발 현황
 
@@ -149,6 +161,9 @@ endtime: 1.0
 - 세부 오버라이드 키를 주면 해당 level 기본값을 덮어쓴다. (help)
 - `arc_length`는 NSOLVR이 6~9 범위여야 하며 필요 시 자동으로 7로 맞춘다. (help)
 - `strip: true`는 level/mode 검증을 건너뛴다. (정본 §29)
+- **켜진 이완 카드를 지운다** — 덱에 `*CONTROL_DYNAMIC_RELAXATION` 이 있으면 지우고 로그에 안내 한 줄(`Removed : …`)만 남긴다. 경고가 아니라 지나치기 쉽다(rc 0, 재현함).
+- 덱에 이미 있던 `*CONTROL_IMPLICIT_EIGENVALUE` · `_MODAL_DYNAMIC` 등은 지우지 않는다 — 모달 덱을 implicit 으로 바꿀 때는 먼저 `explicit` 을 돌린다.
+- 정수 칸(`level` · `nsolvr` · `lsolvr`)에 소수를 적으면 rc 1 이다(v144 는 잘라 읽었다).
 
 ### 개발 현황
 
@@ -221,6 +236,8 @@ NVH(대량 모드) 예. `nmode: 200`, `fmax: 5000.0`, `eigmth: 101`(MCMS), `solv
 
 - 결과는 DATABASE 카드 없이 자동 생성된다. `eigout`(ASCII 주파수 목록), `d3eigv`(바이너리 모드형상). (help)
 - `strip: true`는 `*CONTROL_IMPLICIT_EIGENVALUE`/`_GENERAL`/`_SOLUTION`/`_SOLVER`만 제거한다. (정본 §30)
+- implicit 과 같이 켜진 `*CONTROL_DYNAMIC_RELAXATION` 을 안내 한 줄만 남기고 지운다.
+- `nmode: 10.5` 처럼 정수 칸에 소수를 적으면 rc 1 이다(v144 는 10 으로 잘라 읽었다).
 
 ### 개발 현황
 
@@ -265,7 +282,7 @@ REMAP 스텝. `params.op=ale`, `params.config={"ale_parts": [...], "fsi_pids": [
 | `pfac` | float | `0.1` | FSI penalty factor |
 | `detonation` | dict | (옵션) | `{pid, x, y, z, lt}`, tnt/c4 프리셋용 기폭점 |
 
-> **키 이름 주의**. 예전 정본 §35 YAML 예시는 키를 `parts`/`preset`/`lagrangian_pids`로 적었지만, 바이너리가 파트·재료·FSI 파트로 읽는 키는 help·예제와 같은 `ale_parts`(항목 `pid`·`material`)/`fsi_pids` 뿐이다. 옛 이름을 읽는 곳이 없어 옛 이름만 쓰면 `YAML missing 'ale_parts' entries` 로 rc 1 이다. 지금 정본 §35 도 「v1.8.0 정정」으로 같은 이름을 쓴다. (help, examples/ale/* · KooRemapper 소스 `src/commands/ale.cpp` 의 `runAle` — 소스 v1.8.0 · 8daa2e9e(2026-12-04) 기준)
+> **키 이름 주의**. 파트·재료·FSI 파트의 키는 `ale_parts`(항목 `pid`·`material`)와 `fsi_pids` 뿐이다. 옛 문서의 `parts`/`preset`/`lagrangian_pids` 로 적으면 `YAML missing 'ale_parts' entries` 로 rc 1 이다. (help, examples/ale/*)
 
 ### 재료 프리셋 (14종)
 
@@ -303,11 +320,9 @@ ale_parts:
 
 - 프리셋 밀도/EOS 값은 t/mm/s → MPa 단위 기준이므로 모델 `.k` 단위계와 일치해야 한다. (help)
 - `detonation`은 tnt/c4 폭발물 프리셋에서만 유효하다. (help)
-- YAML 키 이름은 help/examples 형식(`ale_parts`/`material`/`fsi_pids`)을 사용한다 — 바이너리가 그 자리에서 읽는 이름은 이것뿐이다(위 키 이름 주의 참조 · KooRemapper 소스 `src/commands/ale.cpp` 의 `runAle`).
-
-### 2026-10 정본 대조
-
-- ★**인클루드 마스터 덱** — ale 은 주 덱만 고쳐 쓰므로 `*PART` 가 `*INCLUDE` 안에 있으면 멈춘다(rc 1 · 산출 없음 · 「PID 1 의 *PART 가 인클루드 「…」 안에 있다」 · 2026-10-17 부터 그 까닭과 길을 말한다). **`flatten_includes: true`** 를 주면 닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다(안 쪼갠 덱과 같은 산출). 아니면 파트가 든 파일을 `model` 로 지목한다. 새 번호는 인클루드 닫힘까지 센다. 정본 §35 · §3.1(i).
+- **알려진 결함 — 같은 PID 를 `ale_parts` 와 `fsi_pids` 에 모두 적으면** 콘솔에 `[ERROR] … Self-coupling not allowed.` 를 찍지만 rc 0 으로 끝나고, `*CONSTRAINED_LAGRANGE_IN_SOLID` 가 없는(커플링이 빠진) 덱을 쓴다(재현함). REMAP 스텝은 rc 만 보므로 그대로 다음으로 넘어간다 — 두 목록이 겹치지 않는지 미리 본다.
+- 덱에 없는 PID 는 rc 1 이다.
+- **인클루드 마스터 덱** — ale 은 주 덱만 고쳐 쓰므로 `*PART` 가 `*INCLUDE` 안에 있으면 멈춘다(rc 1 · 산출 없음 · 「PID 1 의 *PART 가 인클루드 「…」 안에 있다」). **`flatten_includes: true`** 를 주면 닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다(안 쪼갠 덱과 같은 산출). 아니면 파트가 든 파일을 `model` 로 지목한다. 새 번호는 인클루드 닫힘까지 센다. 정본 §35 · §3.1(i).
 
 ### 개발 현황
 
@@ -387,6 +402,7 @@ optimize: rubber
 ### 주의사항
 
 - 현재 `rubber` 모드만 지원한다. (정본 §34, help)
+- `pids` 에 덱에 없는 번호가 있으면 rc 1 이다(v144 는 rc 0).
 - DT2MS≠0, 비표준 Q1/Q2는 수정하지 않고 경고만 낸다. (help)
 
 ### 개발 현황
