@@ -16,8 +16,10 @@
 """
 
 import math
+import os
+import sys
 
-import pytest
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from Runner.AngleSourceParser import CUBOID_CORNERS, CUBOID_EDGES, CUBOID_FACES
 
@@ -68,11 +70,11 @@ ALL_CASES = [
 ]
 
 
-@pytest.mark.parametrize("name,rpy", ALL_CASES, ids=[c[0] for c in ALL_CASES])
-def test_case_points_at_its_own_name(name, rpy):
+def test_case_points_at_its_own_name():
     """26케이스 각각이 이름이 뜻하는 방향을 향해야 한다."""
-    err = _angle_between(_drop_dir(*rpy), _truth_from_name(name))
-    assert err < 1e-6, f"{name} {rpy} 가 참 방향에서 {err:.4f}° 벗어남"
+    errs = [(name, rpy, _angle_between(_drop_dir(*rpy), _truth_from_name(name))) for name, rpy in ALL_CASES]
+    bad = [f"{name} {rpy} 가 참 방향에서 {err:.4f}° 벗어남" for name, rpy, err in errs if not err < 1e-6]
+    assert not bad, " · ".join(bad)
 
 
 def test_case_count():
@@ -108,3 +110,16 @@ def test_corner_roll_is_exact_vertex_angle():
         mag = abs(roll)
         assert (abs(mag - exact) < 1e-6) or (abs(mag - (180.0 - exact)) < 1e-6), (
             f"{name}: roll 크기 {mag} 는 꼭짓점 각 {exact:.6f}/{180 - exact:.6f} 가 아님")
+
+
+if __name__ == "__main__":      # venv312 에는 pytest 가 없다 — 다른 시험처럼 스크립트로도 돈다
+    fails = 0
+    for fn_name, fn in [(k, v) for k, v in globals().items() if k.startswith("test_")]:
+        try:
+            fn()
+            print(f"  [PASS] {fn_name}")
+        except AssertionError as e:
+            fails += 1
+            print(f"  [FAIL] {fn_name} — {e}")
+    print("ALL PASS" if not fails else f"{fails}건 실패")
+    sys.exit(1 if fails else 0)
