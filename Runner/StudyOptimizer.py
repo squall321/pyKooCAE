@@ -389,7 +389,7 @@ def propose(state, n, inflight=()):
     busy = {c["id"] for c in inflight}
     n = min(int(n), state.evals_left() - len(busy))
     if n <= 0:
-        return [], "예산을 다 썼다"
+        return [], f"남은 예산이 모두 도는 후보 {len(busy)} 개 몫이다" if state.evals_left() else "예산을 다 썼다"
     out = [c for c in state.queued if c["id"] not in busy][:n]
     taken = state.seen() | busy | {c["id"] for c in out}
     why = None

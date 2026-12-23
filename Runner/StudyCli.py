@@ -60,13 +60,14 @@ def study_create(study_dir, spec):
 
 
 def study_ask(study_dir, n=1):
+    from Runner.StudyKcr import inflight
     from Runner.StudyLedger import StudyError
     from Runner.StudyOptimizer import propose
     if not isinstance(n, int) or n < 1 or n > 1000:
         raise StudyError("bad_input", "n 은 1~1000", "KooChainRun study ask {dir} --n 4")
     led = _ledger(study_dir)
     st = led.state()
-    cands, why = propose(st, n)
+    cands, why = propose(st, n, [cp.state["candidate"] for cp in inflight(led.dir, set(st.by_id))])     # 도는 후보는 빼고(tick 과 같게)
     return {"candidates": cands, "queued": len(st.queued), "left": st.evals_left(), "why": why,
             "next": (f"KooChainRun study tell {led.dir} --input <평가.json>" if cands else f"KooChainRun study status {led.dir}")}
 
