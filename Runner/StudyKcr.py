@@ -7,7 +7,7 @@
   scenario.json     KCR 시나리오 틀 사본 — scenarios[].template = model.k, base_dir = 이 폴더, project_name = <틀 이름>_<후보 id>
   model.k           후보 덱으로 가는 심볼릭 링크(scratch_run 의 cp <모델 폴더>/*.k 가 다른 후보 덱을 끌고 가지 않게 폴더를 나눈다)
   runner_config.json · jobs.json · output/   KooChainRun prepare·submit 이 쓴다 · eval.log 에 두 명령의 출력
-phase — deck → prepared → submitted → harvested | failed. 다시 띄우면 이 차례로 잇는다: jobs.json 에 잡 번호가 있으면 낸 것으로 보고 다시 내지 않는다,
+phase — (wait_deck — 밖에서 지은 덱을 기다림, StudyReadyDeck →) deck → prepared → submitted → harvested | failed. 다시 띄우면 이 차례로 잇는다: jobs.json 에 잡 번호가 있으면 낸 것으로 보고 다시 내지 않는다,
 harvested·failed 는 적어 둔 평가를 그대로 돌려준다. 시작했지만 원장에 없는 캠페인(in-flight)은 inflight() 가 시작 차례로 돌려준다.
 wave 는 함께 낸 묶음 표시다 — 묶음은 모두 끝나야 함께 원장에 든다(StudyEvaluator.advance).
 보기(look) — 한 번만 본다(기다리지 않는다 — tick·run 걸음). JobManager.get_doe_status(sacct·squeue + simulation_index). DOE 가 끝났는데(slurm 끝
@@ -459,7 +459,3 @@ def harvest(camp, status, objectives, kpi_names, criteria, past=()):
     if objs and all(kpis[n]["value"] is None for n in objs):
         return dict(base, kpis=kpis, status="failed", why=f"목적 KPI 값이 없다 — {objs[0]}: {kpis[objs[0]].get('reason')}")
     return dict(base, kpis=kpis, status="done", why=None)
-
-
-def count_inflight(study_dir, known_ids):
-    return len(inflight(study_dir, known_ids))

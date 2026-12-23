@@ -698,8 +698,8 @@ def test_cli():
     check("KooChainRun --help study 가 하위 명령을 보인다", code == 0 and all(w in out for w in ("create", "ask", "tell", "run",
                                                                                           "status", "result")), out[:300])
     from Runner import StudyCli
-    check("바꾸는 명령 = create·tell·run·tick, 읽기 명령 = ask·status·result (MCP C6 표지)",
-          set(StudyCli.MUTATING) == {"create", "tell", "run", "tick"} and set(StudyCli.READ_ONLY) == {"ask", "status", "result"})
+    check("바꾸는 명령 = create·tell·deck·run·tick, 읽기 명령 = ask·status·result (MCP C6 표지)",
+          set(StudyCli.MUTATING) == {"create", "tell", "deck", "run", "tick"} and set(StudyCli.READ_ONLY) == {"ask", "status", "result"})
 
 
 # ── [KPI] ───────────────────────────────────────────────────────────────────

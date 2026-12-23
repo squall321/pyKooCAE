@@ -1,6 +1,6 @@
-# KooChainRun study 하위 명령 — 설계 연구(묻고 답하기) create|ask|tell|run|tick|status|result, 입출력 JSON 한 줄 (PK-RL1·PK-RL2 tick)
+# KooChainRun study 하위 명령 — 설계 연구(묻고 답하기) create|ask|tell|deck|run|tick|status|result, 입출력 JSON 한 줄 (PK-RL1·PK-RL2 tick·다 지은 덱)
 """계약 v0.2 §10(연구)·§11(응답 크기). MCP 이름·꼴은 이 CLI 그대로(study_create …) — SmartTwinMCP(PK-RL5)가 싣는다.
-  바꾸는 명령(MUTATING)  create · tell · run · tick   → MCP destructiveHint
+  바꾸는 명령(MUTATING)  create · tell · deck · run · tick   → MCP destructiveHint
   읽기 명령(READ_ONLY)   ask · status · result → MCP readOnlyHint (ask 는 원장을 바꾸지 않는다 — 같은 원장이면 같은 후보)
 출력은 표준 출력에 JSON 한 줄. 오류는 {"error": 짧은 낱말, "why": 한 줄, "next": 다음 명령} 과 끝 코드 1.
 status --view summary 는 1,500자 안(넘으면 줄이고 truncated true), result 는 한 쪽 20줄 + next_cursor·total.
@@ -11,7 +11,7 @@ import math
 import os
 import sys
 
-MUTATING = ("create", "tell", "run", "tick")
+MUTATING = ("create", "tell", "deck", "run", "tick")
 READ_ONLY = ("ask", "status", "result")
 SUMMARY_MAX = 1500
 PAGE = 20
@@ -138,6 +138,23 @@ def study_tell(study_dir, items, source=None):
             "next": (f"KooChainRun study run {led.dir}" if st2.queued else f"KooChainRun study status {led.dir}")}
 
 
+def study_deck(study_dir, items):
+    """밖에서 다 지은 덱을 먹인다(평가기 ready_deck_kcr) — 틀린 줄만 거절한다. 내는 것은 다음 tick·run 이다."""
+    from Runner.StudyLedger import StudyError
+    from Runner.StudyReadyDeck import LINE, feed
+    if isinstance(items, dict):
+        items = items["decks"] if "decks" in items else [items]
+    if not isinstance(items, list):
+        raise StudyError("bad_input", f'입력은 목록이거나 {{"decks": [...]}} — {LINE}', "KooChainRun --help study")
+    led = _ledger(study_dir)
+    kind = (led.definition().get("evaluator") or {}).get("kind")
+    if kind != "ready_deck_kcr":
+        raise StudyError("bad_input", f"study deck 은 평가기 ready_deck_kcr 인 연구만 받는다(이 연구는 {kind or '평가기 없음'})",
+                         "KooChainRun study status {dir}")
+    r = feed(led, items)
+    return dict(r, next=f"KooChainRun study {'tick' if r['accepted'] else 'status'} {led.dir}")
+
+
 def study_run(study_dir, iterations=None):
     from Runner.StudyEvaluator import run_study
     from Runner.StudyLedger import StudyError
@@ -186,7 +203,8 @@ def _num(x):
 def study_tick(study_dir, n=None):
     """걸음 하나 — in-flight 를 한 번 보고, 끝난 묶음을 원장에, 예산·동시 한도 안에서 다음 묶음을 낸다(잡을 기다리지 않는다).
     답(§11 잡 시작 — 잡 id · wait_s · 한 줄, 300자 안) {"ok", "state": running|done|stopped|busy, "jobs"(이번에 낸 잡), "harvested",
-    "failed", "submitted", "inflight", "left", "core_h_left"?, "wait_s", "why"?, "next": tick|result|status}."""
+    "failed", "submitted", "inflight", "waiting"?(그중 밖의 덱을 기다리는 후보 수 — 어느 후보인지는 status 의 waiting), "left", "core_h_left"?,
+    "wait_s", "why"?, "next": tick|result|status}. 도는 잡이 없고 모두 덱을 기다리면 next 는 status 다."""
     from Runner.StudyEvaluator import tick_study
     from Runner.StudyLedger import StudyError
     if n is not None and (not isinstance(n, int) or n < 1 or n > 1000):
@@ -213,7 +231,10 @@ def study_tick(study_dir, n=None):
     out = {"ok": True, "state": word}
     if r["jobs"]:
         out["jobs"] = _job_ranges(r["jobs"])
-    out.update(harvested=r["told"], failed=r["failed"], submitted=r["started"], inflight=r["inflight"], left=st.evals_left())
+    out.update(harvested=r["told"], failed=r["failed"], submitted=r["started"], inflight=r["inflight"])
+    if r["waiting"]:
+        out["waiting"] = r["waiting"]
+    out["left"] = st.evals_left()
     if st.study["budget"].get("core_h") is not None:
         out["core_h_left"] = _r6(st.core_h_left())
     out["wait_s"] = _num(r["wait_s"]) if r["inflight"] else 0
@@ -221,6 +242,8 @@ def study_tick(study_dir, n=None):
         from Runner.StudyLedger import one_line
         out["why"] = one_line(r["why"], 100)
     out["next"] = {"running": "tick", "done": "result", "stopped": "status"}[word]
+    if r["waiting"] and r["waiting"] == r["inflight"]:
+        out["next"] = "status"
     return out
 
 
@@ -277,10 +300,14 @@ def study_status(study_dir, view="summary"):
         out["why"] = ("제약을 지킨 평가가 아직 없다" + (f" — 가장 덜 어긴 후보 {lv['id']}" if lv else "")) if st.usable() \
             else "쓸 수 있는 평가(성공·목적 값)가 아직 없다"
     out["converge"] = st.converge()
-    from Runner.StudyKcr import count_inflight
-    n_fly = count_inflight(led.dir, set(st.by_id))
-    if n_fly:
-        out["inflight"] = n_fly          # 시작했지만 원장에 없는 후보(덱·잡을 낸 KCR 평가 — PK-RL2). run 이 먼저 잇는다
+    from Runner.StudyKcr import inflight
+    from Runner.StudyReadyDeck import live, waiting
+    fly = live(inflight(led.dir, set(st.by_id)), st)
+    if fly:
+        out["inflight"] = len(fly)       # 시작했지만 원장에 없는 후보(덱·잡을 낸 KCR 평가 — PK-RL2). run 이 먼저 잇는다
+    wait = [dict(cp.state["candidate"], **({"why": cp.state["why"]} if cp.state.get("why") else {})) for cp in waiting(fly)]
+    if wait:
+        out["waiting"] = {"n": len(wait), "candidates": wait}      # 덱을 지어 study deck 으로 먹일 후보(ready_deck_kcr) — why 는 되돌린 까닭
     if st.evals:
         last = max(st.evals, key=lambda r: r["seq"])
         out["last"] = {"id": last["candidate"]["id"], "status": last["evaluation"]["status"], "why": last["evaluation"]["why"]}
@@ -289,6 +316,7 @@ def study_status(study_dir, view="summary"):
     ready = bool(st.definition.get("evaluator"))
     out["next"] = (f"KooChainRun study result {led.dir} --sort best" if word == "done" else
                    f"KooChainRun study status {led.dir}" if word == "running" else
+                   f"KooChainRun study deck {led.dir} --input <덱.json>" if wait else
                    f"KooChainRun study run {led.dir}" if ready else f"KooChainRun study ask {led.dir} --n 4")
     if view == "full":
         out["settings"] = st.settings
@@ -308,6 +336,9 @@ def _fit_summary(out):
         return out
     out["truncated"] = True
     steps = []
+    for k in (8, 4, 2, 1, 0):
+        if k < (out.get("waiting") or {"n": 0})["n"]:           # 다 보려면 view full
+            steps.append(lambda o, k=k: o["waiting"].__setitem__("candidates", o["waiting"]["candidates"][:k]))
     if out.get("pareto"):
         for k in (3, 1, 0):
             steps.append(lambda o, k=k: o["pareto"].__setitem__("top", o["pareto"]["top"][:k]))
@@ -394,7 +425,7 @@ def _best_key(st, r, span):
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
 def add_study_arguments(parser):
-    sub = parser.add_subparsers(dest="study_cmd", metavar="{create,ask,tell,run,tick,status,result}")
+    sub = parser.add_subparsers(dest="study_cmd", metavar="{create,ask,tell,deck,run,tick,status,result}")
     p = sub.add_parser("create", help="연구 폴더를 만든다 — 정의 JSON(계약 §10 study + seed·n_init·settings·evaluator) (바꾸는 명령)")
     p.add_argument("study_dir", help="연구 폴더(캠페인 아래 NFS — 계산·로그인 노드가 같이 읽는다)")
     p.add_argument("--spec", required=True, help="정의 JSON 파일 또는 - (표준 입력)")
@@ -405,6 +436,10 @@ def add_study_arguments(parser):
     p.add_argument("study_dir")
     p.add_argument("--input", required=True, help='JSON 파일 또는 - — [{candidate, evaluation}…] 또는 {"evaluations": […]}')
     p.add_argument("--source", choices=["llm", "human"], default=None, help="source 가 없는 후보의 출처")
+    p = sub.add_parser("deck", help="밖에서 다 지은 후보 덱을 먹인다(평가기 ready_deck_kcr) — 틀린 줄만 거절, 내는 것은 다음 tick (바꾸는 명령)")
+    p.add_argument("study_dir")
+    p.add_argument("--input", required=True, help='JSON 파일 또는 - — [{candidate: 후보 id, deck: 절대 경로, sha256} | '
+                                                  '{candidate, status: "failed", why} …] 또는 {"decks": […]}')
     p = sub.add_parser("run", help="평가기로 묻고·평가하고·적기를 예산이나 횟수까지 — 끊겨도 원장에서 잇는다 (바꾸는 명령)")
     p.add_argument("study_dir")
     p.add_argument("--iterations", type=int, default=None, help="평가 수 (없으면 예산 끝까지)")
@@ -446,6 +481,8 @@ def cmd_study(args):
             out = study_ask(d, args.n)
         elif c == "tell":
             out = study_tell(d, _read_json(args.input), args.source)
+        elif c == "deck":
+            out = study_deck(d, _read_json(args.input))
         elif c == "run":
             out = study_run(d, args.iterations)
         elif c == "tick":
@@ -455,7 +492,7 @@ def cmd_study(args):
         elif c == "result":
             out = study_result(d, args.cursor, args.sort, args.status)
         else:
-            raise StudyError("usage", "하위 명령이 없다 — create|ask|tell|run|tick|status|result", "KooChainRun --help study")
+            raise StudyError("usage", "하위 명령이 없다 — create|ask|tell|deck|run|tick|status|result", "KooChainRun --help study")
     except StudyError as e:
         print(_dump({"error": e.code, "why": e.why, "next": (e.next_cmd or "KooChainRun --help study").replace("{dir}", d)}))
         return 1

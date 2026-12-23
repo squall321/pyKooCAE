@@ -5,6 +5,8 @@
                   prepare·submit·기다림·거두기 → StudyKpi KPI(StudyKcr). 평가 제출은 KCR 이 맡는다(계약 §10 평가 주인).
   kmm_recipe_kcr  (PK-RL4) KMM 레시피 매개변수(deck_param, owner pykoocae)로 후보마다 덱을 짓고 읽어 확인한 뒤(StudyKmmRecipe) KCR 반쪽은 위와 같다.
                   dynaforge 변수가 섞이면 deck_variants 가 먼저 짓고 그 덱을 KMM 에 넣는다.
+  ready_deck_kcr  덱을 짓지 않는다 — 후보를 내면 덱을 기다리는 상태로 두고, 밖에서 study deck 으로 먹인 덱만 KCR 반쪽으로 잇는다(StudyReadyDeck).
+                  변수 종류(cad_op·deck_param·morph_basis)를 따지지 않는다.
 접점: evaluate(후보) → 평가(§7). batch 는 한 번에 받는 후보 수(덱 짓기 op 가 후보 N 개를 한 번에 지을 때) — evaluate_many 를 덮어쓴다.
 기다리지 않는 평가기(asynchronous — dynaforge_kcr)는 evaluate_many 대신 start(묶음을 낸다)·collect(캠페인을 한 번 보고 끝났으면 거둔다)·
 inflight(상태 — 시작했지만 원장에 없는 캠페인, 시작 차례)·result(캠페인 → 평가)를 둔다.
@@ -23,6 +25,7 @@ import time
 
 from Runner.StudyLedger import StudyError, normalize_evaluation, one_line
 from Runner.StudyKpi import KPI_RE, judge
+from Runner.StudyReadyDeck import WAIT, deck_problem, live, read_feed, send_back, waiting
 
 
 # ── 닫힌 식 ─────────────────────────────────────────────────────────────────
@@ -190,14 +193,9 @@ class DynaForgeKcrEvaluator(Evaluator):
         if miss:
             self._bad("기저 머리(bases — 머리의 variable)가 없는 morph_basis 변수: " + ", ".join(miss))
 
-    def __init__(self, config, definition):
-        super().__init__(config, definition)
-        from Runner import StudyKcr as K
-        from Runner.StudyKpi import parse_kpi_name
+    def _check_source(self, definition):
+        """덱을 짓는 재료(기준 덱·기저)와 변수를 본다."""
         c = self.config
-        extra = sorted(set(c) - set(self.KEYS))
-        if extra:
-            self._bad("모르는 칸: " + ", ".join(extra) + f" (아는 칸: {', '.join(self.KEYS)})")
         self._abs_file(c.get("deck"), "deck(기준 덱)")
         bases = c.get("bases", [])
         if not isinstance(bases, list):
@@ -211,6 +209,17 @@ class DynaForgeKcrEvaluator(Evaluator):
             except (OSError, ValueError, AttributeError) as e:
                 self._bad(f"기저 머리를 읽지 못했다: {b} — {type(e).__name__}")
         self._check_variables(definition["study"]["variables"], heads)
+        self.bases = bases
+
+    def __init__(self, config, definition):
+        super().__init__(config, definition)
+        from Runner import StudyKcr as K
+        from Runner.StudyKpi import parse_kpi_name
+        c = self.config
+        extra = sorted(set(c) - set(self.KEYS))
+        if extra:
+            self._bad("모르는 칸: " + ", ".join(extra) + f" (아는 칸: {', '.join(self.KEYS)})")
+        self._check_source(definition)
         sc = c.get("scenario")
         if isinstance(sc, str):
             self._abs_file(sc, "scenario(KCR 시나리오 틀)")
@@ -246,7 +255,6 @@ class DynaForgeKcrEvaluator(Evaluator):
             self._bad("kooremapper 는 바이너리 경로나 명령 목록(예 apptainer exec … KooRemapper)")
         if "flatten_includes" in c and not isinstance(c["flatten_includes"], bool):
             self._bad("flatten_includes 는 true|false")
-        self.bases = bases
 
     def _binary(self):
         kr = self.config.get("kooremapper")
@@ -444,7 +452,50 @@ class KmmRecipeKcrEvaluator(DynaForgeKcrEvaluator):
         return out, builder if reached else None
 
 
-EVALUATORS = {c.kind: c for c in (FakeEvaluator, DynaForgeKcrEvaluator, KmmRecipeKcrEvaluator)}
+class ReadyDeckKcrEvaluator(DynaForgeKcrEvaluator):
+    """{"kind": "ready_deck_kcr", "scenario": KCR 시나리오 틀(파일|객체), "submit_args": [], "poll_s": 60, "timeout_h": 72}
+    덱을 짓지 않는다. 새 후보는 phase wait_deck 으로 두고, study deck 이 먹인 덱이 온 후보만 prepare·submit 한다. 밖에서 못 지은 후보(failed)는
+    덱 거절처럼 실패 평가다. batch 칸은 없다 — 덱이 따로 오므로 후보마다 따로 원장에 든다(동시 한도는 settings.max_inflight)."""
+    kind = "ready_deck_kcr"
+    KEYS = ("kind", "scenario", "submit_args", "poll_s", "timeout_h")
+
+    def _check_source(self, definition):
+        """지을 재료가 없다 — 변수도 따지지 않는다(어떤 값이 덱에 어떻게 실리는지는 덱을 지은 쪽이 안다)."""
+
+    def inflight(self, state):
+        return live(super().inflight(state), state)
+
+    def receive(self, cp):
+        """덱을 기다리는 후보를 한 번 본다 — 먹인 것이 있으면 phase deck|failed 로 옮긴다(내는 것은 start)."""
+        got = read_feed(cp)
+        if got is None:
+            return
+        info = {"builder": "ready_deck", "candidate_id": cp.cid, "state": "built"}
+        if got.get("status") == "failed":
+            cp.save(phase="failed", deck=dict(info, state="failed"), why=f"덱 짓기 실패(밖): {got['why']}")
+        else:
+            cp.save(phase="deck", deck=dict(info, path=got["deck"], sha256=got["sha256"], bytes=got["bytes"]), why=None)
+
+    def start(self, candidates, wave=None):
+        """새 후보는 덱을 기다리게 두고, 덱이 온 후보는 낸다. 먹인 뒤 바뀌었거나 없어진 덱은 내지 않고 되돌린다(다시 덱을 기다린다)."""
+        from Runner import StudyKcr as K
+        camps = [K.Campaign(self.study_dir, c) for c in candidates]
+        for cp in camps:
+            if cp.phase == "new":
+                cp.save(phase=WAIT, wave=wave)
+                continue
+            if not cp.jobs():
+                _size, why = deck_problem(cp.state["deck"]["path"], cp.state["deck"]["sha256"])
+                if why:
+                    send_back(cp, f"먹인 뒤 바뀐 덱이라 내지 않았다 — {why}")
+                    continue
+            ok, why = K.prepare_submit(cp, self.template, self.kcr, self.submit_args)
+            if not ok:
+                cp.save(phase="failed", why=why)
+        return camps
+
+
+EVALUATORS = {c.kind: c for c in (FakeEvaluator, DynaForgeKcrEvaluator, KmmRecipeKcrEvaluator, ReadyDeckKcrEvaluator)}
 
 
 def make_evaluator(definition, study_dir=None):
@@ -497,7 +548,7 @@ def _tell_waves(ledger, defn, ev, fly, r):
 
 
 def _count_started(camps, r):
-    r["started"] += len(camps)
+    r["started"] += sum(cp.phase != WAIT for cp in camps)      # 덱을 기다리는 후보는 아직 낸 것이 아니다
     for cp in camps:
         r["jobs"] += sorted(set(cp.jobs().values()), key=lambda x: (len(x), x))
 
@@ -525,10 +576,11 @@ def _advance_sync(ledger, ev, defn, st, room, r):
 def advance(ledger, ev, defn, n=None, total=None):
     """걸음 하나 — 기다리지 않는다(run 잠금을 쥔 쪽이 부른다). n = 이번에 새로 낼 후보 수 위끝(tick --n),
     total = 이번 run 에서 더 적을 평가 수(run --iterations 의 남은 수 — in-flight 도 센다).
-    → {"told", "failed", "started", "jobs"(이번에 낸 잡), "inflight"(걸음 뒤), "stopped"(budget·iterations·no_candidates·no_progress|None), "why"}.
+    → {"told", "failed", "started", "jobs"(이번에 낸 잡), "inflight"(걸음 뒤), "waiting"(그중 덱을 기다리는 후보), "stopped"(budget·iterations·
+    no_candidates·no_progress|None), "why"}.
     stopped 가 None 이면 더 할 일이 있다(in-flight 를 기다리거나 다음 묶음)."""
     from Runner.StudyOptimizer import propose
-    r = {"told": 0, "failed": 0, "started": 0, "jobs": [], "inflight": 0, "stopped": None, "why": None}
+    r = {"told": 0, "failed": 0, "started": 0, "jobs": [], "inflight": 0, "waiting": 0, "stopped": None, "why": None}
     st = ledger.state(probe_run=False)
     if not ev.asynchronous:
         if st.exhausted():
@@ -549,6 +601,8 @@ def advance(ledger, ev, defn, n=None, total=None):
                 raise
             except Exception as e:  # noqa: BLE001 — 끝난 캠페인 하나를 못 읽는 일이 연구 전체를 멈추지 않게
                 cp.save(phase="failed", why=f"평가기 예외: {type(e).__name__}: {e}")
+        elif cp.phase == WAIT:
+            ev.receive(cp)
     # (b) 다 끝난 묶음을 원장에
     if _tell_waves(ledger, defn, ev, fly, r):
         return r
@@ -581,12 +635,14 @@ def advance(ledger, ev, defn, n=None, total=None):
             if _tell_waves(ledger, defn, ev, ev.inflight(st), r):
                 return r
             st = ledger.state(probe_run=False)
-    r["inflight"] = len(ev.inflight(st))
+    fly = ev.inflight(st)
+    r["inflight"], r["waiting"] = len(fly), len(waiting(fly))
     return r
 
 
 def run_study(ledger, iterations=None, sleep=time.sleep):
     """study run — 걸음(advance)을 예산·횟수까지 되풀이한다(동기 운전자). in-flight 가 있고 이번 걸음에 바뀐 것이 없으면 poll_s 쉬고 다시 본다.
+    남은 in-flight 가 모두 덱을 기다리면(ready_deck_kcr) 멈춘다(stopped wait_deck) — 잡은 기다려도 밖에서 덱을 짓는 일은 기다리지 않는다.
     끊겨도 원장·캠페인 폴더에서 다시 지어 같은 차례로 잇는다 — 낸 잡을 버리거나 다시 내지 않는다."""
     defn = ledger.definition()
     ev = make_evaluator(defn, ledger.dir)
@@ -601,6 +657,9 @@ def run_study(ledger, iterations=None, sleep=time.sleep):
                 stopped, why = r["stopped"], r["why"]
                 break
             if r["inflight"] and not r["told"] and not r["started"]:
+                if r["waiting"] == r["inflight"]:
+                    stopped, why = WAIT, f"후보 {r['waiting']} 개가 덱을 기다린다 — study deck 으로 먹인 뒤 다시 부른다"
+                    break
                 sleep(ev.poll_s)
     return {"evaluated": evaluated, "failed": failed, "stopped": stopped, "why": why}
 
