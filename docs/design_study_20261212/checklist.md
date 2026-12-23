@@ -89,6 +89,11 @@
 - [x] 도움말 · 매뉴얼(study.md 2-7)
 - [x] 포털에 알리기(새 낱말 est:wall · est:median, 새 칸 core_h_est · provenance_sha256, 시간 초과 평가의 runs 가 비지 않음) — 메인 세션 → 12-23 포털 계약 §7·§10 에 옮김(결정 RL-D40), study_run 은 MCP 로 내지 않기로 합의
 
-## 다 지은 덱을 받는 평가기 (포털 요청 12-23 — 만들지와 때는 사용자 결정 대기, v145 에는 없음)
-- [ ] 평가기 하나(이름 예 ready_deck_kcr) — 덱을 짓지 않고 prepare·submit → 기다림 → KPI → 원장만. StudyEvaluator 의 덱 짓기(`_decks`) 자리만 다르다
-- [ ] 후보가 덱을 기다리는 상태 + 덱을 먹이는 명령(예 `study deck`) — tick 은 덱이 온 후보만 내고 나머지는 기다린다고 답한다
+## 다 지은 덱을 받는 평가기 (포털 요청 12-23, v146 W1 — v145 에는 없음)
+- [x] 평가기 `ready_deck_kcr` — 덱을 짓지 않고 prepare·submit → 기다림 → KPI → 원장만. dynaforge_kcr 를 물려받고 재료 검사(`_check_source`)·시작(`start`)만 다르다
+- [x] 후보가 덱을 기다리는 상태(phase wait_deck) + 덱을 먹이는 명령 `study deck`(Runner/StudyReadyDeck.py) — tick 은 덱이 온 후보만 내고 나머지는 `waiting` 으로 답한다
+- [x] status 의 `waiting {n, candidates}` · run 은 기다리는 후보만 남으면 멈춤 · 못 지은 후보는 실패 평가
+- [x] tests/test_design_study_ready_deck.py(배선만 본 시험) · 아는 불량 아홉에 FAIL · 있는 평가기 셋과 평가기 없는 연구는 고치기 전 나무와 바이트 대조
+- [x] 도움말(cli_help_kcr) · 매뉴얼(study.md 2-8) · 넘김 문서(pk_rl5_mcp.md)
+- [ ] 포털 · SmartTwinMCP 에 알리기(명령 꼴 · status 의 waiting · repro.deck 에 없는 칸 · max_inflight 기본 1) — context-notes 48
+- [ ] 컴파일본 KooChainRun 으로 같은 시험(`KCR_BIN`, 굽기 때) · 허브가 지은 진짜 덱으로 한 바퀴(덱을 클러스터로 옮기는 길이 먼저다)
