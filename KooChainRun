@@ -127,7 +127,7 @@ For more information, visit: https://github.com/kooengineering/pyKooCAE
         type=int,
         default=None,
         help='Number of CPUs per job (default: runner_config.json environment.ncpu, fallback 16) — #SBATCH --ntasks 이고, '
-             '잡 안 러너의 LS-DYNA ncpu·-np 도 이 값이다(Slurm 이 주는 SLURM_NTASKS)'
+             '잡 안 러너의 LS-DYNA ncpu·-np 도 이 값이다(Slurm 이 주는 SLURM_NTASKS). environment.nodes_per_job 2 이상이면 노드당 값'
     )
     submit_parser.add_argument(
         '--partition',
@@ -2409,12 +2409,26 @@ def _submit_cumulative(args, config_path):
     # batch_koomeshmodifier 설정
     batch_koomesh = runner_config.get("scenario", {}).get("batch_koomeshmodifier", False)
 
+    # A259 — environment.nodes_per_job 2 이상(+ mpi_enabled)이면 DOE 잡(--sequential 은 칸 하나)이 노드를 그만큼 받는다. 기본은 노드 1 그대로
+    from Runner.MpiLaunch import job_nodes, job_node_lines
+    try:
+        nodes_per_job = job_nodes(env)
+    except ValueError as e:
+        print(e)
+        sys.exit(1)
+
     print(f"Partition:  {partition}")
     print(f"CPUs/job:   {ncpu}")
+    if nodes_per_job >= 2:
+        print(f"Nodes/job:  {nodes_per_job} (노드마다 {ncpu} 코어 — 랭크 {int(ncpu) * nodes_per_job})")
     print(f"Memory:     {memory}")
     print(f"Time limit: {time_limit}")
     if apptainer_tmpdir:
         print(f"APPTAINER_TMPDIR: {apptainer_tmpdir}")
+    if scratch_enabled and nodes_per_job >= 2:   # scratch 는 첫 노드에만 있다 — 다른 노드 랭크가 덱을 못 본다
+        print("  WARNING: nodes_per_job 2 이상 + scratch_run 조합은 미지원(scratch 는 첫 노드의 로컬 폴더).")
+        print("           scratch 설정을 무시하고 non-scratch 모드로 실행합니다.")
+        scratch_enabled = False
     if scratch_enabled:
         print(f"Scratch:    활성 (base: {scratch_base})")
     if batch_koomesh:
@@ -2596,8 +2610,7 @@ def _submit_cumulative(args, config_path):
         sbatch_header = f"""#!/bin/bash
 #SBATCH --job-name={job_name}
 #SBATCH --partition={partition}
-#SBATCH --nodes=1
-#SBATCH --ntasks={ncpu}
+{job_node_lines(nodes_per_job, ncpu)}
 #SBATCH --cpus-per-task=1
 #SBATCH --mem={job_memory}
 #SBATCH --time={time_limit}
@@ -2945,7 +2958,8 @@ exit $EXIT_CODE
             print(f"  --nodes {num_nodes} 이 DOE 수 {doe_count} 보다 크다 — 칸을 {doe_count} 개로 줄인다")
             num_nodes = doe_count
         print("-" * 60)
-        print(f"Slurm Job 제출 (sequential mode: {num_nodes} nodes)")
+        print(f"Slurm Job 제출 (sequential mode: {num_nodes} nodes)" if nodes_per_job < 2 else
+              f"Slurm Job 제출 (sequential mode: {num_nodes} 칸 × 노드 {nodes_per_job} = {num_nodes * nodes_per_job} nodes)")
         print("-" * 60)
 
         if _sched is None:
@@ -3048,8 +3062,7 @@ exit $EXIT_CODE
             seq_sbatch_header = f"""#!/bin/bash
 #SBATCH --job-name={job_name}
 #SBATCH --partition={partition}
-#SBATCH --nodes=1
-#SBATCH --ntasks={ncpu}
+{job_node_lines(nodes_per_job, ncpu)}
 #SBATCH --cpus-per-task=1
 #SBATCH --mem={seq_mem}
 #SBATCH --time={_lane_tl.get(node_idx, seq_time_limit)}
@@ -3468,6 +3481,12 @@ def _rerun_sequential(manager, target_does, exclude_list, args, plan=None):
             print(f"  Time limit × step/DR/endtime factor {_sdf} (max over DOEs of Σ steps ceil(endtim / tFinal) + DR) "
                   f"= {time_limit} (per DOE)")
     exclusive = env.get("exclusive", True)
+    from Runner.MpiLaunch import job_nodes, job_node_lines   # A259 — 칸 하나가 받는 노드 수(submit 과 같은 판정)
+    try:
+        nodes_per_job = job_nodes(env)
+    except ValueError as e:
+        print(e)
+        sys.exit(1)
 
     # 노드 수 결정
     num_nodes = args.nodes
@@ -3497,6 +3516,9 @@ def _rerun_sequential(manager, target_does, exclude_list, args, plan=None):
         if not num_nodes or num_nodes < 1:
             num_nodes = 1
         print(f"  자동 감지된 노드 수: {num_nodes}")
+        if nodes_per_job >= 2:
+            num_nodes = max(1, num_nodes // nodes_per_job)
+            print(f"  칸 하나가 노드 {nodes_per_job} 대(nodes_per_job) — 칸 {num_nodes} 개")
 
     if num_nodes > len(target_does):
         num_nodes = len(target_does)
@@ -3633,8 +3655,7 @@ def _rerun_sequential(manager, target_does, exclude_list, args, plan=None):
         header = f"""#!/bin/bash
 #SBATCH --job-name={job_name}
 #SBATCH --partition={partition}
-#SBATCH --nodes=1
-#SBATCH --ntasks={ncpu}
+{job_node_lines(nodes_per_job, ncpu)}
 #SBATCH --cpus-per-task=1
 #SBATCH --mem={seq_mem}
 #SBATCH --time={_lane_tl.get(node_idx, seq_time_limit)}

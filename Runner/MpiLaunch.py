@@ -15,6 +15,7 @@ shm_btl   true 면 LS-DYNA 컨테이너에 `--env OMPI_MCA_btl=self,vader`(단�
           `OMPI_MCA_btl=self,vader apptainer exec <SIF> printenv OMPI_MCA_btl` → tcp,self · `--env OMPI_MCA_btl=self,vader,tcp` → 그 값).
           그래서 다중 노드 mpirun 길도 -x 나 --mca 가 아니라 랭크마다 부르는 apptainer exec 의 --env 로 넣는다. 기본은 꺼짐(사용자 결정
           B62 전) — 꺼짐이면 실행 줄 바이트 그대로. lsdyna_apptainer_env 에 OMPI_MCA_btl 을 주면 그 값이 이긴다(덧붙이지 않는다).
+nodes     누적 submit·--sequential·rerun --sequential 잡 하나의 노드 수(job_nodes)와 잡 머리의 노드·태스크 줄(job_node_lines) — A259.
 """
 import logging
 import os
@@ -36,6 +37,37 @@ def srun_mpi_plugin(env, warn=None) -> str:
     (warn or logging.warning)(f"⚠️ environment.srun_mpi 값 {v!r} 을 쓸 수 없다(예: pmi2 · pmix · pmix_v4 · none — "
                               f"srun --mpi=list) — 예전 값 {SRUN_MPI_DEFAULT} 로 한다")
     return SRUN_MPI_DEFAULT
+
+
+def job_nodes(env, warn=print) -> int:
+    """누적 submit 잡 하나가 받을 노드 수 — environment.nodes_per_job(기본 1, A259). 2 이상은 mpi_enabled 일 때만이다: 러너는 그때만 랭크를
+    노드에 나누고, 꺼져 있으면 LS-DYNA 한 프로세스(ncpu=)라 둘째 노드가 논다(⚠️ 뒤 1). 정수가 아니면 ValueError(러너도 읽다 죽는다)."""
+    n = (env or {}).get("nodes_per_job", 1)
+    if not isinstance(n, int):
+        raise ValueError(f"❌ environment.nodes_per_job 값 {n!r} 은 정수가 아니다 — 잡을 내지 않는다(예: 2)")
+    if n < 2:
+        return 1
+    if not env.get("mpi_enabled", False):
+        warn(f"⚠️ environment.nodes_per_job {n} 인데 mpi_enabled 가 꺼져 있다 — 누적 러너의 LS-DYNA 는 한 프로세스(ncpu=)라 한 노드만 쓰므로 "
+             f"노드 1 로 낸다. 여러 노드로 돌리려면 mpi_enabled: true 를 함께 줄 것")
+        return 1
+    return n
+
+
+def job_node_lines(nodes: int, ncpu) -> str:
+    """잡 머리의 노드·태스크 줄. 노드 1 은 예전 글 그대로, 2 이상은 노드마다 ncpu 랭크(ncpu 는 large-scale 배열처럼 노드당 코어 수).
+    --ntasks 로 모두를 적어야 SLURM_NTASKS(러너의 -np — job_ncpu)가 ncpu × 노드 수가 된다."""
+    if nodes < 2:
+        return f"#SBATCH --nodes=1\n#SBATCH --ntasks={ncpu}"
+    return f"#SBATCH --nodes={nodes}\n#SBATCH --ntasks={int(ncpu) * nodes}\n#SBATCH --ntasks-per-node={ncpu}"
+
+
+def spans_nodes(env, environ=None) -> bool:
+    """이 러너의 LS-DYNA 가 노드 둘 이상에 걸치나 — LSDynaSolverRunner.run 의 다중 노드 갈래이고 잡이 받은 노드가 하나가 아닐 때(A259).
+    노드 하나인 잡(nodes_per_job 을 주기 전에 만든 스크립트의 rerun)은 첫 노드의 로컬 실행 폴더로 넉넉하다 — 예전 그대로."""
+    environ = os.environ if environ is None else environ
+    return bool(env.get("nodes_per_job", 1) >= 2 and env.get("mpi_enabled", False)
+                and environ.get("SLURM_JOB_NUM_NODES", "").strip() != "1")
 
 
 HOSTFILE_NAME = "slurm_hostfile"

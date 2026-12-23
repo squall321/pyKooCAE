@@ -22,6 +22,12 @@
          종료 코드는 tee 뒤에도 잡힌다. 배치 submit 은 표식이 로그에 보인 뒤에만 sbatch(늦게 찍혀도), 끝까지 없으면 sbatch 0 번·옛
          .done 지움·🔴 종료 1. 진짜 KMM — 소스는 두 길 모두 지나가고, 옛 판 SIF(D23_OLD_SIF, v143)는 두 길 모두 막힌다. 새 키가 없으면
          run.sh·배치 submit 의 sbatch 인자·스크립트·화면이 고치기 전과 같다
+  [A259] 누적 submit(DOE 잡·--sequential·rerun --sequential)의 잡 머리가 --nodes=1 고정이라 environment.nodes_per_job 2 이상의 러너
+         다중 노드 갈래(srun·hostfile·shm_btl)가 노드 하나 안에서만 돌았다 → 같은 키(+ mpi_enabled)로 노드를 받는다. 판정: 가짜 sbatch 가
+         받은 스크립트의 머리, 그 스크립트를 Slurm 이 줄 환경(SLURM_JOB_NUM_NODES·SLURM_NTASKS — 머리에서 읽음)으로 bash 로 끝까지 돌려
+         가짜 srun·mpirun 이 받은 인자·호스트 파일·실행 폴더(공유 Output, 거기서 덱과 include 가 보인다), KMM·DTI·deep 후처리가 스텝마다 한
+         번이고 srun·mpirun 을 거치지 않는다, 노드 하나인 옛 스크립트의 rerun 은 예전처럼 로컬 폴더, 키 없음·1 은 submit·잡 실행 모두 고치기
+         전과 같다
 """
 import json
 import os
@@ -78,6 +84,19 @@ elif name == "sacct" and "--format=JobID,State" in args:
     print("".join(f"{{j}}|{{s}}\n" for j, s in json.loads(os.environ.get("D23_SACCT", "{{}}")).items() if j.split("_")[0] in ids), end="")
 elif name == "scontrol" and args[:2] == ["show", "hostnames"]:
     print("\n".join(os.environ.get("D23_HOSTS", "node001,node002").split(",")))
+elif name in ("srun", "mpirun", "apptainer", "ls-dyna") and os.environ.get("D23_SOLVE"):   # 가짜 해석·가짜 deep_report
+    deck = next((a[2:] for a in args if a.startswith("i=")), None)
+    if deck:   # 이 폴더(cwd)에서 덱과 그 상대 경로 include 가 보이나 · 호스트 파일 · dynain 을 남긴다
+        hf = args[args.index("-hostfile") + 1] if "-hostfile" in args else None
+        with open(os.path.join(log, "solve.jsonl"), "a") as f:
+            f.write(json.dumps({{"by": name, "cwd": os.getcwd(), "deck": os.path.exists(deck), "include": os.path.exists("sub/part.k"),
+                                "hosts": open(hf).read().split() if hf else None}}) + "\n")
+        open("dynain", "w").write("*KEYWORD\n*END\n")
+    elif "-o" in args:
+        out = args[args.index("-o") + 1]
+        os.makedirs(out, exist_ok=True)
+        for x in ("result.json", "analysis_result.json"):
+            open(os.path.join(out, x), "w").write('{{"ok": true}}')
 '''
 FAKE = SESSION / "fake_bin"
 FAKE.mkdir()
@@ -483,7 +502,177 @@ def real_kmm():
     MODEL = keep
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262}
+# ══ [A259] 누적 submit — nodes_per_job ═════════════════════════════════════════════════════════════
+CUM_KMM = SESSION / "CumKMM"
+CUM_KMM.write_text(f"""#!{PY}
+# 가짜 KMM(누적 러너) — 단계 설정이면 Run_<n>/DropSet.k(상대 경로 *INCLUDE 하나)·DynamicRelaxation/dynaintoinitial.txt, DTI 면 Output/DropSet_dti.k
+import json, os, re, sys
+cfg = open(sys.argv[1], encoding="utf-8").read()
+dti = os.path.basename(sys.argv[1]) == "dynaintoinitial.txt"
+with open(os.path.join(os.environ["D23_LOG"], "calls.jsonl"), "a") as f:
+    f.write(json.dumps(["KMM", "DTI" if dti else "DROP"]) + chr(10))
+if dti:
+    open(os.path.join("Output", "DropSet_dti.k"), "w").write("*KEYWORD\\n*END\\n")
+    sys.exit(0)
+n = 1 + len([x for x in os.listdir(".") if x.startswith("Run_")])
+os.makedirs(f"Run_{{n}}/DynamicRelaxation")
+os.makedirs(f"Run_{{n}}/sub")
+open(f"Run_{{n}}/sub/part.k", "w").write("*KEYWORD\\n*END\\n")
+open(f"Run_{{n}}/DropSet.k", "w").write("*KEYWORD\\n*INCLUDE\\nsub/part.k\\n*END\\n")
+open(f"Run_{{n}}/DynamicRelaxation/dynaintoinitial.txt", "w").write("DTI\\n")
+print(f"{{n}} is generated as run_id")
+""", encoding="utf-8")
+os.chmod(CUM_KMM, 0o755)
+MULTI = {"nodes_per_job": 2, "mpi_enabled": True, "mpi_launcher": "srun"}
+
+
+def cum_campaign(tag, env=None, steps=2, tree=None, angles=2):
+    """DROP × steps 누적 캠페인 — 가짜 KMM·LS-DYNA SIF·inline deep 후처리 → (폴더, runner_config)."""
+    d = new_dir(tag) / "camp"   # 제 부모 폴더 — submit 의 KC-03 점검이 옆 폴더 캠페인 수를 화면에 적는다
+    d.mkdir()
+    kcr_sh = d / "kcr.sh"
+    kcr_sh.write_text(f'#!/bin/bash\nexec {PY} {tree or CODE}/KooChainRun "$@"\n')
+    os.chmod(kcr_sh, 0o755)
+    (d / "post.sif").write_text("x")
+
+    def edit(rc):
+        rc["postprocess"] = {"enabled": True, "auto_deep": True, "sif_path": str(d / "post.sif")}
+    return drop_campaign(d, steps=steps, angles=angles, rc_edit=edit, env={
+        "koomeshmodifier_path": str(CUM_KMM), "lsdyna_path": "ls-dyna", "lsdyna_apptainer_sif": "/opt/x/LS.sif", "job_stagger_seconds": 0,
+        "squashfuse_cleanup": "job", "koochainrun_path": str(kcr_sh), "apptainer_tmpdir": str(d / "node_local"), **(env or {})})
+
+
+def submit(tree, d, rcp, *extra, **environ):
+    log = new_dir("log")
+    return kcr(tree, ["submit", rcp, *extra], d, log, **environ), log
+
+
+def does(log):
+    """가짜 sbatch 가 받은 DOE·칸 잡 스크립트만 — 끝에 따로 내는 구면 후처리 잡(노드 1·태스크 1)은 뺀다."""
+    return [s for s in sent(log) if "KCR_JOB_SCRIPT" in s]
+
+
+def head(script):
+    """잡 머리의 노드·태스크 값."""
+    x = directives(script)
+    return tuple(x.get(k) for k in ("nodes", "ntasks", "ntasks-per-node", "cpus-per-task"))
+
+
+def job(script, d, **environ):
+    """잡 스크립트를 배정된 첫 노드에서처럼 bash 로 — Slurm 이 머리에서 정할 값만 준다(SLURM_JOB_ID 는 두지 않는다) → (프로세스, 기록 폴더)."""
+    log, x = new_dir("log"), directives(script)
+    f = log / "job.sh"
+    f.write_text(re.sub(r"(?m)^( *)sleep .*$", r"\1:", script), encoding="utf-8")
+    n = int(x["nodes"])
+    p = run(["bash", f], d, log, D23_SOLVE=1, SLURM_JOB_NUM_NODES=n, SLURM_NTASKS=x["ntasks"], D23_HOSTS=",".join(f"node{i + 1:03d}" for i in range(n)),
+            SLURM_JOB_NODELIST="node[001-%03d]" % n if n > 1 else "node001", **environ)
+    return p, log
+
+
+def solves(log):
+    p = Path(log, "solve.jsonl")
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def runs(d):
+    return {k: v["status"] for k, v in json.loads((d / "output/simulation_index.json").read_text())["scenarios"][0]["runs"].items()}
+
+
+def test_a259():
+    print("[A259] 누적 submit — nodes_per_job 2 이상(+ mpi_enabled)이면 DOE 잡이 노드를 그만큼 받는다")
+    lic = {"LSTC_LICENSE_SERVER": "10.0.0.7"}
+    d, rcp = cum_campaign("a259_srun", {**MULTI, "shm_btl": True, "lsdyna_apptainer_env": lic})
+    p, log = submit(CODE, d, rcp)
+    s = does(log)
+    check("(1) nodes_per_job 2·ncpu 4 → 가짜 sbatch 가 받은 두 DOE 스크립트 머리 --nodes=2·--ntasks=8·--ntasks-per-node=4·--cpus-per-task=1",
+          p.returncode == 0 and [head(x) for x in s] == [("2", "8", "4", "1")] * 2, f"rc={p.returncode} {[head(x) for x in s]} {p.stdout[-500:]}")
+    q, log = job(s[0], d)
+    got, sv = calls(log), solves(log)
+    want = ["srun", "--mpi=pmi2", "apptainer", "exec", "--bind", "/data:/data", "--env", "LSTC_LICENSE_SERVER=10.0.0.7",
+            "--env", "OMPI_MCA_btl=self,vader,tcp", "/opt/x/LS.sif", "ls-dyna", "i=DropSet.k"]
+    check("(2) 그 스크립트를 끝까지 돌리면 스텝마다 srun --mpi=pmi2 apptainer exec … --env OMPI_MCA_btl=self,vader,tcp … ls-dyna(두 번) · 종료 0",
+          q.returncode == 0 and [c[:len(want)] for c in got if c[0] == "srun"] == [want] * 2, f"rc={q.returncode} {got} {q.stdout[-900:]}")
+    check("  실행 폴더는 두 노드가 함께 보는 Run_N/Output(노드 로컬 apptainer_tmpdir 아래가 아니다) · 거기서 덱과 상대 경로 include 가 보인다",
+          [x["cwd"] for x in sv] == [str(d / f"output/Run_{i}/Output") for i in (1, 2)] and all(x["deck"] and x["include"] for x in sv), sv)
+    check("  KMM 두 번·DTI 한 번·deep_report 두 번 — 첫 노드에서 스텝마다 한 번씩, srun 은 LS-DYNA 만", [c[1] for c in got if c[0] == "KMM"]
+          == ["DROP", "DTI", "DROP"] and sum(c[0] == "apptainer" and str(d / "post.sif") in c and "-o" in c for c in got) == 2
+          and not any(c[0] == "srun" and "ls-dyna" not in c for c in got), got)
+    kept = [sorted(x.name for x in (d / f"output/Run_{i}/Output").iterdir()) for i in (1, 2)]
+    check("  산출이 Output 에 남고(stage-out·지우기 없음) 두 스텝 completed", all("dynain" in k and "DropSet.k" in k for k in kept)
+          and list(runs(d).values()) == ["completed"] * 2, f"{kept} {runs(d)}")
+
+    d, rcp = cum_campaign("a259_mpirun", {**MULTI, "mpi_launcher": "mpirun"}, steps=1)
+    p, log = submit(CODE, d, rcp, "--ncpu-per-job", "6")
+    s = does(log)
+    q, log = job(s[0], d)
+    got, sv = calls(log, "mpirun"), solves(log)
+    out = d / "output/Run_1/Output"
+    check("(3) mpirun 길 + --ncpu-per-job 6 → 머리 2·12·6, mpirun -np 12 -hostfile <Output>/slurm_hostfile(node001·node002) apptainer exec …",
+          head(s[0]) == ("2", "12", "6", "1") and len(got) == 1 and got[0][:7] == ["mpirun", "-np", "12", "-hostfile", str(out / "slurm_hostfile"),
+          "apptainer", "exec"] and sv[0]["hosts"] == ["node001", "node002"] and sv[0]["cwd"] == str(out) and q.returncode == 0,
+          f"{head(s[0])} {got} {sv} {q.stdout[-600:]}")
+
+    d, rcp = cum_campaign("a259_seq", MULTI, steps=1, angles=5)
+    p, log = submit(CODE, d, rcp, "--sequential", "--nodes", "2")
+    s = does(log)
+    check("(4) --sequential --nodes 2 → 칸 둘, 칸마다 노드 2(머리 2·8·4) · 화면에 2 칸 × 노드 2 = 4", [head(x) for x in s] == [("2", "8", "4", "1")] * 2
+          and "2 칸 × 노드 2 = 4 nodes" in p.stdout, f"{[head(x) for x in s]} {p.stdout[-600:]}")
+    q, log = job(s[1], d)
+    check("  칸 스크립트(DOE 2·4)를 돌리면 srun 두 번 · 공유 Output 둘 · 종료 0", q.returncode == 0 and len(calls(log, "srun")) == 2
+          and len({x["cwd"] for x in solves(log)}) == 2 and all("/Output" in x["cwd"] for x in solves(log)), f"{calls(log)} {q.stdout[-500:]}")
+    log = new_dir("log")
+    q = kcr(CODE, ["rerun", d, "--force", "--sequential", "--nodes", "2"], d, log, D23_FIRST_JOB=2001)
+    check("  rerun --sequential 이 다시 낸 칸도 머리 2·8·4", q.returncode == 0 and does(log) and {head(x) for x in does(log)} == {("2", "8", "4", "1")},
+          f"{q.returncode} {[head(x) for x in does(log)]} {q.stdout[-700:]}")
+
+    d, rcp = cum_campaign("a259_nompi", {"nodes_per_job": 2}, steps=1)
+    p, log = submit(CODE, d, rcp)
+    check("(5) mpi_enabled 없이 nodes_per_job 2 → ⚠️ 한 줄 뒤 노드 1(러너는 한 프로세스라 둘째 노드가 논다)", p.returncode == 0
+          and [head(x) for x in does(log)] == [("1", "4", None, "1")] * 2 and "⚠️ environment.nodes_per_job 2" in p.stdout, p.stdout[-700:])
+    d, rcp = cum_campaign("a259_str", {**MULTI, "nodes_per_job": "2"}, steps=1)
+    p, log = submit(CODE, d, rcp)
+    check("  정수가 아닌 값(\"2\") → ❌ · sbatch 0 번 · 종료 1", p.returncode == 1 and not does(log) and "❌ environment.nodes_per_job" in p.stdout,
+          f"{p.returncode} {p.stdout[-400:]}")
+    d, rcp = cum_campaign("a259_scr", {**MULTI, "scratch_run": {"enabled": True, "scratch_base": "/scratch"}}, steps=1)
+    p, log = submit(CODE, d, rcp)
+    check("  scratch_run 과 함께면(scratch 는 첫 노드에만 있다) WARNING 뒤 scratch 를 끈다", "nodes_per_job 2 이상 + scratch_run" in p.stdout
+          and [head(x) for x in does(log)] == [("2", "8", "4", "1")] * 2 and not any("SCRATCH_DIR" in x for x in does(log)), p.stdout[-600:])
+
+    def rid(t):
+        return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(,\d+)?", "<T>", t)
+
+    def whole(env, *extra):
+        """submit → 잡 실행 → rerun --sequential 까지의 화면·부른 명령·스크립트·실행 폴더."""
+        def make(tree, dd):
+            d0, rcp0 = cum_campaign("a259_cmp", env, tree=tree)
+            q, lg = submit(tree, d0, rcp0, *extra)
+            r, lg1 = job(sent(lg)[0], d0)
+            lg2 = new_dir("log")
+            u = kcr(tree, ["rerun", d0, "--force", "--sequential", "--nodes", "1"], d0, lg2, D23_FIRST_JOB=2001)
+            t = "\n".join([q.stdout, *sent(lg), json.dumps(calls(lg)), json.dumps(calls(lg1)), json.dumps(solves(lg1)), str(r.returncode),
+                           str(runs(d0)), *re.sub(r"rerun_seq_\d+", "rerun_seq_N", "\n".join(sent(lg2) + [json.dumps(calls(lg2)), u.stdout])).splitlines()])
+            assert len(solves(lg1)) >= 2, r.stdout[-800:]
+            for x in (lg, lg1, lg2):
+                t = t.replace(str(x), "<LOG>")
+            return re.sub(r"PID: \d+|apptainer_job_\d+", "<P>", rid(t)).replace(str(d0), "<D>")
+        return make
+    same_as_base("노드 키 없음 — submit 스크립트·화면, 잡 안에서 부른 명령·실행 폴더, rerun --sequential", whole({}))
+    same_as_base("nodes_per_job 1 + mpi_enabled — 같다", whole({"nodes_per_job": 1, "mpi_enabled": True}))
+    same_as_base("--sequential --nodes 2, 노드 키 없음 — 같다", whole({}, "--sequential", "--nodes", "2"))
+    # nodes_per_job 을 나중에 더해도 옛(노드 1) 스크립트의 rerun 은 예전 그대로 로컬 폴더에서
+    if (BASE / "KooChainRun").exists():
+        seen = []
+        for tree in (CODE, BASE):
+            d, rcp = cum_campaign("a259_old", MULTI, steps=1, tree=tree)
+            _p, log = submit(BASE, d, rcp)
+            q, log = job(does(log)[0], d)
+            seen.append((q.returncode, [c for c in calls(log) if c[0] == "srun"], [re.sub(r"apptainer_job_\d+", "J", x["cwd"]).replace(str(d), "<D>")
+                                                                                  for x in solves(log)]))
+        check("(6) 고치기 전 submit 이 만든 노드 1 스크립트를 돌리면(rerun) 예전처럼 노드 로컬 폴더 · 같은 srun 줄", seen[0] == seen[1]
+              and seen[0][2] == ["<D>/node_local/J/Run_1"], seen)
+
+
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259}
 
 
 def main():

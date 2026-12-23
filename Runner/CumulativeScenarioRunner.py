@@ -457,6 +457,8 @@ def job_ncpu(env: Dict[str, Any], environ=None):
     if n < 1 or str(n) == str(env.get("ncpu")):
         return ncpu, None
     was = f"environment.ncpu {env['ncpu']}" if "ncpu" in env else "environment.ncpu 없음 — 예전엔 러너 기본 32"
+    if str(environ.get("SLURM_JOB_NUM_NODES", "")).strip() not in ("", "1"):   # A259 — ncpu 는 노드당 값
+        was += f" × 노드 {environ['SLURM_JOB_NUM_NODES'].strip()}"
     return n, (f"LS-DYNA 코어 수 {n} — 이 잡이 받은 코어(SLURM_NTASKS = 잡 스크립트 #SBATCH --ntasks, submit 의 --ncpu-per-job > "
                f"environment.ncpu > 16)를 쓴다({was})")
 
@@ -1671,6 +1673,12 @@ class CumulativeScenarioRunner:
         if use_local and self.apptainer.apptainer_tmpdir:
             import shutil
             local_work_dir = os.path.join(self.apptainer.apptainer_tmpdir, f"Run_{run_id}")
+            # A259 — 노드 2 이상이면 로컬 실행 폴더는 이 노드(첫 노드)에만 있어 다른 노드 랭크가 덱을 못 본다 — 공유 Output 에 옮겨 그 자리에서 돈다
+            from Runner.MpiLaunch import spans_nodes
+            shared = spans_nodes(self.config.get("environment", {}))
+            if shared:
+                local_work_dir = output_run_dir
+                logging.info(f"노드 2 이상 — 노드 로컬 실행 폴더 대신 공유 폴더에서 돈다(stage-out 없음): {output_run_dir}")
             os.makedirs(local_work_dir, exist_ok=True)
             # Stage-in: 입력 파일 + include 파일을 로컬로 복사
             local_input = os.path.join(local_work_dir, os.path.basename(input_file))
@@ -1697,7 +1705,7 @@ class CumulativeScenarioRunner:
             logging.info(f"Stage-in: {input_file} -> {local_work_dir}")
             self._warn_unstaged_includes(input_file, local_work_dir, inc_err)   # A51 — 예전엔 include 복사 실패가 debug 한 줄
 
-            # LS-DYNA 실행 (로컬 디스크)
+            # LS-DYNA 실행 (로컬 디스크 — 노드 2 이상이면 공유 Output)
             solver_success = self.solver.run(os.path.basename(local_input), local_work_dir, timeout)
 
             # Stage-out: rsync로 결과를 NFS로 복사
@@ -1705,7 +1713,7 @@ class CumulativeScenarioRunner:
             #   - environment.stage_out_concurrency  (default 8)
             #   - environment.stage_out_timeout_seconds  (default 120)
             #   대형 클러스터(노드 수십~수백)는 시나리오에서 16/32로 늘리고 timeout도 늘리는 게 좋음.
-            if os.path.isdir(local_work_dir):
+            if not shared and os.path.isdir(local_work_dir):
                 env = self.config.get("environment", {})
                 sem_n = int(env.get("stage_out_concurrency", 8))
                 sem_timeout = int(env.get("stage_out_timeout_seconds", 120))

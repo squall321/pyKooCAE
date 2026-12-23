@@ -91,13 +91,17 @@ TOPICS = [
         "  additional_files / _dirs  stage-in 때 실행 폴더에 함께 복사할 파일·폴더(모델 폴더 기준 glob — 생성 덱 폴더에 없는 include)",
         "  ncpu                      잡 코어 수 — submit 의 #SBATCH --ntasks(--ncpu-per-job > ncpu > 16). 잡 안 러너의 LS-DYNA ncpu=·-np 도",
         "                            그 값(Slurm 이 주는 SLURM_NTASKS — 예전엔 ncpu 가 없으면 32 로 받은 코어보다 많이 썼다). 잡 밖은 ncpu > 32",
-        "  memory / lsdyna_memory / partition / nodes_per_job",
+        "  memory / lsdyna_memory / partition",
+        "  nodes_per_job             잡 하나의 노드 수 (정수, 기본 1). 2 이상이면 ncpu 는 노드당 코어 수이고 랭크는 ncpu × 노드 수다. large-scale",
+        "                            배열과 누적 submit(DOE 잡·--sequential 칸·rerun --sequential)이 노드를 그만큼 받는다. 누적은",
+        "                            mpi_enabled: true 를 함께 줄 때만(아니면 ⚠️ 뒤 노드 1)이고, 노드 로컬 실행 폴더(use_local_scratch) 대신 공유",
+        "                            Run_*/Output 에서 돌며 scratch_run 은 끈다(첫 노드에만 있는 폴더라). KMM·DTI·후처리는 첫 노드에서 한 번씩.",
+        "                            값을 바꾸면 submit 을 다시 한다 — rerun 기본은 처음 잡 스크립트(그때 노드 수) 그대로다",
         "  mpi_enabled               누적 러너가 LS-DYNA 를 MPI 로 돌릴지 (기본 false — lsdyna ncpu= 한 프로세스). true 면 단일 노드는",
         "                            LS-DYNA 컨테이너 안에서 mpi_path -np <코어 수>. large-scale 배열은 이 키 없이 늘 mpi_path 로 돈다",
         "  mpi_path                  MPI 실행 파일 (기본 mpirun) — 단일 노드는 컨테이너 안, 노드 2 이상 mpirun 길은 호스트에서 부른다",
         "  mpi_launcher              노드 2 이상(nodes_per_job ≥ 2)의 실행기 — mpirun(기본: 호스트 mpi_path 가 랭크마다 apptainer exec)",
-        "                            | srun(Slurm 이 랭크를 띄움 — 호스트 MPI 불필요). 단일 노드는 보지 않는다. 노드를 실제로 여럿 받는 것은",
-        "                            large-scale 배열(#SBATCH --nodes=nodes_per_job)뿐 — 누적 submit 잡 스크립트는 --nodes=1 이다.",
+        "                            | srun(Slurm 이 랭크를 띄움 — 호스트 MPI 불필요). 단일 노드는 보지 않는다.",
         "                            mpirun 길의 -hostfile 은 비지 않은 SLURM_NODEFILE(Slurm 은 넣지 않는다 — 사이트 prolog 몫) 또는",
         "                            scontrol show hostnames \"$SLURM_JOB_NODELIST\" 로 실행 폴더에 만든 slurm_hostfile. 못 만들면 그 런 실패",
         "  srun_mpi                  mpi_launcher srun 일 때 srun --mpi= 플러그인 (기본 pmi2 — 예전 고정값 그대로). pmix · pmix_v4 · none 등",
@@ -853,7 +857,8 @@ CMDS = [
     ("run", "계산 노드에서 DOE 하나 실행 (submit 이 부른다). 실패한 단계는 두 번 더 돈다 — KMM 이 입력·모델 오류로 일부러 멈춘 것"
      "(출력 끝 '(종료 코드 1)'·요소 소실 '(종료 코드 3)')·KMM 판 어긋남(EndTimeTable·RigidAngularVelocity 를 읽었다는 표식 없음)·"
      "health invalid 는 다시 돌려도 같아 재시도하지 않는다. KooChainRun 잡 스크립트 안이면 LS-DYNA 코어 수는 그 잡이 받은 "
-     "#SBATCH --ntasks(SLURM_NTASKS — submit 의 --ncpu-per-job > environment.ncpu > 16), 잡 밖은 environment.ncpu > 32",
+     "#SBATCH --ntasks(SLURM_NTASKS — submit 의 --ncpu-per-job > environment.ncpu > 16, 노드 2 이상이면 × nodes_per_job), 잡 밖은 "
+     "environment.ncpu > 32",
      "KooChainRun run runner_config.json --doe 1 [--resume]"),
     ("reprioritize", "대기 잡 우선순위 재배치 (근접 = 실제 낙하 방향 사이 각 — KMM DropAttitude 규약)",
      "KooChainRun reprioritize [테스트폴더] [--apply] [--radius-deg 25]"),
