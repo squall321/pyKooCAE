@@ -2,7 +2,7 @@
 """
 실행: TMPDIR=/data/koopark/Test_v146/w1/tmp venv312/bin/python tests/test_design_study_ready_deck.py [LOOP LINE …]
       (인자를 주면 그 항목만. TMPDIR 이 /tmp 아래면 멈춘다)
-      KCR_BIN=<컴파일본> : 소스 KooChainRun 대신 그 실행 파일을 부른다(소스 안을 고쳐 부르는 [KILL] 의 한 판정과 [SAME] 은 건너뛴다)
+      KCR_BIN=<컴파일본> : 소스 KooChainRun 대신 그 실행 파일을 부른다(소스 안을 고쳐 부르는 [RACE]·[KILL] 의 판정 하나씩과 [SAME] 은 건너뛴다)
 
   배선만 본 시험이다 — 실제 sbatch·LS-DYNA 는 부르지 않는다. 가짜 Slurm·가짜 잡·시나리오 틀은 tests/test_design_study_pkrl2.py 의 것을 그대로 쓴다.
   허브 노릇은 이 시험이 한다. study status 의 waiting 만 보고(후보 id·값) 예제 덱의 절점 하나와 셸 두께를 그 값으로 고쳐 쓴 뒤 study deck 으로 먹인다.
@@ -17,7 +17,7 @@
   [FAILED] 못 지은 후보는 실패 평가 한 줄이고 예산 한 칸을 쓴다(잡 0). 평가 칸은 deck_variants 거절과 같다
   [CHANGED] 먹인 뒤 바뀌거나 없어진 덱은 내지 않는다(원장 0 줄·sbatch 0) — 다시 기다리는 상태로 가고 까닭이 status 에 보이며, 새 덱을 먹이면 나간다.
            sbatch 가 막혀 멈춘 후보(prepared)의 덱이 바뀌어도 같다
-  [RACE]   한 후보에 서로 다른 덱 여섯을 겹쳐 먹이면 하나만 든다. tick 이 도는 동안 먹여도 기다리지 않고 들며 다음 tick 이 낸다. tick 과 deck 을 뒤섞어
+  [RACE]   한 후보에 서로 다른 덱 여섯을 겹쳐 먹이면 하나만 든다(살펴보기와 쓰기 사이를 3 초 벌려도). tick 이 도는 동안 먹여도 기다리지 않고 들며 다음 tick 이 낸다. tick 과 deck 을 뒤섞어
            되풀이해도 (캠페인, DOE) 마다 sbatch 한 번이다
   [KILL]   tick 을 prepare 도중 SIGKILL — 다음 tick 이 그 덱으로 잇고 sbatch 는 한 번씩. study deck 이 둘째 줄을 쓰다 죽어도 같은 입력을 다시 보내면 다 든다
   [RUN]    study run 은 덱을 기다리는 후보만 남으면 바로 멈춘다(stopped wait_deck). 덱이 온 후보의 잡은 끝까지 기다려 적는다
@@ -383,6 +383,29 @@ def once_each(d):
     return len(sb) == len(set(sb))
 
 
+PATCHED = """
+import json, os, signal, sys, time
+sys.path.insert(0, {root!r})
+from Runner import StudyCli, StudyReadyDeck
+real, n = StudyReadyDeck._atomic_json, [0]
+def patched(path, obj):
+    n[0] += 1
+    {how}
+    real(path, obj)
+StudyReadyDeck._atomic_json = patched
+print(json.dumps(StudyCli.study_deck({d!r}, json.load(sys.stdin))))
+"""
+
+
+def patched_deck(d, how, data):
+    """study deck 을 표를 쓰기 직전에 how 를 하게 고쳐 띄운다(소스로만)."""
+    p = subprocess.Popen([PY, "-c", PATCHED.format(root=str(ROOT), d=d, how=how)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True)
+    p.stdin.write(json.dumps(data))
+    p.stdin.close()
+    return p
+
+
 def test_race():
     print("[RACE]")
     d = new_study("race_feed", budget=1)
@@ -396,6 +419,17 @@ def test_race():
     check("한 후보에 서로 다른 덱 여섯을 겹쳐 먹이면 하나만 받고 다섯은 「이미 다른 덱」, 남은 표는 받은 그 덱", len(win) == 1
           and all(code == 0 for code, _ in outs) and fed["sha256"] == rows[win[0]]["sha256"] and fed["deck"] == rows[win[0]]["deck"]
           and sum("이미 다른 덱" in x["why"] for _, j in outs for x in j["skipped"]) == 5, outs)
+    if KCR_BIN:
+        SKIPS.append("[RACE] 살펴본 뒤 쓰기까지의 틈을 벌린 판정 — 소스 안을 고쳐 부르므로 컴파일본에서는 건너뜀")
+    else:
+        d = new_study("race_gap", budget=1)
+        study("tick", d)
+        c = waiting(d)[0]
+        rows = [line(c["id"], build_deck(c["values"], note=f"판 {i}")) for i in range(2)]
+        ps = [patched_deck(d, "time.sleep(3)", [r]) for r in rows]
+        outs = [(p.wait(300), json.loads(p.stdout.read())) for p in ps]
+        check("살펴본 뒤 쓰기 전에 3 초를 쉬게 해 틈을 벌려도 하나만 받는다(원장 잠금 안에서 살펴보고 쓴다)",
+              sorted(len(j["accepted"]) for _, j in outs) == [0, 1], outs)
 
     d = new_study("race_tick", budget=2, max_inflight=2, scenario=slow_scenario(3))
     study("tick", d)
@@ -450,22 +484,6 @@ def test_race():
 
 
 # ── [KILL] ──────────────────────────────────────────────────────────────────
-DIE_AT_SECOND = """
-import os, signal, sys
-sys.path.insert(0, {root!r})
-from Runner import StudyCli, StudyReadyDeck
-real, n = StudyReadyDeck._atomic_json, [0]
-def dying(path, obj):
-    n[0] += 1
-    if n[0] == 2:
-        os.kill(os.getpid(), signal.SIGKILL)
-    real(path, obj)
-StudyReadyDeck._atomic_json = dying
-import json
-StudyCli.study_deck({d!r}, json.load(sys.stdin))
-"""
-
-
 def test_kill():
     print("[KILL]")
     d = new_study("kill_tick", budget=1, scenario=slow_scenario(3))
@@ -491,12 +509,13 @@ def test_kill():
     d = new_study("kill_deck", budget=3, max_inflight=3)
     study("tick", d)
     rows = [line(c["id"], build_deck(c["values"])) for c in waiting(d)]
-    r = subprocess.run([PY, "-c", DIE_AT_SECOND.format(root=str(ROOT), d=d)], input=json.dumps(rows), text=True, capture_output=True)
+    r = patched_deck(d, "if n[0] == 2: os.kill(os.getpid(), signal.SIGKILL)", rows)
+    r.wait(300)
     left = [c["id"] for c in waiting(d)]
     code, j = study("deck", d, "--input", "-", data=rows)
     check("study deck 이 둘째 줄을 쓰다 죽으면(SIGKILL) 첫 줄만 들고, 같은 입력을 다시 보내면 셋이 다 든다(첫 줄은 again)",
           r.returncode == -signal.SIGKILL and left == [x["candidate"] for x in rows[1:]] and code == 0
-          and [x.get("again") for x in j["accepted"]] == [True, None, None] and not j["skipped"] and j["waiting"] == 0, (r.returncode, r.stderr[-500:], left, j))
+          and [x.get("again") for x in j["accepted"]] == [True, None, None] and not j["skipped"] and j["waiting"] == 0, (r.returncode, r.stderr.read()[-500:], left, j))
 
 
 # ── [RUN]·[BUDGET] ──────────────────────────────────────────────────────────
