@@ -12,6 +12,9 @@
   [A294] zip 안에서 부품(components)이 패키지(eda/data)보다 앞이면 모든 부품이 빠졌다(rc 0, .tgz 는 폴더 읽는 차례로 다시 묶어 생길 수
          있다) → 스텝마다 패키지를 먼저 읽는다
   [A295] 층의 윤곽에 호(OC)가 하나라도 있으면 호를 모두 현으로 이었다(둥근 모서리는 모따기, 원은 사라짐, rc 0) → 원호로. 판정은 해석식 넓이다
+  [A297] 층 파일을 끝까지 읽지 않았다(rc 0) — zip 압축이 다 풀리면 남은 줄을 버려 끝 피처가(작은 파일은 전부) 빠지고, UNITS= 단위 줄과
+         「OB」 가 든 설명 줄에서 끊겼다 → 끝까지 읽고, 못 읽으면 🔴·종료 1
+         판정은 BoundaryBox 로 끝까지 돌린 _CU.stp 의 부피다
 """
 import json
 import math
@@ -19,6 +22,7 @@ import os
 import sys
 import tarfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -283,6 +287,35 @@ def t_arc():
         check("%s — 넓이 %.4f" % (name, want), g is not None and abs(g[0] - want) < 2e-5 * want, (g, log[-300:]))
 
 
+def sq(x0, y0, x1, y1, kind="I", cw=True):
+    xy = [(x0, y1), (x1, y1), (x1, y0), (x0, y0)] if cw else [(x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+    return "OB {0} {1} {2}\n".format(x0, y0, kind) + "".join("OS {0} {1}\n".format(*q) for q in xy) + "OE\n"
+
+
+def copper(tag, features, z="1e-3", outline=None):
+    """보드 하나(20×10)의 윗면 층 글 → (종료 코드, 동박 솔리드 부피, 프리프레그 솔리드 부피, 글). 상세 구역은 10×5 mm."""
+    f = board_files(20, 10, [], [], outline)
+    f["steps/pcb/layers/top/features"] = features
+    d, rc, log = run(tag, odb("a.zip", 0.0, z, "BoundaryBox,0.0,0.0,0.01,0.005\n") + "*End\n", {"a.zip": f})
+    return rc, vols(box(d, "in_pcb_multiscale_CU.stp")), vols(box(d, "in_pcb_multiscale_PPG.stp")), log
+
+
+def t_read():
+    print("[A297] 층 파일을 끝까지 읽는다")
+    big = "".join("P {0} {1} 0 P 0 0\n".format(round(0.5 + 0.9 * (i % 10), 3), round(0.5 + 0.8 * (i // 10), 3)) for i in range(50))   # 지름 0.4 패드 50개
+    one, pi = math.pi * 0.04, math.pi
+    cases = [("작은 파일(예전엔 한 줄도 안 읽음)", "U MM\n$0 r400\nP 3 2 0 P 0 0\n", 1),
+             ("패드 50개 모두", "U MM\n#\n$0 r400\n" + big, 50),
+             ("UNITS=MM(ODB++ 8)", "UNITS=MM\nID=7\n#\n$0 r400\n" + big, 50),
+             ("「OB」 가 든 설명 줄", "U MM\n$0 r400\n@0 .string\n&0 SMOBC BOTH SIDES\n" + big, 50)]
+    with ThreadPoolExecutor(4) as ex:
+        got = list(ex.map(lambda k: copper("read%d" % k[0], k[1][1]), enumerate(cases)))
+    for (name, _, n), (rc, cu, ppg, log) in zip(cases, got):
+        check("%s — 동박 솔리드 %d개" % (name, n), rc == 0 and near(cu, [one] * n), (rc, cu and len(cu), log[-300:]))
+    rc, cu, ppg, log = copper("bad", "U MM\n$0 r400\nP 3 2\n")
+    check("읽지 못하는 줄 — 종료 1·🔴 가 층 이름을 짚는다", rc == 1 and "🔴 층 top 의 features 를 읽지 못했다" in log, (rc, log[-400:]))
+
+
 def t_order():
     print("[A294] zip 안 차례 — 부품이 패키지보다 앞이어도 짓는다")
     d, rc, log = run("rev", odb("a.zip", 0.5, "1e-3") + "*End\n", {"a.zip": dict(reversed(list(A.items())))})
@@ -299,8 +332,10 @@ def t_order():
 
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_order):
-        t()
+    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·read·order)
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_read, t_order):
+        if not sys.argv[1:] or t.__name__[2:] in sys.argv[1:]:
+            t()
     print()
     if FAILS:
         print("FAIL %d" % len(FAILS))
