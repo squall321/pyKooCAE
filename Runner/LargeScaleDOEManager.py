@@ -83,7 +83,7 @@ class LargeScaleDOEManager:
     """대규모 DOE 관리자"""
 
     def __init__(self, runner_config_path: str, data_root: str = "/data",
-                 nodes: int = 1, jobs_per_node: int = 1, ncpu_per_job: int = 16):
+                 nodes: int = 1, jobs_per_node: int = 1, ncpu_per_job: int = 16, time_limit: Optional[str] = None):
         """
         Parameters:
             runner_config_path: runner_config.json 경로
@@ -91,6 +91,7 @@ class LargeScaleDOEManager:
             nodes: 사용할 노드 수 (기본: 1)
             jobs_per_node: 노드당 동시 실행 Job 수 (기본: 1)
             ncpu_per_job: 각 Job이 사용할 CPU 수 (기본: 16)
+            time_limit: 배열 작업 --time(Slurm 시간 글) — 주면 environment.timeout 대신 (기본: None = environment.timeout)
         """
         with open(runner_config_path, 'r', encoding='utf-8') as f:
             self.runner_config = json.load(f)
@@ -118,6 +119,7 @@ class LargeScaleDOEManager:
         self.partition = self.environment.get("partition", "normal")
         self.memory = self.environment.get("memory", "64G")
         self.timeout = self.environment.get("timeout", 7200)
+        self.time_limit = time_limit   # submit --time-limit(Slurm 시간 글) — 주면 배열 --time 에서 environment.timeout 을 이긴다(A232)
 
         # 실행 파일 경로 (환경에서 override 가능)
         self.koomeshmodifier_path = self.environment.get("koomeshmodifier_path", "/opt/KooMeshModifier/run.sh")
@@ -1243,14 +1245,17 @@ class LargeScaleDOEManager:
 
     def _array_time_limit(self, step_number: int, doe_start: int, doe_end: int) -> str:
         """배열 작업 --time — 종료 시간 표가 tFinal 보다 길면 이 배열 DOE 들 가운데 최대 배율 ceil(endtim ÷ tFinal) 만큼
-        timeout 을 늘리고 파티션 최대에서 자른다(모자라면 🔴 경고). 표가 없거나 짧으면 예전 그대로 timeout."""
-        from Runner.EndTimePresim import endtime_time_factor, partition_max
+        timeout 을 늘리고 파티션 최대에서 자른다(모자라면 🔴 경고). 표가 없거나 짧으면 예전 그대로 timeout.
+        submit --time-limit 를 주면 timeout 대신 그 값이 기준이다 — 배율이 없으면 준 글 그대로(A232). 누적 submit 처럼 표 배율은 곱한다."""
+        from Runner.EndTimePresim import endtime_time_factor, partition_max, slurm_seconds
+        cli = getattr(self, "time_limit", None)
         # 배열 번호(scenarios[].steps[].doe_index)는 0-based, doe_endtim 은 1-based
         f = max([endtime_time_factor(self.runner_config, d + 1, step_number) for d in range(doe_start, doe_end + 1)] or [1])
         if f <= 1:
-            return self._seconds_to_slurm_time(self.timeout)
-        need = self.timeout * f
-        print(f"  종료 시간 표: Step {step_number} 배열 시간 제한 {self.timeout} s × {f} (최대 endtim ÷ tFinal) = {need} s")
+            return self._seconds_to_slurm_time(self.timeout) if cli is None else cli
+        base = self.timeout if cli is None else slurm_seconds(cli)
+        need = base * f
+        print(f"  종료 시간 표: Step {step_number} 배열 시간 제한 {base} s × {f} (최대 endtim ÷ tFinal) = {need} s")
         cap = partition_max(self.partition)
         if cap and need > cap[1]:
             print(f"  🔴 파티션 {self.partition} 최대 {cap[0]} 가 필요한 시간 {self._seconds_to_slurm_time(need)} 보다 짧다 — "

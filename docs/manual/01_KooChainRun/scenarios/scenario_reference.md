@@ -73,7 +73,7 @@ cumulative 포맷의 최상위 키:
 
 | `scratch_run` | object | `{enabled: false, scratch_base: /scratch, cleanup_on_success: true}` | 켜면 누적 submit DOE 잡·large-scale 배열 작업이 계산 노드 로컬 `scratch_base` 아래에서 돌고 끝나면 결과(Run 폴더·index)를 NFS 로 되돌린다. 복사가 실패하면 scratch 를 남기고 종료 1(A202·A212), 지우기는 성공(누적 종료 0·3, large-scale 0)이고 복사가 됐을 때만. `--sequential` 은 ⚠️ 뒤 scratch 없이, `rerun --sequential` 도 scratch 없이 낸다 | `KooChainRun` submit 처리 / `LargeScaleDOEManager` |
 
-> 2026-12-12: `use_local_scratch`·`additional_files`/`additional_dirs`·`submit_throttle`·`storage_budget` 행은 도움말(`KooChainRun --help environment`, 정본)에 맞춰 더했다. `time_limit`·`scratch_run`·`strict_accumulation` 은 그 뒤 도움말 environment 목록에도 들어갔다(A221 — 예전엔 `strict_accumulation` 이 REMAP 설명에만 나왔다). `time_limit` 은 누적 submit·rerun 의 값이고, large-scale 배열 `--time` 은 `environment.timeout`(초, 기본 7200)이다 — `submit --mode large-scale --time-limit` 은 쓰이지 않는다.
+> 2026-12-12: `use_local_scratch`·`additional_files`/`additional_dirs`·`submit_throttle`·`storage_budget` 행은 도움말(`KooChainRun --help environment`, 정본)에 맞춰 더했다. `time_limit`·`scratch_run`·`strict_accumulation` 은 그 뒤 도움말 environment 목록에도 들어갔다(A221 — 예전엔 `strict_accumulation` 이 REMAP 설명에만 나왔다). `time_limit` 은 누적 submit·rerun 의 값이고, large-scale 배열 `--time` 은 `environment.timeout`(초, 기본 7200)이다 — `submit --mode large-scale --time-limit T` 를 주면 `T` 가 이긴다(2026-12-23 A232 — 예전엔 쓰이지 않았다).
 
 #### `environment.schedule` (v134 — DOE 실행 순서·칸 수)
 
