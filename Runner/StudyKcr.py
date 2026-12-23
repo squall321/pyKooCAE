@@ -299,7 +299,8 @@ def _slurm_seconds(text):
 def _node_cpus():
     """{노드: CPU 수} — sinfo. 못 읽으면 {}."""
     try:
-        p = subprocess.run(["sinfo", "-h", "-N", "-o", "%N %c"], capture_output=True, text=True, timeout=30)
+        p = subprocess.run(["sinfo", "-h", "-N", "-o", "%N %c"], capture_output=True, text=True, timeout=30,
+                           encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired):
         return {}
     rows = [x.split() for x in p.stdout.splitlines()]
