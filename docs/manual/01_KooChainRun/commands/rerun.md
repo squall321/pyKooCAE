@@ -147,7 +147,7 @@ KooChainRun - DOE 상태 확인
    - `--exclude-nodes auto`:
      - 실패/중단 DOE 의 `job_id` 들을 모아(`CANCELLED` 는 사용자 취소로 보고 제외) `sacct --format=NodeList` 로 노드 감지 — `KooChainRun:2429-2448`.
      - `sinfo -t down,drain,drng` 의 노드도 제외 목록에 추가 — `KooChainRun:2453-2462`.
-   - `--exclude-nodes <list>`: 콤마 분리 노드를 그대로 제외 집합으로 사용 — `KooChainRun:2471-2473`.
+   - `--exclude-nodes <list>`: 콤마로 나눈 노드를 제외 집합으로 사용 (2026-12-23 A283: `node[001,003]` 같은 압축 표기는 `scontrol show hostnames` 로 펴고, 못 펴면 글 그대로 넘긴다 — 예전엔 대괄호 안 쉼표에서 잘려 `--exclude` 가 깨졌다. `auto` 가 찾은 다중 노드 잡의 목록도 같다) — `KooChainRun:2471-2473`.
 
 6. **dry-run / 확인 분기** — `KooChainRun:2475-2490`
    - `--dry-run` 이면 `[DRY-RUN] 실제 제출하지 않습니다.` 출력 후 `return` — `KooChainRun:2475-2477`.

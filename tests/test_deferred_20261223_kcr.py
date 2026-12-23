@@ -36,6 +36,8 @@
   [A274] 배치 KMM 이 덱을 다 만들지 못해 DOE 잡을 덜 냈는데 submit 종료 0 → 누적 submit 의 다른 길처럼 하나라도 못 내면 🔴 종료 1
   [A282] 배치 KMM 이 덱(.done)을 다 만든 뒤 요소 소실(종료 코드 3) 등 0 이 아닌 코드로 끝나도 submit 은 잡을 모두 내고 종료 0 이었다 → 낸 잡은 그대로
          두고 🔴(로그·stop 안내)·종료 1. 판정: 가짜 KMM 과, *PART 없는 요소가 든 덱을 읽는 진짜 KMM
+  [A283] rerun --exclude-nodes auto 가 다중 노드 잡의 'node[001,003]' 을 노드 이름 하나로 두어 --sequential 이 빈 노드를 셀 때 빠지지 않았고, 손으로 준
+         'node[001,003]' 은 쉼표로 잘려 --exclude 가 깨졌다. 판정: 가짜 sacct·sinfo·scontrol 로 낸 잡 수와 --exclude 글
   [A273] submit --mode large-scale 이 --partition·--memory 도 받고 쓰지 않았다 → 준 값이 environment 를 이긴다(단계 배열·못 낸 단계의 rerun·
          종합 리포트 잡 아님)
   [A276] large-scale + scratch_run + nodes_per_job 2 이상 — scratch 는 첫 노드의 로컬 폴더라 다른 노드 랭크가 덱을 못 본다 → 누적과 같이
@@ -96,6 +98,8 @@ if name == "sbatch":
     print(jid if "--parsable" in args else f"Submitted batch job {{jid}}")
 elif name == "sinfo" and "%l" in args:
     print(os.environ.get("D23_PART_MAX", "7-00:00:00"))
+elif name == "sinfo" and "idle,mix" in args and os.environ.get("D23_CLUSTER"):
+    print(json.loads(os.environ["D23_CLUSTER"]).get("idle", ""))
 elif name == "sacct" and "--format=JobID,State" in args:
     ids = args[args.index("-j") + 1].split(",")
     print("".join(f"{{j}}|{{s}}\n" for j, s in json.loads(os.environ.get("D23_SACCT", "{{}}")).items() if j.split("_")[0] in ids), end="")
@@ -819,6 +823,33 @@ def test_a282():
           and "종료 코드 3" in p.stdout.split("🔴")[-1], f"rc={p.returncode} {p.stdout[-700:]} {lg[-500:]}")
 
 
+def test_a283():
+    print("[A283] rerun --exclude-nodes — 압축 표기 노드 목록")
+    d, rcp = drop_campaign(new_dir("a283"), angles=4)
+    submit(CODE, d, rcp)
+    names = [f"node{i:03d}" for i in (1, 2, 3, 4)]
+    cluster = {"idle": "node[001-004]", "sacct": ["node[001,003]", "None assigned"],
+               "hostlists": {"node[001-004]": names, "node[001,003]": names[::2], "node002,node[003-004]": names[1:]}}
+    env = {"D23_SACCT": json.dumps({str(1001 + i): "FAILED" for i in range(4)}), "D23_FIRST_JOB": 2001}
+
+    def rerun(nodes, c=cluster, *extra, **more):
+        log = new_dir("log")
+        q = kcr(CODE, ["rerun", d, "--force", "--exclude-nodes", nodes, *extra], d, log, D23_CLUSTER=json.dumps(c), **env, **more)
+        s = sent(log)
+        return q, s, sorted({x.split("=", 1)[1] for t in s for x in t.splitlines() if x.startswith("#SBATCH --exclude=")}), log
+    q, s, ex, _ = rerun("auto", cluster, "--sequential")
+    check("(1) auto — 실패한 두 노드 잡 node[001,003] → 빈 네 노드에서 둘을 빼 칸 2 개 · --exclude=node001,node003",
+          q.returncode == 0 and len(s) == 2 and ex == ["node001,node003"], f"{q.returncode} {len(s)} {ex} {q.stdout[-600:]}")
+    q, s, ex, _ = rerun("node002,node[003-004]", cluster, "--sequential")
+    check("(2) 손으로 준 node002,node[003-004] → 칸 1 개 · 세 노드", len(s) == 1 and ex == ["node002,node003,node004"], f"{len(s)} {ex} {q.stdout[-600:]}")
+    q, s, ex, log = rerun("node002, node004", cluster, "--sequential")
+    check("(3) 대괄호 없는 목록은 예전 그대로(scontrol 은 빈 노드를 펼 때만)", len(s) == 2 and ex == ["node002,node004"]
+          and [c[-1] for c in calls(log, "scontrol")] == ["node[001-004]"], f"{len(s)} {ex} {calls(log, 'scontrol')}")
+    q, s, ex, log = rerun("node[001,003]", cluster, D23_SCONTROL="absent")
+    got = [c[c.index("--exclude") + 1] for c in calls(log, "sbatch") if "--exclude" in c]
+    check("(4) scontrol 이 없으면 준 글 그대로 --exclude 에(sbatch 는 압축 표기를 읽는다)", len(got) == 4 and set(got) == {"node[001,003]"}, f"{got} {q.stdout[-500:]}")
+
+
 # ══ [A273]·[A276] large-scale — --partition·--memory · scratch_run + 다중 노드 ═══════════════════════════════════
 def test_a273():
     print("[A273] submit --mode large-scale --partition·--memory → 단계 배열의 #SBATCH")
@@ -877,7 +908,7 @@ def test_a276():
         same_as_base(f"{label} — 화면·스크립트 그대로", make)
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274, "A282": test_a282,
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274, "A282": test_a282, "A283": test_a283,
          "A273": test_a273, "A276": test_a276}
 
 

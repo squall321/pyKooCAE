@@ -3490,6 +3490,22 @@ def _stop_large_scale(manager, jobs):
     print(f"취소: 배열 {done}개 / 실패: {errors}개 (large-scale — 배열째)")
 
 
+def _node_names(text):
+    """노드 목록 글(node07,node12 · node[001,003]) → 노드 이름 집합(A283). 대괄호 안에도 쉼표가 있어 그때는 scontrol 로 편다 — 못 펴면 글
+    그대로 하나(sbatch --exclude 는 압축 표기를 읽는다)."""
+    import subprocess
+    if "[" not in text:
+        return {n.strip() for n in text.split(",")}
+    try:
+        r = subprocess.run(["scontrol", "show", "hostnames", text.replace(" ", "")],
+                           capture_output=True, text=True, timeout=10, encoding='utf-8', errors='replace')
+        if r.returncode == 0 and r.stdout.split():
+            return set(r.stdout.split())
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        pass
+    return {text.strip()}
+
+
 def _rerun_sequential(manager, target_does, exclude_list, args, plan=None):
     """남은 DOE를 노드에 분배하여 sequential 배치 잡으로 재제출"""
     import json
@@ -4040,7 +4056,7 @@ def cmd_rerun(args):
                     for line in sacct_result.stdout.strip().split("\n"):
                         node = line.strip()
                         if node and node != "None assigned":
-                            exclude_nodes.add(node)
+                            exclude_nodes |= _node_names(node)
         except (subprocess.TimeoutExpired, FileNotFoundError):
             print("  sacct 실행 불가 — 노드 자동 감지 생략")
 
@@ -4064,7 +4080,7 @@ def cmd_rerun(args):
             print("  제외할 노드 없음")
 
     elif exclude_nodes_arg:
-        exclude_nodes = set(n.strip() for n in exclude_nodes_arg.split(","))
+        exclude_nodes = _node_names(exclude_nodes_arg)
         print(f"\n수동 제외 노드: {sorted(exclude_nodes)}")
 
     if args.dry_run:
