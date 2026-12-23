@@ -13,6 +13,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
         CID 를 세지 않아 같은 번호가 두 벌이던 것(종료 코드 0). 남긴 IGA 의 IDFNE 는 FE 만 가져올 때도 ⚠️
   [A290] KMM 이 새로 매기는 번호(DROP 바닥판·DWI 충격체·PART_EXCHANGE 새 단면·COHESIVE 층 등)가 남긴 인클루드의 번호를 받아, 그 *INCLUDE 를 함께 쓰는
         주 출력에 같은 번호가 두 벌이던 것 → 남긴 파일의 번호 뒤에서 매긴다
+  [A292] 거울 TRANSFORM 이 CID·ICID 로 적은 성분을 말없이 그대로 두던 것 → LS-DYNA 좌표계는 늘 오른손이라 한 축(보통 국부 z)이 거울상의 반대로
+        서므로, 그 축의 힘·속도(극성)와 나머지 두 축 둘레 돌림(축성)의 부호를 바꾸고, 바꾸지 못하는 카드는 🔴 로 알린다(종료 코드 0)
   [B36] *MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 0 으로 썼다(인장 절단 응력 0 인 폼) → R16 기본값 1e20·1·0.05·1(Vol II 2-437)
 """
 import math
@@ -411,7 +413,170 @@ def a290():
           and new.get("SECID") == [3] and new.get("MID") == [3] and new.get("NID", [0])[0] == 13 and new.get("CID") == [2], str({k: v[:4] for k, v in new.items()}))
 
 
-SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289), ("A290", a290)]
+# ── [A292] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+CS292 = (T.N215 + "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0.5, 0.2, 0.1, 1.5, 1.2, 0.4, 0) + f10(0.1, 1.3, 0.9)      # 점 좌표계
+         + "*DEFINE_COORDINATE_SYSTEM\n" + f10(9, 0.3, 0.2, 0.7, 1.1, 0.4, 0.9, 7) + f10(0.2, 1.5, 1.3)             # CIDL 7
+         + "*DEFINE_COORDINATE_VECTOR\n" + f10(10, 0.6, 0.8, 0.1, -0.3, 1.0, 0.5, 0)
+         + "*DEFINE_COORDINATE_NODES\n" + f10(30, 101, 102, 103)                                                     # DIR 빈칸 = X
+         + "*DEFINE_COORDINATE_NODES_TITLE\nny\n" + f10(31, 101, 102, 104, 1, "Y")
+         + "*DEFINE_COORDINATE_NODES\n" + f10(32, 104, 102, 103, 0, "Z"))
+CIDS = (7, 9, 10, 30, 31, 32)
+SFS = ("2.5", "-3.0", "4.0", "", "1.25", "-0.5", "7.0")   # DOF 1~3·5~7 의 SF(빈칸 = 1.0)
+
+
+def cid_cards(cid):
+    """국부 좌표계 cid 로 방향을 적는 카드 한 벌 — 이름 → 덱 글."""
+    dof = lambda kw, i: f"*{kw}\n" + "".join(f10(i, d, 1, s, cid) for d, s in zip((1, 2, 3, 5, 6, 7), SFS))   # noqa: E731
+    return {
+        "LOAD_NODE_POINT": dof("LOAD_NODE_POINT", cid % 8 + 1), "LOAD_NODE_SET": dof("LOAD_NODE_SET", 1), "LOAD_RIGID_BODY": dof("LOAD_RIGID_BODY", 1),
+        "LOAD_BODY": "".join(f"*LOAD_BODY_{a}\n" + f10(1, s, 0, 0.0, 0.0, 0.0, cid) for a, s in zip(("X", "Y", "Z", "RX", "RY", "RZ"), SFS))
+                     + "*LOAD_BODY_VECTOR\n" + f10(1, 2.0, 0, 0.0, 0.0, 0.0, cid) + f10(1.5, -2.5, 3.5),
+        "LOAD_BODY_GENERALIZED_SET_PART": "*LOAD_BODY_GENERALIZED_SET_PART\n" + f10(1, 0, 1, 0, 0.5, 0.25, -0.75) + f10(1.5, -2.5, 3.5, 0.5, 0.75, -1.25, cid, "CORI"),
+        "INITIAL_VELOCITY": "*INITIAL_VELOCITY\n" + f10(1, 2, 0, 0, cid) + f10(1.5, -2.5, 3.5, 0.5, 0.75, -1.25) + f10(-1.0, 2.0, 3.0, 4.0, 5.0, 6.0),
+        "INITIAL_VELOCITY_NODE": "*INITIAL_VELOCITY_NODE\n" + f10(cid % 8 + 1, 1.5, -2.5, 3.5, 0.5, 0.75, -1.25, cid),
+        "INITIAL_VELOCITY_RIGID_BODY": "*INITIAL_VELOCITY_RIGID_BODY\n" + f10(1, 1.5, -2.5, 3.5, 0.5, 0.75, -1.25, cid),
+        "INITIAL_VELOCITY_GENERATION": "*INITIAL_VELOCITY_GENERATION\n" + f10(1, 2, 12.5, 1.5, -2.5, 3.5, 0, cid) + f10(0.5, 0.25, 0.75, 0.6, 0.0, 0.8, 0, 0),
+        "DEFINE_VECTOR": "*DEFINE_VECTOR\n" + f10(cid, 0.1, 0.2, 0.3, 1.5, -2.5, 3.5, cid),
+        "PART_INERTIA": "*PART_INERTIA\nbody\n" + f10(cid + 100, 1, 1) + f10(0.5, 0.5, 0.5, 2.0, 1, 0) + f10(3.0, 0.1, 0.2, 4.0, 0.3, 5.0)
+                        + f10(0, 0, 0, 0, 0, 0) + f10("", "", "", "", "", "", cid)}
+
+
+def physics(text):
+    """덱 글 → {(카드, CID, 줄 자리, 무엇): (극성 p·축성 a·점 x·텐서 t, 전역 값)} — 좌표계를 처음부터 풀어 국부 성분을 전역으로 편다."""
+    fr = T.solve_csys(text)[0]
+    out = {}
+
+    def put(key, cid, kind, v):
+        if cid not in fr:
+            return
+        o, ax = fr[cid][:2]
+        g = [sum(v[k] * ax[k][i] for k in range(3)) for i in range(3)] if kind != "t" else \
+            [[sum(ax[k][i] * v[k][l] * ax[l][j] for k in range(3) for l in range(3)) for j in range(3)] for i in range(3)]
+        out[key] = (kind, [a + b for a, b in zip(o, g)] if kind == "x" else g)
+    e = lambda k, s: [s if i == k else 0.0 for i in range(3)]   # noqa: E731
+    for kw in ("LOAD_NODE_POINT", "LOAD_NODE_SET", "LOAD_RIGID_BODY"):
+        for r in rows(text, "*" + kw):
+            c = cells(r, 5)
+            d, s, cid = int(c[1]), float(c[3] or 1.0), int(c[4] or 0)
+            put((kw, cid, d), cid, "p" if d < 4 else "a", e((d - 1) % 4, s))
+    for i, a in enumerate(("X", "Y", "Z", "RX", "RY", "RZ")):
+        for r in rows(text, "*LOAD_BODY_" + a):
+            f = cells(r, 7)
+            put(("LOAD_BODY_" + a, int(f[6])), int(f[6]), "p" if i < 3 else "a", e(i % 3, float(f[1] or 0.0) or 1.0))   # SF 0·빈칸 = 1.0
+    for _, rr in R.kw_blocks(text, "*LOAD_BODY_VECTOR"):
+        put(("LOAD_BODY_VECTOR", int(fl(rr[0])[6])), int(fl(rr[0])[6]), "p", [fl(rr[0])[1] * x for x in fl(rr[1], 3)])
+    for _, rr in R.kw_blocks(text, "*LOAD_BODY_GENERALIZED_SET_PART"):
+        c1, c2 = fl(rr[0], 7), fl(rr[1], 7)
+        for what, kind, v in (("XC", "x", c1[4:7]), ("A", "p", c2[:3]), ("OM", "a", c2[3:6])):
+            put(("LOAD_BODY_GENERALIZED", int(c2[6]), what), int(c2[6]), kind, v)
+    for _, rr in R.kw_blocks(text, "*INITIAL_VELOCITY"):
+        cid = int(fl(rr[0], 5)[4])
+        for n, r in zip(("V", "VE"), rr[1:]):
+            put(("INITIAL_VELOCITY", cid, n), cid, "p", fl(r, 6)[:3])
+            put(("INITIAL_VELOCITY", cid, n + "R"), cid, "a", fl(r, 6)[3:])
+    for kw in ("INITIAL_VELOCITY_NODE", "INITIAL_VELOCITY_RIGID_BODY"):
+        for r in rows(text, "*" + kw):
+            f = fl(r)
+            put((kw, int(f[7]), "V"), int(f[7]), "p", f[1:4])
+            put((kw, int(f[7]), "VR"), int(f[7]), "a", f[4:7])
+    for _, rr in R.kw_blocks(text, "*INITIAL_VELOCITY_GENERATION"):
+        c1, c2 = fl(rr[0]), fl(rr[1])
+        put(("INITIAL_VELOCITY_GENERATION", int(c1[7]), "V"), int(c1[7]), "p", c1[3:6])
+        put(("INITIAL_VELOCITY_GENERATION", int(c1[7]), "OM"), int(c1[7]), "a", [c1[2] * x for x in c2[3:6]])
+        out[("INITIAL_VELOCITY_GENERATION", int(c1[7]), "XC")] = ("x", c2[:3])   # 회전 중심은 늘 전역(R16)
+    for r in rows(text, "*DEFINE_VECTOR"):
+        f = fl(r)
+        put(("DEFINE_VECTOR", int(f[7])), int(f[7]), "p", [b - a for a, b in zip(f[1:4], f[4:7])])
+    for _, rr in R.kw_blocks(text, "*PART_INERTIA"):
+        t, cid = fl(rr[3], 6), int(fl(rr[5], 7)[6])
+        put(("PART_INERTIA", cid), cid, "t", [[t[0], t[1], t[2]], [t[1], t[3], t[4]], [t[2], t[4], t[5]]])
+    return out
+
+
+def a292():
+    print("[A292] 거울 TRANSFORM — CID 로 적은 성분도 거울상이다(좌표계를 처음부터 풀어 전역으로 편 값을 A·p+b · Q·v · det·Q·w 와 견준다)")
+    mirrors = [("거울 YZ", ("Mirror,YZ",), T.DIAG(-1, 1, 1), 1.0, (0, 0, 0)), ("거울 XY", ("Mirror,XY",), T.DIAG(1, 1, -1), 1.0, (0, 0, 0)),
+               ("돌림·거울 XZ·이동·배율 2", ("Rotation,10,20,30", "Mirror,XZ", "Translation,1,2,3", "Scale,2,2,2"),
+                T.matmul(T.DIAG(1, -1, 1), T.rot(10, 20, 30)), 2.0, (2, 4, 6))]
+    names = list(cid_cards(7))
+    base = "*SET_NODE_LIST\n" + f10(1) + f10(1, 2, 3, 4) + "*SET_NODE_LIST\n" + f10(2) + f10(5, 6) + "*DEFINE_CURVE\n" + f10(1) + "%20.5f%20.5f\n" * 2 % (0, 1, 1, 1)
+    base += "*SET_PART_LIST\n" + f10(1) + f10(1)
+    deck = R.cube_deck(base + CS292 + "".join(cid_cards(c)[name] for c in CIDS for name in names))
+    p0 = physics(deck)
+    for label, lines, Q, s, b in mirrors:
+        d, rc, log = R.run("a292_m", {"model.k": deck}, trans(*lines))
+        p1 = physics(R.read(d, "model_trans.k"))
+        bad = {}
+        for k, (kind, g) in p0.items():
+            if kind == "t":
+                want = T.matmul(T.matmul(Q, g), [list(r) for r in zip(*Q)])
+                ok = k in p1 and all(vec_near(p1[k][1][i], want[i], 2e-4) for i in range(3))
+            else:
+                v = T.mul(Q, g)
+                want = {"p": v, "a": [-x for x in v], "x": [s * x + y for x, y in zip(v, b)]}[kind]
+                ok = k in p1 and vec_near(p1[k][1], want, 1e-5)
+            if k == ("LOAD_BODY_GENERALIZED", 10, "XC") and any(b):   # 원점이 (0,0,0) 에 남는 좌표계로 적은 점 — 🔴 로 알린다
+                ok = "🔴" in log and "회전 중심" in log
+            if not ok:
+                bad.setdefault(k[0], []).append((k[1:], p1.get(k, ("없음",))[-1], want))
+        for kw in dict.fromkeys(k[0] for k in p0):
+            check(f"{label}: *{kw} — 좌표계 여섯(점·CIDL·_VECTOR·_NODES DIR X·Y·Z)", rc == 0 and kw not in bad, f"rc={rc} {bad.get(kw)}")
+        check(f"  {label}: 견준 양 {len(p0)}개" + ("" if any(b) else " · 부호를 다 바꿨으면 🔴 는 없다"), len(p0) > 200
+              and (any(b) or not [l for l in log.splitlines() if "🔴" in l and "부호를 바꾸지 못했다" in l]), log[-600:])
+    # 손셈 — 국부 z 로 적은 힘 하나(좌표계가 전역 축과 나란할 때): 거울 YZ 는 힘 +z 를 +z 로 두므로 국부 z(= x'×y' = −z)로는 SF 부호가 바뀐다
+    axis = "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0, 0, 0, 1, 0, 0, 0) + f10(0, 1, 0)
+    d, rc, log = R.run("a292_hand", {"model.k": R.cube_deck(axis + "*LOAD_NODE_SET\n" + f10(1, 3, 1, 5.0, 7) + f10(1, 1, 1, 5.0, 7) + f10(1, 7, 1, 5.0, 7)
+                                                            + f10(1, 5, 1, 5.0, 7) + "*SET_NODE_LIST\n" + f10(1) + f10(1, 2))}, trans("Mirror,YZ"))
+    t = R.read(d, "model_trans.k")
+    got = {int(cells(r)[1]): float(cells(r)[3]) for r in rows(t, "*LOAD_NODE_SET")}
+    check("손셈: 전역과 나란한 좌표계·거울 YZ — 힘 DOF 3 과 모멘트 DOF 5 만 부호 반대(DOF 1·7 은 그대로)", got == {3: -5.0, 1: 5.0, 7: 5.0, 5: -5.0}, got)
+
+    # 부호가 없는 카드(고정 플래그)는 그대로·알림 없음 / 부호를 바꾸지 못하는 카드는 🔴
+    spc = "*BOUNDARY_SPC_SET\n" + f10(1, 7, 1, 0, 1, 0, 1, 0) + "*SET_NODE_LIST\n" + f10(1) + f10(1, 2)
+    d, rc, log = R.run("a292_spc", {"model.k": R.cube_deck(axis + spc)}, trans("Mirror,YZ"))
+    got = [cells(r) for r in rows(R.read(d, "model_trans.k"), "*BOUNDARY_SPC_SET_ID")[1:]]   # KMM 은 ID 줄을 붙여 쓴다
+    check("고정 플래그(*BOUNDARY_SPC_SET CID)는 부호가 없다 — 그대로·🔴 없음", rc == 0 and "🔴" not in log
+          and got == [["1", "7", "1", "0", "1", "0", "1", "0"]], f"rc={rc} {got} " + log[-400:])
+    tell = {
+        "없는 CID": ("*LOAD_NODE_SET\n" + f10(1, 3, 1, 5.0, 77), "LOAD_NODE_SET", "77"),
+        "_IGES": ("*DEFINE_COORDINATE_SYSTEM_IGES\n" + f10(78) + "axes.igs\n*LOAD_NODE_SET\n" + f10(1, 3, 1, 5.0, 78), "LOAD_NODE_SET", "78"),
+        "없는 절점의 _NODES": ("*DEFINE_COORDINATE_NODES\n" + f10(79, 101, 102, 9999) + "*LOAD_RIGID_BODY\n" + f10(1, 3, 1, 5.0, 79), "LOAD_RIGID_BODY", "79"),
+        "SF 를 쓰지 않는 _ONCE": ("*LOAD_NODE_SET_ONCE\n" + f10(1, 3, 1, 0.0, 7) + f10(1), "LOAD_NODE_SET_ONCE", "7"),
+        "국부 회전 중심(*LOAD_BODY_RZ)": ("*LOAD_BODY_RZ\n" + f10(1, 1.0, 0, 5.0, 0.0, 1.0, 7), "LOAD_BODY_RZ", "7"),
+        "RIGID_LOCAL": ("*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL\n" + f10(1, 3, 0, 1, 1.0), "BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL", ""),
+        "관절 강성": ("*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED\n" + f10(1, 1, 1, 7, 7) + f10(1, 1, 1) + f10(0, 0, 0, 0, 0, 0) + f10(-10, 20, -30, 40, -50, 60),
+                   "CONSTRAINED_JOINT_STIFFNESS_GENERALIZED", "7"),
+        "선형 구속": ("*CONSTRAINED_LINEAR_LOCAL\n" + f10(1) + f10(1, 3, 7, 1.0) + f10(2, 3, 7, -1.0), "CONSTRAINED_LINEAR_LOCAL", "7"),
+        "전단 하중": ("*LOAD_SEGMENT_SET_NONUNIFORM\n" + f10(1, 1, 1.0) + f10(7, 0.0, 0.0, 1.0), "LOAD_SEGMENT_SET_NONUNIFORM", "7"),
+        "이산 빔 단면": ("*SECTION_BEAM\n" + f10(9, 6) + f10(1.0, 1.0, 7), "SECTION_BEAM", "7"),
+        "센서": ("*SENSOR_DEFINE_FORCE\n" + f10(1, "SPC", 1, "Z", 7), "SENSOR_DEFINE_FORCE", "7")}
+    deck = R.cube_deck(CS292 + "*SET_NODE_LIST\n" + f10(1) + f10(1, 2) + "".join(c for c, _, _ in tell.values()))
+    d, rc, log = R.run("a292_tell", {"model.k": deck}, trans("Mirror,YZ"))
+    red = [l for l in log.splitlines() if "🔴" in l and "부호를 바꾸지 못했다" in l]
+    said = {m.group(1): m.group(2) for m in re.finditer(r"\*([A-Z_]+)\((CID .*?|강체 .*?)\)(?=; \*|$)", red[0])} if red else {}
+    for name, (cards, kw, cid) in tell.items():
+        check(f"부호를 바꾸지 못하는 꼴 — {name}: 거울에서 🔴 *{kw}" + (f"(CID {cid})" if cid else ""), rc == 0 and len(red) == 1
+              and re.search(rf"\b{cid}\b", said.get(kw, "" if cid else "x")) is not None and kw in said, f"rc={rc} {red} " + log[-300:])
+    d, rc, log = R.run("a292_tell", {"model.k": deck}, trans("Rotation,0,0,90"))
+    check("  같은 덱의 돌림에는 그 🔴 가 없다 · 종료 0", rc == 0 and "부호를 바꾸지 못했다" not in log, f"rc={rc} " + log[-300:])
+    # 거울이 아니면(돌림·이동·배율, 거울 두 번) 국부 칸은 덱 글자 그대로
+    deck = R.cube_deck(base + CS292 + "".join(cid_cards(c)[name] for c in CIDS for name in names))
+    l0 = local_cells(deck)
+    for lines in (("Rotation,10,20,30",), ("Translation,1,2,3",), ("Scale,2,2,2",), ("Mirror,YZ", "Mirror,XY")):
+        d, rc, log = R.run("a292_keep", {"model.k": deck}, trans(*lines))
+        l1 = local_cells(R.read(d, "model_trans.k"))
+        check(f"지킴: {'·'.join(lines)} — 국부 성분은 덱 값 그대로", rc == 0 and len(l0) > 200 and l0 == l1,
+              f"rc={rc} " + str({k: (v, l1.get(k)) for k, v in l0.items() if l1.get(k) != v})[:600])
+
+
+def local_cells(text):
+    """CID 로 적은 칸의 값(국부 그대로) — physics 와 같은 자리를 좌표계 없이 읽는다."""
+    keep = re.sub(r"(?m)^\*DEFINE_COORDINATE_\w+\n(?:[^*\n][^\n]*\n)+", "", text)
+    unit = "".join("*DEFINE_COORDINATE_VECTOR\n" + f10(c, 1, 0, 0, 0, 1, 0, 0) for c in CIDS)
+    return {k: v for k, v in physics(keep.replace("*END", unit + "*END")).items() if k[2:] != ("XC",) or "GENERALIZED" in k[0]}
+
+
+SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289), ("A290", a290), ("A292", a292)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

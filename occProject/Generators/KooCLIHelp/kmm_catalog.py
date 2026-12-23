@@ -1224,7 +1224,9 @@ Scale,0.001,0.001,0.001
             "방향 칸도 옮긴다 — 속도(*INITIAL_VELOCITY·_NODE·_RIGID_BODY)·힘(*LOAD_NODE_POINT DOF 1·2·3)·*LOAD_BODY_VECTOR·"
             "*LOAD_BODY_GENERALIZED·원문 ORTHO a·d·빔 방향·오프셋은 벡터로 돌리고, SPC 고정 플래그·처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY 의 "
             "DOF 1·2·3·5·6·7·*LOAD_BODY_X·Y·Z·RX·RY·RZ 는 그 축이 다시 전역 축으로 갈 때만 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). "
-            "CID·ICID 국부 좌표 칸은 그대로.",
+            "CID·ICID 국부 좌표 칸은 그대로 — 거울이면 국부 z(좌표계를 오른손으로 세워 거울상의 반대로 서는 축. *DEFINE_COORDINATE_NODES DIR Y·Z 면 "
+            "x·y) 방향의 힘·속도와 나머지 두 축 둘레 돌림의 부호를 바꾼다(2026-12-23). 부호를 바꾸지 못한 CID 카드(*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL·"
+            "*CONSTRAINED_JOINT_STIFFNESS·덱에 없는 CID 등)는 🔴 로 알린다(종료 코드 0).",
             "재질 방향도 옮긴다 — *MAT 카드의 AOPT 1·4 점 P 는 점, 2·3·4 벡터 a·v·d 는 벡터(원문 *MAT_002·_002_ANIS·_T02·_086·_033_96·"
             "_122·_226·_036·_133 과 *MAT_COMPOSITE_DAMAGE·_ENHANCED_COMPOSITE_DAMAGE), 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도. "
             "거울의 재질 카드 각(BETA)·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, *MAT_ADD_PZELECTRIC 의 AOPT 1·2 점·벡터, "

@@ -21,7 +21,9 @@ A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상�
 *LOAD_BODY_GENERALIZED 가속도·각속도(회전 중심은 점), 원문 *ELEMENT_SOLID_ORTHO 재질 방향 a·d — 는 위 방향 규칙(축마다 다른 배율이면
 그대로 + ⚠️), 원문 빔 방향(*ELEMENT_BEAM_ORIENTATION — 가상 셋째 절점)은 A·v 방향·오프셋(_OFFSET)은 A·w. DOF 꼴 칸 — SPC 고정 플래그,
 처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY DOF 1·2·3·5·6·7, *LOAD_BODY_X·Y·Z·RX·RY·RZ 축 — 은 그 축이 다시 전역 축으로 갈 때만(90° 배수 회전·
-좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가 따라간다.
+좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가
+따라가 덱 그대로다 — 거울만 다르다(미룬 일 A292): LS-DYNA 좌표계는 늘 오른손이라 한 축(보통 국부 z)이 거울상의 반대로 서므로, 그 축의 힘·속도와
+나머지 두 축 둘레 돌림의 부호를 바꾸고(_Mover._signs), 부호를 바꾸지 않는 CID 카드(_CID_TELL)는 🔴 로 알린다(종료 코드 0).
 재질 방향(미룬 일 A125): *MAT 카드의 AOPT 뜻대로 — 1·4 의 점 P 는 점, 2·3·4 의 벡터 a·v·d 는 방향 규칙(_MAT_AXES 의 재질, 원문과 해석한
 *MAT_COMPOSITE_DAMAGE·_ENHANCED_), 0·음수는 절점·좌표계가 따라간다. 거울의 재질 카드 각·AOPT 0 축·이방성 강성과 카드 차례를 읽지 않는
 AOPT 재질은 ⚠️. 거울의 셸·두꺼운 셸 층 각 B·요소 BETA 는 그 재질 기준축이 거울상으로 가면 부호를 바꾼다(미룬 일 A140 — mirror_angles).
@@ -80,6 +82,49 @@ STOUGHTON_NON_ASSOCIATED_FLOW 260A MOHR_NON_ASSOCIATED_FLOW 260B LAMINATED_FRACT
 LOU-YOON_ANISOTROPIC_PLASTICITY 263 TABULATED_JOHNSON_COOK_ORTHO_PLASTICITY 264 TISSUE_DISPERSED 266 EIGHT_CHAIN_RUBBER 267 PAPER 274
 CF_MICROMECHANICS 278 SHAPE_MEMORY_ALLOY 291 ANISOTROPIC_HYPERELASTIC 295 THERMAL_ORTHOTROPIC_TD T04 THERMAL_ORTHOTROPIC_TD_LC T08
 THERMAL_USER_DEFINED T11 T12 T13 T14 T15 THERMAL_CHEMICAL_REACTION_ORTHOTROPIC T17""".split())
+
+
+# 거울에서 부호를 이 도구가 바꾸지 않는 국부 좌표계(CID) 카드(미룬 일 A292) — 머리 → (CID 칸들, 개체 첫 카드에서 CID 카드까지, 개체 간격(None =
+# 카드 수가 개체마다 다르다 — 첫 개체 뒤로는 덱에 있는 CID 만 본다), 칸 너비(None = 10칸), 까닭). R16 Vol I 에서 CID 칸을 지닌 카드를 모두 훑어, 부호를
+# 바꾸는 카드(_Mover._signs 를 쓰는 곳)와 부호가 없는 카드를 뺀 나머지다. 부호가 없는 카드: 고정 플래그(*BOUNDARY_SPC, *CONSTRAINED_NODAL_RIGID_BODY_SPC,
+# *CONSTRAINED_NODE_TO_NURBS_PATCH, *MAT_RIGID CMO −1), *CONSTRAINED_INTERPOLATION(축마다의 무게), *CONTROL_REMESHING·타원체(축의 앞뒤가 같다),
+# *LOAD_VOLUME_LOSS(축마다 줄이는 몫), 재질 방향(AOPT 음수·_MCID — 직교 이방성), 출력만 돌리는 CID(*DATABASE_…·*CONTACT CID_RCF·
+# *CONSTRAINED_GENERALIZED_WELD·*INTERFACE_COMPONENT). 머리가 겹치면 긴 이름이 먼저다
+_CID_TELL = (
+    ("BOUNDARY_PRESCRIBED_ACCELEROMETER_RIGID", (1,), 1, 1, None, "가속도계 국부 성분 곡선"),
+    ("BOUNDARY_SPH_NOSLIP", (2,), 0, 1, None, "가상 속도 성분"),
+    ("CONSTRAINED_COORDINATE", (6,), 0, 1, None, "국부 좌표로 적은 점"),
+    ("CONSTRAINED_JOINT_STIFFNESS", (3, 4), 0, None, None, "돌림 각·멈춤 각과 곡선의 부호"),
+    ("CONSTRAINED_LINEAR_LOCAL", (2,), 1, 1, None, "국부 성분의 계수"),
+    ("CONSTRAINED_LOCAL", (6,), 0, 1, None, "국부 좌표로 적은 점"),
+    ("CONSTRAINED_RIGID_BODY_INSERT", (3,), 0, None, None, "끼움 방향"),
+    ("CONTROL_FORMING_PRE_BENDING_LOCAL", (0,), 1, 2, None, "굽힘 축·중심"),
+    ("DEFINE_CONTACT_VOLUME", (1,), 0, 2, None, "국부 좌표로 적은 부피"),
+    ("DEFINE_DE_INJECT", (7,), 0, None, None, "분사 면·방향"),
+    ("DEFINE_FORMING_BLANKMESH", (6,), 0, 2, None, "판이 놓이는 면·각"),
+    ("DEFINE_PLANE", (7,), 0, 2, None, "국부 좌표로 적은 점"),
+    ("DEFINE_REGION", (1,), 1, None, None, "국부 좌표로 적은 영역"),
+    ("DEFINE_SPH_ACTIVE_REGION", (5,), 0, None, None, "국부 좌표로 적은 영역"),
+    ("DEFINE_SPH_INJECTION_SIMPLIFIED", (5,), 0, None, None, "분사 면·방향"),
+    ("DEFINE_SPH_INJECTION", (2,), 0, 2, None, "분사 면·속도"),
+    ("ELEMENT_BEAM_SCAL", (2, 3), 1, 2, None, "빔 국부 축의 힘·자유도"),
+    ("ELEMENT_BEARING", (3, 5), 0, None, None, "축 둘레 돌림"),
+    ("ELEMENT_INERTIA", (2,), 0, None, 8, "관성 곱(IXY·IXZ·IYZ)"),
+    ("FREQUENCY_DOMAIN_RANDOM_VIBRATION", (7,), 0, None, None, "가진 방향"),
+    ("INITIAL_VOLUME_FRACTION_GEOMETRY", (6,), 0, None, None, "국부 좌표로 적은 상자"),
+    ("INTERFACE_LINKING_NODE_LOCAL", (0,), 1, 2, None, "국부 변위 성분"),
+    ("INTERFACE_LINKING_NODE_SET_LOCAL", (0,), 1, 2, None, "국부 변위 성분"),
+    ("LOAD_MOTION_NODE", (4, 7), 0, 1, None, "힘·변위 성분"),
+    ("LOAD_NURBS_SHELL", (0,), 1, None, None, "끄는 힘 방향"),
+    ("LOAD_SEGMENT_NONUNIFORM", (4,), 0, 3, None, "끄는 힘 방향"),
+    ("LOAD_SEGMENT_SET_NONUNIFORM", (0,), 1, 2, None, "끄는 힘 방향"),
+    ("LOAD_SEISMIC_SSI", (1,), 1, None, None, "지반 운동 성분"),
+    ("PART_MOVE", (4,), 0, 1, (8, 16, 16, 16, 8, 8), "옮기는 거리"),
+    ("PERTURBATION", (5,), 0, None, None, "국부 좌표의 흔들림"),
+    ("ALE_STRUCTURED_MESH", (4,), 1, 2, None, "국부 축으로 뽑는 격자"),
+    ("COSIM_FMI_INTERFACE", (6,), 0, None, None, "주고받는 국부 성분"),
+    ("SENSOR_DEFINE_FORCE", (4,), 0, None, None, "센서가 재는 국부 성분"),
+)
 
 
 def _mat_name(kw):
@@ -394,6 +439,8 @@ class _Mover:
         self.ortho_betas = []   # 거울에서 원문 *ELEMENT_SOLID_ORTHO 의 BETA 꼴 카드 4 — 재질을 다 읽은 뒤 mirror_angles 가 본다(A140)
         # 선형 부분이 항등(평행 이동만) — 방향 칸은 바뀌지 않는다(DROP 원점 이동·TRANSFORM Translation, 미룬 일 A155)
         self.trans_only = all(M.A[i][j] == (1.0 if i == j else 0.0) for i in range(3) for j in range(3))
+        self.red = {}       # 거울에서 국부 좌표계(CID)로 적은 부호를 바꾸지 못한 키워드 → 까닭 목록(미룬 일 A292)
+        self._flips = None  # CID → 거울상의 반대로 서는 국부 축(0 x·1 y·2 z) 또는 None(셀 수 없다)
 
     def done(self, kw):
         self.moved[kw] = self.moved.get(kw, 0) + 1
@@ -403,6 +450,92 @@ class _Mover:
         reasons = self.left.setdefault(kw, [])
         if why not in reasons:
             reasons.append(why)
+
+    # ── 거울과 국부 좌표계(미룬 일 A292) ──────────────────────────────────────────────────────────────────────────────────────
+    # LS-DYNA 좌표계는 늘 오른손이다 — 두 축은 거울상을 따라가지만 외적으로 세우는 마지막 축은 거울상의 반대로 선다(R16 17-67: z = x × ȳ, DIR 이
+    # Y·Z 면 차례를 돌린다 — 뒤집히는 축은 점·CIDL·_VECTOR·_NODES DIR X 의 z, DIR Y 의 x, DIR Z 의 y). 그래서 CID·ICID 로 적은 성분은 거울에서
+    # 덱 그대로 두면 거울상이 아니다. 뒤집힌 축을 f 라 하면(전역 거울 M, 국부 축 e'ₖ = M·eₖ, e'_f = −M·e_f)
+    #   극성 벡터(힘·병진 속도·가속도·두 점 벡터) v' = M·v     → f 성분만 부호가 바뀐다
+    #   축성 벡터(모멘트·돌림 속도)              w' = −M·w     → f 가 아닌 두 성분만 부호가 바뀐다
+    # 거울이 아니면(거울 두 번 포함) 좌표계가 그대로 따라가 아무 칸도 바꾸지 않는다.
+    def tell(self, kw, why):
+        reasons = self.red.setdefault(kw, [])
+        if why not in reasons:
+            reasons.append(why)
+
+    def _flip_axis(self, cid):
+        """거울에서 반대로 서는 국부 축 — 덱에 없는 CID·축을 셀 수 없는 좌표계는 None."""
+        if self._flips is None:
+            systems = getattr(getattr(self.imp, "defineManager", None), "defineCoordinateSystems", None) or {}
+            self._flips = {int(c): 2 for c in systems}
+            self._flips.update({c: 2 for c in self._raw_frames("DEFINE_COORDINATE_VECTOR")})
+            for c, (ids, first) in self._raw_frames("DEFINE_COORDINATE_NODES").items():
+                self._flips[c] = None if first is None or any(self.dk.node_xyz(n) is None for n in ids) else (first + 2) % 3
+        return self._flips.get(int(cid))
+
+    def _signs(self, kw, cid):
+        """CID 로 적은 성분에 곱할 부호 (극성 [x y z], 축성 [x y z]) — 거울이 아니거나 전역(CID 0)이면 None, 부호를 정할 수 없으면 🔴 와 None."""
+        cid = int(cid or 0)
+        if self.M.dsign > 0 or cid == 0:
+            return None
+        f = self._flip_axis(cid)
+        if f is None or not self.M.sim:
+            self.tell(kw, f"CID {cid} — " + ("좌표계의 축을 덱에서 셀 수 없다(없는 번호·절점, _IGES, 모르는 DIR)" if f is None else
+                                             "축마다 다른 배율이라 국부 성분을 정할 수 없다"))
+            return None
+        pol = [-1.0 if k == f else 1.0 for k in range(3)]
+        return pol, [-x for x in pol]
+
+    def _flip6(self, kw, cid, v):
+        """CID 로 적은 여섯 성분 [병진 셋, 돌림 셋] → 거울 뒤 값 또는 None(그대로)."""
+        s = self._signs(kw, cid)
+        return None if s is None else [a * b + 0.0 for a, b in zip(v, s[0] + s[1])]   # + 0.0: −0.0 을 0.0 으로
+
+    def _flip_sf(self, kw, cid, dof, sf):
+        """CID 로 적은 DOF 1·2·3(병진)·5·6·7(돌림)의 거울 뒤 SF 또는 None(그대로) — 빈칸·0 은 기본값 1.0. 팔로워 4·8 은 CID 를 쓰지 않는다."""
+        a = abs(int(dof or 0))
+        s = self._signs(kw, cid) if a in (1, 2, 3, 5, 6, 7) else None
+        return None if s is None or s[a >= 5][(a - 1) % 4] > 0 else -(float(sf or 0.0) or 1.0)
+
+    def cid_tell(self):
+        """거울에서 이 도구가 부호를 바꾸지 않는 국부 좌표계 카드(_CID_TELL)를 🔴 로 — 예전엔 말없이 그대로 두었다."""
+        dk, interpreted = self.dk, getattr(self.imp, "keywordInterpreted", {}) or {}
+        self._flip_axis(0)
+        iges = {dk.int(dk.fields(l[-2], fmt, 1)[0], 0) for kw in dk.raw if kw.startswith("DEFINE_COORDINATE_SYSTEM_IGES")
+                for l, fmt in dk.blocks(kw) if len(l) > 1}
+        for kw in dk.raw:
+            if interpreted.get(kw, False) or kw.startswith("ALE_STRUCTURED_MESH_"):   # _VOLUME_FILLING 등은 CID 칸이 없거나 부호가 없다
+                continue
+            if kw.startswith("BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL"):
+                self.tell(kw, "강체 국부 좌표계(*MAT_RIGID LCO·구속 강체 CID, 없으면 관성 주축)의 DOF")
+                continue
+            row = next((r for r in _CID_TELL if kw.startswith(r[0])), None)
+            if row is None:
+                continue
+            head, cols, first, step, widths, why = row
+            if isinstance(widths, int):
+                widths = [widths] * 8
+            tok, seen = _tokens(kw, head), []
+            for lines, fmt in dk.blocks(kw, keep_blank=True):
+                at = first + bool(tok & {"ID", "TITLE"})
+                size = None if step is None else step + (step > 1 and bool(tok & {"ID", "TITLE"}))
+                for j in range(at, len(lines)):
+                    if size and (j - at) % size:
+                        continue
+                    c = dk.fields(lines[j], fmt, 8, widths=widths)
+                    for k in cols:
+                        cid = dk.int(c[k], 0) if k < len(c) else 0
+                        if cid > 0 and cid not in seen and (size or j == at or cid in self._flips or cid in iges):
+                            seen.append(cid)
+            if seen:
+                self.tell(kw, f"CID {', '.join(map(str, seen))} — {why}")
+        for sec in list((getattr(getattr(self.imp, "sectionManager", None), "sections", None) or {}).values()):
+            if type(sec).__name__ != "KooSectionBeam" or int(getattr(sec, "elform", 0) or 0) != 6:
+                continue
+            cards = getattr(sec, "raw_cards", None)
+            cid = (dk.int(dk.fields(str(cards[1]), None, 8)[2], 0) if len(cards) > 1 else 0) if cards else int(float((sec.options + [0] * 3)[2] or 0))
+            if cid > 0:
+                self.tell("SECTION_BEAM", f"CID {cid} — 단면 {sec.id} 이산 빔의 국부 축(당김과 누름이 다른 곡선·처음 힘)")
 
     # ── *DEFINE_BOX(_TITLE) — 전역 축에 나란한 상자(두 모서리 점) ─────────────────────────────────────────────────────────
     def box(self, kw, title):
@@ -606,7 +739,8 @@ class _Mover:
         if M.dsign < 0:
             print(f"  🔴 거울: CIDL 로 정한 좌표계 {', '.join(str(c.cid) for c in children)} 의 국부 z 축은 거울상으로 나타낼 수 없다 — LS-DYNA 는 z 를 "
                   f"x × y(오른손)로 세워 거울상의 반대쪽이 된다(원점·국부 x·y 축은 거울상 자리, CIDL 없는 좌표계도 같다). 이 좌표계로 국부 z "
-                  f"방향이나 국부 x·y 둘레 돌림을 적은 카드(처방 운동·하중·초기 속도 등)는 부호를 확인할 것")
+                  f"방향이나 국부 x·y 둘레 돌림을 적은 카드는 부호가 바뀐다 — 하중·초기 속도·*DEFINE_VECTOR·관성은 KMM 이 바꿨고, 바꾸지 못한 카드는 "
+                  f"아래에 따로 알린다")
 
     def _raw_frames(self, head):
         """원문 *DEFINE_COORDINATE_VECTOR(_TITLE) → {CID: (x 축 벡터, xy 벡터)} · *DEFINE_COORDINATE_NODES(_TITLE) → {CID: ([N1, N2, N3], 첫 축
@@ -637,8 +771,12 @@ class _Mover:
             for e in ents:
                 j = e[title]
                 c = dk.fields(lines[j], fmt, 8)
-                if not coord and dk.int(c[7], 0) != 0:
-                    continue   # CID 국부 좌표 — 좌표계가 따라간다
+                if not coord and dk.int(c[7], 0) != 0:   # CID 국부 좌표 — 좌표계가 따라간다. 거울이면 뒤집힌 축의 성분만 부호(미룬 일 A292)
+                    s = self._signs(kw, dk.int(c[7], 0))
+                    if s is not None:
+                        self.ed.put(block, pos, lines, j, fmt, {i: dk.num(c[i], 0.0) * s[0][(i - 1) % 3] for i in range(1, 7)})
+                        self.done(kw)
+                    continue
                 a, b = [dk.num(c[i], 0.0) for i in (1, 2, 3)], [dk.num(c[i], 0.0) for i in (4, 5, 6)]
                 # 방향이라 평행 이동은 쓰지 않는다 — *DEFINE_VECTOR 의 두 점·*DEFINE_COORDINATE_VECTOR 의 두 벡터를 선형 부분으로
                 if M.sim:
@@ -800,9 +938,11 @@ class _Mover:
                 self.ed.put(block, pos, lines, j, fmt, {0: p[0], 1: p[1], 2: p[2]})
             if j + 1 < len(lines):
                 t = _fields_f(dk, lines[j + 1], fmt, 6)
-                if ircs == 1:   # 국부 축(카드 6) 기준 텐서 — 축을 돌리고, 거울이면 국부 z 가 뒤집혀 IXZ·IYZ 부호가 바뀐다
+                if ircs == 1:   # 국부 축(카드 6) 기준 텐서 — 축을 돌리고, 거울이면 뒤집힌 국부 축(카드 6 두 벡터는 z)과 다른 축의 관성 곱 부호가 바뀐다
+                    cid2 = dk.int(dk.fields(lines[j + 3], fmt, 7)[6], 0) if j + 3 < len(lines) else 0
                     if M.detQ < 0:
-                        self.ed.put(block, pos, lines, j + 1, fmt, {2: -t[2], 4: -t[4]})
+                        s = (self._signs(kw, cid2) or ([1.0, 1.0, -1.0],))[0]   # CID2 가 _NODES DIR Y·Z 면 x·y(A292)
+                        self.ed.put(block, pos, lines, j + 1, fmt, {1: s[0] * s[1] * t[1], 2: s[0] * s[2] * t[2], 4: s[1] * s[2] * t[4]})
                     if j + 3 < len(lines):
                         ax = dk.fields(lines[j + 3], fmt, 7)
                         if dk.int(ax[6], 0) == 0:   # CID2 가 있으면 좌표계가 따라간다
@@ -963,13 +1103,18 @@ class _Mover:
                 iv.VX, iv.VY, iv.VZ = _mv(M.Q, vel)
                 if not nodes_axis:
                     iv.NX, iv.NY, iv.NZ = [M.detQ * a + 0.0 for a in _mv(M.Q, axis)]   # + 0.0: −0.0 을 0.0 으로
+            new = self._flip6(kw, iv.ICID, vel + axis) if local else None   # 거울 — 국부 성분의 부호(미룬 일 A292), 회전축은 OMEGA 와 곱한 축성 벡터
+            if new is not None:
+                iv.VX, iv.VY, iv.VZ = new[:3]
+                if not nodes_axis:
+                    iv.NX, iv.NY, iv.NZ = new[3:]
             self.done(kw)
 
 
     # ── 방향 칸(미룬 일 A90) ─────────────────────────────────────────────────────────────────────────────────────────────
     # 벡터 칸은 방향 규칙(닮음일 때 병진 Q·v, 돌림 — 유사 벡터 — det(Q)·Q·w, 축마다 다른 배율이면 그대로 + ⚠️), DOF 꼴 칸(축 번호·고정 플래그)은
     # 그 축이 다시 전역 축으로 갈 때만 바꾸고(90° 배수 회전·좌표 평면 거울·배율, 또 그 축을 도는 회전) 아니면 그대로 + ⚠️(종료 코드 0 —
-    # 지금 rc 0 인 덱을 새로 멈추지 않는다). 국부 좌표계(CID·ICID)로 적은 칸은 그 좌표계가 따라가 그대로 둔다.
+    # 지금 rc 0 인 덱을 새로 멈추지 않는다). 국부 좌표계(CID·ICID)로 적은 칸은 그 좌표계가 따라가 그대로 둔다(거울이면 부호만 — A292).
     _DOF_WHY = "90° 배수가 아닌 회전 — DOF 축·고정 축이 다시 전역 축으로 가지 않는다"
 
     def _turn(self, kw, trans, rot=()):
@@ -1023,18 +1168,23 @@ class _Mover:
                 out[base + j] = 1
         return out if out != f else None
 
-    # 해석한 *INITIAL_VELOCITY·_NODE — 병진·돌림 속도(ICID 국부 좌표면 그대로 — R16: *INCLUDE_TRANSFORM 도 돌리지 않는다)
+    # 해석한 *INITIAL_VELOCITY·_NODE — 병진·돌림 속도(ICID 국부 좌표면 거울에서 부호만 — R16: *INCLUDE_TRANSFORM 도 돌리지 않는다)
     def velocities(self):
         from KooCAEManager.KooInitial import KooInitialVelocity, KooInitialVelocityNode
         for iv in self.imp.initialManager.inits.values():
             if isinstance(iv, KooInitialVelocity):
-                if int(iv.icid or 0) != 0:
-                    continue
                 cards = [("Vx", "Vy", "Vz", "Vxr", "Vyr", "Vzr")]
                 if int(iv.nsidex or 0) > 0:
                     cards.append(("Vxe", "Vye", "Vze", "Vxre", "Vyre", "Vzre"))
                 for names in cards:
                     v = [float(getattr(iv, a)) for a in names]
+                    if int(iv.icid or 0) != 0:   # 국부 좌표 — 거울이면 부호만(미룬 일 A292)
+                        new = self._flip6("INITIAL_VELOCITY", iv.icid, v)
+                        if new is not None:
+                            for a, x in zip(names, new):
+                                setattr(iv, a, x)
+                            self.done("INITIAL_VELOCITY")
+                        continue
                     r = self._turn("INITIAL_VELOCITY", v[:3], v[3:])
                     if r is not None:
                         for a, x in zip(names, r[0] + r[1]):
@@ -1042,17 +1192,19 @@ class _Mover:
                         self.done("INITIAL_VELOCITY")
             elif isinstance(iv, KooInitialVelocityNode):
                 for i in range(len(iv.nodes)):
-                    if int(iv.icids[i] or 0) != 0:
-                        continue
                     v = [float(x[i]) for x in (iv.Vxs, iv.Vys, iv.Vzs, iv.Vxrs, iv.Vyrs, iv.Vzrs)]
-                    r = self._turn("INITIAL_VELOCITY_NODE", v[:3], v[3:])
+                    if int(iv.icids[i] or 0) != 0:   # 국부 좌표 — 거울이면 부호만(미룬 일 A292)
+                        new = self._flip6("INITIAL_VELOCITY_NODE", iv.icids[i], v)
+                        r = None if new is None else (new[:3], new[3:])
+                    else:
+                        r = self._turn("INITIAL_VELOCITY_NODE", v[:3], v[3:])
                     if r is not None:
                         for lst, x in zip((iv.Vxs, iv.Vys, iv.Vzs, iv.Vxrs, iv.Vyrs, iv.Vzrs), r[0] + r[1]):
                             lst[i] = x
                         self.done("INITIAL_VELOCITY_NODE")
 
     # 해석한 하중 — *LOAD_NODE_POINT 힘(DOF 1·2·3 — 성분마다 줄이라 어떤 회전에도 같은 곡선의 줄로 정확히 옮긴다), *LOAD_BODY_VECTOR(벡터),
-    # *LOAD_BODY_X·Y·Z(축 — 축이 전역 축으로 갈 때만 이름·SF 부호), *LOAD_BODY_RX·RY·RZ(돌림 축·회전 중심 점). CID 국부 좌표면 그대로
+    # *LOAD_BODY_X·Y·Z(축 — 축이 전역 축으로 갈 때만 이름·SF 부호), *LOAD_BODY_RX·RY·RZ(돌림 축·회전 중심 점). CID 국부 좌표면 거울에서 부호만
     def loads(self):
         from KooCAEManager import KooLoad as L
         M, lm = self.M, self.imp.loadManager
@@ -1064,11 +1216,30 @@ class _Mover:
                     tol = 1e-12 * max(abs(x) for x in f) if any(f) else 0.0
                     ld.fx, ld.fy, ld.fz = [0.0 if abs(x) <= tol else x for x in r[0]]
                     self.done("LOAD_NODE_POINT")
+            elif isinstance(ld, L.KooLoadNodalPoint):   # CID 국부 좌표 — 거울이면 부호만(미룬 일 A292)
+                new = self._flip6("LOAD_NODE_POINT", ld.cid, [float(ld.fx), float(ld.fy), float(ld.fz), 0.0, 0.0, 0.0])
+                if new is not None:
+                    ld.fx, ld.fy, ld.fz = new[:3]
+                    self.done("LOAD_NODE_POINT")
         cls = {"X": L.KooLoadBodyX, "Y": L.KooLoadBodyY, "Z": L.KooLoadBodyZ, "RX": L.KooLoadBodyRX, "RY": L.KooLoadBodyRY,
                "RZ": L.KooLoadBodyRZ}
         names = {v: k for k, v in cls.items()}
         for i, ld in enumerate(lm.bodyLoads):
-            if int(getattr(ld, "cid", 0) or 0) != 0:
+            if int(getattr(ld, "cid", 0) or 0) != 0:   # CID 국부 좌표 — 거울이면 부호만(미룬 일 A292)
+                if isinstance(ld, L.KooLoadBodyVector):
+                    new = self._flip6("LOAD_BODY_VECTOR", ld.cid, [float(ld.fx), float(ld.fy), float(ld.fz), 0.0, 0.0, 0.0])
+                    if new is not None:
+                        ld.fx, ld.fy, ld.fz = new[:3]
+                        self.done("LOAD_BODY_VECTOR")
+                elif type(ld) in names:
+                    key = names[type(ld)]
+                    kw, rot = "LOAD_BODY_" + key, key.startswith("R")
+                    sf = self._flip_sf(kw, ld.cid, "XYZ".index(key[-1]) + (5 if rot else 1), ld.sf)
+                    if sf is not None:
+                        ld.sf = sf
+                        self.done(kw)
+                    if rot and M.dsign < 0 and any(float(x or 0.0) for x in (ld.xc, ld.yc, ld.zc)):
+                        self.tell(kw, f"CID {ld.cid} — 회전 중심(XC YC ZC)이 CID 기준인지 R16 이 적지 않아 덱 그대로 두었다")
                 continue
             if isinstance(ld, L.KooLoadBodyVector):
                 v = [float(ld.fx), float(ld.fy), float(ld.fz)]
@@ -1149,6 +1320,13 @@ class _Mover:
                         self._put_int(block, pos, lines, j, fmt, {1: r[0]})
                         if r[1] != sf:
                             self.ed.put(block, pos, lines, j, fmt, {3: r[1]})
+                        self.done(kw)
+                else:   # CID 국부 좌표 — 거울이면 SF 부호만(미룬 일 A292)
+                    sf = self._flip_sf(kw, dk.int(c[4], 0), dk.int(c[1], 0), dk.num(c[3], 0.0))
+                    if sf is not None and once:
+                        self.tell(kw, f"CID {dk.int(c[4], 0)} — SF 를 쓰지 않는 꼴(부호는 LCID 함수·LCIDSF 곡선에 있다)")
+                    elif sf is not None:
+                        self.ed.put(block, pos, lines, j, fmt, {3: sf})
                         self.done(kw)
                 j += 2 if once else 1
 
@@ -1235,7 +1413,7 @@ class _Mover:
                 self.done(kw)
 
     # 원문 *LOAD_BODY_GENERALIZED(_SET_NODE·_SET_PART) — 카드 1(N1/SID N2 LCID DRLCID XC YC ZC — 회전 중심 점), 카드 2(AX AY AZ 가속도 ·
-    # OMX OMY OMZ 각속도 — 유사 벡터 · CID ANGTYP). CID 가 있으면 그 국부 좌표계로 적은 칸이라 그대로
+    # OMX OMY OMZ 각속도 — 유사 벡터 · CID ANGTYP). CID 가 있으면 그 국부 좌표계로 적은 칸이라 거울에서 부호만
     def load_body_generalized(self, kw):
         M, dk = self.M, self.dk
         groups = _groups(dk, kw, 2, 0)
@@ -1244,9 +1422,21 @@ class _Mover:
         for lines, fmt, block, pos, ents in groups:
             for j1, j2 in ents:
                 c2 = dk.fields(lines[j2], fmt, 8)
-                if dk.int(c2[6], 0) != 0:
-                    continue
                 v = [dk.num(x, 0.0) for x in c2[0:6]]
+                if dk.int(c2[6], 0) != 0:   # CID 국부 좌표 — 거울이면 성분 부호와 국부 좌표로 적은 회전 중심(R16 33-32, 미룬 일 A292)
+                    cid = dk.int(c2[6], 0)
+                    new = self._flip6(kw, cid, v)
+                    if new is None:
+                        continue
+                    self.ed.put(block, pos, lines, j2, fmt, {i: x for i, x in enumerate(new)})
+                    p = _fields_f(dk, lines[j1], fmt, 7)[4:7]
+                    if any(M.b) and cid in self._raw_frames("DEFINE_COORDINATE_VECTOR"):
+                        if any(v[3:6]):   # 회전 중심은 돌림에만 쓴다
+                            self.tell(kw, f"CID {cid} — 원점이 (0,0,0) 에 남는 *DEFINE_COORDINATE_VECTOR 라 회전 중심(XC YC ZC)을 옮기지 않았다")
+                    else:
+                        self.ed.put(block, pos, lines, j1, fmt, {4 + k: M.s * x * s for k, (x, s) in enumerate(zip(p, self._signs(kw, cid)[0]))})
+                    self.done(kw)
+                    continue
                 r = self._turn(kw, v[0:3], v[3:6])
                 p = M.pt(_fields_f(dk, lines[j1], fmt, 7)[4:7])
                 self.ed.put(block, pos, lines, j1, fmt, {4: p[0], 5: p[1], 6: p[2]})
@@ -1260,10 +1450,12 @@ class _Mover:
         for lines, fmt, block, pos in list(dk.blocks(kw, where=True)):
             for j in range(len(lines)):
                 c = dk.fields(lines[j], fmt, 8)
-                if dk.int(c[7], 0) != 0:
-                    continue
                 v = [dk.num(x, 0.0) for x in c[1:7]]
-                r = self._turn(kw, v[0:3], v[3:6])
+                if dk.int(c[7], 0) != 0:   # 국부 좌표 — 거울이면 부호만(미룬 일 A292)
+                    new = self._flip6(kw, dk.int(c[7], 0), v)
+                    r = None if new is None else (new[:3], new[3:])
+                else:
+                    r = self._turn(kw, v[0:3], v[3:6])
                 if r is not None:
                     self.ed.put(block, pos, lines, j, fmt, {1 + i: x for i, x in enumerate(r[0] + r[1])})
                     self.done(kw)
@@ -1862,8 +2054,12 @@ def move_coord_cards(imp, aff, label="TRANSFORM"):
     mv.mat_interpreted()   # 해석해 원문 글로 쓰는 재질의 AOPT 방향 칸(미룬 일 A125)
     if M.dsign < 0:
         mv.mirror_angles()     # 거울의 셸·두꺼운 셸 층 각·요소 BETA — 재질 기준축을 보고(위 두 줄이 matrec 을 채운다, 미룬 일 A140)
+        mv.cid_tell()          # 국부 좌표계(CID)로 적었는데 이 도구가 부호를 바꾸지 않는 카드(미룬 일 A292)
     if mv.moved:
         print(f"  {label}: 좌표·방향 카드도 같이 옮겼다 — " + ", ".join(f"*{k} {n}개" for k, n in mv.moved.items()))
+    if mv.red:
+        print(f"  🔴 {label} 거울: 다음 카드는 국부 좌표계(CID)로 적은 방향·점의 부호를 바꾸지 못했다 — LS-DYNA 좌표계는 늘 오른손이라 거울상의 한 축(보통 "
+              f"국부 z)이 반대로 선다. 덱에서 부호를 확인할 것: " + "; ".join(f"*{k}({' / '.join(whys)})" for k, whys in mv.red.items()))
     if mv.left:
         print(f"  ⚠️ {label}: 다음 좌표·방향 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
               + "; ".join(f"*{k}({len(raw.get(k) or []) or '-'}) — {' / '.join(whys)}" for k, whys in mv.left.items()))
