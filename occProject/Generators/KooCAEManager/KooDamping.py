@@ -4,7 +4,7 @@ from KooCAEManager.KooDefine import _keep10, _keep10_text   # 덱 값을 지키�
 
 def _fmt_dyna_float(val, width=10):
     """LS-DYNA 호환 실수 출력. 작은 값은 지수 표기, 일반 값은 고정 소수점. 그 글이 값을 잃으면(0.12345 → 0.1235, 1.2345E-5 →
-    1.23E-05) 10칸에 값이 정확히 담기는 표기로 덱 값을 지킨다 — 담기지 않는 값은 예전 글 그대로(미룬 일 A13)."""
+    1.23E-05) 10칸에서 값에 더 가까운 표기로 값을 지킨다(미룬 일 A13, 셈한 값도 — 사용자 결정 B46)."""
     if val == 0.0:
         return format(0.0, f">{width}.1f")
     abs_val = abs(val)

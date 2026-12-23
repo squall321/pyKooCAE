@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from KooCAEManager.KooOperator import KooDynaFloat, KooDynaInt, KooDynaString
-from KooCAEManager.KooDefine import _real10   # SF 1.0E-4 를 >10.3f 로 쓰면 0.000 → LS-DYNA 기본값 1(하중 10⁴ 배)
+from KooCAEManager.KooDefine import _real10, _keep10   # SF 1.0E-4 를 >10.3f 로 쓰면 0.000 → LS-DYNA 기본값 1(하중 10⁴ 배)
 
 
 def _e10(v):
@@ -176,9 +176,9 @@ class KooLoadBodyParts:
         stream.write(format(0.0, ">10.4e"))
         stream.write("\n")
         stream.write("$#      AX        AY        AZ       OMX       OMY       OMZ       CID    ANGTYP\n")
-        stream.write(format(ax, ">10.4e"))
-        stream.write(format(ay, ">10.4e"))
-        stream.write(format(az, ">10.4e"))
+        stream.write(_keep10(ax, ">10.4e"))   # KMM 이 셈한 파트별 SF — 10칸이 담는 만큼(사용자 결정 B46)
+        stream.write(_keep10(ay, ">10.4e"))
+        stream.write(_keep10(az, ">10.4e"))
         stream.write(format(0.0, ">10.4e"))
         stream.write(format(0.0, ">10.4e"))
         stream.write(format(0.0, ">10.4e"))
@@ -210,7 +210,7 @@ class KooLoadThermalVariable:
         stream.write(format(int(self.boxid), ">10"))
         stream.write("\n")
         stream.write("$#      ts        tb      lcid\n")
-        stream.write(format(float(self.ts), ">10.3e"))
+        stream.write(_keep10(float(self.ts), ">10.3e"))   # 목표 − 기준 온도(셈한 값, B46)
         stream.write(format(float(self.tb), ">10.3e"))
         stream.write(format(int(self.lcid), ">10"))
         stream.write("\n")
@@ -244,7 +244,7 @@ class KooLoadHeatGenerationSetSolid:
         stream.write("$#     sid      lcid      mult    wblcid    cblcid    tblcid\n")
         stream.write(format(int(self.sid), ">10"))
         stream.write(format(int(self.lcid), ">10"))
-        stream.write(format(float(self.mult), ">10.3e"))
+        stream.write(_keep10(float(self.mult), ">10.3e"))   # q = 전력/부피(셈한 값, B46)
         stream.write(format(int(self.wblcid), ">10"))
         stream.write(format(int(self.cblcid), ">10"))
         stream.write(format(int(self.tblcid), ">10"))

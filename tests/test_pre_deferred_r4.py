@@ -18,7 +18,8 @@
          파트에 원문 줄로 붙여 기록기가 제목 다음에 그대로, 층 두께는 _keep10(A13 규칙)
   [A13]  남은 >10.3f·>10.3e(와 같은 계열 >10.4e·>10.4f·감쇠 _fmt_dyna_float) 실수 칸 — 덱 값이 오는 칸만 KooDefine._keep10 으로:
          예전 꼴이 값을 담으면 예전 바이트, 아니면 10칸에 값이 정확히 담기는 표기(덱 값은 늘 담긴다), 그래도 안 담기는 값(KMM 이 셈한
-         값)은 예전 꼴 — DROP·DWI·VIB 의 셈한 출력은 바이트 그대로. 칸 표(읽은 길 → 덱 값이 오는가 → 결정):
+         값)은 예전 꼴 — DROP·DWI·VIB 의 셈한 출력은 바이트 그대로. 🔴 v146 부터는 셈한 값도 10칸이 담는 만큼 쓴다(사용자 결정 B46 —
+         tests/test_v146_w3.py, 아래 표에서 VIB BODY_PARTS·THERMAL_VARIABLE TS·HEAT_GENERATION MULT 도). 칸 표(읽은 길 → 덱 값이 오는가 → 결정):
            감쇠 GLOBAL·PART_MASS(_SET)·PART_STIFFNESS(_SET) ST·SR·VALDMP·SF·COEF ......... 덱 + DROP COEF 0.01 ............. 고침
            제어 OUTPUT·SHELL·SOLID·BULK_VISCOSITY·TERMINATION·TIMESTEP·HOURGLASS·DR·CONTACT, DB ASCII(RBDOUT 포함)·NODOUT·BINARY
              DT·OPTION1·DTCYCL ... 덱(안 바뀐 칸은 덱 글 되살리기 KooDeckEcho — 남은 결함 A1 — 가 덱 글 그대로 쓴다) + DROP 옵션
@@ -49,8 +50,8 @@
 수정 전 코드로 볼 때: KMM_GEN=<옛 occProject/Generators> … (기준 나무 /data/koopark/Test_pre_deferred_20261128/gen_r4base)
 컴파일본: KMM_BIN=<KooMeshModifier 실행 파일> …(함수 단위 판정은 건너뜀)
 """
+import math
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -336,14 +337,14 @@ def a13_initial():
               ("*INITIAL_VELOCITY_GENERATION", 0, 1, 3, 0.57735, 10)]
     bad, t, log = a13_run("a13_initial", extra, expect)
     check("[A13] 초기 조건 칸 — 덱 값 그대로(예전 -1.235e+03·1.235e+01·1.2346·0.577 …)", not bad, f"{bad}")
-    # 지킴: KMM 이 셈한 값(DROP 의 √(2gh) 낙하 속도 — 10칸에 정확히 담기지 않는다)은 예전 꼴(>10.3e) 그대로
+    # KMM 이 셈한 값(DROP 의 √(2gh) 낙하 속도)도 10칸이 담는 만큼 — v145 까지는 예전 꼴(>10.3e, 유효숫자 4자리)이었다(사용자 결정 B46)
     d, rc, log = R.run("a13_initial_drop", {"model.k": R.cube_deck()}, drop_opt())
     ds = R.dropsets(d)
     iv = P5.rows(ds[0], "*INITIAL_VELOCITY") if ds else []
     vel = cells(iv[0][1]) if iv and len(iv[0]) > 1 else []
-    check("[A13] 지킴: DROP 의 셈한 낙하 속도는 예전 꼴 그대로(칸마다 x.xxxe±yy)",
-          rc == 0 and len(vel) >= 3 and all(re.fullmatch(r"-?\d\.\d{3}e[+-]\d\d", v) for v in vel[:3])
-          and any(abs(float(v)) > 1.0 for v in vel[:3]), f"rc={rc} {iv} " + log[-300:])
+    check("[A13] DROP 의 셈한 낙하 속도는 10칸이 담는 만큼(√(2·9810·100) = 1400.7141, 예전 1.401e+03 — B46)",
+          rc == 0 and len(vel) >= 3 and abs(math.hypot(*(float(v) for v in vel[:3])) / math.sqrt(2 * 9810.0 * 100) - 1) < 1e-7,
+          f"rc={rc} {iv} " + log[-300:])
 
 
 def a13_constrained():

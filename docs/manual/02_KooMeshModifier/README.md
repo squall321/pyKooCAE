@@ -239,6 +239,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   (`1.300e-09`), 넘는 값은 10칸 최대 정밀도로 쓴다(0.12345 그대로) — 운영의 「VISCOELASTIC 3자리」는 값이 4자리에 꼭 맞는 경우였다. 키워드
   객체 경로(`KooDynaKeyword` `MatViscoelasticTitle.AddMatViscoelasticTitle`)에 남아 있던 `%10.3e` 고정도 같은 규칙으로 바꿨다. 맨
   `*MAT_VISCOELASTIC` 은 예전처럼 `*MAT_VISCOELASTIC_TITLE` 로 나간다(폼 재질과 같은 규칙).
+- **셈하거나 돌린 값의 자릿수(2026-12-23, 미룬 일 B46)**: KMM 이 셈해 쓰는 값 — DROP·DWI 낙하 속도 √(2gh)·강체 회전 OMEGA·축, TRANSFORM·DROP
+  이 돌린 `*INITIAL_VELOCITY`(`_NODE`·`_GENERATION`), 각도별 ENDTIM, 진동 SF(계수/질량), 발열 MULT, 온도 부하 TS — 도 10칸이 담는 만큼
+  쓴다(√(2·9810·100) → `-1400.7141`, 예전 `-1.401e+03` — 상대 오차 최대 5e-4). 예전 글이 값을 그대로 담으면(250.5 → `2.505e+02`) 예전
+  글 그대로다. 사용자가 적은 값의 칸은 바꾸지 않았다.
 - **새 키를 읽었다는 표식(2026-12-14)**: `KeepDeckDatabase`·`KeepDeckEndTime`(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·
   WEAK_COUPLING)·`ImpactorElform`·`ImpactorRigidBody`·`D3plotDt`(DROP_WEIGHT_IMPACT_TEST)를 읽고 적용하면 로그에 `[키 이름]` 이 든 줄을
   한 번 찍는다(`EndTimeTable`·`RigidAngularVelocity` 의 `[…]` 줄과 같은 꼴) — KooChainRun 이 스텝 설정에 그 키를 썼는데 KMM 출력에

@@ -4,11 +4,15 @@
       KMM_GEN=<다른 나무의 occProject/Generators> 그 나무의 소스로 · KMM_BIN=<KooMeshModifier 실행 파일> 컴파일본으로 돈다
 LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM 을 돌리고, 출력 덱을 이 파일이 R16 규칙·닫힌 식으로 다시 셈해 견준다.
 
+  [B46] KMM 이 셈하거나 돌린 값(DROP 의 √(2gh)·강체 회전 OMEGA, TRANSFORM 이 돌린 *INITIAL_VELOCITY·_NODE·_GENERATION, 종료 시간 표의 ENDTIM,
+        VIBRATION_LOAD 의 파트별 SF, THERMAL_LOAD 의 발열 q·온도 차)이 유효숫자 4자리(10.3e)로 나갔다 → 10칸이 담는 만큼. 덱 값·4자리에 꼭
+        맞는 값은 예전 바이트
   [B36] *MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 0 으로 썼다(인장 절단 응력 0 인 폼) → R16 기본값 1e20·1·0.05·1(Vol II 2-437)
 """
 import math
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -66,7 +70,102 @@ def b36():
           and "         2 4.000e-11 2.000e+01        10 2.000e+05 7.500e-01 1.250e-01 1.000e-01" in t0.splitlines(), rows(t0, "*MAT_LOW_DENSITY_FOAM_TITLE"))
 
 
-SECTIONS = [("B36", b36)]
+# ── [B46] ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def trans(*lines):
+    return R.TRANS.replace("Translation,0,0,0", "\n".join(lines))
+
+
+def vec_near(got, want, tol):
+    """벡터 got 이 want 와 |want| 의 tol 배 안에서 같은가."""
+    n = math.sqrt(sum(w * w for w in want)) or 1.0
+    return len(got) == len(want) and all(abs(g - w) <= tol * n for g, w in zip(got, want))
+
+
+def fl(line, n=8):
+    return [float(c or 0) for c in cells(line, n)]
+
+
+def b46():
+    print("[B46] 셈하거나 돌린 값의 자릿수 — 10칸이 담는 만큼(닫힌 식과 견줌, 상대 1e-6)")
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    rot = lambda v: [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]]   # noqa: E731 — z 축 30°
+    deck = R.cube_deck("*SET_NODE_LIST\n" + f10(1) + f10(1, 2, 3, 4)
+                       + "*INITIAL_VELOCITY\n" + f10(1) + f10("1234.5", "77.7", "-3.25", "10.5", "0.0", "2.0")
+                       + "*INITIAL_VELOCITY_NODE\n" + f10(5, "0.0123", "0.0", "0.0", 0, 0, 0, 0)
+                       + "*INITIAL_VELOCITY_GENERATION\n" + f10(1, 2, "250.5", "1234.5", "77.7", "-3.25", 0, 0)
+                       + f10("1.5", "0.25", "0.5", "1.0", "0.0", "0.0", 0, 0))
+    d, rc, log = R.run("b46_rot", {"model.k": deck}, trans("Rotation,0,0,30"))
+    t = R.read(d, "model_trans.k")
+    iv, nd, ig = rows(t, "*INITIAL_VELOCITY"), rows(t, "*INITIAL_VELOCITY_NODE"), rows(t, "*INITIAL_VELOCITY_GENERATION")
+    v = rot([1234.5, 77.7, -3.25])
+    ok = rc == 0 and len(iv) >= 2 and nd and len(ig) >= 2
+    check("TRANSFORM 30°: *INITIAL_VELOCITY 병진·돌림", ok and vec_near(fl(iv[1], 3), v, 1e-7)
+          and vec_near(fl(iv[1], 6)[3:], rot([10.5, 0.0, 2.0]), 1e-7), f"rc={rc} {iv} 기대 {v} " + log[-300:])
+    check("TRANSFORM 30°: *INITIAL_VELOCITY_NODE(작은 값 0.0123)", ok and vec_near(fl(nd[0], 4)[1:], rot([0.0123, 0, 0]), 1e-6), nd)
+    check("TRANSFORM 30°: *INITIAL_VELOCITY_GENERATION 속도·중심·축", ok and vec_near(fl(ig[0], 6)[3:], v, 1e-7)
+          and vec_near(fl(ig[1], 3), rot([1.5, 0.25, 0.5]), 1e-6) and vec_near(fl(ig[1], 6)[3:], [c, s, 0.0], 1e-6), ig)
+    check("TRANSFORM 30°: 덱의 OMEGA 250.5 는 바뀌지 않는다(값이 4자리에 맞아 예전 글 2.505e+02)", ok and cells(ig[0])[2] == "2.505e+02", ig)
+
+    # DROP — 낙하 속도 √(2gh) 와 강체 회전 OMEGA·축, 각도마다
+    import test_drop_endtime_table as E
+    import test_drop_rigid_spin as S
+    ang, w = [(30, 20, 10)], [(120.0, -40.0, 15.0)]
+    Rm = S.rotation_from_euler(*ang[0])
+    v = [float(x) for x in Rm @ [0.0, 0.0, -math.sqrt(2.0 * S.G * S.H)]]
+    wd = [float(x) for x in Rm @ list(w[0])]
+    om = math.sqrt(sum(x * x for x in w[0]))
+    def drop_run(tag, table=None, **kw):
+        with tempfile.TemporaryDirectory() as h:
+            S.box2_model(Path(h) / "box2.k")
+            files = {"box2.k": (Path(h) / "box2.k").read_text()}
+            if table:
+                E.table(Path(h) / "endt.csv", [(*ang[0], table)])
+                files["endt.csv"] = (Path(h) / "endt.csv").read_text()
+        d, rc, log = R.run("b46_" + tag, files, S.option("box2.k", ang, "Plane,0,0,0,40,40,10", table="endt.csv" if table else None, **kw))
+        return rc, R.read(d, "box2_drop.k"), log
+    rc, t, log = drop_run("drop")
+    c2 = rows(t, "*INITIAL_VELOCITY")
+    check("DROP 정지 낙하: *INITIAL_VELOCITY = R·(0,0,−√(2·9810·50)), 크기 990.4544…", rc == 0 and len(c2) >= 2
+          and vec_near(fl(c2[1], 3), v, 1e-7), f"rc={rc} {c2} 기대 {v} " + log[-300:])
+    rc, t, log = drop_run("spin", w=w)
+    g = rows(t, "*INITIAL_VELOCITY_GENERATION")
+    check("DROP 강체 회전: OMEGA = |ω| = 127.3774…, 축 = R·ω/|ω|, V = R·v", rc == 0 and len(g) >= 2
+          and abs(fl(g[0])[2] / om - 1) <= 1e-7 and vec_near(fl(g[0], 6)[3:], v, 1e-7)
+          and vec_near(fl(g[1], 6)[3:], [x / om for x in wd], 1e-6), f"rc={rc} {g} 기대 {om} {v} {wd}")
+
+    # 종료 시간 표의 ENDTIM(강체 사전 해석이 셈한 값) — 표의 유효숫자를 잃지 않는다
+    endt = 0.00123456789
+    rc, t, log = drop_run("endt", table=endt)
+    e = rows(t, "*CONTROL_TERMINATION")
+    check("DROP EndTimeTable: ENDTIM 0.00123456789 → 10칸이 담는 값(상대 1e-5)", rc == 0 and e
+          and abs(fl(e[0])[0] / endt - 1) <= 1e-5, f"rc={rc} {e[:1]} " + log[-400:])
+
+    # VIBRATION_LOAD — SF = 계수/질량, 질량 = ρ·V = 7.85e-9 · 1. 셋째 파트 계수 0.7
+    import test_pre_deferred_m8 as V
+    d, rc, log = R.run("b46_vib", {"model.k": V.two_parts()}, V.VIB.replace("2,0.5", "2,0.7"))
+    t = next((p.read_text(errors="replace") for p in sorted(d.rglob("*.k")) if "GENERALIZED" in p.read_text(errors="replace")), "")
+    g = [fl(r[1])[2] for _, r in R.kw_blocks(t, "*LOAD_BODY_GENERALIZED_SET_PART")]
+    check("VIBRATION_LOAD Force: SF = 계수/(ρV) — 1/7.85e-9·0.7/7.85e-9", rc == 0 and len(g) == 2
+          and vec_near(g, [1 / 7.85e-9, 0.7 / 7.85e-9], 1e-6), f"rc={rc} {g} " + log[-300:])
+
+    # THERMAL_LOAD ICPower — q = P·1000/V, UniformChamber — TS = 목표 − 기준
+    head = "*Inputfile\nmodel.k\n*Mode\nTHERMAL_LOAD,1\n**ThermalLoad,1\n"
+    d, rc, log = R.run("b46_heat", {"model.k": V.two_parts()}, head + "ThermalType,ICPower\nPhase,thermal\nAnalysisType,transient\n"
+                       "UnitSystem,SI\nInitialTemperatureC,25\nDT,1e-05\nDefaultCTE,1.8e-05\nMaterials\n1,1900,1200,0.3,1.8e-05\n"
+                       "2,2330,700,149.0,2.6e-06\nEndMaterials\nHeatSources\n2,2.0,49.3\nEndHeatSources\n**EndThermalLoad\n*End\n")
+    t = next((p.read_text(errors="replace") for p in sorted(d.rglob("*.k")) if "HEAT_GENERATION" in p.read_text(errors="replace")), "")
+    q = rows(t, "*LOAD_HEAT_GENERATION_SET_SOLID")
+    check("THERMAL_LOAD ICPower: MULT = 2 W·1000/49.3 mm³ = 40.56795…", rc == 0 and q and abs(fl(q[0])[2] / (2000.0 / 49.3) - 1) <= 1e-7,
+          f"rc={rc} {q} " + log[-300:])
+    d, rc, log = R.run("b46_uni", {"model.k": V.two_parts()}, head + "ThermalType,UniformChamber\nBaseTempC,23.4\nTargetTempC,-40.125\n"
+                       "RampTimeS,0.001\nDT,1e-05\nDefaultCTE,1.8e-05\n**EndThermalLoad\n*End\n")
+    t = next((p.read_text(errors="replace") for p in sorted(d.rglob("*.k")) if "LOAD_THERMAL_VARIABLE" in p.read_text(errors="replace")), "")
+    q = rows(t, "*LOAD_THERMAL_VARIABLE")
+    check("THERMAL_LOAD UniformChamber: TS = −40.125 − 23.4 = −63.525(TB 23.4 는 예전 글 2.340e+01)", rc == 0 and len(q) >= 2
+          and abs(fl(q[1])[0] + 63.525) <= 1e-6 and cells(q[1])[1] == "2.340e+01", f"rc={rc} {q} " + log[-300:])
+
+
+SECTIONS = [("B36", b36), ("B46", b46)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}
