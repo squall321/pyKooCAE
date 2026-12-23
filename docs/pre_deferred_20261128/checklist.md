@@ -350,7 +350,7 @@
 - [x] A278 (T5 발견) REMAP 의 assemble 이 base_model 을 직접 적지 않으면 rc 1 — 러너가 넣는 model 을 assemble 은 읽지 않음 → 안 적었으면 input.k 를 넣음(첫 op 이 generate 면 넣지 않음). 시험 [ASM]
 - [x] A279 (T5 발견, 🔴) REMAP 다음 REMAP 에서 초기응력(Remap_dti.dynain)이 rc 0 으로 사라지고, `*INCLUDE` 로 나뉜 모델의 메시가 REMAP 에 안 보임 — 러너가 덱 하나만 복사 → 상대 경로 인클루드를 함께 두고, 이 단계 산출과 이름이 겹치는 것(Remap_dti…)은 S<앞 단계>_ 를 붙임. 응력을 쓰는 단계를 둘 이으면 초기값이 두 벌이라 ⚠️(KooRemapper 는 더하지 않고 카드를 하나 더 씀, LS-DYNA 가 어느 쪽을 쓰는지는 안 잼). 뒤 KMM 단계는 인클루드를 따라감(잼). 시험 [INC]·[STRESS]·[TWO]
 - [x] A280 (T5 발견) REMAP op strain 의 CSV 가 Remap_dti.k 로 다음 단계의 덱이 됨 → 키워드 줄이 없는 출력은 단계 실패. 시험 [CSV]
-- [ ] A281 (메인, S) KooRemapper convert hex20 은 옵션 없는 *ELEMENT_SOLID 에 카드 3(N11~N20)을 씀 — R16(19-119)은 카드 3 을 「필요한 만큼」 이라고만 적어 틀렸다고 할 근거는 없음(솔버로 안 잼). KMM 은 카드 3 을 다음 요소와 가를 수 없어 까닭을 말하고 rc 1, DeckScan 은 그 줄을 요소로 세어 REMAP→KMM 사전 검사(A50)가 엉뚱한 PID 를 댄다 — KooRemapper 는 다음 판부터 _H20 으로 쓰기로 함(그쪽 사용자 결정 12-23 — convert hex20·elform 23·2차 offset). v145 KMM 은 _H20 덱을 rc 0 으로 원문 그대로 내보낸다(요소 하나로 확인). 남은 것: DeckScan 이 _H20 카드를 바르게 세는지는 그쪽 새 판으로 REMAP→KMM 을 이어 확인, KMM 🔴 글의 「R16 에서 카드 3 은 …옵션에서만」 은 근거보다 세니 다음 판에 고침
+- [x] A281 (메인, S) KooRemapper convert hex20 은 옵션 없는 *ELEMENT_SOLID 에 카드 3(N11~N20)을 씀 — R16(19-119)은 카드 3 을 「필요한 만큼」 이라고만 적어 틀렸다고 할 근거는 없음(솔버로 안 잼). KMM 은 카드 3 을 다음 요소와 가를 수 없어 까닭을 말하고 rc 1, DeckScan 은 그 줄을 요소로 세어 REMAP→KMM 사전 검사(A50)가 엉뚱한 PID 를 댄다 — KooRemapper 는 다음 판부터 _H20 으로 쓰기로 함(그쪽 사용자 결정 12-23 — convert hex20·elform 23·2차 offset). v145 KMM 은 _H20 덱을 rc 0 으로 원문 그대로 내보낸다(요소 하나로 확인). 남은 것: DeckScan 이 _H20 카드를 바르게 세는지는 그쪽 새 판으로 REMAP→KMM 을 이어 확인, KMM 🔴 글의 「R16 에서 카드 3 은 …옵션에서만」 은 근거보다 세니 다음 판에 고침 · **W3 62001e5b — 🔴 글을 Vol I 19-119 가 적은 만큼만(동작·종료 코드 1 은 그대로)**. 그쪽 새 판 _H20 으로 REMAP→KMM 을 잇는 확인은 남음
 - [x] A282 (T1 발견) 배치 KMM 이 덱(.done)을 다 만든 뒤 요소 소실(종료 코드 3)로 끝나도 submit 은 잡을 다 내고 종료 0 · S → **6158b9bf — 덱마다 바로 내므로 낸 잡은 그대로 두고 🔴(로그·KooChainRun stop)·종료 1. 진짜 KMM 으로 재현·판정**
 - [x] A283 (T1 발견) rerun --exclude-nodes 가 node[001,003] 같은 압축 표기를 노드 이름 하나로 봄 — auto 는 다중 노드 잡이 --sequential 의 빈 노드 셈에서 안 빠지고, 손으로 준 목록은 쉼표에서 잘려 --exclude=003],node[001 · S → **ccec5f54 — scontrol show hostnames 로 폄(못 펴면 글 그대로). 대괄호 없는 목록은 그대로**
 - [x] A284 (T2 발견) IMPORT_MERGE_K 가 기준 덱의 `*INCLUDE` 로 남긴 IGA 파일의 PID 를 세지 않아, FE 만 가져와도 같은 PID 가 둘 생김(rc 0, 알림 없음) · S → **38b4e9b7 — 남긴 파일을 펼쳐 다시 읽어 PID·NID·EID·SECID·셋·접촉 번호도 넘게 밈. 그 파일에 있는 같은 재질·EOS·HOURGLASS·좌표계는 다시 더하지 않고, 내용이 다르면 🔴 종료 3. 남긴 인클루드가 없는 덱은 20 조합 바이트 같음. 남은 번호는 A289**
@@ -358,10 +358,10 @@
 - [x] A286 (T2 발견) *PCB 같은 면의 구멍 안에 든 섬이 사라짐 — _CutHoles 가 구멍 뒤에 오는 섬에서도 뺌(참 3.4, 지금 3.2). 끝점이 OB 와 다른(열린) 선 윤곽은 음의 부피 솔리드로 나감 · S → **8726a7ad — 구멍은 자기보다 넓은 섬만 뚫음. 끝점이 OB 와 0.001 mm 넘게 다른 윤곽은 빼고 STEP 을 쓴 뒤 🔴 종료 1. 휨 경로는 그대로(구멍을 안 뺌)**
 - [x] A287 (T2 발견) KAM `*ODB` 블록도 같은 키 두 번이면 다음 블록 값이 밀림(ZLocation 두 번 → 둘째 보드 높이가 틀림, rc 0) · S → **6311f08e — DetailPAD·SkipLayer·PKG 밖의 키가 한 블록에 두 번 이상이면 🔴 종료 1. 한 블록에 보드 둘을 짝 맞춰 적던 옵션도 막힘 — 보드마다 *ODB 블록**
 - [x] A288 (T2 발견, 🔴) KAM 부품·ArrayPCB 윤곽의 호(OC)에서 시작·끝 반지름이 1e-6 만 달라도 변을 못 만들어 그 부품·보드가 로그 한 줄(Error in Edge Generation)만 남기고 통째로 빠짐 · S → **dafd37d6 — 변이 안 만들어질 때만 중심을 두 끝점의 수직이등분선으로 옮김(반지름 차 5 % 까지, 넘으면 예전처럼 형상 없음). 되던 윤곽은 계산 그대로**
-- [ ] A289 (T2 발견, S) IMPORT_MERGE_K 의 남은 겹침(기준 덱이 *INCLUDE 로 남긴 파일과) — 구속 CNSID·ICID·JID·강체벽 번호, *DEFINE_COORDINATE_NODES 와 _SYSTEM 의 CID, 남긴 IGA 의 IDFNE 와 가져온 EID(rc 0, 알림 없음). 재현 /data/koopark/Test_deferred_20261223/t2/repro_keep_more.py
-- [ ] A290 (T2 발견, S) DROP_ATTITUDE 가 만드는 model_drop.k 의 바닥판 PID·SECID·MID 가 기준 덱이 *INCLUDE 로 남긴 IGA 파일과 겹침(rc 0). 해석 덱 DropSet.k 에는 그 인클루드가 없어 안 겹침 · 다른 모드는 안 봄
+- [x] A289 (T2 발견, S) IMPORT_MERGE_K 의 남은 겹침(기준 덱이 *INCLUDE 로 남긴 파일과) — 구속 CNSID·ICID·JID·강체벽 번호, *DEFINE_COORDINATE_NODES 와 _SYSTEM 의 CID, 남긴 IGA 의 IDFNE 와 가져온 EID(rc 0, 알림 없음). 재현 /data/koopark/Test_deferred_20261223/t2/repro_keep_more.py → **W3 8e68d000 — CNSID·ICID·JID·RWID·SWSET·TID·처방 운동 ID 는 남긴 파일의 최댓값 뒤로, 좌표계 CID 충돌은 🔴 종료 코드 3, 남긴 IGA 의 IDFNE 는 ⚠️**
+- [x] A290 (T2 발견, S) DROP_ATTITUDE 가 만드는 model_drop.k 의 바닥판 PID·SECID·MID 가 기준 덱이 *INCLUDE 로 남긴 IGA 파일과 겹침(rc 0). 해석 덱 DropSet.k 에는 그 인클루드가 없어 안 겹침 · 다른 모드는 안 봄 → **W3 c0e001f8 — 남긴 인클루드의 번호를 예약해 DROP·DWI·PART_EXCHANGE·COHESIVE 등 새 번호가 모두 그 뒤에서 나온다(24가지 옵션의 출력 48개에서 겹침 0)**
 - [x] A291 (T2 발견, S) KAM PBA *ODB — ZLocation 이 빠진 블록이 있으면 뒤 블록 값이 앞 보드로 당겨진 뒤 IndexError, 보드가 둘이면 판·첫 보드 부품을 두 번 만들고 STEP 이름이 같아 덮어씀. 재현 t2/kam_probe
-- [ ] A292 (T2 발견, M) 거울 TRANSFORM 이 CID 로 국부 z 방향을 적은 카드(*LOAD_NODE_POINT DOF 3 등)의 부호를 안 바꿈 — CIDL 좌표계는 🔴 로 알리지만 CIDL 없는 좌표계는 알림도 없음. CID 를 쓰는 카드마다 부호 표가 필요(결정 27)
+- [x] A292 (T2 발견, M) 거울 TRANSFORM 이 CID 로 국부 z 방향을 적은 카드(*LOAD_NODE_POINT DOF 3 등)의 부호를 안 바꿈 — CIDL 좌표계는 🔴 로 알리지만 CIDL 없는 좌표계는 알림도 없음. CID 를 쓰는 카드마다 부호 표가 필요(결정 27) → **W3 1014fb9c — 표에 있는 카드는 부호를 바꾸고, 바꾸지 못하는 CID 카드 33종은 🔴(종료 코드 0). 거울이 아닌 변환은 바이트 그대로**
 - [x] A293 (W4 발견, M) KAM PBA 가 직선(OS)뿐인 윤곽을 「꼭짓점이 한 원 위에 있으면 원호」 로 바꿈 — 직사각형 보드가 활꼴(rc 0). 실제 ODB++ 둘의 서로 다른 직선 윤곽 274개 중 194개가 넓이 10% 넘게 틀리고 24개는 형상 없음 → 고친 뒤 모두 1.2% 안(원호로 되살린 몫). 표본 보드 13.3×6.5×1 이 168.8 → 86.45 mm³
 - [x] A294 (W4 발견, S) KAM PBA — zip 안에서 components 가 eda/data 보다 앞이면 부품이 모두 빠짐(rc 0) → 스텝마다 패키지를 먼저
 - [x] A295 (W4 발견, M) KAM PBA 가 호(OC)가 든 윤곽을 현으로 지음(rc 0) — 실제 보드 하나의 층 윤곽 1487개 중 192개가 넓이 10% 넘게 틀림 → 원호로(PCB 모드와 같은 셈). 서로 다른 꼴 1361개가 모두 해석식 넓이와 0.01% 안, 상세 예제(BoundaryBox) 시간은 386 → 397초
@@ -373,10 +373,18 @@
 - [x] A301 (W4 발견, S) KAM PBA 가 호 배선(A 피처)을 「The number of points is not correct」 한 줄만 남기고 빠뜨림(rc 0) — 공개 표본 보드의 플렉스 동박 두 층에서 608개 → 부채꼴 띠 + 두 끝의 원으로 지음
 - [x] A302 (W4 발견, M) KAM PBA 가 드릴 층을 합칠 때 층마다 0 부터인 심볼 번호를 그대로 덮어써, 앞서 든 비아가 나중 드릴 층의 지름을 받음(rc 0) — 공개 표본 보드에서 비아 14655개 가운데 14610개, 절연층을 지나는 비아 단면적 합 331 → 45958 mm². 가진 실제 보드 둘은 비아 지름표가 맞아떨어져 비아는 0개지만, **동박 층의 배선·패드도** 드릴 층의 심볼 0 으로 덮였다 — 실제 보드 하나의 안쪽 다섯 층에서 폭 0.03·0.04 mm 배선 2,067개가 0.09 mm → 합칠 때 번호를 새로 매김
 - [x] A303 (W4 발견, S) KAM PBA 가 부품·패키지·층 파일의 이름·속성 글에 UTF-8 이 아닌 글자가 있으면 멈춤(종료 1) → 그 글자만 바꿔 읽음
-- [ ] A304 (W2 발견, M) TRANSFORM 의 Rotation·Mirror 가 *INITIAL_STRESS_SOLID 등 전체 좌표계 초기 응력·변형률을 돌리지 않고 알림도 없음(rc 0) — z 90° 에 11·12·13·1·2·3 이 그대로 나옴(재현)
+- [x] A304 (W2 발견, M) TRANSFORM 의 Rotation·Mirror 가 *INITIAL_STRESS_SOLID 등 전체 좌표계 초기 응력·변형률을 돌리지 않고 알림도 없음(rc 0) — z 90° 에 11·12·13·1·2·3 이 그대로 나옴(재현) → **2af3e951 — 회전·거울을 텐서에도 준다(못 돌린 카드 🔴, 이력 변수·거울의 면 안 적분점 차례 ⚠️). 이동·배율만이면 그대로. 시험 test_v146_w2.py a304**
 - [ ] A305 (W2 발견, S) 원통 충격체 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면보다 아래로 내려옴(예 r .3/.9·높이 .2 에서 0.0146, 8파이·15파이 예제는 0) — OffsetDistance 보다 크면 평평한 판에서도 처음부터 겹침
 - [ ] A306 (W2 발견, S) DWI DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓임(코드·출력 덱에서 봄)
 - [ ] A307 (W2 발견, S) DWI BoundaryDistance 공 밖 절점의 *ELEMENT_MASS 가 붙은 요소가 남아도 지워짐(코드·출력 덱에서 봄)
+- [ ] A308 (W3 발견) 🔴 거울 TRANSFORM 에서 CID 가 아닌 방향의 부호 — 처방 운동 DOF 8(VID 둘레 돌림)의 SF, *LOAD_NODE 팔로워 DOF 4(M1~M3 법선)·DOF 8(M3 ≤ 0, M1→M2 둘레), *INITIAL_VELOCITY_GENERATION NX = −999(두 절점 축)의 OMEGA 를 안 바꿔 거울상과 반대로 돈다(rc 0, 알림 없음, 재현 /data/koopark/Test_v146/w3/tools/probe_mirror_vid.py)
+- [ ] A309 (W3 발견) 거울이 아닌 변환에서 국부 좌표로 적은 점 — *LOAD_BODY_GENERALIZED XC~ZC(CID 있음)가 배율을 안 따라가고, 원점이 (0,0,0) 인 *DEFINE_COORDINATE_VECTOR 를 쓰면 이동도 안 따라간다(A192·A215 와 같은 종류). *LOAD_BODY_RX~RZ + CID 의 XC~ZC 가 CID 기준인지는 R16 이 적지 않음
+- [ ] A310 (W3 발견) CID 0 인 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 은 회전·거울을 안 따라가고 알림도 없음(코드로만 봄)
+- [ ] A311 (W3 발견) 사용자가 적은 값이 아직 4자리·소수 3자리로 잘리는 자리 — MATERIAL_EXCHANGE *VarList(>10.3e, 파일 이름에도 쓰임), THERMAL_LOAD 의 BaseTempC·대류 h·TINF·온도 경계, INITIAL_TEMPERATURE(>10.3f). B46 은 셈하거나 돌린 값만이라 안 고침
+- [ ] A312 (W3 발견) COHESIVE_BETWEEN_CONFORMAL_MESHES 의 새 코히시브 셸 EID 가 1 부터라 기존 솔리드 EID 1 과 같은 번호가 두 벌
+- [ ] A313 (W3 발견) RIGIDIFY_SMALL_DT 의 없는 *ElementIDs 는 말없이 종료 코드 0(하는 일이 조건 검색이라 B63 밖으로 둠)
+- [ ] A314 (W3 발견) 번호를 아직 안 세는 곳 — 해석 안 하는 꼴의 *BOUNDARY_…_ID, DROP 의 D2R 짝 SWSET 20·10, 남긴 파일 안에서 다시 *INCLUDE 한 파일, IDFNE 뒤의 요소 번호
+- [ ] A315 (W3 발견) *LOAD_BODY_* 의 빈 SF 를 0 으로 써 낸다(R16 기본값 1.0). LS-DYNA 가 적힌 0 을 기본값으로 바꿔 읽는지는 모름
 - [x] v145 — KooRemapper a1da83c5(K23 새 절점 세트·초기 속도·SPC, deck_variants op, hfdamp selective PART_COMPOSITE 만이면 rc 1 등) + C14. 사용자 승인 12-20: 빌드·굽기·판정·헤드 교체·Drive(C14 합친 뒤) · **12-20 첫 빌드(f69443b4)는 22:11 UTC earlyoom SIGTERM(rc 143, 가용 6%·스왑 가득 — 시작 가용 21.7 GB)으로 끊김. 설치 전이라 NFS·SIF 소스 트리는 v144 그대로, build_dist 추적 파일은 HEAD 로 되돌림. 사용자 결정 12-20: 나중에 한가할 때 다시(그때 main 머리로 — tick 꼴 포함). 판정 장치 /data/koopark/Pre_v145 준비됨** · **12-22 KooRemapper 새 판 5229ec13**(main 732eba01, dist-20261222-233350Z)으로 굽는다 — 호스트 바이너리로 pkrl2 73·REMAP 설정 시험·판정 r4 9/9 통과. 새 rc 1 다섯 가지·target_pids 를 파트마다 도는 것은 docs/manual/04_KooRemapper 에 옮김(A228) · **12-23 사용자 「한동안 cae00 업데이트 없다 생각하고 미뤘던거 다 해」** — 미룬 고침을 모은 뒤 v145 를 굽는다(빌드·판정·SIF·헤드·Drive·메일 승인). A265·C22-PK1 합침. A215~A288 묶음(가지 a283)까지 싣는다. KooRemapper 는 5229ec13 그대로, 그쪽 다음 판은 v146 → **12-23 배포(main 4b22eb72, KooRemapper 5229ec13): 빌드 17:26 UTC rc 0(최저 가용 17.3 GB) · 컴파일본 판정 모두 통과(KMM·KCR 시험, study, REMAP 잇기, KAM 고침 여섯) · SIF a33febcf 판정 모두 통과, 헤드 v144 는 아는 불량 넷에서 실패 · 헤드 교체 19:02 UTC(백업 _backup_20261223_190248 = v144) · tar SmartTwinPreprocessor_20261224_v145 7d39794e. · Drive 19:09 UTC(원격 sha256 셋 모두 같음, 별칭 = v145)·메일 보냄. LS-DYNA 로는 안 돌림(라이선스)**
 
 ### 12-23 미룬 일 묶음 (사용자 「미뤘던거 다 해」)
@@ -394,7 +402,8 @@
   - B49 f0a80da4 — 지운 요소와 남은 시편 요소가 함께 쓰는 절점에만 하나씩. 3×3 셸 판·공 0.6 에서 댐퍼 20 → 12, 경계 합 강성 200 → 120(k = 10 일 때). 아무것도 안 자르면 댐퍼·셋·SPC 없음. **바뀌는 덱**: DampingSpring 에 BoundaryDistance > 0 인 충격 덱. 그대로: BoundaryDistance 0, 다른 생성 방식
   - B50 8ff74a67 — 충격 위치에서 충격체의 실제 아래 모양이 시편에 처음 닿는 높이. 옆 기둥(높이 2) 덱의 구 맨 아래 2.05 → 0.05, 실제 큰 모델 여섯 자리에서 약 9 mm 덜 떨어짐, 시편과 겹침 0. **바뀌는 덱**: 충격 위치가 시편의 가장 높은 면이 아닌 충격 덱(네 생성 방식 모두). 그대로: 충격 위치가 모두 가장 높은 면(8건 바이트 대조)
   - 새로 찾은 것 ①~⑥(①②④⑤ = 아래 A304~A307) — ① TRANSFORM 의 Rotation·Mirror 가 *INITIAL_STRESS_SOLID 를 돌리지 않고 알림도 없다(z 90° 에 11·12·13·1·2·3 그대로, rc 0 — 재현함). ② 원통 충격체 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면보다 아래로 내려온다(예 r .3/.9·높이 .2 에서 0.0146. 8파이·15파이 예제는 0) — 그만큼이 OffsetDistance 보다 크면 평평한 판에서도 처음부터 겹친다(예전부터, 바이트를 지키려고 그대로 둠). ③ DampingSpring 의 「댐퍼」는 감쇠 없는 탄성 보다(ELFORM 1 — 이름과 다름). ④ 댐퍼 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓인다. ⑤ BoundaryDistance 공 밖 절점의 질량 요소는 붙은 요소가 남아도 지워진다. ⑥ `*MovetoOriginAutomatic,False` 여도 원복한다(예전부터 — 문서에 적음). ②~⑤는 코드·출력 덱을 읽다가 본 것
-- [ ] W3 KMM 그 밖 — B46(셈한 속도 자릿수)·B36(LOW_DENSITY_FOAM 빈 칸)·B63(한 일이 없으면 rc 1)·A289·A290·A292·A281 의 🔴 글
+- [x] W3 KMM 그 밖 — B46(셈한 속도 자릿수)·B36(LOW_DENSITY_FOAM 빈 칸)·B63(한 일이 없으면 rc 1)·A289·A290·A292·A281 의 🔴 글 → **일곱 모두 고침(786b2b84 B36 · e50a295c·1b0dc367 B46 · 9676f196 B63 · 8e68d000 A289 · c0e001f8 A290 · 1014fb9c A292 · 62001e5b A281). 시험 tests/test_v146_w3.py, 결정은 context-notes 45~51. LS-DYNA 로는 안 돌림**
+  - W3 가 새로 찾은 것 여덟 = 위 A308~A315
 - [x] W4 KAM — A291(메인) + 하다가 찾은 A293~A299·A301~A303 (가지 w4, tests/test_v146_w4.py — 고치기 전 코드에서 실패하는 것 확인). 보드 하나인 덱의 출력은 A291 로는 바이트 같음, A293 은 직선 외곽의 STEP 이 바뀜(고침)
 - [ ] 합친 뒤 전체 회귀(tests/test_*.py) → 바뀐 출력 목록을 사용자에게 → 빌드·굽기 승인
 
@@ -497,7 +506,7 @@
 | B33 | (C3) IMPACT 재질 기본값(밀도 7.85e-9·E 2.01e5 — mm-t-s)을 SI·ms 덱에서 | 덱 단위계로 바꿈 / 알림만(현행) | 사용자 판단 |
 | B34 | (C2) squashfuse 정리 기본을 user → job 으로 — 🔴 헤드가 Slurm 노드(gpu 파티션, 지금 inval)라 거기서 KCR 잡이 돌면 기본 정리가 서비스 컨테이너를 죽일 수 있음. 기본 정리의 findmnt 조건 '/tmp' 는 /opt/tmp/apptainer_job_<이웃> 도 건다 | 노드 실검증(C-2) 뒤 job 으로 / 그대로 | 노드 실검증 뒤 결정 |
 | B35 | (V1) VIB 와 다른 모드를 섞은 mode_sequence 의 정책 | 허용 / 막음 | 사용자 판단 |
-| B36 | (R3) *MAT_LOW_DENSITY_FOAM_TITLE 이 빈 TC·HU·DAMP·SHAPE 를 R16 기본값(1e20·1·0.05·1) 대신 0 으로 씀 — 고치면 출력 값이 바뀜(실제 덱 4개는 모든 칸을 적어 영향 없음) | R16 기본값으로 / 그대로 | **사용자 결정(12-23): R16 기본값으로** → v146 W3 |
+| B36 | (R3) *MAT_LOW_DENSITY_FOAM_TITLE 이 빈 TC·HU·DAMP·SHAPE 를 R16 기본값(1e20·1·0.05·1) 대신 0 으로 씀 — 고치면 출력 값이 바뀜(실제 덱 4개는 모든 칸을 적어 영향 없음) | R16 기본값으로 / 그대로 | **사용자 결정(12-23): R16 기본값으로** → v146 W3 (786b2b84) |
 | B37 | (M3) A27 SolidStructuredZSlack 의 뜻 — 사양이 없어 남은 코드·이름으로 「양 끝 단면 고정, 코사인 휨, 곡선 길이 = L × 길이 비」로 정함 | 이 뜻 확인 / 다른 뜻 | 사용자 확인 |
 | B38 | (K3) PKG 옵션 파일의 공백만 있는 줄 — 지금은 *Define 점 목록이 그 줄에서 끝나 뒤 점이 빠짐(rc 0). 빈 줄처럼 건너뛸지 | 건너뜀 / 그대로 | 사용자 판단 |
 | B39 | (K3) 모서리 맞닿은 상자 둘이 AIRMESH tetra 에서 E_STL_INVALID(비다양체 모서리) — 의도인지 | 그대로(의도) / 지원 | 사용자 확인 |
@@ -507,7 +516,7 @@
 | B43 | (K4) PKG 층 본체 <층>_PackageMesh 가 MaterialID 를 안 받아 MID 0(옛 코드·실제 COIL 덱도 같음) — 의도인지 | 그대로(의도) / MaterialID 받기 | 사용자 확인 |
 | B44 | (K5) 솔리드 RectangleTube 벽 두께가 1.5t(바깥 L+t, 안 L−2t — 셸 꼴은 가운데 선 L) — 고치면 STEP 출력이 바뀜 | t 로 고침 / 그대로 | 사용자 판단 |
 | B45 | (M5) *PART_TITLE(R16 에 없음 — 실제 덱 3개, 예제 생성 도구) 을 *PART 별칭으로 받을지 — 지금은 원문 그대로라 그 PID 요소 rc 3 + 까닭 ⚠️ | 별칭으로 받음 / 그대로 | 사용자 판단(LS-DYNA 확인 C-1) |
-| B46 | (R4) 셈하거나 돌린 값(TRANSFORM 이 돌린 *INITIAL_VELOCITY·IVG, RIGID_DROP_ENDTIME OMEGA)이 유효숫자 4자리 — 늘리면 DROP·DWI 출력이 바뀜 | 늘림 / 그대로 | **사용자 결정(12-23): 늘림** → v146 W3 |
+| B46 | (R4) 셈하거나 돌린 값(TRANSFORM 이 돌린 *INITIAL_VELOCITY·IVG, RIGID_DROP_ENDTIME OMEGA)이 유효숫자 4자리 — 늘리면 DROP·DWI 출력이 바뀜 | 늘림 / 그대로 | **사용자 결정(12-23): 늘림** → v146 W3 (e50a295c) |
 | B47 | (A37 #6 e08·e16) DTI 원복이 경우마다 다르게 틀림 — Plane 바닥은 기준점이 모두 바닥판이라 원복 안 됨, RigidWall 은 절점만 돌리고 응력은 안 돌림, DWI 는 기준점이 섞여 기울어짐. 원복을 할지·어떻게 할지 | 원복 끔 / 시편 절점 기준 + 응력도 돌림 / 그대로 | **사용자 결정(12-23): 시편 절점 기준 + 응력도 돌림** → v146 W2 고침(0de79b3e) |
 | B48 | (Z2) REMESH_TETRA 뒤 파트 절점을 모두 담은 *SET_NODE 를 새 절점으로 바꿀지(요소 셋은 그렇게 함) — 지금은 지운 절점만 뺌 | 새 절점으로 / 빼기만(현행) | 사용자 판단 |
 | B49 | (F3) DWI DampingSpring 이 아무것도 자르지 않아도 경계 요소의 바깥 절점(판 둘레)에 댐퍼·SPC 를 닮, 같은 절점에 댐퍼가 경계 요소 수만큼 겹침 | 잘라 낸 경계에만·절점마다 하나 / 그대로 | **사용자 결정(12-23): 잘라 낸 경계에만·절점마다 하나** → v146 W2 고침(f0a80da4) |
@@ -524,7 +533,7 @@
 | B60 | (A250, 운영 K07) 덱에 *DATABASE_* 카드가 있을 때 | 덱 값 유지(DT 만 시나리오) / 키로 고름(기본 지금처럼 덮음) / 지금처럼 | 사용자 판단 |
 | B61 | (A252, 운영 K21) KCR 충격체 기본 | 강체 몸통 + 앞단 ELFORM 13 / 지금(탄성 ELFORM 1) + 키로 고름 | 사용자 판단(결과 값이 바뀜) |
 | B62 | (A254) 단일 노드 기본 OMPI_MCA_btl=self,vader | 기본 켬 / 키로만 | 키로만(현행) — 12-23 serviceapptainers-08 이 LS-DYNA 이미지 쪽 기본값을 self,vader,tcp 로 바꾼 후보 SIF 둘을 구움(mpp_d 09c68a8f · mpp_s 94aaa7d5, 배포 전·운영 교체는 사용자 승인 뒤). 이미지가 바뀌면 KCR 기본을 켤 까닭이 없고, shm_btl(--env)은 여전히 이미지 값을 이긴다 |
-| B63 | (A271) KMM 이 시킨 일을 하나도 하지 않은 때의 끝 코드 — PART_EXCHANGE 의 없는 PID·TRANSFORM 의 모르는 줄 | rc 1 / rc 0 + ⚠️(현행) | **사용자 결정(12-23): rc 1** → v146 W3 |
+| B63 | (A271) KMM 이 시킨 일을 하나도 하지 않은 때의 끝 코드 — PART_EXCHANGE 의 없는 PID·TRANSFORM 의 모르는 줄 | rc 1 / rc 0 + ⚠️(현행) | **사용자 결정(12-23): rc 1** → v146 W3 (9676f196) |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
