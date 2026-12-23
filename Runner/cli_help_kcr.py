@@ -738,8 +738,8 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
      syntax=['mode_sequence: ["DROP", "REMAP", "DROP"]', 'cumulative.step_params: {"<스텝번호>": {"op": ..., "config": {...}}}'],
      keys=[
          K("step_params.<n>.op", "문자", "-", "KooRemapper 명령 (matdb, map ...)", True),
-         K("step_params.<n>.config", "객체", "-", "YAML ops 설정. model/output 은 러너가 넣는다"),
-         K("step_params.<n>.argv", "배열", "-", "config 대신 위치 인자 (출력은 *_dti.k 로)"),
+         K("step_params.<n>.config", "객체", "-", "YAML ops 설정. model/output 은 러너가 넣는다 (assemble 은 base_model: input.k 를 직접 적는다)"),
+         K("step_params.<n>.argv", "배열", "-", "config 대신 위치 인자 (입력 input.k, 출력은 꼭 Remap_dti.k)"),
      ],
      examples=[Example("낙하 → matdb 재질 교체 → 누적 낙하", REMAP,
                        explain=["REMAP 스텝은 LS-DYNA 를 돌리지 않는다. 입력·출력 dynain 핸드오프는 러너가 한다.",
@@ -753,6 +753,11 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
             '건너뛴다. 시간 제한은 environment.timeout_kooremapper_seconds(없으면 timeout_koomeshmodifier_seconds).',
             'REMAP 출력에 *PART 없는 요소(메시 전용 덱)가 있으면 다음 단계가 KMM 일 때 그 REMAP 단계가 실패한다(재시도 없음 — 다음 KMM 이 '
             '요소 소실로 종료 코드 3). 마지막 단계·다음도 REMAP·찾지 못한 *INCLUDE 나 *PART_COMPOSITE 처럼 확실하지 않으면 ⚠️ 만.',
+            '초기응력을 쓰는 op(warpage·bend·indent·formstrain·wrap·assemble)에는 dynain_embed: true 를 준다 — 빼면 응력이 Remap_dti.dynain 에 '
+            '따로 나가 다음 REMAP 스텝에서 사라진다.',
+            'Pre v145 의 KooRemapper 부터 새로 실패하는 것 — assemble 의 파트를 고르지 않는 단계(database·load 등)에 적은 target_pid, 덱에 없는 '
+            '파트 번호, 한 assemble 안에서 disconnect 뒤에 이은 refine·contact(REMAP 스텝을 둘로 나눈다), 옛 차례 10절점 사면체가 든 덱의 '
+            'boundary·rbe2·disconnect(앞에 convert type: tet10 스텝을 둔다), 정수 칸의 소수(nmode: 10.5).',
             'config 를 YAML 로 쓸 때(KooRemapper 12-14·12-20 판의 엄격 읽기에 맞춤): 값이 null 인 칸은 뺀다(주지 않은 것 — 목록 항목의 null 은 '
             '그대로), 수·글자 목록은 [0, 0, 1] 한 줄, 정수 칸(target_pid·pid·mid·new_pid·elform·num_layers·pids·파트 칸 part, contact 카드 칸 '
             'soft·sbopt·option, database extent neiph·maxint 등)의 2.0 은 2 — 이름이 같은데 리더마다 실수인 depth·pr·width·height·points 는 '
