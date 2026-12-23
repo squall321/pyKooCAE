@@ -241,6 +241,8 @@ def _compact_point(p, keep_values=None):
         out["values_more"] = len(names) - keep_values
     out["kpis"] = _r6v(p["kpis"])
     out["feasible"] = p["feasible"]
+    if p.get("deck_sha256"):
+        out["deck_sha256"] = p["deck_sha256"]
     return out
 
 
@@ -338,7 +340,7 @@ def _shrink_values(b, k):
 
 
 def study_result(study_dir, cursor=None, sort="seq", status="all"):
-    from Runner.StudyLedger import StudyError
+    from Runner.StudyLedger import StudyError, deck_sha256
     if sort not in ("seq", "best"):
         raise StudyError("bad_input", "sort 는 seq|best", "KooChainRun study result {dir} --sort best")
     if status not in ("all", "done", "failed"):
@@ -365,6 +367,9 @@ def study_result(study_dir, cursor=None, sort="seq", status="all"):
         out_rows.append({"seq": r["seq"], "id": r["candidate"]["id"], "source": r["candidate"]["source"], "status": ev["status"],
                          "values": _r6v(r["candidate"]["values"]), "kpis": {n: _r6(st.kpi_value(r, n)) for n in names},
                          "feasible": st.feasibility(r)[0], "why": ev["why"]})
+        sha = deck_sha256(ev)
+        if sha:
+            out_rows[-1]["deck_sha256"] = sha
     nxt = off + PAGE
     return {"rows": out_rows, "next_cursor": str(nxt) if nxt < len(rows) else None, "total": len(rows), "sort": sort}
 

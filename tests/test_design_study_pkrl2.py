@@ -533,6 +533,15 @@ def test_resume():
     RESUME["dir"] = d
 
 
+def make_told_study():
+    d = os.path.join(new_dir("pkrl2_told_"), "st")
+    SC().study_create(d, {"study": {"objectives": [{"kpi": "f", "goal": "min"}], "variables": [{"name": "x", "bounds": [0, 1]}],
+                                    "budget": {"evals": 2}}})
+    SC().study_tell(d, [{"candidate": {"values": {"x": 0.5}, "source": "human"},
+                         "evaluation": {"status": "done", "kpis": {"f": {"value": 1.0, "unit": "-"}}}}])
+    return d
+
+
 # ── [FP] ────────────────────────────────────────────────────────────────────
 def test_fp():
     print("[FP]")
@@ -564,6 +573,15 @@ def test_fp():
               and k["scenario_sha256"] == sha_file(os.path.join(k["campaign"], "scenario.json"))
               and os.path.realpath(os.path.join(k["campaign"], "model.k")) == os.path.realpath(deck))
         check(f"repro — 기준 덱 sha256·바이너리 sha256·KCR 캠페인·잡 둘·시나리오 sha256·model.k → 후보 덱 — {cid}", ok, (rd, k))
+    want = {x["candidate"]["id"]: sha_file(x["evaluation"]["deck"]) for x in eval_lines(d)}
+    code, r_out, err = kcr("study", "result", d)
+    got = {r["id"]: r.get("deck_sha256") for r in json.loads(r_out)["rows"]}
+    check("study result 의 줄마다 deck_sha256 = 후보 덱 파일(경로는 싣지 않는다)", code == 0 and got == want and '"deck":' not in r_out, (got, want))
+    code, s_out, err = kcr("study", "status", d)
+    b = json.loads(s_out)["best"]
+    check("study status 의 최선에 deck_sha256", code == 0 and b and b.get("deck_sha256") == want[b["id"]], b)
+    plain = SC().study_result(make_told_study())["rows"]
+    check("덱을 짓지 않은 평가(tell)의 줄에는 deck_sha256 칸이 없다", plain and all("deck_sha256" not in r for r in plain), plain)
     NUMBERS["binary_sha256"] = sha_file(KR_BIN)[:8]
     NUMBERS["batch_key"] = eval_lines(d)[0]["evaluation"]["repro"]["deck"]["batch_key"]
 

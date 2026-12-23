@@ -316,6 +316,12 @@ def normalize_evaluation(definition, cid, ev):
 
 
 # ── 상태 ────────────────────────────────────────────────────────────────────
+def deck_sha256(evaluation):
+    """평가의 덱 신원(repro.deck.sha256) — 덱을 짓지 않은 평가(가짜·바깥 tell)·덱 거절이면 None. 요약·표는 덱 경로 대신 이것을 싣는다(PK-RL5)."""
+    deck = (evaluation.get("repro") or {}).get("deck")
+    return deck.get("sha256") if isinstance(deck, dict) else None
+
+
 class StudyState:
     """원장 줄로 다시 지은 상태. 평가 수(예산)는 평가 줄 수(실패 포함), 후보마다 유효한 평가는 done 이 failed 보다 앞선다."""
 
@@ -424,8 +430,9 @@ class StudyState:
         for n in [o["kpi"] for o in self.objectives] + [c["kpi"] for c in self.constraints]:
             if n not in kp:
                 kp[n] = self.kpi_value(r, n)
+        sha = deck_sha256(r["evaluation"])
         return {"id": r["candidate"]["id"], "seq": r["seq"], "source": r["candidate"]["source"], "values": r["candidate"]["values"],
-                "kpis": kp, "feasible": self.feasibility(r)[0]}
+                "kpis": kp, "feasible": self.feasibility(r)[0], **({"deck_sha256": sha} if sha else {})}
 
     def best(self):
         """목적 하나 — 제약을 지킨 평가 가운데 최선(같으면 먼저 것). 다목적이거나 지킨 평가가 없으면 None."""

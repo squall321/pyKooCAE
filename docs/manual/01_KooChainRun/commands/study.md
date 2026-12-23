@@ -28,6 +28,7 @@
 | `status` | `<연구폴더> [--view summary\|full]` | 읽기 | summary 는 1,500자 안 — 상태·평가 수·남은 예산·지금 최선(다목적은 파레토 앞 위 5)·수렴·마지막 평가·다음 명령 |
 | `result` | `<연구폴더> [--cursor C] [--sort seq\|best] [--status all\|done\|failed]` | 읽기 | 평가 표 한 쪽 20줄 + `next_cursor`·`total` |
 
+- `result` 의 줄과 `status` 의 최선에는 덱 경로 대신 `deck_sha256`(원장 `repro.deck.sha256`)이 붙는다 — 덱을 짓지 않은 평가(`fake`·바깥 `tell`)나 덱 거절이면 칸이 없다.
 - 출력은 표준 출력에 **JSON 한 줄**이다. 오류는 `{"error": 짧은 낱말, "why": 한 줄, "next": 다음 명령}` 과 끝 코드 1, 성공은 0.
   오류 낱말: `no_study` · `bad_spec` · `exists` · `bad_input` · `bad_values` · `busy`(다른 run·tick 이 돈다 — run 만, tick 은 끝 코드 0 의 busy 답) ·
   `no_evaluator` · `not_ready` · `usage` · `internal`,
