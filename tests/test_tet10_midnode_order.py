@@ -1,6 +1,7 @@
 # 10절점 사면체 중간절점 차례(R16 Vol I 그림 19-31: 8=2-4·9=3-4·10=1-4)를 강체 질량특성과 TRANSFORM 거울이 지키는지 보는 시험
 """
 실행: venv312/bin/python tests/test_tet10_midnode_order.py   (작업 폴더 TET10_TEST_DIR, 기본 /data/koopark/Test_tet10_order_20261222/test)
+KMM_BIN=<컴파일본·감싸개> 를 주면 [MIRROR]·[KEEP] 을 그 KMM 으로 돌린다([MASS] 는 늘 소스).
 
   [MASS]   곧은 변 사면체(좌표가 고르지 않은 것 둘) — 질량·무게중심·관성이 같은 꼭짓점의 4절점 사면체와 같다
   [MIRROR] TRANSFORM Mirror XY·YZ·XZ — 산출 카드의 중간절점 여섯이 매뉴얼 모서리의 가운데이고 꼭짓점 부피가 양수, 절점 번호 집합은 그대로
@@ -69,8 +70,8 @@ def transform(name, line):
         f.unlink()
     (d / "model.k").write_text(deck(True))
     (d / "opt.txt").write_text(f"*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n{line}\n**EndTransform\n*End\n")
-    r = subprocess.run([sys.executable, str(ROOT / "occProject/Generators/KooMeshModifier.py"), "opt.txt"], cwd=d,
-                       capture_output=True, text=True)
+    kmm = [os.environ["KMM_BIN"]] if os.environ.get("KMM_BIN") else [sys.executable, str(ROOT / "occProject/Generators/KooMeshModifier.py")]
+    r = subprocess.run([*kmm, "opt.txt"], cwd=d, capture_output=True, text=True)
     out = d / "model_trans.k"
     return r.returncode, (read(out) if out.exists() else ({}, {}))
 
