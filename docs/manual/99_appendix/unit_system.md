@@ -144,7 +144,7 @@ pyKooCAE의 LS-DYNA 해석은 **ton-mm-s 단위계**(LS-DYNA 표준 `[tonne, mm,
 2. 없으면 모델 재질 밀도 중앙값으로 단위계를 판정한다 — `< 1e-7` 이면 ton-mm-s(g = 9810), `100 ~ 1e5` 면 kg-m-s(g = 9.81). kg-mm-ms·g-cm-s 등은 판정하지 않는다.
 3. 그래도 정하지 못하면 WARNING 을 찍고 옛 추정(`height > 100` 이면 mm·g = 9810, 이하면 m·g = 9.81)을 쓴다.
 
-예전 판이 적은 「`height` 값만으로 mm/m 추정」(옛 `KooDynaAdvancedModification.py:2231`·`:3439` 코드)은 지금은 3번 마지막 수단이다. 시험 `tests/test_fall_gravity.py`.
+예전 판이 적은 「`height` 값만으로 mm/m 추정」(옛 `KooDynaAdvancedModification.py:2239`·`:3447` 코드)은 지금은 3번 마지막 수단이다. 시험 `tests/test_fall_gravity.py`.
 
 - KooChainRun 누적 시나리오는 `simulation_params.gravity`(IMPACT 는 `simulation_params.impact.gravity` 가 앞선다)를 KMM 의 `Gravity` 줄로 넘긴다(없으면 줄 없음 — `StepConfigBuilder.build_drop_attitude_config`, 러너 IMPACT 분기).
 - `PART_VALIDATION_SPLIT`(파트별 0° 낙하 검증 덱)은 같은 밀도 띠로 단위계를 정해 바닥판 강철 재질·g·바닥판 두께·최소 크기·기본 높이를 그 단위로 쓴다 — ton-mm-s 는 예전 값(7.85e-9·2.0e5·g 9810·두께 1·최소 10·높이 100), kg-m-s 는 7850·2.0e11·g 9.81·0.001·0.01·0.1, 판정 불가면 ton-mm-s 값 + ⚠️(2026-12-12 미룬 일 A219 — 예전엔 늘 ton-mm-s 값, `KooDynaAdvancedModification.PartValidationSplit`·`KooPartValidator._FLOOR_UNITS`).

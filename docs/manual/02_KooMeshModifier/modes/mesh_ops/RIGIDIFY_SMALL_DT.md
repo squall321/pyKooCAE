@@ -13,26 +13,26 @@
 
 ## 2. 입력 옵션 · 인자
 
-KooMeshModifier 입력 `.k`(step_config) 안에서 `*Mode` 블록에 `RIGIDIFY_SMALL_DT,<modeid>`를 등록하고, 별도의 `**RigidifySmallDt,<modeid>` 옵션 블록에 세부 옵션을 기술한다. (파서는 `**rigifysmalldt` 와 `**rigidifysmalldt` 두 철자를 모두 허용한다 — `KooMeshModifier.py:2213`.)
+KooMeshModifier 입력 `.k`(step_config) 안에서 `*Mode` 블록에 `RIGIDIFY_SMALL_DT,<modeid>`를 등록하고, 별도의 `**RigidifySmallDt,<modeid>` 옵션 블록에 세부 옵션을 기술한다. (파서는 `**rigifysmalldt` 와 `**rigidifysmalldt` 두 철자를 모두 허용한다 — `KooMeshModifier.py:2223`.)
 
 모드 등록: `KooMeshModifier.py:370-372` (`rigidify_small_dt` → `RIGIDIFY_SMALL_DT`)
-옵션 파싱: `KooMeshModifier.py:2213-2243` (`**rigifysmalldt`/`**rigidifysmalldt` 블록)
-디스패치: `KooMeshModifier.py:3652-3654` → `GenerateRigidifySmallDT` (`KooMeshModifier.py:3323-3336`)
+옵션 파싱: `KooMeshModifier.py:2223-2253` (`**rigifysmalldt`/`**rigidifysmalldt` 블록)
+디스패치: `KooMeshModifier.py:3669-3671` → `GenerateRigidifySmallDT` (`KooMeshModifier.py:3333-3346`)
 
 | 옵션 카드 | 인자 | 의미 | 기본값 | 근거 |
 |---|---|---|---|---|
-| `*DtThreshold` (또는 `*Dt`) | `value` | 이 값 **이하**의 stable dt를 가진 TETRA 요소를 강체화. `0`이면 dt 기준 비활성 | `1.0e-8` | `KooMeshModifier.py:2224-2226`, `KooPart.py:3219,3298-3301` |
-| `*MaxAspectRatio` | `value` | 이 값을 **초과**하는 aspect ratio(max_edge/min_edge)의 TETRA 요소를 강체화. `0`이면 aspect ratio 기준 비활성 | `0.0` | `KooMeshModifier.py:2227-2229`, `KooPart.py:3221,3304-3323` |
-| `*ElementIDs` | `eid1,eid2,...` | 수동 지정 요소 ID 리스트. 타입(TETRA/HEXA/Shell) 무관하게 강체화 | `None` | `KooMeshModifier.py:2230-2232`, `KooPart.py:3222,3294-3295` |
-| `*ExceptPID` | `pid1,pid2,...` | 강체화 대상에서 제외할 PID set | `set()`(없음) | `KooMeshModifier.py:2233-2238`, `KooPart.py:3220,3249-3250` |
+| `*DtThreshold` (또는 `*Dt`) | `value` | 이 값 **이하**의 stable dt를 가진 TETRA 요소를 강체화. `0`이면 dt 기준 비활성 | `1.0e-8` | `KooMeshModifier.py:2234-2236`, `KooPart.py:3219,3298-3301` |
+| `*MaxAspectRatio` | `value` | 이 값을 **초과**하는 aspect ratio(max_edge/min_edge)의 TETRA 요소를 강체화. `0`이면 aspect ratio 기준 비활성 | `0.0` | `KooMeshModifier.py:2237-2239`, `KooPart.py:3221,3304-3323` |
+| `*ElementIDs` | `eid1,eid2,...` | 수동 지정 요소 ID 리스트. 타입(TETRA/HEXA/Shell) 무관하게 강체화 | `None` | `KooMeshModifier.py:2240-2242`, `KooPart.py:3222,3294-3295` |
+| `*ExceptPID` | `pid1,pid2,...` | 강체화 대상에서 제외할 PID set | `set()`(없음) | `KooMeshModifier.py:2243-2248`, `KooPart.py:3220,3249-3250` |
 
-주의: `*Dt`는 `*DtThreshold`와 동일하게 매핑된다 (`elif "*dtthreshold" in line.lower() or "*dt" in line.lower()`, `KooMeshModifier.py:2224`). 옵션 블록은 `**End`(대소문자 무관) 또는 빈 줄을 만나면 종료된다 (`KooMeshModifier.py:2220-2223`).
+주의: `*Dt`는 `*DtThreshold`와 동일하게 매핑된다 (`elif "*dtthreshold" in line.lower() or "*dt" in line.lower()`, `KooMeshModifier.py:2234`). 옵션 블록은 `**End`(대소문자 무관) 또는 빈 줄을 만나면 종료된다 (`KooMeshModifier.py:2230-2233`).
 
-기본값은 두 군데에서 정의된다: 파서가 인자를 변환할 때(`KooDynaFloat(svector[1], <기본값>)`)와, 옵션 카드 자체가 없을 때 `GenerateRigidifySmallDT`의 `curOption.get(..., <기본값>)` (`KooMeshModifier.py:3325-3328`). 위 표의 기본값은 후자(카드 미기재 시 적용값) 기준이다.
+기본값은 두 군데에서 정의된다: 파서가 인자를 변환할 때(`KooDynaFloat(svector[1], <기본값>)`)와, 옵션 카드 자체가 없을 때 `GenerateRigidifySmallDT`의 `curOption.get(..., <기본값>)` (`KooMeshModifier.py:3335-3338`). 위 표의 기본값은 후자(카드 미기재 시 적용값) 기준이다.
 
 ## 3. 사용 예제
 
-전용 예제 파일이 **없으므로**, 아래는 파서/구현 코드(`KooMeshModifier.py:2213-2243`, `258-260`)가 기대하는 입력 형식을 코드 기반으로 재구성한 것이다. 같은 꼴의 도움말 사례(`KooMeshModifier --help RIGIDIFY_SMALL_DT` — `*DtThreshold`·`*MaxAspectRatio`·`*ExceptPID`)는 `tests/test_cli_help.py` 가 파서로 읽어 값을 확인하고, `tests/test_pre_deferred_r5.py` [A24] 는 `*DtThreshold` 블록을 작은 덱에 돌려 사면체 요소가 강체 파트로 나뉘는지(rc 0) 본다.
+전용 예제 파일이 **없으므로**, 아래는 파서/구현 코드(`KooMeshModifier.py:2223-2253`, `258-260`)가 기대하는 입력 형식을 코드 기반으로 재구성한 것이다. 같은 꼴의 도움말 사례(`KooMeshModifier --help RIGIDIFY_SMALL_DT` — `*DtThreshold`·`*MaxAspectRatio`·`*ExceptPID`)는 `tests/test_cli_help.py` 가 파서로 읽어 값을 확인하고, `tests/test_pre_deferred_r5.py` [A24] 는 `*DtThreshold` 블록을 작은 덱에 돌려 사면체 요소가 강체 파트로 나뉘는지(rc 0) 본다.
 
 ### KooMeshModifier 입력 (step_config) 형식 — 코드 기반 재구성
 
@@ -64,11 +64,11 @@ KooMeshModifier step_config.txt
 
 KooChainRun 시나리오는 이 독립 모드를 만들지 않는다. 대신 `simulation_params.rigidify_small_dt_threshold`·`rigidify_max_aspect_ratio`·`rigidify_element_ids` 를 DROP 스텝의 `**DropAttitude` 블록에 `RigidifySmallDtThreshold`·`RigidifyMaxAspectRatio`·`RigidifyElementIDs` 로 넣는다(`Runner/StepConfigBuilder.build_drop_attitude_config`, 키 설명은 `KooChainRun --help DROP`, 시험 `tests/test_drop_attitude_dt_shadow.py`).
 
-참고 — DROP 워크플로우 내 별도 경로: `KooMeshModifier.py:1924-1933`에는 `RigidifySmallDtThreshold` / `RigidifyMaxAspectRatio` / `RigidifyElementIDs` 라는 **다른 키**로 rigidify 옵션을 받는 파서가 있다. 이것은 `**DropAttitude` 블록 안의 키이고, `KooDynaAdvancedModification.DropAttitude` 가 각도 루프 앞에서 한 번 같은 `RigidifySmallDtElements` 를 부른 뒤(제외 PID 없음) 새 강체 파트를 dynain 요청 묶음(`*INTERFACE_SPRINGBACK_LSDYNA` PSID)에 넣는다(2026-12-01 미룬 일 A151). 본 문서가 다루는 독립 `RIGIDIFY_SMALL_DT` 모드와는 키·경로가 다르다.
+참고 — DROP 워크플로우 내 별도 경로: `KooMeshModifier.py:1934-1943`에는 `RigidifySmallDtThreshold` / `RigidifyMaxAspectRatio` / `RigidifyElementIDs` 라는 **다른 키**로 rigidify 옵션을 받는 파서가 있다. 이것은 `**DropAttitude` 블록 안의 키이고, `KooDynaAdvancedModification.DropAttitude` 가 각도 루프 앞에서 한 번 같은 `RigidifySmallDtElements` 를 부른 뒤(제외 PID 없음) 새 강체 파트를 dynain 요청 묶음(`*INTERFACE_SPRINGBACK_LSDYNA` PSID)에 넣는다(2026-12-01 미룬 일 A151). 본 문서가 다루는 독립 `RIGIDIFY_SMALL_DT` 모드와는 키·경로가 다르다.
 
 ## 4. 동작 원리 (코드 근거)
 
-진입점은 `GenerateRigidifySmallDT(modeid)` (`KooMeshModifier.py:3323-3336`)로, 옵션을 꺼내 `partManager.RigidifySmallDtElements(...)`를 호출한다:
+진입점은 `GenerateRigidifySmallDT(modeid)` (`KooMeshModifier.py:3333-3346`)로, 옵션을 꺼내 `partManager.RigidifySmallDtElements(...)`를 호출한다:
 
 ```
 dt_threshold = curOption.get("DtThreshold", 1.0e-8)
@@ -108,7 +108,7 @@ self.dynaImporter.partManager.RigidifySmallDtElements(
    - 생성된 강체 파트들을 `self.parts`에 등록, 생성된 강체 PID 리스트 반환.
    - 콘솔에 파트별/총합 강체화 요소 수를 출력 (`2976,2982`).
 
-디스패치 시 출력 파일명에는 접미사 `_rsdt`가 붙는다 (`KooMeshModifier.py:3654`). 출력은 기본 `WriteModifiedFile`로 기록된다(`_skip_default_write` 미설정, `KooMeshModifier.py:3743-3760`).
+디스패치 시 출력 파일명에는 접미사 `_rsdt`가 붙는다 (`KooMeshModifier.py:3671`). 출력은 기본 `WriteModifiedFile`로 기록된다(`_skip_default_write` 미설정, `KooMeshModifier.py:3760-3777`).
 
 ## 5. 주의사항 · 한계
 
@@ -116,7 +116,7 @@ self.dynaImporter.partManager.RigidifySmallDtElements(
 - **재료 필요**: 파트에 재료가 없거나 `E<=0`/`rho<=0`이면 해당 파트 전체 skip(음속/dt 계산 불가) (`KooPart.py:3256-3268`).
 - **이미 강체인 파트 skip**: 재료 `dtype` 또는 이름에 `RIGID`가 포함되면 skip (`KooPart.py:3270-3275`).
 - **요소 분리 방식**: 요소를 새 PID로 옮기되 노드는 공유된다(노드 매니저 공유, `KooPart.py:3355`). 분리된 강체 파트는 새 MAT_RIGID이고, `RigidifySmallDtElements` 는 접촉·셋 정의를 건드리지 않는다 — 독립 모드에서는 원본 PID·파트 셋으로 정의된 접촉에 새 강체 PID 가 들어가지 않으니 필요하면 따로 정의할 것. DROP 내장 경로(`RigidifySmallDtThreshold` 등)는 `RobustContact` 를 켜면 강체화 파트를 RobustContact 세그먼트 묶음에서 뺀다(`KooDynaAdvancedModification.DropAttitude` 의 「바닥판 + 강체화 파트 제외」).
-- **두 종류의 입력 키 혼동 주의**: 독립 모드는 `**RigidifySmallDt` 블록 + `*DtThreshold/*MaxAspectRatio/*ElementIDs/*ExceptPID` (`KooMeshModifier.py:2213-2238`). DROP 계열 내장 옵션은 `RigidifySmallDtThreshold/RigidifyMaxAspectRatio/RigidifyElementIDs` (`KooMeshModifier.py:1924-1933`). 둘은 별개다.
+- **두 종류의 입력 키 혼동 주의**: 독립 모드는 `**RigidifySmallDt` 블록 + `*DtThreshold/*MaxAspectRatio/*ElementIDs/*ExceptPID` (`KooMeshModifier.py:2223-2248`). DROP 계열 내장 옵션은 `RigidifySmallDtThreshold/RigidifyMaxAspectRatio/RigidifyElementIDs` (`KooMeshModifier.py:1934-1943`). 둘은 별개다.
 - **전용 예제 부재**: Examples 및 scenario.json에 `RIGIDIFY_SMALL_DT`(또는 rigidify) 전용 예제가 존재하지 않는다(grep 결과 0건). 입력 형식은 코드 기반 재구성이므로 운영 적용 전 실제 파서 동작으로 검증 권장.
 
 ## 6. 개발 현황

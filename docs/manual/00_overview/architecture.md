@@ -71,8 +71,8 @@ python KooMeshModifier.py <option_file_path> [working_directory]
 
 | 위치 인자 | 의미 | 근거 (file:line) |
 |---|---|---|
-| `argv[1]` | 옵션 파일(.txt) 이름 | `occProject/Generators/KooMeshModifier.py:4062-4069` |
-| `argv[2]` (선택) | 작업 디렉토리 (없으면 현재 디렉토리) | `occProject/Generators/KooMeshModifier.py:4067-4069` |
+| `argv[1]` | 옵션 파일(.txt) 이름 | `occProject/Generators/KooMeshModifier.py:4079-4086` |
+| `argv[2]` (선택) | 작업 디렉토리 (없으면 현재 디렉토리) | `occProject/Generators/KooMeshModifier.py:4084-4086` |
 
 옵션 파일의 `*mode` 블록에서 변형 모드를 지정한다. 지원 모드 예: `DROP_ATTITUDE`, `DROP_WEIGHT_IMPACT_TEST`, `MATERIAL_EXCHANGE`, `PART_LOCATION_DOE`, `VIBRATION_LOAD`, `THERMAL_LOAD`, `DYNAIN_TO_INITIAL`, `REMESH_TETRA`, `CONVERT_CNRB_TO_SOLID` 등 (전체 목록 `occProject/Generators/KooMeshModifier.py:356-450`).
 
@@ -175,7 +175,7 @@ dt,0.000001
 
 ### 4.3 KooMeshModifier — 옵션→모드→변형→출력
 
-`__main__` 에서 옵션 파일을 읽고 `ImportOption → ImportBaseFile → GenerateMetaData → GenerateModifiedFile` 순으로 실행 (`occProject/Generators/KooMeshModifier.py:3153-3175`). `*mode` 블록을 파싱해 `modeList` 를 채우고 (`:347-450`), 각 모드를 순차 적용한다 (`:3637-3638`). 실행 환경은 SIF 내부 `Library/OCC` LD_LIBRARY_PATH 설정에 의존 (`:21-46`).
+`__main__` 에서 옵션 파일을 읽고 `ImportOption → ImportBaseFile → GenerateMetaData → GenerateModifiedFile` 순으로 실행 (`occProject/Generators/KooMeshModifier.py:3163-3185`). `*mode` 블록을 파싱해 `modeList` 를 채우고 (`:347-450`), 각 모드를 순차 적용한다 (`:3654-3655`). 실행 환경은 SIF 내부 `Library/OCC` LD_LIBRARY_PATH 설정에 의존 (`:21-46`).
 
 ### 4.4 KooAutomatedModeller — ODB++ → CAD → 메시
 

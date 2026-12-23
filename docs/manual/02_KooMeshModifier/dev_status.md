@@ -13,7 +13,7 @@
 본 문서는 `KooMeshModifier`(KMM)가 디스패치하는 **모드별 개발 현황**을 코드 근거와 함께 정리한다.
 
 KMM은 옵션 파일(`*Mode` 블록)에 나열된 모드를 순서대로 동일 모델에 누적 적용한다.
-디스패치 루프는 `GenerateModifiedFile()`(KooMeshModifier.py:3635)의 단일 `if/elif mode == ...`
+디스패치 루프는 `GenerateModifiedFile()`(KooMeshModifier.py:3652)의 단일 `if/elif mode == ...`
 체인(L2786–L2878)으로 구현되어 있으며, 각 분기는 `self.Generate*` 핸들러를 호출하고
 대부분의 핸들러는 다시 `self.advancedModification.*`
 (= `KooDynaAdvancedModification`, KooMeshModifier.py:68, 83) 의 실제 구현 메서드로 위임한다.
@@ -32,10 +32,10 @@ KMM은 옵션 파일(`*Mode` 블록)에 나열된 모드를 순서대로 동일 
 | 항목 | 위치 | 코드 근거 |
 |---|---|---|
 | 모드 이름→내부 enum 등록 | 옵션 파일 `*Mode` 블록 파서 | KooMeshModifier.py:346–451 |
-| 모드 디스패치 체인 | `GenerateModifiedFile()` | KooMeshModifier.py:3637–3735 |
+| 모드 디스패치 체인 | `GenerateModifiedFile()` | KooMeshModifier.py:3654–3752 |
 | 위임 대상 클래스 | `KooDynaAdvancedModification` | KooMeshModifier.py:68, 83 |
 | 미등록 모드 처리 | `print("Invalid mode"); exit()` | KooMeshModifier.py:455–457 |
-| 기본 write 스킵 플래그 | `_skip_default_write` | KooMeshModifier.py:3723, 2869, 2875, 2878, 2883 |
+| 기본 write 스킵 플래그 | `_skip_default_write` | KooMeshModifier.py:3740, 2869, 2875, 2878, 2883 |
 
 > 참고: 등록부(L234–339)와 디스패치(L2786–2878)는 별개로 유지된다.
 > `TRANSFORM`, `THERMAL_LOAD` 등 일부는 디스패치에는 있으나 등록부 분기 위치가 다르므로,
@@ -71,7 +71,7 @@ dt,0.000001
 ```
 
 `robust_contact`(최근 작업)는 같은 `**DropAttitude` 블록의 `RobustContact,True` /
-`RobustContactTolerance,0.1` 키로 켜진다(파서: KooMeshModifier.py:1934–1939).
+`RobustContactTolerance,0.1` 키로 켜진다(파서: KooMeshModifier.py:1944–1949).
 
 ### 3.2 옵션 파일 — REMESH_TETRA (발췌)
 
@@ -99,7 +99,7 @@ REMESH_TETRA,1
 python KooMeshModifier.py <option.txt> [working_dir]
 ```
 
-(진입점 인자 분기: KooMeshModifier.py:4062–4067. 실제 파이프라인에서는
+(진입점 인자 분기: KooMeshModifier.py:4079–4084. 실제 파이프라인에서는
 `KooChainRun`이 `scenario.json`을 위 옵션 파일로 변환해 호출한다.)
 
 ---
@@ -108,19 +108,19 @@ python KooMeshModifier.py <option.txt> [working_dir]
 
 디스패치 루프는 등록된 모드를 순회하며 모드명에 대응하는 핸들러를 호출하고
 접미사(`additionalword`)를 누적한 뒤, 마지막에 `WriteModifiedFile(additionalword)`로
-`<원본>_<접미사>.k` 를 출력한다(KooMeshModifier.py:3637–3742).
+`<원본>_<접미사>.k` 를 출력한다(KooMeshModifier.py:3654–3759).
 
 - 분기 본체: `if mode == "ELASTIC_TO_RIGID": ... elif ...`
-  (KooMeshModifier.py:3640–3735).
+  (KooMeshModifier.py:3657–3752).
 - 출력 자체를 핸들러가 직접 수행하는 모드는 `_skip_default_write = True`로
   공용 write 를 우회한다(예: `DECOMPOSE_K` L2866, `MERGE_K` L2869,
   `VIBRATION_LOAD` L2875, `THERMAL_LOAD` L2878 → 스킵 처리 L2883–2884).
 - 대부분 핸들러는 1–2줄 위임자다. 예:
-  `GenerateRemeshTetra`(KooMeshModifier.py:3338) →
-  `advancedModification.RemeshTetra`(KooDynaAdvancedModification.py:6965) →
+  `GenerateRemeshTetra`(KooMeshModifier.py:3348) →
+  `advancedModification.RemeshTetra`(KooDynaAdvancedModification.py:7057) →
   `KooTetraRemesher.remesh_tetra_parts`(gmsh 기반, KooTetraRemesher.py:56).
-- `ELASTIC_TO_RIGID`(KooMeshModifier.py:3193) 와
-  `PART_EXCHANGE`(KooMeshModifier.py:3440)는 핸들러 내부에 변환 로직을 직접 보유한다.
+- `ELASTIC_TO_RIGID`(KooMeshModifier.py:3203) 와
+  `PART_EXCHANGE`(KooMeshModifier.py:3450)는 핸들러 내부에 변환 로직을 직접 보유한다.
 
 ---
 
@@ -133,7 +133,7 @@ python KooMeshModifier.py <option.txt> [working_dir]
   (등록부 L330–336 주석).
 - `SIMULATION_AUTOMATION`은 현재 `generate_for_all()` 경로만 활성이며,
   구버전 분기(`SimulationAutomationPrevious`)는 `run_*` 호출이 주석 처리되어
-  `print`만 한다(KooDynaAdvancedModification.py:9513–9554) — 이 구버전 경로는
+  `print`만 한다(KooDynaAdvancedModification.py:9737–9778) — 이 구버전 경로는
   사용하지 말 것.
 - `REMESH_TETRA`·DWI 충격체 메시·`DEFEATURE_MESH`·`PART_MORPHING`(재메시) 등 gmsh 를 쓰는 길은 gmsh 바이너리
   탐색에 의존한다(`KooMeshManagerGMSH._find_linux_gmsh` — `KooPart._find_linux_gmsh` 는 같은 함수, 미룬 일 A120).
@@ -196,8 +196,8 @@ python KooMeshModifier.py <option.txt> [working_dir]
 
 - **robust_contact** (a950006, 9f5f8fe, da32983 등): `DROP_ATTITUDE` 내부에 Segment Set
   방식으로 전면 재구현. Tied 인터페이스 면 제외 SINGLE_SURFACE 교체, SOFT=2/DEPTH=3
-  강제, tolerance 기본 0.1mm. 코드: KooDynaAdvancedModification.py:3199–3446,
-  옵션 파서 KooMeshModifier.py:1934–1939.
+  강제, tolerance 기본 0.1mm. 코드: KooDynaAdvancedModification.py:3207–3454,
+  옵션 파서 KooMeshModifier.py:1944–1949.
 - **RIGIDIFY_SMALL_DT / PART_VALIDATION_SPLIT** (6502e14, 032021b): 신규 모드 + 워크플로우.
 - **DECOMPOSE_K / MERGE_K / IMPORT_MERGE_K** (909c7e0, v1.2.0): 파일 분해·병합·import.
 - **VIBRATION_LOAD** (94c8ea2 → 381ba31): 진동 하중 카드 + RunDirectoryMode write 정착.

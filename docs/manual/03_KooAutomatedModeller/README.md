@@ -64,17 +64,17 @@
 
 ### 2-3. PCB / PBA / ArrayPCB 정의 파일 키워드
 
-ODB++ 기반 모드는 `ODBCADManager.ImportModellingOptions`로 `*PCB` / `*PBA` / `*ArrayPCB` 블록을 파싱한다 (근거: `ODBCADManager.py:112-432`).
+ODB++ 기반 모드는 `ODBCADManager.ImportModellingOptions`로 `*PCB` / `*PBA` / `*ArrayPCB` 블록을 파싱한다 (근거: `ODBCADManager.py:115-437`).
 
 | 블록 | 키워드 | 의미 | 근거 |
 |---|---|---|---|
-| `*PCB` / `*ArrayPCB` | `FileName` | ECAD 외곽 피처 글 파일(ODB++ zip 이 아니다 — 꼴은 [pcb.md](generators/pcb.md) 5절) | `ODBCADManager.py:220-223,147-150`, kam_catalog.py PCB |
-| | `Location` | 배치 위치 | `:224-227,151-154` |
-| | `Rotation` | 회전(도, 실수 가능 — 정수 값은 int. PCB 형상은 0·90·180·270 만 돌린다) | `ODBCADManager.py:228-230,155-157`·`_rotation_value` |
+| `*PCB` / `*ArrayPCB` | `FileName` | ECAD 외곽 피처 글 파일(ODB++ zip 이 아니다 — 꼴은 [pcb.md](generators/pcb.md) 5절) | `ODBCADManager.py:223-226,150-153`, kam_catalog.py PCB |
+| | `Location` | 배치 위치 | `:227-230,154-157` |
+| | `Rotation` | 회전(도, 실수 가능 — 정수 값은 int. PCB 형상은 0·90·180·270 만 돌린다) | `ODBCADManager.py:231-233,158-160`·`_rotation_value` |
 | | `Mirror` | True/False 미러 | `:197-201,136-142` |
-| | `Layup` | 적층 구성 | `:166-171` |
-| | `Thickness` | 두께(×1000 스케일) | `:172-177` |
-| `*ODB` | `ODBFile` 등 | ODB++ 원본 / BoundaryBox / ZLocation / DetailPAD / MinimumSize / SkipLayer | `:344-432` |
+| | `Layup` | 적층 구성 | `:169-174` |
+| | `Thickness` | 두께(×1000 스케일) | `:175-180` |
+| `*ODB` | `ODBFile` 등 | ODB++ 원본 / BoundaryBox / ZLocation / DetailPAD / MinimumSize / SkipLayer | `:347-437` |
 
 > 위 블록 키워드는 `ODBCADManager.py`의 파서에서 직접 발췌했다. 각 모드별 전체 키워드·기본값은 generators/ 하위 페이지([pcb.md](generators/pcb.md)·[array_pcb.md](generators/array_pcb.md)·[pba.md](generators/pba.md))에 있고, 키의 정본은 `KooAutomatedModeller --help <모드>`(kam_catalog.py)다.
 
@@ -175,9 +175,9 @@ python3 KooAutomatedModeller.py ArrayPCB ECADNoWarpage.txt          # (KooAutoma
      - 형상 모드: `ExportPackage()` 로 STEP 저장 (근거: `:202-205`).
    - Nastran/ANSYS/ABAQUS/OBJ 내보내기 코드는 존재하나 **주석 처리**되어 있다 (근거: `KooAutomatedModeller.py:184-200`). 즉 실제 활성 출력은 LS-DYNA `.k`(및 STEP)뿐이다.
 
-5. **PBA 처리 흐름** (`GeneratePBA`, 근거: `:259-282`): `ODBCADManager.ImportModellingOptions` → `ImportPBA()`(`ODBCADManager.py:705`) → `ExportShapes(<name>_total.step)`.
+5. **PBA 처리 흐름** (`GeneratePBA`, 근거: `:259-282`): `ODBCADManager.ImportModellingOptions` → `ImportPBA()`(`ODBCADManager.py:714`) → `ExportShapes(<name>_total.step)`.
 
-6. **PCB / ArrayPCB** (`GeneratePCB`/`GenerateArrayPCB`, 근거: `:245-255,295-305`): `ImportModellingOptions` 후 각각 `ImportPCBs()`(`ODBCADManager.py:517`) / `ImportArrayPCBs()`(`:447`) 호출.
+6. **PCB / ArrayPCB** (`GeneratePCB`/`GenerateArrayPCB`, 근거: `:245-255,295-305`): `ImportModellingOptions` 후 각각 `ImportPCBs()`(`ODBCADManager.py:522`) / `ImportArrayPCBs()`(`:452`) 호출.
 
 7. **Capacitor** (`GenerateCapacitor`, 근거: `:222-243`): `CapacitorManager` → `SetFolderPath` → `ImportCapacitor` → `GenerateCapacitors` → `ExportShapes` → `ExportMeshes`.
 
@@ -195,7 +195,7 @@ python3 KooAutomatedModeller.py ArrayPCB ECADNoWarpage.txt          # (KooAutoma
 
 **부분구현**.
 
-- 구현됨: `PKG`(STEP 형상 + LS-DYNA `.k` 메쉬, 컨포멀 헥사 포함, 근거: `:118-188`, 서버 작업 트리 Examples 에 `aptest*.k`/`aptest*.step` 존재 — 리포에는 입력·산출물 없음), `PBA`/`PCB`/`ArrayPCB`/`Capacitor` 형상 생성 분기(근거: `:789-798`, `ODBCADManager.py:447,517,705`).
+- 구현됨: `PKG`(STEP 형상 + LS-DYNA `.k` 메쉬, 컨포멀 헥사 포함, 근거: `:118-188`, 서버 작업 트리 Examples 에 `aptest*.k`/`aptest*.step` 존재 — 리포에는 입력·산출물 없음), `PBA`/`PCB`/`ArrayPCB`/`Capacitor` 형상 생성 분기(근거: `:789-798`, `ODBCADManager.py:452,522,714`).
 - 미구현/비활성: `LSDYNADOE`(스텁 `pass`, 근거: `:107-108,799-800`), Nastran/ANSYS/ABAQUS/OBJ 내보내기(주석, 근거: `:167-183`).
 - 운영 제약: IP 화이트리스트 + 라이선스 만료일 게이트(근거: `:340-381`).
 

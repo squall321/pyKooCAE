@@ -13,7 +13,7 @@
 
 IGA 변환은 원본 FEM 솔리드의 테트메시를 그대로 임베딩하는 방식(`*IGA_DEV_VOLUME_XYZ` 의 `TETMSH = -1`, FE embedding)을 사용합니다 (`KooIGAPart.py:59`, `KooIGAPart.py:328`).
 
-근거: `KooMeshModifier.py:433` (모드 등록), `KooMeshModifier.py:3718` (dispatch), `KooDynaAdvancedModification.py:9569` (`FEMtoIGA`), `KooPart.py:3487` (`CreateIGAPart`), `KooIGAPart.py:69` (`KooIGAPart` 클래스).
+근거: `KooMeshModifier.py:433` (모드 등록), `KooMeshModifier.py:3735` (dispatch), `KooDynaAdvancedModification.py:9793` (`FEMtoIGA`), `KooPart.py:3487` (`CreateIGAPart`), `KooIGAPart.py:69` (`KooIGAPart` 클래스).
 
 ---
 
@@ -25,14 +25,14 @@ IGA 변환은 원본 FEM 솔리드의 테트메시를 그대로 임베딩하는 
 
 | 위치 | 인자 | 설명 | 필수 | 디폴트 | 코드 근거 |
 |------|------|------|------|--------|-----------|
-| 1 | `PID` (`source_pid`) | 원본 FEM Part ID | 필수 | - | `KooMeshModifier.py:2556` |
-| 2 | `IGAID` (`iga_id`) | 생성할 IGA Part ID (PID=VID=SID=PATCHID=RID 공통 사용) | 필수 | - | `KooMeshModifier.py:2557` |
-| 3 | `File` (`output_file`) | IGA 키워드 출력 파일명 (예: `iga_part5.k`) | 필수 | - | `KooMeshModifier.py:2558` |
-| 4 | `rr` | element edge length (r 방향) | 선택 | `0.6` | `KooMeshModifier.py:2561` |
-| 5 | `rs` | element edge length (s 방향) | 선택 | `0.6` | `KooMeshModifier.py:2562` |
-| 6 | `rt` | element edge length (t 방향) | 선택 | `0.6` | `KooMeshModifier.py:2563` |
-| 7 | `ratio` (`bbox_offset_ratio`) | bounding box 확장 비율 (1.0=확장 없음, 1.1=10% 확장) | 선택 | `1.1` | `KooMeshModifier.py:2564` |
-| 8 | `ir` (`integration_rule`) | 적분 규칙 (0=reduced Gauss, 1=Full Gauss) | 선택 | `0` | `KooMeshModifier.py:2565`, `KooIGAPart.py:21` |
+| 1 | `PID` (`source_pid`) | 원본 FEM Part ID | 필수 | - | `KooMeshModifier.py:2566` |
+| 2 | `IGAID` (`iga_id`) | 생성할 IGA Part ID (PID=VID=SID=PATCHID=RID 공통 사용) | 필수 | - | `KooMeshModifier.py:2567` |
+| 3 | `File` (`output_file`) | IGA 키워드 출력 파일명 (예: `iga_part5.k`) | 필수 | - | `KooMeshModifier.py:2568` |
+| 4 | `rr` | element edge length (r 방향) | 선택 | `0.6` | `KooMeshModifier.py:2571` |
+| 5 | `rs` | element edge length (s 방향) | 선택 | `0.6` | `KooMeshModifier.py:2572` |
+| 6 | `rt` | element edge length (t 방향) | 선택 | `0.6` | `KooMeshModifier.py:2573` |
+| 7 | `ratio` (`bbox_offset_ratio`) | bounding box 확장 비율 (1.0=확장 없음, 1.1=10% 확장) | 선택 | `1.1` | `KooMeshModifier.py:2574` |
+| 8 | `ir` (`integration_rule`) | 적분 규칙 (0=reduced Gauss, 1=Full Gauss) | 선택 | `0` | `KooMeshModifier.py:2575`, `KooIGAPart.py:21` |
 | 9 | `pr` | NURBS 다항식 차수 (r 방향) | 선택 | `1` | 2026-08 추가 |
 | 10 | `ps` | 〃 (s 방향). 생략 시 `pr` | 선택 | `pr` | 2026-08 추가 |
 | 11 | `pt` | 〃 (t 방향). 생략 시 `pr` | 선택 | `pr` | 2026-08 추가 |
@@ -102,19 +102,19 @@ FEM_TO_IGA,22
 구조 설명 (코드 근거):
 - `*Inputfile` 다음 줄에 변환 대상 LS-DYNA 모델 파일명을 적습니다 (`KooMeshModifier.py:275~278`).
 - `*Mode` 블록에서 `FEM_TO_IGA,22` 형태로 모드와 modeID를 등록합니다 (`KooMeshModifier.py:346`, `:433~435`).
-- `**FEMtoIGA,22` 블록의 modeID는 `*Mode`의 modeID와 일치해야 합니다 (`KooMeshModifier.py:2532~2534`).
-- 블록은 `**EndFEMtoIGA`(코드상 `**end` 포함 여부로 종료 판정) 또는 EOF에서 종료됩니다 (`KooMeshModifier.py:2546`).
-- `#` 또는 `$`로 시작하는 줄은 주석으로 무시됩니다 (`KooMeshModifier.py:2548~2550`).
-- `*IGA` 이외의 (주석이 아닌) 줄을 만나면 `Invalid option in FEMtoIGA`를 출력하고 종료합니다 (`KooMeshModifier.py:2607~2609`).
+- `**FEMtoIGA,22` 블록의 modeID는 `*Mode`의 modeID와 일치해야 합니다 (`KooMeshModifier.py:2542~2544`).
+- 블록은 `**EndFEMtoIGA`(코드상 `**end` 포함 여부로 종료 판정) 또는 EOF에서 종료됩니다 (`KooMeshModifier.py:2556`).
+- `#` 또는 `$`로 시작하는 줄은 주석으로 무시됩니다 (`KooMeshModifier.py:2558~2560`).
+- `*IGA` 이외의 (주석이 아닌) 줄을 만나면 `Invalid option in FEMtoIGA`를 출력하고 종료합니다 (`KooMeshModifier.py:2617~2619`).
 
 > 참고: `*Mode` 줄의 modeID(예: `22`)는 사용자 지정 식별자이며 코드상 고정값이 아닙니다. 위 예제는 `docs/fem_to_iga_mode.md`의 표기를 그대로 옮긴 것입니다.
 
 ### 출력 결과
 
-- 메인 출력 파일: `<input>_iga.k` (`additionalword += "_iga"`, `KooMeshModifier.py:3720`; 파일명 조립은 `KooMeshModifier.py:3775~3779`)
+- 메인 출력 파일: `<input>_iga.k` (`additionalword += "_iga"`, `KooMeshModifier.py:3737`; 파일명 조립은 `KooMeshModifier.py:3792~3796`)
 - IGA 파트 파일: 각 `*IGA` 줄의 `File` 이름으로 생성 (`KooIGAPart.WriteToFile`, `KooIGAPart.py:389~401`)
-- 메인 파일 내부에 IGA include 문 자동 추가 (`KooMeshModifier.py:3809~3811`, `KooPart.WriteIGAIncludes` `KooPart.py:3626~3648`)
-- IGA 파트 파일은 출력 폴더로 복사 (`KooMeshModifier.py:3844~3853`)
+- 메인 파일 내부에 IGA include 문 자동 추가 (`KooMeshModifier.py:3826~3828`, `KooPart.WriteIGAIncludes` `KooPart.py:3626~3648`)
+- IGA 파트 파일은 출력 폴더로 복사 (`KooMeshModifier.py:3861~3870`)
 
 ---
 
@@ -124,14 +124,14 @@ FEM_TO_IGA,22
    - `KooMeshModifier.py:433-435`
 
 2. **옵션 파싱** — `**femtoiga,<id>` 블록을 읽어 `*IGA` 줄마다 `iga_config` 딕셔너리를 만들고 `curOptions["IGAParts"]` 리스트에 누적, `self.modeIDOption[curModeID]`에 저장
-   - `KooMeshModifier.py:2532-2611`
+   - `KooMeshModifier.py:2542-2621`
 
 3. **dispatch** — 실행 단계에서 `mode == "FEM_TO_IGA"`이면 `GenerateFEMtoIGA(modeid)` 호출, `additionalword`에 `_iga` 누적
-   - `KooMeshModifier.py:3718-3720`
-   - `GenerateFEMtoIGA`는 `self.modeIDOption[modeid]`를 꺼내 `advancedModification.FEMtoIGA(curOption)` 호출: `KooMeshModifier.py:3397-3399`
+   - `KooMeshModifier.py:3735-3737`
+   - `GenerateFEMtoIGA`는 `self.modeIDOption[modeid]`를 꺼내 `advancedModification.FEMtoIGA(curOption)` 호출: `KooMeshModifier.py:3407-3409`
 
 4. **파트별 변환** — `FEMtoIGA`가 `IGAParts` 리스트를 순회. 먼저 `_check_pids_not_in_preserved_includes`로 보존 include 안의 PID를 변환 대상으로 삼지 않는지 검사한 뒤, 각 config에 대해 `partManager.CreateIGAPart(...)` → `iga_part.WriteToFile()` 수행. 실패 시 메시지 출력 후 `raise`
-   - `KooDynaAdvancedModification.py:9569-9632`
+   - `KooDynaAdvancedModification.py:9793-9856`
    - 보존 include 검사: `KooTetraRemesher.py:18`
 
 5. **IGA 파트 생성 (CreateIGAPart)** — 다음 순서로 처리
@@ -160,7 +160,7 @@ FEM_TO_IGA,22
    - `KooIGAPart.py:389-401`
 
 9. **메인 파일에 include 연결 및 복사** — 메인 출력(`WriteModifiedFile`) 시 `igaParts`가 있으면 `WriteIGAIncludes`로 `*INCLUDE` 추가, 이후 IGA 파일을 출력 폴더로 복사
-   - `KooMeshModifier.py:3809-3811`, `KooMeshModifier.py:3844-3853`, `KooPart.py:3626-3648`
+   - `KooMeshModifier.py:3826-3828`, `KooMeshModifier.py:3861-3870`, `KooPart.py:3626-3648`
 
 ---
 
@@ -168,12 +168,12 @@ FEM_TO_IGA,22
 
 - **솔리드 임베딩 전제**: `*IGA_DEV_VOLUME_XYZ`의 `TETMSH = -1` 고정으로, 원본 FEM 솔리드 메시를 임베딩하는 방식입니다 (`KooIGAPart.py:59`, `:328`). 코드는 원본 파트의 요소 종류를 검사하지 않는다 — 셸·빔 파트를 주어도 멈추지 않고 그 파트 번호로 같은 IGA 카드를 쓴다(`KooPartManager.CreateIGAPart` 는 파트 존재·IGAID 겹침·재질만 본다). 비솔리드 파트를 LS-DYNA 가 받아 주는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
 - **bounding box 형 NURBS 패치**: NURBS 제어점이 bbox 를 덮는 `nr×ns×nt` 격자로 구성되며(1차 기본이면 8개 코너, 2026-08 전에는 차수와 상관없이 8개 코너로 고정돼 고차 패치가 성립하지 않았다), 곡면/복잡 형상의 정밀 재현이 아니라 박스형 NURBS 패치에 FEM 메시를 임베딩하는 방식입니다.
-- **선택 인자는 위치 기반**: `ratio`(7번)만 바꾸려 해도 `rr/rs/rt`(4~6번)를 먼저 채워야 합니다 (`KooMeshModifier.py:2561~2564`).
+- **선택 인자는 위치 기반**: `ratio`(7번)만 바꾸려 해도 `rr/rs/rt`(4~6번)를 먼저 채워야 합니다 (`KooMeshModifier.py:2571~2574`).
 - **PID 중복 / 원본 부재 시 오류**: `IGAID`가 기존 part 또는 igaParts와 겹치거나(`KooPart.py:3530-3531`), 원본 `PID`가 없으면(`KooPart.py:3517-3518`) `ValueError`로 중단됩니다.
 - **Material 필수**: 원본 파트의 material ID가 MaterialManager에 없으면 `ValueError` (`KooPart.py:3534-3535`).
-- **보존 include 충돌 검사**: `*PreserveIncludes`로 보존 지정된 include 안의 PID를 변환 대상으로 삼으면 `_check_pids_not_in_preserved_includes`에서 제지됩니다 (`KooDynaAdvancedModification.py:9594-9596`, `KooTetraRemesher.py:18`).
+- **보존 include 충돌 검사**: `*PreserveIncludes`로 보존 지정된 include 안의 PID를 변환 대상으로 삼으면 `_check_pids_not_in_preserved_includes`에서 제지됩니다 (`KooDynaAdvancedModification.py:9818-9820`, `KooTetraRemesher.py:18`).
 - **고정 디폴트 파라미터**: 세분화(`*IGA_REFINE_SOLID`)·stabilization·`TETMSH`·파트 이름은 입력 .k에서 조정할 수 없고 코드 디폴트에 의존합니다(섹션 2 참조). 바꾸려면 코드 수정이 필요하다 — 파서와 `FEMtoIGA` 가 이 키를 넘기지 않는다. 차수·적분점은 `*IGA` 9~14번째 인자로 조정한다.
-- **`**End` 종료 판정**: 블록 종료는 `**end` 문자열 포함 여부로 판정하므로(`KooMeshModifier.py:2546`), `**EndFEMtoIGA` 외에 `**end`를 포함하는 표기면 종료됩니다.
+- **`**End` 종료 판정**: 블록 종료는 `**end` 문자열 포함 여부로 판정하므로(`KooMeshModifier.py:2556`), `**EndFEMtoIGA` 외에 `**end`를 포함하는 표기면 종료됩니다.
 
 ---
 
@@ -182,6 +182,6 @@ FEM_TO_IGA,22
 **구현됨 (부분구현 요소 포함)**
 
 근거:
-- 모드 등록·파싱·dispatch·변환·키워드 생성·파일 출력·include 연결까지 전 경로가 코드에 구현되어 있음: `KooMeshModifier.py:433` / `:2532` / `:3718` / `:3397`, `KooDynaAdvancedModification.py:9569`, `KooPart.py:3487` / `:3626`, `KooIGAPart.py:201` / `:389`.
+- 모드 등록·파싱·dispatch·변환·키워드 생성·파일 출력·include 연결까지 전 경로가 코드에 구현되어 있음: `KooMeshModifier.py:433` / `:2542` / `:3735` / `:3407`, `KooDynaAdvancedModification.py:9793`, `KooPart.py:3487` / `:3626`, `KooIGAPart.py:201` / `:389`.
 - 단, 입력 .k 인터페이스로 노출되는 옵션은 14개(PID/IGAID/File/rr/rs/rt/ratio/ir/pr/ps/pt/nisr/niss/nist)이고, 세분화·stabilization 등은 `KooIGAPart.DEFAULT_OPTIONS` 고정 디폴트에만 의존 → 이 측면에서 **부분구현**.
 - `Examples/` 에는 `**FEMtoIGA` 예제가 없다(git 이 추적하지 않는 옛 배포 폴더 `occProject/Generators/dist/Examples/5.SimulationModify/FEMtoIGA/` 에 2026-01-24 판 입력(`FEMtoIGA.txt`·`MinimumModel.k`)과 산출(IGA 파트 10 개, `FEMtoIGA.log` 끝 「Complete」)이 남아 있으나 차수 인자(08-28 `9f4036b1`) 전의 판이다). 시험은 `tests/iga_tests/` — 키워드 형식 `test_iga_standalone.py`·로직 `test_logic_validation.py`·모듈 로딩 `test_iga_simple.py`(셋 다 2026-12-12 통과), 입력 예 `FEMtoIGA_Test.txt` — 와 도움말 사례 파싱(`tests/test_cli_help.py`)이다. 합성 박스 FEM 파트를 IGA 파트로 바꿔 파일을 쓰는 `test_iga_part.py` 는 처음 커밋부터 지금 API 와 다른 이름(`ElementSolid`·`Node(id, 좌표)`·`KooPart(id=…, name=…)`)이라 ImportError 로 돌지 않았는데, 2026-12-12(A227) 지금 이름(`SolidElement`·`Node.SetXYZ`·`KooPart` 속성)으로 고쳐 통과한다 — IGA 파일 키워드·번호(100·재질 2·단면 2)·바운딩박스·메인 덱 `*INCLUDE` 를 판정하고, 만든 파일은 임시 폴더에 쓴다. 실제 모델에서 LS-DYNA 가 IGA 패치를 받아 해석하는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).

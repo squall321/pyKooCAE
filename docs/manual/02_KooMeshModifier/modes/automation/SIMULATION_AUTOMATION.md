@@ -6,13 +6,13 @@
 
 처리 흐름 (코드 근거):
 - 입력 .k 블록 `**SimulationAutomation,<modeID>`에서 `JsonFile` 경로를 읽음 (근거: `occProject/Generators/KooMeshModifier.py:500-520`)
-- 해당 JSON을 시나리오 dict 리스트로 로드 (근거: `KooMeshModifier.py:3377-3389`, `KooMeshModifier.py:198-237`)
+- 해당 JSON을 시나리오 dict 리스트로 로드 (근거: `KooMeshModifier.py:3387-3399`, `KooMeshModifier.py:198-237`)
 - 시나리오마다 `analysisType`을 분기하여 dataclass config로 파싱하고 run_id를 생성 (근거: `KooDynaAutomaticSimulationScriptGenerator.py:760-777`, `:733-757`)
 
 지원하는 `analysisType` (근거: `KooDynaAutomaticSimulationScriptGenerator.py:12`, `:455-472`):
 `fullAngleMBD`, `fullAngle`, `fullAngleCumulative`, `multiRepeatCumulative`, `partialImpact`, `mixedCumulative`.
 
-> 주의: 이 모드의 핵심 워크 함수 `generate_for_all()`은 파싱된 config dict의 **리스트를 반환만** 하며, 호출부(`SimulationAutomation()`)는 그 반환값을 변수에 받지 않고 버린다 (근거: `KooDynaAdvancedModification.py:9509-9511`). 따라서 시나리오별 결과를 파일로 직접 쓰는 것은 아니고, 부수효과로 **run_id 생성(콘솔 출력)** 과, 모드 처리 후 공통 경로의 **`<input>_sa.k` 표준 출력**만 디스크에 남는다 (근거: `KooMeshModifier.py:3715-3717` `_sa` 접미사 + `:3745-3748` `WriteModifiedFile`). `runner_config.json`/`simulation_index.json`을 쓰는 메서드(`save_runner_config`, `save_simulation_index`)는 클래스에 존재하나 `generate_for_all` 경로에서는 호출되지 않는다. 두 메서드를 부르는 곳은 같은 클래스의 `generate_and_save_all_configs`(mixedCumulative 시나리오만) 하나뿐이고, 그 메서드를 부르는 코드는 리포 어디에도 없다(`occProject/`·`Runner/`·`KooChainRun` grep). 즉 이 모드는 runner_config 를 쓰지 않는다 — KooChainRun 의 `runner_config.json` 은 `KooChainRun prepare`(`Runner/CumulativeDesigner.save_runner_config`)가 따로 만든다.
+> 주의: 이 모드의 핵심 워크 함수 `generate_for_all()`은 파싱된 config dict의 **리스트를 반환만** 하며, 호출부(`SimulationAutomation()`)는 그 반환값을 변수에 받지 않고 버린다 (근거: `KooDynaAdvancedModification.py:9733-9735`). 따라서 시나리오별 결과를 파일로 직접 쓰는 것은 아니고, 부수효과로 **run_id 생성(콘솔 출력)** 과, 모드 처리 후 공통 경로의 **`<input>_sa.k` 표준 출력**만 디스크에 남는다 (근거: `KooMeshModifier.py:3732-3734` `_sa` 접미사 + `:3762-3765` `WriteModifiedFile`). `runner_config.json`/`simulation_index.json`을 쓰는 메서드(`save_runner_config`, `save_simulation_index`)는 클래스에 존재하나 `generate_for_all` 경로에서는 호출되지 않는다. 두 메서드를 부르는 곳은 같은 클래스의 `generate_and_save_all_configs`(mixedCumulative 시나리오만) 하나뿐이고, 그 메서드를 부르는 코드는 리포 어디에도 없다(`occProject/`·`Runner/`·`KooChainRun` grep). 즉 이 모드는 runner_config 를 쓰지 않는다 — KooChainRun 의 `runner_config.json` 은 `KooChainRun prepare`(`Runner/CumulativeDesigner.save_runner_config`)가 따로 만든다.
 
 ## 2. 입력 옵션 · 인자 (표)
 
@@ -22,7 +22,7 @@
 
 | 키워드 | 타입 | 필수 | 의미 | 근거 |
 |---|---|---|---|---|
-| `JsonFile` | str (경로) | 예 | 시나리오 JSON 파일명. `curDir` 기준 상대경로로 해석 | `KooMeshModifier.py:516-518`, `:3382` |
+| `JsonFile` | str (경로) | 예 | 시나리오 JSON 파일명. `curDir` 기준 상대경로로 해석 | `KooMeshModifier.py:516-518`, `:3392` |
 | (자동) `MetaData` | dict | — | `*Info`/`*Creator` 등에서 채워진 모델 메타데이터가 자동 주입됨 (블록 옵션 아님) | `KooMeshModifier.py:519`, `:297-316` |
 
 블록 내에서 인식되는 옵션은 `JsonFile` 단 하나다 (근거: `KooMeshModifier.py:516-518`). 다른 옵션 키는 분기 없이 무시된다.
@@ -35,7 +35,7 @@
 |---|---|---|---|
 | `id` | str | `""` | 시나리오 식별자 |
 | `name` | str | `"Unnamed"` | 시나리오 이름 |
-| `fileName` | str | (입력 .k로 덮어씀) | 대상 모델 .k. 입력 .k가 있으면 `fileName`이 입력 파일명으로 강제 치환됨 (근거: `KooMeshModifier.py:3385-3387`) |
+| `fileName` | str | (입력 .k로 덮어씀) | 대상 모델 .k. 입력 .k가 있으면 `fileName`이 입력 파일명으로 강제 치환됨 (근거: `KooMeshModifier.py:3395-3397`) |
 | `objFileName` | str | `None` | OBJ 형상 파일(MBD 등) |
 | `analysisType` | str | `"fullAngleMBD"` | 분석 타입(아래 분기) |
 | `params` | dict | `{}` | 타입별 세부 파라미터 |
@@ -152,21 +152,21 @@ JsonFile,scenarios_2025-10-06T22-11-57-014Z.json
 
 1. **모드 등록 (트리거)** — `*Mode` 섹션에서 `simulation_automation` 문자열을 만나면 modeList에 `SIMULATION_AUTOMATION` 추가 (근거: `KooMeshModifier.py:427-429`).
 2. **옵션 블록 파싱** — `**simulationautomation`(언더스코어 없는 형태로 매칭) 블록에서 `JsonFile`만 읽어 `curOptions["JsonFile"]`에 저장하고, 모델 메타데이터를 `curOptions["MetaData"]`로 주입 (근거: `KooMeshModifier.py:500-520`).
-3. **디스패치** — 메인 루프에서 `elif mode == "SIMULATION_AUTOMATION": self.GenerateSimulationAutomation(modeid); additionalword += "_sa"` (근거: `KooMeshModifier.py:3715-3717`).
-4. **JSON 로드 + fileName 치환** — `GenerateSimulationAutomation`이 `JsonFile` 경로를 `curDir` 기준으로 결합해 `LoadScenariosJson`으로 로드하고, 입력 .k가 있으면 모든 시나리오의 `fileName`을 입력 파일명으로 치환한 뒤 `advancedModification.SimulationAutomation(...)` 호출 (근거: `KooMeshModifier.py:3377-3389`). `LoadScenariosJson`은 파일 부재 시 `FileNotFoundError`, 최상위가 리스트가 아니면 `ValueError`를 던지고 필드 기본값을 보정 (근거: `KooMeshModifier.py:198-237`).
-5. **시나리오 처리** — `SimulationAutomation`은 `KooDynaAutomaticSimulationScriptGenerator(jsonOptionList, metaData)`를 만들고 `generate_for_all()` 호출 (근거: `KooDynaAdvancedModification.py:9509-9511`).
+3. **디스패치** — 메인 루프에서 `elif mode == "SIMULATION_AUTOMATION": self.GenerateSimulationAutomation(modeid); additionalword += "_sa"` (근거: `KooMeshModifier.py:3732-3734`).
+4. **JSON 로드 + fileName 치환** — `GenerateSimulationAutomation`이 `JsonFile` 경로를 `curDir` 기준으로 결합해 `LoadScenariosJson`으로 로드하고, 입력 .k가 있으면 모든 시나리오의 `fileName`을 입력 파일명으로 치환한 뒤 `advancedModification.SimulationAutomation(...)` 호출 (근거: `KooMeshModifier.py:3387-3399`). `LoadScenariosJson`은 파일 부재 시 `FileNotFoundError`, 최상위가 리스트가 아니면 `ValueError`를 던지고 필드 기본값을 보정 (근거: `KooMeshModifier.py:198-237`).
+5. **시나리오 처리** — `SimulationAutomation`은 `KooDynaAutomaticSimulationScriptGenerator(jsonOptionList, metaData)`를 만들고 `generate_for_all()` 호출 (근거: `KooDynaAdvancedModification.py:9733-9735`).
 6. **run_id 생성** — `generate_for_all`이 먼저 `generate_runids_for_all()`을 돌려 시나리오 타입별로 run_id를 생성한다. 개수 규칙: `fullAngleMBD` 1개, `fullAngle` `faTotal`개, `fullAngleCumulative` `cumRepeatCount×cumDOECount`개, `multiRepeatCumulative` `multiRepeatCount`개, `partialImpact` 1개, `mixedCumulative` `doeCount×totalSteps`개 (근거: `KooDynaAutomaticSimulationScriptGenerator.py:733-757`). run_id 포맷은 `YYYYmmdd_HHMMSS_<md5 6자리>` (근거: `:238-243`).
 7. **타입별 config 파싱** — `parse_scenario_by_type`로 분기하여 각 dataclass config로 변환하고, `script_*` 메서드가 config를 dict로 직렬화하여 리스트로 반환 (근거: `:455-472`, `:760-777`, `:475-731`).
-8. **표준 출력 .k 쓰기** — 모드 루프 종료 후 `_skip_default_write`가 설정되지 않았으므로 공통 `WriteModifiedFile("_sa")`가 실행되어 `<input>_sa.k`가 생성된다 (근거: `KooMeshModifier.py:3743-3760`, `:3775-3829`). 실제 로그에서 `Generate Modified File`와 run_id 다량 출력 확인 (근거: `Examples/alldropangles/simulation_automation.log:138-179`).
+8. **표준 출력 .k 쓰기** — 모드 루프 종료 후 `_skip_default_write`가 설정되지 않았으므로 공통 `WriteModifiedFile("_sa")`가 실행되어 `<input>_sa.k`가 생성된다 (근거: `KooMeshModifier.py:3760-3777`, `:3792-3846`). 실제 로그에서 `Generate Modified File`와 run_id 다량 출력 확인 (근거: `Examples/alldropangles/simulation_automation.log:138-179`).
 
 ## 5. 주의사항 · 한계
 
-- **결과 dict가 디스크에 저장되지 않음**: `generate_for_all()`의 반환 리스트(시나리오별 파싱 config)는 호출부에서 받지 않아 버려진다 (근거: `KooDynaAdvancedModification.py:9509-9511`). 이 모드의 실질 산출물은 (a) 콘솔에 출력되는 run_id, (b) 공통 경로의 `<input>_sa.k` 뿐이다. 이것을 받아 쓰는 다운스트림은 없다 — `CumulativeScenarioRunner` 는 `KooChainRun prepare`(`CumulativeDesigner.save_runner_config`)가 만든 `runner_config.json` 을 읽는다(그 파일 머리 주석의 「SIMULATION_AUTOMATION에서 생성한 runner_config.json」 은 옛 설계의 낡은 문구다).
+- **결과 dict가 디스크에 저장되지 않음**: `generate_for_all()`의 반환 리스트(시나리오별 파싱 config)는 호출부에서 받지 않아 버려진다 (근거: `KooDynaAdvancedModification.py:9733-9735`). 이 모드의 실질 산출물은 (a) 콘솔에 출력되는 run_id, (b) 공통 경로의 `<input>_sa.k` 뿐이다. 이것을 받아 쓰는 다운스트림은 없다 — `CumulativeScenarioRunner` 는 `KooChainRun prepare`(`CumulativeDesigner.save_runner_config`)가 만든 `runner_config.json` 을 읽는다(그 파일 머리 주석의 「SIMULATION_AUTOMATION에서 생성한 runner_config.json」 은 옛 설계의 낡은 문구다).
 - **블록 키워드 표기**: 모드 트리거는 `simulation_automation`(언더스코어)이지만, 옵션 블록 파서는 `**simulationautomation`(언더스코어 없는 소문자) 부분일치로 매칭한다 (근거: `KooMeshModifier.py:427`, `:500`). 예제 .txt는 `**SimulationAutomation`(CamelCase)을 쓰며 `.lower()` 비교로 통과한다.
 - **인식 옵션은 `JsonFile` 1개**: 다른 옵션 줄은 분기 없이 조용히 무시된다 (근거: `KooMeshModifier.py:516-518`에 다른 elif 없음).
-- **`fileName` 강제 치환**: 입력 .k(`*InputFile`)가 주어지면 JSON의 `fileName`은 무시되고 입력 파일명으로 덮어써진다 (근거: `KooMeshModifier.py:3385-3387`).
+- **`fileName` 강제 치환**: 입력 .k(`*InputFile`)가 주어지면 JSON의 `fileName`은 무시되고 입력 파일명으로 덮어써진다 (근거: `KooMeshModifier.py:3395-3397`).
 - **JSON 포맷 엄격성**: 최상위가 리스트가 아니면 즉시 `ValueError`, 파일 부재면 `FileNotFoundError` (근거: `KooMeshModifier.py:213-220`).
-- **이전 구현 잔존**: `SimulationAutomationPrevious`(예전 분기·`print` 위주) 및 `backup/` 디렉터리의 구버전 제너레이터가 남아 있으나 현재 디스패치 경로는 `SimulationAutomation`(신버전)만 사용한다 (근거: `KooDynaAdvancedModification.py:9513-9554`).
+- **이전 구현 잔존**: `SimulationAutomationPrevious`(예전 분기·`print` 위주) 및 `backup/` 디렉터리의 구버전 제너레이터가 남아 있으나 현재 디스패치 경로는 `SimulationAutomation`(신버전)만 사용한다 (근거: `KooDynaAdvancedModification.py:9737-9778`).
 - `mixedCumulative`의 `steps`가 비면 기본 3-step(F1/E1/C1 DROP)이 자동 생성된다 (근거: `KooDynaAutomaticSimulationScriptGenerator.py:434-439`).
 
 ## 6. 개발 현황
@@ -174,5 +174,5 @@ JsonFile,scenarios_2025-10-06T22-11-57-014Z.json
 **부분구현.**
 
 근거:
-- 모드 등록·블록 파싱·디스패치·JSON 로드·run_id 생성·타입별 config 파싱은 모두 구현되어 동작하며, 전용 예제와 실행 로그로 검증된다 (근거: `KooMeshModifier.py:427-429,500-520,3715-3717,3377-3389`; `KooDynaAutomaticSimulationScriptGenerator.py:733-777`; `Examples/alldropangles/simulation_automation.log:138-179`).
-- 그러나 `generate_for_all()`의 파싱 결과가 호출부에서 소비/저장되지 않아(반환값 버림), 시나리오→실제 잡 생성으로 이어지는 산출물 연결이 모드 내부에서 닫혀 있지 않다 (근거: `KooDynaAdvancedModification.py:9509-9511`). `runner_config.json`/`simulation_index.json` 저장 메서드는 존재하나 본 경로에서 호출되지 않고, 그 메서드를 부르는 `generate_and_save_all_configs` 도 어디서도 불리지 않는다(`KooDynaAutomaticSimulationScriptGenerator.py:870-917`). 시나리오 → 잡 생성은 이 모드가 아니라 KooChainRun(`prepare` → `CumulativeDesigner`, `submit` → `CumulativeScenarioRunner`)이 맡는다.
+- 모드 등록·블록 파싱·디스패치·JSON 로드·run_id 생성·타입별 config 파싱은 모두 구현되어 동작하며, 전용 예제와 실행 로그로 검증된다 (근거: `KooMeshModifier.py:427-429,500-520,3732-3734,3387-3399`; `KooDynaAutomaticSimulationScriptGenerator.py:733-777`; `Examples/alldropangles/simulation_automation.log:138-179`).
+- 그러나 `generate_for_all()`의 파싱 결과가 호출부에서 소비/저장되지 않아(반환값 버림), 시나리오→실제 잡 생성으로 이어지는 산출물 연결이 모드 내부에서 닫혀 있지 않다 (근거: `KooDynaAdvancedModification.py:9733-9735`). `runner_config.json`/`simulation_index.json` 저장 메서드는 존재하나 본 경로에서 호출되지 않고, 그 메서드를 부르는 `generate_and_save_all_configs` 도 어디서도 불리지 않는다(`KooDynaAutomaticSimulationScriptGenerator.py:870-917`). 시나리오 → 잡 생성은 이 모드가 아니라 KooChainRun(`prepare` → `CumulativeDesigner`, `submit` → `CumulativeScenarioRunner`)이 맡는다.

@@ -44,7 +44,7 @@ Import 경로는 두 가지로 나뉜다.
 | `compFileNameList` | list[str] 또는 str | 컴포넌트 정의 파일명 목록(ODB++ `components` 꼴). 이름 하나면 문자열도 된다 | 통째로 `cadMan.load_component(path, compFileNameList)` (L128). 2026-12-12 전에는 이름을 하나씩(문자열) 넘겨 `load_component` 가 글자마다 파일을 열었다(FileNotFoundError) |
 | 반환값 | `ODBCADManager` | 패키지/컴포넌트가 적재된 매니저 객체 | `return cadMan` (L129) |
 
-> `load_package()`는 파일명이 빈 문자열이면 `None`을 반환하고(ODBCADManager.py:900–901),
+> `load_package()`는 파일명이 빈 문자열이면 `None`을 반환하고(ODBCADManager.py:909–910),
 > `load_component()`도 빈 문자열이면 무시한다(L850–L851). `load_component()`는 이름 하나(문자열)를 목록으로 감싸고(L852–L853),
 > 컴포넌트가 0개이면 해당 파일을 건너뛴다(L860–L861). 부품 파일마다 `ComponentManager` 하나(이름 = 파일 이름)가 생긴다.
 
@@ -60,7 +60,7 @@ Import 경로는 두 가지로 나뉜다.
 ECAD(ODB++)를 입력으로 쓰는 모드는 `PBA`(`GeneratePBA`, L796)다. `PBA` 모드는 옵션 txt 의
 `*ODB` 블록을 읽어 ODB++ zip을 처리한다.
 
-### 2.3 ECAD 옵션 txt 의 `*ODB` 블록 키 (ImportModellingOptions, ODBCADManager.py:343–432)
+### 2.3 ECAD 옵션 txt 의 `*ODB` 블록 키 (ImportModellingOptions, ODBCADManager.py:346–437)
 
 `*ODB` … `*End` 사이에 `키,값1,값2,...` (콤마 구분) 형식으로 작성한다. 인식되는 키:
 
@@ -165,10 +165,10 @@ cadMan = ImportCADManager(
 3. **txt 파서**: `ImportModellingOptions()`는 줄 단위로 읽으며 `*ODB`/`*PCB`/`*Packages`/
    `*ComponentTop`/`*ComponentBottom`/`*ArrayPCB` 블록을 식별하고, 각 블록 내부에서
    `키,값` 줄을 콤마 분리(`svector = sline.split(',')`)해 매니저 멤버에 저장한다
-   (ODBCADManager.py:116–441). `#` 시작 줄은 무시(L109), `*` 시작 줄이 블록 경계(L126 등), 끝 표지 없이 파일 끝이면 ⚠️ 뒤 블록을 끝낸다(L118 등).
+   (ODBCADManager.py:119–446). `#` 시작 줄은 무시(L109), `*` 시작 줄이 블록 경계(L126 등), 끝 표지 없이 파일 끝이면 ⚠️ 뒤 블록을 끝낸다(L118 등).
 4. **ODB++ 적재**: `ImportPBA()`는 `self.ODBFile` 목록을 순회하며 파일을 처리한다.
    `.tgz` 입력이면 `ExtractTGZ` → 내부 z파일 추출 → 재압축(.zip)으로 정규화하고
-   (ODBCADManager.py:720–731), `ImportODBZipforPackage()` 로 ODB++ zip 을 읽는다(L665).
+   (ODBCADManager.py:731–742), `ImportODBZipforPackage()` 로 ODB++ zip 을 읽는다(L665).
    `ExportPackage` 가 켜져 있으면 `exportPKGFolderName` 폴더를 만들고
    `ExportPackage(...)`·`ExportComponent(...)` 로 패키지·부품별 정의 `.txt`(`<패키지>.txt`·`<패키지>_<부품번호>_mesh.txt` 등)를 내보낸다(L633–L636, L666–L667, `PackageManager.ExportPackage`·`ComponentManager.ExportComponent`).
 5. **`ImportCADManager()` 경로**: `ODBCADManager()` 생성 후
@@ -192,7 +192,7 @@ PackageManager.py·ComponentManager.py 의 단위 줄 분기, kam_catalog.py PBA
 ## 5. 주의사항 · 한계
 
 - **콤마 구분 + 키워드 prefix 매칭**: 파서는 `sline.find("키") == 0` 로 줄 시작을 검사하므로
-  (예: ODBCADManager.py:359) 키 이름 앞에 공백/오타가 있으면 인식되지 않는다.
+  (예: ODBCADManager.py:363) 키 이름 앞에 공백/오타가 있으면 인식되지 않는다.
   `Thickness` 검사가 `ThicknessSolderPaste`/`ThicknessSolderMask` 보다 뒤에 위치해(L316/L320 → L324)
   prefix 충돌을 피하도록 순서가 잡혀 있다.
 - **`ODBFile` 다중 지정**: `self.ODBFile.append(...)`(L301) 로 리스트에 누적되며

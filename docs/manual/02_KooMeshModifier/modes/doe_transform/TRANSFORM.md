@@ -26,16 +26,16 @@
 | `mirror` | mode (`xy` / `yz` / `xz`) | 지정 평면에 대한 미러 + 요소 connectivity 반전 | 좌표·요소 모두 반전 |
 
 매칭 순서 주의:
-- 파서는 `if "translation" ... elif "vectortovectorrotation" ... elif "vectorrotation" ... elif "rotation" ... elif "scale" ... elif "mirror"` 순으로 검사합니다 (`KooMeshModifier.py:1603-1620`).
+- 파서는 `if "translation" ... elif "vectortovectorrotation" ... elif "vectorrotation" ... elif "rotation" ... elif "scale" ... elif "mirror"` 순으로 검사합니다 (`KooMeshModifier.py:1612-1629`).
 - `rotation` 검사가 `vectorrotation`/`vectortovectorrotation` 보다 뒤(elif)에 오므로 두 벡터 회전이 먼저 매칭되어 정상 동작합니다. 다만 `vectorrotation` 라인에도 `"rotation"` 문자열이 포함되므로, 라인 작성 시 정확한 키워드를 사용해야 의도한 분기로 들어갑니다.
 
-수치 파싱: 인자는 `KooDynaFloat(...)`로 변환됩니다 (`KooMeshModifier.py:1605 등`) — 앞뒤 공백을 지우므로 `translation, 0.0, 0.0, 10.0` 처럼 쉼표 뒤에 공백이 있어도 된다. `mirror`의 mode 인자만 문자열 그대로(공백까지) 저장됩니다(`KooMeshModifier.py:1325`). 실행 쪽은 그 글을 `xy`·`yz`·`xz` 와 그대로 비교하므로(`KooDynaAdvancedModification.Transform`) **`mirror, xy` 처럼 쉼표 뒤에 공백을 두면 알림 없이 거울을 건너뛴다** — `Mirror,XY` 처럼 붙여 쓸 것.
+수치 파싱: 인자는 `KooDynaFloat(...)`로 변환됩니다 (`KooMeshModifier.py:1614 등`) — 앞뒤 공백을 지우므로 `translation, 0.0, 0.0, 10.0` 처럼 쉼표 뒤에 공백이 있어도 된다. `mirror`의 mode 인자만 문자열 그대로(공백까지) 저장됩니다(`KooMeshModifier.py:1325`). 실행 쪽은 그 글을 `xy`·`yz`·`xz` 와 그대로 비교하므로(`KooDynaAdvancedModification.Transform`) **`mirror, xy` 처럼 쉼표 뒤에 공백을 두면 알림 없이 거울을 건너뛴다** — `Mirror,XY` 처럼 붙여 쓸 것.
 
 ---
 
 ## 3. 사용 예제
 
-> **전용 예제 부재**: 저장소 `Examples/` 트리에서 `**transform` 블록을 사용하는 예제 파일은 발견되지 않았습니다(grep 결과 없음). 아래 블록은 **파서 코드(`KooMeshModifier.py:1592-1625`)에 근거하여 재구성한 입력 형식**입니다. 같은 꼴의 블록을 작은 덱에 돌리는 시험이 많다 — `tests/test_pre_deferred_m1.py`(좌표 카드 A21·처방 운동 카드 3 A22·`Mirror,XY` 원문 요소 A28), `tests/test_pre_deferred_m4.py`(방향 칸 A90), `tests/test_pre_deferred_f2.py`(원문 강체벽 A155), `tests/test_pre_deferred_m10.py`(등방 배율 강체벽 A194·CIDL 벡터 좌표계 A192·`Mirror,YZ`·`Mirror,XZ`), 그리고 도움말 사례(`KooMeshModifier --help TRANSFORM`)를 파싱하는 `tests/test_cli_help.py`.
+> **전용 예제 부재**: 저장소 `Examples/` 트리에서 `**transform` 블록을 사용하는 예제 파일은 발견되지 않았습니다(grep 결과 없음). 아래 블록은 **파서 코드(`KooMeshModifier.py:1596-1635`)에 근거하여 재구성한 입력 형식**입니다. 같은 꼴의 블록을 작은 덱에 돌리는 시험이 많다 — `tests/test_pre_deferred_m1.py`(좌표 카드 A21·처방 운동 카드 3 A22·`Mirror,XY` 원문 요소 A28), `tests/test_pre_deferred_m4.py`(방향 칸 A90), `tests/test_pre_deferred_f2.py`(원문 강체벽 A155), `tests/test_pre_deferred_m10.py`(등방 배율 강체벽 A194·CIDL 벡터 좌표계 A192·`Mirror,YZ`·`Mirror,XZ`), 그리고 도움말 사례(`KooMeshModifier --help TRANSFORM`)를 파싱하는 `tests/test_cli_help.py`.
 
 KooMeshModifier 입력 .k 의 모드 블록 예 (재구성):
 
@@ -61,34 +61,34 @@ scenario.json / CLI 예제: KooChainRun 시나리오에는 TRANSFORM 을 만드�
    - `KooMeshModifier.py:397-399`
 
 2. **모드 블록 파싱** — `**transform, <id>` 이후 `**end`/빈 줄까지 각 라인을 `curOptions` 리스트(`[명령명, 인자...]`)로 누적, `modeIDOption[curModeID]`에 저장.
-   - `KooMeshModifier.py:1592-1625`
+   - `KooMeshModifier.py:1596-1635`
 
 3. **디스패치** — 실행 시 `mode == "TRANSFORM"` 분기에서 `self.Transform(modeid)` 호출, 출력 파일명 접미사 `_trans` 부여.
-   - `KooMeshModifier.py:3682-3684`
+   - `KooMeshModifier.py:3699-3701`
 
 4. **위임** — `Transform(modeid)` → `modeIDOption[modeid]`(옵션 리스트)을 `advancedModification.Transform(curOption)`으로 전달.
-   - `KooMeshModifier.py:3189-3191`
+   - `KooMeshModifier.py:3199-3201`
 
 5. **변환 실행** — `KooDynaAdvancedModification.Transform(option)`이 옵션 리스트를 순회하며 각 명령을 처리.
-   - 정의: `KooDynaAdvancedModification.py:4367`
-   - `translation` → `nodeMan.MoveNodes(tx,ty,tz)` (`:4383-4387`), 좌표 가산 (`KooNode.py:880-883`)
-   - `rotation` → 각 축 `gp_Trsf.SetRotation`(라디안 변환 `math.radians`)을 X·Y·Z 순서로 곱(`Multiplied`)하여 `nodeMan.Transform(combinedTrsf)` (`:4392-4407`)
-   - `scale` → `nodeMan.Scaling(sx,sy,sz)` (`:4412-4416`); 실제 구현은 좌표에 배율 직접 곱(`KooNode.py:914-916`)
-   - `mirror` → mode(`xy`/`yz`/`xz`)에 따라 `gp_Trsf.SetMirror`로 모든 절점 변환 후, 각 파트의 `elementManager.SetMirrorConnectivity{XY,YZ,XZ}Plane()`으로 요소 connectivity 반전 (`:4421-4447`, `KooElement.py:558/358/389`)
-   - `vectorrotation` → X축과 입력벡터의 외적을 회전축, 사잇각을 회전각으로 `nodeMan.Transform` (`:4455-4475`)
-   - `vectortovectorrotation` → 벡터1·벡터2 외적을 축, 사잇각을 회전각으로 `nodeMan.Transform` (`:4479-4502`)
+   - 정의: `KooDynaAdvancedModification.py:4375`
+   - `translation` → `nodeMan.MoveNodes(tx,ty,tz)` (`:4402-4406`), 좌표 가산 (`KooNode.py:867-870`)
+   - `rotation` → 각 축 `gp_Trsf.SetRotation`(라디안 변환 `math.radians`)을 X·Y·Z 순서로 곱(`Multiplied`)하여 `nodeMan.Transform(combinedTrsf)` (`:4411-4426`)
+   - `scale` → `nodeMan.Scaling(sx,sy,sz)` (`:4431-4435`); 실제 구현은 좌표에 배율 직접 곱(`KooNode.py:901-903`)
+   - `mirror` → mode(`xy`/`yz`/`xz`)에 따라 `gp_Trsf.SetMirror`로 모든 절점 변환 후, 각 파트의 `elementManager.SetMirrorConnectivity{XY,YZ,XZ}Plane()`으로 요소 connectivity 반전 (`:4440-4466`, `KooElement.py:558/358/389`)
+   - `vectorrotation` → X축과 입력벡터의 외적을 회전축, 사잇각을 회전각으로 `nodeMan.Transform` (`:4474-4494`)
+   - `vectortovectorrotation` → 벡터1·벡터2 외적을 축, 사잇각을 회전각으로 `nodeMan.Transform` (`:4498-4521`)
 
-6. **출력** — 별도 `_skip_default_write` 설정이 없으므로 기본 경로로 변환된 모델을 기록: 입력 파일명 + `_trans.k` (`KooMeshModifier.py:3683-3684`, `WriteModifiedFile` `:3775-3804`).
+6. **출력** — 별도 `_skip_default_write` 설정이 없으므로 기본 경로로 변환된 모델을 기록: 입력 파일명 + `_trans.k` (`KooMeshModifier.py:3700-3701`, `WriteModifiedFile` `:3792-3821`).
 
 ---
 
 ## 5. 주의사항 · 한계
 
-- **전역 적용(파트 선택 불가)**: 모든 변환은 모델 내 전체 절점에 적용됩니다. PID/세트별 선택 변환 인자는 파서·실행 코드에 없습니다 (`KooDynaAdvancedModification.py:4367-4502`). 파트별 평행이동이 필요하면 `TRANSLATION_DOE` 모드를 참고하십시오.
+- **전역 적용(파트 선택 불가)**: 모든 변환은 모델 내 전체 절점에 적용됩니다. PID/세트별 선택 변환 인자는 파서·실행 코드에 없습니다 (`KooDynaAdvancedModification.py:4375-4521`). 파트별 평행이동이 필요하면 `TRANSLATION_DOE` 모드를 참고하십시오.
 - **회전·스케일·미러 기준은 원점(0,0,0)**:
-  - `rotation`/`vectorrotation`/`vectortovectorrotation`의 회전축은 모두 `gp_Pnt(0,0,0)` 기준 (`:4397,4400,4403,4473,4500`).
-  - `scale`은 중심 기준 스케일 코드가 주석 처리되어 있고, 실제로는 좌표에 배율을 직접 곱하므로 **원점 기준 스케일**입니다 (`KooNode.py:911-916`). 모델이 원점에서 떨어져 있으면 위치까지 함께 이동·확대됩니다.
-- **각도 단위**: `rotation`은 도(degree) 입력 → 내부에서 `math.radians` 변환 (`:4398,4401,4404`). `vectorrotation`/`vectortovectorrotation`은 벡터 사잇각을 그대로 사용(`gp_Vec.Angle`은 라디안 반환)하므로 각도 인자가 아닌 벡터 인자입니다.
+  - `rotation`/`vectorrotation`/`vectortovectorrotation`의 회전축은 모두 `gp_Pnt(0,0,0)` 기준 (`:4416,4419,4422,4492,4519`).
+  - `scale`은 중심 기준 스케일 코드가 주석 처리되어 있고, 실제로는 좌표에 배율을 직접 곱하므로 **원점 기준 스케일**입니다 (`KooNode.py:898-903`). 모델이 원점에서 떨어져 있으면 위치까지 함께 이동·확대됩니다.
+- **각도 단위**: `rotation`은 도(degree) 입력 → 내부에서 `math.radians` 변환 (`:4417,4420,4423`). `vectorrotation`/`vectortovectorrotation`은 벡터 사잇각을 그대로 사용(`gp_Vec.Angle`은 라디안 반환)하므로 각도 인자가 아닌 벡터 인자입니다.
 - **vectorrotation 예외 처리**: 길이 0 벡터, 또는 입력 벡터가 정확히 X축(1,0,0)인 경우 메시지 출력 후 해당 명령을 건너뜁니다 (`:3144-3149`). `vectortovectorrotation`은 두 벡터 중 하나가 0이거나 두 벡터가 동일하면 건너뜁니다 (`:3167-3175`).
 - **모르는 줄은 ⚠️ 뒤 하지 않습니다**(2026-12-23, 미룬 일 A271) — 예: `Translate,…`(키는 `Translation`). 다른 변환을 했으면 종료 코드는 0 입니다. **할 수 있는 변환이 하나도 없으면**(모르는 줄뿐, `Mirror` 평면 이름이 틀림, 길이 0 벡터, 블록 첫 줄이 빈 줄이라 뒤의 변환 줄을 읽지 않음) 🔴 종료 코드 1 이고 출력 `.k` 를 쓰지 않습니다(2026-12-23, 미룬 일 B63). `Translation,0,0,0` 처럼 일부러 그대로 두는 것은 0 입니다.
 - **mirror는 좌표 + 요소 connectivity를 함께 반전**하여 요소 jacobian 부호를 보존합니다. 단, 미러 처리는 헤더에서 지원하는 평면이 `xy`/`yz`/`xz` 3종뿐입니다(대소문자·쉼표 앞뒤 공백 무관 — `Mirror, XY` 도 XY). 그 외 문자열은 ⚠️ 한 줄과 함께 그 거울을 건너뜁니다. 2026-12-12(미룬 일 A219) 전에는 쉼표 뒤 공백(`Mirror, XY`)이면 평면을 알아보지 못해 거울을 알림 없이 건너뛰었습니다.
@@ -145,5 +145,5 @@ scenario.json / CLI 예제: KooChainRun 시나리오에는 TRANSFORM 을 만드�
 
 **구현됨 (부분 검증 불가)**
 
-- 근거: 입력 트리거(`KooMeshModifier.py:397-399`), 블록 파서(`:1592-1625`), 디스패치(`:3682-3684`), 위임(`:3189-3191`), 실행 로직(`KooDynaAdvancedModification.py:4367-4502`)이 모두 존재하고 호출 체인이 연결되어 있습니다. 6개 변환(translation/rotation/vectorrotation/vectortovectorrotation/scale/mirror) 모두 코드로 구현되어 있습니다.
+- 근거: 입력 트리거(`KooMeshModifier.py:397-399`), 블록 파서(`:1596-1635`), 디스패치(`:3699-3701`), 위임(`:3199-3201`), 실행 로직(`KooDynaAdvancedModification.py:4375-4521`)이 모두 존재하고 호출 체인이 연결되어 있습니다. 6개 변환(translation/rotation/vectorrotation/vectortovectorrotation/scale/mirror) 모두 코드로 구현되어 있습니다.
 - 원점 기준 scale 은 도움말(`KooMeshModifier --help TRANSFORM` — 「원점 기준 배율」, 사례 `Scale,0.001,0.001,0.001` 은 mm→m)에 적힌 정본 동작이다. 변환 결과는 작은 덱 실행 시험(3장 머리)이 보고, 변환한 덱을 LS-DYNA 로 돌린 확인(강체벽 XHEV 를 점으로 읽는지 등)은 C-1(라이선스 만료)로 남는다.

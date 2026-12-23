@@ -40,12 +40,12 @@
 
 | 옵션 | 형식 | 기본값 | 의미 | 근거 (file:line) |
 |---|---|---|---|---|
-| `ImportFile` | `ImportFile,<경로.k>` | (없음, **필수**) | 가져올 외부 `.k` 파일 경로. 상대경로면 입력 모델의 `curDir` 기준으로 해석(하위 폴더 `imp/imp.k` 도 — 2026-12-12 미룬 일 A210 전엔 FileNotFoundError traceback 종료 코드 1). 그 덱의 인클루드는 그 덱 폴더 기준 | KooMeshModifier.py:3022-3023 / KooImportMerger.py:34-40 |
+| `ImportFile` | `ImportFile,<경로.k>` | (없음, **필수**) | 가져올 외부 `.k` 파일 경로. 상대경로면 입력 모델의 `curDir` 기준으로 해석(하위 폴더 `imp/imp.k` 도 — 2026-12-12 미룬 일 A210 전엔 FileNotFoundError traceback 종료 코드 1). 그 덱의 인클루드는 그 덱 폴더 기준 | KooMeshModifier.py:3032-3033 / KooImportMerger.py:34-40 |
 
-- 옵션 키는 대소문자 무시(`line.lower()`)로 비교되며, 알 수 없는 라인은 경고(`Warning: unknown ImportMergeK option line`) 후 무시된다 (KooMeshModifier.py:3021-3025).
+- 옵션 키는 대소문자 무시(`line.lower()`)로 비교되며, 알 수 없는 라인은 경고(`Warning: unknown ImportMergeK option line`) 후 무시된다 (KooMeshModifier.py:3031-3035).
 - `ImportFile` 이 비어 있으면 `ValueError("[IMPORT_MERGE_K] ImportFile 옵션 필수")` 로 중단된다 (KooImportMerger.py:35-36).
 - 경로 처리: 절대경로가 아니면 `os.path.join(cur_dir, import_file)` 로 결합하고, 그래도 존재하지 않으면 `FileNotFoundError` 를 던진다 (KooImportMerger.py:37-40).
-- `**ImportMergeK` 블록은 빈 줄과 `$` 주석 줄을 건너뛰며 `**End` 또는 EOF 까지 읽는다 (KooMeshModifier.py:3012-3020). 블록 끝에 `**End` 마커를 넣는 것이 안전하다.
+- `**ImportMergeK` 블록은 빈 줄과 `$` 주석 줄을 건너뛰며 `**End` 또는 EOF 까지 읽는다 (KooMeshModifier.py:3022-3030). 블록 끝에 `**End` 마커를 넣는 것이 안전하다.
 
 ## 3. 사용 예제
 
@@ -72,10 +72,10 @@ ImportFile,new_part.k
 ### 4.1 등록 · 디스패치 경로
 
 1. `*Mode` 블록에서 `import_merge_k` 키워드를 만나면 `modeList` 에 `"IMPORT_MERGE_K"` 를, modeID 를 `modeIDList` 에 등록한다. `merge_k` 보다 먼저 검사하여 substring 충돌을 막는다 (KooMeshModifier.py:445-451).
-2. `**importmergek` 옵션 블록 파서가 `ImportFile` 라인을 읽어 `modeIDOption[modeID]` 에 `{"ImportFile": ...}` 로 저장한다 (KooMeshModifier.py:3007-3026).
-3. `GenerateModifiedFile()` 디스패치 루프에서 `elif mode == "IMPORT_MERGE_K":` 분기로 진입해 `self.GenerateImportMergeK(modeid)` 를 호출하고, 출력 접미사로 `additionalword += "_imported"` 를 누적한다 (KooMeshModifier.py:3727-3729).
-4. `GenerateImportMergeK()` 는 `modeIDOption[modeid]` 옵션을 꺼내 `advancedModification.ImportMergeK(curOption, self)` 로 위임한다 (KooMeshModifier.py:3118-3120).
-5. `ImportMergeK()` 는 다시 `KooImportMerger.import_merge_k(simGenerator, option)` 으로 위임한다 (KooDynaAdvancedModification.py:6980-6983).
+2. `**importmergek` 옵션 블록 파서가 `ImportFile` 라인을 읽어 `modeIDOption[modeID]` 에 `{"ImportFile": ...}` 로 저장한다 (KooMeshModifier.py:3017-3036).
+3. `GenerateModifiedFile()` 디스패치 루프에서 `elif mode == "IMPORT_MERGE_K":` 분기로 진입해 `self.GenerateImportMergeK(modeid)` 를 호출하고, 출력 접미사로 `additionalword += "_imported"` 를 누적한다 (KooMeshModifier.py:3744-3746).
+4. `GenerateImportMergeK()` 는 `modeIDOption[modeid]` 옵션을 꺼내 `advancedModification.ImportMergeK(curOption, self)` 로 위임한다 (KooMeshModifier.py:3128-3130).
+5. `ImportMergeK()` 는 다시 `KooImportMerger.import_merge_k(simGenerator, option)` 으로 위임한다 (KooDynaAdvancedModification.py:7072-7075).
 
 ### 4.2 병합 알고리즘 (`import_merge_k`, KooImportMerger.py:23-92)
 
@@ -91,7 +91,7 @@ ImportFile,new_part.k
 
 ### 4.3 출력
 
-`IMPORT_MERGE_K` 분기는 `_skip_default_write` 를 설정하지 않으므로(다른 `_io` 모드인 DECOMPOSE_K/MERGE_K 와 대비), 디스패치 루프 종료 후 **기본 `WriteModifiedFile(additionalword)` 경로**를 탄다 (KooMeshModifier.py:3743-3760). 출력 파일명은 입력 파일명에서 `.k` 를 떼고 `additionalword`(여기서는 `_imported`)를 붙여 `<입력 basename>_imported.k` 가 된다 (KooMeshModifier.py:3729, 2906-2910). 결과 파일에는 통합된 키워드 본문과 함께 `*INCLUDE` 참조 파일 복사 등 표준 write 처리가 적용된다 (KooMeshModifier.py:3775-3837).
+`IMPORT_MERGE_K` 분기는 `_skip_default_write` 를 설정하지 않으므로(다른 `_io` 모드인 DECOMPOSE_K/MERGE_K 와 대비), 디스패치 루프 종료 후 **기본 `WriteModifiedFile(additionalword)` 경로**를 탄다 (KooMeshModifier.py:3760-3777). 출력 파일명은 입력 파일명에서 `.k` 를 떼고 `additionalword`(여기서는 `_imported`)를 붙여 `<입력 basename>_imported.k` 가 된다 (KooMeshModifier.py:3746, 2906-2910). 결과 파일에는 통합된 키워드 본문과 함께 `*INCLUDE` 참조 파일 복사 등 표준 write 처리가 적용된다 (KooMeshModifier.py:3792-3854).
 
 ## 5. 주의사항 · 한계
 
@@ -115,6 +115,6 @@ ImportFile,new_part.k
 
 ## 6. 개발 현황
 
-**구현됨** — 입력 트리거 등록(KooMeshModifier.py:445-451), 옵션 파서(KooMeshModifier.py:3007-3026), 디스패치(KooMeshModifier.py:3727-3729), Generate 핸들러(KooMeshModifier.py:3118-3120), AdvancedModification 위임(KooDynaAdvancedModification.py:6980-6983), 실제 병합 로직(KooImportMerger.py:23-373)까지 코드 경로가 모두 존재한다.
+**구현됨** — 입력 트리거 등록(KooMeshModifier.py:445-451), 옵션 파서(KooMeshModifier.py:3017-3036), 디스패치(KooMeshModifier.py:3744-3746), Generate 핸들러(KooMeshModifier.py:3128-3130), AdvancedModification 위임(KooDynaAdvancedModification.py:7072-7075), 실제 병합 로직(KooImportMerger.py:23-376)까지 코드 경로가 모두 존재한다.
 
 단, 전용 예제 파일은 없다(`Examples/` grep 0건). IGA 덱 병합은 작은 덱으로 번호 관계만 보았고(`tests/test_pre_deferred_t2.py` A225) LS-DYNA 로 돌려 보지는 않았다(상기 5절 한계 참조).

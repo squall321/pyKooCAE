@@ -16,18 +16,18 @@
 KooMeshModifier 입력 `.k`(step_config) 안에서 `*Mode` 블록에 `REMESH_TETRA,<modeid>`를 등록하고, 별도의 `**RemeshTetra,<modeid>` 옵션 블록에 세부 옵션을 기술한다.
 
 모드 등록: `KooMeshModifier.py:367-369` (`remesh_tetra` → `REMESH_TETRA`)
-옵션 파싱: `KooMeshModifier.py:2242-2280` (`**remeshtetra` 블록)
-디스패치: `KooMeshModifier.py:3655-3657` → `GenerateRemeshTetra` (`KooMeshModifier.py:3338-3340`)
+옵션 파싱: `KooMeshModifier.py:2252-2290` (`**remeshtetra` 블록)
+디스패치: `KooMeshModifier.py:3672-3674` → `GenerateRemeshTetra` (`KooMeshModifier.py:3348-3350`)
 
 | 옵션 카드 | 인자 | 의미 | 기본값 | 근거 |
 |---|---|---|---|---|
-| `*PID` | `pid1,pid2,...` | 리메시 대상 파트 ID 리스트 (복수 가능) | (없으면 종료) | `KooMeshModifier.py:2254-2257` |
-| `*MinDt` | `value` | 보장할 최소 안정 timestep. 이 값을 만족하는 최소 요소 크기를 `CharacteristicLengthMin`으로 설정 | `0.0` (제한 없음) | `KooMeshModifier.py:2258-2260`, `KooTetraRemesher.py:76,319` |
-| `*TargetEdgeLength` | `value` | 목표 요소 크기(`CharacteristicLengthMax`). `0`이면 objective에 따라 자동 결정 | `0.0` (자동) | `KooMeshModifier.py:2261-2263`, `KooTetraRemesher.py:77,322-330` |
-| `*MaxAspectRatio` | `value` | 검증 시 허용 최대 aspect ratio(max_edge/min_edge). 초과 요소가 있으면 경고 + 재시도 트리거 | `10.0` | `KooMeshModifier.py:2264-2266`, `KooTetraRemesher.py:78,585-591` |
-| `*SmoothingIterations` | `int` | gmsh `Mesh.Smoothing`(Laplacian) 반복 횟수 | `5` | `KooMeshModifier.py:2267-2269`, `KooTetraRemesher.py:79,848` |
-| `*PreserveSharedNodes` | `True`/`False` | 다른 파트와 공유하는 노드의 좌표/ID 보존 여부. `false`(대소문자 무관)만 False, 그 외는 True | `True` | `KooMeshModifier.py:2270-2272`, `KooTetraRemesher.py:80` |
-| `*Objective` | `quality`/`coarsen`/`refine`/`match_dt` | 목표 요소 크기 자동 결정 방식 (TargetEdgeLength=0일 때만 적용) | `quality` | `KooMeshModifier.py:2273-2275`, `KooTetraRemesher.py:81-82,322-330` |
+| `*PID` | `pid1,pid2,...` | 리메시 대상 파트 ID 리스트 (복수 가능) | (없으면 종료) | `KooMeshModifier.py:2264-2267` |
+| `*MinDt` | `value` | 보장할 최소 안정 timestep. 이 값을 만족하는 최소 요소 크기를 `CharacteristicLengthMin`으로 설정 | `0.0` (제한 없음) | `KooMeshModifier.py:2268-2270`, `KooTetraRemesher.py:76,319` |
+| `*TargetEdgeLength` | `value` | 목표 요소 크기(`CharacteristicLengthMax`). `0`이면 objective에 따라 자동 결정 | `0.0` (자동) | `KooMeshModifier.py:2271-2273`, `KooTetraRemesher.py:77,322-330` |
+| `*MaxAspectRatio` | `value` | 검증 시 허용 최대 aspect ratio(max_edge/min_edge). 초과 요소가 있으면 경고 + 재시도 트리거 | `10.0` | `KooMeshModifier.py:2274-2276`, `KooTetraRemesher.py:78,585-591` |
+| `*SmoothingIterations` | `int` | gmsh `Mesh.Smoothing`(Laplacian) 반복 횟수 | `5` | `KooMeshModifier.py:2277-2279`, `KooTetraRemesher.py:79,848` |
+| `*PreserveSharedNodes` | `True`/`False` | 다른 파트와 공유하는 노드의 좌표/ID 보존 여부. `false`(대소문자 무관)만 False, 그 외는 True | `True` | `KooMeshModifier.py:2280-2282`, `KooTetraRemesher.py:80` |
+| `*Objective` | `quality`/`coarsen`/`refine`/`match_dt` | 목표 요소 크기 자동 결정 방식 (TargetEdgeLength=0일 때만 적용) | `quality` | `KooMeshModifier.py:2283-2285`, `KooTetraRemesher.py:81-82,322-330` |
 
 `*Objective`별 자동 목표 크기 (`TargetEdgeLength<=0`일 때, `KooTetraRemesher.py:322-330`):
 - `quality`: `avg_edge` (기존 평균 유지)
@@ -84,7 +84,7 @@ KooMeshModifier step_config.txt
 
 ## 4. 동작 원리 (코드 근거)
 
-진입점은 `GenerateRemeshTetra` → `advancedModification.RemeshTetra(curOption)` (`KooMeshModifier.py:3338-3340`) → `KooDynaAdvancedModification.RemeshTetra`가 `KooTetraRemesher.remesh_tetra_parts` 호출 (`KooDynaAdvancedModification.py:6965-6968`).
+진입점은 `GenerateRemeshTetra` → `advancedModification.RemeshTetra(curOption)` (`KooMeshModifier.py:3348-3350`) → `KooDynaAdvancedModification.RemeshTetra`가 `KooTetraRemesher.remesh_tetra_parts` 호출 (`KooDynaAdvancedModification.py:7057-7060`).
 
 `remesh_tetra_parts` (`KooTetraRemesher.py:56-196`):
 - 옵션 파싱 후 PID가 없으면 즉시 종료 (`KooTetraRemesher.py:84-86`) — (2026-12-01, 미룬 일 A170) 🔴 종료 코드 1, 출력 `.k` 없음(예전엔 한 줄 알림에 종료 코드 0).
@@ -124,7 +124,7 @@ KooMeshModifier step_config.txt
    - 절점 셋(KMM 이 읽은 `*SET_NODE_LIST`·`_TITLE`·`_GENERATE`): 리메시로 지운 옛 절점을 빼고 ⚠️(새 메시는 절점이 달라 어느 새 절점에 맞는지 정할 수 없다 — 빼기만 한다). 절점이 남지 않은 셋은 출력에서 빠지고 「절점이 모두 지워진 절점 셋 … 을 출력에서 뺐다」 ⚠️. 다른 파트와 함께 쓰는 절점(지우지 않는다)은 셋에 남는다. 원문 절점 셋(`*SET_NODE_ADD`·`_GENERAL` 등)은 옛 번호 그대로라 ⚠️. (2026-12-01, 미룬 일 A141) 예전엔 지운 절점 번호가 셋에 그대로 남아 덱에 없는 절점을 가리켰다.
    - 검증: 새 min dt / edge / aspect ratio 출력, 전후 비교 표 출력. `min_dt` 미달 또는 AR 초과 요소가 있으면 경고 (`KooTetraRemesher.py:552-606`).
 
-디스패치 시 출력 파일명에는 접미사 `_remesh`가 붙는다 (`KooMeshModifier.py:3657`).
+디스패치 시 출력 파일명에는 접미사 `_remesh`가 붙는다 (`KooMeshModifier.py:3674`).
 
 ## 5. 주의사항 · 한계
 

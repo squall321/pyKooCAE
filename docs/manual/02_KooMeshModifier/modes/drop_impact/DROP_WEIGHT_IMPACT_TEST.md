@@ -14,7 +14,7 @@
 - 충격 위치(LocationX/Y) 리스트만큼 DOE(여러 변형 모델) 생성
 
 세 가지 생성 방식(`GenerationMode`)이 있으며 dispatch 분기에서 분리됩니다
-(`occProject/Generators/KooMeshModifier.py:3172-3177`):
+(`occProject/Generators/KooMeshModifier.py:3182-3187`):
 - **DampingSpring** (기본) → `DropWeightImpactTest()` — 주 경로. Sphere/Cylinder, 3단 실린더, FastDOE 지원
 - **OutsideRigidElement / OutsideRigidPart** → `DropWeightImpactTestwithPartialRigid()` — 충격점 외곽 부분 강체화
 - **Part** → `DropWeightImpactTestbyPart()` — 파트별 + LocationMode(예: 3X3) 격자 충격
@@ -25,7 +25,7 @@
 ## 2. 입력 옵션 · 인자
 
 KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid>` ~ `**EndDropWeightImpactTest` 사이에
-`키,값[,값…]` 줄로 기술합니다. 파싱은 `KooMeshModifier.py:1230-1512`, 기본값/소비는 `KooDynaAdvancedModification.py:5397-5568`.
+`키,값[,값…]` 줄로 기술합니다. 파싱은 `KooMeshModifier.py:1230-1512`, 기본값/소비는 `KooDynaAdvancedModification.py:5462-5633`.
 
 | 키워드 | 의미 | 기본값 | 근거(file:line) |
 |---|---|---|---|
@@ -165,29 +165,29 @@ OffsetDistance,0.00001
    - 블록 파싱: `KooMeshModifier.py:1230-1512` — 기본값 세팅 후 `키,값` 줄을 소문자 부분일치로 분기 파싱, `self.modeIDOption[curModeID]` 에 저장.
 
 2. **dispatch**
-   - `GenerateModifiedFile` 루프에서 `mode == "DROP_WEIGHT_IMPACT_TEST"` → `GenerateDropWeightImpactTest()` 호출, suffix `_dwit` 부여 (`KooMeshModifier.py:3685-3687`).
-   - `GenerateDropWeightImpactTest()` 가 `curOption["Mode"]` 로 3분기 (`KooMeshModifier.py:3172-3177`).
+   - `GenerateModifiedFile` 루프에서 `mode == "DROP_WEIGHT_IMPACT_TEST"` → `GenerateDropWeightImpactTest()` 호출, suffix `_dwit` 부여 (`KooMeshModifier.py:3702-3704`).
+   - `GenerateDropWeightImpactTest()` 가 `curOption["Mode"]` 로 3분기 (`KooMeshModifier.py:3182-3187`).
 
-3. **모델 생성 (DampingSpring 주 경로, `KooDynaAdvancedModification.py:5397`~)**
+3. **모델 생성 (DampingSpring 주 경로, `KooDynaAdvancedModification.py:5462`~)**
    - 모든 기존 파트로 PartSet + `INTERFACE_SPRINGBACK_LSDYNA` 생성 (`:3804-3808`).
    - explicit 제어 카드 세팅: `SetControlandDatabaseExplicit(tfinal, dt)` → CONTROL_TERMINATION(ENDTIM), TIMESTEP(TSSFAC=0.7), HOURGLASS(IHQ=5) (`:3820`, 정의 `:1873-1892`).
    - 충격추/댐퍼/바닥판 신규 파트 생성. 실린더는 front/(mid)/back 파트 분리 (`:3826-3879`). Wall 은 `CreateRigidMaterial` 강체 (`:3876`).
    - Wall 3방향 `BOUNDARY_PRESCRIBED_MOTION_RIGID` 로 고정 (`:3899-3901`).
    - 위치 리스트 `locX` 루프 (`:3920`~): 자유낙하 속도 `velocity_z = Vz - √(2·g·h)`, g 는 `_ResolveFallGravity`(`Gravity` 키 > 재질 밀도 판정 > 판정 불가일 때만 옛 추정 `h>100` 이면 9810) — 2026-09-17 `b77f95d7` 전에는 옛 추정만 썼다.
-   - 충격추 지오메트리 생성: Sphere=`CreateSphereImpactModule` 후 `GenerateTetraMeshfromShapes` (`:5934-5942`); Cylinder=`CreateCylinderwithMassImpactModule` 후 front/mid/back 각각 메시화 (`:5943-5970`).
-   - 바닥판 박스: `CreateImpactBox(wallLocation, …, numX,numY,numZ)` (`:5981`).
+   - 충격추 지오메트리 생성: Sphere=`CreateSphereImpactModule` 후 `GenerateTetraMeshfromShapes` (`:6015-6023`); Cylinder=`CreateCylinderwithMassImpactModule` 후 front/mid/back 각각 메시화 (`:6024-6051`).
+   - 바닥판 박스: `CreateImpactBox(wallLocation, …, numX,numY,numZ)` (`:6062`).
    - 접촉: 바닥판↔객체 + 충격추↔객체 `CONTACT_AUTOMATIC_SURFACE_TO_SURFACE` 생성, OptCardA/B 세팅(SOFT 등) (`:4110-4124`). 실린더 다단은 단 간 `CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET` (`:4133-4141`).
    - 초기속도: `INITIAL_VELOCITY_GENERATION` 을 impactor(및 front/mid) 파트에 부여 (`:4113-4129`).
-   - 메타데이터(`metaData["impactor"|"specimen"|"scenario_mode"]`) 기록 (`:6018-6202`).
+   - 메타데이터(`metaData["impactor"|"specimen"|"scenario_mode"]`) 기록 (`:6099-6283`).
 
 4. **출력**
-   - `runDirectoryMode` 시: `Run_<run_id>/` 폴더 + `Output/` + `DynamicRelaxation/` 생성, 모델은 `DropWeightImpactTestSet.k`(또는 입력 파일명)로 write (`:6204-6241`).
-   - 누적 해석용 `DynamicRelaxation/dynaintoinitial.txt` 자동 생성(`DYNAIN_TO_INITIAL` 모드, IncludeStress/RemoveDynamicRelaxation/MovetoOriginAutomatic, impactor 파트 제거) (`:5336-5354`).
+   - `runDirectoryMode` 시: `Run_<run_id>/` 폴더 + `Output/` + `DynamicRelaxation/` 생성, 모델은 `DropWeightImpactTestSet.k`(또는 입력 파일명)로 write (`:6285-6322`).
+   - 누적 해석용 `DynamicRelaxation/dynaintoinitial.txt` 자동 생성(`DYNAIN_TO_INITIAL` 모드, IncludeStress/RemoveDynamicRelaxation/MovetoOriginAutomatic, impactor 파트 제거) (`:5401-5419`).
    - DOE 완료 표식 `.done` 파일 생성 (`:4387-4389`).
-   - 비 runDirectoryMode + 위치 다수 시: `_MODE_DS_(CYL|SPH)_…_LOCX_…_LOCY_…_VX_…_H_…` suffix 단일 파일 출력 (`:6209-6228`).
+   - 비 runDirectoryMode + 위치 다수 시: `_MODE_DS_(CYL|SPH)_…_LOCX_…_LOCY_…_VX_…_H_…` suffix 단일 파일 출력 (`:6290-6309`).
 
 5. **FastDOE**
-   - 위치 다수(`len(locX)>1`) + `stressWaveDistance==0.0` 이면 베이스 모델을 캐시(`_CacheBaseKeyword`)해 반복 write 가속 (`:5728-5745`, write `:4360-4363`).
+   - 위치 다수(`len(locX)>1`) + `stressWaveDistance==0.0` 이면 베이스 모델을 캐시(`_CacheBaseKeyword`)해 반복 write 가속 (`:5794-5811`, write `:4360-4363`).
 
 ## 5. 주의사항 · 한계
 
@@ -219,7 +219,7 @@ OffsetDistance,0.00001
 **구현됨 (부분 한계 있음)**
 
 근거:
-- modeList 등록 + dispatch + 3개 핸들러 메서드 실재: `KooMeshModifier.py:400-402, 2484-2489, 2828-2830`; `KooDynaAdvancedModification.py:4752, 3596, 4412`.
+- modeList 등록 + dispatch + 3개 핸들러 메서드 실재: `KooMeshModifier.py:400-402, 2484-2489, 2828-2830`; `KooDynaAdvancedModification.py:4792, 3596, 4412`.
 - Sphere/Cylinder(2·3단), 위치 DOE, 자동 접촉, 초기속도, 제어카드, Run 폴더/dynaintoinitial 출력까지 코드로 확인됨.
 - 실제 입력 예제(`dist/Examples/5.SimulationModify/*.txt`)와 운영 scenario.json(`Examples/scenario_examples/impact_cylinder_8pi.json`, `15pi.json`, `Examples/drop_weight_impact/scenario.json`) 존재.
 

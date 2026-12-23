@@ -8,8 +8,8 @@
 
 - 트리거(모드 등록): `KooMeshModifier.py:412-414` — `*Mode` 섹션에서 `warped_to_initial_stress_part` 키워드를 만나면 `modeList`에 `WARPED_TO_INITIAL_STRESS_PART` 등록
 - 옵션 블록 파싱: `KooMeshModifier.py:847-904` — `**WarpedtoInitialStressPart` ~ `**EndWarpedtoInitialStressPart`
-- 디스패치: `KooMeshModifier.py:3700-3702` → `GenerateWarpedtoInitialStressPart`
-- 핵심 로직: `KooDynaAdvancedModification.py:8078-8152` (`WarpedtoInitialStressPart`)
+- 디스패치: `KooMeshModifier.py:3717-3719` → `GenerateWarpedtoInitialStressPart`
+- 핵심 로직: `KooDynaAdvancedModification.py:8192-8266` (`WarpedtoInitialStressPart`)
 - 요소별 응력 계산: `KooPart.py:428-533` (`WarpZdirectionParttoInitialStress`), 상/하면 분리는 `KooPart.py:535` (`WarpZdirectionPartfromTopBottomtoInitialStress`)
 
 ## 2. 입력 옵션·인자
@@ -23,18 +23,18 @@
 | `*AmplitudeTop` | `1.0` | float | 상면 warpage 진폭 배율. 곡률 보간기에 곱해짐 | `KooMeshModifier.py:852,875`; `KooPart.py:490` |
 | `*AmplitudeBottom` | `0.0` | float | 하면 warpage 진폭 배율 (상/하면 분리 시 사용) | `KooMeshModifier.py:853,878` |
 | `*Location` | `0.0,0.0,0.0` | float×3 | warpage 적용 기준 좌표 (xLoc,yLoc,zLoc) | `KooMeshModifier.py:854,881` |
-| `*XLength` | `0.0` | float | warpage 적용 영역 X 길이. `0.0`이면 파트 바운딩박스로 자동 산정 | `KooMeshModifier.py:855,884`; `KooDynaAdvancedModification.py:8109-8112` |
+| `*XLength` | `0.0` | float | warpage 적용 영역 X 길이. `0.0`이면 파트 바운딩박스로 자동 산정 | `KooMeshModifier.py:855,884`; `KooDynaAdvancedModification.py:8223-8226` |
 | `*YLength` | `0.0` | float | warpage 적용 영역 Y 길이. `0.0`이면 자동 산정 | `KooMeshModifier.py:856,887` |
-| `*Direction` | `0.0,0.0,1.0` | float×3 | warpage 적용 방향. **현재 Z방향(`0,0,1`)만 구현됨** | `KooMeshModifier.py:857,890`; `KooDynaAdvancedModification.py:8118,8136` |
+| `*Direction` | `0.0,0.0,1.0` | float×3 | warpage 적용 방향. **현재 Z방향(`0,0,1`)만 구현됨** | `KooMeshModifier.py:857,890`; `KooDynaAdvancedModification.py:8232,8250` |
 | `*AdditionalThickness` | `0.0` | float | 추가 두께. 절점을 z방향으로 두께비율 만큼 변위시키는 데 사용 | `KooMeshModifier.py:858,899`; `KooPart.py:471-473` |
 | `*WarpageFileTop` | `None` | str | 상면 warpage 데이터 파일명 (격자형 z값 배열) | `KooMeshModifier.py:859,893`; `warpage.dat` 예제 |
-| `*WarpageFileBottom` | `None` | str | 하면 warpage 데이터 파일명. **지정 시 상/하면 분리 경로 실행** | `KooMeshModifier.py:860,896`; `KooDynaAdvancedModification.py:8114,8132` |
+| `*WarpageFileBottom` | `None` | str | 하면 warpage 데이터 파일명. **지정 시 상/하면 분리 경로 실행** | `KooMeshModifier.py:860,896`; `KooDynaAdvancedModification.py:8228,8246` |
 | `*PIDs` | `[]` | int 리스트 | 적용 대상 파트 ID 목록 (콤마 다중 지정 가능) | `KooMeshModifier.py:861,900-903` |
 | `**EndWarpedtoInitialStressPart` | — | — | 블록 종료 | `KooMeshModifier.py:868-869` |
 
 비고
-- `*WarpageFileBottom` 미지정(`None`) → `WarpZdirectionParttoInitialStress`(상면 단독) 호출. 지정 시 → `WarpZdirectionPartfromTopBottomtoInitialStress`(상·하면) 호출 (`KooDynaAdvancedModification.py:8114-8137`).
-- `*XLength`/`*YLength`가 0이면 대상 파트들의 합산 바운딩박스로 영역과 `*Location`을 재설정한다 (`KooDynaAdvancedModification.py:8109-8112`).
+- `*WarpageFileBottom` 미지정(`None`) → `WarpZdirectionParttoInitialStress`(상면 단독) 호출. 지정 시 → `WarpZdirectionPartfromTopBottomtoInitialStress`(상·하면) 호출 (`KooDynaAdvancedModification.py:8228-8251`).
+- `*XLength`/`*YLength`가 0이면 대상 파트들의 합산 바운딩박스로 영역과 `*Location`을 재설정한다 (`KooDynaAdvancedModification.py:8223-8226`).
 
 ## 3. 사용 예제
 
@@ -118,10 +118,10 @@ WARPED_TO_INITIAL_STRESS_PART,2
 
 1. **모드 등록** — `*Mode`에서 `warped_to_initial_stress_part` 키워드 감지 시 모드 큐에 등록 (`KooMeshModifier.py:412-414`).
 2. **옵션 파싱** — `**WarpedtoInitialStressPart,<ID>` 블록을 읽어 `modeIDOption[ID]` 딕셔너리로 저장 (`KooMeshModifier.py:847-904`).
-3. **디스패치** — 모드 실행 루프에서 `GenerateWarpedtoInitialStressPart(modeid)` 호출, alias 접미어 `_w2is` 부여 (`KooMeshModifier.py:3700-3702`).
-4. **위임** — `GenerateWarpedtoInitialStressPart`가 `advancedModification.WarpedtoInitialStressPart(curOption)` 호출 (`KooMeshModifier.py:3359-3361`).
-5. **영역 산정** — 대상 PID들의 바운딩박스로 xmin~zmax 계산. `XLength`/`YLength`가 0이면 영역과 `Location`을 자동 설정 (`KooDynaAdvancedModification.py:8099-8112`).
-6. **분기** — `WarpageFileBottom`이 `None`이면 상면 단독 `WarpZdirectionParttoInitialStress` 호출, 아니면 상·하면 `WarpZdirectionPartfromTopBottomtoInitialStress` 호출. 단, `Direction == (0,0,1)` 조건이 만족될 때만 실행 (`KooDynaAdvancedModification.py:8114-8137`).
+3. **디스패치** — 모드 실행 루프에서 `GenerateWarpedtoInitialStressPart(modeid)` 호출, alias 접미어 `_w2is` 부여 (`KooMeshModifier.py:3717-3719`).
+4. **위임** — `GenerateWarpedtoInitialStressPart`가 `advancedModification.WarpedtoInitialStressPart(curOption)` 호출 (`KooMeshModifier.py:3369-3371`).
+5. **영역 산정** — 대상 PID들의 바운딩박스로 xmin~zmax 계산. `XLength`/`YLength`가 0이면 영역과 `Location`을 자동 설정 (`KooDynaAdvancedModification.py:8213-8226`).
+6. **분기** — `WarpageFileBottom`이 `None`이면 상면 단독 `WarpZdirectionParttoInitialStress` 호출, 아니면 상·하면 `WarpZdirectionPartfromTopBottomtoInitialStress` 호출. 단, `Direction == (0,0,1)` 조건이 만족될 때만 실행 (`KooDynaAdvancedModification.py:8228-8251`).
 7. **요소별 응력 계산** (`KooPart.py:428-533`):
    - warpage 면을 `KooWarpage`로 로드하고 단위 적용 (`KooPart.py:444-445`), z방향 보간기 생성 (`KooPart.py:462`).
    - `AdditionalThickness`에 비례해 절점을 z방향으로 변위 (`KooPart.py:471-473`).
@@ -130,15 +130,15 @@ WARPED_TO_INITIAL_STRESS_PART,2
    - 초기 응력 부호 반전(`stressTensor = -stressTensor`, `KooPart.py:516`).
    - 경계 요소(인접 요소 3개 초과)는 응력을 0.5배로 완화 (`KooPart.py:517-521`).
    - EID별 6개 응력성분 리스트(S11,S22,S33,S12,S13,S23) 반환 (`KooPart.py:522-533`).
-8. **초기 응력 카드 생성** — 반환된 EID/응력 리스트로 `initialManager.CreateInitialStressSolid(...)` 호출 → `*INITIAL_STRESS_SOLID` 카드 생성. NINT=1, NHISV=0 등 부가 인자는 리스트 크기만큼 0/1로 채움 (`KooDynaAdvancedModification.py:8120-8131`; `KooInitial.py:513-517`).
-9. **동적 완화 제어 추가** — `controlDynamicRelaxation`이 없으면 기본값으로 `*CONTROL_DYNAMIC_RELAXATION` 생성 (`KooDynaAdvancedModification.py:8151-8152`; 기본 인자는 `KooDynaControl.py:1080`: NRCYCK=250, DRTOL=0.001, DRFCRT=0.995 등).
-10. **출력 기록** — 모드 루프 종료 후 `WriteModifiedFile`로 수정 `.k` 작성. alias 접미어 `_w2is` 반영 (`KooMeshModifier.py:3702,3746-3748`). 예: `PlateSolid_w2is.k`, `PlateSolid_tied_w2is_w2is.k`.
+8. **초기 응력 카드 생성** — 반환된 EID/응력 리스트로 `initialManager.CreateInitialStressSolid(...)` 호출 → `*INITIAL_STRESS_SOLID` 카드 생성. NINT=1, NHISV=0 등 부가 인자는 리스트 크기만큼 0/1로 채움 (`KooDynaAdvancedModification.py:8234-8245`; `KooInitial.py:513-517`).
+9. **동적 완화 제어 추가** — `controlDynamicRelaxation`이 없으면 기본값으로 `*CONTROL_DYNAMIC_RELAXATION` 생성 (`KooDynaAdvancedModification.py:8265-8266`; 기본 인자는 `KooDynaControl.py:1080`: NRCYCK=250, DRTOL=0.001, DRFCRT=0.995 등).
+10. **출력 기록** — 모드 루프 종료 후 `WriteModifiedFile`로 수정 `.k` 작성. alias 접미어 `_w2is` 반영 (`KooMeshModifier.py:3719,3763-3765`). 예: `PlateSolid_w2is.k`, `PlateSolid_tied_w2is_w2is.k`.
 
 출력 요약: 입력 `.k`에 (a) 각 솔리드 요소의 `*INITIAL_STRESS_SOLID` 카드와 (b) `*CONTROL_DYNAMIC_RELAXATION` 카드가 추가된 새 `.k` 파일.
 
 ## 5. 주의사항·한계
 
-- **Z방향 전용**: `Direction`은 `(0,0,1)`일 때만 실제 처리된다. 그 외 방향은 분기 조건 미충족으로 아무 작업도 수행되지 않는다 (`KooDynaAdvancedModification.py:8118,8136`).
+- **Z방향 전용**: `Direction`은 `(0,0,1)`일 때만 실제 처리된다. 그 외 방향은 분기 조건 미충족으로 아무 작업도 수행되지 않는다 (`KooDynaAdvancedModification.py:8232,8250`).
 - **솔리드 요소 한정**: 응력 계산은 `tetra4`/`hexa8` 솔리드 요소에 대해서만 수행된다 (`KooPart.py:482,509`). 셸 등 다른 요소 타입은 건너뜀.
 - **재료 E/nu 의존**: 대상 파트에 유효한 재료(E, nu 조회 가능)가 연결되어 있어야 한다 (`KooPart.py:495-496`). KMM 재질 클래스로 읽지 않는 재질(읽을 때 `references MID … with no loaded material` 경고 — 원문 그대로 나가는 재질)이면 `part.material` 이 없어 `self.material.GetE()` 에서 `AttributeError`(종료 코드 1)가 나고, `GetE` 를 따로 두지 않은 재질 클래스는 E = 0 이라 응력 0 카드가 써진다 (`KooPart.WarpZdirectionParttoInitialStress`·`WarpZdirectionPartfromTopBottomtoInitialStress`, 기본 `KooMaterial.GetE` = 0.0).
 - **PID 존재 검사**: `PIDs`에 지정된 파트가 모델에 없으면 ⚠️ 뒤 건너뛴다. 하나도 없거나 `*Direction` 이 `0,0,1` 이 아니면 🔴 종료 코드 1 이고 출력 `.k` 를 쓰지 않는다(2026-12-23, 미룬 일 B63 — 예전엔 말없이 종료 코드 0).
@@ -152,8 +152,8 @@ WARPED_TO_INITIAL_STRESS_PART,2
 **구현됨 (부분구현 측면 포함)**
 
 근거:
-- 모드 등록·옵션 파싱·디스패치·핵심 로직이 모두 존재하고 서로 연결됨 (`KooMeshModifier.py:412-414, 661-718, 2843-2845, 2573-2575`; `KooDynaAdvancedModification.py:8078-8152`; `KooPart.py:428-533`).
+- 모드 등록·옵션 파싱·디스패치·핵심 로직이 모두 존재하고 서로 연결됨 (`KooMeshModifier.py:412-414, 661-718, 2843-2845, 2573-2575`; `KooDynaAdvancedModification.py:8192-8266`; `KooPart.py:428-533`).
 - 동작하는 전용 예제 세트와 실행 산출물 존재(git 이 추적하지 않는 옛 배포 폴더, 2025-10 판): `occProject/Generators/dist/Examples/5.SimulationModify/WarpedtoInitialStressPart/`에 입력 `.txt` 3종(상면/상하면/타이), `PlateSolid*.k`, `warpage.dat`, LS-DYNA 실행 결과(`d3plot`, `*_w2is_w2is.k`, `messag`, `status.out` 등)가 포함됨.
-- **부분구현 성격**: 적용 방향이 Z(`0,0,1`)로 한정되어 있어 임의 방향 warpage는 미지원 (`KooDynaAdvancedModification.py:8118,8136`).
+- **부분구현 성격**: 적용 방향이 Z(`0,0,1`)로 한정되어 있어 임의 방향 warpage는 미지원 (`KooDynaAdvancedModification.py:8232,8250`).
 
 코드로 정한 것(예전에 열어 둔 셋): `9999` 는 빈 칸 표시로 이웃 평균으로 채운다, `UnitScale` 은 `Microm`·`mm`·`cm`·`m`·`inch` 밖이면 ×1, 재료가 없으면 `AttributeError` 로 멈춘다(5절). 시험은 도움말 사례 파싱(`tests/test_cli_help.py`)뿐이고 덱 실행 시험은 없다 — 위 옛 배포 폴더의 실행 산출물은 2025-10 판이다.

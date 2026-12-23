@@ -34,19 +34,19 @@ output_dir/
 
 | 옵션 | 형식 | 기본값 | 의미 | 근거 (file:line) |
 |---|---|---|---|---|
-| `Group` | `Group,<그룹명>,<멤버1>,<멤버2>,...` | (없음) | 그룹 정의. 멤버 중 `* ? [ ]` 포함은 glob 패턴, 나머지는 정확 파트명 매칭. 여러 줄 반복 가능 | KooMeshModifier.py:2628-2641 |
-| `GroupFromFile` | `GroupFromFile,<그룹명>,<파일경로>` | (없음) | 파일에서 그룹 멤버 목록을 읽어 그룹 정의 | KooMeshModifier.py:2642-2650 / KooKFileDecomposer.py:139-158 |
-| `OutputDir` | `OutputDir,<경로>` | `decomposed_output` | 출력 폴더. 상대경로면 `cur_dir` 기준 | KooMeshModifier.py:2651-2652 / KooKFileDecomposer.py:58, 113-116 |
-| `DefaultGroupName` | `DefaultGroupName,<이름>` | `default` | 어느 그룹에도 안 잡힌 파트가 들어갈 그룹명 | KooMeshModifier.py:2653-2654 / KooKFileDecomposer.py:59 |
-| `GroupsSubdir` | `GroupsSubdir,<이름>` | `groups` | 그룹 `.k` 가 저장될 하위 폴더명. 빈 값이면 `output_dir` 직속 | KooMeshModifier.py:2655-2656 / KooKFileDecomposer.py:60, 78 |
-| `SeparateMaterials` | `SeparateMaterials,True\|False` | `False` | 그룹별 재질 분리는 아직 없다 — True 여도 공통 `materials.k` 를 쓰고 ⚠️ 한 줄(2026-12-12 전엔 생략해 재질이 빠졌다) | KooMeshModifier.py:2657-2658 / KooKFileDecomposer.py:61 |
-| `SharedNodesPolicy` | `SharedNodesPolicy,duplicate\|first_group` | `duplicate` | 공유 노드 출력 정책. `duplicate`=사용 그룹 모두 / `first_group`=등록 순서 첫 그룹에만 | KooMeshModifier.py:2659-2660 / KooKFileDecomposer.py:62, 212-227 |
-| `EmitGroupSets` | `EmitGroupSets,True\|False` | `True` | 저장만 되고 쓰이지 않는다(값을 바꿔도 출력이 같다 — 아래 설명) | KooMeshModifier.py:2661-2662 / KooKFileDecomposer.py:63 |
-| `ModelIndependentSplit` | `ModelIndependentSplit,True\|False` | `True` | `controls.k`(CONTROL/DATABASE) 분리 출력 여부. False 면 controls.k 를 따로 두지 않고 globals.k 에 함께 쓴다(v131 — 예전엔 생략돼 어느 파일에도 남지 않았다) | KooMeshModifier.py:2663-2664 / KooKFileDecomposer.py:64, 562-565 |
-| `GroupBoundaryPolicy` | `GroupBoundaryPolicy,<값>` | `inline` | 저장만 되고 쓰이지 않는다(값을 바꿔도 출력이 같다 — 아래 설명) | KooMeshModifier.py:2665-2666 / KooKFileDecomposer.py:65 |
+| `Group` | `Group,<그룹명>,<멤버1>,<멤버2>,...` | (없음) | 그룹 정의. 멤버 중 `* ? [ ]` 포함은 glob 패턴, 나머지는 정확 파트명 매칭. 여러 줄 반복 가능 | KooMeshModifier.py:2638-2651 |
+| `GroupFromFile` | `GroupFromFile,<그룹명>,<파일경로>` | (없음) | 파일에서 그룹 멤버 목록을 읽어 그룹 정의 | KooMeshModifier.py:2652-2660 / KooKFileDecomposer.py:139-158 |
+| `OutputDir` | `OutputDir,<경로>` | `decomposed_output` | 출력 폴더. 상대경로면 `cur_dir` 기준 | KooMeshModifier.py:2661-2662 / KooKFileDecomposer.py:58, 113-116 |
+| `DefaultGroupName` | `DefaultGroupName,<이름>` | `default` | 어느 그룹에도 안 잡힌 파트가 들어갈 그룹명 | KooMeshModifier.py:2663-2664 / KooKFileDecomposer.py:59 |
+| `GroupsSubdir` | `GroupsSubdir,<이름>` | `groups` | 그룹 `.k` 가 저장될 하위 폴더명. 빈 값이면 `output_dir` 직속 | KooMeshModifier.py:2665-2666 / KooKFileDecomposer.py:60, 78 |
+| `SeparateMaterials` | `SeparateMaterials,True\|False` | `False` | 그룹별 재질 분리는 아직 없다 — True 여도 공통 `materials.k` 를 쓰고 ⚠️ 한 줄(2026-12-12 전엔 생략해 재질이 빠졌다) | KooMeshModifier.py:2667-2668 / KooKFileDecomposer.py:61 |
+| `SharedNodesPolicy` | `SharedNodesPolicy,duplicate\|first_group` | `duplicate` | 공유 노드 출력 정책. `duplicate`=사용 그룹 모두 / `first_group`=등록 순서 첫 그룹에만 | KooMeshModifier.py:2669-2670 / KooKFileDecomposer.py:62, 212-227 |
+| `EmitGroupSets` | `EmitGroupSets,True\|False` | `True` | 저장만 되고 쓰이지 않는다(값을 바꿔도 출력이 같다 — 아래 설명) | KooMeshModifier.py:2671-2672 / KooKFileDecomposer.py:63 |
+| `ModelIndependentSplit` | `ModelIndependentSplit,True\|False` | `True` | `controls.k`(CONTROL/DATABASE) 분리 출력 여부. False 면 controls.k 를 따로 두지 않고 globals.k 에 함께 쓴다(v131 — 예전엔 생략돼 어느 파일에도 남지 않았다) | KooMeshModifier.py:2673-2674 / KooKFileDecomposer.py:64, 562-565 |
+| `GroupBoundaryPolicy` | `GroupBoundaryPolicy,<값>` | `inline` | 저장만 되고 쓰이지 않는다(값을 바꿔도 출력이 같다 — 아래 설명) | KooMeshModifier.py:2675-2676 / KooKFileDecomposer.py:65 |
 
-- 옵션 키는 대소문자 무시(`line.lower()`)로 비교되며, 알 수 없는 라인은 경고 후 무시된다 (KooMeshModifier.py:2667-2668).
-- `**DecomposeK` 블록은 빈 줄과 `$` 주석 줄을 건너뛰며 `**End` 또는 EOF 까지 읽는다 (KooMeshModifier.py:2618-2626). 블록 끝에 `**End` 마커를 권장한다.
+- 옵션 키는 대소문자 무시(`line.lower()`)로 비교되며, 알 수 없는 라인은 경고 후 무시된다 (KooMeshModifier.py:2677-2678).
+- `**DecomposeK` 블록은 빈 줄과 `$` 주석 줄을 건너뛰며 `**End` 또는 EOF 까지 읽는다 (KooMeshModifier.py:2628-2636). 블록 끝에 `**End` 마커를 권장한다.
 - `EmitGroupSets`, `GroupBoundaryPolicy` 두 옵션은 파서가 저장하고 디코더가 `__init__` 에서 멤버(`self.emit_group_sets`·`self.group_boundary_policy`)로 보관하지만, `KooKFileDecomposer.py` 안에서 그 멤버를 읽는 곳이 없다(대입 두 줄뿐) — 값을 바꿔도 출력이 같다. 도움말(`KooMeshModifier --help DECOMPOSE_K`)도 두 키를 「무동작」 으로 적는다(2026-12-12 미룬 일 A220 — 예전 도움말은 「그룹 SET 출력」·「그룹 간 요소 처리」 라는 구현되지 않은 뜻을 적었다).
 
 ## 3. 사용 예제
@@ -87,9 +87,9 @@ OutputDir,/abs/path/decomposed
 ## 4. 동작 원리 (코드 근거)
 
 1. **입력 트리거 등록**: `*Mode` 블록에서 `decompose_k` 매칭 → `modeList` 에 `"DECOMPOSE_K"` 추가 (KooMeshModifier.py:436-438).
-2. **옵션 블록 파싱**: `**decomposek` 헤더에서 `Group` / `GroupFromFile` / `OutputDir` 등을 읽어 `modeIDOption[modeID]` 에 저장. `Group` 멤버는 patterns(glob)와 exact(정확 파트명)로 분리 (KooMeshModifier.py:2613-2669).
-3. **dispatch**: 실행 시 `mode == "DECOMPOSE_K"` 분기에서 `GenerateDecomposeK(modeid)` 호출 후 `_skip_default_write = True` 설정 → 공용 `WriteModifiedFile` 을 건너뛴다(자체 출력) (KooMeshModifier.py:3721-3723, 2883-2884).
-4. **위임**: `GenerateDecomposeK` → `advancedModification.DecomposeK(curOption, self.curDir, self.inputFileName)` (KooMeshModifier.py:3110-3112) → `KooKFileDecomposer.decompose_k_file(...)` → `KFileDecomposer.run()` (KooDynaAdvancedModification.py:6970-6973; KooKFileDecomposer.py:34-44).
+2. **옵션 블록 파싱**: `**decomposek` 헤더에서 `Group` / `GroupFromFile` / `OutputDir` 등을 읽어 `modeIDOption[modeID]` 에 저장. `Group` 멤버는 patterns(glob)와 exact(정확 파트명)로 분리 (KooMeshModifier.py:2623-2679).
+3. **dispatch**: 실행 시 `mode == "DECOMPOSE_K"` 분기에서 `GenerateDecomposeK(modeid)` 호출 후 `_skip_default_write = True` 설정 → 공용 `WriteModifiedFile` 을 건너뛴다(자체 출력) (KooMeshModifier.py:3738-3740, 2883-2884).
+4. **위임**: `GenerateDecomposeK` → `advancedModification.DecomposeK(curOption, self.curDir, self.inputFileName)` (KooMeshModifier.py:3120-3122) → `KooKFileDecomposer.decompose_k_file(...)` → `KFileDecomposer.run()` (KooDynaAdvancedModification.py:7062-7065; KooKFileDecomposer.py:34-44).
 5. **파트 → 그룹 분류** (KooKFileDecomposer.py:171-195): `parts` + `partsRigid` + `igaParts` 를 순회. 그룹 정의를 등록 순서대로 검사하여 첫 매칭(정확 파트명 우선, 그다음 glob `fnmatch`)으로 그룹 할당. 매칭 없으면 `default_group_name`.
 6. **노드 → 그룹 분류** (KooKFileDecomposer.py:200-222): 각 파트의 요소가 사용하는 노드를 해당 파트 그룹에 등록(`node_to_groups`). 여러 그룹이 같은 노드를 쓰면 공유 노드. IGA 파트는 `elementManager` 없으면 skip.
 7. **그룹 파일 출력** (KooKFileDecomposer.py:244-306): 그룹별 `<group>.k` 에 `*KEYWORD` + parts(`WriteStreamDynaPart`) + nodes + elements(`WriteStreamDynaElements`) + intra-group contacts + `*END` 기록. 노드는 `_node_belongs_to_group` 의 공유 정책에 따라 포함 (KooKFileDecomposer.py:308-319).
@@ -106,12 +106,12 @@ OutputDir,/abs/path/decomposed
 - **미인터프리트 키워드 보존**: KooDynaImporter 가 파싱 못 한 키워드는 raw text 로 `globals.k`/`sections.k` 에 보존되며 수정 불가. manifest 에 목록·안내가 기록된다 (KooKFileDecomposer.py:625-653, 637-677).
 - **강체벽 차례 (2026-12-01, 미룬 일 A175)**: `globals.k` 의 강체벽은 공용 기록기(미룬 일 A154)처럼 **덱 정의 차례**로 쓴다 — KMM 이 해석하지 않는 원문 벽(`*RIGIDWALL_PLANAR_FINITE`·`*RIGIDWALL_GEOMETRIC_*` 등)도 덱 자리에 쓰고 원문 꼬리에서는 뺀다(R16 `*DEFORMABLE_TO_RIGID_AUTOMATIC` Remark 2 「Rigid wall numbers are the order in which they are defined in the deck」 — 덱 D2R CODE 1·3 의 ENTNO 가 같은 벽을 가리킨다). 예전엔 해석한 벽 뒤 원문 꼬리에 원문 벽을 키워드별로 써서, 원문 벽이 앞이거나 원문 벽 종류가 섞인 덱은 차례가 바뀌었다. 예전 차례와 같은 덱(해석한 벽 → 원문 벽)은 예전처럼 쓴다(바이트 그대로). 원문 벽 블록이 보존 인클루드의 파라미터(&참조)를 써서 `globals_after.k` 로 가야 하면 차례를 지킬 수 없어 예전처럼 쓰고 ⚠️.
 - **passthrough include 위치**: IGA/`PARAMETER_LOCAL`/보존 include 는 basename 으로 `master.k` 가 참조하고 원본이 `output_dir` 로 복사된다. 즉 `master.k` 와 같은 폴더에 함께 있어야 LS-DYNA 가 찾는다 (KooKFileDecomposer.py:811-833, 602-606).
-- **기본 write 생략**: `_skip_default_write = True` 이므로 공용 출력 경로/형식과 다르다. 출력은 항상 `OutputDir`(기본 `decomposed_output`) 폴더 트리 (KooMeshModifier.py:3723, 2883-2884).
+- **기본 write 생략**: `_skip_default_write = True` 이므로 공용 출력 경로/형식과 다르다. 출력은 항상 `OutputDir`(기본 `decomposed_output`) 폴더 트리 (KooMeshModifier.py:3740, 2883-2884).
 - **전용 예제 부재**: `Examples/` 에 DECOMPOSE_K 입력 파일이 없어 3장 예시는 코드 근거 재구성이다. 같은 꼴의 블록은 작은 덱 실행 시험들이 돌린다(3장 머리 참고). 분해한 `master.k` 를 LS-DYNA 가 읽는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
 
 ## 6. 개발 현황
 
 **구현됨.**
 
-- 근거: 입력 트리거 등록 (KooMeshModifier.py:436-438), 옵션 파서 (KooMeshModifier.py:2613-2669), dispatch 분기 (KooMeshModifier.py:3721-3723), 위임 메서드 `GenerateDecomposeK`/`DecomposeK` (KooMeshModifier.py:3110-3112; KooDynaAdvancedModification.py:6970-6973), 실제 구현 `decompose_k_file` / `KFileDecomposer` 전체 (KooKFileDecomposer.py:1-882).
+- 근거: 입력 트리거 등록 (KooMeshModifier.py:436-438), 옵션 파서 (KooMeshModifier.py:2623-2679), dispatch 분기 (KooMeshModifier.py:3738-3740), 위임 메서드 `GenerateDecomposeK`/`DecomposeK` (KooMeshModifier.py:3120-3122; KooDynaAdvancedModification.py:7062-7065), 실제 구현 `decompose_k_file` / `KFileDecomposer` 전체 (KooKFileDecomposer.py:1-882).
 - 부분 미구현: `SeparateMaterials` 그룹별 분리는 없다(True 여도 공통 `materials.k` + ⚠️ — 5절), `EmitGroupSets`·`GroupBoundaryPolicy` 옵션은 저장만 되고 쓰이지 않는다.

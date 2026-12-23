@@ -8,7 +8,7 @@
 
 이를 통해 두 파트 사이의 박리(delamination)·계면 파괴를 명시적(explicit) 해석에서 모델링할 수 있게 된다.
 
-근거: 입력 트리거 등록부 `KooMeshModifier.py:418-420`, dispatch 분기 `KooMeshModifier.py:3706-3708`, 래퍼 메서드 `KooMeshModifier.py:3369-3371`, 실제 동작 `KooDynaAdvancedModification.py:8471-8563`.
+근거: 입력 트리거 등록부 `KooMeshModifier.py:418-420`, dispatch 분기 `KooMeshModifier.py:3723-3725`, 래퍼 메서드 `KooMeshModifier.py:3379-3381`, 실제 동작 `KooDynaAdvancedModification.py:8590-8682`.
 
 ## 2. 입력 옵션·인자
 
@@ -78,7 +78,7 @@ Pair,1,2,0.00015
 *End
 ```
 
-위 입력은 파트 1과 파트 2 사이에 두께 `0.00015`의 cohesive shell 층을 삽입한다. 산출 결과 파일은 입력명에 접미사 `_cbcm`이 붙는다(`Impact_1_00000001_cbcm.k`, 근거 `KooMeshModifier.py:3708`).
+위 입력은 파트 1과 파트 2 사이에 두께 `0.00015`의 cohesive shell 층을 삽입한다. 산출 결과 파일은 입력명에 접미사 `_cbcm`이 붙는다(`Impact_1_00000001_cbcm.k`, 근거 `KooMeshModifier.py:3725`).
 
 ### 출력 검증 (실제 산출물 발췌)
 
@@ -92,12 +92,12 @@ Pair,1,2,0.00015
 
 dispatch → 래퍼 → 실제 구현 순서로 호출된다.
 
-- `KooMeshModifier.py:3706-3708` — `mode == "COHESIVE_BETWEEN_CONFORMAL_MESHES"`일 때 `GenerateCohesiveBetweenConformalMeshes(modeid)` 호출, 출력 접미사 `_cbcm` 추가.
-- `KooMeshModifier.py:3369-3371` — 옵션 dict를 꺼내 `self.advancedModification.CohesiveBetweenConformalMeshes(curOption)` 호출.
+- `KooMeshModifier.py:3723-3725` — `mode == "COHESIVE_BETWEEN_CONFORMAL_MESHES"`일 때 `GenerateCohesiveBetweenConformalMeshes(modeid)` 호출, 출력 접미사 `_cbcm` 추가.
+- `KooMeshModifier.py:3379-3381` — 옵션 dict를 꺼내 `self.advancedModification.CohesiveBetweenConformalMeshes(curOption)` 호출.
 
-실제 처리(`KooDynaAdvancedModification.py:8471-8563`):
+실제 처리(`KooDynaAdvancedModification.py:8590-8682`):
 
-1. **응집 재료 생성** (`6130-6144`): 옵션의 `CohesiveMat` 물성으로 `CreateCohesiveMixedModeMaterial(...)` 호출 → `KooMaterialCohesiveMixedMode` 객체 생성. 이 재료는 `*MAT_COHESIVE_MIXED_MODE_TITLE` 카드로 기록된다(`KooMaterial.py:1222-1225`, 카드 포맷 `KooMaterial.py:833-845`).
+1. **응집 재료 생성** (`6130-6144`): 옵션의 `CohesiveMat` 물성으로 `CreateCohesiveMixedModeMaterial(...)` 호출 → `KooMaterialCohesiveMixedMode` 객체 생성. 이 재료는 `*MAT_COHESIVE_MIXED_MODE_TITLE` 카드로 기록된다(`KooMaterial.py:1225-1228`, 카드 포맷 `KooMaterial.py:836-848`).
 2. **파트 쌍 루프** (`6149`): `Pair` 라인 수만큼 반복. 각 반복 시작에서 `SyncronizeMaxID()`로 ID 동기화.
 3. **단면 생성** (`6156`): `CreateShellSection("CohesiveShell", thickness, 20)` → `ELFORM=20`(cohesive shell) 단면. 두께는 `Pair`의 세 번째 인자(`KooSection.py:455-460`).
 4. **경계면·공유 절점 추출** (`6158-6165`): 파트 A·B 각각에서 `GetExternalBoundariesandNodeDict(True)`로 외곽 면(boundary)과 외곽 절점 dict를 얻고(`KooElement.py:5244-5253`), 두 파트가 **동일 키(절점 ID)로 공유하는 절점**만 `sharedNodes`로 모은다. 즉 conformal하게 절점을 공유하던 계면을 식별한다.
@@ -108,23 +108,23 @@ dispatch → 래퍼 → 실제 구현 순서로 호출된다.
 9. **tied contact 생성** (`6190-6216`): cohesive 파트(SSID)와 두 segment set(파트 A, 파트 B) 사이에 `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`를 2건 생성. 고정 파라미터: `SSTYP=3`(part), `MSTYP=2`(segment set), `VDC=5.0`, `DT=1.0E+20`, 나머지 마찰/스케일 0 또는 공란(`KooContact.py:829-835`).
 10. **기존 tied contact 제거** (`6218`): `RemoveTiedContactBetweenTwoPart(partA.id, partB.id)` — 파트 A·B를 직접 묶고 있던 기존 tied surface-to-surface 접촉(SSTYP=MSTYP=3)이 있으면 제거(`KooContact.py:872-880`).
 
-수정 후 `WriteModifiedFile`로 `_cbcm.k` 파일이 기록된다(`KooMeshModifier.py:3740-3760`).
+수정 후 `WriteModifiedFile`로 `_cbcm.k` 파일이 기록된다(`KooMeshModifier.py:3757-3777`).
 
 ## 5. 주의사항·한계
 
-- **conformal(절점 공유) 메시 전제**: 동작의 핵심은 두 파트가 동일 절점 ID를 공유하는 정합 계면이라는 점이다. 공유 절점이 식별되지 않으면(`sharedNodes`가 비면) cohesive 요소가 생성되지 않는다(`KooDynaAdvancedModification.py:8506-8528`). 비정합(non-conformal) 계면에는 적용되지 않는다.
+- **conformal(절점 공유) 메시 전제**: 동작의 핵심은 두 파트가 동일 절점 ID를 공유하는 정합 계면이라는 점이다. 공유 절점이 식별되지 않으면(`sharedNodes`가 비면) cohesive 요소가 생성되지 않는다(`KooDynaAdvancedModification.py:8625-8647`). 비정합(non-conformal) 계면에는 적용되지 않는다.
 - **tied contact 기반 결합**: cohesive 층은 노드 병합이 아니라 `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`로 양쪽에 묶인다. 따라서 tie 접촉 파라미터(고정값 `VDC=5.0` 등)와 cohesive 물성이 결과에 함께 영향을 준다.
 - **물성 단위계는 입력값에 의존**: 값은 단위 변환·검증 없이 그대로 `*MAT_COHESIVE_MIXED_MODE` 칸에 들어간다(`KooDynaAdvancedModification.CohesiveBetweenConformalMeshes` → `CreateCohesiveMixedModeMaterial`). 기본값 `RO=2.3e-9` 는 ton-mm-s 로 읽으면 2300 kg/m³ 에 해당하는 크기다. 모델 단위계에 맞는 값을 직접 입력해야 한다(KMM 은 단위를 바꾸지 않는다 — `KooMeshModifier --help units`).
-- **`Pair` 필수**: `Pair` 라인이 없으면 `partAList`가 비어 cohesive가 전혀 생성되지 않는다(`KooDynaAdvancedModification.py:8490-8494`).
+- **`Pair` 필수**: `Pair` 라인이 없으면 `partAList`가 비어 cohesive가 전혀 생성되지 않는다(`KooDynaAdvancedModification.py:8609-8613`).
 - **단문자 키 파서 충돌 가능성**: 2-2절 표 하단 주의 참조. 옵션 키는 정확한 토큰으로만 사용할 것.
-- **고정 tie 파라미터**: tie 접촉의 `SSTYP/MSTYP/VDC/DT` 등은 코드에 하드코딩되어 있어 입력으로 조정 불가(`KooDynaAdvancedModification.py:8537-8559`).
+- **고정 tie 파라미터**: tie 접촉의 `SSTYP/MSTYP/VDC/DT` 등은 코드에 하드코딩되어 있어 입력으로 조정 불가(`KooDynaAdvancedModification.py:8656-8678`).
 
 ## 6. 개발 현황
 
 **구현됨.**
 
 근거:
-- 입력 트리거·옵션 파서·dispatch·실제 동작이 모두 존재: `KooMeshModifier.py:418-420, 514-608, 2583-2585, 2849-2851`, `KooDynaAdvancedModification.py:8471-8563`.
+- 입력 트리거·옵션 파서·dispatch·실제 동작이 모두 존재: `KooMeshModifier.py:418-420, 514-608, 2583-2585, 2849-2851`, `KooDynaAdvancedModification.py:8590-8682`.
 - 빌드 산출물에 **실제 입력(.txt)과 산출물(.k) 예제가 동봉**되어 있고, 산출물 `Impact_1_00000001_cbcm.k`에 `*MAT_COHESIVE_MIXED_MODE_TITLE`, `*SECTION_SHELL_TITLE`(ELFORM=20), `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID` 2건이 정상 생성됨을 확인했다(경로: `occProject/Generators/dist/Examples/5.SimulationModify/CohesiveBetweenConformalMeshes/`). 실행 로그(`CohesiveBetweenConformalMeshes.log`)에도 외곽 경계 추출·파일 기록·`Done`이 기록되어 있다.
 
-> 비고: `KooMeshModifier.py:4022-4027`에 이 모드용 예제 실행 경로가 (주석 처리된 형태로) 남아 있어, KooMeshModifier 단독 실행 시의 표준 예제로 의도되었음을 확인할 수 있다. KooChainRun 시나리오에는 이 모드를 부르는 스텝이 없다 — `Runner/`·`KooChainRun` 에 cohesive 를 다루는 코드가 없고, 시나리오 `mode_sequence` 의 모드(`TemplateManager.SimulationMode` — DROP·IMPACT·THERM·STAT·VIB(RATION)·DWI·COMB·REMAP)에도 없다. 옵션 파일로 KooMeshModifier 를 직접 실행해 쓴다.
+> 비고: `KooMeshModifier.py:4039-4044`에 이 모드용 예제 실행 경로가 (주석 처리된 형태로) 남아 있어, KooMeshModifier 단독 실행 시의 표준 예제로 의도되었음을 확인할 수 있다. KooChainRun 시나리오에는 이 모드를 부르는 스텝이 없다 — `Runner/`·`KooChainRun` 에 cohesive 를 다루는 코드가 없고, 시나리오 `mode_sequence` 의 모드(`TemplateManager.SimulationMode` — DROP·IMPACT·THERM·STAT·VIB(RATION)·DWI·COMB·REMAP)에도 없다. 옵션 파일로 KooMeshModifier 를 직접 실행해 쓴다.

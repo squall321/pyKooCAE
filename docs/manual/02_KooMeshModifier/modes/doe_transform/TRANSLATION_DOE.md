@@ -12,7 +12,7 @@
 - 샘플마다 `<입력파일>_TranslationDOE_<i>.k` 파일을 출력하고, 전체 샘플의 이동량 메타데이터를 `<입력파일>_TranslationDOE.json` 으로 기록한다.
 - 한 샘플을 쓴 뒤에는 이동을 역으로 되돌려(원위치 복원) 다음 샘플을 만든다 → 누적 이동이 아니라 **원본 기준 절대 이동**이다.
 
-근거: 디스패치 `GenerateModifiedFile()` 내 `elif mode == "TRANSLATION_DOE": self.GenerateTranslationDOE(modeid)` (KooMeshModifier.py:3676-3678) → `GenerateTranslationDOE()` (KooMeshModifier.py:3179-3183) → `advancedModification.TranslationDOE()` (KooDynaAdvancedModification.py:9400-9470).
+근거: 디스패치 `GenerateModifiedFile()` 내 `elif mode == "TRANSLATION_DOE": self.GenerateTranslationDOE(modeid)` (KooMeshModifier.py:3693-3695) → `GenerateTranslationDOE()` (KooMeshModifier.py:3189-3193) → `advancedModification.TranslationDOE()` (KooDynaAdvancedModification.py:9622-9692).
 
 ---
 
@@ -55,7 +55,7 @@ TranslationZ,<PID>,<Z0>,<Z1>,...,<Zn>
 
 - 키워드 매칭은 부분 문자열 + 소문자 비교다(`"translationx" in line.lower()` 등). `TranslationX` / `translationx` 모두 인식.
 - 같은 PID에 대해 처음 들어온 축은 나머지 두 축을 `[0.0]*len(리스트)` 로 채운다(KooMeshModifier.py:1531-1557). 즉 한 축만 주어도 나머지 축은 0 이동으로 자동 채워짐.
-- 샘플 개수는 **첫 PID의 X 리스트 길이**로 결정된다: `numofSamples = len(firstpidTransXList)` (KooDynaAdvancedModification.py:9403-9405).
+- 샘플 개수는 **첫 PID의 X 리스트 길이**로 결정된다: `numofSamples = len(firstpidTransXList)` (KooDynaAdvancedModification.py:9625-9627).
 
 > (2026-09-17 파서로 확인) 한 PID 에 한 축만 줘도 나머지 두 축이 같은 길이의 0 리스트로 채워지고 KeyError 는 나지 않는다 (예: `TranslationX,100,0.0,5.0` 만 → Y·Z 는 `[0.0, 0.0]`).
 
@@ -91,9 +91,9 @@ TranslationZ,200,0.0,0.0
 - `MinimumModel_TranslationDOE_1.k` — 샘플 1 (PID100 +5X / PID200 -3X,+2Y)
 - `MinimumModel_TranslationDOE.json` — 샘플별 PID 이동량 메타
 
-> 옵션 파일 확장자는 코드상 `.txt` 가 표준이다(로그 파일명 `optionName.replace(".txt", ".log")` 변환 전제, KooMeshModifier.py:4070). 상세는 `docs/manual/02_KooMeshModifier/input_format.md` 참조.
+> 옵션 파일 확장자는 코드상 `.txt` 가 표준이다(로그 파일명 `optionName.replace(".txt", ".log")` 변환 전제, KooMeshModifier.py:4087). 상세는 `docs/manual/02_KooMeshModifier/input_format.md` 참조.
 
-`<입력파일>_TranslationDOE.json` 출력 구조(코드 근거 KooDynaAdvancedModification.py:9456-9469):
+`<입력파일>_TranslationDOE.json` 출력 구조(코드 근거 KooDynaAdvancedModification.py:9678-9691):
 
 ```json
 {
@@ -114,16 +114,16 @@ TranslationZ,200,0.0,0.0
 
 1. **모드 등록** — `*Mode` 블록에서 `translation_doe,<id>` 를 만나면 `modeList`에 `"TRANSLATION_DOE"`, `modeIDList`에 ID 추가 (KooMeshModifier.py:391-393).
 2. **옵션 파싱** — `**translation_doe,<id>` 블록을 읽어 `curOptions["Translation"][pid] = {"X":[...], "Y":[...], "Z":[...]}` 구조로 채우고 `self.modeIDOption[curModeID]` 에 저장 (KooMeshModifier.py:1514-1559).
-3. **디스패치** — `GenerateModifiedFile()` 에서 `mode == "TRANSLATION_DOE"` 분기 → `GenerateTranslationDOE(modeid)` 호출, 출력 접미사 `_trans` 추가 (KooMeshModifier.py:3676-3678).
-4. **핸들러** — `GenerateTranslationDOE()` 가 입력 파일 경로(확장자 `.k` 제거)와 옵션을 만들어 `advancedModification.TranslationDOE(curOption, filePath)` 호출 (KooMeshModifier.py:3179-3183).
-5. **핵심 루프** (`TranslationDOE()`, KooDynaAdvancedModification.py:9400-9470):
+3. **디스패치** — `GenerateModifiedFile()` 에서 `mode == "TRANSLATION_DOE"` 분기 → `GenerateTranslationDOE(modeid)` 호출, 출력 접미사 `_trans` 추가 (KooMeshModifier.py:3693-3695).
+4. **핸들러** — `GenerateTranslationDOE()` 가 입력 파일 경로(확장자 `.k` 제거)와 옵션을 만들어 `advancedModification.TranslationDOE(curOption, filePath)` 호출 (KooMeshModifier.py:3189-3193).
+5. **핵심 루프** (`TranslationDOE()`, KooDynaAdvancedModification.py:9622-9692):
    - 샘플 수 결정: `numofSamples = len(translationDict[firstpid]["X"])` (6334-6336).
    - 샘플 `i` 마다:
      - 모든 PID에 대해 `part.Translate(transX, transY, transZ)` 로 노드 좌표 이동 (6354-6360). `KooPart.Translate()` 는 파트 요소의 모든 노드를 `node.Translate(dx,dy,dz)` 로 옮긴다 (KooPart.py:308-312).
      - 모델을 `_TranslationDOE_<i>.k` 로 출력 (6362-6377).
      - **역이동으로 원위치 복원**: `part.Translate(-transX, -transY, -transZ)` 후 메타데이터(`jsonDict[i]["parts"][pid]`) 기록 (6381-6387). → 다음 샘플은 다시 원본 기준에서 이동.
    - 전체 메타를 `_TranslationDOE.json` 으로 직렬화 (6389).
-6. **Fast DOE 모드** — 샘플이 2개 이상(`numofSamples > 1`)이면 노드 외 키워드(pre/post)를 1회 캐시(`WriteStreamPreNodesKeyword` / `WriteStreamPostNodesKeyword`)해 두고, 매 샘플은 노드 스트림만 다시 써서 I/O를 줄인다. 초기화 실패 시 기존 전체 write 방식으로 폴백 (KooDynaAdvancedModification.py:9414-9455).
+6. **Fast DOE 모드** — 샘플이 2개 이상(`numofSamples > 1`)이면 노드 외 키워드(pre/post)를 1회 캐시(`WriteStreamPreNodesKeyword` / `WriteStreamPostNodesKeyword`)해 두고, 매 샘플은 노드 스트림만 다시 써서 I/O를 줄인다. 초기화 실패 시 기존 전체 write 방식으로 폴백 (KooDynaAdvancedModification.py:9636-9677).
 
 ---
 
@@ -136,7 +136,7 @@ TranslationZ,200,0.0,0.0
 - 이동은 **원본 기준 절대 이동**이며 샘플 간 누적되지 않는다(매 샘플 후 역이동 복원, 6386).
 - 한 축만 줘도 된다 — 나머지 두 축은 같은 길이의 0 리스트로 채워진다(2.2 끝 줄, 2026-06-19 `3e27e8af` 부터 — 그 전엔 PID 서브딕트를 만들지 않아 첫 축에서 늘 `KeyError` 였다). 리스트 길이는 모두 같게 둘 것(위 줄).
 - 출력 .k 파일명/JSON 파일명은 입력 파일 경로 기준으로 고정 생성된다(`_TranslationDOE_<i>.k`, `_TranslationDOE.json`). 디렉토리/접미사 커스터마이즈 옵션은 코드상 없음.
-- 회전/스케일/미러가 필요하면 본 모드가 아니라 `TRANSFORM` 모드(KooMeshModifier.py:1592-1625)를 사용한다. `TRANSLATION_DOE` 는 평행이동 DOE 전용이다.
+- 회전/스케일/미러가 필요하면 본 모드가 아니라 `TRANSFORM` 모드(KooMeshModifier.py:1596-1635)를 사용한다. `TRANSLATION_DOE` 는 평행이동 DOE 전용이다.
 - 저장소에 전용 예제는 없다. 시험은 `tests/test_pre_deferred_m1.py` [A22](두 표본 Fast 경로 — 표본마다 처방 운동 카드 3 점과 절점이 그 표본 이동을 따르고 쌓이지 않는다), `tests/test_pre_deferred_m4.py`(원문 처방 운동 SET 카드 3), `tests/test_v131_modes.py`, 도움말 사례 파싱(`tests/test_cli_help.py`)이다. 실모델 덱을 LS-DYNA 로 돌린 확인은 C-1(라이선스 만료).
 
 ---
@@ -145,5 +145,5 @@ TranslationZ,200,0.0,0.0
 
 **구현됨 (부분 검증)**
 
-- 근거: 모드 등록(KooMeshModifier.py:391-393), 옵션 파서(1254-1296), 디스패치(2822-2824), 핸들러(2491-2495), 핵심 구현(KooDynaAdvancedModification.py:9400-9470)이 모두 존재하며 코드 경로가 끊김 없이 연결됨.
+- 근거: 모드 등록(KooMeshModifier.py:391-393), 옵션 파서(1254-1296), 디스패치(2822-2824), 핸들러(2491-2495), 핵심 구현(KooDynaAdvancedModification.py:9622-9692)이 모두 존재하며 코드 경로가 끊김 없이 연결됨.
 - 남은 한계: (a) 자동 0-채움의 `KeyError` 는 2026-06-19 `3e27e8af` 에 고쳐져 부분 축 입력도 된다(2.2), (b) 리스트 길이 불일치는 검증하지 않는다(5절), (c) 전용 예제는 없고 작은 덱 실행 시험(5절)만 있어 실모델 end-to-end(LS-DYNA 실행)는 C-1 로 남는다.

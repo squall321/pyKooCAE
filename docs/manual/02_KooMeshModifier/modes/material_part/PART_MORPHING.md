@@ -11,7 +11,7 @@
 
 변형 영역은 사용자가 정의한 사각 박스(평면 폴리곤)이며, 박스 모서리로부터의 평면 거리(`inplaneDistances`)가 영향 반경(`EffectRadius`) 이내인 경계 절점만 코사인 감쇠 가중치로 이동한다 (KooPart.py:817-830). 변형 방향은 zDir, 변형량은 `PushDistance` 이다.
 
-선택적으로 `meshsize` 가 주어지면, 변형 전에 해당 솔리드 파트의 표면 메시만 추출해 STL로 내보낸 뒤 **솔리드 메시를 재생성(remesh)** 하고 나서 모핑한다 (KooDynaAdvancedModification.py:7949-7968).
+선택적으로 `meshsize` 가 주어지면, 변형 전에 해당 솔리드 파트의 표면 메시만 추출해 STL로 내보낸 뒤 **솔리드 메시를 재생성(remesh)** 하고 나서 모핑한다 (KooDynaAdvancedModification.py:8051-8070).
 
 세 종류의 변형 영역 정의 방식을 지원한다.
 - `morphbox` — 사용자가 박스의 위치·크기·방향을 모두 직접 지정 (`Type="Box"`).
@@ -107,11 +107,11 @@ morphbox,3,0.0,0.0,10.0,20.0,20.0,5.0,1.0,0.0,0.0,0.0,0.0,1.0,2.0,8.0,360
 
 ## 4. 동작 원리 (코드 근거)
 
-1. **등록·디스패치**: `*mode` 파싱에서 `part_morphing` → `modeList`에 `PART_MORPHING` 등록 (KooMeshModifier.py:379-381). `GenerateModifiedFile()` 의 분기 `elif mode == "PART_MORPHING"` 에서 `GeneratePartMorphing(modeid)` 호출, 출력 접미어 `_pm` 누적 (KooMeshModifier.py:3688-3690).
-2. **옵션 추출**: `GeneratePartMorphing` 가 `modeIDOption[modeid]` 에서 `Morph`(영역 리스트), `UnitScale`, `MeshSize`, `GenerateMesh` 를 꺼내 `subOption` 으로 묶어 `advancedModification.PartMorphing(curOption, subOption)` 호출 (KooMeshModifier.py:3401-3410).
-3. **타입 분기**: `PartMorphing` 가 각 영역의 `Type` 에 따라 `Box`→`PartMorphingBox`, `PIDBOX`→`PartMorphingPIDBox` 로 분기 (KooDynaAdvancedModification.py:7865-7882).
-4. **PIDBOX 경계상자 산출**: `PartMorphingPIDBox` 는 대상 파트의 `GetBoundaryBox()` 로 min/max 를 구해 중심(`location`)과 변 길이(`xLength` 등)를 계산한다 (KooDynaAdvancedModification.py:5587-5601). `PartMorphingBox` 는 사용자가 준 `Location`/`XLength` 등을 그대로 사용한다 (KooDynaAdvancedModification.py:7977-7985).
-5. **선택적 remesh**: `GenerateMesh == True`(= `meshsize` 지정) 이면 `AddSTLPartfromKooPart` → `ExportSTL("temp.stl", "", unitscale)` 로 표면 추출 후, 기존 솔리드 절점/요소를 제거하고 `GenerateSolidMeshfromSurfaceMesh(meshSize, meshSize)` 로 재생성한 뒤 모핑한다 (KooDynaAdvancedModification.py:7949-7968, 5668-5687).
+1. **등록·디스패치**: `*mode` 파싱에서 `part_morphing` → `modeList`에 `PART_MORPHING` 등록 (KooMeshModifier.py:379-381). `GenerateModifiedFile()` 의 분기 `elif mode == "PART_MORPHING"` 에서 `GeneratePartMorphing(modeid)` 호출, 출력 접미어 `_pm` 누적 (KooMeshModifier.py:3705-3707).
+2. **옵션 추출**: `GeneratePartMorphing` 가 `modeIDOption[modeid]` 에서 `Morph`(영역 리스트), `UnitScale`, `MeshSize`, `GenerateMesh` 를 꺼내 `subOption` 으로 묶어 `advancedModification.PartMorphing(curOption, subOption)` 호출 (KooMeshModifier.py:3411-3420).
+3. **타입 분기**: `PartMorphing` 가 각 영역의 `Type` 에 따라 `Box`→`PartMorphingBox`, `PIDBOX`→`PartMorphingPIDBox` 로 분기 (KooDynaAdvancedModification.py:7964-7984).
+4. **PIDBOX 경계상자 산출**: `PartMorphingPIDBox` 는 대상 파트의 `GetBoundaryBox()` 로 min/max 를 구해 중심(`location`)과 변 길이(`xLength` 등)를 계산한다 (KooDynaAdvancedModification.py:5652-5666). `PartMorphingBox` 는 사용자가 준 `Location`/`XLength` 등을 그대로 사용한다 (KooDynaAdvancedModification.py:8079-8087).
+5. **선택적 remesh**: `GenerateMesh == True`(= `meshsize` 지정) 이면 `AddSTLPartfromKooPart` → `ExportSTL("temp.stl", "", unitscale)` 로 표면 추출 후, 기존 솔리드 절점/요소를 제거하고 `GenerateSolidMeshfromSurfaceMesh(meshSize, meshSize)` 로 재생성한 뒤 모핑한다 (KooDynaAdvancedModification.py:8051-8070, 5668-5687).
 6. **모핑 코어** `MorphwithBox` (KooPart.py:777-852):
    - `angle==360` 이면 전체 `boundaryNodes`, 아니면 `GetBoundaryNodesWithVectorwithAngle(zDir, angle)` 로 zDir 기준 각도 내 경계 절점만 선택 (line 723-728).
    - xDir/yDir(=zDir×xDir)/zLength·xLength 로 박스 평면 폴리곤 4점(p1~p4) 구성 (line 738-749).
@@ -119,7 +119,7 @@ morphbox,3,0.0,0.0,10.0,20.0,20.0,5.0,1.0,0.0,0.0,0.0,0.0,1.0,2.0,8.0,360
    - `Mode=="Pull"` 이면 `distance = -distance` (line 757-758).
    - 거리 `0 ≤ inDistance < effectRadius` 인 절점만 `factor = cos((π/2)·(inDistance/effectRadius))` 가중치로 zDir 방향 이동 (line 765-774).
    - `angle==360` 이면 `LaplacianSmoothingwithoutExceptedNodes(boundaryNodes, 2)`, 아니면 박스+effectRadius 범위 XY 절점에 `ZAxisSmoothingwithNodesandExceptedNodes(... 7, zDir)` 평활화 적용 (line 777-796).
-7. **출력**: 모핑은 동일 `dynaImporter` 모델 내 절점 좌표를 in-place 수정한다. `PART_MORPHING` 은 `_skip_default_write` 를 설정하지 않으므로 (KooMeshModifier.py:3688-3690) 기본 출력 경로인 `WriteModifiedFile("_pm")` 로 변형된 전체 모델이 `_pm` 접미어가 붙은 .k 로 기록된다 (KooMeshModifier.py:3743-3760).
+7. **출력**: 모핑은 동일 `dynaImporter` 모델 내 절점 좌표를 in-place 수정한다. `PART_MORPHING` 은 `_skip_default_write` 를 설정하지 않으므로 (KooMeshModifier.py:3705-3707) 기본 출력 경로인 `WriteModifiedFile("_pm")` 로 변형된 전체 모델이 `_pm` 접미어가 붙은 .k 로 기록된다 (KooMeshModifier.py:3760-3777).
 
 ## 5. 주의사항·한계
 
@@ -127,10 +127,10 @@ morphbox,3,0.0,0.0,10.0,20.0,20.0,5.0,1.0,0.0,0.0,0.0,0.0,1.0,2.0,8.0,360
 - **`TargetPID`·`numX`/`numY`**: 2026-06-19 `b1250d53` 부터 PIDBOX 동작에 쓰인다 — `TargetPID` 는 박스를 정할 파트, `numX`/`numY` 는 박스 격자 칸 수다(2-2절 표). 그 전에는 저장만 되고 쓰이지 않았다.
 - **블록 종료 조건**: 옵션 블록 루프는 빈 줄 또는 `**end` 에서 종료된다 (KooMeshModifier.py:1078-1081). 영역 라인 사이에 빈 줄을 넣으면 그 시점에 블록이 조기 종료되니 주의.
 - **PID 미존재**: `PartMorphingPIDBox` 에서 대상 PID 가 파트에 없으면 `"Part ID is not found"` 출력 후 해당 영역을 건너뜀. 적은 PID 가 모두 없으면 🔴 종료 코드 1 이고 출력 `.k` 를 쓰지 않는다(2026-12-23, 미룬 일 B63).
-- **remesh 부작용**: `meshsize` 지정 시 솔리드 절점/요소가 제거되고 표면 메시로부터 재생성되므로, 기존 요소 ID/물성 매핑·세트 참조가 영향을 받을 수 있다 (KooDynaAdvancedModification.py:7953-7966). 임시 파일 `temp.stl` 이 작업 디렉터리에 생성됨.
+- **remesh 부작용**: `meshsize` 지정 시 솔리드 절점/요소가 제거되고 표면 메시로부터 재생성되므로, 기존 요소 ID/물성 매핑·세트 참조가 영향을 받을 수 있다 (KooDynaAdvancedModification.py:8055-8068). 임시 파일 `temp.stl` 이 작업 디렉터리에 생성됨.
 - **대상 요소 타입 — 솔리드 파트 전용**: 경계 절점을 솔리드 외곽면(`GetExternalTriBoundary` — 3·4절점 면)에서 고른다 (KooPart.py:864-873). 셸 요소의 경계는 2절점 모서리라 셸만 있는 파트는 경계 절점이 빈다 — 솔리드(TSHELL 포함) 요소가 없는 파트를 주면 「🔴 … 솔리드 파트 전용」 으로 멈춘다(종료 코드 1, 재메시 `*MeshSize` 는 겉면으로 솔리드를 새로 만들어 그대로 둔다). 2026-12-12(미룬 일 A219) 전에는 빈 점 목록에서 `ValueError` traceback 이었다 (`KooPart.MorphwithBox`·`SetBoundaryNodes`).
 - **예제 부재**: Examples/시나리오에 실사용 입력이 없고 덱 실행 시험도 없어, 모핑 결과 형상은 실행으로 확인되지 않았다(파싱만 `tests/test_cli_help.py`).
 
 ## 6. 개발 현황
 
-**구현됨.** 트리거 등록(KooMeshModifier.py:379-381), 디스패치(KooMeshModifier.py:3688-3690), 옵션 파서(KooMeshModifier.py:1065-1225), 핸들러 `PartMorphing`/`PartMorphingPIDBox`/`PartMorphingBox`(KooDynaAdvancedModification.py:7865-8024), 모핑 코어 `MorphwithBox`(KooPart.py:777-852)까지 전체 경로가 코드에 존재한다. `morphpid` 의 `TargetPID`/`numX`/`numY` 인자도 2026-06-19 `b1250d53` 부터 동작에 연동됐다. 전용 예제와 덱 실행 시험이 없어 모핑 결과는 실행으로 확인되지 않았다(파싱은 `tests/test_cli_help.py`).
+**구현됨.** 트리거 등록(KooMeshModifier.py:379-381), 디스패치(KooMeshModifier.py:3705-3707), 옵션 파서(KooMeshModifier.py:1065-1225), 핸들러 `PartMorphing`/`PartMorphingPIDBox`/`PartMorphingBox`(KooDynaAdvancedModification.py:7964-8126), 모핑 코어 `MorphwithBox`(KooPart.py:777-852)까지 전체 경로가 코드에 존재한다. `morphpid` 의 `TargetPID`/`numX`/`numY` 인자도 2026-06-19 `b1250d53` 부터 동작에 연동됐다. 전용 예제와 덱 실행 시험이 없어 모핑 결과는 실행으로 확인되지 않았다(파싱은 `tests/test_cli_help.py`).

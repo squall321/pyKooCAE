@@ -23,7 +23,7 @@
 
 | 옵션 키 (dict) | 입력 `.k` 키워드 | 의미 | 기본값 | 근거 (file:line) |
 |---|---|---|---|---|
-| `output_dir` | `*OutputDir` | 분할 결과 출력 디렉토리 | `<curDir>/validation_split` | `KooMeshModifier.py:3344`; `PartValidationWorkflow.py:242` |
+| `output_dir` | `*OutputDir` | 분할 결과 출력 디렉토리 | `<curDir>/validation_split` | `KooMeshModifier.py:3354`; `PartValidationWorkflow.py:242` |
 | `height` | `*Height` | 낙하 높이 (덱 길이 단위) | `100.0` (kg-m-s 덱은 `0.1` — 5절 단위계) | `KooPartValidator.split_parts_for_validation`; `PartValidationWorkflow.py:239` |
 | `tFinal` | `*tFinal` | 해석 종료 시간 (s) | `0.0005` | `KooPartValidator.py:57`; `PartValidationWorkflow.py:240` |
 | `dt` | `*Dt` | DATABASE/D3PLOT 출력 간격 (s) | `0.00001` | `KooPartValidator.py:58`; `PartValidationWorkflow.py:241` |
@@ -103,9 +103,9 @@ PART_VALIDATION_SPLIT,1
 
 ### 입력 트리거 / dispatch
 - `*Mode` 블록 파싱에서 `part_validation_split` 토큰을 만나면 `modeList`에 `"PART_VALIDATION_SPLIT"`, `modeIDList`에 모드 ID를 등록한다: `KooMeshModifier.py:355-357`.
-- 모드 실행 dispatch: `elif mode == "PART_VALIDATION_SPLIT": self.GeneratePartValidationSplit(modeid)` (`KooMeshModifier.py:3658-3660`). 출력 파일명 접미사로 `_pvsplit`이 붙는다.
-- `GeneratePartValidationSplit`은 옵션에서 `output_dir`를 꺼내 `advancedModification.PartValidationSplit(curOption, output_dir)`를 호출한다 (`KooMeshModifier.py:3342-3345`).
-- `PartValidationSplit`은 `KooPartValidator.split_parts_for_validation(...)`로 위임한다 (`KooDynaAdvancedModification.py:7441-7444`).
+- 모드 실행 dispatch: `elif mode == "PART_VALIDATION_SPLIT": self.GeneratePartValidationSplit(modeid)` (`KooMeshModifier.py:3675-3677`). 출력 파일명 접미사로 `_pvsplit`이 붙는다.
+- `GeneratePartValidationSplit`은 옵션에서 `output_dir`를 꺼내 `advancedModification.PartValidationSplit(curOption, output_dir)`를 호출한다 (`KooMeshModifier.py:3352-3355`).
+- `PartValidationSplit`은 `KooPartValidator.split_parts_for_validation(...)`로 위임한다 (`KooDynaAdvancedModification.py:7533-7536`).
 
 ### 파트 분할 / skip 규칙 (`split_parts_for_validation`)
 대상 선정 로직 (`KooPartValidator.py:98-133`):

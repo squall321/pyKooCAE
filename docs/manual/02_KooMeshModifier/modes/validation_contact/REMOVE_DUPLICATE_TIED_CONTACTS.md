@@ -69,8 +69,8 @@ remove_duplicate_tied_contacts,true
 KooMeshModifier remove_duplicate_tied_contacts.txt <작업디렉터리>
 ```
 
-- 인자: `[옵션파일.txt] [작업디렉터리]` (KooMeshModifier.py:4062-4067).
-- 실행 흐름: `ImportOption` → `ImportBaseFile` → `GenerateModifiedFile` (KooMeshModifier.py:4092-4097).
+- 인자: `[옵션파일.txt] [작업디렉터리]` (KooMeshModifier.py:4079-4084).
+- 실행 흐름: `ImportOption` → `ImportBaseFile` → `GenerateModifiedFile` (KooMeshModifier.py:4109-4114).
 
 ---
 
@@ -83,10 +83,10 @@ KooMeshModifier remove_duplicate_tied_contacts.txt <작업디렉터리>
    - 근거: `KooMeshModifier.py:470-498`
 
 3. **디스패치** — `GenerateModifiedFile`의 모드 분기에서 `REMOVE_DUPLICATE_TIED_CONTACTS`이면 `GenerateRemoveDuplicateTiedContacts(modeid)`를 호출하고 출력 파일명 접미사 `_rdc`를 추가한다.
-   - 근거: `KooMeshModifier.py:3664-3666`
+   - 근거: `KooMeshModifier.py:3681-3683`
 
 4. **위임** — `GenerateRemoveDuplicateTiedContacts`는 `advancedModification.RemoveDuplicateTiedContacts(curOption)`를 호출하고, 이는 다시 `contactManager.RemoveDuplicateTiedContacts()`로 위임한다.
-   - 근거: `KooMeshModifier.py:3147-3149`, `KooDynaAdvancedModification.py:9556-9567`
+   - 근거: `KooMeshModifier.py:3157-3159`, `KooDynaAdvancedModification.py:9780-9791`
 
 5. **핵심 중복 제거 로직** — `KooContact.py:1380-1428`
    - 등록된 모든 접촉을 순회하며 Tied 타입 3종(KooContact.py:1387-1391)에 해당하는 것만 처리.
@@ -96,7 +96,7 @@ KooMeshModifier remove_duplicate_tied_contacts.txt <작업디렉터리>
    - 제거 개수를 출력하고 반환: `[RemoveDuplicateTiedContacts] Removed N duplicate tied contacts` (KooContact.py:1427-1428).
 
 6. **출력 파일 작성** — 모드 처리 후 `WriteModifiedFile("_rdc")`로 수정된 모델을 기록한다. 출력 파일명은 `<입력파일명>_rdc.k` 형태이며 `*KEYWORD` 헤더와 함께 전체 DYNA 키워드를 다시 쓴다.
-   - 근거: `KooMeshModifier.py:3666`(접미사), `2885-2888`, `2906-2914`(파일명/작성)
+   - 근거: `KooMeshModifier.py:3683`(접미사), `2885-2888`, `2906-2914`(파일명/작성)
 
 ---
 
@@ -112,7 +112,7 @@ KooMeshModifier remove_duplicate_tied_contacts.txt <작업디렉터리>
 
 ## 6. 개발 현황
 
-**구현됨** — 모드 등록(KooMeshModifier.py:430-432), 옵션 파싱(341-369), 디스패치(2810-2812), 위임(2459-2461 → KooDynaAdvancedModification.py:9556-9567), 핵심 로직(KooContact.py:1380-1428)이 모두 존재하고 연결되어 동작 가능한 완결 경로를 갖는다.
+**구현됨** — 모드 등록(KooMeshModifier.py:430-432), 옵션 파싱(341-369), 디스패치(2810-2812), 위임(2459-2461 → KooDynaAdvancedModification.py:9780-9791), 핵심 로직(KooContact.py:1380-1428)이 모두 존재하고 연결되어 동작 가능한 완결 경로를 갖는다.
 
 예전 판이 남긴 두 항목의 지금 상태는 아래와 같다.
 - on/off 플래그는 2026-06-19 `3e27e8af` 부터 실행 분기에서 쓰인다(5절).

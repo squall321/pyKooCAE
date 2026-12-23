@@ -61,22 +61,22 @@ WARPED_PART,1
 ```
 
 - 입력 파일(여기서는 `*Inputfile` 다음 줄의 `.k`)과 휨 데이터 `.dat`는 실행 작업 디렉터리에 함께 위치해야 한다(휨 파일은 `os.getcwd()` 기준으로 로드됨, KooWarpage.py:40 / WarpageSurface.py:37-40).
-- 출력: 입력 `.k` 파일명에 `_warp` 접미사가 붙은 변형된 `.k` (KooMeshModifier.py:3699, `WriteModifiedFile`).
+- 출력: 입력 `.k` 파일명에 `_warp` 접미사가 붙은 변형된 `.k` (KooMeshModifier.py:3716, `WriteModifiedFile`).
 
-> 참고: 단일 휨 파일만 쓰려면 `*WarpageFileBottom` 줄을 생략한다(기본 `None` → 상단 휨만 적용 분기, KooMeshModifier.py:918 / KooDynaAdvancedModification.py:8062).
+> 참고: 단일 휨 파일만 쓰려면 `*WarpageFileBottom` 줄을 생략한다(기본 `None` → 상단 휨만 적용 분기, KooMeshModifier.py:918 / KooDynaAdvancedModification.py:8176).
 
 ## 4. 동작 원리 (코드 근거)
 
 1. **모드 등록·디스패치**
    - `*Mode` 블록에서 `warped_part` 토큰이 `modeList`에 `WARPED_PART`로 등록된다 (KooMeshModifier.py:409-411).
-   - 실행 루프에서 `mode == "WARPED_PART"` 분기가 `self.GenerateWarpedPart(modeid)`를 호출하고 출력 접미사 `_warp`를 추가한다 (KooMeshModifier.py:3697-3699).
-   - `GenerateWarpedPart`는 옵션 dict를 꺼내 `advancedModification.WarpedPart(curOption)`에 위임한다 (KooMeshModifier.py:3355-3357).
+   - 실행 루프에서 `mode == "WARPED_PART"` 분기가 `self.GenerateWarpedPart(modeid)`를 호출하고 출력 접미사 `_warp`를 추가한다 (KooMeshModifier.py:3714-3716).
+   - `GenerateWarpedPart`는 옵션 dict를 꺼내 `advancedModification.WarpedPart(curOption)`에 위임한다 (KooMeshModifier.py:3365-3367).
 
-2. **BBox 계산 및 자동 길이 산정** (KooDynaAdvancedModification.py:8038-8058)
+2. **BBox 계산 및 자동 길이 산정** (KooDynaAdvancedModification.py:8152-8172)
    - 대상 PID들의 합집합 경계상자(min/max x,y,z)를 구한다.
    - `XLength` 또는 `YLength`가 `0.0`이면 BBox로부터 `xLength=xmax-xmin`, `yLength=ymax-ymin`을 자동 계산하고 `Location=[xmin, ymin, zmax]`로 재설정한다.
 
-3. **휨 적용 분기** (KooDynaAdvancedModification.py:8061-8076)
+3. **휨 적용 분기** (KooDynaAdvancedModification.py:8175-8190)
    - `WarpageFileBottom == None` → 각 PID에 대해 `KooPart.WarpZdirectionPart(...)` 호출(상단 휨만).
    - `WarpageFileBottom` 지정 → `KooPart.WarpZdirectionPartfromTopBottom(...)` 호출(상/하 보간).
    - **두 경로 모두 `Direction == (0,0,1)` 일 때만 실행**된다(`if direction[0]==0.0 and direction[1]==0.0 and direction[2]==1.0`). 그 외 방향이면 변형이 일어나지 않는다.
@@ -92,7 +92,7 @@ WARPED_PART,1
 
 6. **단위 환산** (KooWarpage.py:25-37): `Microm`=1e-3, `mm`=1.0, `cm`=1e1, `m`=1e3, `inch`=25.4 의 계수로 휨 값을 mm 기준으로 스케일한다.
 
-7. **출력**: 모드가 `_skip_default_write`를 설정하지 않으므로 기본 `WriteModifiedFile("..._warp")`가 실행되어 변형된 `.k`를 기록한다 (KooMeshModifier.py:3740-3760, 2906~).
+7. **출력**: 모드가 `_skip_default_write`를 설정하지 않으므로 기본 `WriteModifiedFile("..._warp")`가 실행되어 변형된 `.k`를 기록한다 (KooMeshModifier.py:3757-3777, 2906~).
 
 ## 5. 주의사항·한계
 
@@ -113,6 +113,6 @@ WARPED_PART,1
 - 근거:
   - 모드 등록/디스패치 존재: KooMeshModifier.py:409-411(등록), 2840-2842(분기), 2569-2571(`GenerateWarpedPart`).
   - 옵션 파서 완비: KooMeshModifier.py:906-960(`**warpedpart` 블록).
-  - 실 변형 로직 구현: KooDynaAdvancedModification.py:8026-8076(`WarpedPart`), KooPart.py:380-426 및 266-321(Z/Top-Bottom 변형), KooWarpage.py(보간), WarpageSurface.py(파일 로드).
+  - 실 변형 로직 구현: KooDynaAdvancedModification.py:8140-8190(`WarpedPart`), KooPart.py:380-426 및 266-321(Z/Top-Bottom 변형), KooWarpage.py(보간), WarpageSurface.py(파일 로드).
   - 기존 문서에도 "구현됨"으로 등재: `docs/manual/02_KooMeshModifier/dev_status.md:170` (`WARPED_PART | 구현됨 | A:5692 WarpedPart. M:2840/2569`).
 - 한계: 변형 방향은 Z(`0,0,1`)만 동작하며, 그 외 방향 및 비사각 영역 매핑은 미지원/미검증(상세 §5).
