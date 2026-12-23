@@ -1427,6 +1427,28 @@ echo "취소 잡 정리 (라이선스 회수 + 프로세스 정리)"
 echo "========================================"
 $DRY_RUN && echo "※ DRY RUN — 실제 회수는 하지 않습니다"
 
+# 노드 목록(한 줄에 하나 — squeue %N·sacct NodeList 그대로, 예: node[001-003,007] · a[1-2],b3) → 한 줄에 노드 하나.
+# 대괄호 안에도 쉼표가 있어 쉼표로 먼저 자르면 안 된다. scontrol 이 없거나 못 펴면 같은 규칙으로 직접 편다. 'None assigned' 는 노드가 아니다.
+expand_nodes() {
+    grep -v -e '^[[:space:]]*$' -e '^None\( .*\)\?$' | sort -u | while IFS= read -r L; do
+        scontrol show hostnames "$L" </dev/null 2>/dev/null || python3 -c "
+import re, sys
+def ex(s):
+    m = re.match(r'([^\[]*)\[([^\]]*)\](.*)', s)
+    if not m:
+        return [s]
+    out = []
+    for p in m.group(2).split(','):
+        a, _, b = p.partition('-')
+        for i in range(int(a), int(b or a) + 1):
+            out += [m.group(1) + str(i).zfill(len(a)) + t for t in ex(m.group(3))]
+    return out
+for s in re.findall(r'(?:[^,\[]|\[[^\]]*\])+', sys.argv[1]):
+    print(*ex(s), sep=chr(10))
+" "$L" 2>/dev/null || echo "$L"
+    done | sort -u
+}
+
 # 이 프로젝트에서 사용된 노드 수집 (sacct + squeue)
 NODES=""'''
 
@@ -1443,26 +1465,20 @@ for v in d.get('jobs', {}).values():
 " 2>/dev/null | sort -u | grep -v '^$')
 
     for JID in $JOB_IDS; do
-        N=$(squeue -j "$JID" --noheader --format="%N" 2>/dev/null | tr ',' '\n')
-        NODES="$NODES $N"
+        N=$(squeue -j "$JID" --noheader --format="%N" 2>/dev/null)
+        NODES="$NODES"$'\n'"$N"
     done
 
     # 2. sacct에서 이미 완료된 잡의 노드
     if [ -n "$JOB_IDS" ]; then
         JID_LIST=$(echo "$JOB_IDS" | tr '\n' ',' | sed 's/,$//')
-        N=$(sacct -j "$JID_LIST" --noheader --format=NodeList --parsable2 2>/dev/null | tr '|,' '\n')
-        NODES="$NODES $N"
+        N=$(sacct -j "$JID_LIST" --noheader --format=NodeList --parsable2 2>/dev/null)
+        NODES="$NODES"$'\n'"$N"
     fi
 fi
 
 # 노드리스트 압축표기(node[001-004]) 전개 + 중복 제거
-NODES=$(for X in $NODES; do
-            case "$X" in
-                *"["*) scontrol show hostnames "$X" 2>/dev/null || echo "$X" ;;
-                None|"") ;;
-                *) echo "$X" ;;
-            esac
-        done | sort -u | grep -v '^$')
+NODES=$(echo "$NODES" | expand_nodes)
 echo "$NODES" > "$TMP/nodes.txt"
 
 NODE_COUNT=$(grep -c . "$TMP/nodes.txt" 2>/dev/null); NODE_COUNT=${NODE_COUNT:-0}
@@ -1500,7 +1516,7 @@ else
         squeue -u "$LIC_USER" -h -o "%i|%T|%S|%N" 2>/dev/null > "$TMP/squeue.raw" || : > "$TMP/squeue.raw"
         while IFS='|' read -r J_ID J_ST J_START J_NL; do
             [ -z "$J_NL" ] && continue
-            for N in $(scontrol show hostnames "$J_NL" 2>/dev/null || echo "$J_NL"); do
+            for N in $(echo "$J_NL" | expand_nodes); do
                 printf '%s|%s|%s|%s\n' "$J_ID" "$J_ST" "$J_START" "$N" >> "$TMP/jobs.txt"
             done
         done < "$TMP/squeue.raw"

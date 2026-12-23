@@ -1,4 +1,4 @@
-# 12-23 미룬 일 묶음 T1(KooChainRun — A232·A260·A262·A259)을 가짜 Slurm·apptainer·KMM 으로 실제 명령줄까지 판정하는 시험
+# 12-23 미룬 일 묶음 T1(KooChainRun — A232·A260·A262·A259·A273~A277)을 가짜 Slurm·apptainer·KMM 으로 실제 명령줄까지 판정하는 시험
 """
 실행: TMPDIR=/data/koopark/Test_deferred_20261223/t1/tmp venv312/bin/python tests/test_deferred_20261223_kcr.py [A232 …]
       (인자를 주면 그 항목만. 실제 sbatch·srun·mpirun·LS-DYNA 는 부르지 않는다 — PATH 앞에 둔 가짜 실행 파일이 받은 인자·스크립트를
@@ -28,6 +28,9 @@
          가짜 srun·mpirun 이 받은 인자·호스트 파일·실행 폴더(공유 Output, 거기서 덱과 include 가 보인다), KMM·DTI·deep 후처리가 스텝마다 한
          번이고 srun·mpirun 을 거치지 않는다, 노드 하나인 옛 스크립트의 rerun 은 예전처럼 로컬 폴더, 키 없음·1 은 submit·잡 실행 모두 고치기
          전과 같다
+  [A277] kill_dyna.sh 가 노드 목록을 쉼표로 먼저 잘라 'node[001,003]' 을 'node[001'·'003]' 으로 봤다(라이선스 회수·프로세스 정리에서 빠짐),
+         scontrol 이 없으면 압축 표기를 그대로 노드 이름으로 썼다(도는 잡의 홀드를 회수 대상으로 볼 수 있다), 'None assigned' 의 assigned 를
+         노드로 셌다. 판정: 가짜 squeue·sacct·lstc_qrun·ssh 로 --dry-run 과 실제 갈래(가짜 lstc_qkill·ssh)가 고른 대상
 """
 import json
 import os
@@ -70,6 +73,11 @@ with open(os.path.join(log, "calls.jsonl"), "a") as f:
 if name == "sbatch":
     n = len([x for x in os.listdir(log) if x.startswith("sbatch_")]) + 1
     shutil.copy2(args[-1], os.path.join(log, f"sbatch_{{n:03d}}.sh"))
+    if os.environ.get("D23_DECK"):   # 이 sbatch 때 배치 덱(D23_DECK 의 {{}} 자리에 DOE 번호)의 글
+        import re
+        deck = os.environ["D23_DECK"].replace("{{}}", str(int(re.search(r"run_doe_(\d+)\.sh", args[-1]).group(1))))
+        with open(os.path.join(log, "deck_at_sbatch.txt"), "a") as f:
+            f.write((open(deck).read().split()[-1] if os.path.exists(deck) else "없음") + "\n")
     if os.environ.get("D23_KMM_MARKS"):   # 이 sbatch 가 가짜 KMM 이 표식을 찍은 뒤인가
         with open(os.path.join(log, "sbatch_after_marks.txt"), "a") as f:
             f.write(str(os.path.exists(os.path.join(log, "marks_printed"))) + "\n")
@@ -82,6 +90,21 @@ elif name == "sinfo" and "%l" in args:
 elif name == "sacct" and "--format=JobID,State" in args:
     ids = args[args.index("-j") + 1].split(",")
     print("".join(f"{{j}}|{{s}}\n" for j, s in json.loads(os.environ.get("D23_SACCT", "{{}}")).items() if j.split("_")[0] in ids), end="")
+elif name in ("squeue", "sacct", "lstc_qrun") and os.environ.get("D23_CLUSTER"):   # kill_dyna.sh 가 묻는 것 — A277
+    c = json.loads(os.environ["D23_CLUSTER"])
+    if name == "lstc_qrun":
+        print("Using user specified server 0@10.0.0.7\n" + "\n".join(c["holds"]))
+    elif name == "sacct":
+        print("\n".join(c["sacct"]))
+    elif "--format=%N" in args:
+        print(c["squeue"].get(args[args.index("-j") + 1], ""))
+    elif "%i|%T|%S|%N" in args:
+        print("\n".join(c["running"]))
+elif name == "scontrol" and os.environ.get("D23_CLUSTER"):   # 진짜처럼 — 압축 표기 전체만 읽는다(잘린 조각은 오류). absent 면 없는 명령처럼
+    known = json.loads(os.environ["D23_CLUSTER"])["hostlists"]
+    if os.environ.get("D23_SCONTROL") == "absent" or args[-1] not in known:
+        sys.exit(f"scontrol: error: Invalid hostlist: {{args[-1]}}")
+    print("\n".join(known[args[-1]]))
 elif name == "scontrol" and args[:2] == ["show", "hostnames"]:
     print("\n".join(os.environ.get("D23_HOSTS", "node001,node002").split(",")))
 elif name in ("srun", "mpirun", "apptainer", "ls-dyna") and os.environ.get("D23_SOLVE"):   # 가짜 해석·가짜 deep_report
@@ -101,7 +124,7 @@ elif name in ("srun", "mpirun", "apptainer", "ls-dyna") and os.environ.get("D23_
 FAKE = SESSION / "fake_bin"
 FAKE.mkdir()
 for _n in ("sbatch", "sinfo", "scontrol", "sacct", "squeue", "scancel", "pkill", "fusermount", "findmnt", "apptainer", "ls-dyna", "srun",
-           "mpirun"):
+           "mpirun", "ssh", "sshpass", "lstc_qrun", "lstc_qkill"):
     (FAKE / _n).write_text(FAKE_EXE.format(py=PY), encoding="utf-8")
     os.chmod(FAKE / _n, 0o755)
 
@@ -251,6 +274,8 @@ import os, re, sys, time
 cfg = open(sys.argv[1], encoding="utf-8").read()
 out = re.search(r"\*RunDirectoryMode,True,([^,\s]+)", cfg).group(1)
 late = float(os.environ.get("D23_KMM_LATE") or 0)
+if "DROP_ATTITUDE" in cfg and os.environ.get("D23_KMM_SLOW"):   # 덱을 쓰기까지 걸리는 시간
+    time.sleep(float(os.environ["D23_KMM_SLOW"]))
 
 
 def marks():
@@ -263,14 +288,14 @@ print("KMM 시작", sys.argv[1], flush=True)
 if not late:
     marks()
 if "DROP_ATTITUDE" in cfg and not os.environ.get("D23_KMM_RC"):
-    for r in re.search(r"^Runid,(.*)$", cfg, re.M).group(1).split(","):
+    for r in re.search(r"^Runid,(.*)$", cfg, re.M).group(1).split(",")[:int(os.environ.get("D23_KMM_N", "99"))]:   # D23_KMM_N 개만 만든다
         os.makedirs(os.path.join(out, "Run_" + r, "Output"), exist_ok=True)
-        open(os.path.join(out, "Run_" + r, "DropSet.k"), "w").write("*KEYWORD\\n*END\\n")
+        open(os.path.join(out, "Run_" + r, "DropSet.k"), "w").write("*KEYWORD\\n*END\\n" + os.environ.get("D23_KMM_TAG", ""))
         open(os.path.join(out, "Run_" + r, ".done"), "w").write("done")
     if late:
         time.sleep(late)
         marks()
-    sys.exit(0)
+    sys.exit(int(os.environ.get("D23_KMM_N_RC", "0")))
 if os.environ.get("D23_KMM_RC"):
     print("요소 소실 (종료 코드 3)", file=sys.stderr)
     sys.exit(int(os.environ["D23_KMM_RC"]))
@@ -672,7 +697,50 @@ def test_a259():
               and seen[0][2] == ["<D>/node_local/J/Run_1"], seen)
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259}
+# ══ [A277] kill_dyna.sh 의 노드 목록 ══════════════════════════════════════════════════════════════
+def kill_dyna(d, *args, **environ):
+    """그 캠페인 폴더의 kill_dyna.sh 를 bash 로(가짜 squeue·sacct·lstc·ssh·scontrol) → (프로세스, 회수 대상, 정리 노드, 기록 폴더)."""
+    log = new_dir("log")
+    p = run(["bash", d / "kill_dyna.sh", *args], d, log, USER="tester", **environ)
+    got = [ln.strip()[len("[dry-run] "):] for ln in p.stdout.splitlines() if ln.strip().startswith("[dry-run] ")]
+    return p, sorted(x.split(" — ")[0] for x in got if "@" in x), sorted(x.split(" ")[0] for x in got if "프로세스 정리" in x), log
+
+
+def test_a277():
+    print("[A277] kill_dyna.sh — 대괄호 안 쉼표가 든 노드 목록")
+    d, rcp = drop_campaign(new_dir("a277"), angles=4)
+    (d / "jobs.json").write_text(json.dumps({"jobs": {str(i + 1): {"job_id": str(1001 + i)} for i in range(4)}}))
+    hold = lambda pid, host, hh="09:00": f"tester {pid}@{host} MPPDYNA 16 Wed Dec 23 {hh}"  # noqa: E731
+    cluster = {"squeue": {"1001": "node[001,003]", "1002": ""},
+               "sacct": ["node[001-003,007]", "a[1-2],b3", "None assigned", "r[1-2]n[09-10]", "solo"],
+               # 남의 캠페인(내 계정) 잡 2001 이 other[011,013] 과 node[005,007] 에서 돈다 — 거기 홀드는 건드리지 않는다
+               "running": ["2001|RUNNING|2026-12-23T08:00:00|other[011,013]", "2002|RUNNING|2026-12-23T08:00:00|node[005,007]"],
+               "holds": [hold(11, "node001"), hold(13, "node003"), hold(17, "node007"), hold(21, "a2"), hold(23, "b3"), hold(29, "r2n10"),
+                         hold(31, "other013"), "someone 99@node001 MPPDYNA 16 Wed Dec 23 09:00"],
+               "hostlists": {"node[001,003]": ["node001", "node003"], "node[001-003,007]": ["node001", "node002", "node003", "node007"],
+                             "a[1-2],b3": ["a1", "a2", "b3"], "r[1-2]n[09-10]": ["r1n09", "r1n10", "r2n09", "r2n10"], "solo": ["solo"],
+                             "other[011,013]": ["other011", "other013"], "node[005,007]": ["node005", "node007"]}}
+    nodes = ["a1", "a2", "b3", "node001", "node002", "node003", "node007", "r1n09", "r1n10", "r2n09", "r2n10", "solo"]
+    zombies = ["11@node001", "13@node003", "21@a2", "23@b3", "29@r2n10"]
+    for label, sc in (("scontrol 있음", ""), ("scontrol 없음", "absent")):
+        p, lic, proc, log = kill_dyna(d, "--dry-run", D23_CLUSTER=json.dumps(cluster), D23_SCONTROL=sc)
+        check(f"({label}) node[001,003]·node[001-003,007]·a[1-2],b3·r[1-2]n[09-10] → 프로세스 정리 노드 {len(nodes)} 대(None assigned 는 빼고)",
+              proc == nodes and f"사용한 노드: {len(nodes)}개" in p.stdout, f"{proc} {p.stdout[:500]}")
+        check(f"  라이선스 회수도 같은 노드로 — 다섯 · 도는 잡(other[011,013]·node[005,007])의 노드 홀드는 회수하지 않는다", lic == zombies,
+              f"{lic} {p.stdout[:900]}")
+        check("  --dry-run 은 lstc_qkill·pkill 을 부르지 않는다", not calls(log, "lstc_qkill") and not calls(log, "pkill")
+              and not any("pkill" in " ".join(c) for c in calls(log, "ssh")), calls(log)[-5:])
+    p, _l, _p, log = kill_dyna(d, D23_CLUSTER=json.dumps(cluster))
+    ssh = sorted(re.search(r"@(\S+)", " ".join(c)).group(1) for c in calls(log, "ssh") if "pkill" in c[-1])
+    check("실제 갈래(가짜 lstc_qkill·ssh) — 회수 다섯과 노드 정리 열두 대가 위와 같다 · 종료 0", p.returncode == 0 and ssh == nodes
+          and sorted(c[1] for c in calls(log, "lstc_qkill")) == zombies, f"rc={p.returncode} {ssh} {calls(log, 'lstc_qkill')} {p.stdout[-500:]}")
+    one = dict(cluster, squeue={"1001": "node001"}, sacct=["node001", "node002", "None assigned"], running=[], holds=[hold(11, "node001")])
+    p, lic, proc, log = kill_dyna(d, "--dry-run", D23_CLUSTER=json.dumps(one))
+    check("단일 노드 잡만이면 예전과 같은 대상(None assigned 의 assigned 는 노드가 아니다)", (lic, proc) == (["11@node001"], ["node001", "node002"]),
+          f"{lic} {proc}")
+
+
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277}
 
 
 def main():
