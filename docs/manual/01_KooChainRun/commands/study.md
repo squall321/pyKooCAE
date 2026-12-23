@@ -58,7 +58,7 @@
 | `study.variables` | 계약 §7 변수 — `bounds`(수, `integer` true 면 정수) 또는 `choices`(고르기 — 재질 등) 가운데 하나. 이름 `[a-z0-9_]{1,40}`. 다른 칸(owner·target·param·unit·baseline)은 그대로 싣는다 |
 | `study.objectives` | `[{kpi, goal: min\|max}]` 하나 이상 |
 | `study.constraints` | `[{kpi, op: <=\|>=\|<\|>, value}]` — 기준값은 사람이 준 값(계약 v0.2 §10) |
-| `study.budget` | `evals`(평가 줄 수 — 실패 포함) 필수, `core_h`(평가의 `cost.core_h` 합) 선택 |
+| `study.budget` | `evals`(평가 줄 수 — 실패 포함) 필수, `core_h`(평가의 `cost.core_h` 합) 선택 — 끝난 평가로만 센다(2-7) |
 | `study.sampler` | `lhs`(기본) · `sobol` · `grid` — scipy.stats.qmc |
 | `study.optimizer` | `bo`(기본) · `cmaes`(목적 하나만) · `none`(표본만) |
 | `seed` | 기본 0 — study.json `settings.seed` 에 적는다 |
@@ -114,9 +114,9 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 - 변수는 `morph_basis`·`deck_param`(owner 없음 또는 `dynaforge`)만 받는다. `cad_op` 는 허브 사슬(HB-RL4)이고, owner `pykoocae` 는
   `kmm_recipe_kcr`(2-6) 몫이라 create 가 bad_spec 이다.
 - 값 지문(deck_variants 덱 이름)은 후보 id 와 같은 셈이다(포털 계약 v1.6 §7). 다르면 그 후보를 실패로 둔다.
-- 평가 칸 — `deck`(후보 덱 절대 경로) · `runs[{ref: Run 폴더, state, job, doe}]` · `kpis`(런 사이 극값 — min_sf·min_p3 은 가장 작은 값, 나머지는
-  가장 큰 값, `where {pid, run}`) · `cost.core_h`(sacct CPUTimeRAW 합 ÷ 3600, 못 읽으면 0) · `repro`(덱 `fingerprint`·`candidate_id`·`fingerprint_is_id`·
-  `batch_key`·`sha256`·`bytes`·`state`·`base_sha256`·`binary_sha256`·`report`, KCR `campaign`·`scenario_sha256`·`runner_config_sha256`·`jobs`, `core_h_from`).
+- 평가 칸 — `deck`(후보 덱 절대 경로) · `runs[{ref: Run 폴더, state, job, doe, provenance_sha256}]` · `kpis`(런 사이 극값 — min_sf·min_p3 은 가장 작은 값, 나머지는
+  가장 큰 값, `where {pid, run}`) · `cost.core_h`(sacct CPUTimeRAW 합 ÷ 3600, 답하지 않은 잡은 어림 — 2-7) · `repro`(덱 `fingerprint`·`candidate_id`·`fingerprint_is_id`·
+  `batch_key`·`sha256`·`bytes`·`state`·`base_sha256`·`binary_sha256`·`report`, KCR `campaign`·`scenario_sha256`·`runner_config_sha256`·`jobs`, `core_h_from`, 어림이 섞였으면 `core_h_est`).
 - 후보 실패(그 후보 failed·why 로 남고 연구는 잇는다) — deck_variants 거절 · 값 지문 ≠ id · prepare 실패 · submit 일부만 · DOE 하나라도 끝나지 못함
   (failed·killed·license_error·잡은 끝났는데 런 기록 없음) · 기다림 시간 초과 · 목적 KPI 값이 모두 없음.
 - 끊고 다시 띄우기 — 캠페인 폴더 `eval_state.json` 의 phase(deck → prepared → submitted → harvested|failed)와 KCR `jobs.json` 으로 잇는다. 잡 번호가
@@ -213,6 +213,29 @@ KMM 레시피(MCP 등록소의 판 — `*Recipe,<이름>,<판>`)의 매개변수
 - 지금 레시피로 못 하는 변수 — 셸 두께 **배율**(절대값만), 파트 하나만 돌리기(모델 전체만), 재질을 이름이나 있는 MID 로 바꾸기(카드 글 고르기만), 카드 가운데 칸의
   연속 값(예 E — 칸 폭에 맞춰 채우는 자리가 없다), 질량 얹기(`*ELEMENT_MASS_PART` 를 쓰는 모드 없음). 두께·돌리기·재질 이름·질량은 owner `dynaforge` 의
   `shell_t`·`rotate`·`mat`·`add_mass` 로 한다.
+
+### 2-7. 비용과 출처(PK-RL6, 2026-12-23)
+
+`dynaforge_kcr`·`kmm_recipe_kcr` 평가는 낸 잡마다 코어 시간을 아래 차례로 센다. 어디서 온 수인지는 `repro.core_h_from` 에 남는다.
+
+| `core_h_from` | 뜻 |
+|---|---|
+| `sacct` | 잰 값 — sacct CPUTimeRAW(할당 CPU × 걸린 시간) |
+| `est:wall` | 어림 — 배정 코어 × 런 시각. 시각은 그 잡이 돈 런들의 `provenance.json`(가장 이른 `started_at` ~ 가장 늦은 `ended_at`)이고, 끝 시각이 없는 런은 지금까지로 보되 잡의 `--time` 을 넘기지 않는다. 배정 코어는 독점 잡(`environment.exclusive`, 기본)이면 노드 전체(sinfo), 아니거나 모르면 `--ntasks` 다 |
+| `est:median` | 어림 — 런 시각도 없을 때. 원장의 앞 평가(성공 · 잡을 다 센 것 · 중앙값으로 어림하지 않은 것)에서 잡 하나 몫의 중앙값 |
+| `unknown` | 셋 다 없다. `core_h` 는 0 인데 안 쓴 것이 아니라 모르는 것이고, 예산에서도 빠지지 않는다 |
+
+- 한 평가 안에 섞이면 `sacct(1/2 잡)+est:wall(1/2 잡)` 처럼 잡 수와 함께 잇는다. 잡 수의 합이 모자라면 나머지 잡은 모른다(예 `sacct(1/2 잡)`).
+- 어림 몫은 `repro.core_h_est` 다. 잰 값은 `cost.core_h − repro.core_h_est` 다. 잰 값만인 평가에는 이 칸이 없다.
+- `study status` 의 `core_h` 에 `est`(어림 몫 합)와 `unknown`(다 세지 못한 평가 수)이 붙는다. 없으면 칸도 없다.
+- 잡을 낸 뒤 실패한 평가(시간 초과 · 일부만 낸 제출 · 거두다 난 예외)도 그때까지 쓴 만큼을 적는다. 그 뒤에 도는 잡이 더 쓴 몫은 원장에 없으므로 `why` 의
+  `KooChainRun stop` 으로 세운다. 덱이 거절된 평가는 낸 잡이 없어 0 이고 `core_h_from` 이 없다.
+- `est:wall` 은 런 앞뒤(KMM 덱 짓기 · 시작 지연 · 결과 복사)와 다시 돈 잡의 앞 시도를 빼므로 적게 잡힌다. 2-pass 열응력(THERM)은 `provenance.json` 을 남기지 않아 `est:median` 으로 간다.
+- 후처리를 따로 내는 잡(`postprocess.auto_deep_mode` `separate_job`)은 `jobs.json` 에 없어 세지 않는다.
+- **예산은 끝난 평가로만 센다.** 도는 후보 몫은 예산이 다한 뒤에도 돌아, 많게는 동시 한도(`settings.max_inflight`, 기본 `batch`) × 평가 하나만큼 넘친다. 첫 평가가 끝나기 전에
+  쓸 어림은 넣지 않았다 — 가진 것이 Slurm 위끝(`time_limit` × 코어 × DOE 수)뿐이라 실제 쓴 시간을 말해 주지 않는다. 처음에는 `study tick --n 1` 로 하나를 재어 보는 것이 낫다.
+- `runs[].provenance_sha256` 은 `<ref>/provenance.json`(런이 읽은 runner_config · 덱 · SIF 의 지문, 잡 번호, 시각 — `KooChainRun provenance <런 폴더>`)의 sha256 이다. 기록이 없으면 null.
+- 표본 · 최적화기의 씨앗은 연구 정의(`study.json` 의 `settings.seed`)에 있다. 같은 정의 · 씨앗이면 같은 후보 차례다.
 
 ---
 
@@ -328,5 +351,7 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 시험 `tests/test_design_study_tick.py`(배선만 본 시험 — 가짜 Slurm·잡).
 **구현됨(PK-RL4, 2026-12-23)** — 평가기 `kmm_recipe_kcr`(KMM 레시피 매개변수 = deck_param, dynaforge 변수와 섞기, 지은 덱 읽어 확인).
 시험 `tests/test_design_study_pkrl4.py`(배선만 본 시험 — 실제 KMM·deck_variants, 가짜 Slurm·잡).
-**남음** — PK-RL5(SmartTwinMCP 노출 — `study_tick` 포함), PK-RL6 의 비용 어림(원장 칸은 있다),
+**구현됨(PK-RL6, 2026-12-23)** — 비용 어림(sacct 가 답하지 않아도 코어 시간 예산이 준다)과 런 출처 지문(2-7).
+시험 `tests/test_design_study_pkrl6.py`(배선만 본 시험 — 가짜 Slurm·잡).
+**남음** — PK-RL5(SmartTwinMCP 노출 — `study_tick` 포함),
 sphere·impact 종합 리포트 KPI, 평가마다 핫스폿(§9).

@@ -81,3 +81,10 @@
 - [x] tests/test_design_study_pkrl4.py(배선만 본 시험, 80 판정) · 옛 not_ready 판정 두 곳을 bad_spec 으로
 - [x] 도움말(cli_help_kcr) · 매뉴얼(study.md 2-6)
 - [ ] 운영 등록소의 실제 레시피로 한 바퀴(이 호스트에는 등록소가 없다) · 컴파일본 KMM 으로 한 바퀴(다음 굽기 때)
+
+## PK-RL6 — 평가의 출처 · 비용 어림
+- [x] 재현 — sacct 가 죽은 연구(예산 20 코어 시간)가 평가 5 개를 다 쓰고도 core_h_left 20 (tests/test_design_study_pkrl6.py 고치기 전 9 OK / 20 FAIL)
+- [x] core_cost(sacct → est:wall → est:median → unknown) · repro.core_h_est · status 의 est · unknown · 낸 잡이 있는 실패의 비용
+- [x] runs[].provenance_sha256 · 씨앗 확인(settings.seed)
+- [x] 도움말 · 매뉴얼(study.md 2-7)
+- [ ] 포털에 알리기(새 낱말 est:wall · est:median, 새 칸 core_h_est · provenance_sha256, 시간 초과 평가의 runs 가 비지 않음) — 메인 세션

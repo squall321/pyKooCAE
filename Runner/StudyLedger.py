@@ -315,6 +315,12 @@ def normalize_evaluation(definition, cid, ev):
     return out
 
 
+def core_h_full(src):
+    """repro.core_h_from 이 그 평가의 잡을 모두 셌다고 말하나 — unknown 이거나 (n/m 잡)의 n 합이 m 보다 작으면 모자란다."""
+    n = re.findall(r"\((\d+)/(\d+) 잡\)", str(src))
+    return src != "unknown" and (not n or sum(int(a) for a, _ in n) >= int(n[0][1]))
+
+
 # ── 상태 ────────────────────────────────────────────────────────────────────
 def deck_sha256(evaluation):
     """평가의 덱 신원(repro.deck.sha256) — 덱을 짓지 않은 평가(가짜·바깥 tell)·덱 거절이면 None. 요약·표는 덱 경로 대신 이것을 싣는다(PK-RL5)."""
@@ -365,6 +371,19 @@ class StudyState:
     @property
     def core_h_used(self):
         return sum(((r["evaluation"].get("cost") or {}).get("core_h") or 0.0) for r in self.evals)
+
+    def _cost_repro(self):
+        return [r["evaluation"].get("repro") or {} for r in self.evals]
+
+    @property
+    def core_h_est(self):
+        """core_h_used 가운데 어림 몫(repro.core_h_est 의 합)."""
+        return sum(p.get("core_h_est") or 0.0 for p in self._cost_repro())
+
+    @property
+    def core_h_unknown(self):
+        """쓴 코어 시간을 다 세지 못한 평가 수 — 그 몫은 예산에서 빠져 있다."""
+        return sum(1 for p in self._cost_repro() if p.get("core_h_from") and not core_h_full(p["core_h_from"]))
 
     @property
     def done(self):

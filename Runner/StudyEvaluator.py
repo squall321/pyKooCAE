@@ -40,7 +40,8 @@ FUNCS = {"branin": branin, "rosenbrock": rosenbrock}
 
 class Evaluator:
     """평가기 접점. kind = 등록 이름, ready = 지금 쓸 수 있나, batch = 한 번에 받는 후보 수, study_dir = 연구 폴더(make_evaluator 가 넣는다),
-    asynchronous = 기다리지 않는 평가기(start·collect·inflight·result), poll_s = 다시 볼 간격(초 — tick 답의 wait_s)."""
+    asynchronous = 기다리지 않는 평가기(start·collect·inflight·result), poll_s = 다시 볼 간격(초 — tick 답의 wait_s),
+    past = 원장의 앞 평가들(걸음마다 advance 가 넣는다 — 비용 어림의 재료)."""
     kind = None
     ready = True
     batch = 1
@@ -48,6 +49,7 @@ class Evaluator:
     study_dir = None
     asynchronous = False
     poll_s = 0
+    past = ()
 
     def __init__(self, config, definition):
         self.config = config or {}
@@ -258,19 +260,24 @@ class DynaForgeKcrEvaluator(Evaluator):
         from Runner.StudyKcr import inflight
         return inflight(self.study_dir, set(state.by_id)) if self.study_dir else []
 
-    def _repro(self, cp, core_h_from=None):
+    def _repro(self, cp, spent=None):
         d = cp.state.get("deck") or {}
         out = {"deck": {k: d[k] for k in self.REPRO_DECK if k in d}, "kcr": cp.state.get("kcr")}
-        if core_h_from:
-            out["core_h_from"] = core_h_from
+        if spent:
+            out["core_h_from"] = spent["core_h_from"]
+            if spent["core_h_est"]:             # 잰 값과 어림을 가른다 — 어림이 섞인 평가에만 있는 칸
+                out["core_h_est"] = spent["core_h_est"]
         return out
 
     def result(self, cp):
         ev = cp.state.get("evaluation")
         if isinstance(ev, dict):
             return ev
-        return {"candidate": cp.cid, "deck": (cp.state.get("deck") or {}).get("path"), "runs": [], "kpis": {}, "status": "failed",
-                "why": one_line(cp.state.get("why") or "까닭을 적지 않았다"), "cost": {"core_h": 0.0}, "repro": self._repro(cp)}
+        from Runner.StudyKcr import spent
+        s = spent(cp, self.past) if cp.jobs() else None         # 낸 잡이 있는 실패(시간 초과 등) — 쓴 만큼 예산에서 뺀다
+        return {"candidate": cp.cid, "deck": (cp.state.get("deck") or {}).get("path"), "runs": s["runs"] if s else [], "kpis": {},
+                "status": "failed", "why": one_line(cp.state.get("why") or "까닭을 적지 않았다"),
+                "cost": s["cost"] if s else {"core_h": 0.0}, "repro": self._repro(cp, s)}
 
     def _decks(self, cands):
         """후보들의 덱을 짓는다 → {후보 id: (덱 칸(repro.deck + path), 거절 까닭|None)}. 정의·환경 탓은 DeckBuildError."""
@@ -332,10 +339,10 @@ class DynaForgeKcrEvaluator(Evaluator):
         if st is None:
             cp.save(phase="failed", why=f"기다림 시간 초과({self.timeout_h:g} h) — 잡은 그대로 돈다: KooChainRun stop {cp.dir}")
             return
-        body = K.harvest(cp, st, self.definition["study"]["objectives"], self.kpi_names, self.criteria)
+        body = K.harvest(cp, st, self.definition["study"]["objectives"], self.kpi_names, self.criteria, self.past)
         ev = {"candidate": cp.cid, "deck": (cp.state.get("deck") or {}).get("path"), "runs": body["runs"],
               "kpis": body["kpis"], "status": body["status"], "why": body["why"], "cost": body["cost"],
-              "repro": self._repro(cp, body["core_h_from"])}
+              "repro": self._repro(cp, body)}
         cp.save(phase="harvested" if body["status"] == "done" else "failed", evaluation=ev, why=body["why"])
 
 
@@ -531,6 +538,7 @@ def advance(ledger, ev, defn, n=None, total=None):
         else:
             _advance_sync(ledger, ev, defn, st, total, r)
         return r
+    ev.past = [x["evaluation"] for x in st.evals]
     # (a) in-flight 를 한 번 본다 — 끝났으면 거둔다(거두기 예외는 그 후보의 실패)
     fly = ev.inflight(st)
     for cp in fly:

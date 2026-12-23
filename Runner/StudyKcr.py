@@ -14,6 +14,7 @@ wave 는 함께 낸 묶음 표시다 — 묶음은 모두 끝나야 함께 원�
 상태) 런 기록이 없으면 처음 본 때(noresult_ns)부터 2 × poll_s 동안은 기다리고(NFS 늦음) 그래도 없으면 끝난 것으로 본다. 낸 때(submitted_ns)부터
 timeout 이 지나면 시간 초과다. 끝 — completed 만 성공이고 failed·killed·license_error·기록 없음은 그 후보 실패다.
 KPI — DOE 마다 마지막 단계 Run_*/Output(StudyKpi.PostOutput) → 런 사이 극값(min_sf·min_p3 은 가장 작은 값, 나머지는 가장 큰 값, where {pid, run}).
+비용 — sacct 로 잰 값이 먼저고, 답이 없는 잡은 배정 코어 × 런 시각(provenance.json) → 앞 평가의 중앙값 차례로 어림한다(core_cost, PK-RL6).
 후보 실패(prepare 실패·submit 일부만·DOE 실패·시간 초과·목적 KPI 모두 없음)는 그 후보의 why 로 돌려준다. 환경 탓 — KooChainRun 을 실행할 수
 없음(kcr_unavailable)·submit 이 잡을 하나도 못 냄(submit_failed) — 은 StudyError 로 run 을 멈춘다(예산을 태우지 않게, 다시 띄우면 잇는다).
 """
@@ -21,12 +22,15 @@ import contextlib
 import io
 import json
 import os
+import re
 import shlex
+import statistics
 import subprocess
 import tempfile
 import time
+from datetime import datetime, timedelta
 
-from Runner.StudyLedger import StudyError, one_line, utc_now
+from Runner.StudyLedger import StudyError, core_h_full, one_line, utc_now
 
 EVALS = "evals"
 STATE_FILE = "eval_state.json"
@@ -114,14 +118,18 @@ class Campaign:
         with open(os.path.join(self.dir, "eval.log"), "a", encoding="utf-8") as f:
             f.write(text if text.endswith("\n") else text + "\n")
 
-    def jobs(self):
-        """jobs.json 의 {DOE: 잡 번호} — 없거나 깨졌으면 {}."""
+    def job_rows(self):
+        """jobs.json 의 {DOE: 기록} — 잡 번호가 있는 DOE 만. 없거나 깨졌으면 {}."""
         try:
             with open(os.path.join(self.dir, "jobs.json"), encoding="utf-8") as f:
                 j = json.load(f)
-            return {int(k): str(v["job_id"]) for k, v in (j.get("jobs") or {}).items() if (v or {}).get("job_id")}
+            return {int(k): v for k, v in (j.get("jobs") or {}).items() if (v or {}).get("job_id")}
         except (OSError, ValueError, TypeError, AttributeError):
             return {}
+
+    def jobs(self):
+        """{DOE: 잡 번호}."""
+        return {k: str(v["job_id"]) for k, v in self.job_rows().items()}
 
 
 def inflight(study_dir, known_ids):
@@ -260,25 +268,110 @@ def look(camp, poll_s, timeout_s, now_ns=None):
 
 
 # ── 거두기 ──────────────────────────────────────────────────────────────────
-def core_hours(job_ids):
-    """(코어 시간, 출처) — sacct CPUTimeRAW(할당 CPU × 걸린 시간) 합 ÷ 3600. 못 읽으면 (0.0, "unknown")."""
-    ids = sorted(set(job_ids))
-    if not ids:
-        return 0.0, "unknown"
+def _sacct_seconds(ids):
+    """{잡: 코어 · 초} — sacct CPUTimeRAW(할당 CPU × 걸린 시간). 답하지 않은 잡은 없다."""
     try:
         p = subprocess.run(["sacct", "-j", ",".join(ids), "-X", "-n", "-P", "-o", "JobID,CPUTimeRAW"], capture_output=True,
                            text=True, timeout=30, encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired):
-        return 0.0, "unknown"
-    total, got = 0.0, set()
-    for line in p.stdout.splitlines():
+        return {}
+    got = {}
+    for line in p.stdout.splitlines() if p.returncode == 0 else ():
         parts = line.strip().split("|")
         if len(parts) >= 2 and parts[0].split(".")[0] in ids and parts[1].strip().isdigit():
-            total += int(parts[1])
-            got.add(parts[0].split(".")[0])
-    if p.returncode != 0 or not got:
-        return 0.0, "unknown"
-    return total / 3600.0, ("sacct" if got == set(ids) else f"sacct({len(got)}/{len(ids)} 잡)")
+            got[parts[0].split(".")[0]] = int(parts[1])
+    return got
+
+
+def _slurm_seconds(text):
+    """Slurm 시간 글(분 · 분:초 · 시:분:초 · 일-시[:분[:초]]) → 초. 읽지 못하면(UNLIMITED 등) None."""
+    m = re.fullmatch(r"(?:(\d+)-)?(\d+)(?::(\d+))?(?::(\d+))?", str(text).strip())
+    if not m:
+        return None
+    d, a, b, c = m.group(1), *(int(x or 0) for x in m.groups()[1:])
+    if d is not None:
+        return int(d) * 86400 + a * 3600 + b * 60 + c
+    return a * 3600 + b * 60 + c if m.group(4) else a * 60 + b
+
+
+def _node_cpus():
+    """{노드: CPU 수} — sinfo. 못 읽으면 {}."""
+    try:
+        p = subprocess.run(["sinfo", "-h", "-N", "-o", "%N %c"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    rows = [x.split() for x in p.stdout.splitlines()]
+    return {r[0]: int(r[1]) for r in rows if len(r) == 2 and r[1].isdigit()}
+
+
+def _script_cores(script, node, cpus):
+    """(배정 코어, --time 초) — 잡 스크립트 #SBATCH 에서. 독점(--exclusive — KCR 기본) 잡은 노드 전체를 받으므로 그 노드의 CPU 수,
+    모르면 --ntasks × --cpus-per-task(적게 어림). 스크립트를 못 읽으면 (None, None)."""
+    try:
+        with open(script, encoding="utf-8", errors="replace") as f:
+            opt = dict(re.findall(r"^#SBATCH\s+--([a-z-]+)(?:=(\S+))?", f.read(), re.M))
+        cores = int(opt["ntasks"]) * int(opt.get("cpus-per-task") or 1)
+    except (OSError, TypeError, KeyError, ValueError):
+        return None, None
+    if "exclusive" in opt:
+        cores = max(cores, cpus.get(node, 0))
+    return cores, _slurm_seconds(opt.get("time", ""))
+
+
+def _wall_seconds(script, run_dirs, cpus):
+    """잡 하나의 배정 코어 × 런 시각(초) — 그 잡이 돈 런들의 provenance.json 에서 가장 이른 started_at ~ 가장 늦은 ended_at.
+    끝 시각이 없는 런(끊김·도는 중)은 지금까지로 보되 --time 을 넘기지 않는다. 시각이나 코어를 모르면 None."""
+    from Runner.RunProvenance import read_json
+    recs = [p for p in (read_json(os.path.join(d, "provenance.json")) for d in run_dirs) if isinstance(p, dict)]
+    cores, limit = _script_cores(script, next((p["node"] for p in recs if p.get("node")), None), cpus)
+    starts, ends = [], []
+    for p in recs:
+        try:
+            a = datetime.fromisoformat(p["started_at"])
+            b = datetime.fromisoformat(p["ended_at"]) if p.get("ended_at") else datetime.now()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not p.get("ended_at") and limit:
+            b = min(b, a + timedelta(seconds=limit))
+        starts.append(a)
+        ends.append(b)
+    sec = (max(ends) - min(starts)).total_seconds() if starts else 0
+    return cores * sec if cores and sec > 0 else None
+
+
+def _median_job_seconds(past):
+    """앞 평가(성공)의 잡 하나 몫 코어 · 초의 중앙값 — 잡을 다 센 평가만, 중앙값으로 어림한 평가는 재료로 쓰지 않는다. 없으면 None."""
+    out = []
+    for e in past:
+        r = e.get("repro") or {}
+        n, src = len((r.get("kcr") or {}).get("jobs") or []), r.get("core_h_from")
+        if e.get("status") == "done" and n and src and core_h_full(src) and "median" not in src:
+            out.append(e["cost"]["core_h"] * 3600.0 / n)
+    return statistics.median(out) if out else None
+
+
+def core_cost(camp, folders, past):
+    """낸 잡들의 (코어 시간, 그 가운데 어림 몫, 출처 낱말) — 잡마다 sacct(잰 값) → est:wall(배정 코어 × 런 시각) → est:median(앞 평가의
+    중앙값). 한 가지로 다 세면 낱말만, 섞이면 "sacct(1/2 잡)+est:wall(1/2 잡)". 하나도 못 세면 (0.0, 0.0, "unknown").
+    folders = {DOE: 런 폴더들}, past = 원장의 앞 평가들."""
+    scripts, dirs = {}, {}
+    for doe, rec in camp.job_rows().items():
+        scripts[str(rec["job_id"])] = rec.get("script_path")
+        dirs.setdefault(str(rec["job_id"]), []).extend(folders.get(doe) or [])      # --sequential 은 잡 하나가 DOE 여럿을 돈다
+    if not scripts:
+        return 0.0, 0.0, "unknown"
+    sec = {"sacct": _sacct_seconds(sorted(scripts)), "est:wall": {}, "est:median": {}}
+    rest = sorted(set(scripts) - set(sec["sacct"]))
+    cpus = _node_cpus() if rest else {}
+    for j in rest:
+        s, word = _wall_seconds(scripts[j], dirs[j], cpus), "est:wall"
+        if s is None:
+            s, word = _median_job_seconds(past), "est:median"
+        if s is not None:
+            sec[word][j] = s
+    words = [w if len(v) == len(scripts) else f"{w}({len(v)}/{len(scripts)} 잡)" for w, v in sec.items() if v]
+    est = sum(sec["est:wall"].values()) + sum(sec["est:median"].values())
+    return (sum(sec["sacct"].values()) + est) / 3600.0, est / 3600.0, "+".join(words) or "unknown"
 
 
 def _kpis(runs, names, criteria):
@@ -307,8 +400,9 @@ def _kpis(runs, names, criteria):
     return out
 
 
-def harvest(camp, status, objectives, kpi_names, criteria):
-    """끝난 캠페인 → 평가(§7) 몸통 {runs, kpis, status, why, cost} (+ 재현 칸은 부른 쪽이)."""
+def _run_rows(camp, status):
+    """상태 표 → (런 줄 [{ref, state, job, doe, provenance_sha256}], 끝내지 못한 DOE 글, {DOE: 단계마다의 런 폴더}).
+    ref 는 마지막 단계의 런 폴더고 provenance_sha256 은 <ref>/provenance.json(런 출처 기록 — RunProvenance)의 지문이다. 기록이 없으면 null."""
     from Runner.JobManager import JobManager
     with open(os.path.join(camp.dir, "runner_config.json"), encoding="utf-8") as f:
         rc = json.load(f)
@@ -318,20 +412,42 @@ def harvest(camp, status, objectives, kpi_names, criteria):
     with contextlib.redirect_stdout(io.StringIO()):
         idx = jm._load_simulation_index(rc, persist=False)
     runs_idx = ((idx.get("scenarios") or [{}])[0]).get("runs") or {}
-    runs, bad = [], []
+    runs, bad, folders = [], [], {}
     for doe in sorted(status):
         s = status[doe]
-        folder = (runs_idx.get(jm._generate_alias(rc, doe, total)) or {}).get("folder")
+        names = [(runs_idx.get(jm._generate_alias(rc, doe, step)) or {}).get("folder") for step in range(1, total + 1)]
+        folders[doe] = [os.path.join(out_dir, n) for n in names if n]
+        ref = os.path.join(out_dir, names[-1]) if names[-1] else camp.dir
         ok = s.get("status") == "completed"
-        runs.append({"ref": os.path.join(out_dir, folder) if folder else camp.dir, "state": "done" if ok else s.get("status"),
-                     "job": s.get("job_id"), "doe": doe})
+        runs.append({"ref": ref, "state": "done" if ok else s.get("status"), "job": s.get("job_id"), "doe": doe,
+                     "provenance_sha256": _sha(os.path.join(ref, "provenance.json"))})
         if not ok:
             word = s.get("status")
             if word == "not_started":
                 word = "끝났는데 런 기록 없음" if s.get("job_id") else "내지 않음"
             bad.append(f"DOE {doe} {word}({s.get('slurm_state')})")
-    core_h, src = core_hours([r["job"] for r in runs if r["job"]])
-    base = {"runs": runs, "cost": {"core_h": core_h}, "core_h_from": src}
+    return runs, bad, folders
+
+
+def spent(camp, past):
+    """평가를 거두지 못한 캠페인(시간 초과·일부만 낸 제출·거두다 난 예외)이 지금까지 쓴 것 → {runs, cost, core_h_from, core_h_est}.
+    런 기록을 못 읽어도 잡의 비용은 센다."""
+    try:
+        runs, _bad, folders = _run_rows(camp, doe_status(camp))
+    except Exception:  # noqa: BLE001 — 거두기를 막은 그 깨진 기록일 수 있다. 까닭은 이미 why 에 있다
+        runs, folders = [], {}
+    return _cost_part(camp, runs, folders, past)
+
+
+def _cost_part(camp, runs, folders, past):
+    core_h, est, src = core_cost(camp, folders, past)
+    return {"runs": runs, "cost": {"core_h": core_h}, "core_h_from": src, "core_h_est": est}
+
+
+def harvest(camp, status, objectives, kpi_names, criteria, past=()):
+    """끝난 캠페인 → 평가(§7) 몸통 {runs, kpis, status, why, cost} (+ 재현 칸은 부른 쪽이)."""
+    runs, bad, folders = _run_rows(camp, status)
+    base = _cost_part(camp, runs, folders, past)
     if bad:
         return dict(base, kpis={}, status="failed",
                     why=f"런이 끝나지 못했다 — {' · '.join(bad[:3])}" + (f" 외 {len(bad) - 3}" if len(bad) > 3 else ""))

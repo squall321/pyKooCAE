@@ -232,3 +232,19 @@ PK-RL2 시험의 가짜 Slurm · 가짜 잡 · 실제 deck_variants(a1da83c5)를
 
 - [SPEC] 만들 때 거절 22 꼴 · [READ] 지은 덱을 시험이 따로 읽어 대조 + 망친 덱 셋은 failed · [LOOP] KPI = 후보 값의 닫힌 식 · 재현 칸 ·
   [FAIL] 끝 코드 3 · 1 은 후보 실패, 없는 PID · 신호 · 실행 파일 없음 · 인클루드는 deck_build · [MIX] 섞은 연구를 tick 으로 · [SAFE].
+
+## PK-RL6 설계
+
+| 자리 | 하는 일 |
+|---|---|
+| `Runner/StudyKcr.py` | `core_cost` — 낸 잡마다 sacct → `est:wall` → `est:median`. `_run_rows` 가 런 줄에 `provenance_sha256` 을 단다. `spent` 는 거두지 못한 캠페인(시간 초과 등)의 비용과 런 |
+| `Runner/StudyEvaluator.py` | 걸음마다 앞 평가를 평가기에 준다(`past`). `result` 가 낸 잡이 있는 실패의 비용을 센다. `repro.core_h_est` |
+| `Runner/StudyLedger.py` · `StudyCli.py` | status 의 `core_h.est` · `core_h.unknown` |
+
+- 잰 값은 그대로다(수 · 낱말 `sacct`). 어림이 섞인 평가에만 새 낱말과 `core_h_est` 가 있다.
+- 첫 평가 전 어림은 넣지 않는다(근거 없는 값).
+
+## 시험(`tests/test_design_study_pkrl6.py` — 배선만 본 시험)
+
+- [COST] 낱말 넷과 섞인 꼴의 수 · [BUDGET] sacct 가 죽은 연구가 코어 시간 예산에서 멎는다(run · tick) · [FAIL] 시간 초과 · 일부 제출 · 예외 · 덱 거절 · [PROV] 런 출처 지문 · 씨앗 ·
+  [UNIT] 잡 하나가 여러 DOE · Slurm 시간 글 · [SAFE].

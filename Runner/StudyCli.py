@@ -260,8 +260,12 @@ def study_status(study_dir, view="summary"):
     out = {"study": sd["id"], "state": word, "optimizer": sd["optimizer"], "sampler": sd["sampler"],
            "objectives": [f"{o['goal']} {o['kpi']}" for o in st.objectives],
            "constraints": [f"{c['kpi']}{c['op']}{_r6(c['value'])}" for c in st.constraints], "evals": evals}
-    if sd["budget"].get("core_h") is not None or st.core_h_used:
+    if sd["budget"].get("core_h") is not None or st.core_h_used or st.core_h_unknown:
         out["core_h"] = {"used": _r6(st.core_h_used), "budget": sd["budget"].get("core_h"), "left": _r6(st.core_h_left())}
+        if st.core_h_est:
+            out["core_h"]["est"] = _r6(st.core_h_est)          # used 가운데 어림 몫
+        if st.core_h_unknown:
+            out["core_h"]["unknown"] = st.core_h_unknown       # 쓴 시간을 다 세지 못한 평가 수(used·left 에 빠져 있다)
     best = st.best() if single else None
     front = st.pareto() if not single else []
     out["best"] = _compact_point(best) if best else None
