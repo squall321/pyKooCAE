@@ -19,8 +19,8 @@ Example:
     out = m.run("matdb", workdir="/cases/phone", config={
         "model": "model.k", "output": "mapped.k",
         "database": "/opt/kooremapper/materials/material_db.json",
-        "materials": [{"match": "AL7003H", "mat_type": "MAT_PIECEWISE_LINEAR_PLASTICITY"},
-                      {"match": "*"}],
+        "materials": [{"match": "*"},     # 규칙은 차례로 모두 적용되고 뒤 규칙이 이긴다 — 전부("*")는 맨 앞에
+                      {"match_part": "*Frame*", "match": "AL7003H", "mat_type": "MAT_PIECEWISE_LINEAR_PLASTICITY"}],
     })
     # out == ["mapped.k", ...]  (new files created in the case dir)
 """
