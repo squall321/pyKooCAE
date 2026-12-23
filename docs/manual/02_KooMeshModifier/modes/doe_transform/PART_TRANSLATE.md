@@ -84,6 +84,7 @@ Height,1000
 
 1. **모드 등록·옵션 파싱** — 2절. `curOptions = {"Translation": {pid: {"X": dx, "Y": dy, "Z": dz}}}`.
 2. **PID 확인** — `PartTranslate()` 는 옮기기 전에 모든 PID 가 모델에 있는지 본다. 없으면 `KeyError: PartTranslate: PID <pid> 가 모델에 없습니다` 로 멈춘다(traceback, 종료 코드 1 — 이동이 빠진 채 해석이 도는 것을 막는다). `Translation` 이 비면 「이동 대상이 없습니다 (skip)」 한 줄 뒤 아무것도 하지 않는다.
+   - 줄은 있는데 알아들은 `Translate` 줄이 하나도 없으면(예: `Translation,1,…`) 줄마다 ⚠️ 뒤 🔴 종료 코드 1 이다(2026-12-23, 미룬 일 B63 — 예전엔 말없이 건너뛰고 종료 코드 0).
 3. **파트 이동** — 파트마다 `KooPart.Translate(dx, dy, dz)`: 그 파트 요소가 쓰는 모든 절점(`elementManager.GetElementNodes()`)을 옮긴다. 로그 `PartTranslate: PID <pid> 이동 (dx, dy, dz)`.
 4. **처방 운동 회전축 점** — 그 파트에 걸린 `*BOUNDARY_PRESCRIBED_MOTION` 의 |DOF| 9·10·11 회전축 점(카드 3 OFFSET1·OFFSET2)도 같은 양만큼 옮긴다(`_PMAxisPartCards` — 절점 조건은 그 파트 요소 절점, 강체 조건은 그 파트, 2026-11-30 미룬 일 A22). KMM 이 해석하지 않는 원문 `*BOUNDARY_PRESCRIBED_MOTION_SET` 꼴은 셋의 절점이 모두 그 파트에 들 때만 따라가고, 걸친 셋·읽지 못한 셋은 두고 ⚠️(`_RawPMAxisCards`, 2026-12-01 미룬 일 A90).
 5. **유지** — 되돌리지 않는다. 다음 모드가 이 메모리 모델을 받는다. 공용 출력 접미사 `_pt`.

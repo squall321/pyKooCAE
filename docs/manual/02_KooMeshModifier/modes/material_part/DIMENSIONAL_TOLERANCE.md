@@ -124,7 +124,7 @@ DIMENSIONAL_TOLERANCE,1
 - **재료 모델 의존**: `part.material.GetE()/GetNu()`로 등방성 E·ν를 가져온다(KooPart.py:646-647). KMM 재질 클래스로 읽지 않는 재질(원문 그대로 나가는 재질 — 읽을 때 `references MID … with no loaded material` 경고)은 `part.material` 이 없어 `AttributeError` 로 멈추고, `GetE` 를 따로 두지 않은 재질 클래스(덱에서 읽는 것 가운데 `KooMaterialCohesiveMixedMode` 등 — 기본 `KooMaterial.GetE` 는 0.0)는 E = 0 이라 응력이 모두 0 인 `*INITIAL_STRESS_SOLID` 가 알림 없이 써진다.
 - **출력 파일명 충돌**: 모든 샘플이 `<입력파일명>_DimensionalTolerance_<i>.k`로 동일 디렉터리에 기록된다(LIST/NORM/LHS 동일 규칙). 표준 `WriteModifiedFile`(`_dt` 접미사) 출력도 별도로 수행되므로(KooMeshModifier.py:3705, :3745-3760), 파일이 다수 생성된다.
 - **LIST 길이 불일치**: 샘플 개수가 첫 변수의 값 개수로 고정되므로(KooDynaAdvancedModification.py:8175-8179), 값이 모자란 방향/파트가 있으면 `IndexError`(종료 코드 1), 남으면 뒤 값을 버린다(검증 코드 없음 — 2절).
-- **존재하지 않는 PID**: `PartOption`의 PID가 모델에 없으면 그 PID는 조용히 건너뛴다(`if pid in self.dynaImporter.partManager.parts`, KooDynaAdvancedModification.py:8185-8186 등).
+- **존재하지 않는 PID**: `PartOption`의 PID가 모델에 없으면 ⚠️ 뒤 그 PID만 건너뛴다. 하나도 없으면 🔴 종료 코드 1 이고 케이스 덱을 쓰지 않는다(2026-12-23, 미룬 일 B63 — 예전엔 응력 없는 같은 덱을 샘플 수만큼 쓰고 종료 코드 0).
 - **LHS 시드 고정**: `seed = 42`로 고정되어 동일 입력에서 항상 같은 LHS 표본이 생성된다(KooDynaAdvancedModification.py:8388-8389).
 - **WEIBULL 미지원**: 예제 주석에만 등장하며 디스패처에 분기가 없다. 주면 ⚠️ 한 줄과 함께 LIST 로 처리된다(1절).
 - **`*INITIAL_STRESS_SOLID` 해석 가정**: 부여된 초기 응력이 의도한 치수 산포로 풀리려면 LS-DYNA 동적 완화 해석이 별도로 필요하다(LIST 분기의 자동 제어 카드 생성은 그 전제). 본 모드 자체는 응력 카드 삽입까지만 수행한다.

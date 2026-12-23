@@ -32,6 +32,14 @@ from io import StringIO
 from OCC.Core.gp import gp_Pnt, gp_Vec, gp_Dir, gp_Ax2, gp_Circ, gp_Trsf, gp_Ax1, gp_Pln
 
 
+def nothing_done(mode, why):
+    """모드가 시킨 일을 하나도 하지 못했다 — 출력 .k 를 쓰지 않고 종료 코드 1(사용자 결정 12-23, 미룬 일 B63 — 예전엔 고친 듯한 이름의 그대로인
+    덱과 종료 코드 0 이라 러너가 그 덱으로 해석을 돌렸다). 한 모드가 한 단위다: 지목한 대상(PID·CNRB·MID)이 덱에 하나도 없거나 알아들은 지시가
+    하나도 없을 때만 — 일부라도 했으면 ⚠️ 와 종료 코드 0, 조건으로 고르는 모드(dt 문턱·중복 접촉·모두(ALL))에 걸린 것이 없는 것도 0 이다."""
+    print(f"🔴 {mode}: {why} — 시킨 일을 하나도 하지 않았다. 출력 .k 를 쓰지 않고 멈춘다 (종료 코드 1)")
+    sys.exit(1)
+
+
 def truncated_normal_samples(mu, sigma, x, size=1000,eps=50):
     # 범위 계산
     lower = max(-100+eps, mu - x * sigma)   # 양수 조건 반영
@@ -4365,6 +4373,14 @@ class KooDynaAdvancedModification:
         return out
 
     def Transform(self, option):
+        # 시킨 줄 가운데 할 수 있는 변환이 하나도 없으면 멈춘다(사용자 결정 B63). 일부러 아무것도 안 옮기는 변환(0,0,0·이미 X 축인 벡터·
+        # 같은 두 벡터)은 한 것이다. 줄이 하나도 없는 블록은 시킨 일이 없는 것이라 예전처럼 지나간다
+        zero = lambda v: not any(v)
+        bad = [("모르는 줄 " if o[0] == "Unknown" else "") + ",".join(str(x) for x in (o[1:] if o[0] == "Unknown" else o)) for o in option
+               if o[0] == "Unknown" or (o[0] == "Mirror" and str(o[1]).lower() not in ("xy", "yz", "xz"))
+               or (o[0] == "VectorRotation" and zero(o[1:4])) or (o[0] == "VectorToVectorRotation" and (zero(o[1:4]) or zero(o[4:7])))]
+        if bad and len(bad) == len(option):
+            nothing_done("TRANSFORM", f"할 수 있는 변환이 하나도 없다({' · '.join(bad[:4])}{' …' if len(bad) > 4 else ''})")
         nodeMan : NodeManager = self.dynaImporter.nodeManager
         defMan = self.dynaImporter.defineManager
         # 좌표 카드(원문 *DEFINE_BOX·*DEFINE_VECTOR·*_INERTIA … 와 해석한 강체벽·IVG)는 단계를 모은 아핀 변환으로 끝에 한 번 옮긴다 —
@@ -6751,6 +6767,15 @@ class KooDynaAdvancedModification:
             print(f"🔴 MATERIAL_EXCHANGE: 옵션 블록에 {' · '.join(lack)} 줄이 없거나 값이 비었다 — 바꿀 재료 카드와 변수 값이 모두 있어야 한다. "
                   "카드만 바꾸려면 변수 하나에 값 하나를 준다 (종료 코드 1)")
             sys.exit(1)
+        # 적은 MID 의 재료도 그 MID 를 쓰는 파트도 덱에 하나도 없으면 카드만 늘고 바뀌는 재료가 없다(사용자 결정 B63). MID 칸이 수가 아니면
+        # (변수 자리 등) 아래 읽기가 판단한다
+        mids = [KooDynaInt(str((rows[1:] if "title" in str(kw[0]).lower() else rows)[0][0]).strip(), 0)
+                for kw in matKeywords.values() for rows in [kw[1:]] if len(rows) > ("title" in str(kw[0]).lower())]
+        man, parts = self.dynaImporter.matManager, self.dynaImporter.partManager.parts.values()
+        known = set(man.materials) | set(getattr(man, "passthroughMaterials", None) or {}) | self._RawDeckMaterialIDs()
+        known |= {m for p in parts for m in [getattr(p, "mid", 0)] + list(getattr(p, "midi", None) or [])}
+        if mids and all(mids) and not known & set(mids):
+            nothing_done("MATERIAL_EXCHANGE", f"재료 MID {', '.join(map(str, mids))} 가 덱에 없고 쓰는 파트도 없다")
 
         # first of vars, vars is dict
         # key is the variable name
@@ -7486,6 +7511,9 @@ class KooDynaAdvancedModification:
         if allOption == True:
             for id in self.dynaImporter.constrainedManager.constrainedNodalRigidbodyList:
                 cnrbOption[id]= id
+        elif not any(id in self.dynaImporter.constrainedManager.constrainedNodalRigidbodyList for id in cnrbOption):
+            nothing_done("CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM", f"CNRB {', '.join(map(str, cnrbOption))} 가 덱에 없다" if cnrbOption else
+                         "바꿀 CNRB(*PID,ALL 이나 *PID,<번호…>)를 주지 않았다")
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         materialBeam : KooMaterialElastic = matMan.CreateElasticMaterial("BeamMaterial", rho, E, pr)
@@ -7541,6 +7569,7 @@ class KooDynaAdvancedModification:
 
         print("ConvertCNRBtoSolidCylinder: {0} CNRBs to convert".format(len(targetIDs)))
 
+        converted = 0
         for cnrb_id in targetIDs:
             if cnrb_id not in cnrbList:
                 print("  CNRB ID {0} not found, skipping".format(cnrb_id))
@@ -7838,6 +7867,7 @@ class KooDynaAdvancedModification:
                             total_hex += 1
 
             print("  Total: {0} hexa elements for CNRB {1}".format(total_hex, cnrb_id))
+            converted += 1
 
             # 9. 기존 노드 → node set 생성 + tied contact
             tieNodeSet = self.dynaImporter.nodeSetManager.CreateNodeSetwithNodes(
@@ -7860,6 +7890,8 @@ class KooDynaAdvancedModification:
                 print("  Removed center node {0}".format(pnode_id))
 
         self.dynaImporter.SyncronizeMaxID()
+        if not converted:   # 건너뛴 까닭은 위 줄마다 있다(없는 번호·절점 셋 없음·원통으로 볼 수 없음)
+            nothing_done("CONVERT_CNRB_TO_SOLID", f"CNRB {', '.join(map(str, targetIDs[:10]))} 를 하나도 바꾸지 못했다")
         print("ConvertCNRBtoSolidCylinder completed")
 
     def PartMorphing(self, option, subOption):
@@ -7874,6 +7906,9 @@ class KooDynaAdvancedModification:
                     print(f"🔴 PART_MORPHING: 파트 {pid} 에 솔리드 요소가 없다 — 이 모드는 솔리드 파트 전용이다(셸·빔 파트는 모핑하지 못한다) "
                           "(종료 코드 1)")
                     sys.exit(1)
+        gone = [option[i].get("PID") for i in option if option[i].get("PID") not in self.dynaImporter.partManager.parts]
+        if option and len(gone) == len(option):
+            nothing_done("PART_MORPHING", f"파트 {', '.join(map(str, gone))} 가 덱에 없다")
         for i in option:
             curOption = option[i]        
             if "Box" == curOption["Type"]:
@@ -8023,8 +8058,20 @@ class KooDynaAdvancedModification:
             part : KooPart = partManager.parts[pid]
             part.MorphwithBox(location, [xLength, yLength, zLength], xDir, zDir, pushDistance, mode, effectRadius, angle)
         
+    def _WarpTargets(self, mode, option):
+        """휨을 입힐 *PIDs — 덱에 하나도 없거나 *Direction 이 0,0,1 이 아니면(두 모드 모두 그 방향만 한다) 멈춘다(사용자 결정 B63)."""
+        parts = self.dynaImporter.partManager.parts
+        gone = [p for p in option["PIDs"] if p not in parts]
+        if len(gone) == len(option["PIDs"]):
+            nothing_done(mode, f"*PIDs 파트 {', '.join(map(str, gone))} 가 덱에 없다" if gone else "휨을 입힐 파트(*PIDs)를 주지 않았다")
+        if [float(v) for v in option["Direction"]] != [0.0, 0.0, 1.0]:
+            nothing_done(mode, f"*Direction {','.join(f'{float(v):g}' for v in option['Direction'])} 은 하지 못한다(0,0,1 만)")
+        if gone:
+            print(f"  ⚠️ {mode}: *PIDs 의 파트 {', '.join(map(str, gone))} 는 덱에 없어 건너뛴다(덱 확인)")
+        return option["PIDs"]
+
     def WarpedPart(self, option):
-        pids = option["PIDs"]
+        pids = self._WarpTargets("WARPED_PART", option)
         warpageFileTop = option["WarpageFileTop"]
         warpageFileBottom = option["WarpageFileBottom"]
         unitScale = option["UnitScale"]
@@ -8076,7 +8123,7 @@ class KooDynaAdvancedModification:
                         nodesMoved = {**nodesMoved, **addNodes}
         
     def WarpedtoInitialStressPart(self, option):
-        pids = option["PIDs"]
+        pids = self._WarpTargets("WARPED_TO_INITIAL_STRESS_PART", option)
         warpageFileTop = option["WarpageFileTop"]
         warpageFileBottom = option["WarpageFileBottom"]
         unitScale = option["UnitScale"]
@@ -8153,6 +8200,11 @@ class KooDynaAdvancedModification:
 
     def DimensionalTolerance(self, option, filePath):
         mode = option["Mode"]
+        gone = [pid for pid in option["PartOption"] if pid not in self.dynaImporter.partManager.parts]
+        if len(gone) == len(option["PartOption"]):
+            nothing_done("DIMENSIONAL_TOLERANCE", f"파트 {', '.join(map(str, gone))} 가 덱에 없다" if gone else "공차를 줄 파트 줄(PID,방향,값…)이 없다")
+        if gone:
+            print(f"  ⚠️ DIMENSIONAL_TOLERANCE: 파트 {', '.join(map(str, gone))} 는 덱에 없어 건너뛴다(덱 확인)")
         # 솔리드 전용 — 셸·빔·질량 요소에는 응력 계산(GetStressWithDirectionalExpansion)이 없어 AttributeError traceback 이었다(미룬 일 A219)
         for pid in option["PartOption"]:
             part = self.dynaImporter.partManager.parts.get(pid)
@@ -9485,6 +9537,8 @@ class KooDynaAdvancedModification:
             return
         translationDict = option.get("Translation") or {}
         if not translationDict:
+            if option.get("Unknown"):   # 줄은 있는데 알아들은 이동이 하나도 없다(사용자 결정 B63)
+                nothing_done("PART_TRANSLATE", f"알아들은 Translate 줄이 하나도 없다({' · '.join(option['Unknown'][:4])})")
             print("PartTranslate: 이동 대상이 없습니다 (skip)")
             return
 

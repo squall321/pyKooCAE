@@ -7,6 +7,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
   [B46] KMM 이 셈하거나 돌린 값(DROP 의 √(2gh)·강체 회전 OMEGA, TRANSFORM 이 돌린 *INITIAL_VELOCITY·_NODE·_GENERATION, 종료 시간 표의 ENDTIM,
         VIBRATION_LOAD 의 파트별 SF, THERMAL_LOAD 의 발열 q·온도 차)이 유효숫자 4자리(10.3e)로 나갔다 → 10칸이 담는 만큼. 덱 값·4자리에 꼭
         맞는 값은 예전 바이트
+  [B63] 모드가 시킨 일을 하나도 하지 못했는데(없는 PID·CNRB·MID, 알아들은 줄이 없는 TRANSFORM 등) 그대로인 덱과 종료 코드 0 이던 것 → 🔴 와
+        종료 코드 1, 결과 덱 없음. 일부라도 했거나(⚠️) 일부러 그대로 두거나(0,0,0) 조건에 걸린 것이 없으면 예전처럼 0
   [B36] *MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 0 으로 썼다(인장 절단 응력 0 인 폼) → R16 기본값 1e20·1·0.05·1(Vol II 2-437)
 """
 import math
@@ -165,7 +167,67 @@ def b46():
           and abs(fl(q[1])[0] + 63.525) <= 1e-6 and cells(q[1])[1] == "2.340e+01", f"rc={rc} {q} " + log[-300:])
 
 
-SECTIONS = [("B36", b36), ("B46", b46)]
+# ── [B63] ────────────────────────────────────────────────────────────────────
+def b63():
+    print("[B63] 시킨 일을 하나도 하지 못하면 🔴 종료 코드 1·결과 덱 없음, 일부라도 했거나 일부러 그대로 두면 종료 코드 0")
+    cnrb = "*CONSTRAINED_NODAL_RIGID_BODY\n" + f10(77, "", 5) + "*SET_NODE_LIST\n" + f10(5) + f10(1, 2, 3, 4)
+    warp = ("\t".join(["0.1"] * 4) + "\n") * 4
+    sec = "*SECTION_SOLID\n" + f10("SID", 2)
+    mex = "*VarList,RO1,7.8e-9\n*MID%s,*MAT_ELASTIC\n" + "%s" + "**EndMaterialExchange"
+    pm = "*UnitScale,1\n*MorphfromPIDBox,%d,0,(1,0,0),(0,0,-1),0.01,0.2,5.0\n**EndPartMorphing"
+    stop = [   # (이름, 모드, 블록 머리, 블록 몸, 🔴 줄에 있어야 할 글)
+        ("TRANSFORM 모르는 줄뿐", "TRANSFORM", "Transform", "Translate,1,0,0\n**EndTransform", "Translate,1,0,0"),
+        ("TRANSFORM 평면 이름이 틀린 거울뿐", "TRANSFORM", "Transform", "Mirror,ZX\n**EndTransform", "Mirror,ZX"),
+        ("TRANSFORM 길이 0 벡터뿐", "TRANSFORM", "Transform", "VectorRotation,0,0,0\n**EndTransform", "VectorRotation"),
+        ("TRANSFORM 빈 줄 뒤의 변환", "TRANSFORM", "Transform", "\nTranslation,1,0,0\n**EndTransform", "빈 줄"),
+        ("PART_TRANSLATE 모르는 줄뿐", "PART_TRANSLATE", "PartTranslate", "Translation,1,1,0,0\n**EndPartTranslate", "Translation,1,1,0,0"),
+        ("PART_EXCHANGE 없는 *PID", "PART_EXCHANGE", "PartExchange", "*PID,999\n" + sec + "**EndPartExchange", "999"),
+        ("PART_EXCHANGE 없는 *PIDS", "PART_EXCHANGE", "PartExchange", "*PIDS,998,999\n" + sec + "**EndPartExchange", "998, 999"),
+        ("PART_EXCHANGE 오타 카드뿐", "PART_EXCHANGE", "PartExchange", "*PID,1\n*SECTON_SOLID\n" + f10("SID", 2) + "**EndPartExchange", "*SECTON_SOLID"),
+        ("MATERIAL_EXCHANGE 없는 MID", "MATERIAL_EXCHANGE", "MaterialExchange", mex % (999, f10(999, "RO1", "2.0e5", "0.3")), "999"),
+        ("CONVERT_CNRB_TO_SOLID 없는 번호", "CONVERT_CNRB_TO_SOLID", "ConvertCNRBtoSolid", "ALL,False\nCNRB_IDs,999\n**EndConvertCNRBtoSolid", "999"),
+        ("CNRB_TO_BEAM 없는 번호", "CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM", "ConstrainedNodalRigidbodytoBeam",
+         "*PID,999\n**EndConstrainedNodalRigidbodytoBeam", "999"),
+        ("PART_MORPHING 없는 파트", "PART_MORPHING", "PartMorphing", pm % 999, "999"),
+        ("WARPED_PART 없는 파트", "WARPED_PART", "WarpedPart", "*WarpageFileTop,w.dat\n*PIDs,999\n**EndWarpedPart", "999"),
+        ("WARPED_PART 하지 못하는 방향", "WARPED_PART", "WarpedPart", "*WarpageFileTop,w.dat\n*Direction,1,0,0\n*PIDs,1\n**EndWarpedPart", "1,0,0"),
+        ("WARPED_TO_INITIAL_STRESS_PART 없는 파트", "WARPED_TO_INITIAL_STRESS_PART", "WarpedtoInitialStressPart",
+         "*WarpageFileTop,w.dat\n*PIDs,999\n**EndWarpedtoInitialStressPart", "999"),
+        ("DIMENSIONAL_TOLERANCE 없는 파트", "DIMENSIONAL_TOLERANCE", "DimensionalTolerance",
+         "*PartDimTolerance,LIST\n999,Z,0.0,-0.3\n**EndDimensionalTolerance", "999"),
+    ]
+    go = [   # 일부는 했거나, 일부러 그대로 두거나, 조건에 걸린 것이 없다 — 예전처럼 종료 코드 0 과 결과 덱
+        ("TRANSFORM 0,0,0(일부러 그대로)", "TRANSFORM", "Transform", "Translation,0,0,0\n**EndTransform"),
+        ("TRANSFORM 이미 X 축인 벡터", "TRANSFORM", "Transform", "VectorRotation,1,0,0\n**EndTransform"),
+        ("TRANSFORM 줄이 없는 블록", "TRANSFORM", "Transform", "**EndTransform"),
+        ("TRANSFORM 모르는 줄 + 이동", "TRANSFORM", "Transform", "Translate,1,0,0\nTranslation,1,0,0\n**EndTransform"),
+        ("PART_TRANSLATE 줄이 없는 블록", "PART_TRANSLATE", "PartTranslate", "**EndPartTranslate"),
+        ("PART_EXCHANGE 하나만 있는 *PIDS", "PART_EXCHANGE", "PartExchange", "*PIDS,1,999\n" + sec + "**EndPartExchange"),
+        ("MATERIAL_EXCHANGE 있는 MID", "MATERIAL_EXCHANGE", "MaterialExchange", mex % (1, f10(1, "RO1", "2.0e5", "0.3"))),
+        ("CONVERT_CNRB_TO_SOLID ALL — 덱에 CNRB 없음", "CONVERT_CNRB_TO_SOLID", "ConvertCNRBtoSolid", "ALL,True\n**EndConvertCNRBtoSolid"),
+        ("WARPED_PART 하나만 있는 *PIDs", "WARPED_PART", "WarpedPart", "*WarpageFileTop,w.dat\n*PIDs,1,999\n**EndWarpedPart"),
+        ("DIMENSIONAL_TOLERANCE 하나만 있는 파트", "DIMENSIONAL_TOLERANCE", "DimensionalTolerance",
+         "*PartDimTolerance,LIST\n1,Z,0.0,-0.3\n999,Z,0.0,-0.3\n**EndDimensionalTolerance"),
+        ("RIGIDIFY_SMALL_DT 문턱에 걸린 요소 없음", "RIGIDIFY_SMALL_DT", "RigidifySmallDt", "*DtThreshold,1e-30\n**End"),
+    ]
+
+    def one(k, mode, head, body, extra):
+        d, rc, log = R.run(f"b63_{k}", {"model.k": R.cube_deck(extra), "w.dat": warp},
+                           f"*Inputfile\nmodel.k\n*Mode\n{mode},1\n**{head},1\n{body}\n*End\n")
+        return rc, sorted(p.name for p in d.glob("*.k") if p.name not in ("model.k", "model_dump.k")), log
+    for k, (name, mode, head, body, word) in enumerate(stop):
+        rc, outs, log = one(f"s{k}", mode, head, body, cnrb)
+        red = [ln for ln in log.splitlines() if f"🔴 {mode}: " in ln]
+        check(f"{name} → 🔴 에 그 까닭·종료 코드 1·결과 덱 없음", rc == 1 and not outs and len(red) == 1 and word in red[0]
+              and red[0].endswith("(종료 코드 1)") and R.no_tb(log), f"rc={rc} {outs} {red} " + log[-300:])
+    for k, (name, mode, head, body) in enumerate(go):
+        rc, outs, log = one(f"g{k}", mode, head, body, "")
+        check(f"지킴: {name} → 종료 코드 0·결과 덱 있음", rc == 0 and outs and "🔴" not in log, f"rc={rc} {outs} " + log[-300:])
+    rc, outs, log = one("part", "TRANSFORM", "Transform", "Translate,1,0,0\nTranslation,1,0,0\n**EndTransform", "")
+    check("일부만 못 한 TRANSFORM 은 ⚠️ 를 남긴다", rc == 0 and "⚠️ TRANSFORM: 모르는 줄" in log, log[-300:])
+
+
+SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

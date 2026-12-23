@@ -46,6 +46,7 @@
 
 - `*PID,all` → `curOptions["ALL"]=True`. 실행 시 `ConstrainedNodalRigidBodyToBeam`가 모델의 전체 CNRB ID를 대상 딕셔너리에 채운다 (`KooDynaAdvancedModification.py:7486-7488`).
 - `*PID,<id...>` → `curOptions["ALL"]=False` + `curOptions["CNRB"][id]=id` (각 ID 등록) (`KooMeshModifier.py:985-988`).
+- `*PID` 줄이 없거나 적은 번호가 덱에 하나도 없으면 🔴 종료 코드 1 이고 출력 `.k` 를 쓰지 않는다(2026-12-23, 미룬 일 B63 — 예전엔 요소 없는 빔 파트만 는 덱과 종료 코드 0). `*PID,all` 인데 덱에 CNRB 가 없는 것은 0 이다.
 - `*Width` → 단면 `SetWidth`(TS1/TS2 동시 설정), `*Height` → `SetHeight`(TT1/TT2 동시 설정) (`KooSection.py:91-97`, 호출은 `KooDynaAdvancedModification.py:7493-7494`).
 - 단면 ELFORM은 코드에서 **고정 13**으로 강제 설정 (`KooDynaAdvancedModification.py:7495`). 사용자가 옵션으로 바꿀 수 없음.
 

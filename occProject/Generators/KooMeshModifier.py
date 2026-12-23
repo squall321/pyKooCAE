@@ -65,7 +65,7 @@ from KooCAEManager.KooDynaResult import *
 from KooCAEManager.KooMeshImporter import KooMSHImporter, KooDynaImporter
 from KooCAEManager.KooMeshManagerGMSH import KooMeshManagerGMSH
 
-from KooCAEManager.KooDynaAdvancedModification import KooDynaAdvancedModification
+from KooCAEManager.KooDynaAdvancedModification import KooDynaAdvancedModification, nothing_done
 
 
 class _OptionBlocks(dict):
@@ -1568,6 +1568,7 @@ class KooMeshModifier(KooSimulationGenerator):
                     curModeID = int(svector[1])
                     curOptions = {}
                     curOptions["Translation"] = {}
+                    curOptions["Unknown"] = []
                     while True:
                         line = f.readline().strip()
                         line = line.replace('\n', '')
@@ -1587,6 +1588,9 @@ class KooMeshModifier(KooSimulationGenerator):
                                 "Y": KooDynaFloat(svector[3]),
                                 "Z": KooDynaFloat(svector[4]),
                             }
+                        elif not line.startswith(("$", "#")):
+                            print(f"  ⚠️ PART_TRANSLATE: 모르는 줄이라 하지 않았다: {line} — 줄은 Translate,<pid>,<dx>,<dy>,<dz>")
+                            curOptions["Unknown"].append(line)
                     self.modeIDOption[curModeID] = curOptions
 
                 elif "**transform" in line.lower():
@@ -1597,6 +1601,11 @@ class KooMeshModifier(KooSimulationGenerator):
                         line = f.readline().strip() 
                         line = line.replace('\n','')
                         if not line:
+                            pos = optFile.tell()   # 블록은 빈 줄에서 끝난다 — 첫 줄이 비어 뒤의 변환 줄을 읽지 않으면 시킨 일이 빠진다(B63)
+                            after = optFile.readline().strip()
+                            optFile.seek(pos)
+                            if not curOptions and after and not after.startswith("*"):
+                                curOptions.append(["Unknown", f"(빈 줄 뒤라 읽지 않음) {after}"])
                             break
                         if "**end" in line.lower():
                             break
@@ -1621,6 +1630,7 @@ class KooMeshModifier(KooSimulationGenerator):
                         elif not line.startswith(("$", "#")):
                             print(f"  ⚠️ TRANSFORM: 모르는 줄이라 하지 않았다: {line} — 키는 Translation·Rotation·VectorRotation·"
                                   "VectortoVectorRotation·Scale·Mirror (미룬 일 A271)")
+                            curOptions.append(["Unknown", line])   # 할 수 있는 변환이 하나도 없으면 Transform 이 종료 코드 1 로 멈춘다(B63)
                         
                     self.modeIDOption[curModeID] = curOptions
                             
@@ -3454,6 +3464,7 @@ class KooMeshModifier(KooSimulationGenerator):
         partComp = None
         curPIDs = []
         layerThicknesList = []  
+        unknown = []   # 바꿀 줄 모르는 카드(오타 키워드 등) — 다른 지시도 없으면 한 일이 없다(B63)
         for optionid in curOption:
             curKeyword = curOption[optionid]                                    
             
@@ -3493,7 +3504,10 @@ class KooMeshModifier(KooSimulationGenerator):
                         mat = self.dynaImporter.matManager.AddMaterialfromDyna(curKeyword)
                     elif "*part" in curKeyword[0].lower():
                         pass
-            
+                    else:
+                        unknown.append(curKeyword[0])
+        if unknown:
+            print(f"  ⚠️ PART_EXCHANGE: 바꿀 줄 모르는 카드라 하지 않았다: {', '.join(unknown)} — *SECTION_…·*MAT_… 만 바꾼다")
         
         # *PIDS(여러 파트, ALL = 모든 파트 — 정렬 격자 변환과 같은 규칙) — 단면·재료 교체도 그 파트들에 한다. 예전엔 *PIDS 는 정렬 격자
         # 변환에만 쓰이고 교체는 *PID 하나에만 했다(미룬 일 A33, v130 cn:20). 요소 변환(*ConvertHexato)·*PART_COMPOSITE·*Layup 은 *PID 하나
@@ -3521,8 +3535,11 @@ class KooMeshModifier(KooSimulationGenerator):
             else:
                 print("Invalid material ID")
         elif not pidsParts:
-            print(f"  ⚠️ PART_EXCHANGE: 파트 {curPID if curPID else pidsMissing or '(*PID 없음)'} 가 덱에 없어 단면·재료를 바꾸지 않았다 — 덱은 그대로다"
-                  "(Invalid part ID, 종료 코드는 0)")
+            missing = ([curPID] if curPID else []) + [p for p in pidsMissing if p != curPID]
+            nothing_done("PART_EXCHANGE", f"파트 {', '.join(map(str, missing))} 가 덱에 없다(Invalid part ID)" if missing else
+                         "바꿀 파트(*PID·*PIDS)를 주지 않았다")
+        if unknown and all(x is None for x in (section, mat, convertHexaToOption, convertUnstrToStrOption, layup, partComp)):
+            nothing_done("PART_EXCHANGE", f"바꿀 줄 아는 카드가 하나도 없다({', '.join(unknown)})")
         if pidsParts and (section is not None or mat is not None):
             for p in pidsParts:
                 if section is not None:

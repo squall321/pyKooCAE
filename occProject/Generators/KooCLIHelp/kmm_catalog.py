@@ -53,6 +53,9 @@ TOPICS = [
         "  로그는 같은 폴더에 남는다 — 옵션 이름의 .txt 를 .log 로(opt.txt → opt.log). 이름에 .txt 가 없으면(opt.k·opt·OPT.TXT)",
         "  이름 뒤에 .log 를 붙인다(opt.k → opt.k.log — 2026-12-12 전엔 로그가 옵션 파일을 덮었다).",
         "  종료 코드: 0 정상 · 1 오류(예외·입력) · 3 출력 .k 는 썼지만 요소가 빠졌다(로그 '🔴 요소 소실' — 그 .k 는 쓰지 말 것)",
+        "    한 모드가 시킨 일을 하나도 하지 못해도 1 이다(2026-12-23 부터 — PART_EXCHANGE 의 *PID 가 덱에 없음, TRANSFORM 에 알아들은",
+        "    줄이 하나도 없음 등. 예전엔 고친 듯한 이름의 그대로인 덱과 0). 일부라도 했으면 ⚠️ 와 0, Translation,0,0,0 처럼 일부러 그대로",
+        "    두는 것과 조건(dt 문턱·ALL)에 걸린 것이 없는 것도 0 이다.",
         "",
         "출력 (입력 모델은 바꾸지 않는다)",
         "  - <모델>_dump.k 는 읽은 모델을 다시 쓴 확인용 사본이다 (RunDirectoryMode 예외는 아래 줄 — 그 밖엔 늘 생긴다).",
@@ -840,7 +843,7 @@ mode("WARPED_PART", "워피지(휨) 측정 데이터를 파트 형상에 반영"
            K("*AmplitudeTop / *AmplitudeBottom", "실수", "1.0 / 0.0", "윗면·아랫면 변위 배율"),
            K("*Location", "x,y,z", "0,0,0", "데이터 원점"),
            K("*XLength / *YLength", "실수", "0 (자동)", "데이터 영역 크기"),
-           K("*Direction", "x,y,z", "0,0,1", "변위 방향"),
+           K("*Direction", "x,y,z", "0,0,1", "변위 방향 — 0,0,1 만 한다(다르면 🔴 종료 코드 1)"),
            K("*WarpageFileTop / *WarpageFileBottom", "파일", "warpage.dat / 없음", "워피지 격자 데이터(탭 구분, 9999 = 빈 칸 — 이웃 평균으로 채움, 모두 9999 면 🔴 종료 코드 1)"),
            K("*PIDs", "정수 리스트", "[]", "대상 파트")],
      examples=[Example("파트 1~4 에 윗면 워피지 0.1 배", _opt("model.k", "WARPED_PART,1", """**WarpedPart,1
@@ -1016,7 +1019,7 @@ mode("CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM", "CNRB(절점 강체) 연결을 빔 �
      when=["나사·용접 CNRB 연결을 강성 있는 빔으로 바꿀 때"],
      syntax=["**ConstrainedNodalRigidbodytoBeam,<ID>", "*PID,ALL | *PID,<cnrb id...>", "*E,.. *PR,.. *RHO,.. *Width,.. *Height,..",
              "**EndConstrainedNodalRigidbodytoBeam"],
-     keys=[K("*PID", "ALL | 정수 리스트", "ALL", "대상 CNRB"),
+     keys=[K("*PID", "ALL | 정수 리스트", "없음 (꼭 준다)", "대상 CNRB. 적은 번호가 덱에 하나도 없거나 이 줄이 없으면 🔴 종료 코드 1"),
            K("*E / *PR / *RHO", "실수", "1e6 / 0.3 / 7e-9", "빔 재질"),
            K("*Width / *Height", "실수", "1.0 / 1.0", "빔 사각 단면")],
      examples=[Example("모든 CNRB 를 1×1 강철 빔으로", _opt("Connector.k", "CONSTRAINED_NODAL_RIGIDBODY_TO_BEAM,1", """**ConstrainedNodalRigidbodytoBeam,1

@@ -135,7 +135,7 @@ part_exchange,1
 ## 5. 주의사항·한계
 
 - **하나의 모드 블록에서 여러 종류 변환이 조건부로 결합**된다(섹션/재료 교체 + part_composite + layup + converthexato + unstructuredtostructured). 의도치 않은 옵션 조합 시 동작이 복잡해질 수 있으므로 필요한 변환만 단일 목적으로 두는 것을 권장.
-- **part 가 None 이면** (PID 미존재) 섹션/재료 교체는 건너뛰고 ⚠️ 한 줄(그 번호와 `Invalid part ID`, 종료 코드는 0)만 출력된다 (`GeneratePartExchange`). 단 이후 `mats`/`eoss`/`hgids` 등록 루프는 그대로 실행되므로 부분 동작에 주의. (2026-11-30) `*pids` 파트가 있으면 섹션·재료 교체는 그 파트들에 하고 이 문구는 나오지 않는다. 예전엔 `*pids` 는 정렬격자 변환에만 쓰여 `*pids` 만 준 섹션·재료 카드는 어느 파트에도 붙지 않았다.
+- **part 가 None 이면** (PID 미존재) 🔴 한 줄(그 번호와 `Invalid part ID`)과 종료 코드 1 이고 출력 `.k` 를 쓰지 않는다(2026-12-23, 미룬 일 B63 — 예전엔 ⚠️ 와 그대로인 `_pex.k`·종료 코드 0). `*SECTION_…`·`*MAT_…` 가 아닌 카드(오타 키워드 등)는 ⚠️ 뒤 하지 않고, 다른 지시도 없으면 같은 🔴 종료 코드 1 이다. (2026-11-30) `*pids` 파트가 있으면 섹션·재료 교체는 그 파트들에 하고 이 문구는 나오지 않는다. 예전엔 `*pids` 는 정렬격자 변환에만 쓰여 `*pids` 만 준 섹션·재료 카드는 어느 파트에도 붙지 않았다.
 - **카드 본문은 10폭×8 고정폭 필드**로 파싱된다 (line 2079, 2112). 칸마다 10칼럼 자리를 지켜야 한다(`parse_whole` 이 10글자씩 자른다). 카드 첫 칸(SID·MID·EOSID·HGID 자리)이 숫자가 아니면(`SID`·`MID` 같은 글자나 빈칸) 새 번호를 받는다 — `AddSectionfromDyna`·`AddMaterialfromDyna` 등이 그 칸을 `KooDynaInt(…, 0)` 로 읽어 0 이면 새로 만든다(도움말 「ID 칸에 SID/MID 등 문자를 쓰면 새 ID 로 채운다」). `*PART_COMPOSITE`·`*Layup` 안의 토큰(`PID`·두께·재료·EOS·HGID·요소 수 이름)은 칸 폭과 상관없이 **부분 문자열**로 바꾼다(`GeneratePartExchange` 의 `in`·`str.replace`) — 한 토큰 이름이 다른 토큰 이름 안에 들어 있으면(예: `MID1` 과 `MID10`) 엉뚱하게 바뀌니 서로 겹치지 않는 이름을 쓸 것.
 - **`*desiredlengthratiostatistics` 필드 수가 6 미만이면 `exit()`** 로 프로그램이 종료된다 (line 2003-2005). 입력 오류 시 즉시 중단됨.
 - `converthexato` 의 `Type` 이 `solid` 면 변환이 일어나지 않는다(pass) (KooDynaAdvancedModification.py:1149-1150).

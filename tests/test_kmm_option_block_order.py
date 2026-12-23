@@ -9,7 +9,7 @@
   [RUN]   MATERIAL_EXCHANGE + TRANSFORM 을 끝까지 돌려 옮긴 절점을 확인한다
   [MATEX] *VarList·*MID 가 없으면 까닭을 말하고 rc 1 — 입력 덱은 그대로(A270)
   [UNKNOWN] 블록 안의 주석·오타 키에서 멈춰 서지 않는다(예전엔 다음 줄을 읽지 않아 끝나지 않았다)
-  [SILENT] TRANSFORM 의 모르는 줄·PART_EXCHANGE 의 없는 PID 를 ⚠️ 로 짚는다(종료 코드는 0 그대로 — A271)
+  [SILENT] TRANSFORM 의 모르는 줄은 ⚠️(다른 변환을 하면 종료 코드 0 — A271), PART_EXCHANGE 의 없는 PID 는 한 일이 없어 🔴 종료 코드 1(B63)
 """
 import hashlib
 import os
@@ -129,7 +129,8 @@ def test_silent():
     d = work("*Inputfile\nmodel.k\n*Mode\nPART_EXCHANGE,1\n**PartExchange,1\n*PID,44\n*SECTION_SOLID\n" + c10("SID", 2)
              + "**EndPartExchange\n*End\n")
     rc, out = run(d)
-    check("PART_EXCHANGE 의 없는 PID → ⚠️ 에 그 번호(rc 0 그대로)", rc == 0 and "⚠️ PART_EXCHANGE: 파트 44" in out, f"rc {rc}\n{out}")
+    check("PART_EXCHANGE 의 없는 PID → 🔴 에 그 번호·rc 1·출력 덱 없음(B63)", rc == 1 and "🔴 PART_EXCHANGE: 파트 44" in out
+          and "(종료 코드 1)" in out and not Path(d, "model_pex.k").exists(), f"rc {rc}\n{out}")
 
 
 def main():
