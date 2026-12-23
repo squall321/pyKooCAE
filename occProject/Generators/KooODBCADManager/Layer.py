@@ -253,7 +253,7 @@ class Layer:
                 self.patternXList.append(xVec)
                 self.patternYList.append(yVec)
                 self.patternPolarityList.append(curPolarity)
-                self.patternClockwiseList.append([])
+                self.patternClockwiseList.append([1 if string_vector[10:11] == ["Y"] else 0])   # 시계 방향인가
 
             elif "OB" in line:
                 if firstChar != "O" or secondChar != "B":
@@ -1941,7 +1941,7 @@ class AISLayer():
                 continue
             else:
                 aSymbol = symbolMap[symbolID]
-                curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness)
+                curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness, cwList)
                 if curShapeList is not None:
                     shapeList.extend(curShapeList)
                 else:
@@ -1989,7 +1989,7 @@ class AISLayer():
                 continue
             else:
                 aSymbol = symbolMap[symbolID]
-                curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness)
+                curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness, cwList)
                 if curShapeList is not None:
                     shapeList.extend(curShapeList)
         if neg is not None:
@@ -2559,7 +2559,7 @@ class AISLayer():
             print("YVector : ", yVec)
         return shape
     
-    def GetShapewithSymbol(self, xVec, yVec, aSymbol, zLoc, thickness):
+    def GetShapewithSymbol(self, xVec, yVec, aSymbol, zLoc, thickness, cwList=None):
         # Point
         if len(xVec) == 1:
             return self.GetPointShape(xVec, yVec, aSymbol, zLoc, thickness)
@@ -2569,9 +2569,43 @@ class AISLayer():
             return self.GetLineShape(xVec, yVec, aSymbol, zLoc, thickness)
         # Arc
         elif len(xVec) == 3:
-            pass 
+            return self.GetArcShape(xVec, yVec, cwList == [1], aSymbol, zLoc, thickness)
         print("Error! The number of points is not correct.")
         return None
+
+    def GetArcShape(self, x, y, clockwise, aSymbol, zLoc, thickness):
+        """호 배선(A — [시작, 끝, 중심]). 둥근 심볼(반지름 w)이 호를 따라 쓸고 간 곳 = 부채꼴 띠(호 반지름 ± w) + 두 끝의 원 — 겹친 곳은
+        동박을 잘라 낼 때 합쳐진다. 예전엔 「The number of points is not correct」 한 줄만 남기고 빠졌다(rc 0, 미룬 일 A301)."""
+        if aSymbol.type != "Round":
+            print("🔴 호 배선의 심볼이 둥글지 않다({t}) — 짓지 못해 그 배선이 빠진다".format(t=aSymbol.type))
+            return None
+        w = aSymbol.valueList[0]/2.0
+        if w <= 0.0:
+            return None
+        if math.hypot(x[1] - x[0], y[1] - y[0]) <= 1.e-9:   # 한 바퀴 — 반 바퀴 둘
+            mx, my = [x[0], 2*x[2] - x[0]], [y[0], 2*y[2] - y[0]]
+            return (self.GetArcShape(mx + [x[2]], my + [y[2]], clockwise, aSymbol, zLoc, thickness) +
+                    self.GetArcShape(mx[::-1] + [x[2]], my[::-1] + [y[2]], clockwise, aSymbol, zLoc, thickness))
+        r = [math.hypot(x[k] - x[2], y[k] - y[2]) for k in (0, 1)]
+        if min(r) <= 1.e-9:
+            return self.GetLineShape(x[:2], y[:2], aSymbol, zLoc, thickness)
+        at = lambda k, q: (x[2] + (x[k] - x[2])*q/r[k], y[2] + (y[k] - y[2])*q/r[k])
+        line = lambda p, q: BRepBuilderAPI_MakeEdge(gp_Pnt(p[0], p[1], zLoc), gp_Pnt(q[0], q[1], zLoc)).Edge()
+        arc = lambda p, q, cw: self.arc_edges([p[0], q[0], x[2]], [p[1], q[1], y[2]], cw, zLoc)
+        a, b = at(0, r[0] + w), at(1, r[1] + w)
+        edges = arc(a, b, clockwise)
+        if min(r) - w > 1.e-9:
+            c, d = at(1, r[1] - w), at(0, r[0] - w)
+            edges += [line(b, c)] + arc(c, d, not clockwise) + [line(d, a)]
+        else:   # 띠가 중심까지 찬다
+            edges += [line(b, (x[2], y[2])), line((x[2], y[2]), a)]
+        wire = BRepBuilderAPI_MakeWire()
+        for edge in edges:
+            wire.Add(edge)
+        shape = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire(), True).Face(), gp_Vec(0, 0, thickness)).Shape()
+        far = max(r) + w
+        self.odbShapeList.append(ODBShape(shape, x[2] - far, y[2] - far, x[2] + far, y[2] + far))
+        return [shape] + [e for k in (0, 1) for e in self.GetPointShape([x[k]], [y[k]], aSymbol, zLoc, thickness) or []]
 
     def GetPointShape(self, xVec, yVec, aSymbol, zLoc, thickness):
         shapeList = []         

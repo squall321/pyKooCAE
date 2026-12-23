@@ -326,6 +326,17 @@ def t_hole():
     check("보드의 따낸 자리(profile 의 H) — _pcb.stp 가 200 - 12", rc == 0 and near(vols(box(d, "in_pcb.stp")), [188.0]), (rc, vols(box(d, "in_pcb.stp"))))
 
 
+def t_trace():
+    print("[A301] 호 배선(A) — 폭 0.4, 중심 (4, 2.5)·반지름 1.5")
+    pi, cap = math.pi, math.pi * 0.04
+    cases = [("반시계 90도", "A 5.5 2.5 4 4 4 2.5 0 P 0 N", 0.6 * pi / 2 + cap), ("시계 270도", "A 5.5 2.5 4 4 4 2.5 0 P 0 Y", 0.6 * 1.5 * pi + cap),
+             ("한 바퀴", "A 5.5 2.5 5.5 2.5 4 2.5 0 P 0 N", 0.6 * 2 * pi), ("반지름 0.1(폭의 절반보다 작다) 한 바퀴", "A 4.1 2.5 4.1 2.5 4 2.5 0 P 0 Y", 0.09 * pi)]
+    with ThreadPoolExecutor(4) as ex:
+        got = list(ex.map(lambda k: copper("trace%d" % k[0], "UNITS=MM\n$0 r400\n" + k[1][1] + " ;;ID=1\n"), enumerate(cases)))
+    for (name, _, want), (rc, cu, ppg, log) in zip(cases, got):
+        check("%s — 동박 한 덩이 %.4f" % (name, want), rc == 0 and near(cu, [want]) and "not correct" not in log, (rc, cu, log[-300:]))
+
+
 def t_stack():
     print("[A298·A299] 전원·접지 동박 층과 음극으로 그린 층")
     layer = "LAYER {{\n   ROW={0}\n   CONTEXT=BOARD\n   TYPE={1}\n   NAME={2}\n   POLARITY={3}\n   START_NAME={4}\n   END_NAME={5}\n   OLD_NAME=\n}}\n"
@@ -379,8 +390,8 @@ def t_order():
 
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·hole·stack·read·order)
-    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_hole, t_stack, t_read, t_order):
+    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·hole·trace·stack·read·order)
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_hole, t_trace, t_stack, t_read, t_order):
         if not sys.argv[1:] or t.__name__[2:] in sys.argv[1:]:
             t()
     print()
