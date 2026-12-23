@@ -360,8 +360,11 @@
 - [x] A288 (T2 발견, 🔴) KAM 부품·ArrayPCB 윤곽의 호(OC)에서 시작·끝 반지름이 1e-6 만 달라도 변을 못 만들어 그 부품·보드가 로그 한 줄(Error in Edge Generation)만 남기고 통째로 빠짐 · S → **dafd37d6 — 변이 안 만들어질 때만 중심을 두 끝점의 수직이등분선으로 옮김(반지름 차 5 % 까지, 넘으면 예전처럼 형상 없음). 되던 윤곽은 계산 그대로**
 - [ ] A289 (T2 발견, S) IMPORT_MERGE_K 의 남은 겹침(기준 덱이 *INCLUDE 로 남긴 파일과) — 구속 CNSID·ICID·JID·강체벽 번호, *DEFINE_COORDINATE_NODES 와 _SYSTEM 의 CID, 남긴 IGA 의 IDFNE 와 가져온 EID(rc 0, 알림 없음). 재현 /data/koopark/Test_deferred_20261223/t2/repro_keep_more.py
 - [ ] A290 (T2 발견, S) DROP_ATTITUDE 가 만드는 model_drop.k 의 바닥판 PID·SECID·MID 가 기준 덱이 *INCLUDE 로 남긴 IGA 파일과 겹침(rc 0). 해석 덱 DropSet.k 에는 그 인클루드가 없어 안 겹침 · 다른 모드는 안 봄
-- [ ] A291 (T2 발견, S) KAM PBA *ODB — ZLocation 이 빠진 블록이 있으면 뒤 블록 값이 앞 보드로 당겨진 뒤 IndexError, 보드가 둘이면 판·첫 보드 부품을 두 번 만들고 STEP 이름이 같아 덮어씀. 재현 t2/kam_probe
+- [x] A291 (T2 발견, S) KAM PBA *ODB — ZLocation 이 빠진 블록이 있으면 뒤 블록 값이 앞 보드로 당겨진 뒤 IndexError, 보드가 둘이면 판·첫 보드 부품을 두 번 만들고 STEP 이름이 같아 덮어씀. 재현 t2/kam_probe
 - [ ] A292 (T2 발견, M) 거울 TRANSFORM 이 CID 로 국부 z 방향을 적은 카드(*LOAD_NODE_POINT DOF 3 등)의 부호를 안 바꿈 — CIDL 좌표계는 🔴 로 알리지만 CIDL 없는 좌표계는 알림도 없음. CID 를 쓰는 카드마다 부호 표가 필요(결정 27)
+- [x] A293 (W4 발견, M) KAM PBA 가 직선(OS)뿐인 윤곽을 「꼭짓점이 한 원 위에 있으면 원호」 로 바꿈 — 직사각형 보드가 활꼴(rc 0). 실제 ODB++ 둘의 서로 다른 직선 윤곽 274개 중 194개가 넓이 10% 넘게 틀리고 24개는 형상 없음 → 고친 뒤 모두 1.2% 안(원호로 되살린 몫). 표본 보드 13.3×6.5×1 이 168.8 → 86.45 mm³
+- [x] A294 (W4 발견, S) KAM PBA — zip 안에서 components 가 eda/data 보다 앞이면 부품이 모두 빠짐(rc 0) → 스텝마다 패키지를 먼저
+- [ ] A295 (W4 발견, M) KAM PBA 가 호(OC)가 든 윤곽을 현으로 지음 — 실제 보드 하나의 층 윤곽 1487개 중 192개가 넓이 10% 넘게 작거나 큼. 원호로 짓는 길(GetOBShapePrev 의 cwList)은 있으나 뒤의 불리언 시간·segfault 를 재 봐야 함
 - [x] v145 — KooRemapper a1da83c5(K23 새 절점 세트·초기 속도·SPC, deck_variants op, hfdamp selective PART_COMPOSITE 만이면 rc 1 등) + C14. 사용자 승인 12-20: 빌드·굽기·판정·헤드 교체·Drive(C14 합친 뒤) · **12-20 첫 빌드(f69443b4)는 22:11 UTC earlyoom SIGTERM(rc 143, 가용 6%·스왑 가득 — 시작 가용 21.7 GB)으로 끊김. 설치 전이라 NFS·SIF 소스 트리는 v144 그대로, build_dist 추적 파일은 HEAD 로 되돌림. 사용자 결정 12-20: 나중에 한가할 때 다시(그때 main 머리로 — tick 꼴 포함). 판정 장치 /data/koopark/Pre_v145 준비됨** · **12-22 KooRemapper 새 판 5229ec13**(main 732eba01, dist-20261222-233350Z)으로 굽는다 — 호스트 바이너리로 pkrl2 73·REMAP 설정 시험·판정 r4 9/9 통과. 새 rc 1 다섯 가지·target_pids 를 파트마다 도는 것은 docs/manual/04_KooRemapper 에 옮김(A228) · **12-23 사용자 「한동안 cae00 업데이트 없다 생각하고 미뤘던거 다 해」** — 미룬 고침을 모은 뒤 v145 를 굽는다(빌드·판정·SIF·헤드·Drive·메일 승인). A265·C22-PK1 합침. A215~A288 묶음(가지 a283)까지 싣는다. KooRemapper 는 5229ec13 그대로, 그쪽 다음 판은 v146 → **12-23 배포(main 4b22eb72, KooRemapper 5229ec13): 빌드 17:26 UTC rc 0(최저 가용 17.3 GB) · 컴파일본 판정 모두 통과(KMM·KCR 시험, study, REMAP 잇기, KAM 고침 여섯) · SIF a33febcf 판정 모두 통과, 헤드 v144 는 아는 불량 넷에서 실패 · 헤드 교체 19:02 UTC(백업 _backup_20261223_190248 = v144) · tar SmartTwinPreprocessor_20261224_v145 7d39794e. · Drive 19:09 UTC(원격 sha256 셋 모두 같음, 별칭 = v145)·메일 보냄. LS-DYNA 로는 안 돌림(라이선스)**
 
 ### 12-23 미룬 일 묶음 (사용자 「미뤘던거 다 해」)
@@ -376,7 +379,7 @@
 - [ ] W1 KCR 설계 연구 — 다 지은 덱을 받는 평가기 + 후보가 덱을 기다리는 상태 + 덱을 먹이는 명령(docs/design_study_20261212 checklist 끝 절·context-notes 끝 결정)
 - [ ] W2 KMM 충격·체인 — B47(DTI 원복)·B49(DampingSpring)·B50(DWI 충격체 높이)
 - [ ] W3 KMM 그 밖 — B46(셈한 속도 자릿수)·B36(LOW_DENSITY_FOAM 빈 칸)·B63(한 일이 없으면 rc 1)·A289·A290·A292·A281 의 🔴 글
-- [ ] W4 KAM — A291(메인)
+- [x] W4 KAM — A291(메인) + 하다가 찾은 A293·A294 (가지 w4, tests/test_v146_w4.py — 고치기 전 코드에서 실패하는 것 확인). 보드 하나인 덱의 출력은 A291 로는 바이트 같음, A293 은 직선 외곽의 STEP 이 바뀜(고침)
 - [ ] 합친 뒤 전체 회귀(tests/test_*.py) → 바뀐 출력 목록을 사용자에게 → 빌드·굽기 승인
 
 ## 합치기·배포

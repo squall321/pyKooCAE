@@ -2302,6 +2302,20 @@ class AISLayer():
         return newXVec, newYVec
     
 
+    def is_tessellated_arc(self, group):
+        """원호를 잘게 나눈 점들인가 — 점이 모두 한 원 위에 있고(반경의 5%), 변이 고르고(가장 긴 변이 가운데 값의 1.5배까지), 변 하나의 중심각이
+        35도 이하일 때만(12각형까지). 아니면 덱의 직선 그대로다. 직사각형·모따기한 패드(8각형)·대칭 사다리꼴도 꼭짓점이 한 원 위에 있어, 예전엔
+        이것도 원호로 바꿔 직사각형 보드가 활꼴이 되고 둥근 모서리 사이의 곧은 변이 부풀었다(rc 0, 미룬 일 A293)."""
+        if len(group) < 3:
+            return False
+        center, radius = self.calculate_circle_center_radius(group[0], group[len(group) // 2], group[-1])
+        if radius <= 0:
+            return False
+        if any(abs(math.hypot(p.X() - center[0], p.Y() - center[1]) - radius) > 0.05 * radius for p in group):
+            return False
+        chords = sorted(d for d in (group[i].Distance(group[i + 1]) for i in range(len(group) - 1)) if d > 1.e-9)
+        return chords[-1] <= 1.5 * chords[(len(chords) - 1) // 2] and chords[-1] <= 2.0 * radius * math.sin(math.radians(35.0 / 2.0))
+
     def create_closed_loop(self, xVec, yVec, zLoc):
         points = [gp_Pnt(x, y, zLoc) for x, y in zip(xVec, yVec)]
         if points[0].Distance(points[-1]) < 1.e-9:
@@ -2346,10 +2360,8 @@ class AISLayer():
                 radius = radiusList[i]
                 
                 dist = math.sqrt((center[0] - centerPrev[0])**2 + (center[1] - centerPrev[1])**2)
-                distLengthRatio = dist / (radius + radiusPrev)
-                radiusRatio = abs(radius-radiusPrev) / (radiusPrev+radius)
-                
-                if distLengthRatio < 0.05 and radiusRatio < 0.05:
+                # 반경 0 = 곧은 세 점(calculate_circle_center_radius) — 원호가 아니다. 예전엔 둘 잇따르면 0 으로 나눠 윤곽이 통째로 빠졌다
+                if radius > 0 and radiusPrev > 0 and dist < 0.05 * (radius + radiusPrev) and abs(radius-radiusPrev) < 0.05 * (radiusPrev+radius):
                     edgePoints[-1].append(points[i])
                 else:
                     edgePoints[-1].append(points[i])
@@ -2404,25 +2416,14 @@ class AISLayer():
             edgePoints = newMerged
 
         newEdgePoints = []
-        lastPoint = None
-        for i in range(len(edgePoints)):
-            if len(edgePoints[i]) < 3:
-                newPoints = []
-                for j in range(len(edgePoints[i])):
-                    newPoints.append(edgePoints[i][j])
-                newEdgePoints.append(newPoints)
+        for group in edgePoints:   # 묶음은 앞 묶음의 끝점에서 시작하고, 마지막 묶음은 points[-1] 에서 끝난다
+            if self.is_tessellated_arc(group):
+                newEdgePoints.append([group[0], group[len(group) // 2], group[-1]])
             else:
-                newPoints = []
-                newPoints.append(edgePoints[i][0])
-                numPoints = len(edgePoints[i])
-                centernum = numPoints // 2
-                newPoints.append(edgePoints[i][centernum])
-                newPoints.append(edgePoints[i][-1])
-                newEdgePoints.append(newPoints)
-                lastPoint = newPoints[-1]
-
-        newLastPoints = [lastPoint, newEdgePoints[0][0]]
-        newEdgePoints.append(newLastPoints)
+                for i in range(len(group) - 1):
+                    if group[i].Distance(group[i + 1]) > 1.e-9:
+                        newEdgePoints.append([group[i], group[i + 1]])
+        newEdgePoints.append([points[-1], points[0]])
 
         return newEdgePoints
     

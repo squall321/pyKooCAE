@@ -7,7 +7,11 @@
          ② 보드가 둘이면 판이 두 번, 첫 보드의 부품이 두 번 지어져 _total.step 에 겹쳐 들어가고, _pcb.stp·_unitfeature.txt 는 뒤 보드가 덮었다.
             패키지 번호도 보드끼리 섞였다(둘째 eda/data 에 없는 번호가 첫 보드 것을 집었다) → 보드마다 한 번, 둘째 보드부터 이름에 _board2
          판정은 zip 두 개로 끝까지 돌린 STEP 의 솔리드 부피·높이다
+  [A293] 직선(OS)뿐인 윤곽을 「꼭짓점이 한 원 위에 있으면 원호」 로 바꿔, 직사각형 보드·모따기한 패드가 활꼴이 됐다(rc 0). 한 변 위에 점이
+         잇따르면 0 으로 나눠 윤곽이 통째로 빠졌다 → 잘게 나눈 원호(변의 중심각 35도 이하)만 원호로. 판정은 다각형의 넓이다
 """
+import json
+import math
 import os
 import sys
 import tarfile
@@ -37,7 +41,7 @@ def ell(w, h):
     return "OB 0 0 I\nOS 0 {h}\nOS {a} {h}\nOS {a} {b}\nOS {w} {b}\nOS {w} 0\nOS 0 0\nOE\n".format(w=w, h=h, a=w / 2, b=h / 2)
 
 
-def board_files(w, h, pkgs, comps):
+def board_files(w, h, pkgs, comps, outline=None):
     """최소 ODB++ 한 벌 — 신호층 하나, ㄴ자 보드 w×h, 패키지 [(번호, 이름, 크기)], 윗면 부품 [(패키지 번호, x, y, 높이)] (모두 mm)."""
     eda = "UNITS=MM\n"
     for n, name, a in pkgs:
@@ -49,7 +53,7 @@ def board_files(w, h, pkgs, comps):
     return {
         "matrix/matrix": "STEP {\n   COL=1\n   NAME=PCB\n}\nLAYER {\n   ROW=1\n   CONTEXT=BOARD\n   TYPE=SIGNAL\n   NAME=TOP\n   POLARITY=POSITIVE\n"
                          "   START_NAME=\n   END_NAME=\n   OLD_NAME=\n}\n",
-        "steps/pcb/profile": "UNITS=MM\nS P 0\n" + ell(w, h) + "SE\n",
+        "steps/pcb/profile": "UNITS=MM\nS P 0\n" + (outline or ell(w, h)) + "SE\n",
         "steps/pcb/layers/top/features": "UNITS=MM\n",
         "steps/pcb/eda/data": eda + "#\n",
         "steps/pcb/layers/comp_+_top/components": comp + "#\n",
@@ -179,9 +183,82 @@ def t_tgz():
     check("절대 경로 .tgz 하나(예전에도 되던 꼴) — 종료 0·판 하나", rc == 0 and near(vols(box(d, "in_pcb.stp")), want_a), (rc, log[-900:]))
 
 
+OUTLINE_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.Layer import AISLayer, Layer
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepGProp import brepgprop
+from OCC.Core.TopExp import TopExp_Explorer
+from OCC.Core.TopAbs import TopAbs_FACE
+out = {}
+for name, p in json.loads(sys.argv[2]).items():
+    a, n = AISLayer(Layer("x", 0.1), 0.0), len(p)
+    p = p + [p[0]]
+    xs, ys = [[p[i][0], p[i + 1][0]] for i in range(n)], [[p[i][1], p[i + 1][1]] for i in range(n)]
+    with contextlib.redirect_stdout(io.StringIO()):
+        s = a.GetOBShape(xs, ys, 0.0, 1.0, [None] * n)
+    if s is None:
+        out[name] = None
+        continue
+    g = GProp_GProps()
+    brepgprop.VolumeProperties(s, g)
+    k, e = 0, TopExp_Explorer(s, TopAbs_FACE)
+    while e.More():
+        k += 1
+        e.Next()
+    out[name] = [abs(g.Mass()), k]
+print("RESULT " + json.dumps(out))
+"""
+
+
+def area(p):
+    return abs(sum(p[i][0] * p[(i + 1) % len(p)][1] - p[(i + 1) % len(p)][0] * p[i][1] for i in range(len(p)))) / 2
+
+
+def ring(n, r=5.0, a0=0.0, a1=360.0, cx=0.0, cy=0.0, last=False):
+    """중심각 a0~a1 을 n 변으로 나눈 점들(last 면 끝점까지)."""
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)))
+            for i in range(n + (1 if last else 0))]
+
+
+def t_outline():
+    print("[A293] 직선뿐인 윤곽 — 다각형 그대로")
+    c, w, h = 2.0, 10.0, 6.0
+    rounded = (ring(9, c, 180, 270, c, c, True) + ring(9, c, 270, 360, w - c, c, True) + ring(9, c, 0, 90, w - c, h - c, True)
+               + ring(9, c, 90, 180, c, h - c, True))
+    flat = {   # 이름 → 점(다각형 그대로여야 하는 것)
+        "직사각형": [(0, 0), (0, 6.5), (13.3, 6.5), (13.3, 0)],
+        "돌린 직사각형": [(0, 0), (3, 4), (-1, 7), (-4, 3)],
+        "모따기한 패드(8각형)": [(1, 0), (3, 0), (4, 1), (4, 3), (3, 4), (1, 4), (0, 3), (0, 1)],
+        "정삼각형": ring(3), "정육각형": ring(6), "정팔각형": ring(8),
+        "한 변 위에 점 셋": [(0, 0), (1, 0), (2, 0), (3, 0), (10, 0), (10, 5), (0, 5)],
+        "모든 변에 중점": [(0, 0), (5, 0), (10, 0), (10, 2), (10, 5), (5, 5), (0, 5), (0, 2)],
+        "모서리 바로 옆 점(실제 보드의 꼴)": [(33.99, -4.38), (33.99, -3.61), (34.19, -3.61), (34.19, -3.625), (34.19, -4.38)],
+        "대칭 사다리꼴": [(0, 0), (10, 0), (9.7, 1), (0.3, 1)],
+        "ㄴ자": [(0, 0), (0, 10), (10, 10), (10, 5), (20, 5), (20, 0)],
+    }
+    arcs = {"36각형(원)": ring(36), "모서리를 10도씩 나눈 둥근 직사각형": rounded}   # 잘게 나눈 원호 — 예전처럼 원호로 잇는다
+    rc, got, log = K7.child(OUTLINE_CHILD, json.dumps({**flat, **arcs}))
+    got = got or {}
+    for name, p in flat.items():
+        g = got.get(name)
+        check("%s — 넓이가 다각형과 같다(%.4f)" % (name, area(p)), g is not None and abs(g[0] - area(p)) < 1e-6 * area(p), (g, log[-300:]))
+    g = got.get("36각형(원)")
+    check("36각형 — 원호로 잇는다(옆면 2, 넓이는 원과 36각형 사이)", g is not None and g[1] == 4 and area(arcs["36각형(원)"]) < g[0] < math.pi * 25 + 1e-6, g)
+    g, exact = got.get("모서리를 10도씩 나눈 둥근 직사각형"), w * h - (4 - math.pi) * c * c
+    check("둥근 직사각형 — 모서리를 원호로 이어 면이 준다(42 → 18 이하), 넓이 %.4f 와 0.2%% 안" % exact, g is not None and g[1] <= 18 and
+          abs(g[0] - exact) < 2e-3 * exact, g)
+    b = board_files(13.3, 6.5, [], [], "OB 0 0 I\nOS 13.3 0\nOS 13.3 6.5\nOS 0 6.5\nOS 0 0\nOE\n")
+    d, rc, log = run("rect", odb("r.zip", 0.0, "1e-3") + "*End\n", {"r.zip": b})
+    s = box(d, "in_pcb.stp")
+    check("PBA 끝까지 — 직사각형 보드의 _pcb.stp 가 13.3×6.5×1", rc == 0 and s is not None and near(vols(s), [86.45]) and
+          all(abs(x - y) < 1e-6 for x, y in zip(s["min"] + s["max"], [0, 0, 0, 13.3, 6.5, 1.0])), (rc, s))
+
+
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    for t in (t_two, t_export, t_missing, t_tgz):
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline):
         t()
     print()
     if FAILS:
