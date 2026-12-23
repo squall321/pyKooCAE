@@ -80,16 +80,16 @@ def scen10(tmp):
 
 
 def fake_batch_kmm(tmp):
-    """batch_koomeshmodifier 의 가짜 KMM — .done 은 시험이 미리 만들어 두어 바로 끝난다."""
+    """batch_koomeshmodifier 의 가짜 KMM 실행 파일 — 돌지 않는다(.done 은 아래 가짜 Popen 이 만든다)."""
     p = os.path.join(tmp, "fake_batch_kmm.py")
     Path(p).write_text(f"#!{sys.executable}\n# 가짜 batch KMM — 아무것도 하지 않고 끝난다\n", encoding="utf-8")
     os.chmod(p, 0o755)
     return p
 
 
-def prepared(tag, table=True, schedule=UNSET, batch=False, done=True):
+def prepared(tag, table=True, schedule=UNSET, batch=False):
     """scen10 을 Designer 로 prepare 한 뒤 runner_config 에 표(scenario.doe_endtim ← ENDTIM)·environment.schedule·batch 를
-    넣는다 → (임시 폴더, runner_config 경로). time_limit 은 01:00:00 이다. batch 에서 done=False 면 .done 을 만들지 않는다."""
+    넣는다 → (임시 폴더, runner_config 경로). time_limit 은 01:00:00 이다."""
     tmp = os.path.realpath(EPT.new_tmp(f"sched_{tag}_"))
     EPT.designer_prepare(tmp, scen10(tmp))
     rc_path = os.path.join(tmp, "runner_config.json")
@@ -100,13 +100,9 @@ def prepared(tag, table=True, schedule=UNSET, batch=False, done=True):
         rc["scenario"]["doe_endtim"] = {str(d): {"1": e} for d, e in ENDTIM.items()}
     if schedule is not UNSET:
         rc["environment"]["schedule"] = schedule
-    if batch:   # .done 을 모두 미리 만들어 두면 첫 폴링에서 모두 보인다 — 그 안의 순서만 본다
+    if batch:
         rc["scenario"]["batch_koomeshmodifier"] = True
         rc["environment"]["koomeshmodifier_path"] = fake_batch_kmm(tmp)
-        for d in (ENDTIM if done else ()):
-            run = os.path.join(rc["project"]["output_dir"], "pregenerated", f"Run_{d}")
-            os.makedirs(run, exist_ok=True)
-            Path(run, ".done").write_text("", encoding="utf-8")
     with open(rc_path, "w", encoding="utf-8") as f:
         json.dump(rc, f, indent=1)
     return tmp, rc_path
@@ -151,6 +147,15 @@ class FakeKmmProc:
 
     def wait(self):
         return self.poll()
+
+
+class FakeKmmProcReady(FakeKmmProc):
+    """띄우자마자 Run_N/.done 을 모두 만드는 batch KMM — 첫 폴링에서 모두 함께 보인다(그 안의 순서만 본다). submit 이 KMM 을 띄우기
+    전에 남은 .done 을 지우므로(A275) 시험이 미리 만들어 둘 수 없다."""
+
+    def __init__(self, cmd, cwd=None, **kw):
+        super().__init__(cmd, cwd, **kw)
+        self.poll()
 
 
 def call(fn, args, tmp, first, fail_first=False, popen=None):
@@ -222,7 +227,7 @@ def off_case(kcr, path, tag):
     if path.startswith("rerun"):
         run_submit(kcr, rc)
         return tmp, run_rerun(kcr, tmp, sequential=path == "rerun_sequential", nodes=8)
-    return tmp, run_submit(kcr, rc, sequential=path == "sequential", nodes=8)
+    return tmp, run_submit(kcr, rc, sequential=path == "sequential", nodes=8, popen=FakeKmmProcReady if path == "batch" else None)
 
 
 def off_digests(kcr):
@@ -504,19 +509,19 @@ def test_rerun(kcr):
 def test_batch(kcr):
     print("[4] batch_koomeshmodifier — 함께 보인 .done 은 긴 것부터 낸다")
     tmp, rc = prepared("on_batch", batch=True)
-    res = run_submit(kcr, rc)
+    res = run_submit(kcr, rc, popen=FakeKmmProcReady)
     got = [doe_of(s) for s in res["order"]]
     check(f"sbatch 순서 = 긴 것부터 {LPT}", got == LPT, str(got))
     check("스크립트는 --skip-koomeshmodifier --pregenerated-dir · schedule.json mode submit",
           all("--skip-koomeshmodifier --pregenerated-dir" in v for k, v in res["files"].items() if k.startswith("run_doe_"))
           and (plan_of(res) or {}).get("order") == LPT, res["out"][-300:])
-    tmp2, rc2 = prepared("on_batch_late", batch=True, done=False)
+    tmp2, rc2 = prepared("on_batch_late", batch=True)
     res2 = run_submit(kcr, rc2, popen=FakeKmmProc)
     check(f"KMM 이 끝난 뒤 한 번 더 확인해 내는 DOE 도 긴 것부터 {LPT}",
           [doe_of(s) for s in res2["order"]] == LPT and "KooMeshModifier 종료 (exit code: 0)" in res2["out"],
           f"{res2['order']} {res2['out'][-300:]}")
     tmp3, rc3 = prepared("on_batch_seq", batch=True)
-    res3 = run_submit(kcr, rc3, sequential=True, nodes=4)
+    res3 = run_submit(kcr, rc3, popen=FakeKmmProcReady, sequential=True, nodes=4)
     p3 = plan_of(res3)
     check("batch + --sequential → batch 가 이긴다: schedule.json mode submit·칸 없음·DOE 잡 긴 것부터·⚠️ 없음·요약 'across 4 nodes'",
           p3 is not None and p3["mode"] == "submit" and "lanes" not in p3 and [doe_of(s) for s in res3["order"]] == LPT

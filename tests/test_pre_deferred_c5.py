@@ -454,7 +454,7 @@ def submit_paths(env=None, fake_factory=None, only=None):
         record(name, tmp, out, code, rec, cum_files(tmp))
 
     if want("batch"):
-        tmp, rc = cum_campaign("g_batch", env, batch=True, done=False)
+        tmp, rc = cum_campaign("g_batch", env, batch=True)
         rec = Rec(fake(1001))
         out, code = kcall(kcr.cmd_submit, submit_args(rc), rec)
         record("batch", tmp, out, code, rec, cum_files(tmp))

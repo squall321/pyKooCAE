@@ -31,6 +31,8 @@
   [A277] kill_dyna.sh 가 노드 목록을 쉼표로 먼저 잘라 'node[001,003]' 을 'node[001'·'003]' 으로 봤다(라이선스 회수·프로세스 정리에서 빠짐),
          scontrol 이 없으면 압축 표기를 그대로 노드 이름으로 썼다(도는 잡의 홀드를 회수 대상으로 볼 수 있다), 'None assigned' 의 assigned 를
          노드로 셌다. 판정: 가짜 squeue·sacct·lstc_qrun·ssh 로 --dry-run 과 실제 갈래(가짜 lstc_qkill·ssh)가 고른 대상
+  [A275] 배치 submit 을 다시 하면 앞 실행의 pregenerated/Run_N/.done 을 보고 새 덱이 나오기 전에(옛 덱으로) 냈다. 판정: 늦게 쓰는 가짜 KMM 으로
+         다시 submit 할 때 sbatch 마다 그때 덱이 새것인가
 """
 import json
 import os
@@ -740,7 +742,24 @@ def test_a277():
           f"{lic} {proc}")
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277}
+# ══ [A275]·[A274] 배치 사전 생성 — 옛 .done · 끝 코드 ═════════════════════════════════════════════════════════
+def test_a275():
+    print("[A275] 배치 submit 을 다시 할 때 앞 실행의 .done 으로 옛 덱을 내지 않는다")
+    d, rcp = batch_campaign("a275")
+    deck = {"D23_DECK": str(d / "output/pregenerated/Run_{}/DropSet.k")}
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_TAG=" 첫덱", **deck)
+    first = (log / "deck_at_sbatch.txt").read_text().split()
+    p2, log2 = batch_submit(CODE, d, rcp, D23_KMM_TAG=" 새덱", D23_KMM_SLOW=5, **deck)
+    at = (log2 / "deck_at_sbatch.txt").read_text().split()
+    check("(1) KMM 이 덱을 5 초 뒤에 쓰는 둘째 submit — sbatch 셋 모두 그때 덱이 새것(옛 .done 이 아니라 이번 것을 본다)",
+          p.returncode == p2.returncode == 0 and first == ["첫덱"] * 3 and at == ["새덱"] * 3, f"{first} {at} {p2.stdout[-500:]}")
+    p3, log3 = batch_submit(CODE, d, rcp, D23_KMM_RC=1, **deck)
+    left = sorted(x.name for x in (d / "output/pregenerated").glob("Run_*/DropSet.k"))
+    check("(2) 셋째 submit 의 KMM 이 덱을 쓰기 전에 죽으면 옛 덱으로 한 건도 내지 않는다 · 옛 덱 파일은 지우지 않는다",
+          not calls(log3, "sbatch") and len(left) == 3, f"{len(calls(log3, 'sbatch'))} {left} {p3.stdout[-400:]}")
+
+
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275}
 
 
 def main():

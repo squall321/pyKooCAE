@@ -2888,6 +2888,9 @@ exit $EXIT_CODE
 
         koomesh_log = slurm_dir / "batch_koomeshmodifier.log"
         koomesh_logf = open(koomesh_log, 'w', encoding='utf-8')
+        # A275 — 앞 submit 이 남긴 .done 을 지운다(덱은 그대로). 남으면 이번 KMM 이 덱을 다시 쓰기도 전에 옛 덱으로 낸다
+        for d in range(1, doe_count + 1):
+            Path(pregenerated_dir, f"Run_{d}", ".done").unlink(missing_ok=True)
         proc = subprocess.Popen(
             koomesh_cmd,
             cwd=pregenerated_dir,
