@@ -11,8 +11,9 @@
   - 가짜 잡은 sbatch 가 떼어 낸 프로세스다. 지연 뒤 후보 덱에서 셸 두께(SECID 4 T1)와 기저 절점(2243 y)을 읽어 닫힌 식 KPI 를 쓴다
     (simulation_index·Output/d3hsp·Output/report/report.brief.json). 그래서 KPI 가 후보 값과 맞으면 덱이 값을 실어 날랐다는 뜻이다.
 
-  [SPEC]   만들 때 검사 — 상대 경로·cad_op·다른 owner·기저 없는 morph_basis·postprocess 없는 틀·모르는 칸·KPI 이름·받지 않는 mode 는
+  [SPEC]   만들 때 검사 — 상대 경로·cad_op·다른 owner·기저 없는 morph_basis·postprocess 없는 틀·deep 을 따로 내는 틀·모르는 칸·KPI 이름·받지 않는 mode 는
            bad_spec, 설정이 모자란 kmm_recipe_kcr(PK-RL4 — tests/test_design_study_pkrl4.py)도 bad_spec
+  [ITER]   study run --iterations N 이 딱 N 개만 평가하고 멈춘다(A266)
   [LOOP]   lhs(none)·bo 한 바퀴 — 후보 3(묶음 2)·DOE 2. KPI = 후보 값의 닫힌 식(런 사이 극값 — DOE 2 쪽)·제약 판정,
            sbatch 수 = 후보 × DOE, core_h = sacct CPUTimeRAW, 평가마다 런 둘·phase harvested, deck_variants 부르기 = 묶음 수
   [FAIL]   deck_variants 거절(기저 valid 밖)·런 실패(Error termination)는 failed·why 로 남고 연구는 예산까지 잇는다. 사전 검사 거절은
@@ -340,6 +341,9 @@ def test_spec():
     tpl.pop("postprocess")
     bad("postprocess 가 없는 시나리오 틀(deep KPI 를 못 뽑음)", kcr_spec(scenario=tpl))
     tpl = json.loads(json.dumps(e["tpl"]))
+    tpl["postprocess"]["auto_deep_mode"] = "separate_job"
+    bad("deep 을 따로 내는 시나리오 틀(auto_deep_mode separate_job — 거둘 때 deep 이 안 끝났을 수 있다)", kcr_spec(scenario=tpl))
+    tpl = json.loads(json.dumps(e["tpl"]))
     tpl["mode"] = "part_validation"
     bad("받지 않는 시나리오 mode(part_validation)", kcr_spec(scenario=tpl))
     bad("모르는 평가기 칸", kcr_spec(poll_sec=1))
@@ -413,6 +417,19 @@ def test_loop():
         NUMBERS.setdefault("loop_seconds", {})[tag] = round(time.time() - t0, 1)
         _loop_checks(tag, d, out, want)
         LOOP_DIRS[tag] = d
+
+
+# ── [ITER] ──────────────────────────────────────────────────────────────────
+def test_iterations():
+    print("[ITER]")
+    for batch, its in ((1, 1), (1, 2), (2, 3)):      # 거둔 걸음에서 다음 묶음을 낼 때 방금 적은 수를 빼지 않으면 하나 더 돈다
+        d = new_dir(f"iter_{batch}_{its}_")
+        SC().study_create(d, kcr_spec(budget=6, batch=batch))
+        out = SC().study_run(d, iterations=its)
+        n = len(eval_lines(d))
+        check(f"study run --iterations {its}(batch {batch}) → 딱 {its} 개 평가·멈춘 까닭 iterations",
+              out.get("evaluated") == its == n and out.get("stopped") == "iterations"
+              and len(sbatch_lines(d)) == 2 * its, (out, n, len(sbatch_lines(d))))
 
 
 # ── [FAIL] ──────────────────────────────────────────────────────────────────
@@ -617,7 +634,7 @@ def test_safe():
     check("SLURM_JOB_ID 가 없다", "SLURM_JOB_ID" not in os.environ)
 
 
-TESTS = {"SPEC": test_spec, "LOOP": test_loop, "FAIL": test_fail, "RESUME": test_resume, "FP": test_fp, "SIZE": test_size,
+TESTS = {"SPEC": test_spec, "ITER": test_iterations, "LOOP": test_loop, "FAIL": test_fail, "RESUME": test_resume, "FP": test_fp, "SIZE": test_size,
          "SAFE": test_safe}
 
 

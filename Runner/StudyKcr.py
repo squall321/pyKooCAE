@@ -76,6 +76,8 @@ def template_problems(tpl, kpi_axes):
     pp = tpl.get("postprocess") or {}
     if any(a != "mass_g" for a in kpi_axes) and not (isinstance(pp, dict) and pp.get("enabled") and pp.get("auto_deep", True)):
         out.append("시나리오 틀에 postprocess.enabled true(auto_deep)가 없다 — 런마다 deep 산출이 없으면 KPI 를 못 뽑는다")
+    elif isinstance(pp, dict) and str(pp.get("auto_deep_mode", "inline")).lower() == "separate_job":
+        out.append("시나리오 틀의 postprocess.auto_deep_mode separate_job 은 받지 않는다 — deep 잡이 끝나기 전에 거두면 KPI 가 비어 실패가 된다(inline 으로)")
     return out
 
 

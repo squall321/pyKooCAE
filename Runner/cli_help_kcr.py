@@ -242,7 +242,7 @@ TOPICS = [
         '  dynaforge_kcr   {"deck": 기준 덱, "bases": [기저 머리], "scenario": KCR 시나리오 틀(파일|객체), "batch": 1, "submit_args": [],',
         '                  "kooremapper": 바이너리|[명령], "poll_s": 60, "timeout_h": 72} — 경로는 절대 경로, 변수는 morph_basis·deck_param 만',
         "                  후보 묶음 → deck_variants 한 번 → 후보마다 <연구>/evals/<id> KCR 캠페인(prepare·submit) → 기다림 → deep KPI → 원장",
-        "                  틀은 postprocess.enabled 여야 한다. 값 지문 ≠ 후보 id 면 그 후보 실패. 끊겨도 낸 잡을 다시 내지 않고 잇는다(status inflight)",
+        "                  틀은 postprocess.enabled·auto_deep_mode inline. 값 지문 ≠ 후보 id 면 그 후보 실패. 끊겨도 낸 잡을 다시 내지 않고 잇는다(status inflight)",
         "                  체계 오류 deck_build·kcr_unavailable·submit_failed 는 원장에 쓰지 않고 멈춘다 — 고친 뒤 run 을 다시 부르면 잇는다",
         '  kmm_recipe_kcr  위 칸 + {"recipe": 이름, "version": 판, "params": {고정 매개변수: 값}, "recipes_dir": 등록소, "koomeshmodifier": 바이너리|[명령]}',
         "                  변수 {\"owner\": \"pykoocae\", \"kind\": \"deck_param\", \"param\": 레시피 매개변수} — 후보마다 *Recipe 로 덱을 짓고 KCR 로 잇는다",

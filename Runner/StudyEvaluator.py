@@ -565,7 +565,7 @@ def advance(ledger, ev, defn, n=None, total=None):
     if n is not None:
         room = min(room, n)
     if total is not None:
-        room = min(room, total - len(fly))
+        room = min(room, total - r["told"] - len(fly))   # 이 걸음에서 방금 적은 수도 뺀다
     if st.exhausted():
         r["stopped"] = None if fly else "budget"
     elif room <= 0:

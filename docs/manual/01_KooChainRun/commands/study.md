@@ -104,7 +104,7 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 |---|---|
 | `deck` | 기준 덱(절대 경로) |
 | `bases` | `morph_basis` 변수의 기저 머리(hwax-morph-basis — 머리의 `variable` 이 변수 이름) 목록. 기본 `[]` |
-| `scenario` | KCR 시나리오 틀(절대 경로 파일 또는 객체). 후보마다 `scenarios[].template` = 후보 덱, `base_dir` = 캠페인 폴더, `project_name` = `<틀 이름>_<후보 id>`. deep KPI 를 뽑으려면 `postprocess.enabled`(auto_deep)가 켜져 있어야 한다. 틀 안 다른 파일 자리는 절대 경로로(캠페인 폴더 기준으로 풀린다) |
+| `scenario` | KCR 시나리오 틀(절대 경로 파일 또는 객체). 후보마다 `scenarios[].template` = 후보 덱, `base_dir` = 캠페인 폴더, `project_name` = `<틀 이름>_<후보 id>`. deep KPI 를 뽑으려면 `postprocess.enabled`(auto_deep)가 켜져 있어야 하고, `auto_deep_mode` 는 `inline` 이어야 한다(`separate_job` 은 deep 이 끝나기 전에 거둘 수 있어 bad_spec). 틀 안 다른 파일 자리는 절대 경로로(캠페인 폴더 기준으로 풀린다) |
 | `batch` | 한 번에 짓고 내는 후보 수(기본 1) |
 | `submit_args` | `KooChainRun submit runner_config.json --mode cumulative` 뒤에 더할 인자(기본 없음) |
 | `kooremapper` | KooRemapper 바이너리 경로 또는 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","/opt/kooremapper/bin/KooRemapper"]`). 기본 PathResolver.find_kooremapper |
@@ -231,7 +231,7 @@ KMM 레시피(MCP 등록소의 판 — `*Recipe,<이름>,<판>`)의 매개변수
 - 잡을 낸 뒤 실패한 평가(시간 초과 · 일부만 낸 제출 · 거두다 난 예외)도 그때까지 쓴 만큼을 적는다. 그 뒤에 도는 잡이 더 쓴 몫은 원장에 없으므로 `why` 의
   `KooChainRun stop` 으로 세운다. 덱이 거절된 평가는 낸 잡이 없어 0 이고 `core_h_from` 이 없다.
 - `est:wall` 은 런 앞뒤(KMM 덱 짓기 · 시작 지연 · 결과 복사)와 다시 돈 잡의 앞 시도를 빼므로 적게 잡힌다. 2-pass 열응력(THERM)은 `provenance.json` 을 남기지 않아 `est:median` 으로 간다.
-- 후처리를 따로 내는 잡(`postprocess.auto_deep_mode` `separate_job`)은 `jobs.json` 에 없어 세지 않는다.
+- 후처리를 따로 내는 잡(`postprocess.auto_deep_mode` `separate_job` — deep KPI 를 뽑지 않는 연구만 받는다)은 `jobs.json` 에 없어 세지 않는다.
 - **예산은 끝난 평가로만 센다.** 도는 후보 몫은 예산이 다한 뒤에도 돌아, 많게는 동시 한도(`settings.max_inflight`, 기본 `batch`) × 평가 하나만큼 넘친다. 첫 평가가 끝나기 전에
   쓸 어림은 넣지 않았다 — 가진 것이 Slurm 위끝(`time_limit` × 코어 × DOE 수)뿐이라 실제 쓴 시간을 말해 주지 않는다. 처음에는 `study tick --n 1` 로 하나를 재어 보는 것이 낫다.
 - `runs[].provenance_sha256` 은 `<ref>/provenance.json`(런이 읽은 runner_config · 덱 · SIF 의 지문, 잡 번호, 시각 — `KooChainRun provenance <런 폴더>`)의 sha256 이다. 기록이 없으면 null.
