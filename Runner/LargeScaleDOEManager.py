@@ -83,7 +83,8 @@ class LargeScaleDOEManager:
     """대규모 DOE 관리자"""
 
     def __init__(self, runner_config_path: str, data_root: str = "/data",
-                 nodes: int = 1, jobs_per_node: int = 1, ncpu_per_job: int = 16, time_limit: Optional[str] = None):
+                 nodes: int = 1, jobs_per_node: int = 1, ncpu_per_job: int = 16, time_limit: Optional[str] = None,
+                 partition: Optional[str] = None, memory: Optional[str] = None):
         """
         Parameters:
             runner_config_path: runner_config.json 경로
@@ -92,6 +93,8 @@ class LargeScaleDOEManager:
             jobs_per_node: 노드당 동시 실행 Job 수 (기본: 1)
             ncpu_per_job: 각 Job이 사용할 CPU 수 (기본: 16)
             time_limit: 배열 작업 --time(Slurm 시간 글) — 주면 environment.timeout 대신 (기본: None = environment.timeout)
+            partition: 배열 작업 --partition — 주면 environment.partition 대신 (기본: None = environment.partition)
+            memory: 배열 작업 --mem — 주면 environment.memory 대신 (기본: None = environment.memory)
         """
         with open(runner_config_path, 'r', encoding='utf-8') as f:
             self.runner_config = json.load(f)
@@ -116,8 +119,9 @@ class LargeScaleDOEManager:
         self.total_concurrent_jobs = nodes * jobs_per_node
 
         # Slurm 기본 설정 (환경에서 override 가능)
-        self.partition = self.environment.get("partition", "normal")
-        self.memory = self.environment.get("memory", "64G")
+        self.partition = partition if partition is not None else self.environment.get("partition", "normal")
+        self.memory = memory if memory is not None else self.environment.get("memory", "64G")
+        self.cli_partition, self.cli_memory = partition, memory   # submit --partition·--memory 로 준 값(못 낸 단계 기록용, A273)
         self.timeout = self.environment.get("timeout", 7200)
         self.time_limit = time_limit   # submit --time-limit(Slurm 시간 글) — 주면 배열 --time 에서 environment.timeout 을 이긴다(A232)
 

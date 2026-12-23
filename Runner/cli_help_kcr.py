@@ -91,7 +91,7 @@ TOPICS = [
         "  additional_files / _dirs  stage-in 때 실행 폴더에 함께 복사할 파일·폴더(모델 폴더 기준 glob — 생성 덱 폴더에 없는 include)",
         "  ncpu                      잡 코어 수 — submit 의 #SBATCH --ntasks(--ncpu-per-job > ncpu > 16). 잡 안 러너의 LS-DYNA ncpu=·-np 도",
         "                            그 값(Slurm 이 주는 SLURM_NTASKS — 예전엔 ncpu 가 없으면 32 로 받은 코어보다 많이 썼다). 잡 밖은 ncpu > 32",
-        "  memory / lsdyna_memory / partition",
+        "  memory / lsdyna_memory / partition   submit --memory·--partition 을 주면 그 값이 앞선다(누적·large-scale 모두)",
         "  nodes_per_job             잡 하나의 노드 수 (정수, 기본 1). 2 이상이면 ncpu 는 노드당 코어 수이고 랭크는 ncpu × 노드 수다. large-scale",
         "                            배열과 누적 submit(DOE 잡·--sequential 칸·rerun --sequential)이 노드를 그만큼 받는다. 누적은",
         "                            mpi_enabled: true 를 함께 줄 때만(아니면 ⚠️ 뒤 노드 1)이고, 노드 로컬 실행 폴더(use_local_scratch) 대신 공유",

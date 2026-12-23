@@ -1969,6 +1969,10 @@ def _submit_large_scale(args, config_path):
     print(f"Total parallel: {args.nodes * args.jobs_per_node}")
     if args.time_limit is not None:   # A232 — 준 값이 단계 배열 --time 에서 environment.timeout(초)을 이긴다
         print(f"Time limit:     {args.time_limit} (단계 배열 작업 하나의 --time — environment.timeout 대신)")
+    if args.partition is not None:   # A273 — 준 값이 environment 를 이긴다(예전엔 받고도 쓰지 않았다)
+        print(f"Partition:      {args.partition} (environment.partition 대신)")
+    if args.memory is not None:
+        print(f"Memory:         {args.memory} (environment.memory 대신)")
     print()
 
     manager = None
@@ -1979,7 +1983,9 @@ def _submit_large_scale(args, config_path):
             nodes=args.nodes,
             jobs_per_node=args.jobs_per_node,
             ncpu_per_job=ncpu,
-            time_limit=args.time_limit
+            time_limit=args.time_limit,
+            partition=args.partition,
+            memory=args.memory
         )
         # A199 — 단계 배열 sbatch 가 될 때마다 낸 배열을 jobs.json 에(뒤에서 Ctrl-C·터미널 끊김이 와도 stop·rerun 이 찾는다)
         manager.on_array_submitted = lambda: _write_large_scale_jobs(manager, config_path)
@@ -2073,7 +2079,7 @@ def _write_large_scale_jobs(manager, config_path, unsubmitted=None):
 
 def _ls_unsubmitted_record(manager, config_path):
     """A177 — 못 낸 단계를 rerun 이 처음 submit 과 같은 설정으로 다시 만들 자리: 처음 못 낸 단계·단계 수·노드 수·노드당 수·ncpu·
-    data_root(절대)·runner_config sha256(--time-limit 를 줬으면 그 값도 — A232). 못 낸 단계가 첫 시나리오가 아니면 None(rerun 은 첫 시나리오만 본다 — 예전 그대로)."""
+    data_root(절대)·runner_config sha256(--time-limit·--partition·--memory 를 줬으면 그 값도 — A232·A273). 못 낸 단계가 첫 시나리오가 아니면 None(rerun 은 첫 시나리오만 본다 — 예전 그대로)."""
     import hashlib
     f = manager.submit_failure or {}
     first = (manager.scenarios or [{}])[0].get("scenario_id")
@@ -2086,7 +2092,8 @@ def _ls_unsubmitted_record(manager, config_path):
     return {"scenario_id": first, "from_step": f["step"], "steps_total": f["steps_total"], "nodes": manager.nodes,
             "jobs_per_node": manager.jobs_per_node, "ncpu_per_job": manager.ncpu_per_job,
             "data_root": os.path.abspath(manager.data_root), "config_sha256": sha,
-            **({"time_limit": manager.time_limit} if manager.time_limit is not None else {})}
+            **{k: v for k, v in (("time_limit", manager.time_limit), ("partition", manager.cli_partition),
+                                 ("memory", manager.cli_memory)) if v is not None}}
 
 
 def _ls_prepare_unsubmitted(jobs, unsub, step, cache):
@@ -2106,7 +2113,8 @@ def _ls_prepare_unsubmitted(jobs, unsub, step, cache):
         from Runner.LargeScaleDOEManager import LargeScaleDOEManager
         m = LargeScaleDOEManager(cfg, data_root=unsub["data_root"], nodes=int(unsub["nodes"]),
                                  jobs_per_node=int(unsub["jobs_per_node"]), ncpu_per_job=int(unsub["ncpu_per_job"]),
-                                 time_limit=unsub.get("time_limit"))
+                                 time_limit=unsub.get("time_limit"), partition=unsub.get("partition"),
+                                 memory=unsub.get("memory"))
         cache.update(manager=m, scenario=next((s for s in m.scenarios if s.get("scenario_id") == unsub.get("scenario_id")), None))
     if cache["scenario"] is None:
         return None, f"🔴 runner_config 에 시나리오 {unsub.get('scenario_id')} 가 없어 처음 submit 에서 못 낸 단계를 만들 수 없다"

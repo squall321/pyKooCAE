@@ -51,6 +51,7 @@
 
 - `--memory`: `args.memory or env["memory"] or "64G"` (`KooChainRun:1191`)
 - `--partition`: `args.partition if args.partition is not None else env.get("partition", "normal")`
+- `--mode large-scale` 도 `--partition`·`--memory` 를 주면 단계 배열의 `#SBATCH --partition`·`--mem` 이 그 값이다(2026-12-23 A273 — 예전엔 받고도 쓰지 않고 `environment` 값으로 냈다). 종료 시간 표 배율을 자를 파티션 최대도 준 파티션으로 묻고, 못 낸 단계를 `rerun` 이 낼 때도 같은 값이다(`jobs.json` 의 `unsubmitted.partition`·`memory` — 줬을 때만). 주지 않으면 예전 그대로다
 - `--time-limit`: `args.time_limit if args.time_limit is not None else env.get("time_limit", "24:00:00")`. `--mode large-scale` 에서는 이 값이 단계 배열의 `--time` 에서 `environment.timeout`(초, 기본 7200)을 이긴다(2026-12-23 A232 — 예전엔 받고도 쓰지 않았다). `environment.time_limit` 은 large-scale 이 읽지 않는다(DOE 당 예산이라 단계 작업 하나의 제한인 `timeout` 과 뜻이 다르다). 종료 시간 표가 있으면 누적 submit 처럼 배율을 곱하고 파티션 최대에서 자르며, 없으면 준 글 그대로 들어간다. 못 낸 단계를 `rerun` 이 낼 때도 같은 값이다(`jobs.json` 의 `unsubmitted.time_limit`)
 - `--ncpu-per-job`: `None`이면 `env["ncpu"]`, 없으면 `16` (`KooChainRun:1218`). 이렇게 정한 값이 잡 스크립트의 `#SBATCH --ntasks` 가 되고, 잡 안 러너(`KooChainRun run`)는 Slurm 이 준 `SLURM_NTASKS` 를 LS-DYNA `ncpu=`·`-np` 로 쓴다 — 잡 스크립트가 `KCR_JOB_SCRIPT` 를 내보내는 KooChainRun 잡일 때만(2026-12-12 A218). 예전엔 러너가 `environment.ncpu` > 32 를 따로 읽어, `ncpu` 가 없으면 16 코어를 받은 잡이 LS-DYNA 를 32 로 돌렸고 `--ncpu-per-job` 은 러너에 가지 않았다(과할당). 잡 스크립트·runner_config 바이트는 그대로라 이미 낸 캠페인의 `rerun`(옛 `run_doe_*.sh` 를 다시 냄)도 새 러너면 맞춰 돈다. large-scale 은 예전부터 이 값을 `--ntasks`·LS-DYNA 둘 다에 썼다
 

@@ -34,6 +34,8 @@
   [A275] 배치 submit 을 다시 하면 앞 실행의 pregenerated/Run_N/.done 을 보고 새 덱이 나오기 전에(옛 덱으로) 냈다. 판정: 늦게 쓰는 가짜 KMM 으로
          다시 submit 할 때 sbatch 마다 그때 덱이 새것인가
   [A274] 배치 KMM 이 덱을 다 만들지 못해 DOE 잡을 덜 냈는데 submit 종료 0 → 누적 submit 의 다른 길처럼 하나라도 못 내면 🔴 종료 1
+  [A273] submit --mode large-scale 이 --partition·--memory 도 받고 쓰지 않았다 → 준 값이 environment 를 이긴다(단계 배열·못 낸 단계의 rerun·
+         종합 리포트 잡 아님)
 """
 import json
 import os
@@ -788,7 +790,45 @@ def test_a274():
     check("(4) 모두 내면 예전처럼 종료 0 · 🔴 없음", p.returncode == 0 and len(calls(log, "sbatch")) == 3 and "🔴" not in p.stdout, p.stdout[-400:])
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274}
+# ══ [A273]·[A276] large-scale — --partition·--memory · scratch_run + 다중 노드 ═══════════════════════════════════
+def test_a273():
+    print("[A273] submit --mode large-scale --partition·--memory → 단계 배열의 #SBATCH")
+    pm = lambda log: [(directives(s).get("partition"), directives(s).get("mem")) for s in sent(log)]  # noqa: E731
+    envv = {"partition": "normal", "memory": "64G"}
+    d, rcp = drop_campaign(new_dir("a273"), steps=2, env=envv)
+    p, log = ls_submit(CODE, d, rcp, "--partition", "long", "--memory", "8G")
+    check("(1) --partition long --memory 8G → 두 단계 배열의 --partition=long·--mem=8G(environment 를 이긴다) · 화면에도",
+          p.returncode == 0 and pm(log) == [("long", "8G")] * 2 and "long" in p.stdout and "8G" in p.stdout, f"{p.returncode} {pm(log)}")
+    d, rcp = drop_campaign(new_dir("a273_one"), steps=2, env=envv)
+    p, log = ls_submit(CODE, d, rcp, "--partition", "long", "--time-limit", "10:00:00")
+    asked = [c[c.index("-p") + 1] for c in calls(log, "sinfo") if "%l" in c and "-p" in c]
+    check("(2) 하나만 주면 다른 것은 environment 그대로 · 시간 제한의 파티션 최대도 준 파티션으로 묻는다",
+          pm(log) == [("long", "64G")] * 2 and set(asked) <= {"long"}, f"{pm(log)} {asked}")
+    d, rcp = drop_campaign(new_dir("a273_rr"), steps=2, env=envv)
+    p, log = ls_submit(CODE, d, rcp, "--partition", "long", "--memory", "8G", D23_SBATCH_FAIL="2")
+    for t in range(2):
+        s = d / "data" / "D23" / f"runid_{t:05d}" / "Step001"
+        s.mkdir(parents=True, exist_ok=True)
+        (s / ".lock").write_text('{"exit_code": 0}\n')
+    log2 = new_dir("log")
+    q = kcr(CODE, ["rerun", d, "--force"], d, log2, D23_FIRST_JOB=2001, D23_SACCT=json.dumps({f"1001_{t}": "COMPLETED" for t in range(2)}))
+    check("(3) Step 2 sbatch 실패 → rerun 이 만든 Step 2 배열도 long·8G", p.returncode == 1 and q.returncode == 0 and pm(log2) == [("long", "8G")],
+          f"{p.returncode} {q.returncode} {pm(log2)} {q.stdout[-700:]}")
+    d0, rcp0 = drop_campaign(new_dir("a273_none"), steps=2, env=envv)
+
+    def make(tree, dd):
+        shutil.copytree(d0, dd, dirs_exist_ok=True)
+        rc = dd / "runner_config.json"
+        rc.write_text(rc.read_text(encoding="utf-8").replace(str(d0), str(dd)), encoding="utf-8")
+        q, lg = ls_submit(tree, dd, rc, D23_SBATCH_FAIL="2")   # 못 낸 단계 기록(jobs.json unsubmitted)까지 견준다
+        files = sorted(x for x in dd.rglob("*") if x.is_file())
+        t = "\n".join([q.stdout, json.dumps(calls(lg)), *sent(lg), *(f"{x}\n{x.read_text(encoding='utf-8')}" for x in files)])
+        return re.sub(r'"config_sha256": "\w+"', "<SHA>", t)   # 경로가 든 파일의 해시
+    same_as_base("둘 다 없음 — sbatch 인자·스크립트·화면·jobs.json(unsubmitted 까지) 모두", make)
+
+
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274,
+         "A273": test_a273}
 
 
 def main():
