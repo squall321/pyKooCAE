@@ -1,9 +1,11 @@
 # 매뉴얼의 「파일:줄」 인용을 적힌 때의 소스에서 지금 소스의 줄로 옮긴다(git diff 의 줄 대응) — 옮길 수 없는 것은 그대로 두고 목록으로
-"""python tools/remap_manual_lines.py [--apply] [-v]  (리포 뿌리에서, 소스를 커밋한 뒤). 인용이 처음 적힌 커밋을 문서 이력에서 찾고, 그때 소스와 HEAD
-소스의 diff 로 줄을 옮긴다. 기본은 세기만, --apply 가 docs/manual 을 고친다(숫자만 바뀐다). -v 는 옮기지 못한 인용 목록.
-고친 문서를 커밋하기 전에 다시 --apply 하지 않는다 — 옮긴 줄을 옛 줄로 알고 또 옮긴다."""
+"""python3 tools/remap_manual_lines.py --since <커밋> [--apply] [-v]  (리포 뿌리에서, 소스를 커밋한 뒤)
+<커밋> 은 인용이 모두 맞던 때(docs/manual/README.md 「문서 커버리지」 에 적혀 있다). 그 커밋(뒤에 더한 인용은 더한 커밋)의 소스와 HEAD 소스의
+diff 로 줄을 옮긴다. 기본은 세기만, --apply 가 docs/manual 을 고친다(숫자만 바뀐다). -v 는 옮기지 못한 인용 목록. 고친 뒤 커밋하고 README 의 커밋을
+그 커밋으로 바꾼다."""
 import collections, functools, os, re, subprocess, sys
 APPLY = "--apply" in sys.argv
+SINCE = sys.argv[sys.argv.index("--since") + 1] if "--since" in sys.argv else sys.exit(__doc__)
 R1 = r'\d+(?:[-~–]\d+)?'
 PAT = re.compile(r'(?P<f>[A-Za-z_][\w/.\-]*\.(?:py|sh)|(?<![\w/.\-])KooChainRun)(?P<q>`?):(?P<l>' + R1 + r'(?:,' + R1 + r')*)')
 BARE = re.compile(r'(?<![\w.`/:])(?P<q>`?):(?P<l>\d{2,5}(?:[-~–]\d+)?(?:,' + R1 + r')*)(?![\w:])')
@@ -46,9 +48,9 @@ def move(rev, path, n):
 def cites(t):
     return collections.Counter(m.group(0) for m in ANY.finditer(t) if not m.group("n"))
 def birth(doc):
-    """인용 글 → 이 문서에 처음 든 커밋(끊기지 않고 지금까지 이어진 것)"""
+    """인용 글 → SINCE 뒤로 이 문서에 처음 든 커밋(끊기지 않고 지금까지 이어진 것). SINCE 에 이미 있던 인용은 SINCE."""
     first, alive = {}, None
-    for r in (git("log", "--format=%H", "--follow", "--", doc) or "").split():     # 새것 → 옛것
+    for r in (git("log", "--format=%H", f"{SINCE}..HEAD", "--", doc) or "").split() + [SINCE]:     # 새것 → 옛것
         t = git("show", f"{r}:{doc}")
         if t is None: break
         cur = set(cites(t)); alive = cur if alive is None else alive & cur
