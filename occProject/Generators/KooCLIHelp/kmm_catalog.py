@@ -1399,8 +1399,10 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
            K("*RemoveDynamicRelaxation", "True/False", "True", "기존 DR 카드 제거"),
            K("*DynamicRelaxation", "True/False", "False", "새 DR 카드 한 장 추가 (Nrcyck/Tol/Fctr/Term 접미 키) — 다른 *CONTROL_*·*DATABASE_* 는 "
              "DR 없는 DTI 와 같게 그대로 둔다(예전엔 모두 지워 질량 스케일링·HOURGLASS·출력이 기본값으로 바뀌었다)"),
-           K("*MovetoOriginAutomatic", "True/False", "False", "모델을 원점으로"),
-           K("*MovetoOriginbyNode", "정수", "[]", "지정 절점 기준 원점 이동"),
+           K("*MovetoOriginAutomatic", "True/False", "False", "시편을 앞 단계 덱의 자세로 되돌린다(좌표 원점으로 옮기는 것이 아니다) — 시편 절점"
+             "(*RemovePartbyID·*RemovePartbyName 으로 지울 바닥판·충격 장치만 쓰는 절점을 뺀 것) 모두에 가장 잘 맞는 강체 회전·이동을 구해 거꾸로 준다. "
+             "적지 않거나 False 여도 *MovetoOriginbyNode 가 없으면 같은 원복을 한다"),
+           K("*MovetoOriginbyNode", "정수 셋 이상", "[]", "원복을 맞출 절점 — MovetoOriginAutomatic 이 True 가 아닐 때만. 셋이 안 되거나 덱에 없으면 시편 절점 모두로"),
            K("*RemovePartbyID / *RemovePartbyName", "리스트", "[]", "파트 제거 (바닥판 등) — 그 파트를 종·주 면 파트(SSTYP·MSTYP 3)로 쓰는 접촉, "
              "그 파트의 강체 처방 운동·초기 속도 GENERATION(STYP 2)·*SET_PART 번호도 지운다(비게 된 파트 묶음은 지우고, 그 묶음을 쓰는 접촉이 남으면 ⚠). "
              "지운 파트의 절점을 쓰는 세그먼트(RobustContact·NonReflectingBoundary 의 바닥판 면)는 *SET_SEGMENT 에서 빼고, 비게 된 셋과 그 셋을 "
@@ -1434,7 +1436,7 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
            K("*RemoveSegmentSetbyID", "정수 리스트", "[]", "세그먼트 셋 제거 — 앞 단계 THERMAL_LOAD 환경 조건(대류)의 외피 세그먼트 셋 "
              "Ambient_PID<n>(THERM 이 번호를 적는다). 그 셋을 쓰던 대류 경계를 지운 뒤 아직 가리키는 접촉(SSTYP·MSTYP 0)·하중·경계·비반사 경계·"
              "원문 대류 경계가 없을 때만 지우고, 남기면 ⚠"),
-           K("*OriginShift", "dx,dy,dz", "없음", "앞 단계 DROP 이 모델을 옮긴 양(누적 — 그 덱 좌표 = 원래 모델 좌표 + 이 값, DROP 이 dynaintoinitial.txt 에 적는다). 있으면 출력 덱에 *COMMENT KMM_ORIGIN_SHIFT 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다 — 옮긴 양만, MovetoOriginAutomatic 원복 회전은 보정하지 않는다. 없으면 기준 덱의 표지를 그대로 넘긴다"),
+           K("*OriginShift", "dx,dy,dz", "없음", "앞 단계 DROP 이 모델을 옮긴 양(누적 — 그 덱 좌표 = 원래 모델 좌표 + 이 값, DROP 이 dynaintoinitial.txt 에 적는다). 있으면 출력 덱에 *COMMENT KMM_ORIGIN_SHIFT 표지로 적어 다음 충격(DWI)이 원래 좌표 LocationX·Y 를 그만큼 옮겨 친다(원복이 시편을 앞 단계 덱 자세로 되돌리므로 옮긴 양만 맞추면 된다). 없으면 기준 덱의 표지를 그대로 넘긴다"),
            K("*SpecimenModified", "까닭(문자열)", "없음", "앞 단계 충격(DROP_WEIGHT_IMPACT_TEST)이 시편을 잘라 냈거나 강체로 바꿨다는 표시 — "
              "그 충격이 충격점마다 실제로 바꿨을 때만(지운·강체로 바꾼 개수와 함께) dynaintoinitial.txt 에 적는다. 있으면 DTI 가 까닭을 "
              "알리고 rc 1 로 멈춘다(바뀐 시편은 다음 단계로 이어 갈 수 없다)")],
@@ -1498,7 +1500,12 @@ mode("DYNAIN_TO_INITIAL", "이전 해석 dynain(변형 형상+응력)을 다음 
             "dynain 의 경계는 덱에 합친다 — LS-DYNA dynain 은 springback 묶음 절점의 SPC 를 *BOUNDARY_SPC_NODE(절점마다 한 줄)로 다시 싣는다(덱이 "
             "*BOUNDARY_SPC_SET 으로 준 구속도). 덱 경계(SPC_NODE·SPC_NODE_ID·SPC_SET 셋 절점)가 그 절점에 같은 CID·DOF 를 이미 걸면 그 줄은 빼 한 "
             "벌만 둔다. 그 밖의 경계(덱 전체를 dynain 으로 준 경우 등)는 종류·대상·값이 같으면(번호·제목 빼고) 뺀다. 덱에 없는 구속·경계는 더하고 "
-            "⚠️ — 종류·번호가 같은데 내용이 다르면 둘 다 둔다"],
+            "⚠️ — 종류·번호가 같은데 내용이 다르면 둘 다 둔다",
+            "원복이 시편을 돌리면 dynain 의 전체 좌표계 응력·변형률(*INITIAL_STRESS_SOLID·_SHELL·_TSHELL·보 LOCAL 0, *INITIAL_STRAIN_* — _SET 도)도 같은 "
+            "회전으로 돌린다. 요소 국부 축 값(*INITIAL_STRAIN_SHELL ILOCAL 1, 보 LOCAL 1·합력)은 그대로 둔다. 이력 변수는 돌리지 않는다 — 배응력·변형 "
+            "기울기·재질 축처럼 방향이 있는 이력을 쓰는 재질이면 🔴, 아니면 ⚠️ 로 알린다(회전이 크면 그 재질의 다음 단계 응력이 틀릴 수 있다)",
+            "2026-12-23 전에는 모델 상자 구석에 가까운 절점 셋으로 맞춰, 바닥판 낙하에서는 시편이 떨어지고 돈 자리 그대로 다음 단계로 갔고 "
+            "바닥이 강체벽이거나 충격이면 절점만 돌아오고 응력은 앞 단계 끝 방향이었다"],
      related=["DROP_ATTITUDE"])
 
 

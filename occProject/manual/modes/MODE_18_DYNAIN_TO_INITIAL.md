@@ -129,8 +129,8 @@ def ParseDynaintoInitial(self, optionid, curOption, curKeyword):
 | IncludeStress | bool | 초기 응력 포함 여부 | False |
 | RemoveDynamicRelaxation | bool | 동적 이완 설정 제거 | False |
 | DynamicRelaxation | bool | 새 동적 이완 설정 추가 | False |
-| MovetoOriginByNode | List[int] | 기준 노드 ID 3개 | [] |
-| MovetoOriginAutomatic | bool | 자동 원점 복귀 | False |
+| MovetoOriginByNode | List[int] | 원복 기준 노드 ID 3개 이상 | [] |
+| MovetoOriginAutomatic | bool | 시편을 앞 단계 덱 자세로 원복(False 여도 기준 노드가 없으면 한다) | False |
 | RemovePartNameList | List[str] | 이름으로 파트 제거 | [] |
 | RemovePartIDList | List[int] | ID로 파트 제거 | [] |
 | RemoveContactIDList | List[int] | ID로 접촉 제거 | [] |
@@ -148,41 +148,12 @@ if removeDynamicRelaxation is True and self.dynaImporter.controlManager.controlD
 
 **역할**: *CONTROL_DYNAMIC_RELAXATION 키워드를 모델에서 제거하여 일반 명시적 해석으로 전환
 
-### 5.2 기준 노드 결정 (라인 4483-4512)
+### 5.2 원복 기준 절점 (`_MoveBackReference`, 2026-12-23 미룬 일 B47)
 
-```python
-rotation = False
-rotationNodeList = []
+시편 절점 모두의 앞 단계 덱 자리를 dynain 을 읽기 전에 잡는다. 이 DTI 가 지울 파트(`*RemovePartbyID`·`*RemovePartbyName` — 바닥판·충격 장치)만
+쓰는 절점은 뺀다. `*MovetoOriginbyNode` 에 셋 이상 적고 `MovetoOriginAutomatic` 이 True 가 아니면 그 절점들이 기준이다.
 
-# 자동 모드: 바운딩박스 코너 노드 사용
-if moveToOriginAutomatic == True or len(moveToOriginbyNode) < 3:
-    xmin, ymin, zmin, xmax, ymax, zmax = self.dynaImporter.nodeManager.GetBoundingBox()
-    node1 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmin, ymin, zmin)
-    node2 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmax, ymin, zmin)
-    node3 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmin, ymax, zmin)
-    rotationNodeList.append(node1)
-    rotationNodeList.append(node2)
-    rotationNodeList.append(node3)
-    rotation = True
-
-# 수동 모드: 지정된 노드 ID 사용
-elif len(moveToOriginbyNode) == 3:
-    node1 = self.dynaImporter.nodeManager.FindNodefromID(moveToOriginbyNode[0])
-    node2 = self.dynaImporter.nodeManager.FindNodefromID(moveToOriginbyNode[1])
-    node3 = self.dynaImporter.nodeManager.FindNodefromID(moveToOriginbyNode[2])
-    # ... (null 체크 후 fallback)
-    rotation = True
-
-# 원본 좌표 저장 (변환 전)
-if rotation == True:
-    P = [[node1.x, node1.y, node1.z],
-         [node2.x, node2.y, node2.z],
-         [node3.x, node3.y, node3.z]]
-```
-
-**핵심 개념**:
-- 3개의 기준 노드로 좌표계 정의
-- 변환 전 좌표(P)와 변환 후 좌표(Q)를 비교하여 역변환 적용
+예전에는 모델 상자의 구석 셋에 가장 가까운 절점 셋을 썼다 — 바닥판 낙하에서는 셋 다 바닥판 절점이라 시편이 돌아오지 않았다.
 
 ### 5.3 dynain 파일 로드 (라인 4519-4532)
 
@@ -209,34 +180,16 @@ self.dynaImporter.OverwritefromManager(dynainImporter)
 - dynain 파일은 별도의 임포터로 로드
 - `OverwritefromManager()`가 노드 좌표와 초기 조건을 덮어씀
 
-### 5.4 좌표계 복원 (라인 4534-4540)
+### 5.4 앞 단계 덱 자세로 원복 (`_MoveBackToDeckPose`)
 
-```python
-if rotation == True:
-    # 변환 후 노드 좌표 획득
-    movedNode1 = self.dynaImporter.nodeManager.FindNodefromID(node1.id)
-    movedNode2 = self.dynaImporter.nodeManager.FindNodefromID(node2.id)
-    movedNode3 = self.dynaImporter.nodeManager.FindNodefromID(node3.id)
-    Q = [[movedNode1.x, movedNode1.y, movedNode1.z],
-         [movedNode2.x, movedNode2.y, movedNode2.z],
-         [movedNode3.x, movedNode3.y, movedNode3.z]]
-
-    # 3점 기반 역변환 적용
-    self.dynaImporter.nodeManager.ApplyTransformfromThreePoints(P, Q, None, True)
+```
+기준 절점의 덱 자리 P, dynain 자리 Q
+  → 가장 잘 맞는 강체 운동 Q ≈ R·P + t (거리 제곱 합 최소 — NodeManager.FitRigidTransform)
+  → dynain 이 옮긴 절점:  x = Rᵀ·(x' − t)      남는 차이 = 시편의 변형
+  → 전체 좌표계 응력·변형률: σ = Rᵀ·σ'·R        (KooInitialTensor)
 ```
 
-**알고리즘**:
-```
-원본 좌표계 (P)          동적이완 후 (Q)         복원 후
-   P1 ────────►             Q1 ────────►         P1
-   │                        │                    │
-   P2                       Q2                   P2
-   │                        │                    │
-   P3                       Q3                   P3
-
-역변환 T를 계산: Q → P
-모든 노드에 T 적용
-```
+이력 변수와 요소 국부 축 값은 돌리지 않는다. 자세한 규칙은 docs/manual/02_KooMeshModifier/modes/k_io/DYNAIN_TO_INITIAL.md 「원복」 절.
 
 ### 5.5 새 동적 이완 설정 (선택) (라인 4542-4545)
 
@@ -452,10 +405,9 @@ dynain 노드:     1, 2, 3, 4, 5, ...  ← 반드시 일치
 
 ### 9.3 좌표 변환 정확도
 
-3점 기반 변환은 다음 경우에 부정확할 수 있습니다:
-- 큰 변형이 발생한 경우
-- 기준 노드가 특이점에 있는 경우
-- 회전과 병진이 복합된 경우
+원복은 시편 절점 모두의 최소제곱 강체 맞춤이다. 다음 경우 자세가 틀어질 수 있고 로그에 ⚠️ 로 알린다.
+- 떨어져 나간 조각이나 시편 대각선의 5% 넘는 변형이 있는 경우
+- 바닥판·장치 파트를 지울 목록에 적지 않아 맞춤에 섞인 경우
 
 ### 9.4 메모리 사용
 
@@ -469,13 +421,9 @@ self.dynaSubImporter[dynainpath] = dynainImporter  # 캐싱됨
 
 ## 10. 디버깅 팁
 
-### 10.1 원점 복귀 확인
+### 10.1 원복 확인
 
-```python
-# 변환 전후 좌표 출력
-print("Original P:", P)
-print("After dynain Q:", Q)
-```
+실행 로그의 「DTI 원복: 시편 절점 N개의 최소제곱 강체 맞춤 — 회전 …°·이동 (…) 을 되돌려 …」 줄에서 회전각·이동·남는 차이를 본다.
 
 ### 10.2 응력 데이터 확인
 

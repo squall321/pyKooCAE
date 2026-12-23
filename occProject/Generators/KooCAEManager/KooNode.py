@@ -749,35 +749,22 @@ class NodeManager:
         self.name = "NODEMAN"
         self.time = []
     
-    def ApplyTransformfromThreePoints(self, P, Q, node_ids=None, inverse = False):
-        """
-        P, Q: (3,3) - row마다 한 점 [p1; p2; p3], [q1; q2; q3]
-        반환: R(3x3), t(3,)
-        """
-        R, t = self.estimate_rigid_transform_from_3pts(P, Q)
-        self.apply_transform(R, t, node_ids, inverse)
-
-    def estimate_rigid_transform_from_3pts(self, P, Q):
-        """
-        P, Q: (3,3) - row마다 한 점 [p1; p2; p3], [q1; q2; q3]
-        반환: R(3x3), t(3,)
-        """
-        P = np.asarray(P, dtype=float)
-        Q = np.asarray(Q, dtype=float)
-        assert P.shape == (3,3) and Q.shape == (3,3)
-
+    def FitRigidTransform(self, P, Q):
+        """점 짝 P → Q(같은 차례의 (n, 3) 좌표)에 가장 잘 맞는 강체 운동 x' = R·x + t — 거리 제곱 합이 가장 작은 회전·이동(Kabsch, 거울은
+        뺀다). 점 셋만 쓰던 예전 맞춤은 그 세 점의 변형이 그대로 자세 오차가 됐다(미룬 일 B47). 점이 셋보다 적거나 한 줄에 놓이면 회전을
+        정할 수 없다 — 이동만 준다. 반환: R(3x3), t(3,), 회전을 정했는지."""
+        P = np.asarray(P, dtype=float).reshape(-1, 3)
+        Q = np.asarray(Q, dtype=float).reshape(-1, 3)
         p_centroid = P.mean(axis=0)
         q_centroid = Q.mean(axis=0)
-        Pc = P - p_centroid
-        Qc = Q - q_centroid
-
-        # H = Pc^T Qc
-        H = Pc.T @ Qc
-        U, S, Vt = np.linalg.svd(H)
+        U, S, Vt = np.linalg.svd((P - p_centroid).T @ (Q - q_centroid))
+        if S[1] <= 1e-8 * S[0]:
+            return np.eye(3), q_centroid - p_centroid, False
         V = Vt.T
-        R = V @ np.diag([1, 1, np.linalg.det(V @ U.T)]) @ U.T  # reflection fix
-        t = q_centroid - R @ p_centroid
-        return R, t
+        R = V @ np.diag([1.0, 1.0, np.sign(np.linalg.det(V @ U.T))]) @ U.T  # reflection fix
+        if np.abs(R - np.eye(3)).max() < 1e-12:   # 돌지 않았다 — 반올림 찌꺼기로 좌표·응력 글이 바뀌지 않게
+            R = np.eye(3)
+        return R, q_centroid - R @ p_centroid, True
 
     def apply_transform(self, R, t, node_ids=None, inverse=False):
         """

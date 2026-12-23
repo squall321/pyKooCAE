@@ -8646,42 +8646,8 @@ class KooDynaAdvancedModification:
 
         if removeDynamicRelaxation is True and self.dynaImporter.controlManager.controlDynamicRelaxation is not None:
             self.dynaImporter.controlManager.controlDynamicRelaxation = None
-        rotation = False
-        rotationNodeList = []
-        if moveToOriginAutomatic == True or len(moveToOriginbyNode) < 3:
-            xmin, ymin, zmin, xmax, ymax, zmax = self.dynaImporter.nodeManager.GetBoundingBox()
-            node1 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmin,ymin,zmin)
-            node2 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmax,ymin,zmin)
-            node3 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmin,ymax,zmin)
-            rotationNodeList.append(node1)
-            rotationNodeList.append(node2)
-            rotationNodeList.append(node3)
-            rotation = True
-
-        elif len(moveToOriginbyNode) == 3:
-
-            node1 = self.dynaImporter.nodeManager.FindNodefromID(moveToOriginbyNode[0])
-            node2 = self.dynaImporter.nodeManager.FindNodefromID(moveToOriginbyNode[1])
-            node3 = self.dynaImporter.nodeManager.FindNodefromID(moveToOriginbyNode[2])
-
-            if node1 == None or node2 == None or node3 == None:
-                xmin, ymin, zmin, xmax, ymax, zmax = self.dynaImporter.nodeManager.GetBoundingBox()
-                node1 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmin,ymin,zmin)
-                node2 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmax,ymin,zmin)
-                node3 = self.dynaImporter.nodeManager.FindClosestNodefromPoint(xmin,ymax,zmin)
-
-            rotationNodeList.append(node1)
-            rotationNodeList.append(node2)
-            rotationNodeList.append(node3)
-            rotation = True
-        else:
-            rotation = False
-
-
-        if rotation == True:
-            P = [[node1.x, node1.y, node1.z], [node2.x, node2.y, node2.z], [node3.x, node3.y, node3.z]]
-        else:
-            P = []
+        # 원복 기준 — 시편 절점의 앞 단계 덱 자리. dynain 이 절점을 덮기 전에 잡는다(미룬 일 B47)
+        poseRef = self._MoveBackReference([] if moveToOriginAutomatic == True else moveToOriginbyNode, removePartNameList, removePartIDList)
         dynainImporter : KooDynaImporter = KooDynaImporter()
 
 
@@ -8702,11 +8668,12 @@ class KooDynaAdvancedModification:
             IMPORT_LOSS.update(_loss_before)
             print("  (위 dynain 요소의 '🔴 소실' 은 출력 모델과 무관 — dynain 에서는 절점·초기응력만 가져온다)")
 
+        rawTensors = []
         if includeStress is False:
             dynainImporter.initialManager.ClearInitial()
         else:
             self.dynaImporter.initialManager.ClearInitial()
-            self._CarryRawInitialStress(dynainImporter)
+            rawTensors = self._CarryRawInitialStress(dynainImporter)
 
         # dynain 경계 가운데 덱에 이미 있는 같은 경계는 합치지 않는다 — LS-DYNA dynain 은 덱 SPC 를 *BOUNDARY_SPC_NODE 로 다시 싣는다(미룬 일 A182)
         self._DropDynainDuplicateBoundaries(dynainImporter)
@@ -8719,13 +8686,7 @@ class KooDynaAdvancedModification:
                 self.dynaImporter.controlManager.controlDynamicRelaxation is not None:
             self.dynaImporter.controlManager.controlDynamicRelaxation = None
 
-        if rotation == True:
-            movedNode1 = self.dynaImporter.nodeManager.FindNodefromID(node1.id)
-            movedNode2 = self.dynaImporter.nodeManager.FindNodefromID(node2.id)
-            movedNode3 = self.dynaImporter.nodeManager.FindNodefromID(node3.id)
-            Q = [[movedNode1.x, movedNode1.y, movedNode1.z], [movedNode2.x, movedNode2.y, movedNode2.z], [movedNode3.x, movedNode3.y, movedNode3.z]]
-
-            self.dynaImporter.nodeManager.ApplyTransformfromThreePoints(P,Q,None,True)
+        self._MoveBackToDeckPose(poseRef, dynainImporter, rawTensors)
 
         if dynamicRelaxation == True:
             # DR 카드만 넣는다 — 예전엔 *CONTROL_*·*DATABASE_* 를 모두 지워 사용자 질량 스케일링(DT2MS)·HOURGLASS·접촉 제어·출력이
@@ -8777,6 +8738,145 @@ class KooDynaAdvancedModification:
             set_origin_shift(self.dynaImporter.dynaManager, originShift)
             print(f"  DTI: 이 덱 좌표 = 원래 모델 좌표 + ({originShift[0]:g}, {originShift[1]:g}, {originShift[2]:g}) — 앞 단계 DROP 원점 이동을 "
                   f"*COMMENT {_ORIGIN_MARK} 로 적는다(다음 충격이 원래 좌표 LocationX·Y 를 맞춘다)")
+
+    def _MoveBackReference(self, byNode, removeNames, removePIDs):
+        """DTI 원복의 기준 절점과 그 앞 단계 덱 자리 → ({NID: (x, y, z)}, 무엇인지 글). byNode(*MovetoOriginbyNode)에 셋 이상 적었고 모두
+        덱에 있으면 그 절점들, 아니면 시편 절점 모두 — 이 DTI 가 지울 파트(*RemovePartbyID·*RemovePartbyName — 바닥판, 충격체·받침 벽·댐퍼·
+        강체 짝)만 쓰는 절점을 뺀 것이다. 예전엔 모델 상자의 세 구석에 가까운 절점 셋이라, 바닥판 낙하에서는 셋 다 움직이지 않는 바닥판 절점이라
+        원복이 안 됐고 충격에서는 받침 벽과 시편 절점이 섞여 기울어졌다(미룬 일 B47, A37 리뷰 #6)."""
+        nodes = self.dynaImporter.nodeManager.nodes
+        if len(byNode) >= 3:
+            if all(n in nodes for n in byNode):
+                return {n: (nodes[n].x, nodes[n].y, nodes[n].z) for n in byNode}, "지정 절점(*MovetoOriginbyNode)"
+            print(f"  ⚠️ DTI 원복: *MovetoOriginbyNode {[n for n in byNode if n not in nodes]} 이 덱에 없다 — 시편 절점으로 맞춘다")
+        gone, stay = set(), set()
+        for pid, p in self.dynaImporter.partManager.parts.items():
+            drop = pid in removePIDs or any(name in p.name for name in removeNames)
+            (gone if drop else stay).update(n.id for e in p.elementManager.elements.values() for n in e.nodes if n is not None)
+        return {k: (n.x, n.y, n.z) for k, n in nodes.items() if k in stay or k not in gone}, "시편 절점"
+
+    def _MoveBackToDeckPose(self, poseRef, dynainImporter, rawTensors):
+        """dynain 의 절점(앞 단계 계산 끝 자리)을 앞 단계 덱의 자세로 되돌린다 — 기준 절점(poseRef)의 덱 자리 → dynain 자리에 가장 잘 맞는
+        강체 운동 x' = R·x + t(NodeManager.FitRigidTransform, 거리 제곱 합 최소)를 구해 dynain 이 옮긴 절점에 x = Rᵀ·(x' − t) 를 준다. 남는
+        차이가 시편의 변형이다. 같은 회전으로 dynain 의 전체 좌표계 응력·변형률도 돌린다(σ = Rᵀ·σ'·R — KooInitialTensor, R16 *INITIAL_STRESS_*).
+        절점과 응력이 함께 강체로 돌면 물리 상태는 그대로라, 맞춤을 어떻게 하느냐는 다음 단계 자세에만 (변형만큼) 닿는다. dynain 에 없는 절점
+        (침식된 요소만 쓰던 절점, springback 묶음 밖 파트)은 이미 덱 자리라 옮기지 않는다 — 예전엔 모든 절점을 옮겼다. 덱의 좌표계·재질
+        방향(AOPT)·관성 카드는 덱 자세 기준이라 원복 뒤에 다시 맞는다. 다음 단계(DROP·DWI)는 모델을 돌리지 않고 바닥·속도를 돌리므로
+        회전이 겹치지 않고, 앞 단계 DROP 이 옮긴 양(*OriginShift)은 덱 자리로 돌아온 이 좌표와 맞는다(미룬 일 B47)."""
+        ref, what = poseRef
+        nm = self.dynaImporter.nodeManager
+        moved = dynainImporter.nodeManager.nodes
+        ids = [n for n in ref if n in moved]
+        if not ids:
+            if moved:
+                print(f"  ⚠️ DTI 원복: dynain 에 {what}이 하나도 없다 — 되돌리지 않고 dynain 자리 그대로 둔다(덱과 dynain 이 같은 모델인지 확인)")
+            return
+        P = np.array([ref[n] for n in ids], dtype=float)
+        Q = np.array([[moved[n].x, moved[n].y, moved[n].z] for n in ids], dtype=float)
+        R, t, fixed = nm.FitRigidTransform(P, Q)
+        size = float(np.linalg.norm(P.max(axis=0) - P.min(axis=0)))
+        left = np.linalg.norm(Q - (P @ R.T + t), axis=1)
+        shift = Q.mean(axis=0) - P.mean(axis=0)
+        # 회전각 — 작은 각도 셈이 무너지지 않게 비대칭 성분(sin)과 대각합(cos)으로
+        angle = float(np.arctan2(np.linalg.norm([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]]), np.trace(R) - 1.0))
+        turned = bool((R != np.eye(3)).any())
+        if not turned and np.abs(t).max() <= 1e-12 * max(size, float(np.abs(P).max())):
+            return   # 움직이지 않았다 — 좌표·응력 글을 그대로 둔다
+        nm.apply_transform(R, t, list(moved), True)
+        print(f"  DTI 원복: {what} {len(ids)}개의 최소제곱 강체 맞춤 — 회전 {np.degrees(angle):.4g}°·이동 ({shift[0]:.4g}, {shift[1]:.4g}, "
+              f"{shift[2]:.4g}) 을 되돌려 앞 단계 덱 자세로 놓는다. 남는 차이(변형)는 평균 {left.mean():.3g}·최대 {left.max():.3g}")
+        if not fixed:
+            print(f"  ⚠️ DTI 원복: {what}이 셋보다 적거나 한 줄에 놓여 회전을 정할 수 없다 — 이동만 되돌린다")
+        if left.max() > 0.05 * size > 0.0:
+            print(f"  ⚠️ DTI 원복: 되돌린 뒤에도 덱 자리에서 최대 {left.max():.3g} 떨어진 절점이 있다(시편 대각선 {size:.3g} 의 5% 넘음) — 떨어져 나간 "
+                  f"조각이나 큰 변형, 지우지 않은 바닥·장치 파트가 맞춤에 섞이면 자세가 그만큼 틀어진다. 다음 단계 덱의 자세를 확인할 것")
+        if turned:
+            self._RotateDynainTensors(R.T, np.degrees(angle), dynainImporter, rawTensors)
+
+    def _RotateDynainTensors(self, B, deg, dynainImporter, rawTensors):
+        """원복이 절점을 B(= Rᵀ)만큼 돌렸을 때 dynain 이 실은 전체 좌표계 응력·변형률도 돌리고, 돌리지 못한 것을 알린다 — 이력 변수(HISV)는
+        무엇이 든 칸인지 재질마다 달라 그대로 둔다(R16 *INITIAL_STRESS_SOLID 비고 2 — *INCLUDE_TRANSFORM 의 회전도 "Only the actual stress
+        tensor is transformed correctly"). 배응력·변형 기울기 같은 텐서 이력을 쓰는 재질이면 그 이력만 되돌리기 전 방향으로 남는다."""
+        from KooCAEManager import KooInitialTensor as KT
+        from KooCAEManager.KooRigidBodyProperties import _Deck, _raw_materials
+        from KooCAEManager.KooRawCoordTransform import _MAT_AXES, _MAT_AXES_OTHER, _MAT_ALIAS, _mat_name
+        imp = self.dynaImporter
+        dk = _Deck(imp)
+        parts = imp.partManager.parts
+        fam = lambda t: ("SHELL" if t in ("TRI3", "TRI6", "QUAD4", "QUAD8") else "BEAM" if t.startswith("LINE") else
+                         "TSHELL" if t == "TSHELL8" else "SOLID")
+        owner = {}   # (요소 종류, EID) → PID — 요소 번호는 종류마다 따로다
+        for pid, p in parts.items():
+            for eid, e in p.elementManager.elements.items():
+                owner[fam(getattr(e, "type", "")), eid] = pid
+        done, bad, hist = [], [], {}   # hist: 요소 종류 → 이력 변수가 있는 요소(또는 셋) 번호들
+
+        for x in dynainImporter.initialManager.inits.values():
+            name = {"KooInitialStressSolid": "INITIAL_STRESS_SOLID", "KooInitialStressSolidSet": "INITIAL_STRESS_SOLID_SET"}.get(type(x).__name__)
+            if name is None:
+                bad.append(f"{type(x).__name__}(속도 등 — 응력이 아니다)")
+                continue
+            done.append(f"*{name} {KT.rotate_solid_init(x, B)}개")
+            ids = x.sid if name.endswith("_SET") else x.eid
+            # IVEFLG 1·2 는 이력 끝 칸이 처음 부피·내부 에너지(스칼라)다(R16)
+            hist.setdefault("SOLID_SET" if name.endswith("_SET") else "SOLID", set()).update(
+                e for e, nh, iv in zip(ids, x.nhisv, x.iveflg) if nh - {1: 1, 2: 2}.get(iv, 0) > 0)
+
+        def resultant(eid):   # 합력을 적는 보(ELFORM 1·11 휴즈-리우, 3 트러스가 아닌 것) — 국부 축 값이라 두고 간다
+            p = parts.get(owner.get(("BEAM", eid)))
+            sec = imp.sectionManager.sections.get(getattr(p, "secid", None)) if p is not None else None
+            return sec is not None and getattr(sec, "elform", 1) not in (0, 1, 3, 11)
+        for kw in rawTensors:
+            blocks = dk.raw.get(kw) or []
+            if kw not in KT.RAW_KINDS:
+                bad.append(f"*{kw}(이 도구가 카드 차례를 모른다)")
+                continue
+            if "long" in (dk.fmts.get(kw) or []):
+                bad.append(f"*{kw}(long 형식)")
+                continue
+            try:
+                n, h, left = KT.rotate_raw_blocks(kw, blocks, B, dk.num, resultant if kw == "INITIAL_STRESS_BEAM" else None)
+            except (ValueError, IndexError) as e:
+                bad.append(f"*{kw}({e or '카드 차례를 읽지 못했다'})")
+                continue
+            if n:
+                done.append(f"*{kw} {n}개")
+            hist.setdefault(next(k for k in ("TSHELL", "SHELL", "BEAM", "SOLID") if k in kw) + ("_SET" if kw.endswith("_SET") else ""),
+                            set()).update(h)
+            bad += [f"*{kw} 의 {why} — 요소 {c}개" for why, c in left.items()]
+        if done:
+            print(f"  DTI 원복: 전체 좌표계 응력·변형률도 같은 회전({deg:.4g}°)으로 돌린다 — 텐서 {', '.join(done)}")
+        if bad:
+            print(f"  🔴 DTI 원복: 절점은 {deg:.4g}° 되돌렸는데 다음은 돌리지 못했다 — 되돌리기 전 방향으로 남는다: {'; '.join(bad)}")
+        if not any(hist.values()):
+            return
+        # 이력 변수가 있는 요소의 재질 — 방향이 있는 이력을 쓰는 것이 분명한 재질이면 🔴, 아니면 ⚠️
+        mids = {}
+        for k, ids in hist.items():
+            for eid in ids:
+                p = parts.get(owner.get((k, eid)))
+                m = "?" if p is None else getattr(p, "mid", "?")
+                mids[m] = mids.get(m, 0) + 1
+        raw_mats = _raw_materials(dk)[0]
+        directional, others = [], []
+        for m, c in sorted(mids.items(), key=lambda x: str(x[0])):
+            mat = imp.matManager.materials.get(m)
+            name = (_mat_name(raw_mats[m][1])[0] if m in raw_mats else type(mat).__name__.replace("KooMaterial", "") if mat is not None else "모름")
+            key = name.upper().replace("_", "").replace("-", "")
+            # AOPT 재질(R16 카드 표), 기준 형상을 받는 전체 변형 재질(R16 *INITIAL_STRESS_SOLID 의 재질 2·5·7·21·23·27·31·38·57·73·77·83·132·179·
+            # 181·183·189), 배응력을 이력으로 두는 재질(같은 곳 비고 2 의 *MAT_003 등)
+            hard = (name in _MAT_AXES or name in _MAT_AXES_OTHER or name in _MAT_ALIAS
+                    or name[:3] in ("002", "003", "005", "007", "021", "023", "027", "031", "038", "057", "073", "077", "083", "132", "179",
+                                    "181", "183", "189")
+                    or any(w in key for w in ("KINEMATIC", "RUBBER", "FOAM", "HYPERELASTIC", "VISCOELASTIC", "ORTHOTROPIC", "ANISOTROPIC")))
+            (directional if hard else others).append(f"MID {m} {name}(요소 {c}개)")
+        if directional:
+            print(f"  🔴 DTI 원복: 응력은 {deg:.4g}° 돌렸지만 이력 변수(HISV)는 그대로다 — {', '.join(directional)} 는 배응력·변형 기울기·재질 축처럼 "
+                  f"방향이 있는 이력을 쓰는 재질이라 그 이력이 되돌리기 전 방향으로 남아 다음 단계 응력이 그만큼 틀릴 수 있다(회전이 크면 이 단계 "
+                  f"결과를 이어 쓰지 말 것)")
+        if others:
+            print(f"  ⚠️ DTI 원복: 이력 변수(HISV)는 돌리지 않는다 — {', '.join(others)}. 스칼라 이력(유효 소성 변형률·손상 등)이면 맞고, 방향이 있는 "
+                  f"이력이면 {deg:.4g}° 어긋난다")
 
     def _DropCarriedKmmCards(self, option):
         """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판, 충격
@@ -9388,11 +9488,12 @@ class KooDynaAdvancedModification:
     def _CarryRawInitialStress(self, dynainImporter):
         """dynain 의 원문 *INITIAL_STRESS_SHELL·TSHELL·BEAM·*INITIAL_STRAIN_* 를 출력 모델 원문으로 옮긴다 — KMM 은 이 키워드를
         해석하지 않아(솔리드만 해석) 예전엔 dynain 임포터에만 남고 버려졌다(v131 M4). 해석한 초기 조건을 지우는 것처럼 앞 단계에서
-        남은 같은 원문도 지운다 — 누적 체인에서도 단계마다 한 벌이다. 요소 번호는 dynain 이 같은 모델에서 나와 그대로 맞다."""
+        남은 같은 원문도 지운다 — 누적 체인에서도 단계마다 한 벌이다. 요소 번호는 dynain 이 같은 모델에서 나와 그대로 맞다.
+        반환: 옮긴 키워드들(원복이 이 텐서를 같이 돌린다 — 미룬 일 B47)."""
         main, sub = self.dynaImporter.dynaManager, dynainImporter.dynaManager
         raw_main = getattr(main, "_raw_keyword_dict", None)
         if raw_main is None:
-            return
+            return []
         kind = ("INITIAL_STRESS_", "INITIAL_STRAIN_")
         fmts_main = getattr(main, "_block_formats", None)
         sub_raw = getattr(sub, "_raw_keyword_dict", None) or {}
@@ -9424,6 +9525,7 @@ class KooDynaAdvancedModification:
                 moved.append(f"*{k}({len(blocks)})")
         if moved:
             print(f"  DTI: dynain 의 원문 초기 응력·변형률 {', '.join(moved)} 을 그대로 옮긴다(KMM 은 솔리드 응력만 해석한다)")
+        return [m[1:].split("(")[0] for m in moved]
 
     def ContactAutoDecomposition(self, option):
         xMargin = option["SearchMarginX"]
