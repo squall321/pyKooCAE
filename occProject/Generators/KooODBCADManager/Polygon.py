@@ -226,8 +226,15 @@ class Edges2D():
                 #print("radius :",radius)
                 coordinate_system = gp_Ax2(centerp,normal_vector)
 
-                eBuilder = BRepBuilderAPI_MakeEdge(gp_Circ(coordinate_system,radius), startp,endp).Edge()
-                return eBuilder
+                eBuilder = BRepBuilderAPI_MakeEdge(gp_Circ(coordinate_system,radius), startp,endp)
+                chord = startp.Distance(endp)
+                if not eBuilder.IsDone() and chord > 0 and abs(centerp.Distance(endp) - radius) <= 0.05*radius:
+                    # 시작·끝 반지름이 좌표 반올림만큼 다르다 — 중심을 두 점의 수직이등분선으로 옮긴다. 예전엔 변이 안 만들어져 그 부품·보드가
+                    # 통째로 빠졌다(미룬 일 A288)
+                    s = ((x3 - (x1 + x2)/2)*(x2 - x1) + (y3 - (y1 + y2)/2)*(y2 - y1))/(chord*chord)
+                    centerp = gp_Pnt(x3 - s*(x2 - x1),y3 - s*(y2 - y1),originZ)
+                    eBuilder = BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(centerp,normal_vector),centerp.Distance(startp)), startp,endp)
+                return eBuilder.Edge()
             if self.type == "Circle":
                 v : Vertex2D = self.vertices[0]            
                 [x,y,r] = v.GetVertexCoordinates(originX,originY,rotation,mirror)

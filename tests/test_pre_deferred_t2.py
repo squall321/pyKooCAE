@@ -747,6 +747,33 @@ def test_a285():
           f"rc={rc} {st} " + out[-300:])
 
 
+def test_a288():
+    os.environ.setdefault("KAM_GEN", str(GEN))
+    import test_pre_deferred_k7 as K7
+    print("[A288] 부품 윤곽의 호 — 시작·끝 반지름이 좌표 반올림만큼 달라도 부품이 빠지지 않는다")
+    exact = (100 - (1 - math.pi / 4) * 4) * 0.5   # 10×10, 왼쪽 위 모서리 반지름 2
+    # 호의 중심만 옮긴다 — 시작·끝점은 그대로라 윤곽은 닫힌다. 1 % 까지는 반올림(중심을 두 점의 수직이등분선으로), 50 % 는 호가 아니다
+    for tag, center, rel in (("정확", "2 8", 1e-9), ("3e-6", "2.000006 8", 1e-5), ("1e-4", "2.0002 7.9999", 1e-4), ("1 %", "2.02 8", 2e-3)):
+        d = K7.BASE / f"a288_{center.replace(' ', '_')}"
+        d.mkdir()
+        K7.write(d, "arr.txt", f"U MM\nL 0 0 0 8 1 P 0 1\nA 0 8 2 10 {center} 1 P 0 Y 1\nL 2 10 10 10 1 P 0 1\nL 10 10 10 0 1 P 0 1\nL 10 0 0 0 1 P 0 1\n")
+        K7.write(d, "eda.txt", f"UNITS=MM\n# PKG 0\nPKG RND 1 0 0 10 10\nCT\nOB 0 0 I\nOS 0 8\nOC 2 10 {center} Y\nOS 10 10\nOS 10 0\nOS 0 0\nOE\nCE\n#\n")
+        K7.write(d, "comp.txt", "UNITS=MM\n# CMP 0\nCMP 0 1 2 0.0 N U0 RND\n#\n")
+        rc, got, log = K7.child(ARC_CHILD, timeout=300, cwd=d)
+        got = got or {}
+        ok = len(got) == 12 and all(v and all(a is not None and abs(a[0] - (exact / 10 if n.startswith("array") else exact)) <= rel * exact
+                                              for a in v) for n, v in got.items())
+        check(f"[A288] 중심 차 {tag}: 배열 8·부품 4 모두 솔리드이고 부피가 정확한 값과 {rel:g} 안", ok, f"{got} {log[-300:]}")
+    d = K7.BASE / "a288_bad"
+    d.mkdir()
+    for n in ("arr.txt", "comp.txt"):
+        (d / n).write_bytes((K7.BASE / "a288_2_8" / n).read_bytes())
+    K7.write(d, "eda.txt", "UNITS=MM\n# PKG 0\nPKG RND 1 0 0 10 10\nCT\nOB 0 0 I\nOS 0 8\nOC 2 10 4 8 Y\nOS 10 10\nOS 10 0\nOS 0 0\nOE\nCE\n#\n")
+    rc, got, log = K7.child(ARC_CHILD, timeout=300, cwd=d)
+    parts = {k: v for k, v in (got or {}).items() if not k.startswith("array")}
+    check("[A288] 반지름이 크게 다른(호가 아닌) 윤곽은 예전처럼 형상을 내지 않는다", len(parts) == 4 and not any(a for v in parts.values() for a in v), f"{parts} {log[-300:]}")
+
+
 # ── [A286] 구멍 안의 섬 · 열린 윤곽 ─────────────────────────────────────────────────────────────────────────────────
 def test_a286():
     os.environ.setdefault("KAM_GEN", str(GEN))
@@ -961,7 +988,7 @@ def test_a284():
     check("[A284] 남긴 인클루드가 없으면 그대로 — 파트 1·2, 새 알림 없음", rc == 0 and census(t)["PID"] == [1, 2] and "남긴 파일" not in log, f"rc={rc} " + log[-300:])
 
 
-TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A284": test_a284, "A285": test_a285, "A286": test_a286, "A287": test_a287}
+TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A284": test_a284, "A285": test_a285, "A286": test_a286, "A287": test_a287, "A288": test_a288}
 
 
 def main():
