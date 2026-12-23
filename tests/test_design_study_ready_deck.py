@@ -276,6 +276,10 @@ def test_line():
     check("같은 덱을 다시 먹이면 받은 것(again)·다른 덱과 실패는 「이미 다른 덱」 거절·표는 바이트까지 그대로",
           j["accepted"] == [{"id": ids[0], "kind": "deck", "again": True}] and len(j["skipped"]) == 2
           and all("이미 다른 덱" in x["why"] for x in j["skipped"]) and open(p0, "rb").read() == before, j)
+    code, j = study("deck", d, "--input", "-", data=[dict(line(ids[0], good[0]), sha265="x", note=1),
+                                                    {"candidate": ids[3], "deck": good[3], "sha_256": "0" * 64}])
+    check("모르는 칸은 그 줄의 답에 ignored 로 — 받고 안 받고는 그대로", j["accepted"] == [{"id": ids[0], "kind": "deck", "again": True,
+          "ignored": ["note", "sha265"]}] and [x.get("ignored") for x in j["skipped"]] == [["sha_256"]], j)
     code, t = study("tick", d)
     check("tick 은 덱이 온 둘만 낸다 — submitted 2·waiting 3·next tick", t.get("submitted") == 2 and t.get("waiting") == 3
           and t.get("inflight") == 5 and t.get("next") == "tick" and len(P2.sbatch_lines(d)) == 4, t)

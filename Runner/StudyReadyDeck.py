@@ -19,6 +19,7 @@ from Runner.StudyLedger import StudyLedger, StudyState, one_line, utc_now
 
 WAIT = "wait_deck"
 FEED_FILE = "deck_in.json"
+FIELDS = ("candidate", "deck", "sha256", "status", "why")
 LINE = '줄은 {"candidate": 후보 id, "deck": 절대 경로, "sha256"} 또는 {"candidate", "status": "failed", "why"}'
 
 
@@ -92,6 +93,7 @@ def _parse(it):
 
 def feed(ledger, items):
     """study deck — 줄마다 받거나 그 줄만 거절한다 → {"accepted": [{id, kind: deck|failed[, again]}], "skipped": [{id, why}], "waiting": 남은 수}.
+    줄에 모르는 칸이 있으면 그 줄의 답에 ignored(칸 이름들)를 싣는다 — 받고 안 받고는 바꾸지 않는다.
     같은 것을 다시 먹이면 받은 것으로 답하고(again true) 아무것도 바꾸지 않는다 — 먹이다 끊긴 쪽이 같은 입력을 그대로 다시 보내면 된다."""
     parsed = [_parse(it) for it in items]
     accepted, skipped = [], []
@@ -99,8 +101,10 @@ def feed(ledger, items):
         st = StudyState(ledger.definition(), ledger._read_unlocked()[0])
         camps = live(inflight(ledger.dir, set(st.by_id)), st)
         by_id = {cp.cid: cp for cp in camps}
-        for cid, new, why in parsed:
+        for it, (cid, new, why) in zip(items, parsed):
             cp, got = by_id.get(cid), None
+            extra = sorted(set(it) - set(FIELDS)) if isinstance(it, dict) else []
+            note = {"ignored": extra} if extra else {}
             if why is None and cid in st.by_id:
                 why = f"이미 평가됨(seq {st.by_id[cid]['seq']}, {st.by_id[cid]['evaluation']['status']}) — 덱을 받지 않는다"
             elif why is None and st.exhausted() and cp is None:
@@ -112,11 +116,11 @@ def feed(ledger, items):
                 if got and (got.get("sha256"), got.get("status")) != (new.get("sha256"), new.get("status")):
                     why = ("이미 못 지은 후보로 받았다" if got.get("status") else f"이미 다른 덱이 들어갔다(sha256 {got['sha256'][:12]})")
             if why:
-                skipped.append({"id": cid, "why": why})
+                skipped.append({"id": cid, "why": why, **note})
                 continue
             if got is None:
                 _atomic_json(_feed_path(cp), dict(new, at=utc_now()))
-            accepted.append({"id": cid, "kind": new.get("status") or "deck", **({"again": True} if got else {})})
+            accepted.append({"id": cid, "kind": new.get("status") or "deck", **({"again": True} if got else {}), **note})
         left = len(waiting(camps))
     return {"accepted": accepted, "skipped": skipped, "waiting": left}
 

@@ -272,7 +272,7 @@ KooChainRun study tick   /data/…/study_rib                       # → {"state
   - `{"candidate": "<후보 id>", "deck": "<절대 경로>", "sha256": "<16 진 64 자>"}`
   - `{"candidate": "<후보 id>", "status": "failed", "why": "<까닭>"}` — 밖에서 덱을 짓지 못했다. 다음 `tick` 이 실패 평가(`덱 짓기 실패(밖): …`)로 적고 `budget.evals` 를
     한 칸 쓴다. 덱 거절(2-4)과 같은 뜻이라 **그 값으로 덱이 서지 않을 때만** 보낸다. 디스크 · 연결 같은 고장을 보내면 최적화기가 멀쩡한 값을 피한다.
-- **답** — `{"accepted": [{"id", "kind": "deck"|"failed"[, "again": true]}], "skipped": [{"id", "why"}], "waiting": <아직 덱이 없는 후보 수>, "next"}` · 끝 코드 0.
+- **답** — `{"accepted": [{"id", "kind": "deck"|"failed"[, "again": true]}], "skipped": [{"id", "why"}], "waiting": <아직 덱이 없는 후보 수>, "next"}` · 끝 코드 0. 줄에 모르는 칸이 있으면 그 줄의 답에 `"ignored": [칸 이름]` 이 붙는다(받고 안 받고는 그대로).
   - 틀린 줄만 거절한다 — sha256 이 파일과 다름 · 파일이 없거나 못 읽음 · 상대 경로 · 모르는 후보(기다리지 않는 id) · 이미 다른 덱(또는 실패)이 들어감 · 이미 평가됨 · 예산이 끝남 ·
     `*INCLUDE` 가 든 덱.
   - 같은 것을 다시 먹이면 받은 것으로 답하고(`again: true`) 아무것도 바꾸지 않는다. 먹이다 끊겼으면 같은 입력을 그대로 다시 보낸다.

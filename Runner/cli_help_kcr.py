@@ -275,7 +275,7 @@ TOPICS = [
         "  tick 은 후보를 내고 덱이 온 것만 잡으로 낸다. 답의 waiting 이 덱을 기다리는 후보 수, 도는 잡이 없고 모두 기다리면 next 는 status 다",
         '  status 의 waiting {"n": 2, "candidates": [{"id", "values", "source"[, "why"]}…]} 이 덱을 지을 후보다(다 보려면 --view full)',
         '  deck 줄 {"candidate": 후보 id, "deck": 절대 경로, "sha256"} 또는 {"candidate", "status": "failed", "why"}(못 지음 — 실패 평가 · 예산 한 칸)',
-        '  답 {"accepted":[{"id","kind":"deck|failed"[,"again":true]}],"skipped":[{"id","why"}],"waiting":1,"next":…} — 틀린 줄만 거절, 끝 코드 0',
+        '  답 {"accepted":[{"id","kind":"deck|failed"[,"again":true]}],"skipped":[{"id","why"}],"waiting":1,"next":…} — 틀린 줄만 거절, 끝 코드 0. 모르는 칸은 그 줄에 ignored',
         "  거절 — sha256 다름 · 파일 없음 · 모르는 후보 · 이미 다른 덱 · 이미 평가됨 · 예산 끝 · *INCLUDE 가 든 덱(한 파일로 편 덱만)",
         "  낼 때 sha256 을 다시 잰다 — 바뀌었거나 없으면 내지 않고 다시 기다린다(status 의 why). 평가가 끝날 때까지 덱을 고치거나 지우지 않는다",
         "  run 은 덱을 기다리는 후보만 남으면 멈춘다(stopped wait_deck) — 먹인 뒤 다시 부른다",
