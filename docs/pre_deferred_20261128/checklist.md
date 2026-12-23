@@ -352,7 +352,7 @@
 - [x] A280 (T5 발견) REMAP op strain 의 CSV 가 Remap_dti.k 로 다음 단계의 덱이 됨 → 키워드 줄이 없는 출력은 단계 실패. 시험 [CSV]
 - [ ] A281 (메인, S) KooRemapper convert hex20 은 옵션 없는 *ELEMENT_SOLID 에 카드 3(N11~N20)을 씀 — R16 은 _H20 에서만, KMM 은 까닭을 말하고 rc 1. DeckScan 은 그 줄을 요소로 세어 REMAP→KMM 사전 검사(A50)가 엉뚱한 PID 를 댄다(어차피 KMM 이 막는 덱) — KooRemapper 답을 보고 정함
 - [x] A282 (T1 발견) 배치 KMM 이 덱(.done)을 다 만든 뒤 요소 소실(종료 코드 3)로 끝나도 submit 은 잡을 다 내고 종료 0 · S → **6158b9bf — 덱마다 바로 내므로 낸 잡은 그대로 두고 🔴(로그·KooChainRun stop)·종료 1. 진짜 KMM 으로 재현·판정**
-- [ ] A283 (T1 발견, S) rerun --exclude-nodes auto 가 다중 노드 잡의 node[001,003] 을 통째로 제외 목록에 넣음 — sbatch --exclude 로는 맞지만 rerun --sequential 이 노드를 하나씩 견주는 곳에는 안 걸림(코드로만 봄)
+- [x] A283 (T1 발견) rerun --exclude-nodes 가 node[001,003] 같은 압축 표기를 노드 이름 하나로 봄 — auto 는 다중 노드 잡이 --sequential 의 빈 노드 셈에서 안 빠지고, 손으로 준 목록은 쉼표에서 잘려 --exclude=003],node[001 · S → **ccec5f54 — scontrol show hostnames 로 폄(못 펴면 글 그대로). 대괄호 없는 목록은 그대로**
 - [ ] A284 (T2 발견, S) IMPORT_MERGE_K 가 기준 덱의 `*INCLUDE` 로 남긴 IGA 파일의 PID 를 세지 않아, FE 만 가져와도 같은 PID 가 둘 생김(rc 0, 알림 없음)
 - [ ] A285 (T2 발견, S) 거울 놓인 ArrayPCB·패키지의 호가 반대로 섬 — Edges2D.Generate(Polygon.py)가 mirror 에서 호 방향을 안 뒤집음(10×10·반지름 1 판 부피 4.989 → 4.832)
 - [ ] A286 (T2 발견, S) *PCB 같은 면의 구멍 안에 든 섬이 사라짐 — _CutHoles 가 구멍 뒤에 오는 섬에서도 뺌(참 3.4, 지금 3.2). 끝점이 OB 와 다른(열린) 선 윤곽은 음의 부피 솔리드로 나감
