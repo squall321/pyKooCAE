@@ -406,6 +406,7 @@
   - W3 가 새로 찾은 것 여덟 = 위 A308~A315
 - [x] W4 KAM — A291(메인) + 하다가 찾은 A293~A299·A301~A303 (가지 w4, tests/test_v146_w4.py — 고치기 전 코드에서 실패하는 것 확인). 보드 하나인 덱의 출력은 A291 로는 바이트 같음, A293 은 직선 외곽의 STEP 이 바뀜(고침)
 - [x] 합친 뒤 전체 회귀(tests/test_*.py 139개, ee0449aa, 12-23 21:22 UTC) — 136 통과. 나머지 셋은 코드 탓이 아님: m11(모르는 거울 평면뿐인 블록이 B63 으로 종료 1 — 시험을 맞추고 통과), kcr_impact_conditions(돌린 스크립트가 임시 폴더 이름에 그 낱말을 넣음 — 다른 폴더에서 통과), load_body_dr_precision(git 에 없는 예제 덱 — 주 폴더 예제 + KMM_GEN 으로 통과). 바이트 고정값은 t1·z1·e1 에서 B46 의 셈한 속도·가속도 칸만 바뀐 것을 덱으로 견줘 확인
+- [x] v145 소스(4b22eb72)와 main(58b9a0f2)의 KMM 출력 대조 — KMM 을 부르는 시험 65개의 실행 1,704번을 두 판으로 나란히(12-23, /data/koopark/Test_v146/cmpmain/{cmpkmm.py,run.sh,all.jsonl}). 1,119번 바이트 같음. v146 새 시험을 뺀 1,562번의 차이는 모두 B46(1,957칸, 옛 값의 4자리 반올림과 같음)·B47·B49·B50·B36·B63 이고, 나머지는 난수(PLD·SolidWithSlack·정규 공차 — 옛 판끼리도 다름)와 걸린 시간 기록. 목록 밖 변화 0
 - [ ] 바뀐 출력 목록을 사용자에게 → 빌드·굽기 승인
 - [ ] v146 빌드 뒤 — 새 모듈 KooInitialTensor·KooImpactorPlacement(함수 안에서 불러옴)·StudyReadyDeck 이 컴파일본에 들었는지 실행으로 확인: `KMM_BIN=<실행 파일> tests/test_v146_w2.py`·`test_v146_w3.py`, StudyReadyDeck 은 `KCR_BIN=<실행 파일> tests/test_design_study_ready_deck.py`, 로그인 노드 꼴(호스트에 KooRemapper 없음)은 컴파일본 `study tick` 을 새 SIF 로 한 바퀴
 
