@@ -1212,7 +1212,9 @@ Scale,0.001,0.001,0.001
             "FLAT·PRISM LENL·LENM·LENP, CYLINDER RADCYL·LENCYL·VL·HEIGHT, SPHERE RADSPH)도 s 배 — 축마다 다른 배율과 곡선 값이 길이인 꼴"
             "(MOTION OPT 1 변위 곡선·DEFORM LCIDR·LCIDB)은 덱 그대로 + ⚠️. DROP_ATTITUDE 원점 이동도 같은 규칙. "
             "*DEFINE_COORDINATE_SYSTEM_IGES(축을 IGES 파일에서 읽는다)는 덱 그대로 + ⚠️. CIDL 이 *DEFINE_COORDINATE_VECTOR 인 "
-            "*DEFINE_COORDINATE_SYSTEM 은 옮긴 벡터 좌표계 축으로 국부 좌표를 다시 센다(전역 점이 모델과 같은 변환 — 2026-12-12).",
+            "*DEFINE_COORDINATE_SYSTEM 은 옮긴 벡터 좌표계 축으로 국부 좌표를 다시 센다(전역 점이 모델과 같은 변환 — 2026-12-12). CIDL 이 점 좌표계·"
+            "*DEFINE_COORDINATE_NODES 면 이동·회전은 그 좌표계를 따라가고, 거울·배율은 옮긴 축으로 다시 센다(2026-12-23). 거울에서 국부 z 축은 "
+            "LS-DYNA 가 x × y(오른손)로 세워 거울상의 반대쪽이다 — CIDL 좌표계가 있으면 🔴 로 번호를 알린다(종료 코드 0).",
             "DOF 9·10·11 처방 운동(카드 3 회전축)은 이동·배율·90° 배수 회전·좌표 평면 거울을 따라간다(축·DOF·SF 부호). "
             "그 밖의 회전은 축이 전역 축에 평행하지 않아 🔴 종료 코드 3.",
             "방향 칸도 옮긴다 — 속도(*INITIAL_VELOCITY·_NODE·_RIGID_BODY)·힘(*LOAD_NODE_POINT DOF 1·2·3)·*LOAD_BODY_VECTOR·"

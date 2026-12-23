@@ -707,8 +707,10 @@ def test_a192():
               f"{'(예전엔 제자리·틀림)' if was_wrong else ''} · 종료 0",
               rc == 0 and R.no_tb(log) and all(near_pts(got[c], want[c]) for c in (12, 22)), f"rc={rc} got={got} want={want} " + log[-300:])
         cs, _ = csys_of(t)
-        check(f"  [A192] {label} — 그대로: CIDL 7(점 좌표계)인 좌표계 9 는 덱 값 그대로(예전 규칙 — 7 이 옮겨져 따라간다) · CIDL 칸 그대로",
-              9 in cs and cs[9] == ([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 7) and cs.get(12, (0, 0))[1] == 10
+        s9 = 2.0 if "배율 2" in label else 1.0   # 부모 축은 단위 벡터라 배율이면 국부 좌표가 배율만큼 커져야 점이 따라간다(미룬 일 A215)
+        check(f"  [A192] {label} — CIDL 7(점 좌표계)인 좌표계 9 는 {'국부 좌표 2배(A215)' if s9 == 2.0 else '덱 값 그대로(7 이 옮겨져 따라간다)'} · "
+              f"CIDL 칸 그대로",
+              9 in cs and cs[9] == ([0.0, 0.0, 0.0, s9, 0.0, 0.0, 0.0, s9, 0.0], 7) and cs.get(12, (0, 0))[1] == 10
               and cs.get(22, (0, 0))[1] == 20, f"{cs.get(9)} {cs.get(12)} {cs.get(22)}")
     # 그대로 — 벡터 좌표계를 가리키는 좌표계가 없는 덱은 바이트 그대로(DROP·TRANSFORM)
     plain = R.cube_deck(CSV10 + CS7 + CS9)
