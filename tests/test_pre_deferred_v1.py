@@ -55,7 +55,9 @@ GOLDEN = {
     "drop_test005.rc": "b98af8a988fc72ea46822160fa3024fe9158330aaf82296cb5936825d0b3b590",
     "drop_test005.steps": "707805a7679557b497318f63bf545027f96d2e429b812f2cbc2909722c6ea01c",
     "drop_fib1200.rc": "5f5e70a91573deafe64bfda869f96799bfe17dfe54b3a94469ca0a3d0fcc28bb",
-    "kmm_explicit": "a209dded699a464f575336bcdaa1840e2ac29e4c11090b4056c3416e2afd21d4",
+    # 2026-12-23(B46): *LOAD_BODY_GENERALIZED_SET_PART 의 셈한 AZ 두 칸만 다르다 — 7.9618e+04 → 79617.8344, 3.9809e+04 → 39808.9172
+    # (그 앞은 a209dded699a464f575336bcdaa1840e2ac29e4c11090b4056c3416e2afd21d4)
+    "kmm_explicit": "315e32e8c2604eb6541b37f6d29788c2a307a20642783ec32185a6805b7ba8cf",
     "kmm_volume": "506741f1c7450c8e2a46173f428350a4ad68ceee0b73eced54ef32f00e394f30",
 }
 
