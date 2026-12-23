@@ -44,7 +44,8 @@
 | 칸 | 할 일 |
 |---|---|
 | `study_dir` | 호출자 영역 안인지 `check_under(…, work_roots(user))` |
-| `evaluator.kooremapper` | **받지 않는다.** 실행할 명령을 통째로 받는 칸이다. 비우면 배포된 KooRemapper 를 쓴다 |
+| `evaluator.kooremapper` · `koomeshmodifier` | **받지 않는다.** 실행할 명령을 통째로 받는 칸이다. 비우면 배포된 KooRemapper · KooMeshModifier 를 쓴다 |
+| `evaluator.recipes_dir` | **받지 않는다.** 비우면 SmartTwinMCP 등록소(`STMC_RECIPES_DIR`, 없으면 `/data/SmartTwinMCP/recipes`)를 쓴다 |
 | `evaluator.deck` · `bases[]` · `scenario`(경로일 때) | `check_under(…, input_roots(user))` |
 | `evaluator.scenario`(객체일 때) | 낙하 도구가 시나리오를 받을 때 쓰는 검사를 그대로 건다(실행 파일 경로 칸 등) |
 | `evaluator.submit_args` | 받지 않거나 허용 목록만(`--nodes` 등) |
@@ -55,13 +56,22 @@
 ## 4. 돌리는 자리
 
 - 로그인 노드(헤드)의 호스트 `KooChainRun` 으로 부른다. 계산 노드에서는 glibc 가 낮아 돌지 않는다.
-- `study_tick` 과 평가기 `dynaforge_kcr` 는 **Pre v145 부터** 있다. v144 에는 `create` · `ask` · `tell` · `run` · `status` · `result` 만 있다.
+- `study_tick` 과 평가기 `dynaforge_kcr` · `kmm_recipe_kcr` 는 **Pre v145 부터** 있다. v144 에는 `create` · `ask` · `tell` · `run` · `status` · `result` 만 있다.
   `KooChainRun study tick --help` 의 끝 코드가 0 이 아니면 옛 판이다.
 - `study_tick` 한 번은 덱 짓기 · prepare · submit 까지 한다. 큰 실제 덱으로 걸리는 시간은 아직 재지 않았다. 제한 시간은 넉넉히 둔다(권고 1,800초).
   도중에 끊겨도 다음 tick 이 멈춘 후보부터 잇고, 이미 낸 잡은 다시 내지 않는다.
 - 잡은 서버 계정으로 나가며 SmartTwinMCP 의 잡 등록부에는 들지 않는다. 등록부에 넣을지는 SmartTwinMCP 가 정한다.
 
-## 5. 아직 아닌 것
+## 5. SmartTwinMCP 레시피와 이어지는 자리
+
+평가기 `kmm_recipe_kcr` 는 SmartTwinMCP 등록소의 KMM 레시피(`kmm_<모드>` · `kmm_chain`)로 후보 덱을 짓는다. 설계 변수(`owner: pykoocae`) 하나가 레시피 매개변수 하나다.
+
+- 판 파일 `<등록소>/<이름>/<판>.yaml` 의 `tool` · `params` · `args` · `summary` · `description` · `tags` · `sha256` 을 읽고, 저장 때 해시와 다르면 거절한다. 이 꼴을 바꾸면 미리 알려 달라.
+- 정의에는 레시피 이름과 **판 번호를 꼭 적는다.** 그래서 이미 쓴 판의 파일은 지우거나 고치지 않아야 돌던 연구가 잇는다.
+- 받는 자리는 `PART_TRANSLATE` · `TRANSFORM` · `PART_EXCHANGE` · `MATERIAL_EXCHANGE` 다. 다른 모드의 매개변수는 고정 값(`params`)으로만 쓴다(study.md 2-6).
+- 이 헤드에는 등록소가 없어 실제 등록된 레시피로는 시험하지 않았다. 시험은 같은 꼴로 만든 것으로 했다.
+
+## 6. 아직 아닌 것
 
 - 실제 해석으로는 아직 돌리지 않았다. 지금 시험은 가짜 Slurm 으로 배선만 본 것이다(LS-DYNA 라이선스 만료).
 - tick 으로 도는 연구에 `study_ask` · `study_tell` 을 섞지 않는다. ask 는 도는 후보를 빼지만 맡아 두지는 않는다.
