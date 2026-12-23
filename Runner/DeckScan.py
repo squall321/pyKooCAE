@@ -198,7 +198,7 @@ class _Scanner:
             self._material(base_kw, data)
             return
         if base_kw.startswith("*SECTION_"):
-            self._section(base_kw, data, wide)
+            self._section(base_kw, data)
             return
         if base_kw.startswith("*SET_PART_LIST"):
             self._part_set(base_kw, data)
@@ -379,20 +379,20 @@ class _Scanner:
         if mid is not None:
             self.info["materials"][str(mid)] = {"kw": kw, "density": rho}
 
-    def _section(self, kw, data, wide):
+    def _section(self, kw, data):
         """*SECTION_* → sections[SECID] = {kw, elform}(ELFORM 빈 칸은 None — R16 기본은 솔리드 1·셸 2). 블록의 첫 단면은 늘 읽고,
         옵션 없는 *SECTION_SOLID(·_TITLE)만 블록 안 나머지도 읽는다(단면마다 카드 한 줄 — ELFORM 101~ 사용자 요소는 줄이 더 있어
-        거기서 멈춘다). 셸·두꺼운 셸·보는 카드 수가 칸 값에 달려 첫 단면만(A252 충격체 ELFORM 판정 — KMM 은 단면마다 블록 하나)."""
+        거기서 멈춘다). 셸·두꺼운 셸·보는 카드 수가 칸 값에 달려 첫 단면만(A252 충격체 ELFORM 판정 — KMM 은 단면마다 블록 하나).
+        칸은 늘 10 — I10 은 8 칸 정수(절점·요소 카드)만 10 칸으로 늘린다(R16 Vol I 「I10 format」)."""
         title = kw.endswith("_TITLE")
         opts = set(kw.split("_")[2:]) - {"TITLE"}
         solid_run = kw.startswith("*SECTION_SOLID") and not opts
-        width = 20 if wide else 10
         i = 0
         while True:
             k = i + (1 if title else 0)
             if k >= len(data):
                 return
-            f = self.fields(data[k], width, 2)
+            f = self.fields(data[k], 10, 2)
             secid = _int(f[0])
             if secid is None:
                 return

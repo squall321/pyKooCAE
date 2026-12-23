@@ -371,8 +371,8 @@ class _View(_Scanner):
         super()._material(kw, data)
         self._keep("MAT", kw, data)
 
-    def _section(self, kw, data, wide):
-        super()._section(kw, data, wide)
+    def _section(self, kw, data):
+        super()._section(kw, data)
         self._keep("SECTION", kw, data)
 
     def _mass(self, kw, opts, data, wide):
