@@ -806,7 +806,14 @@ class ODBCADManager():
     def ImportODBZipforPackage(self,ith, odbPath):
         mode = 1
         with zipfile.ZipFile(odbPath,'r') as zip_file:
-             for file_name in zip_file.namelist():
+             # 스텝마다 패키지(eda/data)를 부품보다 먼저 — zip 안에서 부품이 앞에 있으면 패키지를 못 찾아 모든 부품이 빠졌다(rc 0, 미룬 일 A294)
+             names = zip_file.namelist()
+             stepOf = lambda name: "/".join(name.split("/")[:2])   # steps/<스텝>
+             order = {}
+             for name in names:
+                 order.setdefault(stepOf(name), len(order))
+             names.sort(key=lambda name: (order[stepOf(name)], "eda/data" not in name))
+             for file_name in names:
                  if mode == 1:
                      if "eda/data" in file_name:
                         if ".Z" in file_name:

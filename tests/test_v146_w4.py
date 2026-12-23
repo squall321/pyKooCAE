@@ -9,6 +9,8 @@
          판정은 zip 두 개로 끝까지 돌린 STEP 의 솔리드 부피·높이다
   [A293] 직선(OS)뿐인 윤곽을 「꼭짓점이 한 원 위에 있으면 원호」 로 바꿔, 직사각형 보드·모따기한 패드가 활꼴이 됐다(rc 0). 한 변 위에 점이
          잇따르면 0 으로 나눠 윤곽이 통째로 빠졌다 → 잘게 나눈 원호(변의 중심각 35도 이하)만 원호로. 판정은 다각형의 넓이다
+  [A294] zip 안에서 부품(components)이 패키지(eda/data)보다 앞이면 모든 부품이 빠졌다(rc 0, .tgz 는 폴더 읽는 차례로 다시 묶어 생길 수
+         있다) → 스텝마다 패키지를 먼저 읽는다
 """
 import json
 import math
@@ -256,9 +258,23 @@ def t_outline():
           all(abs(x - y) < 1e-6 for x, y in zip(s["min"] + s["max"], [0, 0, 0, 13.3, 6.5, 1.0])), (rc, s))
 
 
+def t_order():
+    print("[A294] zip 안 차례 — 부품이 패키지보다 앞이어도 짓는다")
+    d, rc, log = run("rev", odb("a.zip", 0.5, "1e-3") + "*End\n", {"a.zip": dict(reversed(list(A.items())))})
+    got = vols(box(d, "in_total.step"))
+    check("부품이 앞 — 종료 0·패키지 둘(2.4·6.3)과 판", rc == 0 and near(got, [2.4, 6.3, 150.0]) and "not found" not in log, (rc, got))
+    # 스텝이 둘이면 번호가 섞이지 않는다 — 뒤 스텝의 패키지 0(4 mm)이 앞 스텝의 부품에 가지 않는다
+    two = dict(A)
+    for k in ("steps/pcb/eda/data", "steps/pcb/layers/comp_+_top/components"):
+        two[k.replace("/pcb/", "/panel/")] = B[k]
+    d, rc, log = run("steps", odb("a.zip", 0.5, "1e-3") + "*End\n", {"a.zip": two})
+    got = vols(box(d, "in_PKG.stp"))
+    check("스텝 둘 — 앞 스텝의 부품은 앞 스텝의 패키지로", rc == 0 and got is not None and {2.4, 6.3} <= {round(v, 4) for v in got}, (rc, got))
+
+
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    for t in (t_two, t_export, t_missing, t_tgz, t_outline):
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_order):
         t()
     print()
     if FAILS:
