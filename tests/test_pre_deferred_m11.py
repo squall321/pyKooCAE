@@ -230,11 +230,12 @@ def a219_decompose():
 def a219_mirror():
     print("[A219] TRANSFORM Mirror — 쉼표 뒤 공백도 같은 평면, 모르는 평면은 ⚠️")
     outs = {}
-    for tag, line in (("nospace", "Mirror,XY"), ("space", "Mirror, XY"), ("spaces", "Mirror ,  xy"), ("bad", "Mirror,QQ"), ("id", "Translation,0,0,0")):
+    for tag, line in (("nospace", "Mirror,XY"), ("space", "Mirror, XY"), ("spaces", "Mirror ,  xy"), ("bad", "Translation,0,0,0\nMirror,QQ"), ("id", "Translation,0,0,0")):
         d, rc, log = run("a219_mir_" + tag, {"model.k": R.cube_deck()}, R.TRANS.replace("Translation,0,0,0", line))
         outs[tag] = (rc, R.read(d, "model_trans.k"), log)
     check("[A219] 'Mirror, XY'·'Mirror ,  xy' = 'Mirror,XY' 출력(예전 공백이면 거울을 말없이 건너뜀)",
           all(outs[k][0] == 0 for k in outs) and outs["space"][1] == outs["nospace"][1] == outs["spaces"][1] != outs["id"][1])
+    # 할 수 있는 변환이 하나도 없는 블록(Mirror,QQ 뿐)은 v146 부터 종료 코드 1 이다(사용자 결정 B63 — tests/test_v146_w3.py)
     check("[A219] 'Mirror,QQ': 거울 없이(항등과 같은 출력) ⚠️ 한 줄", outs["bad"][1] == outs["id"][1]
           and any("⚠️" in ln and "QQ" in ln for ln in outs["bad"][2].splitlines()), outs["bad"][2][-300:])
 
