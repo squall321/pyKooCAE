@@ -71,7 +71,7 @@
 
 ## 마무리
 - [x] context-notes 에 결과 수치
-- [ ] 포털 · SmartTwinMCP 에 tick 꼴 전하기(MCP 이름 study_tick · 답 꼴 · 부르는 쪽 몫) — 포털은 함(12-22 계약 v1.8 §10), SmartTwinMCP 는 PK-RL5 때
+- [x] 포털 · SmartTwinMCP 에 tick 꼴 전하기(MCP 이름 study_tick · 답 꼴 · 부르는 쪽 몫) — 포털은 함(12-22 계약 v1.8 §10), SmartTwinMCP 는 PK-RL5 때 → 12-23 pk_rl5_mcp.md 로 넘김
 
 # S4 — PK-RL4 · PK-RL6(2026-12-23~)
 
@@ -87,4 +87,4 @@
 - [x] core_cost(sacct → est:wall → est:median → unknown) · repro.core_h_est · status 의 est · unknown · 낸 잡이 있는 실패의 비용
 - [x] runs[].provenance_sha256 · 씨앗 확인(settings.seed)
 - [x] 도움말 · 매뉴얼(study.md 2-7)
-- [ ] 포털에 알리기(새 낱말 est:wall · est:median, 새 칸 core_h_est · provenance_sha256, 시간 초과 평가의 runs 가 비지 않음) — 메인 세션
+- [x] 포털에 알리기(새 낱말 est:wall · est:median, 새 칸 core_h_est · provenance_sha256, 시간 초과 평가의 runs 가 비지 않음) — 메인 세션 → 12-23 포털 계약 §7·§10 에 옮김(결정 RL-D40), study_run 은 MCP 로 내지 않기로 합의
