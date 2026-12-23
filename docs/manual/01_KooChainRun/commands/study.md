@@ -10,10 +10,10 @@
 - 계획·결정: `docs/design_study_20261212/{PLAN,checklist,context-notes}.md`.
 - 코드: `Runner/StudyLedger.py`(원장) · `StudySampler.py`(lhs·sobol·grid) · `StudyOptimizer.py`(bo·cmaes·none) · `StudyEvaluator.py`(평가기 접점·
   가짜 평가기·dynaforge_kcr·run 바퀴) · `StudyDeckVariants.py`(DynaForge deck_variants 부르기 — PK-RL2) · `StudyKmmRecipe.py`(KMM 레시피로 덱 짓기·지은 덱
-  확인 — PK-RL4) · `StudyKcr.py`(KCR 캠페인 prepare·submit·기다림·거두기 — PK-RL2) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
+  확인 — PK-RL4) · `StudyReadyDeck.py`(밖에서 지은 덱 받기) · `StudyKcr.py`(KCR 캠페인 prepare·submit·기다림·거두기 — PK-RL2) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
 - 시험: `tests/test_design_study_pkrl.py`(PK-RL1·RL3) · `tests/test_design_study_pkrl2.py`(PK-RL2 — 실제 deck_variants·가짜 Slurm, 배선만 본 시험) ·
   `tests/test_design_study_tick.py`(tick 꼴 — 같은 가짜 Slurm, 배선만 본 시험) · `tests/test_design_study_pkrl4.py`(PK-RL4 — 실제 KMM·deck_variants,
-  가짜 Slurm, 배선만 본 시험).
+  가짜 Slurm, 배선만 본 시험) · `tests/test_design_study_ready_deck.py`(밖에서 지은 덱 — 가짜 Slurm, 배선만 본 시험).
 
 ---
 
@@ -24,6 +24,7 @@
 | `create` | `<연구폴더> --spec 정의.json\|-` | 바꾼다 | 정의(계약 §10)를 검사해 `study.json` 을 쓴다. 같은 폴더에 같은 정의면 그대로(`created: false`), 다른 정의면 `exists` |
 | `ask` | `<연구폴더> [--n 1]` | 읽기 | 다음 후보 n 개(계약 §7 후보 꼴) — 줄 선 후보(llm·human)가 먼저. 도는(in-flight) 후보는 빼고 예산에서 센다. **원장을 바꾸지 않는다** — 같은 원장·같은 도는 후보면 같은 후보 |
 | `tell` | `<연구폴더> --input 평가.json\|- [--source llm\|human]` | 바꾼다 | 평가(계약 §7 평가 꼴)를 원장에 덧붙인다. 평가 없이 후보만 보내면 줄에 선다 |
+| `deck` | `<연구폴더> --input 덱.json\|-` | 바꾼다 | 밖에서 다 지은 후보 덱을 먹인다(평가기 `ready_deck_kcr` — 2-8). 틀린 줄만 거절하고, 내는 것은 다음 `tick`·`run` 이다 |
 | `run` | `<연구폴더> [--iterations N]` | 바꾼다 | 평가기로 묻고·평가하고·적기를 예산(또는 N 평가)까지. 끊겨도 다시 띄우면 원장에서 잇는다 |
 | `tick` | `<연구폴더> [--n N]` | 바꾼다 | 걸음 하나 — 잡 상태를 한 번 보고, 끝난 묶음을 원장에 적고, 다음 묶음을 낸 뒤 바로 끝난다(잡을 기다리지 않는다, 2-5). 답은 300자 안 한 줄 |
 | `status` | `<연구폴더> [--view summary\|full]` | 읽기 | summary 는 1,500자 안 — 상태·평가 수·남은 예산·지금 최선(다목적은 파레토 앞 위 5)·수렴·마지막 평가·다음 명령 |
@@ -35,8 +36,8 @@
   `no_evaluator` · `not_ready` · `usage` · `internal`,
   dynaforge_kcr·kmm_recipe_kcr 의 체계 오류 `deck_build`(deck_variants 사전 검사 거절·바이너리 없음·기준값으로도 레시피 덱을 못 지음) · `kcr_unavailable`(KooChainRun 실행 불가) ·
   `submit_failed`(submit 이 잡을 하나도 못 냄) — 셋 다 원장에 쓰지 않고 멈추며, 고친 뒤 `run`(또는 `tick`)을 다시 부르면 멈춘 후보부터 잇는다.
-- MCP(PK-RL5, SmartTwinMCP)는 이 CLI 를 그대로 싣는다 — 이름 `study_create` · `study_ask` · `study_tell` · `study_run` · `study_tick` · `study_status` ·
-  `study_result`. 바꾸는 명령(`create`·`tell`·`run`·`tick`)은 destructiveHint, 읽기 명령(`ask`·`status`·`result`)은 readOnlyHint
+- MCP(PK-RL5, SmartTwinMCP)는 이 CLI 를 그대로 싣는다 — 이름 `study_create` · `study_ask` · `study_tell` · `study_deck` · `study_run` · `study_tick` ·
+  `study_status` · `study_result`. 바꾸는 명령(`create`·`tell`·`deck`·`run`·`tick`)은 destructiveHint, 읽기 명령(`ask`·`status`·`result`)은 readOnlyHint
   (`Runner/StudyCli.py` 의 `MUTATING`·`READ_ONLY`).
 
 ### 2-1. 정의(`--spec`)
@@ -64,7 +65,7 @@
 | `seed` | 기본 0 — study.json `settings.seed` 에 적는다 |
 | `n_init` | 초기 표본 수 — 기본 max(4, 2×변수 수 + 1)(예산 넘지 않게), `none` 은 예산 |
 | `settings` | `bo`: `xi`(EI 개선 문턱, 표준화 단위, 기본 0) · `restarts`(GP 시작점, 3) · `pool`(획득 함수 무작위 점, 2048) · `starts`(L-BFGS-B 시작점, 5) · `rho`(ParEGO 증강 0.05). `cmaes`: `sigma0`(단위 상자, 0.3) · `popsize`(기본 4+⌊3 ln d⌋). 만들 때 기본값을 채워 적는다. `max_inflight`: 동시 한도(시작했지만 원장에 없는 후보 수 위끝, 1 이상 정수 — 기본 평가기 `batch`, 준 때만 적는다 — 2-5) |
-| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr`(PK-RL2 — 2-4) · `kmm_recipe_kcr`(PK-RL4 — 2-6) · 없음(바깥 평가 — `ask`·`tell`) |
+| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr`(PK-RL2 — 2-4) · `kmm_recipe_kcr`(PK-RL4 — 2-6) · `ready_deck_kcr`(밖에서 다 지은 덱 — 2-8) · 없음(바깥 평가 — `ask`·`tell`) |
 | `study.id` | 주지 않으면 정의(id 뺀 study·settings·evaluator)의 sha256 앞 12자 |
 
 ### 2-2. 후보 · 평가 · tell 입력
@@ -111,7 +112,7 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 | `flatten_includes` | deck_variants 에 그대로(인클루드가 있는 덱) |
 | `poll_s` · `timeout_h` | Slurm 을 다시 보는 간격(초, 기본 60 — run 의 쉼, tick 답의 `wait_s`) · 기다림 위끝(시간, 기본 72 — 잡을 낸 때부터 잰다, 넘으면 그 후보 실패, 잡은 그대로) |
 
-- 변수는 `morph_basis`·`deck_param`(owner 없음 또는 `dynaforge`)만 받는다. `cad_op` 는 허브 사슬(HB-RL4)이고, owner `pykoocae` 는
+- 변수는 `morph_basis`·`deck_param`(owner 없음 또는 `dynaforge`)만 받는다. `cad_op` 는 허브 사슬(HB-RL4)에서 덱을 지어 `ready_deck_kcr`(2-8)로 먹이고, owner `pykoocae` 는
   `kmm_recipe_kcr`(2-6) 몫이라 create 가 bad_spec 이다.
 - 값 지문(deck_variants 덱 이름)은 후보 id 와 같은 셈이다(포털 계약 v1.6 §7). 다르면 그 후보를 실패로 둔다.
 - 평가 칸 — `deck`(후보 덱 절대 경로) · `runs[{ref: Run 폴더, state, job, doe, provenance_sha256}]` · `kpis`(런 사이 극값 — min_sf·min_p3 은 가장 작은 값, 나머지는
@@ -144,6 +145,7 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 | `jobs` | 이번 tick 에 낸 잡 번호(이어진 번호는 a-b, 60자를 넘으면 …+N). 낸 잡이 없으면 칸이 없다 |
 | `harvested` · `failed` | 이번에 원장에 적은 평가 수 · 그중 실패 |
 | `submitted` | 이번에 낸 후보 수(멈췄던 후보를 다시 낸 것 포함) |
+| `waiting` | in-flight 가운데 밖의 덱을 기다리는 후보 수(`ready_deck_kcr` — 2-8). 없으면 칸도 없다 |
 | `inflight` · `left` | tick 뒤 in-flight 후보 수 · 남은 평가 예산(원장 기준 — in-flight 는 아직 쓰지 않은 것으로 센다). `core_h_left` 는 budget.core_h 가 있을 때만 |
 | `wait_s` | 다음 tick 까지 권하는 초(평가기 poll_s) — in-flight 가 없으면 0 |
 | `next` | 낱말 `tick` · `result` · `status` — 연구 폴더 경로를 싣지 않는다(부르는 쪽이 이미 안다) |
@@ -237,6 +239,53 @@ KMM 레시피(MCP 등록소의 판 — `*Recipe,<이름>,<판>`)의 매개변수
 - `runs[].provenance_sha256` 은 `<ref>/provenance.json`(런이 읽은 runner_config · 덱 · SIF 의 지문, 잡 번호, 시각 — `KooChainRun provenance <런 폴더>`)의 sha256 이다. 기록이 없으면 null.
 - 표본 · 최적화기의 씨앗은 연구 정의(`study.json` 의 `settings.seed`)에 있다. 같은 정의 · 씨앗이면 같은 후보 차례다.
 
+### 2-8. 평가기 `ready_deck_kcr` — 밖에서 다 지은 덱(2026-12-23, v146)
+
+덱을 짓지 않는 평가기다. 후보를 내고, 밖(허브 · 사람)에서 그 후보의 덱이 오기를 기다렸다가, 온 덱만 KCR 사슬(2-4 와 같은 코드 — prepare · submit → 기다림 →
+KPI → 원장)로 잇는다. 덱을 어떻게 지었는지 모르므로 **변수 종류(`cad_op` · `deck_param` · `morph_basis`)와 owner 를 따지지 않는다.**
+
+```json
+"evaluator": {"kind": "ready_deck_kcr", "scenario": "/data/…/scenario.json", "submit_args": [], "poll_s": 60, "timeout_h": 72},
+"settings": {"max_inflight": 4}
+```
+
+| 칸 | 뜻 · 기본값 |
+|---|---|
+| `scenario` · `submit_args` · `poll_s` · `timeout_h` | 2-4 와 같다. 시나리오 틀은 연구에 하나다. `timeout_h` 는 잡을 낸 때부터 잰다 — 덱을 기다린 시간은 들지 않는다 |
+| `settings.max_inflight` | 덱을 기다리는 후보와 잡이 도는 후보를 합친 수의 위끝. **기본은 1** 이라 한 번에 한 후보만 기다린다. 여러 후보의 덱을 함께 지으려면 그만큼 준다 |
+
+다른 칸(`deck` · `batch` 등)은 bad_spec 이다. 묶음(`batch`)이 없는 까닭은 덱이 따로 오기 때문이다. 묶음으로 두면 오지 않는 덱 하나가 짝의 끝난 평가까지 원장에 못 들게 막는다.
+
+**도는 차례** — `tick` 이 후보를 낸다 → `status` 의 `waiting` 을 보고 밖에서 덱을 짓는다 → `study deck` 으로 먹인다 → 다음 `tick` 이 덱이 온 후보만 잡으로 낸다.
+
+```bash
+KooChainRun study tick   /data/…/study_rib                       # → {"state":"running", … "inflight":2,"waiting":2, … "next":"status"}
+KooChainRun study status /data/…/study_rib --view full           # → "waiting":{"n":2,"candidates":[{"id":"…","values":{…},"source":"lhs"},…]}
+KooChainRun study deck   /data/…/study_rib --input decks.json    # → {"accepted":[…],"skipped":[],"waiting":0,"next":"KooChainRun study tick …"}
+KooChainRun study tick   /data/…/study_rib                       # → {"state":"running","jobs":"7001-7004", … "submitted":2,"inflight":2, … "next":"tick"}
+```
+
+- **기다리는 후보** — 후보는 나온 순간부터 in-flight 다. 예산에서 세고, 다시 나오지 않고, bo 는 대기 점으로 믿는다. `tick` 답의 `waiting` 은 그 수이고, 도는 잡 없이 모두
+  기다리면 `next` 가 `status` 다(`state` 는 `running` 그대로 — 상태 낱말과 `next` 낱말은 늘지 않았다). 어느 후보인지는 `status` 의 `waiting {"n", "candidates"}` 에 있다.
+  값은 반올림하지 않으므로 그대로 덱을 지으면 된다. summary 는 1,500자를 넘으면 후보 줄부터 줄이고 `n` 은 그대로 둔다 — 덱을 지을 때는 `--view full` 로 읽는다.
+- **`study deck` 입력** — 목록이나 `{"decks": [...]}`. 줄 하나는 아래 둘 가운데 하나다.
+  - `{"candidate": "<후보 id>", "deck": "<절대 경로>", "sha256": "<16 진 64 자>"}`
+  - `{"candidate": "<후보 id>", "status": "failed", "why": "<까닭>"}` — 밖에서 덱을 짓지 못했다. 다음 `tick` 이 실패 평가(`덱 짓기 실패(밖): …`)로 적고 `budget.evals` 를
+    한 칸 쓴다. 덱 거절(2-4)과 같은 뜻이라 **그 값으로 덱이 서지 않을 때만** 보낸다. 디스크 · 연결 같은 고장을 보내면 최적화기가 멀쩡한 값을 피한다.
+- **답** — `{"accepted": [{"id", "kind": "deck"|"failed"[, "again": true]}], "skipped": [{"id", "why"}], "waiting": <아직 덱이 없는 후보 수>, "next"}` · 끝 코드 0.
+  - 틀린 줄만 거절한다 — sha256 이 파일과 다름 · 파일이 없거나 못 읽음 · 상대 경로 · 모르는 후보(기다리지 않는 id) · 이미 다른 덱(또는 실패)이 들어감 · 이미 평가됨 · 예산이 끝남 ·
+    `*INCLUDE` 가 든 덱.
+  - 같은 것을 다시 먹이면 받은 것으로 답하고(`again: true`) 아무것도 바꾸지 않는다. 먹이다 끊겼으면 같은 입력을 그대로 다시 보낸다.
+- **인클루드가 든 덱은 받지 않는다.** sha256 하나로는 딸린 파일이 바뀐 것을 못 잡고, 덱을 캠페인 폴더의 `model.k` 로 걸기 때문에 상대 경로가 풀리지 않는다. 한 파일로 편 덱을 준다.
+- **먹인 뒤 덱이 바뀌면 내지 않는다.** 낼 때 sha256 을 다시 잰다. 다르거나 파일이 없으면 그 후보는 다시 덱을 기다리고(원장 · 예산 그대로), 까닭이 `status` 의 `waiting[].why` 에
+  보인다. 새 덱을 먹이면 된다. **잡을 낸 뒤의 바뀜은 막지 않는다** — 잡은 돌 때 그 파일을 읽으므로 평가가 원장에 들 때까지 덱을 고치거나 지우지 않는다.
+- **후보와 덱이 맞는지는 먹이는 쪽이 지킨다.** 값 지문을 되읽을 길이 없다. `repro.deck` 은 `builder: "ready_deck"` · `candidate_id` · `sha256` · `bytes` · `state`(`built`, 못 지었으면
+  `failed`)뿐이고 `fingerprint` · `batch_key` · `base_sha256` · `binary_sha256` · `report` 는 없다.
+- **`run`** — 덱을 기다리는 후보만 남으면 멈춘다(`stopped: "wait_deck"` · 끝 코드 0). 잡은 끝까지 기다리지만 밖에서 덱을 짓는 일은 기다리지 않는다. 먹인 뒤 다시 부르면 잇는다.
+- **예산이 끝나면** 아직 덱을 기다리던 후보는 내지 않고 버린다. 연구는 `done` 이 되고, 그 뒤에 온 덱은 거절한다(코어 시간 예산이 평가 도중에 바닥난 때다).
+- **겹쳐 불러도 된다** — `study deck` 은 원장 잠금만 잠깐 쥐고 run 잠금은 잡지 않아, `tick` 이 도는 동안에도 기다리지 않고 받는다. 같은 후보에 서로 다른 덱이 겹쳐 오면 하나만 든다.
+  먹인 것은 `evals/<후보 id>/deck_in.json` 에 있고 `eval_state.json` 의 phase 는 `wait_deck` → `deck` → … 다.
+
 ---
 
 ## 3. 사용 예제
@@ -329,7 +378,7 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 
 ## 5. 주의사항 · 한계
 
-- `dynaforge_kcr` 의 KPI 는 런마다 deep 산출에서만 뽑는다(sphere·impact 종합 리포트 KPI 는 다음).
+- `dynaforge_kcr`·`ready_deck_kcr` 의 KPI 는 런마다 deep 산출에서만 뽑는다(sphere·impact 종합 리포트 KPI 는 다음).
 - run·tick 으로 도는 연구에는 ask·tell 을 섞지 않는다. `ask` 는 도는 후보를 빼지만 맡아 두지 않아 다음 tick 이 같은 후보를 낸다. 도는 후보의
   평가를 `tell` 로 먼저 넣으면 그 후보의 캠페인은 거두지 않는다(잡은 그대로 돈다).
 - 고르기(`choices`) 변수는 최적화기 안에서 차례 칸으로 본다(순서가 없는 재질도 순서로) — 원-핫 커널은 다음 판 과제.
@@ -353,5 +402,7 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 시험 `tests/test_design_study_pkrl4.py`(배선만 본 시험 — 실제 KMM·deck_variants, 가짜 Slurm·잡).
 **구현됨(PK-RL6, 2026-12-23)** — 비용 어림(sacct 가 답하지 않아도 코어 시간 예산이 준다)과 런 출처 지문(2-7).
 시험 `tests/test_design_study_pkrl6.py`(배선만 본 시험 — 가짜 Slurm·잡).
+**구현됨(다 지은 덱, 2026-12-23 — v146)** — 평가기 `ready_deck_kcr` 와 `study deck`(2-8).
+시험 `tests/test_design_study_ready_deck.py`(배선만 본 시험 — 가짜 Slurm·잡, 덱은 시험이 지음).
 **남음** — PK-RL5(SmartTwinMCP 노출 — `study_tick` 포함),
 sphere·impact 종합 리포트 KPI, 평가마다 핫스폿(§9).

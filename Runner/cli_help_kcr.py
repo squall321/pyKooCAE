@@ -71,7 +71,7 @@ TOPICS = [
         "  KooChainRun sites runner_config.json [--csv]                IMPACT 자리 표 sites.csv (계획 = 생성 + 빠짐)",
         "  KooChainRun gate runner_config.json [--canary 1,5]          제출 전 덱 관문(include·요소 수 3자 대조·TIED·카나리아)",
         "  KooChainRun prepare scenario.json --check-impact [--sample N|all]   IMPACT 생성 덱 관문",
-        "  KooChainRun study create|ask|tell|run|tick|status|result <연구폴더> 설계 연구(묻고 답하기) — JSON 입출력 (--help study_json)",
+        "  KooChainRun study create|ask|tell|deck|run|tick|status|result <연구폴더> 설계 연구(묻고 답하기) — JSON 입출력 (--help study_json)",
         "",
         "  명령별 전체 옵션: KooChainRun <명령> --help",
         "",
@@ -222,12 +222,13 @@ TOPICS = [
         "  <output_dir>/.kcr_config_snapshots/<sha>.json   런이 읽은 runner_config 사본(같은 sha 는 한 번)",
         "  <runner_config 폴더>/.<이름>.kcr_prepare.json    prepare 기록(scenario 경로·sha256)",
     ]),
-    Topic("study_json", "설계 연구(study) 정의·입출력 — 계약 §7·§10·§11, 원장·KPI·핫스폿 꼴·dynaforge_kcr·kmm_recipe_kcr 평가기 (PK-RL1~4)",
+    Topic("study_json", "설계 연구(study) 정의·입출력 — 계약 §7·§10·§11, 원장·KPI·핫스폿 꼴·dynaforge_kcr·kmm_recipe_kcr·ready_deck_kcr 평가기 (PK-RL1~4)",
           aliases=["study", "연구", "설계연구", "최적화", "optimizer", "bo", "cmaes", "kpi", "hotspot", "핫스폿", "dynaforge_kcr", "deck_variants", "평가기",
-                   "tick", "max_inflight", "kmm_recipe_kcr", "레시피 변수"], body=[
+                   "tick", "max_inflight", "kmm_recipe_kcr", "레시피 변수", "ready_deck_kcr", "study deck", "다 지은 덱"], body=[
         "  KooChainRun study create <연구폴더> --spec 정의.json|-       (바꾸는 명령) 연구 폴더를 만든다 — 같은 정의면 그대로, 다르면 exists",
         "  KooChainRun study ask    <연구폴더> [--n 4]                  (읽기) 다음 후보 n 개 — 줄 선 후보(llm·human) 먼저, 원장을 바꾸지 않는다",
         "  KooChainRun study tell   <연구폴더> --input 평가.json|- [--source llm|human]   (바꾸는 명령) 평가나 평가 없는 후보(줄 세우기)",
+        "  KooChainRun study deck   <연구폴더> --input 덱.json|-        (바꾸는 명령) 밖에서 다 지은 후보 덱을 먹인다(평가기 ready_deck_kcr — 아래)",
         "  KooChainRun study run    <연구폴더> [--iterations N]         (바꾸는 명령) 평가기로 묻고·평가하고·적기 — 끊겨도 원장에서 잇는다",
         "  KooChainRun study tick   <연구폴더> [--n N]                  (바꾸는 명령) 걸음 하나 — 잡을 기다리지 않는다(아래 tick)",
         "  KooChainRun study status <연구폴더> [--view summary|full]    (읽기) summary 1,500자 안 — 지금 최선·파레토 앞·수렴·남은 예산",
@@ -244,7 +245,8 @@ TOPICS = [
         "  변수는 bounds(정수면 integer true) 또는 choices(고르기). n_init 기본 max(4, 2×변수 수 + 1)(none 은 예산). seed 기본 0",
         "  settings {\"bo\": {xi, restarts, pool, starts, rho}, \"cmaes\": {sigma0, popsize}} — 만들 때 기본값을 채워 study.json 에 적는다",
         "  settings.max_inflight  동시 한도(시작했지만 원장에 없는 후보 수 위끝, 1 이상 정수) — 기본 평가기 batch, 준 때만 적는다",
-        "  evaluator.kind  fake(닫힌 식 — 시험) · dynaforge_kcr(DynaForge 덱 변수) · kmm_recipe_kcr(KMM 레시피 매개변수) · 없음(ask·tell)",
+        "  evaluator.kind  fake(닫힌 식 — 시험) · dynaforge_kcr(DynaForge 덱 변수) · kmm_recipe_kcr(KMM 레시피 매개변수) ·",
+        "                  ready_deck_kcr(밖에서 다 지은 덱) · 없음(ask·tell)",
         '  dynaforge_kcr   {"deck": 기준 덱, "bases": [기저 머리], "scenario": KCR 시나리오 틀(파일|객체), "batch": 1, "submit_args": [],',
         '                  "kooremapper": 바이너리|[명령], "poll_s": 60, "timeout_h": 72} — 경로는 절대 경로, 변수는 morph_basis·deck_param 만',
         "                  후보 묶음 → deck_variants 한 번 → 후보마다 <연구>/evals/<id> KCR 캠페인(prepare·submit) → 기다림 → deep KPI → 원장",
@@ -255,6 +257,8 @@ TOPICS = [
         "                  값 자리는 지은 덱에서 되읽을 수 있는 것만: PART_TRANSLATE·TRANSFORM 의 옮김, PART_EXCHANGE·MATERIAL_EXCHANGE 의 단면·재질 칸",
         "                  지은 덱을 읽어 값이 실렸는지 견준다 — 다르거나 KMM 끝 코드 1·3 이면 그 후보 실패, 기준값도 안 되면 deck_build 로 멈춘다",
         "                  dynaforge 변수가 섞이면 deck_variants 가 먼저 짓고 그 덱을 KMM 에 넣는다(같은 덱 칸을 둘이 고치면 거절)",
+        '  ready_deck_kcr  {"scenario": KCR 시나리오 틀(파일|객체), "submit_args": [], "poll_s": 60, "timeout_h": 72} — 덱을 짓지 않는다. 변수 종류를',
+        "                  따지지 않는다(cad_op 도). 덱이 온 뒤의 일은 dynaforge_kcr 와 같다. 동시에 지을 후보 수는 settings.max_inflight(기본 1)",
         "",
         "tick(잡을 기다리지 않는 걸음 하나 — run 은 이 걸음을 되풀이하는 동기 운전자)",
         "  (a) in-flight 후보의 잡 상태를 한 번 본다(sacct·squeue) (b) 다 끝난 묶음을 거두어 KPI 를 원장에 (c) 예산·동시 한도 안에서",
@@ -265,6 +269,15 @@ TOPICS = [
         "  체계 오류는 run 과 같은 낱말(끝 코드 1, next 는 study tick) — 다음 tick 이 멈춘 후보부터 잇는다",
         "  누가 부를지(포털 게이트웨이·SmartTwinMCP·cron)는 쓰는 쪽이 정한다. cron 예 — 5 분마다(겹치면 busy 로 끝난다)",
         "    */5 * * * * KooChainRun study tick /data/<사용자>/Campaign/study_rib >> /data/<사용자>/Campaign/study_rib/tick.log 2>&1",
+        "",
+        "다 지은 덱 먹이기(ready_deck_kcr) — tick → status → 덱 짓기(밖) → study deck → tick …",
+        "  tick 은 후보를 내고 덱이 온 것만 잡으로 낸다. 답의 waiting 이 덱을 기다리는 후보 수, 도는 잡이 없고 모두 기다리면 next 는 status 다",
+        '  status 의 waiting {"n": 2, "candidates": [{"id", "values", "source"[, "why"]}…]} 이 덱을 지을 후보다(다 보려면 --view full)',
+        '  deck 줄 {"candidate": 후보 id, "deck": 절대 경로, "sha256"} 또는 {"candidate", "status": "failed", "why"}(못 지음 — 실패 평가 · 예산 한 칸)',
+        '  답 {"accepted":[{"id","kind":"deck|failed"[,"again":true]}],"skipped":[{"id","why"}],"waiting":1,"next":…} — 틀린 줄만 거절, 끝 코드 0',
+        "  거절 — sha256 다름 · 파일 없음 · 모르는 후보 · 이미 다른 덱 · 이미 평가됨 · 예산 끝 · *INCLUDE 가 든 덱(한 파일로 편 덱만)",
+        "  낼 때 sha256 을 다시 잰다 — 바뀌었거나 없으면 내지 않고 다시 기다린다(status 의 why). 평가가 끝날 때까지 덱을 고치거나 지우지 않는다",
+        "  run 은 덱을 기다리는 후보만 남으면 멈춘다(stopped wait_deck) — 먹인 뒤 다시 부른다",
         "",
         "후보·평가(계약 §7)",
         '  후보 {"id": 값 지문 12, "values": {...}, "source": lhs|sobol|grid|bo|cmaes|llm|human} — 같은 값이면 같은 id',
@@ -892,10 +905,10 @@ CMDS = [
     ("suggest-circuits", "파트 이름(그룹\\이름·Group x·CIRCUIT_·CAP_, --token 이면 첫 토막)으로 진동 회로 후보 JSON — 검토용, "
      "고른 회로만 vibration_source.circuit_group.circuits 에 옮겨 적는다(KooChainRun 은 이 파일을 읽지 않는다)",
      "KooChainRun suggest-circuits model.k [-o suggested_circuits.json] [--token]"),
-    ("study", "설계 연구(묻고 답하기) — create·tell·run·tick(바꾸는 명령)·ask·status·result(읽기 명령), 입출력 JSON 한 줄. 원장은 연구 폴더의 "
+    ("study", "설계 연구(묻고 답하기) — create·tell·deck·run·tick(바꾸는 명령)·ask·status·result(읽기 명령), 입출력 JSON 한 줄. 원장은 연구 폴더의 "
      "study.json + evaluations.jsonl(fcntl 잠금), 후보 id 는 값 지문 12자, bo·cmaes·none, KPI <축>[_part<N>]. 정의·꼴은 "
      "KooChainRun --help study_json",
-     "KooChainRun study create|ask|tell|run|tick|status|result <연구폴더> [--spec 정의.json] [--n 4] [--input 평가.json] "
+     "KooChainRun study create|ask|tell|deck|run|tick|status|result <연구폴더> [--spec 정의.json] [--n 4] [--input 평가.json] "
      "[--iterations N] [--view summary|full] [--cursor C]"),
 ]
 for name, summary, usage in CMDS:
