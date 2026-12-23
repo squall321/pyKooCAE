@@ -2593,6 +2593,7 @@ def _submit_cumulative(args, config_path):
 
     submitted_jobs = []
     expected_jobs = None   # 내야 할 잡 수 — 덜 냈으면 끝에서 🔴 + 종료 코드 1(예전엔 FAILED 줄만 찍고 rc 0)
+    no_deck = []           # 배치 KMM 이 덱을 만들지 못해 내지 않은 DOE(A274)
 
     # ====================================================================
     # DOE sbatch 스크립트 사전 생성 (batch/일반 공통)
@@ -2911,6 +2912,7 @@ exit $EXIT_CODE
         if unread:
             print(f"  KMM 표식 확인: {' '.join('[' + k + ']' for k in unread)} — 로그에 보인 뒤에 낸다")
 
+        expected_jobs = doe_count
         pending_does = set(range(1, doe_count + 1))
         poll_interval = 2  # 초
 
@@ -2944,7 +2946,8 @@ exit $EXIT_CODE
 
                 if pending_does:
                     koomesh_logf.close()
-                    submitted_count = doe_count - len(pending_does)
+                    no_deck = sorted(pending_does)
+                    submitted_count = len(submitted_jobs)
                     if proc.returncode != 0:
                         print(f"\n  ❌ KooMeshModifier 실패 (exit code: {proc.returncode})")
                     print(f"  미생성 DOE {len(pending_does)}개: {sorted(pending_does)[:10]}{'...' if len(pending_does) > 10 else ''}")
@@ -2953,7 +2956,6 @@ exit $EXIT_CODE
                     print(f"  로그 확인: {koomesh_log}")
                     if submitted_count > 0:
                         print(f"\n  이미 제출된 {submitted_count}개 Job은 정상 실행됩니다.")
-                        print(f"  실패 DOE 재실행: rerun.sh 사용")
                 break
 
             time.sleep(poll_interval)
@@ -3216,6 +3218,13 @@ echo "========================================"
     print(f"  Rerun failed:    KooChainRun rerun {config_path.parent}")
     print(f"  Diagnose:        KooChainRun diagnose {config_path.parent}")
     print(f"  Collect results: KooChainRun collect {config_path}")
+    if no_deck:   # 그냥 rerun 은 배치 덱을 쓰는 처음 잡 스크립트를 다시 내 또 실패한다 — 잡 안에서 KMM 을 돌리는 길을 권한다
+        how = (f"`KooChainRun rerun {config_path.parent} --sequential --nodes <칸 수>` 로 나머지를 낼 것 — 잡 안에서 KMM 을 돌린다"
+               f"(--sequential 없는 rerun 은 배치 덱을 써 다시 실패한다)" if submitted_jobs else "submit 을 다시 할 것")
+        print(f"🔴 배치 제출 실패 — 잡 {expected_jobs}개 가운데 {expected_jobs - len(submitted_jobs)}개를 내지 못했다. KooMeshModifier 가 "
+              f"만들지 못해 덱이 없는 DOE {no_deck[:10]}{' …' if len(no_deck) > 10 else ''} (종료 코드 {proc.returncode}, 로그 {koomesh_log}). "
+              f"원인을 고친 뒤 {how} (종료 코드 1)")
+        sys.exit(1)
     if expected_jobs is not None and len(submitted_jobs) < expected_jobs:
         print(f"🔴 sbatch 제출 실패 — 잡 {expected_jobs}개 가운데 {expected_jobs - len(submitted_jobs)}개를 내지 못했다(위 FAILED 줄). "
               f"낸 잡은 그대로 돈다 — 원인을 고친 뒤 `KooChainRun rerun {config_path.parent}` 로 나머지를 낼 것 (종료 코드 1)")

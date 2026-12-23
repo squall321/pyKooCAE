@@ -33,6 +33,7 @@
          노드로 셌다. 판정: 가짜 squeue·sacct·lstc_qrun·ssh 로 --dry-run 과 실제 갈래(가짜 lstc_qkill·ssh)가 고른 대상
   [A275] 배치 submit 을 다시 하면 앞 실행의 pregenerated/Run_N/.done 을 보고 새 덱이 나오기 전에(옛 덱으로) 냈다. 판정: 늦게 쓰는 가짜 KMM 으로
          다시 submit 할 때 sbatch 마다 그때 덱이 새것인가
+  [A274] 배치 KMM 이 덱을 다 만들지 못해 DOE 잡을 덜 냈는데 submit 종료 0 → 누적 submit 의 다른 길처럼 하나라도 못 내면 🔴 종료 1
 """
 import json
 import os
@@ -759,7 +760,35 @@ def test_a275():
           not calls(log3, "sbatch") and len(left) == 3, f"{len(calls(log3, 'sbatch'))} {left} {p3.stdout[-400:]}")
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275}
+def test_a274():
+    print("[A274] 배치 KMM 이 덱을 다 만들지 못하면 submit 종료 1")
+    d, rcp = batch_campaign("a274_0")
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_RC=1)
+    check("(1) KMM 종료 1 · 덱 0 → sbatch 0 번 · 🔴 · 종료 1", p.returncode == 1 and not calls(log, "sbatch") and "🔴" in p.stdout
+          and "3개 가운데 3개" in p.stdout, f"rc={p.returncode} {p.stdout[-900:]}")
+    d, rcp = batch_campaign("a274_2")
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_N=2, D23_KMM_N_RC=1)
+    jobs = json.loads((d / "jobs.json").read_text())["jobs"]
+    check("(2) 셋 가운데 둘만 만들고 KMM 종료 1 → 둘은 내고(jobs.json 에도) 🔴 · 종료 1(누적 submit 의 일부 실패와 같다)",
+          p.returncode == 1 and len(calls(log, "sbatch")) == 2 and sorted(jobs) == ["1", "2"] and "3개 가운데 1개" in p.stdout,
+          f"rc={p.returncode} {sorted(jobs)} {p.stdout[-900:]}")
+    check("  덱이 없는 DOE 3 을 짚고, 잡이 KMM 을 직접 돌리는 rerun --sequential 을 권한다", "덱이 없는 DOE [3]" in p.stdout
+          and "--sequential" in p.stdout.split("🔴")[-1], p.stdout[-600:])
+    log2 = new_dir("log")
+    q = kcr(CODE, ["rerun", d, "--force", "--sequential", "--nodes", "1"], d, log2, D23_FIRST_JOB=2001)
+    s = sent(log2)
+    check("  그 rerun 은 DOE 3 을 --skip-koomeshmodifier 없이 낸다", q.returncode == 0 and len(s) == 1 and "--doe 3\n" in s[0]
+          and "--skip-koomeshmodifier" not in s[0], f"{q.returncode} {len(s)} {q.stdout[-600:]}")
+    d, rcp = batch_campaign("a274_sb")
+    p, log = batch_submit(CODE, d, rcp, D23_SBATCH_FAIL="2")
+    check("(3) 덱은 다 있는데 sbatch 하나가 실패해도 🔴 · 종료 1", p.returncode == 1 and len(calls(log, "sbatch")) == 3
+          and "3개 가운데 1개" in p.stdout, f"rc={p.returncode} {p.stdout[-700:]}")
+    d, rcp = batch_campaign("a274_ok")
+    p, log = batch_submit(CODE, d, rcp)
+    check("(4) 모두 내면 예전처럼 종료 0 · 🔴 없음", p.returncode == 0 and len(calls(log, "sbatch")) == 3 and "🔴" not in p.stdout, p.stdout[-400:])
+
+
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274}
 
 
 def main():
