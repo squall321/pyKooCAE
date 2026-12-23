@@ -419,6 +419,7 @@
 - [x] M11 → main(KMM 4 커밋 — K6·K7 위로 얹어 m11·k6·k7·airmesh·m9·cli_help 다시 통과, 바이트 578·말뭉치·넓힌 194 바뀐 덱 0)
 - [x] M12 → main(6391abe8 — KMM 14 커밋, 회귀 51·바이트 578 같음·말뭉치 같음·넓힌 194 바뀐 덱 0, M11 과 kmm_catalog 겹침 손으로 합침)
 - [x] 마지막 관문(12-13, main 0e560241) — tests/test_*.py 118개 중 117 rc 0(89분, final_gate_m12/summary.txt), test_drop_attitude_angles 는 venv312 에 pytest 가 없어 rc 1(A77, 08-28 뒤 안 바뀜) → 시스템 python3 pytest 9.0.1 로 30/30. 말뭉치·넓힌 대조는 M12 마지막 사본 gen_m12_final2(6391abe8 — 지금 main Generators 와 diff 0, 그 뒤는 문서 커밋뿐) 결과를 씀: 말뭉치 23 같음 + 08·09 rc 1/1, 18~24 *HOURGLASS(A209·A236)·19 *DEFINE_TABLE 은 의도, 넓힌 194 덱(400 실행) M12 전 main 과 바이트 같음·rc 분포 같음(0 374·1 14·3 12)
+- [x] 12-23 묶음 관문(0b296518) — tests/test_*.py 135개 중 134 rc 0, test_load_body_dr_precision 은 worktree 에 예제 덱이 없어 rc 1 → main 의 예제에 이 코드(KMM_GEN)로 ALL PASS. 그 뒤 바뀐 것은 시험·도구·문서뿐
 - [x] M13 → main(aff80a66 — 5 커밋, 합칠 때 m13·cli_help·r6·k6 다시 통과)
 - [x] C13 → main(0c78a5b4 — KCR 9 커밋, 새 test_pre_deferred_c13 106 OK(옛 나무 69 FAIL), KCR 회귀 21 묶음·GOLDEN 은 batch 하나(A256), 합칠 때 c13·cli_help·endtime_presim·kooremapper_chain_config 다시 통과)
 - [x] M14 → main(2e8ac02e — KMM 8 커밋, C13 위로 rebase 충돌 0. 새 test_pre_deferred_m14 53 통과(옛 나무 37 FAIL), 넓은 회귀 55·바이트 626(의도 5 + DEFEATURE STL 2, A249 자리 옮김 258 은 바이트 같음)·말뭉치 25 같음·넓힌 194 차이 0. 합칠 때 m14·c13·cli_help·m10·r2·endtime_presim·kooremapper_chain_config·impact_conditions·m13·m12·cumulative_chain·t1·stcx·design_study·c12 15 통과(가짜 pkill 0))
