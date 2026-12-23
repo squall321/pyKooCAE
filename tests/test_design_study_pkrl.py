@@ -16,9 +16,8 @@
   [CONSTR]  제약(실현 확률) — bo 의 최선은 늘 제약을 지키고, 제약을 지킨 최선의 중앙값이 lhs 보다 좋다
   [MOO]     다목적(ParEGO 스칼라화) — 파레토 앞이 서로 지배하지 않고, 평가한 어느 점에도 지배되지 않으며, 초부피 중앙값이 lhs 보다 크다
   [FAIL]    실패한 평가 — 원장에 까닭과 함께 남고 연구는 예산까지 돈다, 같은 id 를 다시 내지 않는다, 학습 자료에서 빠진다,
-            평가기 예외도 실패로 남는다, PK-RL4 자리(kmm_recipe_kcr — KMM 레시피 → KCR 시나리오)는 not_ready 로 멈추고
-            원장에 아무것도 쓰지 않는다, dynaforge_kcr(PK-RL2 — 12-20 부터 ready, 시험은 tests/test_design_study_pkrl2.py)는
-            설정이 모자라면 만들 때 bad_spec
+            평가기 예외도 실패로 남는다, dynaforge_kcr(PK-RL2 — 12-20 부터 ready, 시험은 tests/test_design_study_pkrl2.py)·
+            kmm_recipe_kcr(PK-RL4 — 12-23 부터 ready, 시험은 tests/test_design_study_pkrl4.py)는 설정이 모자라면 만들 때 bad_spec
   [LLM]     tell(source llm) 후보는 다음 ask·run 이 먼저 내고, 평가 뒤 source llm 으로 남아 bo 학습에 든다
   [INT]     정수 변수 — 후보 값이 늘 정수·경계 안, 다른 값은 다른 id. 고르기(choices, 계약 v0.2) — 값이 늘 고르기 안
   [K3]      KooChainRun study run 을 하위 프로세스로 돌리다 SIGKILL 로 끊고 다시 띄우면 이어진다 — 원장 평가 줄 수 = 예산, id 가 겹치지
@@ -449,26 +448,15 @@ def test_fail():
     check("평가기 예외도 실패(까닭 '평가기 예외')로 남고 연구는 계속", len(evs2) == 6 and ex
           and all("평가기 예외" in x["evaluation"]["why"] for x in ex), [x["evaluation"]["why"] for x in ex])
     from Runner import StudyEvaluator as SE
-    try:                        # PK-RL2(12-20) — dynaforge_kcr 는 이제 ready 다. 기준 덱·시나리오 틀이 없는 설정은 만들 때 거절한다
-        s6 = branin_spec(budget=5)
-        s6["evaluator"] = {"kind": "dynaforge_kcr", "scenario": "scenario.json"}
-        SC().study_create(new_dir("fail_dfkcr_"), s6)
-        check("dynaforge_kcr(PK-RL2) 설정이 모자라면 create 가 거절(bad_spec)", False)
-    except LG().StudyError as e:
-        check("dynaforge_kcr(PK-RL2) 설정이 모자라면 create 가 거절(bad_spec), 등록 이름이 있고 ready",
-              e.code == "bad_spec" and SE.EVALUATORS["dynaforge_kcr"].ready is True, e.code)
-    for kind in ("kmm_recipe_kcr",):
-        d3 = new_dir(f"fail_notready_{kind}_")
-        s3 = branin_spec(budget=5)
-        s3["evaluator"] = {"kind": kind, "scenario": "scenario.json"}
-        SC().study_create(d3, s3)
+    for kind in ("dynaforge_kcr", "kmm_recipe_kcr"):       # PK-RL2(12-20)·PK-RL4(12-23) — 이제 ready 다. 기준 덱·시나리오 틀이 없는 설정은 만들 때 거절
         try:
-            SC().study_run(d3)
-            check(f"PK-RL4 자리({kind}) run → not_ready", False)
+            s6 = branin_spec(budget=5)
+            s6["evaluator"] = {"kind": kind, "scenario": "scenario.json"}
+            SC().study_create(new_dir("fail_kcr_"), s6)
+            check(f"{kind} 설정이 모자라면 create 가 거절(bad_spec)", False)
         except LG().StudyError as e:
-            check(f"PK-RL4 자리({kind}) run → not_ready, 원장에 평가 줄 없음, 등록 이름이 있다",
-                  e.code == "not_ready" and not eval_lines(d3) and kind in SE.EVALUATORS
-                  and SE.EVALUATORS[kind].ready is False, e.code)
+            check(f"{kind} 설정이 모자라면 create 가 거절(bad_spec), 등록 이름이 있고 ready",
+                  e.code == "bad_spec" and SE.EVALUATORS[kind].ready is True, e.code)
     try:
         s5 = branin_spec(budget=5)
         s5["evaluator"] = {"kind": "no_such_evaluator"}

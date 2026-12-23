@@ -1,9 +1,10 @@
-# 설계 연구 평가기 접점 — 후보를 계약 §7 평가 꼴로 바꾸는 자리, 닫힌 식 가짜 평가기, DynaForge deck_variants → KCR 평가기, study run 바퀴 (PK-RL1·PK-RL2)
+# 설계 연구 평가기 접점 — 후보를 계약 §7 평가 꼴로 바꾸는 자리, 닫힌 식 가짜 평가기, DynaForge·KMM 레시피 → KCR 평가기, study run 바퀴 (PK-RL1·2·4)
 """평가기는 등록 이름(EVALUATORS)으로 고른다 — 연구 정의의 evaluator.kind.
   fake            닫힌 식 KPI(Branin·Rosenbrock·sphere·linear) — 시험·시연. 일부러 실패(fail.when·rate·ids)·예외(fail.raise)를 낼 수 있다.
   dynaforge_kcr   (PK-RL2) DynaForge deck_variants 로 덱을 짓고(기준 덱 한 번 읽고 후보 N 개 — StudyDeckVariants) 후보마다 KCR 캠페인으로
                   prepare·submit·기다림·거두기 → StudyKpi KPI(StudyKcr). 평가 제출은 KCR 이 맡는다(계약 §10 평가 주인).
-  kmm_recipe_kcr  (PK-RL4 자리) KMM 레시피 매개변수(deck_param)로 덱을 짓고 KCR 반쪽(StudyKcr)은 그대로 쓴다.
+  kmm_recipe_kcr  (PK-RL4) KMM 레시피 매개변수(deck_param, owner pykoocae)로 후보마다 덱을 짓고 읽어 확인한 뒤(StudyKmmRecipe) KCR 반쪽은 위와 같다.
+                  dynaforge 변수가 섞이면 deck_variants 가 먼저 짓고 그 덱을 KMM 에 넣는다.
 접점: evaluate(후보) → 평가(§7). batch 는 한 번에 받는 후보 수(덱 짓기 op 가 후보 N 개를 한 번에 지을 때) — evaluate_many 를 덮어쓴다.
 기다리지 않는 평가기(asynchronous — dynaforge_kcr)는 evaluate_many 대신 start(묶음을 낸다)·collect(캠페인을 한 번 보고 끝났으면 거둔다)·
 inflight(상태 — 시작했지만 원장에 없는 캠페인, 시작 차례)·result(캠페인 → 평가)를 둔다.
@@ -143,22 +144,9 @@ class FakeEvaluator(Evaluator):
                 "kpis": kpis, "status": "done", "why": None, "cost": {"core_h": self.core_h}}
 
 
-def _bad_kcr(why):
-    raise StudyError("bad_spec", "dynaforge_kcr: " + why, "KooChainRun --help study")
-
-
-def _abs_file(p, what):
-    if not isinstance(p, str) or not os.path.isabs(p):
-        _bad_kcr(f"{what} 는 절대 경로(계산·로그인 노드가 같이 보는 NFS)여야 한다: {p!r}")
-    if not os.path.isfile(p):
-        _bad_kcr(f"{what} 가 없다: {p}")
-
-
-def _pos_num(c, key, default):
-    v = c.get(key, default)
-    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v <= 0:
-        _bad_kcr(f"{key} 는 0 보다 큰 수")
-    return float(v)
+def _is_command(x):
+    """실행 파일 경로(글)나 명령 목록(글 목록) — 예 ["apptainer", "exec", "<SIF>", "KooRemapper"]."""
+    return isinstance(x, str) and bool(x) or isinstance(x, list) and bool(x) and all(isinstance(s, str) for s in x)
 
 
 class DynaForgeKcrEvaluator(Evaluator):
@@ -173,73 +161,89 @@ class DynaForgeKcrEvaluator(Evaluator):
     REPRO_DECK = ("builder", "fingerprint", "candidate_id", "fingerprint_is_id", "batch_key", "sha256", "bytes", "state",
                   "base_sha256", "binary_sha256", "report")
 
+    def _bad(self, why):
+        raise StudyError("bad_spec", f"{self.kind}: {why}", "KooChainRun --help study")
+
+    def _abs_file(self, p, what):
+        if not isinstance(p, str) or not os.path.isabs(p):
+            self._bad(f"{what} 는 절대 경로(계산·로그인 노드가 같이 보는 NFS)여야 한다: {p!r}")
+        if not os.path.isfile(p):
+            self._bad(f"{what} 가 없다: {p}")
+
+    def _pos_num(self, key, default):
+        v = self.config.get(key, default)
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v <= 0:
+            self._bad(f"{key} 는 0 보다 큰 수")
+        return float(v)
+
+    def _check_variables(self, variables, heads):
+        """변수마다 이 평가기가 덱에 넣을 수 있나(heads = 기저 머리 {변수 이름: 파일})."""
+        from Runner.StudyDeckVariants import DECK_KINDS
+        for v in variables:
+            if v.get("kind") not in DECK_KINDS:
+                self._bad(f"변수 {v['name']}: kind {v.get('kind')} — deck_variants 는 morph_basis·deck_param 만(cad_op 는 허브 사슬 HB-RL4)")
+            if v.get("owner") not in (None, "dynaforge"):
+                self._bad(f"변수 {v['name']}: owner {v['owner']!r} — owner 가 없거나 dynaforge 인 변수만(pykoocae 변수는 평가기 kmm_recipe_kcr)")
+        miss = [v["name"] for v in variables if v["kind"] == "morph_basis" and v["name"] not in heads]
+        if miss:
+            self._bad("기저 머리(bases — 머리의 variable)가 없는 morph_basis 변수: " + ", ".join(miss))
+
     def __init__(self, config, definition):
         super().__init__(config, definition)
         from Runner import StudyKcr as K
-        from Runner.StudyDeckVariants import DECK_KINDS
         from Runner.StudyKpi import parse_kpi_name
         c = self.config
         extra = sorted(set(c) - set(self.KEYS))
         if extra:
-            _bad_kcr("모르는 칸: " + ", ".join(extra) + f" (아는 칸: {', '.join(self.KEYS)})")
-        _abs_file(c.get("deck"), "deck(기준 덱)")
+            self._bad("모르는 칸: " + ", ".join(extra) + f" (아는 칸: {', '.join(self.KEYS)})")
+        self._abs_file(c.get("deck"), "deck(기준 덱)")
         bases = c.get("bases", [])
         if not isinstance(bases, list):
-            _bad_kcr("bases 는 기저 머리(hwax-morph-basis) 경로 목록")
+            self._bad("bases 는 기저 머리(hwax-morph-basis) 경로 목록")
         heads = {}
         for b in bases:
-            _abs_file(b, "bases[]")
+            self._abs_file(b, "bases[]")
             try:
                 with open(b, encoding="utf-8") as f:
                     heads[json.load(f).get("variable")] = b
             except (OSError, ValueError, AttributeError) as e:
-                _bad_kcr(f"기저 머리를 읽지 못했다: {b} — {type(e).__name__}")
-        variables = definition["study"]["variables"]
-        for v in variables:
-            if v.get("kind") not in DECK_KINDS:
-                _bad_kcr(f"변수 {v['name']}: kind {v.get('kind')} — deck_variants 는 morph_basis·deck_param 만(cad_op 는 허브 사슬 HB-RL4)")
-            if v.get("owner") not in (None, "dynaforge"):
-                _bad_kcr(f"변수 {v['name']}: owner {v['owner']!r} — owner 가 없거나 dynaforge 인 변수만(KMM 레시피 변수는 PK-RL4)")
-        miss = [v["name"] for v in variables if v["kind"] == "morph_basis" and v["name"] not in heads]
-        if miss:
-            _bad_kcr("기저 머리(bases — 머리의 variable)가 없는 morph_basis 변수: " + ", ".join(miss))
+                self._bad(f"기저 머리를 읽지 못했다: {b} — {type(e).__name__}")
+        self._check_variables(definition["study"]["variables"], heads)
         sc = c.get("scenario")
         if isinstance(sc, str):
-            _abs_file(sc, "scenario(KCR 시나리오 틀)")
+            self._abs_file(sc, "scenario(KCR 시나리오 틀)")
         elif not isinstance(sc, dict):
-            _bad_kcr("scenario 는 KCR 시나리오 틀 파일(절대 경로)이나 객체")
+            self._bad("scenario 는 KCR 시나리오 틀 파일(절대 경로)이나 객체")
         try:
             self.template = K.load_template(sc)
         except (OSError, ValueError) as e:
-            _bad_kcr(f"시나리오 틀을 읽지 못했다: {type(e).__name__}: {e}")
+            self._bad(f"시나리오 틀을 읽지 못했다: {type(e).__name__}: {e}")
         names = [o["kpi"] for o in definition["study"]["objectives"]]
         names += [x["kpi"] for x in definition["study"]["constraints"] if x["kpi"] not in names]
         unknown = [n for n in names if parse_kpi_name(n) is None]
         if unknown:
-            _bad_kcr(f"KPI {', '.join(unknown)} 는 StudyKpi 가 뽑는 이름이 아니다 — <축>[_part<N>] 또는 energy_ratio")
+            self._bad(f"KPI {', '.join(unknown)} 는 StudyKpi 가 뽑는 이름이 아니다 — <축>[_part<N>] 또는 energy_ratio")
         self.kpi_names = names
         probs = K.template_problems(self.template, [parse_kpi_name(n)[0] for n in names])
         if probs:
-            _bad_kcr(probs[0])
+            self._bad(probs[0])
         self.kcr = K.kcr_cmd(self.template)
         if not self.kcr or not shutil.which(self.kcr[0]):
-            _bad_kcr(f"KooChainRun 명령을 이 호스트에서 부를 수 없다({' '.join(self.kcr or [])}) — 시나리오 틀 environment.koochainrun_path 나 "
+            self._bad(f"KooChainRun 명령을 이 호스트에서 부를 수 없다({' '.join(self.kcr or [])}) — 시나리오 틀 environment.koochainrun_path 나 "
                      "KCR_BIN 으로 준다(run 이 prepare·submit 을 이 명령으로 부른다)")
         b = c.get("batch", 1)
         if not isinstance(b, int) or isinstance(b, bool) or b < 1:
-            _bad_kcr("batch 는 1 이상 정수")
+            self._bad("batch 는 1 이상 정수")
         self.batch = b
-        self.poll_s = _pos_num(c, "poll_s", 60)
-        self.timeout_h = _pos_num(c, "timeout_h", 72)
+        self.poll_s = self._pos_num("poll_s", 60)
+        self.timeout_h = self._pos_num("timeout_h", 72)
         self.submit_args = c.get("submit_args", [])
         if not isinstance(self.submit_args, list) or not all(isinstance(x, str) for x in self.submit_args):
-            _bad_kcr("submit_args 는 글 목록(KooChainRun submit 에 더할 인자)")
-        kr = c.get("kooremapper")
-        if kr is not None and not (isinstance(kr, str) and kr) and not (isinstance(kr, list) and kr
-                                                                        and all(isinstance(x, str) for x in kr)):
-            _bad_kcr("kooremapper 는 바이너리 경로나 명령 목록(예 apptainer exec … KooRemapper)")
+            self._bad("submit_args 는 글 목록(KooChainRun submit 에 더할 인자)")
+        if c.get("kooremapper") is not None and not _is_command(c["kooremapper"]):
+            self._bad("kooremapper 는 바이너리 경로나 명령 목록(예 apptainer exec … KooRemapper)")
         if "flatten_includes" in c and not isinstance(c["flatten_includes"], bool):
-            _bad_kcr("flatten_includes 는 true|false")
+            self._bad("flatten_includes 는 true|false")
         self.bases = bases
 
     def _binary(self):
@@ -268,25 +272,33 @@ class DynaForgeKcrEvaluator(Evaluator):
         return {"candidate": cp.cid, "deck": (cp.state.get("deck") or {}).get("path"), "runs": [], "kpis": {}, "status": "failed",
                 "why": one_line(cp.state.get("why") or "까닭을 적지 않았다"), "cost": {"core_h": 0.0}, "repro": self._repro(cp)}
 
+    def _decks(self, cands):
+        """후보들의 덱을 짓는다 → {후보 id: (덱 칸(repro.deck + path), 거절 까닭|None)}. 정의·환경 탓은 DeckBuildError."""
+        from Runner.StudyDeckVariants import build_decks
+        built = build_decks(os.path.join(self.study_dir, "decks"), self.config["deck"], self.definition["study"]["variables"], cands,
+                            bases=self.bases, binary=self._binary(), flatten_includes=self.config.get("flatten_includes"))
+        out = {}
+        for c in cands:
+            d = built["decks"][c["id"]]
+            out[c["id"]] = ({"builder": "deck_variants", "fingerprint": d["fingerprint"], "candidate_id": c["id"],
+                             "fingerprint_is_id": d["fingerprint"] == c["id"], "batch_key": built["batch_key"], "path": d["path"],
+                             "sha256": d["sha256"], "bytes": d["bytes"], "state": d["state"], "base_sha256": built["base_sha256"],
+                             "binary_sha256": built["binary_sha256"], "report": built["report"]}, d["why"])
+        return out
+
     def _build(self, camps):
-        from Runner.StudyDeckVariants import DeckBuildError, build_decks
+        from Runner.StudyDeckVariants import DeckBuildError
         try:
-            built = build_decks(os.path.join(self.study_dir, "decks"), self.config["deck"], self.definition["study"]["variables"],
-                                [cp.state["candidate"] for cp in camps], bases=self.bases, binary=self._binary(),
-                                flatten_includes=self.config.get("flatten_includes"))
+            decks = self._decks([cp.state["candidate"] for cp in camps])
         except DeckBuildError as e:
             raise StudyError("deck_build", one_line(str(e)), "KooChainRun study status {dir}")
         for cp in camps:
-            d = built["decks"][cp.cid]
-            info = {"builder": "deck_variants", "fingerprint": d["fingerprint"], "candidate_id": cp.cid,
-                    "fingerprint_is_id": d["fingerprint"] == cp.cid, "batch_key": built["batch_key"], "path": d["path"],
-                    "sha256": d["sha256"], "bytes": d["bytes"], "state": d["state"], "base_sha256": built["base_sha256"],
-                    "binary_sha256": built["binary_sha256"], "report": built["report"]}
-            if d["state"] not in ("built", "existing"):
-                cp.save(phase="failed", deck=info, why=f"덱 짓기 거절(deck_variants {d['state']}): {d['why']}")
+            info, why = decks[cp.cid]
+            if info["state"] not in ("built", "existing"):
+                cp.save(phase="failed", deck=info, why=f"덱 짓기 거절({info['builder']} {info['state']}): {why}")
             elif not info["fingerprint_is_id"]:
                 cp.save(phase="failed", deck=info,
-                        why=f"값 지문 {d['fingerprint']} ≠ 후보 id {cp.cid} — 정규화가 갈렸다(계약 §7 공용 셈, 덱을 쓰지 않는다)")
+                        why=f"값 지문 {info['fingerprint']} ≠ 후보 id {cp.cid} — 정규화가 갈렸다(계약 §7 공용 셈, 덱을 쓰지 않는다)")
             else:
                 cp.save(phase="deck", deck=info)
 
@@ -295,7 +307,7 @@ class DynaForgeKcrEvaluator(Evaluator):
         체계 오류(deck_build·kcr_unavailable·submit_failed)는 StudyError 로 올린다 — 원장은 그대로다. → 캠페인 목록."""
         from Runner import StudyKcr as K
         if not self.study_dir:
-            raise StudyError("internal", "연구 폴더 없이 dynaforge_kcr 를 부를 수 없다(make_evaluator 에 study_dir)")
+            raise StudyError("internal", f"연구 폴더 없이 {self.kind} 를 부를 수 없다(make_evaluator 에 study_dir)")
         camps = [K.Campaign(self.study_dir, c) for c in candidates]
         if wave is not None:
             for cp in camps:
@@ -327,10 +339,102 @@ class DynaForgeKcrEvaluator(Evaluator):
         cp.save(phase="harvested" if body["status"] == "done" else "failed", evaluation=ev, why=body["why"])
 
 
-class KmmRecipeKcrEvaluator(Evaluator):
+class KmmRecipeKcrEvaluator(DynaForgeKcrEvaluator):
+    """{"kind": "kmm_recipe_kcr", "recipe": 레시피 이름, "version": 판(정수 — 꼭 준다), "params": {고정 매개변수: 값}, "recipes_dir": 등록소 폴더,
+        "koomeshmodifier": 실행 파일|[명령], "deck"·"scenario"·"batch"·"submit_args"·"poll_s"·"timeout_h" 는 dynaforge_kcr 와 같다,
+        "bases"·"kooremapper"·"flatten_includes" 는 dynaforge 변수가 섞인 연구에만}
+    owner pykoocae 인 deck_param 변수마다 레시피 매개변수 하나(변수의 param, 없으면 변수 이름). 나머지(owner 없음|dynaforge)는 deck_variants 가
+    먼저 짓고(그 변수만의 후보 id 로) 그 덱을 KMM 에 넣는다 — 기준 덱 → deck_variants → KMM 레시피 → KCR."""
     kind = "kmm_recipe_kcr"
-    ready = False
-    plan = "KMM 레시피 매개변수(PK-RL4 deck_param)로 덱 짓기 → KCR 반쪽(StudyKcr)은 dynaforge_kcr 와 같다 → StudyKpi KPI (PK-RL4)"
+    OWN_KEYS = ("recipe", "version", "params", "recipes_dir", "koomeshmodifier")
+    KEYS = DynaForgeKcrEvaluator.KEYS + OWN_KEYS
+    REPRO_DECK = DynaForgeKcrEvaluator.REPRO_DECK + ("recipe", "dynaforge")
+
+    def _check_variables(self, variables, heads):
+        from Runner import StudyKmmRecipe as R
+        c = self.config
+        mine = [v for v in variables if v.get("owner") == "pykoocae"]
+        self.others = [v for v in variables if v.get("owner") != "pykoocae"]
+        if not mine:
+            self._bad("owner pykoocae 인 변수(레시피 매개변수)가 없다 — dynaforge 변수만이면 평가기 dynaforge_kcr")
+        for v in mine:
+            if v["kind"] != "deck_param":
+                self._bad(f"변수 {v['name']}: owner pykoocae 는 deck_param 만(kind {v['kind']})")
+        super()._check_variables(self.others, heads)
+        idle = [] if self.others else [k for k in ("bases", "kooremapper", "flatten_includes") if c.get(k)]
+        if idle:
+            self._bad(f"{', '.join(idle)} 는 dynaforge 변수가 섞인 연구에만 쓴다")
+        if c.get("params") is not None and not isinstance(c["params"], dict):
+            self._bad("params 는 {고정할 레시피 매개변수: 값}")
+        rd = c.get("recipes_dir")
+        if rd is not None and not (isinstance(rd, str) and os.path.isabs(rd) and os.path.isdir(rd)):
+            self._bad(f"recipes_dir 는 있는 폴더의 절대 경로(MCP 레시피 등록소): {rd!r}")
+        if c.get("koomeshmodifier") is not None and not _is_command(c["koomeshmodifier"]):
+            self._bad("koomeshmodifier 는 실행 파일 경로나 명령 목록(예 apptainer exec … KooMeshModifier)")
+        self.recipes_dir = R.recipes_root(rd)
+        try:
+            self.recipe = R.Plan(R.load_recipe(self.recipes_dir, c.get("recipe"), c.get("version")), mine, c.get("params"))
+        except R.RecipeError as e:
+            self._bad(str(e))
+        why = R.mix_problem(self.recipe, self.others)
+        if why:
+            self._bad(why)
+
+    def _kmm(self):
+        from Runner.PathResolver import find_koomeshmodifier
+        return self.config.get("koomeshmodifier") or find_koomeshmodifier((self.template.get("environment") or {}).get("koomeshmodifier_path"))
+
+    def _decks(self, cands):
+        """레시피로 덱을 짓는다. 이 연구가 아직 덱을 하나도 못 지었고 이번 묶음도 모두 막혔으면 기준값(baseline·가운데)으로 한 번 더 지어 본다 —
+        그것도 안 되면 후보 탓이 아니라 설정 탓이라 연구를 멈춘다(DeckBuildError)."""
+        from Runner.StudyDeckVariants import DeckBuildError
+        from Runner.StudyKmmRecipe import base_values
+        from Runner.StudyLedger import make_candidate
+        out, builder = self._kmm_decks(cands)
+        if builder and not builder.built_any():
+            b = make_candidate(self.definition["study"]["variables"], base_values(self.definition["study"]["variables"]), "human")
+            info, why = (out if b["id"] in out else self._kmm_decks([b])[0])[b["id"]]
+            if info["state"] not in ("built", "existing"):
+                raise DeckBuildError(f"기준값으로도 덱을 짓지 못한다(설정 탓) — {why}")
+        return out
+
+    def _kmm_decks(self, cands):
+        """→ ({후보 id: (덱 칸, 까닭)}, KMM 까지 간 후보가 있으면 RecipeBuilder)."""
+        from Runner.StudyDeckVariants import build_decks
+        from Runner.StudyKmmRecipe import RecipeBuilder
+        from Runner.StudyLedger import candidate_id
+        work, deck, plan = os.path.join(self.study_dir, "decks"), self.config["deck"], self.recipe
+        first, part = None, {}
+        if self.others:
+            for c in cands:
+                vals = {v["name"]: c["values"][v["name"]] for v in self.others}
+                part[c["id"]] = {"id": candidate_id(vals), "values": vals, "source": c["source"]}
+            first = build_decks(work, deck, self.others, list({p["id"]: p for p in part.values()}.values()), bases=self.bases,
+                                binary=self._binary(), flatten_includes=self.config.get("flatten_includes"))
+        builder, reached, out = RecipeBuilder(work, plan, deck, self._kmm(), self.recipes_dir, self.others,
+                                              first["batch_key"] if first else ""), False, {}
+        for c in cands:
+            info = {"builder": "deck_variants+kmm_recipe" if first else "kmm_recipe", "candidate_id": c["id"]}
+            source = deck
+            if first:
+                d = first["decks"][part[c["id"]]["id"]]
+                info["dynaforge"] = {"fingerprint": d["fingerprint"], "batch_key": first["batch_key"], "sha256": d["sha256"],
+                                     "binary_sha256": first["binary_sha256"], "report": first["report"]}
+                why = None if d["state"] in ("built", "existing") else f"앞 단계 deck_variants {d['state']}: {d['why']}"
+                if not why and d["fingerprint"] != part[c["id"]]["id"]:
+                    why = f"앞 단계 deck_variants 의 값 지문 {d['fingerprint']} ≠ 그 변수만의 id {part[c['id']]['id']}(정규화가 갈렸다)"
+                if why:
+                    out[c["id"]] = (dict(info, state="refused", fingerprint=None, fingerprint_is_id=False, path=None), why)
+                    continue
+                source = d["path"]
+            reached = True
+            d = builder.build(c, source)
+            out[c["id"]] = (dict(info, fingerprint=d["fingerprint"], fingerprint_is_id=d["fingerprint"] == c["id"],
+                                 batch_key=builder.key, path=d["path"], sha256=d["sha256"], bytes=d["bytes"], state=d["state"],
+                                 base_sha256=builder.base_sha256, binary_sha256=builder.binary_sha256, report=d["report"],
+                                 recipe={"name": plan.doc["name"], "version": plan.doc["version"], "sha256": plan.doc["sha256"],
+                                         "rc": d["rc"]}), d["why"])
+        return out, builder if reached else None
 
 
 EVALUATORS = {c.kind: c for c in (FakeEvaluator, DynaForgeKcrEvaluator, KmmRecipeKcrEvaluator)}

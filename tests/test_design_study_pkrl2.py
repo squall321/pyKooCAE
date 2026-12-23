@@ -12,7 +12,7 @@
     (simulation_index·Output/d3hsp·Output/report/report.brief.json). 그래서 KPI 가 후보 값과 맞으면 덱이 값을 실어 날랐다는 뜻이다.
 
   [SPEC]   만들 때 검사 — 상대 경로·cad_op·다른 owner·기저 없는 morph_basis·postprocess 없는 틀·모르는 칸·KPI 이름·받지 않는 mode 는
-           bad_spec, kmm_recipe_kcr 는 그대로 not_ready
+           bad_spec, 설정이 모자란 kmm_recipe_kcr(PK-RL4 — tests/test_design_study_pkrl4.py)도 bad_spec
   [LOOP]   lhs(none)·bo 한 바퀴 — 후보 3(묶음 2)·DOE 2. KPI = 후보 값의 닫힌 식(런 사이 극값 — DOE 2 쪽)·제약 판정,
            sbatch 수 = 후보 × DOE, core_h = sacct CPUTimeRAW, 평가마다 런 둘·phase harvested, deck_variants 부르기 = 묶음 수
   [FAIL]   deck_variants 거절(기저 valid 밖)·런 실패(Error termination)는 failed·why 로 남고 연구는 예산까지 잇는다. 사전 검사 거절은
@@ -349,15 +349,9 @@ def test_spec():
     bad("batch 0", kcr_spec(batch=0))
     out = SC().study_create(new_dir("spec_obj_"), kcr_spec(scenario=e["tpl"]))
     check("시나리오 틀을 객체로 줘도 만든다", out.get("created") is True, out)
-    d2 = new_dir("spec_kmm_")
     s = kcr_spec()
     s["evaluator"] = {"kind": "kmm_recipe_kcr"}
-    SC().study_create(d2, s)
-    try:
-        SC().study_run(d2)
-        check("kmm_recipe_kcr(PK-RL4 자리)는 그대로 not_ready", False)
-    except LG().StudyError as x:
-        check("kmm_recipe_kcr(PK-RL4 자리)는 그대로 not_ready, 원장에 평가 줄 없음", x.code == "not_ready" and not eval_lines(d2), x.code)
+    bad("설정이 모자란 kmm_recipe_kcr(PK-RL4)", s)
 
 
 # ── [LOOP] ──────────────────────────────────────────────────────────────────

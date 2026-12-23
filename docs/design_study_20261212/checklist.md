@@ -72,3 +72,12 @@
 ## 마무리
 - [x] context-notes 에 결과 수치
 - [ ] 포털 · SmartTwinMCP 에 tick 꼴 전하기(MCP 이름 study_tick · 답 꼴 · 부르는 쪽 몫) — 포털은 함(12-22 계약 v1.8 §10), SmartTwinMCP 는 PK-RL5 때
+
+# S4 — PK-RL4 · PK-RL6(2026-12-23~)
+
+## PK-RL4 — KMM 레시피 변수(owner pykoocae)
+- [x] KMM 레시피 · 모드 카탈로그 · 계약 v1.8 읽기, 작은 덱으로 KMM 이 값을 놓치는 꼴 재기
+- [x] Runner/StudyKmmRecipe.py · KmmRecipeKcrEvaluator — 만들 때 검사 · 덱 짓기 · 지은 덱 읽어 확인 · dynaforge 변수와 섞기
+- [x] tests/test_design_study_pkrl4.py(배선만 본 시험, 80 판정) · 옛 not_ready 판정 두 곳을 bad_spec 으로
+- [x] 도움말(cli_help_kcr) · 매뉴얼(study.md 2-6)
+- [ ] 운영 등록소의 실제 레시피로 한 바퀴(이 호스트에는 등록소가 없다) · 컴파일본 KMM 으로 한 바퀴(다음 굽기 때)

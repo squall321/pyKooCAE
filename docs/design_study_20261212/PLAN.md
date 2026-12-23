@@ -207,3 +207,28 @@ PK-RL2 시험의 가짜 Slurm · 가짜 잡 · 실제 deck_variants(a1da83c5)를
 - [SIZE] tick 답은 JSON 한 줄 ≤ 300 자(압축 — 들여쓰기 2 글자 수도 잰다).
 - [SAFE] 가짜 pkill · scancel 이 불리지 않고 SLURM_JOB_ID 가 없다.
 - 회귀 — test_design_study_pkrl · test_design_study_pkrl2 · test_study_candidate_id_contract · test_cli_help.
+
+---
+
+# S4 — PK-RL4(KMM 레시피 변수) · PK-RL6(비용 어림)(2026-12-23)
+
+## 왜
+
+- PK-RL4 — 계약 v1.8 이 owner 낱말 `pykoocae`(KMM 레시피 매개변수)를 정했다. 지금은 만들 때 bad_spec 이라 효과를 본 레시피(MCP `recipe_save`)를 설계 변수로 못 쓴다.
+- PK-RL6 — sacct 가 답하지 않으면 `cost.core_h` 가 0 이라 `budget.core_h` 가 줄지 않는다. 코어 시간 예산을 둔 연구가 예산을 넘겨도 멎지 않는다.
+
+## PK-RL4 설계
+
+| 자리 | 하는 일 |
+|---|---|
+| `Runner/StudyKmmRecipe.py`(새 파일) | 레시피 판 읽기(해시 확인) · `Plan`(변수 ↔ 매개변수, 만들 때 검사, 줄 펼치기) · `mix_problem`(두 owner 검사) · `RecipeBuilder`(KMM 부르기 → 지은 덱 읽어 확인 → 자리에 놓기) |
+| `Runner/StudyEvaluator.py` | `KmmRecipeKcrEvaluator` 는 `DynaForgeKcrEvaluator` 의 하위다. 덱 짓기(`_decks`)와 변수 검사(`_check_variables`)만 다르고 KCR 반쪽은 그대로다 |
+
+- 값 자리는 지은 덱에서 되읽을 수 있는 줄만 받는다(PART_TRANSLATE · TRANSFORM · PART_EXCHANGE · MATERIAL_EXCHANGE).
+- 섞인 연구는 기준 덱 → `deck_variants` → KMM 차례다. 같은 덱 칸을 두 owner 가 고치면 막는다.
+- 설정 탓과 후보 탓은 기준값 덱이 지어지는지로 가른다.
+
+## 시험(`tests/test_design_study_pkrl4.py` — 배선만 본 시험)
+
+- [SPEC] 만들 때 거절 22 꼴 · [READ] 지은 덱을 시험이 따로 읽어 대조 + 망친 덱 셋은 failed · [LOOP] KPI = 후보 값의 닫힌 식 · 재현 칸 ·
+  [FAIL] 끝 코드 3 · 1 은 후보 실패, 없는 PID · 신호 · 실행 파일 없음 · 인클루드는 deck_build · [MIX] 섞은 연구를 tick 으로 · [SAFE].

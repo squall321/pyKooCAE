@@ -9,10 +9,11 @@
 - 정본 계약: 포털 `docs/cad-revision-loop/contract.md` v1.8 — §7 변수·후보·평가, §9 핫스폿, §10 연구, §11 응답 크기.
 - 계획·결정: `docs/design_study_20261212/{PLAN,checklist,context-notes}.md`.
 - 코드: `Runner/StudyLedger.py`(원장) · `StudySampler.py`(lhs·sobol·grid) · `StudyOptimizer.py`(bo·cmaes·none) · `StudyEvaluator.py`(평가기 접점·
-  가짜 평가기·dynaforge_kcr·run 바퀴) · `StudyDeckVariants.py`(DynaForge deck_variants 부르기 — PK-RL2) · `StudyKcr.py`(KCR 캠페인 prepare·submit·
-  기다림·거두기 — PK-RL2) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
+  가짜 평가기·dynaforge_kcr·run 바퀴) · `StudyDeckVariants.py`(DynaForge deck_variants 부르기 — PK-RL2) · `StudyKmmRecipe.py`(KMM 레시피로 덱 짓기·지은 덱
+  확인 — PK-RL4) · `StudyKcr.py`(KCR 캠페인 prepare·submit·기다림·거두기 — PK-RL2) · `StudyKpi.py`(KPI·핫스폿) · `StudyCli.py`(이 명령). KooChainRun 본체는 `study` 파서 자리와 디스패치 두 곳만 있다.
 - 시험: `tests/test_design_study_pkrl.py`(PK-RL1·RL3) · `tests/test_design_study_pkrl2.py`(PK-RL2 — 실제 deck_variants·가짜 Slurm, 배선만 본 시험) ·
-  `tests/test_design_study_tick.py`(tick 꼴 — 같은 가짜 Slurm, 배선만 본 시험).
+  `tests/test_design_study_tick.py`(tick 꼴 — 같은 가짜 Slurm, 배선만 본 시험) · `tests/test_design_study_pkrl4.py`(PK-RL4 — 실제 KMM·deck_variants,
+  가짜 Slurm, 배선만 본 시험).
 
 ---
 
@@ -32,7 +33,7 @@
 - 출력은 표준 출력에 **JSON 한 줄**이다. 오류는 `{"error": 짧은 낱말, "why": 한 줄, "next": 다음 명령}` 과 끝 코드 1, 성공은 0.
   오류 낱말: `no_study` · `bad_spec` · `exists` · `bad_input` · `bad_values` · `busy`(다른 run·tick 이 돈다 — run 만, tick 은 끝 코드 0 의 busy 답) ·
   `no_evaluator` · `not_ready` · `usage` · `internal`,
-  dynaforge_kcr 의 체계 오류 `deck_build`(deck_variants 사전 검사 거절·바이너리 없음) · `kcr_unavailable`(KooChainRun 실행 불가) ·
+  dynaforge_kcr·kmm_recipe_kcr 의 체계 오류 `deck_build`(deck_variants 사전 검사 거절·바이너리 없음·기준값으로도 레시피 덱을 못 지음) · `kcr_unavailable`(KooChainRun 실행 불가) ·
   `submit_failed`(submit 이 잡을 하나도 못 냄) — 셋 다 원장에 쓰지 않고 멈추며, 고친 뒤 `run`(또는 `tick`)을 다시 부르면 멈춘 후보부터 잇는다.
 - MCP(PK-RL5, SmartTwinMCP)는 이 CLI 를 그대로 싣는다 — 이름 `study_create` · `study_ask` · `study_tell` · `study_run` · `study_tick` · `study_status` ·
   `study_result`. 바꾸는 명령(`create`·`tell`·`run`·`tick`)은 destructiveHint, 읽기 명령(`ask`·`status`·`result`)은 readOnlyHint
@@ -63,7 +64,7 @@
 | `seed` | 기본 0 — study.json `settings.seed` 에 적는다 |
 | `n_init` | 초기 표본 수 — 기본 max(4, 2×변수 수 + 1)(예산 넘지 않게), `none` 은 예산 |
 | `settings` | `bo`: `xi`(EI 개선 문턱, 표준화 단위, 기본 0) · `restarts`(GP 시작점, 3) · `pool`(획득 함수 무작위 점, 2048) · `starts`(L-BFGS-B 시작점, 5) · `rho`(ParEGO 증강 0.05). `cmaes`: `sigma0`(단위 상자, 0.3) · `popsize`(기본 4+⌊3 ln d⌋). 만들 때 기본값을 채워 적는다. `max_inflight`: 동시 한도(시작했지만 원장에 없는 후보 수 위끝, 1 이상 정수 — 기본 평가기 `batch`, 준 때만 적는다 — 2-5) |
-| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr`(PK-RL2 — 2-4) · `kmm_recipe_kcr`(PK-RL4 자리 — `run` 은 `not_ready`, `ask`·`tell` 로 쓴다) · 없음(바깥 평가 — `ask`·`tell`) |
+| `evaluator` | `fake`(닫힌 식 — 시험·시연) · `dynaforge_kcr`(PK-RL2 — 2-4) · `kmm_recipe_kcr`(PK-RL4 — 2-6) · 없음(바깥 평가 — `ask`·`tell`) |
 | `study.id` | 주지 않으면 정의(id 뺀 study·settings·evaluator)의 sha256 앞 12자 |
 
 ### 2-2. 후보 · 평가 · tell 입력
@@ -110,7 +111,8 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 | `flatten_includes` | deck_variants 에 그대로(인클루드가 있는 덱) |
 | `poll_s` · `timeout_h` | Slurm 을 다시 보는 간격(초, 기본 60 — run 의 쉼, tick 답의 `wait_s`) · 기다림 위끝(시간, 기본 72 — 잡을 낸 때부터 잰다, 넘으면 그 후보 실패, 잡은 그대로) |
 
-- 변수는 `morph_basis`·`deck_param`(owner 없음 또는 `dynaforge`)만 받는다. `cad_op` 는 허브 사슬(HB-RL4), 다른 owner 는 PK-RL4 몫이라 create 가 bad_spec 이다.
+- 변수는 `morph_basis`·`deck_param`(owner 없음 또는 `dynaforge`)만 받는다. `cad_op` 는 허브 사슬(HB-RL4)이고, owner `pykoocae` 는
+  `kmm_recipe_kcr`(2-6) 몫이라 create 가 bad_spec 이다.
 - 값 지문(deck_variants 덱 이름)은 후보 id 와 같은 셈이다(포털 계약 v1.6 §7). 다르면 그 후보를 실패로 둔다.
 - 평가 칸 — `deck`(후보 덱 절대 경로) · `runs[{ref: Run 폴더, state, job, doe}]` · `kpis`(런 사이 극값 — min_sf·min_p3 은 가장 작은 값, 나머지는
   가장 큰 값, `where {pid, run}`) · `cost.core_h`(sacct CPUTimeRAW 합 ÷ 3600, 못 읽으면 0) · `repro`(덱 `fingerprint`·`candidate_id`·`fingerprint_is_id`·
@@ -159,6 +161,59 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 
   계산 노드에서는 호스트 KCR 이 glibc 로 못 돈다 — tick 은 로그인 노드(헤드)에서 부른다.
 
+### 2-6. 평가기 `kmm_recipe_kcr`(PK-RL4, 2026-12-23)
+
+KMM 레시피(MCP 등록소의 판 — `*Recipe,<이름>,<판>`)의 매개변수 하나를 연구 변수 하나로 묶는다. 후보마다 KMM 으로 덱을 짓고, 지은 덱을 읽어 값이
+실렸는지 확인한 뒤 KCR 사슬(2-4 와 같다)에 잇는다.
+
+```json
+"variables": [{"name": "can_t", "owner": "pykoocae", "kind": "deck_param", "param": "t", "unit": "mm", "bounds": [0.3, 0.8], "baseline": 0.4},
+              {"name": "rib_dy", "owner": "pykoocae", "kind": "deck_param", "param": "dy", "unit": "mm", "bounds": [-0.5, 0.5]}],
+"evaluator": {"kind": "kmm_recipe_kcr", "recipe": "can_rib", "version": 1, "params": {}, "deck": "/data/…/deck.k", "scenario": "/data/…/scenario.json"}
+```
+
+| 칸 | 뜻 · 기본값 |
+|---|---|
+| `recipe` · `version` | 레시피 이름과 판(정수). 판은 꼭 준다 — 빼면 거절하며 지금 쓰는 판을 알려 준다(연구 도중 판이 바뀌지 않게) |
+| `params` | 변수가 아닌 매개변수의 고정 값. 레시피 기본값이 있는 것은 빼도 된다 |
+| `recipes_dir` | 레시피 등록소 폴더(절대 경로). 기본 `STMC_RECIPES_DIR`, 없으면 `/data/SmartTwinMCP/recipes` |
+| `koomeshmodifier` | KMM 실행 파일 경로나 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","…/KooMeshModifier"]`). 기본 PathResolver.find_koomeshmodifier(시나리오 틀의 `koomeshmodifier_path`) |
+| `deck` · `scenario` · `batch` · `submit_args` · `poll_s` · `timeout_h` | 2-4 와 같다. 기준 덱에 `*INCLUDE` 가 있으면 `deck_build` 로 멈춘다(한 파일로 편 덱을 준다) |
+| `bases` · `kooremapper` · `flatten_includes` | dynaforge 변수가 섞인 연구에만 쓴다 |
+
+- 변수 — `owner` 가 `pykoocae` 이고 `kind` 는 `deck_param`, `param` 은 레시피 매개변수 이름이다(없으면 변수 이름). 이런 변수가 하나는 있어야 한다.
+- **값 자리는 지은 덱에서 되읽을 수 있는 것만 받는다.** KMM 은 오타 키와 없는 PID 를 끝 코드 0 으로 넘기는 자리가 있어서, 확인할 수 없는 자리를 받으면
+  값이 실리지 않은 덱으로 해석이 돈다.
+
+| 레시피 모드 | 변수를 둘 수 있는 자리 | 지은 덱에서 보는 것 |
+|---|---|---|
+| `PART_TRANSLATE` | `Translate,<pid>,dx,dy,dz` 의 dx·dy·dz | 그 파트 절점이 그만큼 옮겨졌고 나머지는 그대로인가(공차 덱 대각의 1e-6) |
+| `TRANSFORM` | `Translation`·`Rotation`·`Scale`(모델 전체, 원점 기준) | 모든 절점의 자리 |
+| `PART_EXCHANGE` | `*SECTION_…`·`*MAT_…` 카드 칸 | 그 파트의 SECID·MID 가 가리키는 카드의 그 칸(유효숫자 6) |
+| `MATERIAL_EXCHANGE` | `*VarList,<이름>,<값 하나>` · 카드 칸 | 그 MID 카드의 그 칸. KMM 이 `*VarList` 값을 유효숫자 4 자리로 써서 연속 변수는 받지 않는다 |
+
+- 카드 줄은 10 칸 고정폭이라 자리 뒤에 다른 칸이 있으면 값의 글자 수가 늘 같아야 한다(글자 수가 같은 정수·고르기). 셸 두께처럼 줄에 값 하나면
+  `+{{t}}` 로 둔다 — T1 만 채우고 T2~T4 는 기본(T1)이 된다. 줄 전체가 `{{t}}` 하나면 KMM 이 받지 않는다.
+- 만들 때 거절(bad_spec) — 없는 레시피·판, 고친 판(내용 해시 다름), 레시피가 받지 않는 매개변수, 레시피 범위(minimum·maximum·enum)·타입 밖, 빠진 매개변수,
+  확인할 수 없는 자리, 칸이 밀리는 카드 줄, 아래 섞기 규칙.
+- 그 후보의 실패 — KMM 끝 코드 1(오류)·3(요소·카드가 빠짐 — 출력 덱을 쓰지 않는다), 값이 실리지 않은 덱. 까닭에 끝 코드와 KMM 의 말이 실린다.
+- 멈춤(`deck_build`, 원장 그대로) — KMM 실행 파일 없음·신호로 죽음·시간 초과, 그리고 **설정 탓**. 아직 덱을 하나도 못 지은 연구에서 묶음 후보가 모두 막히면
+  기준값(baseline, 없으면 경계 가운데)으로 한 번 더 지어 본다. 그것도 안 되면 후보 탓이 아니므로 멈춘다. 지어지면 그 후보들의 실패로 적는다.
+- 자리 — `<연구>/decks/recipe/<열쇠>/<후보 id>.k` 와 `work/<후보 id>/`(`opt.txt`·`opt_recipe.txt`·`run.log`·`build.json` — 확인한 칸). 같은 값이면 같은 덱을 다시 쓴다.
+- KMM 은 헤드에서 후보마다 하나씩 차례로 돈다. 큰 덱이면 tick 하나가 그만큼 걸리고 메모리를 쓴다 — `batch` 를 작게 둔다.
+
+**dynaforge 변수와 섞기** — 차례는 기준 덱 → `deck_variants` → KMM 레시피 → KCR 이다. `deck_variants` 에는 dynaforge 변수(owner 없음 포함)와 그 값만의
+후보 id 를 준다. 온 후보 id 는 KMM 에 넣은 글을 되읽은 값까지 합쳐 다시 셈해 대조한다. 앞 단계가 넣은 값(셸 두께·재질·얹은 질량·절점 자리)이 KMM 이 다시 쓴
+덱에도 남았는지 읽어 본다. 두 owner 가 같은 덱 칸(같은 파트의 단면·재질, 같은 절점)을 고치면 만들 때 거절하고, 덱을 읽어야 아는 겹침(기저와 파트 옮김이 같은
+절점)은 첫 묶음에서 `deck_build` 로 멈춘다. `friction`·`op` 는 KMM 뒤에 확인할 자리가 없어 섞지 않는다.
+
+- `repro.deck` 에 더하는 것 — `builder`(`kmm_recipe` 또는 `deck_variants+kmm_recipe`), `recipe {name, version, sha256, rc}`, 섞인 연구는
+  `dynaforge {fingerprint, batch_key, sha256, binary_sha256, report}`(앞 단계 덱). `batch_key` 는 레시피 열쇠, `binary_sha256` 은 KMM 실행 파일이다
+  (명령 목록이면 null).
+- 지금 레시피로 못 하는 변수 — 셸 두께 **배율**(절대값만), 파트 하나만 돌리기(모델 전체만), 재질을 이름이나 있는 MID 로 바꾸기(카드 글 고르기만), 카드 가운데 칸의
+  연속 값(예 E — 칸 폭에 맞춰 채우는 자리가 없다), 질량 얹기(`*ELEMENT_MASS_PART` 를 쓰는 모드 없음). 두께·돌리기·재질 이름·질량은 owner `dynaforge` 의
+  `shell_t`·`rotate`·`mat`·`add_mass` 로 한다.
+
 ---
 
 ## 3. 사용 예제
@@ -174,7 +229,7 @@ KooChainRun study result /data/<사용자>/Campaign/study_rib --sort best
 KooChainRun study tick   /data/<사용자>/Campaign/study_rib            # → {"state":"running","jobs":"…","wait_s":60,"next":"tick"}
 KooChainRun study tick   /data/<사용자>/Campaign/study_rib --n 2      # 이번에 새로 낼 후보를 2 개까지만
 
-# 바깥 평가(평가기 없음 또는 PK-RL4 자리) — 묻고 답하기
+# 바깥 평가(평가기 없음) — 묻고 답하기
 KooChainRun study ask  /data/<사용자>/Campaign/study_rib --n 4      # → {"candidates": [...]}
 KooChainRun study tell /data/<사용자>/Campaign/study_rib --input evals.json
 
@@ -251,7 +306,7 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 
 ## 5. 주의사항 · 한계
 
-- `dynaforge_kcr` 의 KPI 는 런마다 deep 산출에서만 뽑는다(sphere·impact 종합 리포트 KPI 는 다음). `kmm_recipe_kcr` 는 이름만 있고 `run` 은 `not_ready`(PK-RL4).
+- `dynaforge_kcr` 의 KPI 는 런마다 deep 산출에서만 뽑는다(sphere·impact 종합 리포트 KPI 는 다음).
 - run·tick 으로 도는 연구에는 ask·tell 을 섞지 않는다. `ask` 는 도는 후보를 빼지만 맡아 두지 않아 다음 tick 이 같은 후보를 낸다. 도는 후보의
   평가를 `tell` 로 먼저 넣으면 그 후보의 캠페인은 거두지 않는다(잡은 그대로 돈다).
 - 고르기(`choices`) 변수는 최적화기 안에서 차례 칸으로 본다(순서가 없는 재질도 순서로) — 원-핫 커널은 다음 판 과제.
@@ -271,5 +326,7 @@ summary 출력 예(목적 셋·제약 둘·변수 여덟·30 평가 — 1,020자
 시험 `tests/test_design_study_pkrl2.py`(배선만 본 시험 — 실제 deck_variants, 가짜 Slurm·잡).
 **구현됨(tick 꼴, 2026-12-20)** — `study tick`(걸음 하나 · 묶음 단위 tell · 동시 한도 `settings.max_inflight` · busy), run 은 걸음 되풀이.
 시험 `tests/test_design_study_tick.py`(배선만 본 시험 — 가짜 Slurm·잡).
-**남음** — PK-RL4(KMM 레시피 매개변수 = deck_param — KCR 반쪽은 그대로 쓴다), PK-RL5(SmartTwinMCP 노출 — `study_tick` 포함), PK-RL6 의 비용 어림(원장 칸은 있다),
+**구현됨(PK-RL4, 2026-12-23)** — 평가기 `kmm_recipe_kcr`(KMM 레시피 매개변수 = deck_param, dynaforge 변수와 섞기, 지은 덱 읽어 확인).
+시험 `tests/test_design_study_pkrl4.py`(배선만 본 시험 — 실제 KMM·deck_variants, 가짜 Slurm·잡).
+**남음** — PK-RL5(SmartTwinMCP 노출 — `study_tick` 포함), PK-RL6 의 비용 어림(원장 칸은 있다),
 sphere·impact 종합 리포트 KPI, 평가마다 핫스폿(§9).
