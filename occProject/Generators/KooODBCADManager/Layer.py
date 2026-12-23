@@ -54,7 +54,8 @@ class Layer:
 
         self.patternXList = []
         self.patternYList = []
-        self.patternSymbolIDList = []
+        self.patternSymbolIDList = []   # 심볼 번호, 면의 섬은 -1, 구멍(OB … H)은 -2
+        self.patternHoles = {}   # 섬의 차례 → 같은 면(S…SE)의 구멍들의 차례
         self.patternPolarityList = []
         self.patternClockwiseList = []   
         
@@ -70,6 +71,8 @@ class Layer:
         self.oldName = ""
 
     def CombinePatternofLayer(self, layer):
+        n = len(self.patternXList)
+        self.patternHoles.update({n + i: [n + k for k in holes] for i, holes in layer.patternHoles.items()})
         self.patternXList.extend(layer.patternXList)
         self.patternYList.extend(layer.patternYList)
         self.patternSymbolIDList.extend(layer.patternSymbolIDList)
@@ -77,6 +80,18 @@ class Layer:
         self.patternClockwiseList.extend(layer.patternClockwiseList)
         self.udSymbolMap.update(layer.udSymbolMap)
         self.symbolMap.update(layer.symbolMap)
+
+    def add_contour(self, surface, isHole):
+        """방금 넣은 윤곽(OB…OE)이 섬인지 구멍인지 적는다 — surface 는 지금 면(S…SE)에서 앞선 섬들의 차례. 예전엔 구멍도 채운 면으로 지어 동박의
+        틈(안티패드)과 보드의 따낸 자리가 메워졌다(rc 0, 미룬 일 A296)."""
+        i = len(self.patternXList) - 1
+        if isHole and surface:
+            self.patternSymbolIDList.append(-2)
+            for island in surface:
+                self.patternHoles.setdefault(island, []).append(i)
+        else:
+            self.patternSymbolIDList.append(-1)
+            surface.append(i)
 
     def SetStartName(self, startName):
         self.startName = startName
@@ -108,6 +123,7 @@ class Layer:
         tol = 1.0e-9
 
         curPolarity = 1
+        surface = []   # 지금 면(S…SE)의 섬들
         
         
         for i in range(0,len(stringList)):        
@@ -150,9 +166,10 @@ class Layer:
                     aSymbol.SetSymbol(symbolName,curunit)                        
                 self.symbolMap.update({symbolID[-1]:aSymbol})
             elif firstChar == "S":
-                pass
+                surface = []
+                curPolarity = 0 if string_vector[1:2] == ["N"] else 1
             elif firstChar == "P":
-                if "N" in line:
+                if string_vector[4:5] == ["N"]:
                     curPolarity = 0
                 else:
                     curPolarity = 1
@@ -172,7 +189,7 @@ class Layer:
                 self.patternClockwiseList.append([])
 
             elif firstChar == "L":
-                if "N" in line:
+                if string_vector[6:7] == ["N"]:
                     curPolarity = 0
                 else:
                     curPolarity = 1
@@ -194,7 +211,7 @@ class Layer:
                 self.patternPolarityList.append(curPolarity)
                 self.patternClockwiseList.append([])
             elif firstChar == "A":
-                if "N" in line:
+                if string_vector[8:9] == ["N"]:
                     curPolarity = 0
                 else:
                     curPolarity = 1
@@ -224,6 +241,7 @@ class Layer:
                 if firstChar != "O" or secondChar != "B":
                     continue
 
+                isHole = string_vector[3:4] == ["H"]
                 xStart = unit * float(string_vector[1])
                 yStart = unit * float(string_vector[2])
                 xMat = []
@@ -263,7 +281,7 @@ class Layer:
                         yStart = yEnd
                 self.patternXList.append(xMat)
                 self.patternYList.append(yMat)
-                self.patternSymbolIDList.append(-1)
+                self.add_contour(surface, isHole)
                 self.patternPolarityList.append(curPolarity)
                 self.patternClockwiseList.append(cwList)
         return len(self.patternXList)
@@ -1166,7 +1184,7 @@ class PrintedCircuitBoard():
             
         for i in range(len(self.aisSolderPastelayers)):
             layer = self.aisSolderPastelayers[i]
-            curShape = layer.GetShape()
+            curShape = layer.GetShape((xmin, ymin, xmax, ymax))
             curLayer : AISLayer = layer
             #curLayer.GetRectanglePPGShape(xMin,yMin,xMax,yMax)
             curLayer.GetRectanglePPGShapeRemoveShape(xmin, ymin, xmax, ymax,originalShape[i])
@@ -1194,7 +1212,7 @@ class PrintedCircuitBoard():
             
         for i in range(len(self.aisSolderMaskLayers)):
             layer = self.aisSolderMaskLayers[i]
-            curShape = layer.GetShape()
+            curShape = layer.GetShape((xmin, ymin, xmax, ymax))
             curLayer : AISLayer = layer
             #curLayer.GetRectanglePPGShape(xMin,yMin,xMax,ymax)
             curLayer.GetRectanglePPGShapeRemoveShape(xmin, ymin, xmax, ymax,originalShape[i])
@@ -1240,7 +1258,7 @@ class PrintedCircuitBoard():
                 ppgShape = []
             else:
                 # 기존 로직: 회로 패턴 생성
-                curShape = layer.GetShape()
+                curShape = layer.GetShape((xmin, ymin, xmax, ymax))
                 curLayer.GetRectanglePPGShapeRemoveShape(xmin,ymin,xmax,ymax,originalShape[i])
                 cuShape, ppgShape = curLayer.RemovePattenfromPPGShape()
 
@@ -1349,6 +1367,48 @@ class PrintedCircuitBoard():
         return combinedShape
         '''
 
+
+
+def shape_volume(shape):
+    from OCC.Core.GProp import GProp_GProps
+    from OCC.Core.BRepGProp import brepgprop
+    props = GProp_GProps()
+    brepgprop.VolumeProperties(shape, props)
+    return abs(props.Mass())
+
+
+def outward(shape):
+    """안팎이 뒤집힌 솔리드(시계 방향 윤곽)를 바로 세운다 — 그대로 자르면 바깥쪽이 남는다."""
+    from OCC.Core.BRepLib import breplib
+    from OCC.Core.TopAbs import TopAbs_SOLID
+    from OCC.Core.TopoDS import topods
+    if shape.ShapeType() != TopAbs_SOLID:
+        return shape
+    solid = topods.Solid(shape)
+    breplib.OrientClosedSolid(solid)
+    return solid
+
+
+def cut_shape(shape, tools):
+    """shape 에서 tools 를 한 번에 뺀 형상 — 자르지 못하면 🔴 로 알리고 그대로 둔다."""
+    from OCC.Core.TopTools import TopTools_ListOfShape
+    arguments, others = TopTools_ListOfShape(), TopTools_ListOfShape()
+    arguments.Append(outward(shape))
+    for tool in tools:
+        others.Append(outward(tool))
+    cut = BRepAlgoAPI_Cut()
+    cut.SetArguments(arguments)
+    cut.SetTools(others)
+    cut.Build()
+    if not cut.IsDone():
+        print("🔴 층 윤곽의 구멍·음극 {n}개를 빼지 못했다 — 그 자리가 메워진 채다".format(n=len(tools)))
+        return shape
+    return cut.Shape()
+
+
+def overlaps(o, box):
+    """o(ODBShape)의 상자가 box(xmin, ymin, xmax, ymax)에 걸치는가 — box 가 None 이면 모두."""
+    return box is None or not (o.xmax < box[0] or box[2] < o.xmin or o.ymax < box[1] or box[3] < o.ymin)
 
 
 class ODBShape():
@@ -1800,6 +1860,36 @@ class AISLayer():
                       
                         print(i,'/',len(self.odbShapeList),' geometry is cut by ', j, ' geometry.')
                         
+    def cut_holes(self, shape, i, box=None):
+        """i 번째 윤곽(섬)에서 같은 면의 구멍을 뺀다. 섬보다 큰 구멍은 그 섬을 품은 구멍이라 빼지 않는다(구멍 안의 섬). box 가 있으면 걸치는 구멍만 —
+        상세 모델은 그 안만 남기는데, 구멍이 수백 개인 접지면을 통째로 자르면 층마다 수십 초가 더 든다."""
+        holes = self.layer.patternHoles.get(i, [])
+        if shape is None or not holes:
+            return shape
+        layer, island = self.layer, self.odbShapeList[-1]
+        tools, whole = [], None
+        for k in holes:
+            hole = self.GetOBShape(layer.patternXList[k], layer.patternYList[k], self.zPos, layer.thickness, layer.patternClockwiseList[k])
+            if hole is None:
+                continue
+            if not overlaps(self.odbShapeList.pop(), box):   # GetOBShape 가 구리로 올린 것을 내린다
+                continue
+            whole = shape_volume(shape) if whole is None else whole
+            if shape_volume(hole) < whole:
+                tools.append(hole)
+        if tools:
+            island.shape = cut_shape(shape, tools)
+        return island.shape
+
+    def erase_with(self, first, box=None):
+        """odbShapeList 의 first 번째부터(음극 피처)로 그 앞의 구리를 지운다. box 가 있으면 걸치는 것만."""
+        tools = [t for t in self.odbShapeList[first:] if overlaps(t, box)]
+        del self.odbShapeList[first:]
+        for o in self.odbShapeList:
+            near = [t.shape for t in tools if overlaps(t, (o.xmin, o.ymin, o.xmax, o.ymax))]
+            if near and o.shape is not None:
+                o.shape = cut_shape(o.shape, near)
+
     def GetExternalShape(self):
         layer = self.layer
         patternXList = layer.patternXList
@@ -1822,12 +1912,14 @@ class AISLayer():
             cwList = patternClockwiseList[i] if i < len(patternClockwiseList) else []
 
             if symbolID == -1:
-                if len(xVec) == 1 or len(xVec) == 2:
+                if len(xVec) <= 2 and not any(cw is not None for cw in cwList):   # 변 하나·둘은 호가 있어야 면이다(원)
                     continue
 
-                shape = self.GetOBShape(xVec, yVec, zLoc, thickness, cwList)
+                shape = self.cut_holes(self.GetOBShape(xVec, yVec, zLoc, thickness, cwList), i)
 
                 shapeList.append(shape)
+            elif symbolID == -2:   # 구멍 — 섬을 지을 때 뺐다
+                continue
             else:
                 aSymbol = symbolMap[symbolID]
                 curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness)
@@ -1839,7 +1931,8 @@ class AISLayer():
 
         return shapeList
 
-    def GetShape(self):
+    def GetShape(self, box=None):
+        """층의 피처를 모두 짓는다. box(xmin, ymin, xmax, ymax)를 주면 구멍·음극은 거기 걸치는 것만 뺀다(그 안만 남기는 상세 모델)."""
         layer = self.layer
         patternXList = layer.patternXList
         patternYList = layer.patternYList
@@ -1859,18 +1952,24 @@ class AISLayer():
             symbolID = patternSymbolIDList[i]
             polarity = patternPolarityList[i]
             cwList = patternClockwiseList[i] if i < len(patternClockwiseList) else []
+            first, firstODB = len(shapeList), len(self.odbShapeList)
 
             if symbolID == -1:
-                if len(xVec) == 1 or len(xVec) == 2:
+                if len(xVec) <= 2 and not any(cw is not None for cw in cwList):   # 변 하나·둘은 호가 있어야 면이다(원)
                     continue
-                shape = self.GetOBShape(xVec, yVec, zLoc, thickness, cwList)
+                shape = self.cut_holes(self.GetOBShape(xVec, yVec, zLoc, thickness, cwList), i, box)
 
                 shapeList.append(shape)
+            elif symbolID == -2:   # 구멍 — 섬을 지을 때 뺐다
+                continue
             else:
                 aSymbol = symbolMap[symbolID]
                 curShapeList = self.GetShapewithSymbol(xVec, yVec, aSymbol, zLoc, thickness)
                 if curShapeList is not None:
                     shapeList.extend(curShapeList)
+            if polarity == 0:   # 음극(N) — 앞선 구리를 지운다. 예전엔 구리로 지었다(미룬 일 A296)
+                del shapeList[first:]
+                self.erase_with(firstODB, box)
 
         return shapeList
     

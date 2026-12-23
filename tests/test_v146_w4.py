@@ -12,9 +12,10 @@
   [A294] zip 안에서 부품(components)이 패키지(eda/data)보다 앞이면 모든 부품이 빠졌다(rc 0, .tgz 는 폴더 읽는 차례로 다시 묶어 생길 수
          있다) → 스텝마다 패키지를 먼저 읽는다
   [A295] 층의 윤곽에 호(OC)가 하나라도 있으면 호를 모두 현으로 이었다(둥근 모서리는 모따기, 원은 사라짐, rc 0) → 원호로. 판정은 해석식 넓이다
+  [A296] 면의 구멍(OB … H)과 음극(N)도 구리로 지어, 접지면의 틈(안티패드)과 보드의 따낸 자리가 메워졌다(rc 0) → 섬에서 뺀다
   [A297] 층 파일을 끝까지 읽지 않았다(rc 0) — zip 압축이 다 풀리면 남은 줄을 버려 끝 피처가(작은 파일은 전부) 빠지고, UNITS= 단위 줄과
          「OB」 가 든 설명 줄에서 끊겼다 → 끝까지 읽고, 못 읽으면 🔴·종료 1
-         판정은 BoundaryBox 로 끝까지 돌린 _CU.stp 의 부피다
+         A296·A297 의 판정은 BoundaryBox 로 끝까지 돌린 _CU.stp 의 부피다
 """
 import json
 import math
@@ -300,6 +301,31 @@ def copper(tag, features, z="1e-3", outline=None):
     return rc, vols(box(d, "in_pcb_multiscale_CU.stp")), vols(box(d, "in_pcb_multiscale_PPG.stp")), log
 
 
+def t_hole():
+    print("[A296] 면의 구멍·음극")
+    pi, isl = math.pi, sq(1, 1, 7, 4)
+    cases = [("구멍 없음", "S P 0\n" + isl + "SE\n", [18.0]),
+             ("구멍(섬과 반대 방향)", "S P 0\n" + isl + sq(2, 2, 4, 3, "H", False) + "SE\n", [16.0]),
+             ("구멍(섬과 같은 방향)", "S P 0\n" + isl + sq(2, 2, 4, 3, "H") + "SE\n", [16.0]),
+             ("원 구멍(반원 둘)", "S P 0\n" + isl + "OB 6 2.5 H\nOC 4 2.5 5 2.5 N\nOC 6 2.5 5 2.5 N\nOE\nSE\n", [18 - pi]),
+             ("구멍 안의 섬은 남는다", "S P 0\n" + isl + sq(2, 2, 5, 3, "H", False) + sq(3, 2.2, 4, 2.8) + "SE\n", [15.0, 0.6]),
+             ("다른 면이 구멍 위를 덮으면 남는다", "S P 0\n" + sq(2, 2, 3, 3) + "SE\nS P 0\n" + isl + sq(2, 2, 4, 3, "H", False) + "SE\n", [17.0]),
+             ("음극 면은 앞선 구리를, 뒤 양극은 그 위에", "S P 0\n" + isl + "SE\nS N 0\n" + sq(2, 2, 4, 3) + "SE\nS P 0\n" + sq(2, 2, 3, 3) + "SE\n", [17.0]),
+             ("음극 패드(P … N)", "$0 r1000\nS P 0\n" + isl + "SE\nP 3 2.5 0 N 0 0\n", [18 - pi / 4]),
+             ("구역 경계에 걸친 구멍·음극, 구역 밖 구멍", "S P 0\n" + sq(1, 1, 15, 8) + sq(9, 2, 12, 3, "H", False) + sq(11, 6, 13, 7, "H", False) + "SE\nS N 0\n" +
+              sq(8, 4, 12, 7) + "SE\n", [33.0]),
+             ("글자 N 이 든 속성은 음극이 아니다", "$0 r1000\nP 3 2.5 0 P 0 0 ;0=1,N=2\n", [pi / 4])]
+    with ThreadPoolExecutor(4) as ex:
+        got = list(ex.map(lambda k: copper("hole%d" % k[0], "U MM\n#\n" + k[1][1]), enumerate(cases)))
+    for (name, _, want), (rc, cu, ppg, log) in zip(cases, got):
+        check("%s — 동박 %s·나머지 %.4f" % (name, [round(v, 4) for v in want], 50 - sum(want)), rc == 0 and near(cu, want) and ppg is not None and
+              abs(sum(ppg) + sum(want) - 50) < 1e-4, (rc, cu, ppg, log[-300:]))
+    # 보드의 따낸 자리 — profile 의 구멍
+    f = board_files(20, 10, [], [], sq(0, 0, 20, 10) + sq(2, 2, 6, 5, "H", False))
+    d, rc, log = run("cutout", odb("a.zip", 0.0, "1e-3") + "*End\n", {"a.zip": f})
+    check("보드의 따낸 자리(profile 의 H) — _pcb.stp 가 200 - 12", rc == 0 and near(vols(box(d, "in_pcb.stp")), [188.0]), (rc, vols(box(d, "in_pcb.stp"))))
+
+
 def t_read():
     print("[A297] 층 파일을 끝까지 읽는다")
     big = "".join("P {0} {1} 0 P 0 0\n".format(round(0.5 + 0.9 * (i % 10), 3), round(0.5 + 0.8 * (i // 10), 3)) for i in range(50))   # 지름 0.4 패드 50개
@@ -332,8 +358,8 @@ def t_order():
 
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·read·order)
-    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_read, t_order):
+    # 인자를 주면 그 묶음만(two·export·missing·tgz·outline·arc·hole·read·order)
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_hole, t_read, t_order):
         if not sys.argv[1:] or t.__name__[2:] in sys.argv[1:]:
             t()
     print()
