@@ -469,7 +469,7 @@
 | B59 | (M11) 옵션 파일 값에 덱 *PARAMETER(&이름)를 쓰는 것 — 지금 CNRB_BEAM 등은 0.0 + ⚠️(B17). 풀려면 모든 모드에 걸리는 새 문법 | 지원 / 그대로(알림) | 사용자 판단 |
 | B60 | (A250, 운영 K07) 덱에 *DATABASE_* 카드가 있을 때 | 덱 값 유지(DT 만 시나리오) / 키로 고름(기본 지금처럼 덮음) / 지금처럼 | 사용자 판단 |
 | B61 | (A252, 운영 K21) KCR 충격체 기본 | 강체 몸통 + 앞단 ELFORM 13 / 지금(탄성 ELFORM 1) + 키로 고름 | 사용자 판단(결과 값이 바뀜) |
-| B62 | (A254) 단일 노드 기본 OMPI_MCA_btl=self,vader | 기본 켬 / 키로만 | 운영 파일럿 최종 뒤 |
+| B62 | (A254) 단일 노드 기본 OMPI_MCA_btl=self,vader | 기본 켬 / 키로만 | 키로만(현행) — 12-23 serviceapptainers-08 이 LS-DYNA 이미지 쪽 기본값을 self,vader,tcp 로 바꾼 후보 SIF 둘을 구움(mpp_d 09c68a8f · mpp_s 94aaa7d5, 배포 전·운영 교체는 사용자 승인 뒤). 이미지가 바뀌면 KCR 기본을 켤 까닭이 없고, shm_btl(--env)은 여전히 이미지 값을 이긴다 |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
