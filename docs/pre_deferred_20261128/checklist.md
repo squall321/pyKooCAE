@@ -121,9 +121,9 @@
 - [x] A74 BuildAll.sh 를 F6 꼴(--release-json·--sums)로 · S → **serviceApptainers/BuildAll.sh(백업 .bak-20261201-f6) — Post 날짜 KST, Post 판 해시·release.json, Pre·Post 따로 --release-json/--sums, SKIP_NOTIFY 는 ALL_SKIP_NOTIFY 로 따로. 문법·논리만 확인(굽기로 끝까지는 다음 통합 굽기 때)**
 - [x] A75 Pre v142 첫 굽기 때 VERSION·F6 판정 · S → **11-30: SIF 안 VERSION 첫 줄 v142(KooSlurm 정규식으로 읽힘), 판 해시·release.json 만듦, 헤드 교체**
 - [x] A76 빌드 스크립트의 --jobs=8 고정 · S · fix_tennodes_truncated/cn:21 → **502515a — --jobs=${NUITKA_JOBS:-8}(기본 그대로)**
-- [ ] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S · C4 c44121a — test_result_return SIF 모드(호스트 전용 12개 건너뜀). pytest·pyDOE·gmsh 는 남음(일부)
+- [x] A77 시험 환경 — pytest·pyDOE·gmsh 없음, test_result_return 에 SIF 모드 · S · C4 c44121a — test_result_return SIF 모드(호스트 전용 12개 건너뜀) → **12-23 pyDOE·gmsh 는 venv312 에 있음. pytest 를 쓰는 시험은 test_drop_attitude_angles 하나뿐이라 pytest 없이도 돌게 고침(2c416950, 빌드 venv 에는 pytest 를 더하지 않음)**
 - [x] A78 낡은 문서 표기(매뉴얼 「확인 필요」·ICPower 예제 단위·끝난 체크 상자) · S~M → **D1 커밋 19(b6ac6f3d~fa4b5de6) — 「확인 필요」 243곳 → 사실로 198(근거 파일·시험·커밋) · 까닭 붙여 열어 둠 34(그중 문구 남은 21: C-1 LS-DYNA 11·C-2 노드 3·사용자 결정 1·원본 자료 없음 6) · 표현만 4. 낡은 표기(KCR 명령 9→25·ICPower·REMESH·낙하 g 판정·√1000 등), 옵션 표를 도움말(정본)에 맞춤(DROP·DWI·DTI·environment, DWI YoungsModulus* 키 이름), docs 체크 상자 55**
-- [ ] A79 낡은 메모리 표기 · S
+- [x] A79 낡은 메모리 표기 · S → **12-23 코드와 대조해 여섯 노트 고침(IGA 인클루드·NON_REFLECTING·후처리 키 공백·DWI 단위·robust_contact·10절점)**
 - [x] A89 (v142 에서 발견) 굽기 스크립트가 판 글자·release.json 의 pyKooCAE 커밋을 굽는 순간의 소스 HEAD 로 적음 — v142 는 9a44c5c 로 적혔지만 실행 파일은 1348ccc 빌드. 모듈 빌드가 설치 트리에 빌드 커밋(BUILD_INFO)을 남기고 굽기는 그것을 읽게, 없으면 「알 수 없음 — 실행 파일 sha 를 볼 것」 · S · serviceApptainers + build_*.sh → **502515a(build_without·build_all_312·build_KooChainRun_312 가 시작 때 커밋을 잡아 lib/<모듈>/BUILD_COMMIT) + BuildSmartTwinPreprocessor.sh(백업 .bak-20261201-bc)가 그것을 판 글자·release.json 에 — 셋 같으면 그 커밋, 다르면 KMM=…,KCR=…,KAM=…, 없으면 unknown(세 경우 set -euo pipefail 로 시험)**
 
 ## 새로 찾은 것(묶음 중 발견 — 다음 차례 후보)
