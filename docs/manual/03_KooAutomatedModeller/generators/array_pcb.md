@@ -44,7 +44,7 @@ sys.argv.append("ECADNoWarpage.txt")
 | `FileName` | `FileName,ArrayFeature.txt` | 어레이 ECAD 피처 파일명 | `ODBCADManager.py:124-127` |
 | `Location` | `Location,x,y,z` | 배치 위치 (float 목록) | `:128-131` |
 | `Rotation` | `Rotation,deg` | 회전 각도(실수 가능 — 정수 값은 int, 0·90·180·270 밖은 ⚠️ 뒤 회전 없이) | `:137-139`, `_rotation_value` `:989-997` |
-| `Mirror` | `Mirror,True\|False` | 미러 여부 (정확히 `True`일 때만 True) | `:136-142` |
+| `Mirror` | `Mirror,True\|False` | 미러 여부 (정확히 `True`일 때만 True). 호(`A` 줄)의 도는 방향도 거울상으로 뒤집는다 — 2026-12-23 전에는 덱 방향 그대로라 둥근 모서리가 안으로 파였다(시험 tests/test_pre_deferred_t2.py [A285]) | `:136-142` |
 | `Layup` | `Layup,L1,L2,...` | 적층 레이어 이름 목록 | `:143-147` |
 | `Thickness` | `Thickness,t1,t2,...` | 레이어별 두께. **입력값에 `*1000` 자동 적용** | `:148-154` |
 | `MaterialFileName` | `MaterialFileName,MAT_*.txt` | 재료 파일명 | `:155-158` |

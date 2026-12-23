@@ -14,6 +14,8 @@
   [A242] KAM *PCB 피처(ODB++ features)의 뜻 — ① 호(OC)를 꼭짓점·중심을 곧게 이은 현으로 만들었다 → 원호 ② L·A 줄은 외곽이 아니라 심볼 폭의
          획이라(ODB++ 8.1 — 외곽은 profile 의 면) 채우지 않는다. A 줄 하나가 삼각형 솔리드가 되던 것·솔리드가 하나도 없는데 종료 0 이던 것만
          고침 ③ 음극 면(S N)도 솔리드로 냈다 → 앞선 면만 지운다 ④ 한 블록에 같은 키가 두 번이면 뒤 블록 값이 밀렸다 → 🔴 종료 1 ⑤ \\G 경고
+  [A285] KAM 이 거울 놓인 ArrayPCB 와 부품(아랫면 부품은 늘 거울)의 호를 덱 방향 그대로 돌려, 볼록 모서리가 파이고 파인 자리가 나왔다(rc 0)
+         → 거울이면 도는 방향도 뒤집는다. 판정은 부피다(거울·회전으로 바뀌지 않는다)
 """
 import math
 import os
@@ -667,7 +669,80 @@ def test_a242():
         check(f"[A242] {n}: 문자열 값은 그대로 occProject\\Generators", vals == ["occProject\\Generators"], vals)
 
 
-TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242}
+# ── [A285] 거울 놓인 ArrayPCB·부품의 호 ─────────────────────────────────────────────────────────────────────────────
+ARC_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.PolygonManager import PolygonManager2D
+from KooODBCADManager.PCBManager import PCBManager
+from KooODBCADManager.PackageManager import PackageManager
+from KooODBCADManager.ComponentManager import ComponentManager
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.BRepGProp import brepgprop
+def vol(x):
+    if x is None:
+        return None
+    g = GProp_GProps()
+    brepgprop.VolumeProperties(x, g)
+    c = g.CentreOfMass()
+    return [g.Mass(), c.X(), c.Y()]
+out, buf = {}, io.StringIO()
+with contextlib.redirect_stdout(buf):
+    for rot in (0, 90, 180, 270):
+        for mir in (False, True):
+            pm = PCBManager(PolygonManager2D())
+            with open("arr.txt") as f:
+                p = pm.ImportArrayPCBfromODB(f)
+            p.SetThickness([0.05]); p.SetRotation(rot); p.SetMirror(mir)
+            out["array %d %s" % (rot, mir)] = [vol(x) for x in p.Generate()]
+    for top in (True, False):
+        pk = PackageManager(PolygonManager2D(), 1.0)
+        with open("eda.txt") as f:
+            pk.ImportPackagesfromODB(f)
+        cm = ComponentManager(1, "c", pk, top, 0.0, 1.0)
+        with open("comp.txt") as f:
+            cm.ImportComponentfromODB(f)
+        for c in cm.components.values():
+            c.SetPackageThickness(0.5); c.SetSolderJointThickness(0.1)
+            for mir in (False, True):
+                c.SetMirror(mir)
+                body, sold = c.GenerateTop(0.0, ["ALL"]) if top else c.GenerateBottom(0.0, ["ALL"])
+                out["%s %g %s" % ("top" if top else "bottom", c.rotation, mir)] = [vol(x) for x in body + sold]
+print("RESULT " + json.dumps(out))
+"""
+
+
+def test_a285():
+    os.environ.setdefault("KAM_GEN", str(GEN))
+    import test_pre_deferred_k7 as K7
+    d = K7.BASE / "a285"
+    d.mkdir()
+    print("[A285] 거울이면 호의 도는 방향도 뒤집힌다 — ArrayPCB 와 부품(윗면 거울 · 아랫면은 거울이 기본)")
+    # 10×10 의 왼쪽 위 모서리 반지름 1(시계) — 넓이 100 − (1 − π/4). 부품은 한쪽은 볼록, 다른 쪽은 파인 반원(반시계)
+    K7.write(d, "arr.txt", "U MM\nL 0 0 0 9 1 P 0 1\nA 0 9 1 10 1 9 1 P 0 Y 1\nL 1 10 10 10 1 P 0 1\nL 10 10 10 0 1 P 0 1\nL 10 0 0 0 1 P 0 1\n")
+    K7.write(d, "eda.txt", "UNITS=MM\n# PKG 0\nPKG RND 1 0 0 10 10\nCT\nOB 0 0 I\nOS 0 8\nOC 2 10 2 8 Y\nOS 10 10\nOS 10 0\nOS 6 0\nOC 4 0 5 0 N\n"
+             "OS 0 0\nOE\nCE\nPIN 1 S 5 5 0 U U\nCR 5 5 0.5\n#\n")
+    K7.write(d, "comp.txt", "UNITS=MM\n" + "".join(f"# CMP {i}\nCMP 0 1 2 {r}.0 N U{i} RND\n#\n" for i, r in enumerate((0, 90, 180, 270))))
+    rc, got, log = K7.child(ARC_CHILD, timeout=300, cwd=d)
+    got = got or {}
+    arr = (100 - (1 - math.pi / 4)) * 0.05
+    body = (100 - (4 - math.pi) - math.pi / 2) * 0.5
+    check("[A285] 재료: 배열 8 가지·부품 16 가지를 모두 만든다", len(got) == 24, log[-600:])
+    for name, v in got.items():
+        want = [arr] if name.startswith("array") else [body, math.pi * 0.25 * 0.1]
+        check(f"[A285] {name}: 부피 {[round(x, 6) for x in want]}", len(v) == len(want) and all(
+            a is not None and abs(a[0] - b) <= 1e-6 * b for a, b in zip(v, want)), v)
+    w = d / "kam"
+    w.mkdir()
+    (w / "arr.txt").write_bytes((d / "arr.txt").read_bytes())
+    K7.write(w, "array.txt", "*ArrayPCB\nFileName,arr.txt\nLocation,0.0,0.0,0.0\nRotation,90\n" + K7.PCB_TAIL.format(mir="True"))
+    rc, out = K7.kam(["ArrayPCB", "array.txt", w, "false"], timeout=300)
+    st = K7.stepbox(w / "ArrayPCB_0.stp") if (w / "ArrayPCB_0.stp").exists() else None
+    check(f"[A285] KAM ArrayPCB 끝까지(거울·회전 90): 종료 0 · STEP 부피 {arr:.6f}", rc == 0 and st is not None and abs(st["volume"] - arr) <= 1e-5,
+          f"rc={rc} {st} " + out[-300:])
+
+
+TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A285": test_a285}
 
 
 def main():

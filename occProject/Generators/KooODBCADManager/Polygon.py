@@ -217,7 +217,7 @@ class Edges2D():
                 #print(x2,",",y2)
                 #print(x3,",",y3)
                 normal_vector = gp_Dir(0,0,1)
-                if self.counterclockwise == False:
+                if bool(self.counterclockwise) == bool(mirror):   # 거울이면 도는 방향도 뒤집힌다 — 예전엔 덱 방향 그대로라 호가 반대쪽으로 섰다(미룬 일 A285)
                     normal_vector = gp_Dir(0,0,-1)
                 startp = gp_Pnt(x1,y1,originZ)
                 endp = gp_Pnt(x2,y2,originZ) 
