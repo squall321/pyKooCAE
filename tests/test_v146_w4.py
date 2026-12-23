@@ -338,23 +338,26 @@ def t_trace():
 
 
 def t_stack():
-    print("[A298·A299] 전원·접지 동박 층과 음극으로 그린 층")
+    print("[A298·A299·A302] 전원·접지 동박 층, 음극으로 그린 층, 드릴 층 여럿")
     layer = "LAYER {{\n   ROW={0}\n   CONTEXT=BOARD\n   TYPE={1}\n   NAME={2}\n   POLARITY={3}\n   START_NAME={4}\n   END_NAME={5}\n   OLD_NAME=\n}}\n"
     pad = "UNITS=MM\nS P 0\n" + sq(1, 1, 7, 4) + "SE\n"                      # 18 mm²
     f = board_files(20, 10, [], [])
     f["matrix/matrix"] = "STEP {\n   COL=1\n   NAME=PCB\n}\n" + "".join(layer.format(i + 1, *r) for i, r in enumerate([
         ("SIGNAL", "TOP", "POSITIVE", "", ""), ("POWER_GROUND", "GND", "NEGATIVE", "", ""), ("MIXED", "PWR", "POSITIVE", "", ""),
-        ("DRILL", "D1", "POSITIVE", "GND", "PWR")]))
+        ("DRILL", "D1", "POSITIVE", "GND", "PWR"), ("DRILL", "D2", "POSITIVE", "TOP", "PWR")]))
     f.update({"steps/pcb/layers/top/features": pad, "steps/pcb/layers/pwr/features": pad,
               "steps/pcb/layers/gnd/features": pad + "S N 0\n" + sq(5, 2, 6, 3) + "SE\n",       # 음극 층에서 다시 음극 = 구리
               "steps/pcb/layers/d1/features": "UNITS=MM\n$0 r1000\nP 9 1 0 P 0 0\nP 3 2 0 P 0 0\n"})   # 비아 하나는 구리 판에, 하나는 그린 빈 곳에
+    f["steps/pcb/layers/d2/features"] = "UNITS=MM\n$0 r400\nP 9 4.5 0 P 0 0\n"      # 심볼 번호는 층마다 0 부터다 — D1 의 지름 1 과 섞이면 안 된다
     d, rc, log = run("stack", odb("a.zip", 0.0, "1e-3,2e-3,1e-3,2e-3,1e-3", "BoundaryBox,0.0,0.0,0.01,0.005\n") + "*End\n", {"a.zip": f})
     cu, ppg = ([vols(box(d, "in_pcb_multiscale_%s_%d.stp" % (k, i))) for i in range(5)] for k in ("CU", "PPG"))
     via = math.pi / 4
-    want = [[18.0], [], [32.0, via, 1.0], [2 * via, 2 * via], [18.0]]
+    small = math.pi * 0.04
+    want = [[18.0, small], [2 * small], [32.0, via, 1.0], [2 * via, 2 * via, 2 * small], [18.0]]
     check("동박 세 층(SIGNAL·POWER_GROUND·MIXED)과 그 사이 절연 둘 — 종료 0", rc == 0 and all((x is None) == (not w) for x, w in zip(cu, want)), (rc, cu, log[-600:]))
     check("음극 접지층 — 그린 곳만 비고(32), 그 안의 비아와 다시 음극인 면은 구리", near(cu[2], want[2]), cu[2])
-    check("전원층 18, 접지~전원 비아 둘은 절연층을 지난다", near(cu[4], want[4]) and near(cu[3], want[3]), (cu[3], cu[4]))
+    check("전원층 18, 접지~전원 비아 둘은 절연층을 지난다", near(cu[4], want[4]) and cu[3] and near(sorted(cu[3])[-2:], want[3][:2]), (cu[3], cu[4]))
+    check("[A302] 드릴 층 둘 — 비아마다 제 드릴 층의 지름(1.0·0.4)", all(near(cu[i], want[i]) for i in (0, 1, 3)), (cu[0], cu[1], cu[3]))
     check("층마다 동박 + 절연 = 구역 부피", all(abs(sum(ppg[i] or []) + sum(cu[i] or []) - t * 50) < 1e-4 for i, t in enumerate((1, 2, 1, 2, 1))), ppg)
 
 
@@ -370,6 +373,12 @@ def t_read():
         got = list(ex.map(lambda k: copper("read%d" % k[0], k[1][1]), enumerate(cases)))
     for (name, _, n), (rc, cu, ppg, log) in zip(cases, got):
         check("%s — 동박 솔리드 %d개" % (name, n), rc == 0 and near(cu, [one] * n), (rc, cu and len(cu), log[-300:]))
+    # 이름·속성 글이 UTF-8 이 아니다(라틴-1 의 ± — 공개 표본 보드의 부품 파일)
+    f = {k: v.replace("PA0", "PA0\xb1").encode("latin-1") for k, v in dict(A, **{"steps/pcb/layers/top/features": "U MM\n$0 r400\n&0 5\xb11\nP 3 2 0 P 0 0\n"}).items()}
+    f["steps/pcb/layers/comp_+_top/components"] = f["steps/pcb/layers/comp_+_top/components"].replace(b"PRP ", b"PRP NOTE '\xb1'\nPRP ", 1)
+    d, rc, log = run("latin", odb("a.zip", 0.0, "1e-3", "BoundaryBox,0.0,0.0,0.01,0.005\n") + "*End\n", {"a.zip": f})
+    cu, comp = vols(box(d, "in_pcb_multiscale_CU.stp")), log.count("\nImport Component ")
+    check("[A303] UTF-8 이 아닌 글자 — 종료 0·동박 하나·부품 둘", rc == 0 and near(cu, [one]) and comp == 2, (rc, cu, comp, log[-400:]))
     rc, cu, ppg, log = copper("bad", "U MM\n$0 r400\nP 3 2\n")
     check("읽지 못하는 줄 — 종료 1·🔴 가 층 이름을 짚는다", rc == 1 and "🔴 층 top 의 features 를 읽지 못했다" in log, (rc, log[-400:]))
 

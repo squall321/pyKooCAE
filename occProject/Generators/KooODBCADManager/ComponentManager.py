@@ -55,7 +55,7 @@ class ComponentManager():
     def ImportComponentfromODB(self,stream):
         sline = stream.readline()
         if isinstance(sline, bytes):
-            sline = sline.decode('utf-8')
+            sline = sline.decode('utf-8', 'replace')
         sline = sline.lstrip()
 
         oddRotations = []   # 0·90·180·270 이 아닌 회전(알림용)
@@ -71,7 +71,7 @@ class ComponentManager():
                 id = int(svector[2])
                 sline = stream.readline()
                 if isinstance(sline, bytes):
-                    sline = sline.decode('utf-8')
+                    sline = sline.decode('utf-8', 'replace')
                 sline = sline.lstrip()
                 svector = sline.split(' ')
                 pkg_ref = int(svector[1])
@@ -156,7 +156,7 @@ class ComponentManager():
                                                                                                       
                     sline = stream.readline()  
                     if isinstance(sline, bytes):
-                        sline = sline.decode('utf-8')              
+                        sline = sline.decode('utf-8', 'replace')              
                 
                 if comp_height_max != 0.0 and comp_height_min != 0.0:
                     comp_height = (comp_height_max + comp_height_min) / 2
@@ -198,12 +198,12 @@ class ComponentManager():
             elif sline[0] =="#":
                 sline = stream.readline()
                 if isinstance(sline, bytes):
-                    sline = sline.decode('utf-8')
+                    sline = sline.decode('utf-8', 'replace')
                 sline = sline.lstrip()
                 continue
             sline = stream.readline()
             if isinstance(sline, bytes):
-                sline = sline.decode('utf-8')
+                sline = sline.decode('utf-8', 'replace')
             sline = sline.lstrip()
         if oddRotations:
             print("⚠️ 부품 {n}개가 0·90·180·270 이 아닌 회전(첫째 {r}°) — ODB++ 윤곽으로 만드는 부품 형상은 그 각도를 돌리지 않는다"

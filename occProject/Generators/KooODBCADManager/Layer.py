@@ -78,11 +78,13 @@ class Layer:
         self.patternHoles.update({n + i: [n + k for k in holes] for i, holes in layer.patternHoles.items()})
         self.patternXList.extend(layer.patternXList)
         self.patternYList.extend(layer.patternYList)
-        self.patternSymbolIDList.extend(layer.patternSymbolIDList)
+        # 심볼 번호는 층마다 0 부터라 새로 매긴다 — 예전엔 표를 덮어써 앞서 든 비아가 나중 드릴 층의 지름을 받았다(rc 0, 미룬 일 A302)
+        base = max(self.symbolMap, default=-1) + 1
+        self.patternSymbolIDList.extend(k + base if k >= 0 else k for k in layer.patternSymbolIDList)
         self.patternPolarityList.extend(layer.patternPolarityList)
         self.patternClockwiseList.extend(layer.patternClockwiseList)
         self.udSymbolMap.update(layer.udSymbolMap)
-        self.symbolMap.update(layer.symbolMap)
+        self.symbolMap.update({k + base: v for k, v in layer.symbolMap.items()})
 
     def add_contour(self, surface, isHole):
         """방금 넣은 윤곽(OB…OE)이 섬인지 구멍인지 적는다 — surface 는 지금 면(S…SE)에서 앞선 섬들의 차례. 예전엔 구멍도 채운 면으로 지어 동박의
@@ -146,7 +148,7 @@ class Layer:
         
         for i in range(0,len(stringList)):        
             line = stringList[i]
-            line = line.decode('utf-8')
+            line = line.decode('utf-8', 'replace')
             line = line.replace('\r\n','')
             line = line.replace('\n','')
             #print(line.strip())
@@ -268,7 +270,7 @@ class Layer:
                 while True:
                     i = i + 1
                     line = stringList[i]
-                    line = line.decode('utf-8')
+                    line = line.decode('utf-8', 'replace')
                     line = line.replace('\r\n','')
                     line = line.replace('\n','')
 
@@ -431,7 +433,7 @@ class PrintedCircuitBoard():
                     print(file_name)                    
                     print("matrix file found")
                     #contents as a string list
-                    contents = [x.decode('utf-8') for x in contents]                            
+                    contents = [x.decode('utf-8', 'replace') for x in contents]                            
 
                     contents = " ".join(contents)
                     contents = contents.replace("\r","")
@@ -484,7 +486,7 @@ class PrintedCircuitBoard():
                         
                         with zip_file.open(file_name, 'r') as file:
                             contents = file.readlines()
-                            contents = [x.decode('utf-8') for x in contents]                                                        
+                            contents = [x.decode('utf-8', 'replace') for x in contents]                                                        
                             self.AddUserDefinedSymbol(symbolName, contents)
                     #self.SetUserDefinedSymbol("symbols")
                     
@@ -496,7 +498,7 @@ class PrintedCircuitBoard():
                     print(file_name)                    
                     print("matrix file found")
                     #contents as a string list
-                    contents = [x.decode('utf-8') for x in contents]                            
+                    contents = [x.decode('utf-8', 'replace') for x in contents]                            
 
                     contents = " ".join(contents)
                     contents = contents.replace("\r","")
@@ -509,7 +511,7 @@ class PrintedCircuitBoard():
                         print(file_name)                    
                         print("matrix file found")
                         #contents as a string list
-                        contents = [x.decode('utf-8') for x in contents]                            
+                        contents = [x.decode('utf-8', 'replace') for x in contents]                            
 
                         contents = " ".join(contents)
                         contents = contents.replace("\r","")

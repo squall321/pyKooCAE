@@ -50,7 +50,7 @@ class PackageManager():
         if isinstance(sline, bytes):
             isByte = True
         if isByte:
-            sline = sline.decode('utf-8')
+            sline = sline.decode('utf-8', 'replace')
 
         sline = sline.lstrip()
         ii = 0 
@@ -76,7 +76,7 @@ class PackageManager():
                     id = int(svector[2])
                     sline = stream.readline()
                     if isByte:
-                        sline = sline.decode('utf-8')
+                        sline = sline.decode('utf-8', 'replace')
                     sline = sline.lstrip()
                     svector = sline.split(' ')
                     pkgname = svector[1] 
@@ -84,7 +84,7 @@ class PackageManager():
                     if len(svector)>=7:
                         sline = stream.readline()
                         if isByte:
-                            sline = sline.decode('utf-8')
+                            sline = sline.decode('utf-8', 'replace')
                         svector = sline.split(' ')
                         aPoly = self.odbpImporter.ImportPolygon(self.polygonManager,sline,stream)
                         polygonList.append(aPoly)
@@ -95,24 +95,24 @@ class PackageManager():
                         elif sline.find('PIN')==0:
                             sline = stream.readline()       
                             if isByte:
-                                sline = sline.decode('utf-8')                     
+                                sline = sline.decode('utf-8', 'replace')                     
                             aPoly = self.odbpImporter.ImportPolygon(self.polygonManager,sline,stream)
                             polygonList.append(aPoly)
                         sline = stream.readline()
                         if isByte:
-                            sline = sline.decode('utf-8')
+                            sline = sline.decode('utf-8', 'replace')
                     self.CreatePackage(id,pkgname,polygonList)
                     print("Package ID : ",id," Package Name : ",pkgname)
                     continue
                 elif sline[0] == '#':
                     sline = stream.readline()
                     if isByte:
-                        sline = sline.decode('utf-8')
+                        sline = sline.decode('utf-8', 'replace')
                     sline = sline.lstrip()
                     continue
             sline = stream.readline()
             if isByte:
-                sline = sline.decode('utf-8')
+                sline = sline.decode('utf-8', 'replace')
             sline = sline.lstrip()
             ii = ii + 1 
             if ii%1000 == 0:

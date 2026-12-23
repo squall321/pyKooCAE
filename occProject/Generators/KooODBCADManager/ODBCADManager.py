@@ -822,7 +822,7 @@ class ODBCADManager():
                             zip_file.extract(file_name, 'extracted_files')
                             extracted_file_path = 'extracted_files/' + file_name
                             # Open and read the contents of the extracted file
-                            with open(extracted_file_path, 'r', encoding='utf-8') as file:
+                            with open(extracted_file_path, 'r', encoding='utf-8', errors='replace') as file:
                                 self.packageManager.SetUnitAmp(self.unitamp)
                                 self.packageManager.ImportPackagesfromODB(file)
                                 file.close()
@@ -846,7 +846,7 @@ class ODBCADManager():
                             
                             compMan = ComponentManager(compManID,compName,self.packageManager,isTop, self.zLocationODBFile[ith], sumThickness)
                             # Open and read the contents of the extracted file
-                            with open(extracted_file_path, 'r', encoding='utf-8') as file:                                                           
+                            with open(extracted_file_path, 'r', encoding='utf-8', errors='replace') as file:                                                           
                                 compMan.SetUnitAmp(self.unitamp)
                                 compMan.ImportComponentfromODB(file)
                                 if len(compMan.components) == 0:
