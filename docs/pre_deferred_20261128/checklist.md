@@ -353,10 +353,15 @@
 - [ ] A281 (메인, S) KooRemapper convert hex20 은 옵션 없는 *ELEMENT_SOLID 에 카드 3(N11~N20)을 씀 — R16(19-119)은 카드 3 을 「필요한 만큼」 이라고만 적어 틀렸다고 할 근거는 없음(솔버로 안 잼). KMM 은 카드 3 을 다음 요소와 가를 수 없어 까닭을 말하고 rc 1, DeckScan 은 그 줄을 요소로 세어 REMAP→KMM 사전 검사(A50)가 엉뚱한 PID 를 댄다 — KooRemapper 가 _H20 으로 쓰는 쪽을 그쪽 사용자에게 물음(12-23), 답을 보고 정함
 - [x] A282 (T1 발견) 배치 KMM 이 덱(.done)을 다 만든 뒤 요소 소실(종료 코드 3)로 끝나도 submit 은 잡을 다 내고 종료 0 · S → **6158b9bf — 덱마다 바로 내므로 낸 잡은 그대로 두고 🔴(로그·KooChainRun stop)·종료 1. 진짜 KMM 으로 재현·판정**
 - [x] A283 (T1 발견) rerun --exclude-nodes 가 node[001,003] 같은 압축 표기를 노드 이름 하나로 봄 — auto 는 다중 노드 잡이 --sequential 의 빈 노드 셈에서 안 빠지고, 손으로 준 목록은 쉼표에서 잘려 --exclude=003],node[001 · S → **ccec5f54 — scontrol show hostnames 로 폄(못 펴면 글 그대로). 대괄호 없는 목록은 그대로**
-- [ ] A284 (T2 발견, S) IMPORT_MERGE_K 가 기준 덱의 `*INCLUDE` 로 남긴 IGA 파일의 PID 를 세지 않아, FE 만 가져와도 같은 PID 가 둘 생김(rc 0, 알림 없음)
-- [ ] A285 (T2 발견, S) 거울 놓인 ArrayPCB·패키지의 호가 반대로 섬 — Edges2D.Generate(Polygon.py)가 mirror 에서 호 방향을 안 뒤집음(10×10·반지름 1 판 부피 4.989 → 4.832)
-- [ ] A286 (T2 발견, S) *PCB 같은 면의 구멍 안에 든 섬이 사라짐 — _CutHoles 가 구멍 뒤에 오는 섬에서도 뺌(참 3.4, 지금 3.2). 끝점이 OB 와 다른(열린) 선 윤곽은 음의 부피 솔리드로 나감
-- [ ] A287 (T2 발견, S) KAM `*ODB` 블록도 같은 키 두 번이면 다음 블록 값이 밀림(ZLocation 두 번 → 둘째 보드 높이가 틀림, rc 0)
+- [x] A284 (T2 발견) IMPORT_MERGE_K 가 기준 덱의 `*INCLUDE` 로 남긴 IGA 파일의 PID 를 세지 않아, FE 만 가져와도 같은 PID 가 둘 생김(rc 0, 알림 없음) · S → **38b4e9b7 — 남긴 파일을 펼쳐 다시 읽어 PID·NID·EID·SECID·셋·접촉 번호도 넘게 밈. 그 파일에 있는 같은 재질·EOS·HOURGLASS·좌표계는 다시 더하지 않고, 내용이 다르면 🔴 종료 3. 남긴 인클루드가 없는 덱은 20 조합 바이트 같음. 남은 번호는 A289**
+- [x] A285 (T2 발견) 거울 놓인 ArrayPCB·패키지의 호가 반대로 섬 — Edges2D.Generate(Polygon.py)가 mirror 에서 호 방향을 안 뒤집음(10×10·반지름 1 판 부피 4.989 → 4.832) · S → **0a103bb2 — 거울이면 호의 도는 방향도 뒤집음. 아랫면 부품은 거울이 기본이라 둥근 모서리(OC)가 있는 아랫면 부품은 늘 틀렸다**
+- [x] A286 (T2 발견) *PCB 같은 면의 구멍 안에 든 섬이 사라짐 — _CutHoles 가 구멍 뒤에 오는 섬에서도 뺌(참 3.4, 지금 3.2). 끝점이 OB 와 다른(열린) 선 윤곽은 음의 부피 솔리드로 나감 · S → **8726a7ad — 구멍은 자기보다 넓은 섬만 뚫음. 끝점이 OB 와 0.001 mm 넘게 다른 윤곽은 빼고 STEP 을 쓴 뒤 🔴 종료 1. 휨 경로는 그대로(구멍을 안 뺌)**
+- [x] A287 (T2 발견) KAM `*ODB` 블록도 같은 키 두 번이면 다음 블록 값이 밀림(ZLocation 두 번 → 둘째 보드 높이가 틀림, rc 0) · S → **6311f08e — DetailPAD·SkipLayer·PKG 밖의 키가 한 블록에 두 번 이상이면 🔴 종료 1. 한 블록에 보드 둘을 짝 맞춰 적던 옵션도 막힘 — 보드마다 *ODB 블록**
+- [x] A288 (T2 발견, 🔴) KAM 부품·ArrayPCB 윤곽의 호(OC)에서 시작·끝 반지름이 1e-6 만 달라도 변을 못 만들어 그 부품·보드가 로그 한 줄(Error in Edge Generation)만 남기고 통째로 빠짐 · S → **dafd37d6 — 변이 안 만들어질 때만 중심을 두 끝점의 수직이등분선으로 옮김(반지름 차 5 % 까지, 넘으면 예전처럼 형상 없음). 되던 윤곽은 계산 그대로**
+- [ ] A289 (T2 발견, S) IMPORT_MERGE_K 의 남은 겹침(기준 덱이 *INCLUDE 로 남긴 파일과) — 구속 CNSID·ICID·JID·강체벽 번호, *DEFINE_COORDINATE_NODES 와 _SYSTEM 의 CID, 남긴 IGA 의 IDFNE 와 가져온 EID(rc 0, 알림 없음). 재현 /data/koopark/Test_deferred_20261223/t2/repro_keep_more.py
+- [ ] A290 (T2 발견, S) DROP_ATTITUDE 가 만드는 model_drop.k 의 바닥판 PID·SECID·MID 가 기준 덱이 *INCLUDE 로 남긴 IGA 파일과 겹침(rc 0). 해석 덱 DropSet.k 에는 그 인클루드가 없어 안 겹침 · 다른 모드는 안 봄
+- [ ] A291 (T2 발견, S) KAM PBA *ODB — ZLocation 이 빠진 블록이 있으면 뒤 블록 값이 앞 보드로 당겨진 뒤 IndexError, 보드가 둘이면 판·첫 보드 부품을 두 번 만들고 STEP 이름이 같아 덮어씀. 재현 t2/kam_probe
+- [ ] A292 (T2 발견, M) 거울 TRANSFORM 이 CID 로 국부 z 방향을 적은 카드(*LOAD_NODE_POINT DOF 3 등)의 부호를 안 바꿈 — CIDL 좌표계는 🔴 로 알리지만 CIDL 없는 좌표계는 알림도 없음. CID 를 쓰는 카드마다 부호 표가 필요(결정 27)
 - [ ] v145 — KooRemapper a1da83c5(K23 새 절점 세트·초기 속도·SPC, deck_variants op, hfdamp selective PART_COMPOSITE 만이면 rc 1 등) + C14. 사용자 승인 12-20: 빌드·굽기·판정·헤드 교체·Drive(C14 합친 뒤) · **12-20 첫 빌드(f69443b4)는 22:11 UTC earlyoom SIGTERM(rc 143, 가용 6%·스왑 가득 — 시작 가용 21.7 GB)으로 끊김. 설치 전이라 NFS·SIF 소스 트리는 v144 그대로, build_dist 추적 파일은 HEAD 로 되돌림. 사용자 결정 12-20: 나중에 한가할 때 다시(그때 main 머리로 — tick 꼴 포함). 판정 장치 /data/koopark/Pre_v145 준비됨** · **12-22 KooRemapper 새 판 5229ec13**(main 732eba01, dist-20261222-233350Z)으로 굽는다 — 호스트 바이너리로 pkrl2 73·REMAP 설정 시험·판정 r4 9/9 통과. 새 rc 1 다섯 가지·target_pids 를 파트마다 도는 것은 docs/manual/04_KooRemapper 에 아직 안 옮김 · **12-23 사용자 「한동안 cae00 업데이트 없다 생각하고 미뤘던거 다 해」** — 미룬 고침을 모은 뒤 v145 를 굽는다(빌드·판정·SIF·헤드·Drive·메일 승인). A265·C22-PK1 합침. KooRemapper 가 새 바이너리를 준비 중이라 굽기 직전에 sha 를 묻는다
 
 ### 12-23 미룬 일 묶음 (사용자 「미뤘던거 다 해」)
