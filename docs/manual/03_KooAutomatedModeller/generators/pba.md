@@ -50,6 +50,7 @@ PBA 입력 파일은 `*ODB ... *End` 블록으로 구성되며 `ImportModellingO
 | `SkipLayer` | 건너뛸 레이어명 | 리스트 누적 | `:360-362` |
 | `PKG` | 사용자 지정 패키지 매핑 | `udPKGName[값1]=값2` (3토큰 필요) | `:363-367` |
 
+- `DetailPAD`·`SkipLayer`·`PKG` 밖의 키는 블록마다 한 번만 적는다 — 두 번 이상이면 보드를 열기 전에 「🔴 *ODB 블록 N번째에 같은 키가 두 번 이상 있다: <키>」 와 종료 코드 1 이다(`ImportPBA` → `_exit_if_missing_keys`, 시험 tests/test_pre_deferred_t2.py [A287]). 보드가 여럿이면 `*ODB` 블록을 보드마다 쓴다. 2026-12-23 전에는 `ZLocation`·`Thickness` 의 뒤 값이 말없이 다음 보드의 값이 됐다.
 - 블록 종료: `*` 로 시작하는 줄(예: `*End`)에서 `break` (근거: `:318-319`). 그 줄 없이 파일이 끝나면 ⚠️ 와 함께 읽은 키로 끝낸다(`:310-312` — 2026-12-12 전에는 멈췄다).
 - 주석: `#` 로 시작하는 줄은 무시 (근거: `:109-112` — 2026-12-12 전에는 블록 밖 `#` 줄에서 멈췄다).
 - 부품 회전: ODB++ `components` 의 CMP 회전은 실수 그대로 읽는다(정수 값은 int — `ComponentManager.ImportComponentfromODB` `:79-82`, `Component.SetRotation`). 2026-12-12 전에는 `int()` 로 잘라 45.5° 가 45° 였다(내보낸 패키지 `.txt` 의 `*Rotation` 도). ODB++ 윤곽으로 만드는 부품 형상(`Polygon2D` 좌표 변환)은 0·90·180·270 만 돌리고 그 밖의 각도는 회전 없이 만들어, 그런 부품이 있으면 파일마다 ⚠️ 한 줄을 낸다 — PKG 키로 바꾼 부품과 내보낸 패키지 `.txt` 에는 그 각도가 간다.

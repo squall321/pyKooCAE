@@ -18,6 +18,7 @@
          → 거울이면 도는 방향도 뒤집는다. 판정은 부피다(거울·회전으로 바뀌지 않는다)
   [A286] KAM *PCB 가 같은 면의 구멍을 모든 섬에서 빼, 구멍 안에 든 섬까지 지웠다 → 구멍보다 작은 섬은 뚫지 않는다. 끝점이 OB 와 다른 선 윤곽은
          말없이 음의 부피 솔리드였다 → 빼고 🔴·종료 1(STEP 은 나머지로 쓴다). 0.001 mm 안의 틈은 반올림으로 보고 잇는다
+  [A287] KAM *ODB 한 블록에 ZLocation·Thickness 가 두 번이면 뒤 값이 다음 보드의 값이 됐다(rc 0) → *PCB 와 같이 🔴·종료 1
 """
 import math
 import os
@@ -797,7 +798,74 @@ def test_a286():
           f"rc={rc} {st} " + out[-300:])
 
 
-TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A285": test_a285, "A286": test_a286}
+# ── [A287] *ODB 블록의 겹친 키 ─────────────────────────────────────────────────────────────────────────────────────
+ODB_CHILD = r"""
+import contextlib, io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+from KooODBCADManager.ODBCADManager import ODBCADManager
+res = {}
+for name in json.loads(sys.argv[2]):
+    m, used, buf, code, err = ODBCADManager(), [], io.StringIO(), None, None
+    m.ImportPCBDetail = lambda: []   # zip 을 여는 두 자리만 가짜로 — 보드마다 쓰는 z·두께를 적는다
+    m.ImportODBZipforPackage = lambda i, path: used.append([os.path.basename(path), m.zLocationODBFile[i], m.thicknessODBFile[i]])
+    try:
+        with contextlib.redirect_stdout(buf):
+            m.ImportModellingOptions(os.getcwd(), name)
+            if not name.startswith("read_"):
+                m.ImportPBA()
+    except SystemExit as e:
+        code = e.code
+    except Exception as e:
+        err = "%s: %s" % (type(e).__name__, e)
+    res[name] = {"exit": code, "err": err, "used": used, "log": buf.getvalue()[-1500:]}
+print("RESULT " + json.dumps(res, ensure_ascii=False))
+"""
+
+
+def test_a287():
+    import json
+    os.environ.setdefault("KAM_GEN", str(GEN))
+    import test_pre_deferred_k7 as K7
+    d = K7.BASE / "a287"
+    d.mkdir()
+    print("[A287] *ODB 한 블록에 같은 키 두 번 — *PCB 와 같은 규칙(🔴·종료 1)")
+    one = ("*ODB\nODBFile,a.zip\nZLocation,0.5\nThickness,2e-5,3e-5\nThicknessSolderPaste,1e-5\nThicknessSolderMask,2e-5\nBoundaryBox,0,0,1,1\n"
+           "MinimumSize,0.001\nUndefinedUnitAmps,1.0\nExportPackage,False\nDetailPAD,U1\nDetailPAD,U2\nSkipLayer,l1\nSkipLayer,l2\n"
+           "PKG,R1,r1.txt\nPKG,R2,r2.txt\n")
+    two = "*ODB\nODBFile,b.zip\nZLocation,1.0\nThickness,4e-5\n*End\n"
+    cases = {"good.txt": one + "*End\n", "two.txt": one + two, "read_dup.txt": one.replace("ZLocation,0.5\n", "ZLocation,0.5\nZLocation,0.7\n") + two,
+             "second.txt": one + two.replace("ZLocation,1.0\n", "ZLocation,1.0\n ZLocation,2.0\n")}
+    once = [ln for ln in one.splitlines(True)[1:] if ln.split(",")[0] not in ("DetailPAD", "SkipLayer", "PKG")]
+    for ln in once:
+        cases["dup_%s.txt" % ln.split(",")[0]] = one.replace(ln, ln * 2) + two
+    for name, text in cases.items():
+        K7.write(d, name, text)
+    rc, res, log = K7.child(ODB_CHILD, json.dumps(list(cases)), timeout=300, cwd=d)
+    res = res or {}
+
+    def is_red(r, n, key):
+        return (r is not None and r["exit"] == 1 and r["err"] is None and r["used"] == [] and r["log"].count("🔴") == 1
+                and f"🔴 *ODB 블록 {n}번째에 같은 키가 두 번 이상 있다: {key} " in r["log"])
+
+    check("[A287] 재료: 한 번만 적는 키 9 가지", len(once) == 9, once)
+    for ln in once:
+        k = ln.split(",")[0]
+        r = res.get(f"dup_{k}.txt")
+        check(f"[A287] {k} 두 번: 보드를 열기 전에 종료 1 · 🔴 한 줄이 블록 1번째·키를 짚는다", is_red(r, 1, k), str(r)[-400:] + log[-200:])
+    check("[A287] 둘째 블록의 ZLocation 두 번(앞에 빈칸): 블록 2번째를 짚는다", is_red(res.get("second.txt"), 2, "ZLocation"), str(res.get("second.txt"))[-400:])
+    a, b = ["a.zip", 0.5, [0.02, 0.03]], ["b.zip", 1.0, [0.04]]
+    for name, want in (("good.txt", [a]), ("two.txt", [a, b])):
+        r = res.get(name)
+        check(f"[A287] {name}(DetailPAD·SkipLayer·PKG 두 줄씩): 멈추지 않고 보드마다 제 값을 쓴다", r is not None and r["exit"] is None and r["err"] is None
+              and "🔴" not in r["log"] and [u[:2] + [[round(x, 9) for x in u[2]]] for u in r["used"]] == want, str(r)[-400:])
+    r = res.get("read_dup.txt")
+    check("[A287] 읽기만 하는 길은 멈추지 않는다", r is not None and r["exit"] is None and r["err"] is None, str(r)[-400:])
+    rc, out = K7.kam(["PBA", "dup_ZLocation.txt", d, "false"], timeout=300)
+    check("[A287] KAM PBA 끝까지: 종료 1 · 🔴 · traceback 없음 · STEP 없음", rc == 1 and "🔴 *ODB 블록 1번째에 같은 키가 두 번 이상 있다: ZLocation " in out
+          and "Traceback" not in out and not list(d.glob("*.st*p")), f"rc={rc} " + out[-400:])
+
+
+TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A285": test_a285, "A286": test_a286, "A287": test_a287}
 
 
 def main():

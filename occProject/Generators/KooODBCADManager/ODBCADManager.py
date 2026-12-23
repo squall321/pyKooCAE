@@ -35,6 +35,10 @@ _PCB_BLOCK_KEYS = (("FileName", "FileList"), ("Location", "LocationList"), ("Rot
                    ("Layup", "LayupList"), ("Thickness", "ThicknessList"), ("MaterialFileName", "MaterialFileList"),
                    ("SymbolsFolder", "SymbolsFolderList"), ("Warpage", "WarpageList"))
 
+# *ODB 블록마다 한 번만 적는 키 — DetailPAD·SkipLayer·PKG 는 여러 줄이 맞다(미룬 일 A287)
+_ODB_ONCE_KEYS = ("ODBFile", "ZLocation", "Thickness", "ThicknessSolderPaste", "ThicknessSolderMask", "BoundaryBox", "MinimumSize",
+                  "UndefinedUnitAmps", "ExportPackage")
+
 
 class ODBCADManager():
     
@@ -62,6 +66,7 @@ class ODBCADManager():
         self.ODBFile = [] 
         self.zLocationODBFile = [] 
         self.thicknessODBFile = [] 
+        self.ODBRepeatedKeys = []   # 블록마다 두 번 이상 적힌 키 — ImportPBA 가 형상 전에 본다(미룬 일 A287)
         self.thicknessSolderPaste = 0.0
         self.thicknessSolderMask = 0.0
 
@@ -337,6 +342,7 @@ class ODBCADManager():
                         pass
                     elif sline.find("*ODB") == 0:
                         print("ODB options found")
+                        seen = []
                         while True:
                             sline = stream.readline()
                             if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
@@ -345,6 +351,7 @@ class ODBCADManager():
                             sline = sline.lstrip()
                             sline = sline.replace('\n','')  
                             svector = sline.split(',')
+                            seen.append(svector[0].strip())
                             if len(sline) == 0:
                                 continue
                             elif sline.find("*") == 0:
@@ -421,6 +428,7 @@ class ODBCADManager():
 
 
 
+                        self.ODBRepeatedKeys.append([key for key in _ODB_ONCE_KEYS if seen.count(key) > 1])
                         print("ODB options end")                        
 
                     else:
@@ -695,6 +703,7 @@ class ODBCADManager():
                     zipf.write(file_path, arcname)
 
     def ImportPBA(self):
+        self._exit_if_missing_keys("*ODB", [], self.ODBRepeatedKeys)
         ith = 0 
         shapeList = [] 
         filePath = os.getcwd()
