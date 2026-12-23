@@ -2432,6 +2432,10 @@ class AISLayer():
         isMatFormat = len(xVec) > 0 and isinstance(xVec[0], list)
         hasArc = isMatFormat and cwList is not None and len(cwList) > 0 and any(cw is not None for cw in cwList)
 
+        # 호(OC)가 있는 윤곽은 변마다 선·원호로 — 예전엔 호를 현으로 이었다(미룬 일 A295). create_closed_loop 의 자동 arc 감지로는 보내지 않는다(segfault 유발)
+        if hasArc:
+            return self.GetOBShapePrev(xVec, yVec, zLoc, thickness, cwList)
+
         # xMat 구조이면 flat 좌표로 변환
         if isMatFormat:
             flatX = []
@@ -2446,10 +2450,6 @@ class AISLayer():
                 flatY.append(seg[1])
             xVec = flatX
             yVec = flatY
-
-        # Arc가 있었던 OB 블록은 직선 polygon으로 처리 (create_closed_loop의 자동 arc 감지가 segfault 유발)
-        if hasArc:
-            return self.GetOBShapePrev(xVec, yVec, zLoc, thickness)
 
         solid = None
         xmin = 1.0e99
@@ -2505,6 +2505,29 @@ class AISLayer():
             print("XVector : ", yVec)
         return solid
 
+    def arc_edges(self, x, y, clockwise, zLoc):
+        """OC 한 줄([시작, 끝, 중심])을 원호 변들로. 시작·끝의 반지름이 조금 다른 자료가 있어 원 위 두 점이 아니라 세 점으로 세운다(PCB._ContourWire
+        와 같은 셈). 시작 = 끝이면 한 바퀴다(ODB++ 규격). 세울 수 없으면 현 하나."""
+        r1, r2 = math.hypot(x[0] - x[2], y[0] - y[2]), math.hypot(x[1] - x[2], y[1] - y[2])
+        same = math.hypot(x[1] - x[0], y[1] - y[0]) <= 1.e-9
+        if min(r1, r2) <= 1.e-9:
+            return [] if same else [BRepBuilderAPI_MakeEdge(gp_Pnt(x[0], y[0], zLoc), gp_Pnt(x[1], y[1], zLoc)).Edge()]
+        a1 = math.atan2(y[0] - y[2], x[0] - x[2])
+        sweep = (math.atan2(y[1] - y[2], x[1] - x[2]) - a1) % (2*math.pi)   # 반시계로 잰 각
+        if same:
+            sweep = 2*math.pi
+        elif clockwise:
+            sweep = sweep - 2*math.pi
+        n = 2 if abs(sweep) > math.pi else 1   # 세 점으로 세우는 호는 반 바퀴까지로 나눈다
+        pts = [gp_Pnt(x[2] + (r1 + (r2 - r1)*k/(2*n))*math.cos(a1 + sweep*k/(2*n)), y[2] + (r1 + (r2 - r1)*k/(2*n))*math.sin(a1 + sweep*k/(2*n)), zLoc)
+               for k in range(2*n + 1)]
+        pts[0], pts[-1] = gp_Pnt(x[0], y[0], zLoc), gp_Pnt(x[1], y[1], zLoc)
+        edges = []
+        for k in range(n):
+            arc = GC_MakeArcOfCircle(pts[2*k], pts[2*k + 1], pts[2*k + 2])
+            edges.append(BRepBuilderAPI_MakeEdge(arc.Value()).Edge() if arc.IsDone() else BRepBuilderAPI_MakeEdge(pts[2*k], pts[2*k + 2]).Edge())
+        return edges
+
     def GetOBShapePrev(self, xVec, yVec, zLoc, thickness, cwList=None):
         shape = None
         xmin = 1.0e99
@@ -2533,30 +2556,14 @@ class AISLayer():
                     if not hasArc or cwList[j] is None or len(seg_x) < 3:
                         p1 = gp_Pnt(seg_x[0], seg_y[0], zLoc)
                         p2 = gp_Pnt(seg_x[1], seg_y[1], zLoc)
-                        edge = BRepBuilderAPI_MakeEdge(p1, p2).Edge()
+                        if p1.Distance(p2) > 1.e-9:
+                            wire_builder.Add(BRepBuilderAPI_MakeEdge(p1, p2).Edge())
                     else:
-                        pStart = gp_Pnt(seg_x[0], seg_y[0], zLoc)
-                        pEnd = gp_Pnt(seg_x[1], seg_y[1], zLoc)
-                        pCenter = gp_Pnt(seg_x[2], seg_y[2], zLoc)
-                        rStart = pCenter.Distance(pStart)
-                        rEnd = pCenter.Distance(pEnd)
-                        # Arc 유효성 검증: center-start와 center-end 반경이 비슷해야 함
-                        if rStart < 1.e-9 or rEnd < 1.e-9 or abs(rStart - rEnd) / max(rStart, rEnd) > 0.01:
-                            # Degenerate arc → 직선으로 fallback
-                            edge = BRepBuilderAPI_MakeEdge(pStart, pEnd).Edge()
-                        else:
-                            radius = (rStart + rEnd) / 2.0
-                            if cwList[j] == 1:
-                                normal = gp_Dir(0, 0, -1)
-                            else:
-                                normal = gp_Dir(0, 0, 1)
-                            ax2 = gp_Ax2(pCenter, normal)
-                            arcBuilder = BRepBuilderAPI_MakeEdge(gp_Circ(ax2, radius), pStart, pEnd)
-                            if arcBuilder.IsDone():
-                                edge = arcBuilder.Edge()
-                            else:
-                                edge = BRepBuilderAPI_MakeEdge(pStart, pEnd).Edge()
-                    wire_builder.Add(edge)
+                        r = math.hypot(seg_x[0] - seg_x[2], seg_y[0] - seg_y[2])   # 호는 두 끝점 밖으로 부푼다 — 상자는 겹침을 거르는 데만 쓰니 원 전체로
+                        xmin, xmax = min(xmin, seg_x[2] - r), max(xmax, seg_x[2] + r)
+                        ymin, ymax = min(ymin, seg_y[2] - r), max(ymax, seg_y[2] + r)
+                        for edge in self.arc_edges(seg_x, seg_y, cwList[j] == 1, zLoc):
+                            wire_builder.Add(edge)
                 # Close the wire if not closed
                 first_seg = xVec[0]
                 last_seg = xVec[-1]

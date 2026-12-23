@@ -11,6 +11,7 @@
          잇따르면 0 으로 나눠 윤곽이 통째로 빠졌다 → 잘게 나눈 원호(변의 중심각 35도 이하)만 원호로. 판정은 다각형의 넓이다
   [A294] zip 안에서 부품(components)이 패키지(eda/data)보다 앞이면 모든 부품이 빠졌다(rc 0, .tgz 는 폴더 읽는 차례로 다시 묶어 생길 수
          있다) → 스텝마다 패키지를 먼저 읽는다
+  [A295] 층의 윤곽에 호(OC)가 하나라도 있으면 호를 모두 현으로 이었다(둥근 모서리는 모따기, 원은 사라짐, rc 0) → 원호로. 판정은 해석식 넓이다
 """
 import json
 import math
@@ -195,11 +196,15 @@ from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopAbs import TopAbs_FACE
 out = {}
 for name, p in json.loads(sys.argv[2]).items():
-    a, n = AISLayer(Layer("x", 0.1), 0.0), len(p)
-    p = p + [p[0]]
-    xs, ys = [[p[i][0], p[i + 1][0]] for i in range(n)], [[p[i][1], p[i + 1][1]] for i in range(n)]
+    a = AISLayer(Layer("x", 0.1), 0.0)
+    # 점 [x, y] 는 OS, [x, y, cx, cy, 시계방향?] 은 OC — 첫 점이 OB, 닫는 변은 끝에 붙인다(호로 닫으면 첫 점을 끝에 또 적는다)
+    if p[-1][:2] != p[0][:2]:
+        p = p + [p[0][:2]]
+    seg = list(zip(p, p[1:]))
+    xs = [[u[0], v[0]] + ([v[2]] if len(v) > 2 else []) for u, v in seg]
+    ys = [[u[1], v[1]] + ([v[3]] if len(v) > 2 else []) for u, v in seg]
     with contextlib.redirect_stdout(io.StringIO()):
-        s = a.GetOBShape(xs, ys, 0.0, 1.0, [None] * n)
+        s = a.GetOBShape(xs, ys, 0.0, 1.0, [(1 if v[4] else 0) if len(v) > 2 else None for u, v in seg])
     if s is None:
         out[name] = None
         continue
@@ -258,6 +263,26 @@ def t_outline():
           all(abs(x - y) < 1e-6 for x, y in zip(s["min"] + s["max"], [0, 0, 0, 13.3, 6.5, 1.0])), (rc, s))
 
 
+def t_arc():
+    print("[A295] 호가 든 윤곽 — 원호로")
+    pi = math.pi
+    cases = {   # 이름 → (점, 해석식 넓이)
+        "모서리 하나 반지름 2(볼록)": ([(0, 0), (8, 0), (10, 2, 8, 2, False), (10, 10), (0, 10)], 100 - (4 - pi)),
+        "모서리 하나 반지름 2(오목)": ([(0, 0), (8, 0), (10, 2, 10, 0, True), (10, 10), (0, 10)], 100 - pi),
+        "반원 둘로 된 원": ([(5, 0), (-5, 0, 0, 0, False), (5, 0, 0, 0, False)], 25 * pi),
+        "한 줄로 된 원(시작 = 끝)": ([(5, 0), (5, 0, 0, 0, True)], 25 * pi),
+        "긴 구멍 꼴(시계 방향)": ([(0, 0), (0, 2, 0, 1, True), (6, 2), (6, 0, 6, 1, True), (0, 0)], 12 + pi),
+        "4분의 3 바퀴": ([(0, 0), (4, 0), (0, -4, 0, 0, False), (0, 0)], 12 * pi),
+        "반지름이 6e-5 다른 호(실제 자료의 꼴)": ([(0, 0), (8, 0), (10, 2.00006, 8, 2, False), (10, 10), (0, 10)], 100 - (4 - pi)),
+        "같은 점이 두 번": ([(0, 0), (8, 0), (8, 0), (10, 2, 8, 2, False), (10, 10), (0, 10)], 100 - (4 - pi)),
+    }
+    rc, got, log = K7.child(OUTLINE_CHILD, json.dumps({k: v[0] for k, v in cases.items()}))
+    got = got or {}
+    for name, (p, want) in cases.items():
+        g = got.get(name)
+        check("%s — 넓이 %.4f" % (name, want), g is not None and abs(g[0] - want) < 2e-5 * want, (g, log[-300:]))
+
+
 def t_order():
     print("[A294] zip 안 차례 — 부품이 패키지보다 앞이어도 짓는다")
     d, rc, log = run("rev", odb("a.zip", 0.5, "1e-3") + "*End\n", {"a.zip": dict(reversed(list(A.items())))})
@@ -274,7 +299,7 @@ def t_order():
 
 if __name__ == "__main__":
     print("KAM:", K7.GEN, "· 작업 폴더:", BASE)
-    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_order):
+    for t in (t_two, t_export, t_missing, t_tgz, t_outline, t_arc, t_order):
         t()
     print()
     if FAILS:
