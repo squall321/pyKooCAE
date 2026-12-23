@@ -157,3 +157,8 @@
     연구도 첫 묶음을 못 낸다. 실행 순서(environment.schedule)가 쓰는 DOE 길이도 고정비와 해석 1 ms 당 시간이 가정값이다.
     - 첫 평가 뒤에는 중앙값으로 도는 후보 몫을 미리 빼 둘 수 있다. 그러나 새 묶음 크기가 잰 비용에 따라 달라져, 같은 정의 · 씨앗이라도 후보 차례가 바뀔 수 있다. 그래서 요청 없이 넣지 않았다.
       넘침의 위끝은 동시 한도 × 평가 하나다.
+46. **포털이 바라는 「다 지은 덱」 평가기의 꼴(12-23, 아직 안 만듦)** — 허브 HB-RL4(cad_op 사슬, HWAXPortal docs/cad-revision-loop/hb-rl4-design.md)가 후보마다 DynaForge 에서 덱을 짓고, 우리 KCR 시나리오로도 돌리고 싶어 한다.
+    - 덱은 후보마다 {candidate: id 12자, deck: 절대 경로, sha256} 한 줄. 인클루드 없는 한 파일이고, sha256 이 다르면 그 줄을 거절한다. 못 지은 후보는 {candidate, status: "failed", why} 이고 체계 고장은 넘기지 않는다.
+    - cad_op 와 deck_param 은 섞는다(deck_param 은 허브가 먼저 적용 — 평가기는 변수 종류를 따지지 않는다). morph_basis 와 cad_op 의 섞기는 허브가 거절한다. 시나리오 틀은 연구에 하나.
+    - tick 은 후보를 스스로 뽑아 그 자리에서 덱을 짓는데 cad_op 는 후보가 나온 뒤에야 덱이 생긴다. 그래서 기다리는 상태와 먹이는 명령이 필요하다.
+    - 지금 되는 길은 평가기 없는 연구의 ask · tell 이다(v145 로 cad_op 연구 create → ask → tell → status 확인). candidate 를 id 글자만 보내거나 cost.core_h 가 null 이면 skipped 다.

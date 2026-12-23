@@ -88,3 +88,7 @@
 - [x] runs[].provenance_sha256 · 씨앗 확인(settings.seed)
 - [x] 도움말 · 매뉴얼(study.md 2-7)
 - [x] 포털에 알리기(새 낱말 est:wall · est:median, 새 칸 core_h_est · provenance_sha256, 시간 초과 평가의 runs 가 비지 않음) — 메인 세션 → 12-23 포털 계약 §7·§10 에 옮김(결정 RL-D40), study_run 은 MCP 로 내지 않기로 합의
+
+## 다 지은 덱을 받는 평가기 (포털 요청 12-23 — 만들지와 때는 사용자 결정 대기, v145 에는 없음)
+- [ ] 평가기 하나(이름 예 ready_deck_kcr) — 덱을 짓지 않고 prepare·submit → 기다림 → KPI → 원장만. StudyEvaluator 의 덱 짓기(`_decks`) 자리만 다르다
+- [ ] 후보가 덱을 기다리는 상태 + 덱을 먹이는 명령(예 `study deck`) — tick 은 덱이 온 후보만 내고 나머지는 기다린다고 답한다
