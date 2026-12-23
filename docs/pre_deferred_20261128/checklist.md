@@ -407,7 +407,7 @@
 - [x] W4 KAM — A291(메인) + 하다가 찾은 A293~A299·A301~A303 (가지 w4, tests/test_v146_w4.py — 고치기 전 코드에서 실패하는 것 확인). 보드 하나인 덱의 출력은 A291 로는 바이트 같음, A293 은 직선 외곽의 STEP 이 바뀜(고침)
 - [x] 합친 뒤 전체 회귀(tests/test_*.py 139개, ee0449aa, 12-23 21:22 UTC) — 136 통과. 나머지 셋은 코드 탓이 아님: m11(모르는 거울 평면뿐인 블록이 B63 으로 종료 1 — 시험을 맞추고 통과), kcr_impact_conditions(돌린 스크립트가 임시 폴더 이름에 그 낱말을 넣음 — 다른 폴더에서 통과), load_body_dr_precision(git 에 없는 예제 덱 — 주 폴더 예제 + KMM_GEN 으로 통과). 바이트 고정값은 t1·z1·e1 에서 B46 의 셈한 속도·가속도 칸만 바뀐 것을 덱으로 견줘 확인
 - [ ] 바뀐 출력 목록을 사용자에게 → 빌드·굽기 승인
-- [ ] v146 빌드 뒤 — 새 모듈 KooInitialTensor·KooImpactorPlacement(함수 안에서 불러옴)·StudyReadyDeck 이 컴파일본에 들었는지 실행으로 확인: `KMM_BIN=<실행 파일> tests/test_v146_w2.py`·`test_v146_w3.py`, StudyReadyDeck 은 컴파일본 KooChainRun 으로 docs/design_study_20261212/ready_deck_example.md 의 한 바퀴를 손으로(test_design_study_pkrl4.py 는 KCR 을 소스로만 돌린다)
+- [ ] v146 빌드 뒤 — 새 모듈 KooInitialTensor·KooImpactorPlacement(함수 안에서 불러옴)·StudyReadyDeck 이 컴파일본에 들었는지 실행으로 확인: `KMM_BIN=<실행 파일> tests/test_v146_w2.py`·`test_v146_w3.py`, StudyReadyDeck 은 `KCR_BIN=<실행 파일> tests/test_design_study_ready_deck.py`, 로그인 노드 꼴(호스트에 KooRemapper 없음)은 컴파일본 `study tick` 을 새 SIF 로 한 바퀴
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)

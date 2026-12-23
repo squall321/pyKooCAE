@@ -249,6 +249,7 @@ TOPICS = [
         "                  ready_deck_kcr(밖에서 다 지은 덱) · 없음(ask·tell)",
         '  dynaforge_kcr   {"deck": 기준 덱, "bases": [기저 머리], "scenario": KCR 시나리오 틀(파일|객체), "batch": 1, "submit_args": [],',
         '                  "kooremapper": 바이너리|[명령], "poll_s": 60, "timeout_h": 72} — 경로는 절대 경로, 변수는 morph_basis·deck_param 만',
+        "                  kooremapper·koomeshmodifier 를 비우면 틀의 경로 — 호스트에 없으면 틀의 environment.apptainer_sif 로 감싸 부른다",
         "                  후보 묶음 → deck_variants 한 번 → 후보마다 <연구>/evals/<id> KCR 캠페인(prepare·submit) → 기다림 → deep KPI → 원장",
         "                  틀은 postprocess.enabled·auto_deep_mode inline. 값 지문 ≠ 후보 id 면 그 후보 실패. 끊겨도 낸 잡을 다시 내지 않고 잇는다(status inflight)",
         "                  체계 오류 deck_build·kcr_unavailable·submit_failed 는 원장에 쓰지 않고 멈춘다 — 고친 뒤 run 을 다시 부르면 잇는다",

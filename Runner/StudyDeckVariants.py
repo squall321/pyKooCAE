@@ -33,8 +33,28 @@ def file_sha256(path):
     return h.hexdigest()
 
 
+def _sif_sha256(cmd):
+    """[apptainer, exec, …, SIF, 바이너리] → 컨테이너 안에서 잰 바이너리의 sha256. 못 재면 None."""
+    if len(cmd) < 4 or os.path.basename(cmd[0]) not in ("apptainer", "singularity") or cmd[1] != "exec" or not os.path.isfile(cmd[-2]):
+        return None
+    st = os.stat(cmd[-2])
+    key = (tuple(cmd), st.st_size, st.st_mtime_ns)
+    if key not in _SHA_CACHE:
+        try:
+            p = subprocess.run(cmd[:-1] + ["sha256sum", cmd[-1]], capture_output=True, text=True, errors="replace", timeout=300)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        sha = p.stdout.split(" ", 1)[0]
+        if p.returncode or len(sha) != 64:
+            return None
+        _SHA_CACHE[key] = sha
+    return _SHA_CACHE[key]
+
+
 def binary_sha256(binary):
-    """바이너리 파일의 sha256(같은 프로세스에서 한 번) — 명령 목록(SIF 감싸개)이면 None."""
+    """바이너리 파일의 sha256(같은 프로세스에서 한 번) — apptainer exec 목록이면 컨테이너 안 파일의 것, 그 밖의 명령 목록은 None."""
+    if isinstance(binary, (list, tuple)):
+        return _sif_sha256([str(x) for x in binary])
     if not isinstance(binary, str) or not os.path.isfile(binary):
         return None
     st = os.stat(binary)
@@ -75,7 +95,8 @@ def build_decks(work_dir, deck, variables, candidates, bases=(), binary=None, fl
         raise DeckBuildError("KooRemapper 바이너리를 모른다 — evaluator.kooremapper 로 준다")
     cmd0 = _command(binary)
     if len(cmd0) == 1 and not (os.path.isfile(cmd0[0]) and os.access(cmd0[0], os.X_OK)):
-        raise DeckBuildError(f"KooRemapper 바이너리가 없거나 실행할 수 없다: {cmd0[0]} — evaluator.kooremapper 로 준다")
+        raise DeckBuildError(f"KooRemapper 바이너리가 없거나 실행할 수 없다: {cmd0[0]} — 시나리오 틀의 environment.apptainer_sif(전처리 SIF)나 "
+                             "evaluator.kooremapper 로 준다")
     work_dir = os.path.abspath(work_dir)
     ids = sorted(c["id"] for c in candidates)
     key = hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()[:12]

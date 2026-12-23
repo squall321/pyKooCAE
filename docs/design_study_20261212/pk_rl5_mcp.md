@@ -54,7 +54,7 @@
 | 칸 | 할 일 |
 |---|---|
 | `study_dir` | 호출자 영역 안인지 `check_under(…, work_roots(user))` |
-| `evaluator.kooremapper` · `koomeshmodifier` | **받지 않는다.** 실행할 명령을 통째로 받는 칸이다. 비우면 배포된 KooRemapper · KooMeshModifier 를 쓴다 |
+| `evaluator.kooremapper` · `koomeshmodifier` | **받지 않는다.** 실행할 명령을 통째로 받는 칸이다. 비우면 배포된 KooRemapper · KooMeshModifier 를 쓴다. 호스트에 없으면 시나리오 틀의 `environment.apptainer_sif`(전처리 SIF) 안의 것을 부른다(v146 부터) |
 | `evaluator.recipes_dir` | **받지 않는다.** 비우면 SmartTwinMCP 등록소(`STMC_RECIPES_DIR`, 없으면 `/data/SmartTwinMCP/recipes`)를 쓴다 |
 | `evaluator.deck` · `bases[]` · `scenario`(경로일 때) | `check_under(…, input_roots(user))` |
 | `study_deck` 의 `decks[].deck` | 줄마다 `check_under(…, input_roots(user))` — KooChainRun 은 그 파일을 읽어 sha256 을 재고, 다르면 앞 12자를 답에 적는다. 어기면 그 줄만 빼지 말고 부름을 거절한다 |

@@ -95,5 +95,6 @@
 - [x] status 의 `waiting {n, candidates}` · run 은 기다리는 후보만 남으면 멈춤 · 못 지은 후보는 실패 평가
 - [x] tests/test_design_study_ready_deck.py(배선만 본 시험) · 아는 불량 아홉에 FAIL · 있는 평가기 셋과 평가기 없는 연구는 고치기 전 나무와 바이트 대조
 - [x] 도움말(cli_help_kcr) · 매뉴얼(study.md 2-8) · 넘김 문서(pk_rl5_mcp.md)
-- [ ] 포털 · SmartTwinMCP 에 알리기(명령 꼴 · status 의 waiting · repro.deck 에 없는 칸 · max_inflight 기본 1) — context-notes 48
+- [x] 포털 · SmartTwinMCP 에 알리기(12-23 보냄, 포털이 꼴이 맞다고 답함 — 명령 꼴 · status 의 waiting · repro.deck 에 없는 칸 · max_inflight 기본 1) — context-notes 48
+- [x] 포털이 실제로 돌려 찾은 결함(12-23) — 로그인 노드에 KooRemapper 가 없어 `study tick` 의 dynaforge_kcr 이 deck_build 로 멈춤(v145). 호스트에 없으면 시나리오 틀의 전처리 SIF 로 감싸 부른다(KMM 도 같은 규칙) · 바이너리 sha256 은 SIF 안에서 잰다 · `study deck` 줄의 모르는 칸은 `ignored`. 시험 pkrl2 [SIF](가짜 apptainer 한 바퀴 + 실물 v145 SIF 로 덱 짓기)·ready_deck [LINE]
 - [ ] 컴파일본 KooChainRun 으로 같은 시험(`KCR_BIN`, 굽기 때) · 허브가 지은 진짜 덱으로 한 바퀴(덱을 클러스터로 옮기는 길이 먼저다)

@@ -24,6 +24,8 @@
   [FP]     원장 평가마다 값 지문 = 후보 id, 덱 파일 = <일괄 열쇠>/<지문>.k, sha256 = 파일 = DynaForge 보고, repro 칸(기준 덱·바이너리·KCR 캠페인·잡)
   [SIZE]   §11 — run 한 줄 ≤ 300자, status summary ≤ 1,500자(압축 — 들여쓰기 2 글자 수도 잰다), result 20줄 + next_cursor·total,
            덱 바이트를 싣지 않는다
+  [SIF]    kooremapper 칸을 비우고 호스트에 바이너리가 없으면 시나리오 틀의 전처리 SIF 로 감싸 부른다 — 가짜 apptainer 로 한 바퀴(덱·KPI·
+           바이너리 sha256 이 바로 부른 것과 같다), 호스트에 있으면 그대로, SIF 도 없으면 까닭. PRE_SIF(기본 /opt/apptainers/…)가 있으면 실물로도
   [SAFE]   가짜 pkill·fusermount·findmnt·scancel·ssh 가 불리지 않았고 SLURM_JOB_ID 가 없다
 """
 import hashlib
@@ -625,6 +627,94 @@ def test_size():
     check("status full 은 평가기 설정(덱·시나리오 틀 자리)을 싣는다", (full.get("evaluator") or {}).get("kind") == "dynaforge_kcr", full.get("evaluator"))
 
 
+# ── [SIF] ───────────────────────────────────────────────────────────────────
+PRE_SIF = os.environ.get("PRE_SIF", "/opt/apptainers/SmartTwinPreprocessor.sif")
+FAKE_APPTAINER = """#!/bin/bash
+# 시험용 apptainer — 부른 인자를 적고, SIF 뒤의 명령을 돌린다(SIF 안 경로 /opt/x/bin/KooRemapper 는 {kr})
+printf '%s\\n' "$*" >> "$0.calls"
+while [ $# -gt 0 ] && [ "${{1##*.}}" != sif ]; do shift; done
+shift
+args=(); for a in "$@"; do [ "$a" = /opt/x/bin/KooRemapper ] && a={kr}; args+=("$a"); done
+exec "${{args[@]}}"
+"""
+
+
+def sif_spec(env, **kw):
+    """kooremapper 칸이 없는 연구 — 시나리오 틀의 environment 에 env 를 더한다."""
+    tpl = json.loads(json.dumps(setup()["tpl"]))
+    tpl["environment"].update(env)
+    s = kcr_spec(scenario=tpl, **kw)
+    del s["evaluator"]["kooremapper"]
+    return s
+
+
+def sif_eval(tag, env):
+    from Runner.StudyEvaluator import make_evaluator
+    d = new_dir(f"sif_{tag}_")
+    SC().study_create(d, sif_spec(env))
+    return make_evaluator(LG().StudyLedger(d).definition(), d)
+
+
+def test_sif():
+    print("[SIF]")
+    from Runner.StudyDeckVariants import DeckBuildError, binary_sha256
+    e, path0, koo = setup(), os.environ["PATH"], os.environ.pop("KOO_PATH", None)
+    ab = Path(e["base"]) / "apptainer_bin"
+    ab.mkdir()
+    (ab / "apptainer").write_text(FAKE_APPTAINER.format(kr=KR_BIN), encoding="utf-8")
+    os.chmod(ab / "apptainer", 0o755)
+    sif = Path(e["base"]) / "Pre.sif"
+    sif.write_text("sif")
+    env = {"apptainer_sif": str(sif), "apptainer_bind": "/data:/data,/opt/x:/opt/x", "apptainer_env": {"PK": "1"}}
+    try:
+        os.environ["PATH"] = f"{ab}:{path0}"
+        d, ref = new_dir("sif_loop_"), new_dir("sif_ref_")
+        SC().study_create(d, sif_spec(env, budget=2))
+        SC().study_run(d)
+        SC().study_create(ref, kcr_spec(budget=2))
+        SC().study_run(ref)
+        a, b = eval_lines(d), eval_lines(ref)
+        view = lambda x: (x["candidate"]["id"], x["evaluation"]["status"], {k: (v["value"], v["verdict"]) for k, v in x["evaluation"]["kpis"].items()},
+                          x["evaluation"]["repro"]["deck"]["sha256"], x["evaluation"]["repro"]["deck"]["binary_sha256"])
+        check("SIF 로 감싼 한 바퀴 = 바로 부른 한 바퀴(후보·KPI·덱 sha256·바이너리 sha256)", len(a) == 2 and list(map(view, a)) == list(map(view, b))
+              and view(a[0])[1] == "done" and view(a[0])[4] == sha_file(KR_BIN), (list(map(view, a)), list(map(view, b))))
+        calls = (ab / "apptainer.calls").read_text().splitlines()
+        head = f"exec --bind {env['apptainer_bind']} --env PK=1 {sif} "
+        check("부른 줄 = apptainer exec + 틀의 --bind·--env + SIF + SIF 안 경로", calls and all(c.startswith(head) for c in calls)
+              and any(c.startswith(head + "/opt/x/bin/KooRemapper deck_variants ") for c in calls), calls)
+        ev = sif_eval("host", dict(env, kooremapper_path=KR_BIN))
+        check("틀의 kooremapper_path 가 호스트에 있으면 감싸지 않는다", ev._binary() == KR_BIN, ev._binary())
+        ev = sif_eval("kmm", env)
+        from Runner.PathResolver import find_koomeshmodifier
+        got = ev._host_tool("koomeshmodifier_path", find_koomeshmodifier)
+        check("KooMeshModifier 도 같은 규칙", got == ["apptainer", "exec", "--bind", env["apptainer_bind"], "--env", "PK=1", str(sif),
+                                                "/opt/x/bin/KooMeshModifier"], got)
+        ev = sif_eval("none", {})
+        try:
+            ev._decks([])
+            why = "예외 없음"
+        except DeckBuildError as x:
+            why = str(x)
+        check("SIF 도 바이너리도 없으면 까닭에 apptainer_sif 를 적는다", "바이너리가 없거나" in why and "apptainer_sif" in why, why)
+        real = shutil.which("apptainer", path=os.pathsep.join(p for p in path0.split(os.pathsep) if p != e["fb"]))
+        if not real or not os.path.isfile(PRE_SIF):
+            print(f"  (실물 SIF 건너뜀 — apptainer {real} · {PRE_SIF})")
+            return
+        os.environ["PATH"] = os.pathsep.join(p for p in path0.split(os.pathsep) if p != e["fb"])
+        ev = sif_eval("real", {"apptainer_sif": PRE_SIF, "kooremapper_path": "/opt/kooremapper/bin/KooRemapper"})
+        from Runner.StudyLedger import make_candidate
+        c = make_candidate(ev.definition["study"]["variables"], {"rib_t": 1.2, "can_t": 0.5}, "human")
+        info, why = ev._decks([c])[c["id"]]
+        inner = binary_sha256(ev._binary())
+        check("실물 SIF 안 KooRemapper 로 덱을 짓고 그 바이너리의 sha256 을 남긴다", why is None and info["state"] == "built"
+              and info["fingerprint"] == c["id"] and sha_file(info["path"]) == info["sha256"] and inner and info["binary_sha256"] == inner, (info, why))
+        NUMBERS["sif_binary_sha256"] = (inner or "")[:8]
+    finally:
+        os.environ["PATH"] = path0
+        if koo is not None:
+            os.environ["KOO_PATH"] = koo
+
+
 # ── [SAFE] ──────────────────────────────────────────────────────────────────
 def test_safe():
     print("[SAFE]")
@@ -635,7 +725,7 @@ def test_safe():
 
 
 TESTS = {"SPEC": test_spec, "ITER": test_iterations, "LOOP": test_loop, "FAIL": test_fail, "RESUME": test_resume, "FP": test_fp, "SIZE": test_size,
-         "SAFE": test_safe}
+         "SIF": test_sif, "SAFE": test_safe}
 
 
 def main():

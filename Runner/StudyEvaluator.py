@@ -256,12 +256,20 @@ class DynaForgeKcrEvaluator(Evaluator):
         if "flatten_includes" in c and not isinstance(c["flatten_includes"], bool):
             self._bad("flatten_includes 는 true|false")
 
+    def _host_tool(self, key, find):
+        """평가기 칸에 안 준 도구를 이 호스트에서 부를 경로나 명령 목록. 틀의 environment.<key> 는 계산 노드의 전처리 SIF 안 경로일 수 있다 —
+        호스트에 그 파일이 없으면 그 SIF(environment.apptainer_sif)로 감싼다(러너의 전처리 단계와 같은 --bind·--env)."""
+        env = self.template.get("environment") or {}
+        path = find(env.get(key))
+        sif = env.get("apptainer_sif")
+        if os.path.exists(path) or not sif or not os.path.isfile(sif) or not shutil.which("apptainer"):
+            return path
+        from Runner.CumulativeScenarioRunner import ApptainerWrapper
+        return ["apptainer", "exec", *ApptainerWrapper(self.template).exec_options(), sif, env.get(key) or path]
+
     def _binary(self):
-        kr = self.config.get("kooremapper")
-        if kr:
-            return kr
         from Runner.PathResolver import find_kooremapper
-        return find_kooremapper()
+        return self.config.get("kooremapper") or self._host_tool("kooremapper_path", find_kooremapper)
 
     def inflight(self, state):
         """시작했지만 원장에 평가가 없는 캠페인(시작 차례) — 걸음이 먼저 보고 잇는다."""
@@ -397,7 +405,7 @@ class KmmRecipeKcrEvaluator(DynaForgeKcrEvaluator):
 
     def _kmm(self):
         from Runner.PathResolver import find_koomeshmodifier
-        return self.config.get("koomeshmodifier") or find_koomeshmodifier((self.template.get("environment") or {}).get("koomeshmodifier_path"))
+        return self.config.get("koomeshmodifier") or self._host_tool("koomeshmodifier_path", find_koomeshmodifier)
 
     def _decks(self, cands):
         """레시피로 덱을 짓는다. 이 연구가 아직 덱을 하나도 못 지었고 이번 묶음도 모두 막혔으면 기준값(baseline·가운데)으로 한 번 더 지어 본다 —

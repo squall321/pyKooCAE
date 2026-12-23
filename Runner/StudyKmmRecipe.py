@@ -545,7 +545,8 @@ class RecipeBuilder:
     def __init__(self, work_dir, plan, base, kmm, root, others=(), salt="", timeout=3600):
         cmd = _command(kmm)
         if len(cmd) == 1 and not (os.path.isfile(cmd[0]) and os.access(cmd[0], os.X_OK)):
-            raise DeckBuildError(f"KooMeshModifier 가 없거나 실행할 수 없다: {cmd[0]} — evaluator.koomeshmodifier 로 준다")
+            raise DeckBuildError(f"KooMeshModifier 가 없거나 실행할 수 없다: {cmd[0]} — 시나리오 틀의 environment.apptainer_sif(전처리 SIF)나 "
+                                 "evaluator.koomeshmodifier 로 준다")
         self.plan, self.base, self.others, self.timeout = plan, base, list(others), timeout
         self.cmd = ["env", f"STMC_RECIPES_DIR={root}", *cmd]
         self.base_sha256, self.binary_sha256 = file_sha256(base), binary_sha256(kmm)

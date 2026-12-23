@@ -108,7 +108,7 @@ dynaforge_kcr 는 `decks/`(deck_variants 입력·보고·지은 덱 `variants/<�
 | `scenario` | KCR 시나리오 틀(절대 경로 파일 또는 객체). 후보마다 `scenarios[].template` = 후보 덱, `base_dir` = 캠페인 폴더, `project_name` = `<틀 이름>_<후보 id>`. deep KPI 를 뽑으려면 `postprocess.enabled`(auto_deep)가 켜져 있어야 하고, `auto_deep_mode` 는 `inline` 이어야 한다(`separate_job` 은 deep 이 끝나기 전에 거둘 수 있어 bad_spec). 틀 안 다른 파일 자리는 절대 경로로(캠페인 폴더 기준으로 풀린다) |
 | `batch` | 한 번에 짓고 내는 후보 수(기본 1) |
 | `submit_args` | `KooChainRun submit runner_config.json --mode cumulative` 뒤에 더할 인자(기본 없음) |
-| `kooremapper` | KooRemapper 바이너리 경로 또는 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","/opt/kooremapper/bin/KooRemapper"]`). 기본 PathResolver.find_kooremapper |
+| `kooremapper` | KooRemapper 바이너리 경로 또는 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","/opt/kooremapper/bin/KooRemapper"]`). 비우면 PathResolver.find_kooremapper(시나리오 틀의 `kooremapper_path`) — 그 파일이 이 호스트에 없으면 틀의 `environment.apptainer_sif` 로 감싸 부른다(`apptainer_bind`·`apptainer_env` 그대로, v146 부터). 로그인 노드 묶음에는 KooRemapper 가 없으므로 틀에 `apptainer_sif` 를 둔다 |
 | `flatten_includes` | deck_variants 에 그대로(인클루드가 있는 덱) |
 | `poll_s` · `timeout_h` | Slurm 을 다시 보는 간격(초, 기본 60 — run 의 쉼, tick 답의 `wait_s`) · 기다림 위끝(시간, 기본 72 — 잡을 낸 때부터 잰다, 넘으면 그 후보 실패, 잡은 그대로) |
 
@@ -179,7 +179,7 @@ KMM 레시피(MCP 등록소의 판 — `*Recipe,<이름>,<판>`)의 매개변수
 | `recipe` · `version` | 레시피 이름과 판(정수). 판은 꼭 준다 — 빼면 거절하며 지금 쓰는 판을 알려 준다(연구 도중 판이 바뀌지 않게) |
 | `params` | 변수가 아닌 매개변수의 고정 값. 레시피 기본값이 있는 것은 빼도 된다 |
 | `recipes_dir` | 레시피 등록소 폴더(절대 경로). 기본 `STMC_RECIPES_DIR`, 없으면 `/data/SmartTwinMCP/recipes` |
-| `koomeshmodifier` | KMM 실행 파일 경로나 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","…/KooMeshModifier"]`). 기본 PathResolver.find_koomeshmodifier(시나리오 틀의 `koomeshmodifier_path`) |
+| `koomeshmodifier` | KMM 실행 파일 경로나 명령 목록(예 `["apptainer","exec","--bind","/data","<sif>","…/KooMeshModifier"]`). 비우면 PathResolver.find_koomeshmodifier(시나리오 틀의 `koomeshmodifier_path`), 호스트에 없으면 `kooremapper` 처럼 틀의 `apptainer_sif` 로 감싼다 |
 | `deck` · `scenario` · `batch` · `submit_args` · `poll_s` · `timeout_h` | 2-4 와 같다. 기준 덱에 `*INCLUDE` 가 있으면 `deck_build` 로 멈춘다(한 파일로 편 덱을 준다) |
 | `bases` · `kooremapper` · `flatten_includes` | dynaforge 변수가 섞인 연구에만 쓴다 |
 
