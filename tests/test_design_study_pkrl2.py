@@ -509,6 +509,9 @@ def test_resume():
     check(f"잡을 기다리는 run 을 끊었다(살아 있었다 {alive}) — 낸 sbatch {len(sbatch_lines(d))}·캠페인 둘 phase submitted·원장 0 줄",
           alive and len(sbatch_lines(d)) == 4 and sorted(phases.values()) == ["submitted", "submitted"] and not eval_lines(d),
           (phases, len(eval_lines(d))))
+    t0 = time.time()                      # 끊은 순간 띄우던 자식(sacct·squeue)이 exec 전까지 잠금 fd 를 쥘 수 있다 — 풀리기를 잠깐 기다린다
+    while LG().StudyLedger(d).run_active() and time.time() - t0 < 5:
+        time.sleep(0.05)
     st = SC().study_status(d)
     check("끊긴 연구 status — inflight 2·state idle·다음 명령 study run", st.get("inflight") == 2 and st["state"] == "idle"
           and "study run" in st["next"], st)
