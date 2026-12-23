@@ -845,6 +845,7 @@ class KooDynaImporter():
         self._reserve_raw_contact_ids()
         self._reserve_rigidwall_ids()
         self._reserve_raw_curve_ids()
+        self._reserve_kept_include_ids()
         self._index_table_curves()
         self._check_long_blocks()
         report_nonnumeric(self.dynaManager)   # 숫자 칸의 숫자 아닌 글을 기본값으로 읽은 것(미룬 일 A82)
@@ -1122,6 +1123,41 @@ class KooDynaImporter():
             dm.reservedLCID = top
         if top > (dm.maxid or 0):
             dm.maxid = top
+
+    def _reserve_kept_include_ids(self):
+        """통과 인클루드(*PreserveIncludes·IGA 자동 보존 — KMM 이 읽지 않고 *INCLUDE 로 남긴다) 안의 절점·요소·파트·단면·재질·셋·접촉·강체벽·
+        경계 번호도 번호 매기기에 예약한다. 예전엔 본 파일 번호만 세어 KMM 이 새로 만드는 것(DROP 바닥판 등)이 그 파일의 번호를 받았고, 그 *INCLUDE
+        를 함께 쓰는 주 출력(model_drop.k 등)에 같은 PID·SECID·MID 가 두 벌이었다(종료 코드 0, 미룬 일 A290). 그 파일의 블록을 원문처럼 보고
+        위 예약들을 그대로 쓴다. *INCLUDE 를 쓰지 않는 덱(DropSet.k)의 새 번호도 같이 커진다(뜻은 같다). 통과 인클루드가 없으면 하는 일이 없다.
+        그 파일 안의 *INCLUDE 와 *IGA_SHELL IDFNE 뒤로 LS-DYNA 가 매기는 요소 번호는 세지 못한다. 절점 번호는 8칸에 드는 것만 — 더 큰 번호를
+        예약하면 본 파일 *NODE 가 10칸 꼴로 바뀐다."""
+        import copy
+        from types import SimpleNamespace
+        from KooCAEManager.KooImportMerger import _part_like_pids, _raw_card1_max
+        nm, pm, bm = self.nodeManager, self.partManager, self.boundaryNodeManager
+        nid_lim = 2147483647 if getattr(nm, "output_i10", False) else 99999999
+        for entry in getattr(self.dynaManager, "_include_passthrough_data", None) or []:
+            if entry.get("missing") or not entry.get("content"):
+                continue
+            raw, fmts = {}, {}
+            for kw, lines, fmt in self.dynaManager._pt_iter_blocks(entry["content"], entry.get("plan")):
+                raw.setdefault(kw, []).append(lines)
+                fmts.setdefault(kw, []).append(fmt)
+            view = copy.copy(self)   # 매니저는 같은 것, 덱 글만 그 파일 것
+            view.dynaManager, view.keywordInterpreted = SimpleNamespace(_raw_keyword_dict=raw, _block_formats=fmts), {}
+            for reserve in (view._reserve_raw_set_ids, view._reserve_raw_part_elem_ids, view._reserve_raw_sec_mat_ids,
+                            view._reserve_raw_contact_ids, view._reserve_rigidwall_ids):
+                reserve()
+            self._raw_max_eid = max(getattr(self, "_raw_max_eid", 0) or 0, view._raw_max_eid)
+            pids = _part_like_pids(view, raw=True) + list(self._pt_defs_pids(entry) if (entry.get("defs") or {}).get("PART") else [])
+            pm.maxID = max([pm.maxID or 0] + pids)
+            bm.maxid = max(bm.maxid or 0, _raw_card1_max(view, "BOUNDARY_", tok="ID"))   # 처방 운동 ID 는 하나여야 한다(R16)
+            nids = [0]
+            for lines, fmt in zip(raw.get("NODE", []), fmts.get("NODE", [])):
+                w = {"long": 20, "i10": 10}.get(fmt, 8)
+                toks = ((ln.split(",")[0] if "," in ln else ln[:w]).strip() for ln in lines)
+                nids += [int(t) for t in toks if t.isascii() and t.isdigit() and int(t) <= nid_lim]
+            nm.maxID = max(nm.maxID or 0, max(nids))
 
     def _index_table_curves(self):
         """옵션 없는 *DEFINE_TABLE(_TITLE) 원문 블록마다 덱에서 바로 뒤에 읽은 곡선 번호(점 카드 수만큼)를 적어 둔다 — R16 *DEFINE_TABLE: 「The

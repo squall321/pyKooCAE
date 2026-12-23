@@ -11,6 +11,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
         종료 코드 1, 결과 덱 없음. 일부라도 했거나(⚠️) 일부러 그대로 두거나(0,0,0) 조건에 걸린 것이 없으면 예전처럼 0
   [A289] IMPORT_MERGE_K 가 기준 덱이 *INCLUDE 로 남긴 파일의 구속 CNSID·ICID·JID, 강체벽 RWID, D2R SWSET, 변환기 TID, 처방 운동 ID, 원문 좌표계
         CID 를 세지 않아 같은 번호가 두 벌이던 것(종료 코드 0). 남긴 IGA 의 IDFNE 는 FE 만 가져올 때도 ⚠️
+  [A290] KMM 이 새로 매기는 번호(DROP 바닥판·DWI 충격체·PART_EXCHANGE 새 단면·COHESIVE 층 등)가 남긴 인클루드의 번호를 받아, 그 *INCLUDE 를 함께 쓰는
+        주 출력에 같은 번호가 두 벌이던 것 → 남긴 파일의 번호 뒤에서 매긴다
   [B36] *MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 0 으로 썼다(인장 절단 응력 0 인 폼) → R16 기본값 1e20·1·0.05·1(Vol II 2-437)
 """
 import math
@@ -297,7 +299,119 @@ def a289():
           and all(o[n] == [1, 102] for n in kws if n != "운동 ID") and o["운동 ID"] == [1, 2], f"rc={rc} {o} " + log[-300:])
 
 
-SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289)]
+# ── [A290] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def number_spaces(text):
+    """덱 글 → {번호 공간: [정의 번호 …]}. 절점·요소는 줄마다, 나머지는 블록마다(제목·_ID 카드를 건너뛰고 카드 1 첫 칸)."""
+    out, kw, w8, rr = {}, None, 8, []
+    one = (("SECTION_", "SECID"), ("MAT_", "MID"), ("SET_NODE", "NSID"), ("SET_PART", "PSID"), ("SET_SEGMENT", "SSID"), ("SET_SOLID", "ESID"),
+           ("DEFINE_CURVE", "LCID"))
+    num = lambda s, w=10: int(float((s.split(",")[0] if "," in s else s[:w]).strip() or 0))   # noqa: E731
+    put = lambda k, v: out.setdefault(k, []).append(v)   # noqa: E731
+    for ln in text.splitlines() + ["*END"]:
+        if not ln.startswith("*"):
+            if kw and not ln.startswith("$"):
+                rr.append(ln)
+            continue
+        toks = (kw or "").split("_")
+        if kw and rr:
+            if kw == "NODE" or kw.startswith("ELEMENT_"):
+                for r in rr:
+                    if r.strip():
+                        put("NID" if kw == "NODE" else "EID", num(r, w8))
+            elif kw == "PART":
+                for r in rr[1::2]:
+                    put("PID", num(r))
+            elif kw.startswith("PART_"):
+                put("PID", num(rr[1]))
+            elif kw.startswith("CONSTRAINED_NODAL_RIGID_BODY"):
+                put("PID", num(rr["TITLE" in toks]))
+            elif toks[0] == "CONTACT" and "ID" in toks:
+                put("CID", num(rr[0]))
+            elif toks[0] == "RIGIDWALL" and "ID" in toks:
+                put("RWID", num(rr[0]))
+            elif toks[0] == "BOUNDARY" and "ID" in toks:
+                put("BID", num(rr[0]))
+            for pre, k in one:
+                if kw.startswith(pre):
+                    put(k, num(rr[1 if kw.endswith("_TITLE") else 0]))
+        kw, w8, rr = ln.split()[0][1:].upper(), 10 if ln.rstrip().endswith("%") else 8, []
+    return out
+
+
+def two_hex(b, dx, nb, s, extra=""):
+    """절점 네 개를 나누는 육면체 두 파트 — 파트·요소·단면·재질 b 부터, 절점 nb 부터, 셋·접촉·곡선·벽·처방 운동 s."""
+    n = {nb + 4 * k + j: (x + dx, y, 5.0 * k) for k in range(3) for j, (x, y) in enumerate(((0, 0), (10, 0), (10, 10), (0, 10)))}
+    t = R.node_block(n) + "*ELEMENT_SOLID\n" + "".join(R.hex_row(b + k, b + k, nb + 4 * k) for k in range(2))
+    for k in range(2):
+        t += R.part(b + k, b + k, b + k) + "*SECTION_SOLID\n" + f10(b + k, 1) + "*MAT_ELASTIC\n" + f10(b + k, "7.85E-09", 2.1e5, 0.3)
+    return (t + "*SET_NODE_LIST\n" + f10(s) + f10(nb, nb + 1) + "*SET_PART_LIST\n" + f10(s) + f10(b) + "*SET_SEGMENT\n" + f10(s)
+            + f10(nb, nb + 1, nb + 2, nb + 3) + "*SET_SOLID\n" + f10(s) + f10(b) + "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID\n" + f10(s, "c")
+            + f10(b, 0, 2, 0) + f10(0.1) + f10(1.) + "*DEFINE_CURVE\n" + f10(s) + "%20.10E%20.10E\n%20.10E%20.10E\n" % (0, 0, 1, 1)
+            + "*RIGIDWALL_PLANAR_ID\n" + f10(s, "w") + f10(0, 0) + f10(0., 0., -500., 0., 0., 1., 0., 0.)
+            + "*BOUNDARY_PRESCRIBED_MOTION_NODE_ID\n" + f10(s, "m") + f10(nb, 1, 2, s) + extra)
+
+
+def a290():
+    print("[A290] 모드가 새로 만드는 번호(바닥판·충격체·새 단면·재질 등)가 기준 덱이 *INCLUDE 로 남긴 파일의 번호와 겹치지 않는다")
+    base = K + two_hex(1, 0., 1, 1) + "*INCLUDE\nkeep.k\n*END\n"
+    keep = K + two_hex(3, 500., 13, 2, "*CONSTRAINED_NODAL_RIGID_BODY\n" + f10(7, "", 2)) + "*END\n"
+    kept, was = number_spaces(keep), number_spaces(base)
+    dwi = ("*Mode\nDROP_WEIGHT_IMPACT_TEST,1\n**DropWeightImpactTest,1\nLocationX,5.0\nLocationY,5.0\nHeight,150\nInitialVelocityX,0\n"
+           "InitialVelocityY,0\nInitialVelocityZ,0\nType,Sphere\nDimension,4.0\nMeshSize,2.0\nDensityImpactor,7.85e-09\n"
+           "YoungsModulusImpactor,200000.0\nPoissonRatioImpactor,0.3\nDensityWall,1e-09\nYoungsModulusWall,10000.0\nPoissonRatioWall,0.3\n"
+           "WallNumX,2\nWallNumY,2\nWallNumZ,2\ntFinal,0.001\ndt,1e-05\nOffsetDistance,0.01\n**EndDropWeightImpactTest\n")
+    pex = ("*Mode\nPART_EXCHANGE,1\n**PartExchange,1\n*PID,1\n*SECTION_SOLID_TITLE\nnew\n" + f10("SID", 1) + "*MAT_ELASTIC_TITLE\nnew\n"
+           + f10("MID", "7.850e-09", "2.0e+05", "3.0e-01") + "**EndPartExchange\n")
+    coh = ("*Mode\nCOHESIVE_BETWEEN_CONFORMAL_MESHES,1\n**CohesiveBetweenConformalMeshes,1\nRO,2.3e-9\nEN,1000.0\nET,100.0\nGIC,10.0\n"
+           "GIIC,10.0\nT,100.0\nS,100.0\nPair,1,2,0.15\n**EndCohesiveBetweenConformalMeshes\n")
+    iga = "*Mode\nFEM_TO_IGA,1\n**FEMtoIGA,1\n*IGA,1,101,iga_01.k\n**EndFEMtoIGA\n"
+    rig = "*Mode\nRIGIDIFY_SMALL_DT,1\n**RigidifySmallDt,1\n*ElementIDs,2\n**End\n"
+    drop = lambda extra="": R.drop([0], extra).split("model.k\n", 1)[1].replace("*End\n", "")   # noqa: E731
+    head = lambda body: "*Inputfile\nmodel.k\n*PreserveIncludes\nkeep.k\n" + body + "*End\n"   # noqa: E731
+    cases = [("DROP_ATTITUDE 바닥판", "drop", drop(), "model_drop.k", {"PID", "SECID", "MID", "EID", "NID", "CID"}),
+             ("DROP_ATTITUDE RigidWall 바닥 벽", "wall", drop("DropSurface,RigidWall,0,0,0,0,0,0\n"), "model_drop.k", {"RWID"}),
+             ("DROP_WEIGHT_IMPACT_TEST 충격체·벽", "dwi", dwi, "model_dwit.k", {"PID", "SECID", "MID", "EID", "NID", "CID", "BID", "LCID"}),
+             ("PART_EXCHANGE 새 단면·재질", "pex", pex, "model_pex.k", {"SECID", "MID"}),
+             ("COHESIVE 층", "coh", coh, "model_cbcm.k", {"PID", "SECID", "MID", "NID"}),
+             ("RIGIDIFY_SMALL_DT 강체 파트", "rig", rig, "model_rsdt.k", {"PID", "MID"}),
+             ("FEM_TO_IGA", "iga", iga, "model_iga.k", set())]
+    for name, tag, body, out, must in cases:
+        d, rc, log = R.run("a290_" + tag, {"model.k": base, "keep.k": keep}, head(body))
+        p = next(iter(sorted(d.rglob(out))), None)
+        t = p.read_text(errors="replace") if p else ""
+        now = number_spaces(t)
+        new = {k: sorted(set(v) - set(was.get(k, ()))) for k, v in now.items()}
+        hit = {k: sorted(set(v) & set(kept.get(k, ())))[:5] for k, v in now.items() if set(v) & set(kept.get(k, ()))}
+        check(f"{name}: {out} 이 *INCLUDE keep.k 를 쓰고 새 번호가 그 파일과 겹치지 않는다", rc == 0 and "keep.k" in t and not hit
+              and all(new.get(k) for k in must), f"rc={rc} 겹침 {hit} 새 { {k: v[:4] for k, v in new.items() if v} } " + log[-300:])
+        if tag == "drop":
+            check("  바닥판 PID 8(남긴 파일 CNRB 의 PID 7 다음)·SECID·MID 5·첫 절점 25", new.get("PID") == [8] and new.get("SECID") == [5]
+                  and new.get("MID") == [5] and new.get("NID", [0])[0] == 25, str({k: v[:4] for k, v in new.items()}))
+
+    # 파라미터 — 남긴 IGA 가 *PARAMETER_LOCAL 로 적은 PID
+    old = K + "*PARAMETER_LOCAL\nI        q         9\n" + T.iga_solid(9, 9, 70.0) + "*END\n"
+    par = re.sub(r"(\*PART\n[^\n]*\n) {9}9", lambda m: m.group(1) + "        &q", old)
+    d, rc, log = R.run("a290_par", {"model.k": R.cube_deck("*INCLUDE\nold.k\n"), "old.k": par}, R.drop([0]))
+    t = next(iter(sorted(d.rglob("model_drop.k")))).read_text() if rc == 0 else ""
+    new = sorted(set(number_spaces(t).get("PID", [])) - {1})
+    check("남긴 IGA 가 *PARAMETER_LOCAL &q(9) 로 적은 PID 도 센다 — 바닥판 PID 10", "&q" in par and rc == 0 and new == [10], f"rc={rc} {new} " + log[-300:])
+
+    # 남긴 파일의 1억 넘는 절점 번호 — 아무것도 만들지 않는 모드의 본 파일 *NODE 꼴이 바뀌면 안 된다
+    big = K + "*NODE %\n" + "%10d%16.8f%16.8f%16.8f\n" % (200000001, 0, 0, 900) + "*END\n"
+    opt = R.TRANS.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode")
+    d, rc, log = R.run("a290_big", {"model.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": big}, opt)
+    t = R.read(d, "model_trans.k")
+    check("지킴: 남긴 파일의 절점 번호가 1억을 넘어도 TRANSFORM 의 본 파일 *NODE 는 8칸 그대로", rc == 0 and "*NODE\n" in t and "*NODE %" not in t,
+          f"rc={rc} " + "".join(l for l in t.splitlines(True) if l.startswith("*NODE")))
+    # 남긴 파일이 없는 덱 — 예전 번호(바닥판 = 최댓값 + 1)
+    d, rc, log = R.run("a290_plain", {"model.k": K + two_hex(1, 0., 1, 1) + "*END\n"}, "*Inputfile\nmodel.k\n" + drop() + "*End\n")
+    t = next(iter(sorted(d.rglob("model_drop.k")))).read_text() if rc == 0 else ""
+    new = {k: sorted(set(v) - set(was.get(k, ()))) for k, v in number_spaces(t).items()}
+    check("지킴: 남긴 파일이 없는 덱의 바닥판은 예전 번호(PID·SECID·MID 3, 절점 13 부터, 접촉 2)", rc == 0 and new.get("PID") == [3]
+          and new.get("SECID") == [3] and new.get("MID") == [3] and new.get("NID", [0])[0] == 13 and new.get("CID") == [2], str({k: v[:4] for k, v in new.items()}))
+
+
+SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289), ("A290", a290)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

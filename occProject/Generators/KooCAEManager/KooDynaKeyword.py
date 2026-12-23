@@ -13567,7 +13567,7 @@ class DynaManager():
                         lines_with_asterisk.append("_INCLUDE_PASSTHROUGH")
                         print(f"  Include passthrough ({reason}): {os.path.basename(include_path)}")
                         # 그 *PART·단면·재질 블록(그 자리 파라미터 값으로) — 임포터가 본 파일 요소의 파트로 읽기 전용 등록한다(미룬 일 A02)
-                        entry["defs"] = self._pt_read_defs(include_path, inc_content)
+                        entry["defs"], entry["plan"] = self._pt_read_defs(include_path, inc_content)
                     else:
                         # 일반 include → 재귀적으로 읽기 (인라인)
                         if os.path.realpath(include_path) in self._include_stack:
@@ -13867,35 +13867,42 @@ class DynaManager():
         return moved, info
 
     def _pt_read_defs(self, path, content):
-        """보존 인클루드의 *PART·*SECTION_*·*MAT_* 블록 → {키워드: [(줄들, 형식)]}(미룬 일 A02). 훑기가 그 파일에 만든 치환
-        계획(그 파일 LOCAL·그 자리 전역 값)으로 &참조를 바꾼 줄이다 — LS-DYNA 가 그 *INCLUDE 에서 읽는 값. 키워드 이름·*END·
-        Ctrl-Z·주석·형식 표시('%'·'+'·'-')는 리더와 같은 규칙이다. 계획이 없거나 맞지 않으면 치환하지 않은 줄 그대로 —
-        &참조가 남은 칸은 임포터가 파트로 읽지 못해 예전처럼 둔다. 그 파일 안의 *INCLUDE 는 따라가지 않는다."""
+        """보존 인클루드의 *PART·*SECTION_*·*MAT_* 블록 → ({키워드: [(줄들, 형식)]}, 치환 계획)(미룬 일 A02). 훑기가 그 파일에 만든 치환
+        계획(그 파일 LOCAL·그 자리 전역 값)으로 &참조를 바꾼 줄이다 — LS-DYNA 가 그 *INCLUDE 에서 읽는 값."""
+        plan = None
         try:
-            lines = strip_trailing_ctrl_z(split_lines_keepends(content))
             q = (getattr(self, '_pt_root_plans', None) or {}).get(os.path.realpath(path))
             plan = q.pop(0) if q else None
-            if plan is not None and all(i < len(lines) and lines[i] == old for i, (old, _) in plan.items()):
-                for i, (_, new) in plan.items():
-                    lines[i] = new
-            glob = 'i10' if getattr(self, '_global_i10', False) else None
-            defs, cur = {}, []
-            kw = fmt = None
-            for ln in lines + ['*END\n']:
-                if ln.startswith('*'):
-                    if kw and cur and (kw == 'PART' or kw.startswith(('SECTION_', 'MAT_'))):
-                        defs.setdefault(kw, []).append((cur, fmt))
-                    kw, cur = keyword_line_name(ln), []
-                    if kw == 'END':
-                        break
-                    tail = ln.split('$')[0].split('#')[0].rstrip()
-                    fmt = 'i10' if tail.endswith('%') else 'long' if tail.endswith('+') else 'std' if tail.endswith('-') else glob
-                elif kw and not ln.startswith('$'):
-                    cur.append(ln)
-            return defs
+            defs = {}
+            for kw, lines, fmt in self._pt_iter_blocks(content, plan):
+                if kw == 'PART' or kw.startswith(('SECTION_', 'MAT_')):
+                    defs.setdefault(kw, []).append((lines, fmt))
+            return defs, plan
         except Exception as e:
             print(f"  Warning: {os.path.basename(path)} 의 *PART·단면·재질을 읽지 못했다(읽기 전용 등록 안 함): {e}")
-            return {}
+            return {}, plan
+
+    def _pt_iter_blocks(self, content, plan):
+        """보존 인클루드 글의 키워드 블록을 차례로 (키워드, 줄들, 형식). 키워드 이름·*END·Ctrl-Z·주석·형식 표시('%'·'+'·'-')는 리더와 같은
+        규칙이다. 계획이 없거나 맞지 않으면 치환하지 않은 줄 그대로 — &참조가 남은 칸은 임포터가 파트로 읽지 못해 예전처럼 둔다. 그 파일
+        안의 *INCLUDE 는 따라가지 않는다."""
+        lines = strip_trailing_ctrl_z(split_lines_keepends(content))
+        if plan is not None and all(i < len(lines) and lines[i] == old for i, (old, _) in plan.items()):
+            for i, (_, new) in plan.items():
+                lines[i] = new
+        glob = 'i10' if getattr(self, '_global_i10', False) else None
+        cur, kw, fmt = [], None, None
+        for ln in lines + ['*END\n']:
+            if ln.startswith('*'):
+                if kw and cur:
+                    yield kw, cur, fmt
+                kw, cur = keyword_line_name(ln), []
+                if kw == 'END':
+                    break
+                tail = ln.split('$')[0].split('#')[0].rstrip()
+                fmt = 'i10' if tail.endswith('%') else 'long' if tail.endswith('+') else 'std' if tail.endswith('-') else glob
+            elif kw and not ln.startswith('$'):
+                cur.append(ln)
 
     def _param_fill_late(self, entries, label):
         """앞 참조가 남은 줄(entries)을 그 줄 자리의 범위 사슬로 지금 보이는 값(그 뒤 정의 포함)으로 다시 치환한다 — 예전 KMM
