@@ -196,7 +196,8 @@ PackageManager.py·ComponentManager.py 의 단위 줄 분기, kam_catalog.py PBA
   `Thickness` 검사가 `ThicknessSolderPaste`/`ThicknessSolderMask` 보다 뒤에 위치해(L316/L320 → L324)
   prefix 충돌을 피하도록 순서가 잡혀 있다.
 - **`ODBFile` 다중 지정**: `self.ODBFile.append(...)`(L301) 로 리스트에 누적되며
-  `ImportPBA()`가 순회 처리한다(L640). 여러 ODB 입력을 한 옵션 파일에 나열 가능.
+  `ImportPBA()`가 순회 처리한다(L640). 여러 ODB 입력을 한 옵션 파일에 나열 가능 — `*ODB` 블록을 보드마다 쓰고 블록마다
+  `ODBFile`·`ZLocation`·`Thickness` 를 넣는다(빠지면 종료 코드 1). 둘째 보드부터 보드별 파일 이름에 `_board2` 가 붙는다([pba.md](generators/pba.md) 「출력 CAD 파일 정리」).
 - **`ExportPackage` 인자 부족 시**: 값 개수가 2 미만이면 경고 후 건너뛴다(L344–L346).
   폴더명을 생략하면 기본값 `PackageExported`(L353–L354).
 - **`PKG` 인자 부족 시**: 인자 3개 미만이면 경고 후 무시(L364–L366).

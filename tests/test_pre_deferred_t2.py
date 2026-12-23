@@ -835,7 +835,7 @@ from KooODBCADManager.ODBCADManager import ODBCADManager
 res = {}
 for name in json.loads(sys.argv[2]):
     m, used, buf, code, err = ODBCADManager(), [], io.StringIO(), None, None
-    m.ImportPCBDetail = lambda: []   # zip 을 여는 두 자리만 가짜로 — 보드마다 쓰는 z·두께를 적는다
+    m.ImportPCBDetail = lambda *a: []   # zip 을 여는 두 자리만 가짜로 — 보드마다 쓰는 z·두께를 적는다
     m.ImportODBZipforPackage = lambda i, path: used.append([os.path.basename(path), m.zLocationODBFile[i], m.thicknessODBFile[i]])
     try:
         with contextlib.redirect_stdout(buf):

@@ -319,6 +319,9 @@ mode("PBA", "ODB++ 압축파일(.zip/.tgz)에서 PCB + 부품 실장 보드(PBA)
      notes=["ThicknessSolderPaste 는 Thickness 보다 먼저 판정되므로 줄 순서는 상관없다.",
             "DetailPAD·SkipLayer·PKG 밖의 키는 블록마다 한 번만 적는다 — 두 번 이상 있으면 보드를 열기 전에 블록 차례·키를 짚고 종료 코드 1 "
             "(2026-12-23 전에는 뒤 값이 말없이 다음 보드의 값이 됐다). 보드가 여럿이면 *ODB 블록을 보드마다 쓴다.",
+            "ODBFile·ZLocation·Thickness 는 블록마다 꼭 넣는다 — 빠지면 보드를 열기 전에 블록 차례·키를 짚고 종료 코드 1.",
+            "보드가 여럿이면 둘째 보드부터 보드별 파일에 _board2 처럼 차례가 붙는다(pba_board2_pcb.stp·pba_board2_unitfeature.txt·PackageExported_board2/). "
+            "_total.step·_PKG.stp·_S.stp 는 모든 보드를 합친 파일이고, 나머지 키(BoundaryBox·MinimumSize·DetailPAD·SkipLayer·PKG 등)는 모든 보드에 함께 듣는다.",
             "길이 값은 m 단위로 넣고 내부에서 mm 로 바꾼다."],
      related=["PKG", "PCB"])
 

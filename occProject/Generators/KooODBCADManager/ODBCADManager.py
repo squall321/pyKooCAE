@@ -38,6 +38,8 @@ _PCB_BLOCK_KEYS = (("FileName", "FileList"), ("Location", "LocationList"), ("Rot
 # *ODB 블록마다 한 번만 적는 키 — DetailPAD·SkipLayer·PKG 는 여러 줄이 맞다(미룬 일 A287)
 _ODB_ONCE_KEYS = ("ODBFile", "ZLocation", "Thickness", "ThicknessSolderPaste", "ThicknessSolderMask", "BoundaryBox", "MinimumSize",
                   "UndefinedUnitAmps", "ExportPackage")
+# *ODB 블록마다 꼭 있어야 하는 키와 그 목록 — ImportPBA 가 보드마다 [i] 로 꺼낸다(미룬 일 A291)
+_ODB_BLOCK_KEYS = (("ODBFile", "ODBFile"), ("ZLocation", "zLocationODBFile"), ("Thickness", "thicknessODBFile"))
 
 
 class ODBCADManager():
@@ -66,6 +68,7 @@ class ODBCADManager():
         self.ODBFile = [] 
         self.zLocationODBFile = [] 
         self.thicknessODBFile = [] 
+        self.ODBMissingKeys = []   # 블록마다 빠진 키 — ImportPBA 가 형상 전에 본다(미룬 일 A291)
         self.ODBRepeatedKeys = []   # 블록마다 두 번 이상 적힌 키 — ImportPBA 가 형상 전에 본다(미룬 일 A287)
         self.thicknessSolderPaste = 0.0
         self.thicknessSolderMask = 0.0
@@ -343,6 +346,7 @@ class ODBCADManager():
                     elif sline.find("*ODB") == 0:
                         print("ODB options found")
                         seen = []
+                        counts = [len(getattr(self, lst)) for key, lst in _ODB_BLOCK_KEYS]
                         while True:
                             sline = stream.readline()
                             if not sline:   # 파일 끝 — 예전엔 "" 를 끝없이 읽었다(무한 루프, 미룬 일 A217·A230)
@@ -428,6 +432,7 @@ class ODBCADManager():
 
 
 
+                        self.ODBMissingKeys.append([key for (key, lst), n in zip(_ODB_BLOCK_KEYS, counts) if len(getattr(self, lst)) == n])
                         self.ODBRepeatedKeys.append([key for key in _ODB_ONCE_KEYS if seen.count(key) > 1])
                         print("ODB options end")                        
 
@@ -613,43 +618,47 @@ class ODBCADManager():
             sys.exit(1)
         print("Import PCBs end")    
   
-    def ImportPCBDetail(self):
+    def _board_tag(self, i):
+        """둘째 보드부터 산출물 이름에 붙는 꼬리 — 예전엔 이름이 같아 뒤 보드가 앞 보드의 파일을 덮었다(미룬 일 A291)."""
+        return "" if i == 0 else "_board{n}".format(n=i + 1)
+
+    def ImportPCBDetail(self, i):
+        """i 번째 보드의 판 — 예전엔 부를 때마다 모든 보드를 지어, 보드가 둘이면 판이 두 번씩 들어갔다(미룬 일 A291)."""
         print("Import PCB detail start")
         curPath = os.getcwd()
         totalShapeList = [] 
-        for i in range(len(self.ODBFile)):
-            odbPath = os.path.join(curPath, self.ODBFile[i])
-                        
-            print("Import PCB detail: ", self.ODBFile[i])
-            board : PrintedCircuitBoard = PrintedCircuitBoard()
-            board.ImportODBZip(odbPath)                        
-            board.SetAISLayers(self.zLocationODBFile[i],self.thicknessODBFile[i], self.thicknessSolderPaste, self.thicknessSolderMask) 
-            #board.SetAISLayersOriginal(self.zLocationODBFile[i],self.thicknessODBFile[i])
+        odbPath = os.path.join(curPath, self.ODBFile[i])
+                    
+        print("Import PCB detail: ", self.ODBFile[i])
+        board : PrintedCircuitBoard = PrintedCircuitBoard()
+        board.ImportODBZip(odbPath)                        
+        board.SetAISLayers(self.zLocationODBFile[i],self.thicknessODBFile[i], self.thicknessSolderPaste, self.thicknessSolderMask) 
+        #board.SetAISLayersOriginal(self.zLocationODBFile[i],self.thicknessODBFile[i])
+        
+        if self.detailOption == True:
+            #change zip to stp 
+            #odbSTPPath = odbPath.replace(".zip","_pcb_multiscale.stp")
+            odbSTPPath = self.inputFileName.replace(".txt",self._board_tag(i) + "_pcb_multiscale.stp")
+            shape = board.GenerateSolid()
+            shapeList = board.ExportShapeArea(odbSTPPath,self.xmin,self.ymin,self.xmax,self.ymax, self.skipLayerList)
+            totalShapeList.extend(shapeList)
+        else:
+            #change zip to stp 
+            #odbSTPPath = odbPath.replace(".zip","_pcb.stp")
+            odbSTPPath = self.inputFileName.replace(".txt",self._board_tag(i) + "_pcb.stp")
+            shapeList = board.ExportShapeExternal(odbSTPPath)
+            totalShapeList.extend(shapeList)
             
-            if self.detailOption == True:
-                #change zip to stp 
-                #odbSTPPath = odbPath.replace(".zip","_pcb_multiscale.stp")
-                odbSTPPath = self.inputFileName.replace(".txt","_pcb_multiscale.stp")
-                shape = board.GenerateSolid()
-                shapeList = board.ExportShapeArea(odbSTPPath,self.xmin,self.ymin,self.xmax,self.ymax, self.skipLayerList)
-                totalShapeList.extend(shapeList)
-            else:
-                #change zip to stp 
-                #odbSTPPath = odbPath.replace(".zip","_pcb.stp")
-                odbSTPPath = self.inputFileName.replace(".txt","_pcb.stp")
-                shapeList = board.ExportShapeExternal(odbSTPPath)
-                totalShapeList.extend(shapeList)
-                
-            unitFeaturePath = self.inputFileName.replace(".txt","_unitfeature.txt")
-            board.ExportUnitFeature(unitFeaturePath, self.zLocationODBFile[i], self.thicknessODBFile[i], self.thicknessSolderPaste, self.thicknessSolderMask)
-            
-            #from OCC.Display.SimpleGui import init_display
-            #display, start_display, add_menu, add_function_to_menu = init_display()
-            #for curShape in shapeList:
-            #    if curShape != None:
-            #        display.DisplayShape(curShape, update=True)
-            #display.FitAll()
-            #start_display()   
+        unitFeaturePath = self.inputFileName.replace(".txt",self._board_tag(i) + "_unitfeature.txt")
+        board.ExportUnitFeature(unitFeaturePath, self.zLocationODBFile[i], self.thicknessODBFile[i], self.thicknessSolderPaste, self.thicknessSolderMask)
+        
+        #from OCC.Display.SimpleGui import init_display
+        #display, start_display, add_menu, add_function_to_menu = init_display()
+        #for curShape in shapeList:
+        #    if curShape != None:
+        #        display.DisplayShape(curShape, update=True)
+        #display.FitAll()
+        #start_display()   
         return totalShapeList
 
     def ExtractTGZ(self, fileName, extract_path="."):
@@ -703,49 +712,42 @@ class ODBCADManager():
                     zipf.write(file_path, arcname)
 
     def ImportPBA(self):
-        self._exit_if_missing_keys("*ODB", [], self.ODBRepeatedKeys)
+        self._exit_if_missing_keys("*ODB", self.ODBMissingKeys, self.ODBRepeatedKeys, "ODBFile·ZLocation·Thickness 는")
         ith = 0 
         shapeList = [] 
+        pkgBodyShapeList = []   # 모든 보드의 것 — _PKG.stp·_S.stp 는 보드를 합친 파일이다
+        pkgSolderShapeList = []
         filePath = os.getcwd()
-        if self.exportPKGOption == True:
-            exportFolderPath =  os.path.join(filePath,self.exportPKGFolderName)
-            if not os.path.exists(exportFolderPath):
-                os.makedirs(exportFolderPath)          
-        
-        curI = 0
 
         for fileName in self.ODBFile:
             print("Import PBA: ", fileName)
+            if ith > 0:   # 패키지 번호는 보드(eda/data)마다 따로다 — 예전엔 둘째 보드에 없는 번호가 첫 보드의 패키지를 집었다(미룬 일 A291)
+                self.packageManager = PackageManager(self.polygonManager)
+            if self.exportPKGOption == True:
+                exportFolderPath =  os.path.join(filePath,self.exportPKGFolderName + self._board_tag(ith))
+                if not os.path.exists(exportFolderPath):
+                    os.makedirs(exportFolderPath)          
             
             if ".tgz" in fileName:
-                filePath = os.path.dirname(fileName)
-                fileName = os.path.basename(fileName)                
-                curFullPath = os.path.join(filePath, fileName)
-                self.ExtractTGZ(curFullPath, filePath)
-                filePath = os.path.join(filePath, fileName)
-                filePath = filePath.replace(".tgz","")
-                self.ExtractAllZFiles(filePath)
-                outFilePath = filePath + ".zip"
-                self.ZipFolder(filePath, outFilePath)
-                fileName = outFilePath
-                self.ODBFile[curI] = outFilePath
-                
-            curI = curI + 1
+                self.ExtractTGZ(fileName, os.path.dirname(fileName))
+                odbFolder = fileName.replace(".tgz","")   # filePath 는 그대로 둔다 — 예전엔 여기서 바꿔 상대 경로 .tgz 와 그다음 보드의 경로가 틀어졌다
+                self.ExtractAllZFiles(odbFolder)
+                fileName = odbFolder + ".zip"
+                self.ZipFolder(odbFolder, fileName)
+                self.ODBFile[ith] = fileName
             
-            
-            addedList = self.ImportPCBDetail()
+            addedList = self.ImportPCBDetail(ith)
             print("Number of PCB Shapes :", len(addedList))
             shapeList.extend(addedList)
             
             fileName = os.path.join(filePath,fileName)
             
+            firstMan = len(self.componentManager)   # 이 보드의 부품만 짓는다 — 예전엔 앞 보드의 부품을 보드마다 다시 지었다
             self.ImportODBZipforPackage(ith, fileName)
             if self.exportPKGOption == True:
                 self.packageManager.ExportPackage(exportFolderPath,self.minimumSize)
                 
-            pkgBodyShapeList = []
-            pkgSolderShapeList = []
-            for compMan in self.componentManager:
+            for compMan in self.componentManager[firstMan:]:
                 compMan : ComponentManager = compMan
                 addedList, bodyList, solderList = compMan.Generate(self.minimumSize,self.detailPADName,self.udPKGName,
                                              self.xmin,self.ymin,self.xmax,self.ymax)
@@ -1071,15 +1073,17 @@ class ODBCADManager():
         """블록을 읽은 뒤 목록이 둘 이상 는 키 = 그 블록에 두 번 이상 적힌 키."""
         return [key for (key, lst), n in zip(_PCB_BLOCK_KEYS, counts) if len(getattr(self, prefix + lst)) > n + 1]
 
-    def _exit_if_missing_keys(self, block, missingList, repeatedList):
+    def _exit_if_missing_keys(self, block, missingList, repeatedList, need=None):
         """형상 전에 — 키가 빠진 블록이 있으면 블록 차례와 빠진 키를 짚고 종료 코드 1. 예전엔 키마다 [i] 로 꺼내다 IndexError
         traceback 이었고, FileName 이 빠지면 말없이 아무것도 안 만들고, 블록이 여럿이면 뒤 블록 값이 앞 블록에 붙었다(미룬 일 A238).
         같은 키가 두 번 이상 적힌 블록도 짚고 종료 코드 1 — 예전엔 말없이 앞 값을 쓰고, 뒤 값은 다음 블록 값이 됐다(미룬 일 A242)."""
+        if need is None:
+            need = "PatternFeatures 밖의 키({a})는".format(a="·".join(key for key, lst in _PCB_BLOCK_KEYS))
         bad = [(i, keys) for i, keys in enumerate(missingList) if keys]
         repeated = [(i, keys) for i, keys in enumerate(repeatedList) if keys]
         for i, keys in bad:
-            print("🔴 {b} 블록 {n}번째에 키가 빠졌다: {k} — PatternFeatures 밖의 키({a})는 블록마다 넣는다 (종료 코드 1)".format(
-                b=block, n=i + 1, k="·".join(keys), a="·".join(key for key, lst in _PCB_BLOCK_KEYS)))
+            print("🔴 {b} 블록 {n}번째에 키가 빠졌다: {k} — {a} 블록마다 넣는다 (종료 코드 1)".format(
+                b=block, n=i + 1, k="·".join(keys), a=need))
         for i, keys in repeated:
             print("🔴 {b} 블록 {n}번째에 같은 키가 두 번 이상 있다: {k} — 블록마다 한 번만 적는다(층이 여럿이면 한 줄에 쉼표로) (종료 코드 1)".format(
                 b=block, n=i + 1, k="·".join(keys)))

@@ -51,6 +51,8 @@ PBA 입력 파일은 `*ODB ... *End` 블록으로 구성되며 `ImportModellingO
 | `PKG` | 사용자 지정 패키지 매핑 | `udPKGName[값1]=값2` (3토큰 필요) | `:422-426` |
 
 - `DetailPAD`·`SkipLayer`·`PKG` 밖의 키는 블록마다 한 번만 적는다 — 두 번 이상이면 보드를 열기 전에 「🔴 *ODB 블록 N번째에 같은 키가 두 번 이상 있다: <키>」 와 종료 코드 1 이다(`ImportPBA` → `_exit_if_missing_keys`, 시험 tests/test_pre_deferred_t2.py [A287]). 보드가 여럿이면 `*ODB` 블록을 보드마다 쓴다. 2026-12-23 전에는 `ZLocation`·`Thickness` 의 뒤 값이 말없이 다음 보드의 값이 됐다.
+- `ODBFile`·`ZLocation`·`Thickness` 는 블록마다 꼭 넣는다 — 빠지면 보드를 열기 전에 「🔴 *ODB 블록 N번째에 키가 빠졌다: <키>」 와 종료 코드 1 이다(시험 tests/test_v146_w4.py [A291]). 2026-12-23 전에는 뒤 블록의 값이 앞 보드로 당겨지거나 IndexError 로 끝났다.
+- 보드마다 따로 듣는 키는 이 셋뿐이다. 나머지(`BoundaryBox`·`MinimumSize`·`ThicknessSolderPaste`·`ThicknessSolderMask`·`UndefinedUnitAmps`·`ExportPackage` 는 마지막에 읽은 값, `DetailPAD`·`SkipLayer`·`PKG` 는 모은 것)는 모든 보드에 함께 듣는다.
 - 블록 종료: `*` 로 시작하는 줄(예: `*End`)에서 `break` (근거: `:357-358`). 그 줄 없이 파일이 끝나면 ⚠️ 와 함께 읽은 키로 끝낸다(`:348-350` — 2026-12-12 전에는 멈췄다).
 - 주석: `#` 로 시작하는 줄은 무시 (근거: `:109-112` — 2026-12-12 전에는 블록 밖 `#` 줄에서 멈췄다).
 - 부품 회전: ODB++ `components` 의 CMP 회전은 실수 그대로 읽는다(정수 값은 int — `ComponentManager.ImportComponentfromODB` `:79-82`, `Component.SetRotation`). 2026-12-12 전에는 `int()` 로 잘라 45.5° 가 45° 였다(내보낸 패키지 `.txt` 의 `*Rotation` 도). ODB++ 윤곽으로 만드는 부품 형상(`Polygon2D` 좌표 변환)은 0·90·180·270 만 돌리고 그 밖의 각도는 회전 없이 만들어, 그런 부품이 있으면 파일마다 ⚠️ 한 줄을 낸다 — PKG 키로 바꾼 부품과 내보낸 패키지 `.txt` 에는 그 각도가 간다.
@@ -122,8 +124,9 @@ DetailPAD,ALL
 - `exportPKGOption == True`이면 출력 폴더(`exportPKGFolderName`) 생성 (`:710-713`).
 - `ODBFile` 목록 순회 (`:717`):
   - `.tgz` 입력이면 압축 해제 후 `.zip` 재패키징 (`:643-654`).
-  - `ImportPCBDetail()`로 PCB 형상 생성·누적 (`:736-738`, 정의 `:616`).
+  - `ImportPCBDetail(ith)`로 그 보드의 PCB 형상 생성·누적 (`:736-738`, 정의 `:616`).
   - `ImportODBZipforPackage(ith, fileName)`로 ODB++ zip 내 `eda/data`·`steps/components` 항목을 추출하여 패키지 정보 임포트 (`:742`, 본체 `:804-`).
+  - 패키지 번호(`eda/data`)는 보드마다 새 `PackageManager` 로 읽고, 그 보드의 `ComponentManager` 만 짓는다. 2026-12-23 전에는 보드가 둘이면 판이 두 번, 첫 보드의 부품이 두 번 들어갔고, 둘째 보드에 없는 패키지 번호가 첫 보드의 패키지를 집었다.
   - 각 `ComponentManager.Generate(...)`로 컴포넌트 형상 생성, 본체(`bodyList`)·솔더(`solderList`)·전체(`addedList`) 분리 누적 (`:748-756`).
   - 본체/솔더를 각각 `_PKG.stp` / `_S.stp` STEP로 추가 출력 (`:703-721`).
 - 누적 `shapeList`를 `self.shapeList`에 저장 후 반환 (`:801-802`).
@@ -135,9 +138,13 @@ DetailPAD,ALL
 | 출력 | 조건 | 근거 |
 |------|------|------|
 | `<입력명>_total.step` | 항상 (GeneratePBA 마지막) | `KooAutomatedModeller.py:278-280` |
-| `<입력명>_PKG.stp` | 패키지 본체 형상 존재 시 | `ODBCADManager.py:782-789` |
-| `<입력명>_S.stp` | 솔더 형상 존재 시 | `ODBCADManager.py:791-798` |
-| `<exportPKGFolderName>/...` | `ExportPackage,True` 일 때 | `ODBCADManager.py:710-713,743-744,752-753` |
+| `<입력명>[_boardN]_pcb.stp` 또는 `_pcb_multiscale*.stp·.txt` | 보드마다 — `BoundaryBox` 가 있으면 뒤 꼴 | `ODBCADManager.py` `ImportPCBDetail` |
+| `<입력명>[_boardN]_unitfeature.txt` | 보드마다 | `ODBCADManager.py` `ImportPCBDetail` |
+| `<입력명>_PKG.stp` | 패키지 본체 형상 존재 시(모든 보드) | `ODBCADManager.py:782-789` |
+| `<입력명>_S.stp` | 솔더 형상 존재 시(모든 보드) | `ODBCADManager.py:791-798` |
+| `<exportPKGFolderName>[_boardN]/...` | `ExportPackage,True` 일 때 보드마다 | `ODBCADManager.py:710-713,743-744,752-753` |
+
+`_boardN` 은 둘째 보드(`_board2`)부터 붙는다 — 보드가 하나면 이름이 예전 그대로다. 2026-12-23 전에는 보드별 파일의 이름이 같아 뒤 보드가 덮었다.
 
 ## 5. 주의사항 · 한계
 
@@ -154,4 +161,4 @@ DetailPAD,ALL
 
 - 근거 코드: `GeneratePBA` 정의·분기(`KooAutomatedModeller.py:259-282`, `:828-829`), `ImportPBA`/`ExportShapes` 구현(`ODBCADManager.py:705-802`, `:933-975`), `*ODB` 블록 파서(`ODBCADManager.py:343-432`).
 - 입력 예제 존재: `Examples/ODB/ECADfilesforPBA_P3_Export.txt`, `..._Export_detail.txt` 등 실제 `*ODB` 정의 파일 확인.
-- 산출물 기록: 같은 예제 입력으로 만든 `Examples/ODB/ECADfilesforPBA_P3_Export_total.step`·`..._Export_detail_total.step`·`..._Export_detail_PKG.stp`·`..._Export_detail_S.stp` 가 리포에 커밋되어 있다(208dc92a, 2026-03-01). 입력 ODB++ 데이터(`*.zip`)는 리포에 없어(`.gitignore` 의 `*.zip`) 지금 코드로 다시 돌린 e2e 확인 필요. PBA 를 끝까지 돌리는 시험은 없고, 시험은 도움말 사례의 `*ODB` 블록 읽기만 본다(test_cli_help.py `test_kam`). `displayMode` 는 효과가 없고(2절), 단위는 m 입력 → mm 내부다(5절).
+- 산출물 기록: 같은 예제 입력으로 만든 `Examples/ODB/ECADfilesforPBA_P3_Export_total.step`·`..._Export_detail_total.step`·`..._Export_detail_PKG.stp`·`..._Export_detail_S.stp` 가 리포에 커밋되어 있다(208dc92a, 2026-03-01). 입력 ODB++ 데이터(`*.zip`)는 리포에 없어(`.gitignore` 의 `*.zip`) 지금 코드로 다시 돌린 e2e 확인 필요. PBA 를 끝까지 돌리는 시험은 작은 합성 ODB++ 꾸러미로 한다(tests/test_v146_w4.py — 보드 하나·둘, `.zip`·`.tgz`). 도움말 사례는 `*ODB` 블록 읽기만 본다(test_cli_help.py `test_kam`). `displayMode` 는 효과가 없고(2절), 단위는 m 입력 → mm 내부다(5절).
