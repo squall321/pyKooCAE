@@ -152,8 +152,8 @@ def a179():
     check("[A179] OutsideRigidElement 판 + 높은 파트(0.6): 판은 높은 파트 없는 판과 같이 충격 요소·변 이웃이 변형체, 구석·높은 파트만 강체",
           rc0 == rc1 == 0 and len(el) == len(ref) == 9 and soft(el) == soft(ref) == near and bp not in (None, 3)
           and "5개" in ",".join(C.directive(txt1, "SpecimenModified") or []), f"rc={rc0}/{rc1} {el} ref={ref} 높은 파트={bp} " + log1[-300:])
-    check("[A179] 충격점을 시편 윗면에 둔다고 알리고, 충격체가 TFinal 안에 닿지 않는다(예전 그대로 zMax 위)는 ⚠️ 를 낸다",
-          "미룬 일 A179" in log1 and any("⚠️" in ln and "TFinal" in ln for ln in log1.splitlines()), log1[-500:])
+    check("[A179] 충격점을 시편 윗면에 둔다고 알리고, 충격체도 그 자리에 처음 닿는 높이에 놓는다(예전엔 zMax 위 — B50, test_v146_w2)",
+          "미룬 일 A179" in log1 and "처음 닿는 높이 z 0" in log1, log1[-500:])
     rc0, _, t0, _ = dwi_run("f4_a179_ref_ds", C.PLATE, "DampingSpring", 0.6)
     rc1, log1, t1, txt1 = dwi_run("f4_a179_ds", BUMP, "DampingSpring", 0.6)
     spec_nodes = set(range(1, 17)) | set(range(200, 208))
@@ -197,7 +197,7 @@ def a179():
     rc1, log1, t1, _ = dwi_run("f4_a179_mark", moved, "OutsideRigidElement", 0.6)
     el = plate_el(t1)
     nd = R.nodes(t1)
-    imp = [v for k, v in nd.items() if k not in spec_nodes and v[2] > 2.0 + 1e-6]
+    imp = [v for k, v in nd.items() if k not in spec_nodes and v[2] > 1e-6]
     cx = ((min(v[0] for v in imp) + max(v[0] for v in imp)) / 2, (min(v[1] for v in imp) + max(v[1] for v in imp)) / 2) if imp else None
     check("[A148·A179] 원점 이동 표지 덱(원래 (1.5, 1.5) → 덱 (0, 0)): 충격체 중심 x·y 와 충격점이 같은 자리 — 그 아래 판 요소 5·변 이웃이 변형체",
           rc1 == 0 and cx is not None and abs(cx[0]) < 0.02 and abs(cx[1]) < 0.02 and {e for e, p in el.items() if p == 1} == near,

@@ -5001,6 +5001,7 @@ class KooDynaAdvancedModification:
         boundaryBox = nodeMan.GetBoundingBox()
         zMax = boundaryBox[5]
         zMin = boundaryBox[2]
+        specTop = self._DwiSpecimenTop()
 
         ########## Impactor
         if matIDImpactor != 0:
@@ -5097,9 +5098,10 @@ class KooDynaAdvancedModification:
             
              
                 
+            zTouch = self._DwiFirstTouchZ(specTop, locX[i], locY[i], impactorType, dimension, zMax, mode)   # 충격체를 놓을 높이(미룬 일 B50)
             # 충격점(BoundaryDistance 공 중심) — 충격 위치 아래 시편 윗면. 예전엔 모델 전체 zMax 라 판보다 높은 파트가 있으면 공이 충격 자리에
             # 닿지 않았다(미룬 일 A179). 공 판정을 할 때만 본다 — BoundaryDistance 0 이면 쓰지 않는다(예전 그대로)
-            impactPoint = [locX[i], locY[i], self._DwiImpactPointZ(locX[i], locY[i], boundaryBox, mode, velocity[2], tfinal)
+            impactPoint = [locX[i], locY[i], self._DwiImpactPointZ(locX[i], locY[i], boundaryBox, mode)
                            if stressWaveDistance != 0.0 else zMax]
             self.dynaImporter.SyncronizeMaxID()          
             if stressWaveDistance != 0.0:
@@ -5123,7 +5125,7 @@ class KooDynaAdvancedModification:
             
             if impactorType.lower() == "sphere":
                 radius = dimension[0]
-                impactLoc = [locX[i], locY[i], zMax + radius+offset_distance]
+                impactLoc = [locX[i], locY[i], zTouch + radius+offset_distance]
                 
                 simodule = self.moduleManager.CreateSphereImpactModule("Impact Ball", radius, impactLoc)                
                 simodule.SetMeshSize(meshSize)
@@ -5147,7 +5149,7 @@ class KooDynaAdvancedModification:
                     backRadius = dimension[4]
                     midRadius = 0
                     heightMid = 0
-                impactLoc = [locX[i], locY[i], zMax+offset_distance]
+                impactLoc = [locX[i], locY[i], zTouch+offset_distance]
                 zDir = np.array([0.0, 0.0, 1.0])
                 simodule = self.moduleManager.CreateCylinderwithMassImpactModule("Impact Cylinder", radius, outerRadius, height1, height2, impactLoc, zDir, backRadius, midRadius, heightMid)
                 simodule.SetMeshSize(meshSize)
@@ -5230,7 +5232,7 @@ class KooDynaAdvancedModification:
     def _DwiDeckLocations(self, locX, locY, mode=""):
         """충격점 LocationX·Y(원래 모델 좌표)를 덱 좌표로 — 덱에 원점 이동 표지가 있으면(앞 단계 DROP 이 모델을 옮긴 양) 그만큼 더한다.
         KCR·사용자는 원래 모델 좌표(model_file bbox)로 주므로 예전엔 DROP → IMPACT 체인에서 다른 자리나 시편 밖을 쳤다(미룬 일 A148,
-        A37 리뷰 #2). DTI 원복(MovetoOriginAutomatic)의 회전은 보정하지 않는다 — 옮긴 양만. 표지가 없으면 그대로다(새 목록)."""
+        A37 리뷰 #2). DTI 원복이 시편을 앞 단계 덱 자세로 되돌리므로 옮긴 양만 맞추면 된다(미룬 일 B47). 표지가 없으면 그대로다(새 목록)."""
         sh = get_origin_shift(self.dynaImporter.dynaManager)
         if not sh or (sh[0] == 0.0 and sh[1] == 0.0):
             return locX, locY
@@ -5241,14 +5243,44 @@ class KooDynaAdvancedModification:
               f"*COMMENT {_ORIGIN_MARK}) — 충격점 LocationX·Y(원래 좌표)를 그만큼 옮겨 친다: {pairs}")
         return nx, ny
 
-    def _DwiImpactPointZ(self, x, y, box, mode, vz=0.0, tfinal=0.0):
+    def _DwiSpecimenTop(self):
+        """충격체를 놓을 높이를 셈할 시편 꼴 — 이 DWI 가 만드는 파트는 빼고, 요소를 자르거나 강체로 바꾸기 전 것을 한 번 모은다(미룬 일 B50)."""
+        from KooCAEManager.KooImpactorPlacement import SpecimenTop
+        return SpecimenTop({pid: p for pid, p in self.dynaImporter.partManager.parts.items() if pid in self._dwiSpecPIDs})
+
+    def _DwiFirstTouchZ(self, specTop, x, y, impactorType, dimension, zMax, mode):
+        """충격체를 놓을 높이 — 충격 위치 (x, y) 에서 −z 로 내려오는 충격체의 맨 아래가 시편에 처음 닿는 z(구 중심은 여기 + 반지름 + OffsetDistance,
+        원통 앞면은 여기 + OffsetDistance). 충격체의 실제 아래쪽 모양(구면·원통 앞면과 볼록 호·가운데·뒤 단)과 그 아래 시편 요소 꼴로 구한다
+        (KooImpactorPlacement). 예전엔 늘 모델 맨 위 zMax 위라, 충격 위치가 가장 높은 곳이 아니면 그 틈만큼 더 떨어져야 했고 TFinal 안에 닿지 않기도
+        했다(미룬 일 B50, 사용자 결정 2026-12-23). 옆의 높은 파트가 충격체 발자국 안에 있으면 그 파트에 먼저 닿는 높이다 — 첫 순간에 겹치지
+        않는다. 처음 닿는 높이가 zMax 이면(반올림 안) zMax 그대로, 발자국 아래에 시편이 없으면 zMax 로 두고 알린다."""
+        from KooCAEManager.KooImpactorPlacement import impactor_profile
+        touch, under = specTop.first_touch(x, y, impactor_profile(impactorType, dimension))
+        if touch is None:
+            print(f"  ⚠️ DWI {mode}: 충격 위치 ({x:g}, {y:g}) 에서 충격체가 내려오는 길에 시편이 없다(시편 밖) — 충격체를 예전처럼 모델 맨 위 z {zMax:g} 위에 "
+                  f"놓는다. 충격 위치를 확인할 것")
+            return zMax
+        z, pid, d = touch
+        tol = 1e-9 * max(abs(zMax), abs(z), *(abs(float(v)) for v in dimension))
+        if z >= zMax - tol:
+            z = zMax
+        else:
+            print(f"  DWI {mode}: 충격체를 충격 위치 ({x:g}, {y:g}) 에서 시편에 처음 닿는 높이 z {z:g} 에 놓는다 — 모델 맨 위 z {zMax:g} 는 다른 자리다"
+                  f"(예전엔 거기에 놓아 {zMax - z:g} 를 더 떨어졌다)")
+        if under is None:
+            print(f"  ⚠️ DWI {mode}: 충격 위치 ({x:g}, {y:g}) 바로 아래에는 시편이 없다 — 충격체는 축에서 {d:g} 떨어진 파트 {pid} 에 먼저 닿는다. 충격 위치를 "
+                  f"확인할 것")
+        elif pid != under[1] and z > under[0] + tol:
+            print(f"  ⚠️ DWI {mode}: 충격 위치 ({x:g}, {y:g}) 바로 아래 시편(파트 {under[1]}, 윗면 z {under[0]:g})보다 옆의 높은 파트 {pid} 에 먼저 닿는다"
+                  f"(축에서 {d:g}) — 겹치지 않게 그 파트에 닿는 높이에 놓는다. 바로 아래를 치려면 충격 위치나 충격체 치수를 바꿀 것")
+        return z
+
+    def _DwiImpactPointZ(self, x, y, box, mode):
         """충격점(BoundaryDistance 공 중심) 높이 — 충격 위치 (x, y) 아래 시편 윗면: 시편 파트 요소 꼴이 (x, y) 연직선과 만나는 가장 높은 점
         (KooElement.element_top_z_at — 절점 좌표, 셸은 중립면). (x, y) 는 충격체를 놓는 자리와 같은 목록(_DwiDeckLocations 로 옮긴 덱 좌표,
-        A148)이다 — 충격체는 그 위(구 중심 zMax + 반지름 + OffsetDistance, 원통 앞면 zMax + OffsetDistance)에 놓여 −z 로 떨어지므로 시편에
-        처음 닿는 곳이 (x, y) 아래 시편 윗면이다. 예전엔 모델 전체 zMax(box[5]) 라 판보다 높은 다른 파트가 있으면 공 중심이 충격 자리 위에
-        떠, BoundaryDistance 가 그 틈보다 작으면 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 시편 윗면이 zMax 와 같으면(반올림
-        안) zMax 그대로, (x, y) 아래에 시편 요소가 없으면(충격 위치가 시편 밖) zMax 그대로 두고 알린다. vz·tfinal 은 충격체가 더 떨어지는
-        틈을 알릴 때 쓴다(충격체 자리는 예전 그대로)."""
+        A148)이다. 예전엔 모델 전체 zMax(box[5]) 라 판보다 높은 다른 파트가 있으면 공 중심이 충격 자리 위에 떠, BoundaryDistance 가 그 틈보다
+        작으면 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 시편 윗면이 zMax 와 같으면(반올림 안) zMax 그대로, (x, y) 아래에
+        시편 요소가 없으면(충격 위치가 시편 밖) zMax 그대로 두고 알린다. 충격체를 놓는 높이는 _DwiFirstTouchZ 가 따로 정한다."""
         from KooCAEManager.KooElement import element_top_z_at
         pm = self.dynaImporter.partManager
         zMax = box[5]
@@ -5269,13 +5301,6 @@ class KooDynaAdvancedModification:
             return zMax
         print(f"  DWI {mode}: 충격점을 충격 위치 ({x:g}, {y:g}) 아래 시편 윗면 z {top:g} 에 둔다 — 모델 맨 위 z {zMax:g} 는 다른 자리(판보다 "
               f"높은 파트 등)라 거기에 두면 BoundaryDistance 공이 충격 자리에 닿지 않는다(미룬 일 A179)")
-        gap, down = zMax - top, -float(vz)
-        if down > 0.0 and tfinal and gap / down >= tfinal:
-            print(f"  ⚠️ DWI {mode}: 충격체는 예전처럼 모델 맨 위(z {zMax:g}) 위에 놓여 충격 자리 시편 윗면까지 {gap:g} 를 더 떨어진다 — "
-                  f"초기 속도 {down:g} 로 {gap / down:g} 뒤라 TFinal {tfinal:g} 안에 닿지 않는다. 충격 위치·TFinal 을 확인할 것")
-        else:
-            print(f"  DWI {mode}: 충격체는 예전처럼 모델 맨 위(z {zMax:g}) 위에 놓여 충격 자리 시편 윗면까지 {gap:g} 를 더 떨어진다"
-                  + (f"(초기 속도 {down:g} 로 {gap / down:g} 뒤에 닿는다)" if down > 0.0 else ""))
         return top
 
     def _DwiRigidifiedReason(self, mode, distance):
@@ -5689,6 +5714,7 @@ class KooDynaAdvancedModification:
         boundaryBox = nodeMan.GetBoundingBox()        
         zMax = boundaryBox[5]
         zMin = boundaryBox[2]                       
+        specTop = self._DwiSpecimenTop()
         beamElemMan : ElementManager = ElementManager(nodeMan)                                       
         beamPart = KooPart(nodeMan,beamElemMan,materialBeam,sectionBeam,nodeSetMan) 
         if materialBeam is None:   # 원문 덱 재질 — 파트는 번호만 든다(덱 파트와 같다)
@@ -5836,8 +5862,9 @@ class KooDynaAdvancedModification:
             
              
                 
+            zTouch = self._DwiFirstTouchZ(specTop, locX[i], locY[i], impactorType, dimension, zMax, "DampingSpring")   # 충격체를 놓을 높이(B50)
             # 충격점 — 충격 위치 아래 시편 윗면(미룬 일 A179, OutsideRigid* 와 같다). 바깥 잘라 내기·댐퍼 방향이 이 점을 쓴다
-            impactPoint = [locX[i], locY[i], self._DwiImpactPointZ(locX[i], locY[i], boundaryBox, "DampingSpring", velocity[2], tfinal)
+            impactPoint = [locX[i], locY[i], self._DwiImpactPointZ(locX[i], locY[i], boundaryBox, "DampingSpring")
                            if stressWaveDistance != 0.0 else zMax]
                     
             boundaryNodes = [] 
@@ -5963,7 +5990,7 @@ class KooDynaAdvancedModification:
             self.dynaImporter.SyncronizeMaxID()
             if impactorType.lower() == "sphere":
                 radius = dimension[0]
-                impactLoc = [locX[i], locY[i], zMax + radius+offset_distance]
+                impactLoc = [locX[i], locY[i], zTouch + radius+offset_distance]
                 
                 simodule = self.moduleManager.CreateSphereImpactModule("Impact Ball", radius, impactLoc)                
                 simodule.SetMeshSize(meshSize)
@@ -5987,7 +6014,7 @@ class KooDynaAdvancedModification:
                     backRadius = dimension[4]
                     midRadius = 0
                     heightMid = 0
-                impactLoc = [locX[i], locY[i], zMax+offset_distance]
+                impactLoc = [locX[i], locY[i], zTouch+offset_distance]
                 zDir = np.array([0.0, 0.0, 1.0])
                 simodule = self.moduleManager.CreateCylinderwithMassImpactModule("Impact Cylinder", radius, outerRadius, height1, height2, impactLoc, zDir, backRadius, midRadius, heightMid)
                 simodule.SetMeshSize(meshSize)
@@ -6101,7 +6128,7 @@ class KooDynaAdvancedModification:
             }
 
             # 3. location + parts_in_radius
-            impact_z = zMax + (dimension[0] + offset_distance if impactorType.lower() == "sphere" else offset_distance)
+            impact_z = zTouch + (dimension[0] + offset_distance if impactorType.lower() == "sphere" else offset_distance)
             # 반경별 파트 분석 (1R ~ 4R)
             if impactorType.lower() == "sphere":
                 ref_radius = dimension[0]
@@ -6405,6 +6432,7 @@ class KooDynaAdvancedModification:
         boundaryBox = nodeMan.GetBoundingBox()
         zMax = boundaryBox[5]
         zMin = boundaryBox[2]
+        specTop = self._DwiSpecimenTop()
         xLength = boundaryBox[3] - boundaryBox[0]
         yLength = boundaryBox[4] - boundaryBox[1]   
         zLength = boundaryBox[5] - boundaryBox[2]
@@ -6530,9 +6558,10 @@ class KooDynaAdvancedModification:
                 removedElemList = {}
                 removedNodeList = {}
                 
+                zTouch = self._DwiFirstTouchZ(specTop, locX[j], locY[j], impactorType, dimension, zMax, "Part")   # 충격체를 놓을 높이(B50)
                 if impactorType.lower() == "sphere":
                     radius = dimension[0]
-                    impactLoc = [locX[j], locY[j], zMax + radius+offset_distance]
+                    impactLoc = [locX[j], locY[j], zTouch + radius+offset_distance]
                     
                     simodule = self.moduleManager.CreateSphereImpactModule("Impact Ball", radius, impactLoc)                
                     simodule.SetMeshSize(meshSize)
@@ -6550,7 +6579,7 @@ class KooDynaAdvancedModification:
                         backRadius = dimension[4]
                         midRadius = 0
                         heightMid = 0
-                    impactLoc = [locX[j], locY[j], zMax+offset_distance]
+                    impactLoc = [locX[j], locY[j], zTouch+offset_distance]
                     zDir = np.array([0.0, 0.0, 1.0])
                     simodule = self.moduleManager.CreateCylinderwithMassImpactModule("Impact Cylinder", radius, outerRadius, height1, height2, impactLoc, zDir, backRadius, midRadius, heightMid)
                     simodule.SetMeshSize(meshSize)

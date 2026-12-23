@@ -447,7 +447,7 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
            "파트 표면 격자점(3X3 등)에 자동 배치해 여러 케이스를 만들 때 (GenerationMode,Part)"],
      syntax=["**DropWeightImpactTest,<ID>", "Key,Value", "**EndDropWeightImpactTest"],
      keys=[
-         K("LocationX / LocationY", "실수 리스트", "-", "충격 지점 (케이스별, 원래 모델 좌표). GenerationMode,Part 면 생략. 입력 덱에 원점 이동 표지(*COMMENT KMM_ORIGIN_SHIFT — 앞 단계 DROP 이 모델을 옮긴 양)가 있으면 그만큼 옮겨 친다(누적 DROP → IMPACT 체인, DTI 원복 회전은 보정 안 함)"),
+         K("LocationX / LocationY", "실수 리스트", "-", "충격 지점 (케이스별, 원래 모델 좌표). GenerationMode,Part 면 생략. 입력 덱에 원점 이동 표지(*COMMENT KMM_ORIGIN_SHIFT — 앞 단계 DROP 이 모델을 옮긴 양)가 있으면 그만큼 옮겨 친다(누적 DROP → IMPACT 체인 — DTI 가 시편을 앞 단계 덱 자세로 되돌린다)"),
          K("Height", "실수 리스트", "0.5", "충격추 낙하 높이 → 초기 속도 √(2gh) 가 InitialVelocity 에 더해진다 (모델은 OffsetDistance 간격에 놓임). g 는 Gravity 키, 없으면 모델 재질 밀도로 단위계 판정 (ton-mm-s → 9810, kg-m-s → 9.81)"),
          K("Gravity", "실수", "모델 재질 밀도로 판정", "자유낙하 g (모델 단위). 재질 밀도 중앙값 < 1e-7 → 9810, 100~1e5 → 9.81. 그 밖(kg-mm-ms·g-cm-s·g-mm-ms 등)은 WARNING 후 옛 추정 → 반드시 지정"),
          K("InitialVelocityX/Y/Z", "실수 리스트", "0", "추가 초기 속도 (케이스별). Height 속도와 합산되므로 둘 다 주면 이중 가산"),
@@ -469,13 +469,13 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
          K("DTMIN", "실수", "없음", "CONTROL_TERMINATION DTMIN"),
          K("KeepDeckDatabase", "True/False", "False", "덱에 이미 있는 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 를 모든 칸 그대로 두고 없는 카드만 시나리오 값으로 만든다. 끄면(기본) 다섯을 통째로 바꾼다(NODOUT·ELOUT·NCFORC = DT dt·BINARY 1·LCUR 0, D3PLOT·INTFOR = DTCYCL dt·LCDT 빈칸·NPLTC int(종료 시간/dt)). RCFORC·MATSUM·GLSTAT 등은 어느 쪽이든 덱 그대로 (2026-12-14)"),
          K("KeepDeckEndTime", "True/False", "False", "덱 *CONTROL_TERMINATION ENDTIM 을 지킨다 — 이 모드의 종료 시간이 덱 ENDTIM 이 되고 d3plot·INTFOR NPLTC 등 종료 시간에서 셈하는 값도 그 값으로. 끄면(기본) 덱 ENDTIM 을 tFinal 로 바꾼다. 덱에 *CONTROL_TERMINATION 이 없으면 ⚠️ 뒤 tFinal 로 만든다. 덱 ENDTIM 이 0 이하거나 값이 True/False 가 아니면 종료 코드 1 (2026-12-14)"),
-         K("OffsetDistance", "실수", "1e-9", "충격추와 표면 초기 간격"),
+         K("OffsetDistance", "실수", "1e-9", "충격추와 시편의 초기 간격 — 충격 위치에서 −z 로 내려오는 충격추의 실제 아래쪽 모양(구면, 원통 앞면·볼록 호·가운데·뒤 단)이 시편에 처음 닿는 높이에서 이만큼 띄운다(셸은 중립면). 옆의 높은 파트가 발자국 안에 있으면 그 파트에 먼저 닿는 높이다(겹치지 않게, ⚠️). 내려오는 길에 시편이 없으면 모델 맨 위(⚠️). 2026-12-23 전에는 늘 모델 맨 위 위라 충격 위치가 가장 높은 면이 아니면 그 틈만큼 더 떨어졌다"),
          K("GenerationMode", "DampingSpring|OutsideRigidElement|OutsideRigidPart|Part", "DampingSpring",
            "OutsideRigidElement·OutsideRigidPart = 충격 지점에서 BoundaryDistance 밖의 요소·파트를 강체로(댐퍼 대신, KMM 이 해석하지 "
            "않는 재질의 파트는 강체로 바꾸지 않는다), Part = PartIDs 파트 표면 격자에 자동 배치. 넷 다 *RunDirectoryMode 를 따른다"),
          K("PartIDs", "정수 리스트", "[]", "GenerationMode,Part 대상 파트"),
          K("LocationMode", "NXM 문자열", "1X1", "파트 표면 격자 배치 (예: 3X3 → 9 케이스)"),
-         K("BoundaryDistance / DistanceMargin / StressWaveVelocity", "실수", "0", "부분 강체화 경계 거리 계산용 — 충격점 둘레 공(반지름 = 이 거리)에 요소 꼴(셸 면·솔리드 부피·보 선분)이 조금이라도 닿으면 안으로 본다(꼭짓점이 모두 밖이어도 — 거리가 요소보다 작아도 충격점이 든 요소는 남는다. 예전엔 꼭짓점만 봐 그 요소까지 지우거나 강체로 바꿨다). 공에 닿지 않는 요소만 지우고(DampingSpring) 강체로 바꾸며(OutsideRigidElement), OutsideRigidPart 는 공에 닿는 요소가 하나도 없는 파트만 강체로 바꾼다. 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigid*)만 dynaintoinitial.txt 에 *SpecimenModified(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없어 바꾼 것이 없으면 적지 않고 알린다(이어 갈 수 있다). 충격점(공 중심)은 충격 위치 LocationX·Y(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면(시편 요소 꼴이 그 연직선과 만나는 가장 높은 점)이다 — 예전엔 모델 맨 위 z 라 판보다 높은 다른 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다. 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림). 충격체는 예전처럼 모델 맨 위 위에 놓인다 — 시편 윗면까지 더 떨어지는 틈이 TFinal 안에 닿지 못할 만큼이면 ⚠️"),
+         K("BoundaryDistance / DistanceMargin / StressWaveVelocity", "실수", "0", "부분 강체화 경계 거리 계산용 — 충격점 둘레 공(반지름 = 이 거리)에 요소 꼴(셸 면·솔리드 부피·보 선분)이 조금이라도 닿으면 안으로 본다(꼭짓점이 모두 밖이어도 — 거리가 요소보다 작아도 충격점이 든 요소는 남는다. 예전엔 꼭짓점만 봐 그 요소까지 지우거나 강체로 바꿨다). 공에 닿지 않는 요소만 지우고(DampingSpring) 강체로 바꾸며(OutsideRigidElement), OutsideRigidPart 는 공에 닿는 요소가 하나도 없는 파트만 강체로 바꾼다. 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigid*)만 dynaintoinitial.txt 에 *SpecimenModified(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없어 바꾼 것이 없으면 적지 않고 알린다(이어 갈 수 있다). 충격점(공 중심)은 충격 위치 LocationX·Y(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면(시편 요소 꼴이 그 연직선과 만나는 가장 높은 점)이다 — 예전엔 모델 맨 위 z 라 판보다 높은 다른 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다. 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림). 충격체를 놓는 높이는 OffsetDistance 를 볼 것"),
          K("DynainDynamicRelaxation[Nrcyck|Tol|Fctr|Term]", "수", "False/0", "누적 스텝 DR"),
      ],
      examples=[

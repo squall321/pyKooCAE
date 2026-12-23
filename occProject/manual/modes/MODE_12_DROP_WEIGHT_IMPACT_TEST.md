@@ -244,7 +244,8 @@ for node in boundaryNodes:
 ```python
 if impactorType.lower() == "sphere":
     radius = dimension[0]
-    impactLoc = [locX[i], locY[i], zMax + radius + offset_distance]
+    # zTouch — 충격 위치에서 충격체가 시편에 처음 닿는 높이(_DwiFirstTouchZ, 2026-12-23. 예전엔 모델 맨 위 zMax)
+    impactLoc = [locX[i], locY[i], zTouch + radius + offset_distance]
 
     # 모듈 매니저로 구 형상 생성
     simodule = self.moduleManager.CreateSphereImpactModule("Impact Ball", radius, impactLoc)

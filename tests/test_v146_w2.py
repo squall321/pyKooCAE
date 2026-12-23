@@ -9,6 +9,8 @@ LS-DYNA 는 부르지 않는다 — dynain 은 앞 단계 덱의 절점에 아�
         강체 맞춤으로 되돌리고, 전체 좌표계 응력·변형률도 같은 회전으로 돌린다. 돌리지 못하는 것(이력 변수 등)은 알린다
   [B49] DROP_WEIGHT_IMPACT_TEST DampingSpring 의 댐퍼 보를 공에 걸친 요소마다 공 밖 절점에 달아, 자르지 않은 시편 둘레가 고정 끝에 묶이고 한
         절점에 여러 개가 겹쳤다 → 잘라 낸 경계(지운 요소와 남은 요소가 함께 쓰는 절점)에만, 절점마다 하나
+  [B50] DWI 충격체를 늘 모델 맨 위 z 위에 놓아, 충격 위치가 가장 높은 곳이 아니면 그 틈만큼 더 떨어져야 했다(TFinal 안에 닿지 않기도 했다) →
+        그 위치에서 충격체의 실제 아래쪽 모양이 시편에 처음 닿는 높이에. 옆의 높은 파트가 발자국 안이면 거기에 먼저 닿는 높이(겹치지 않는다) + ⚠️
 """
 import math
 import sys
@@ -20,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_v131_review as R   # noqa: E402 — KMM 실행·덱 조각·출력 읽기(KMM_GEN·KMM_BIN 도 이 모듈이 읽는다)
 import test_cumulative_chain as C   # noqa: E402 — DTI 실행·Run 폴더 읽기·DWI 옵션을 같이 쓴다
 import test_pre_deferred_f3 as F3   # noqa: E402 — 솔리드 판
+import test_pre_deferred_f4 as F4   # noqa: E402 — 판 위에 선 높은 파트·절점 옮긴 덱
 
 FAILS = []
 f10 = R.f10
@@ -404,9 +407,88 @@ def b49():
           rc == 0 and rc1 == 0 and got == ref and all(len(set(g)) == len(g) for g in got), f"rc {rc}/{rc1} {got} {ref}")
 
 
+# ── [B50] DWI 충격체 높이 ───────────────────────────────────────────────────────────────────────────────────────────
+def low_high(t, spec):
+    """충격체(시편 spec 의 절점이 아니고 시편보다 위에 선 사면체 파트)의 [(맨 아래 z, 맨 위 z)] — 파트마다, 낮은 것부터."""
+    nd, out = R.nodes(t), {}
+    for e, v in R.elements(t).items():
+        pid, ns = v[0]
+        if e > 0 and len(set(ns)) == 4 and not set(ns) & spec:
+            out.setdefault(pid, set()).update(nd[n][2] for n in ns)
+    return sorted((min(z), max(z)) for z in out.values())
+
+
+def b50_part(model, pid, x3="1X1"):
+    o = C.dwi_opt("Part", C.IMPS[0][1], f"PartIDs,{pid}\nLocationMode,{x3}\n")
+    d, rc, log = R.run("b50_part", {"model.k": model}, o)
+    return rc, log, [t for _, t, _ in C.runs_of(d, "DropWeightImpactTestSet.k")]
+
+
+def b50():
+    print("[B50] DWI 충격체를 충격 위치에서 시편에 처음 닿는 높이에 놓는다(구 반지름 0.5, 틈 0.05)")
+    spec = lambda m: set(R.nodes(m))   # noqa: E731
+
+    def bottom(ts, m, k=0):
+        lh = low_high(ts[k], spec(m)) if len(ts) > k else []
+        return lh[0][0] if lh else None
+    is_ = lambda v, w, tol=2e-4: v is not None and abs(v - w) <= tol   # noqa: E731
+    bump = F4.BUMP   # 3×3 판(z 0, 0..3) + 구석 위 높이 2 의 기둥(파트 3, x·y 2.6..3.0)
+    cyl5 = "ImpactorType,Cylinder\nImpactorDimension,0.2,0.3,0.1,0.5,0.8\n"   # 앞면 0.2, 외곽 0.3·높이 0.1, 뒤 단 반지름 0.8(필렛 0.245)
+    # 평평한 판·가장 높은 면 — 예전 자리 그대로
+    rc, log, ts = dwi("b50_flat", C.PLATE, 1.5, 1.5)
+    check("[B50] 평평한 판(가장 높은 면): 구 맨 아래 = 판 + 0.05(예전 그대로), 알림 없음", rc == 0 and is_(bottom(ts, C.PLATE), 0.05) and "처음 닿는 높이" not in log,
+          f"rc {rc} {bottom(ts, C.PLATE)} " + log[-500:])
+    rc, log, ts = dwi("b50_top", bump, 2.8, 2.8)
+    check("[B50] 높은 기둥 윗면(가장 높은 면)을 친다: 구 맨 아래 2.05(예전 그대로)", rc == 0 and is_(bottom(ts, bump), 2.05), f"rc {rc} {bottom(ts, bump)}")
+    # 옆에 높은 파트 — 세 생성 방식
+    for mode, bd in (("DampingSpring", ""), ("DampingSpring", "BoundaryDistance,0.6\n"), ("OutsideRigidElement", "BoundaryDistance,0.6\n"),
+                     ("OutsideRigidPart", "BoundaryDistance,0.6\n")):
+        rc, log, ts = dwi("b50_low", bump, 1.5, 1.5, bd, mode=mode)
+        check(f"[B50] {mode}{'(공 0.6)' if bd else ''} 판 가운데, 1.56 떨어진 곳에 높이 2 의 기둥: 구 맨 아래 0.05(예전 2.05 — 2.0 을 더 떨어졌다)",
+              rc == 0 and is_(bottom(ts, bump), 0.05) and "처음 닿는 높이 z 0" in log, f"rc {rc} {bottom(ts, bump)} " + log[-600:])
+    rc, log, ts = b50_part(bump, 1)
+    check("[B50] GenerationMode,Part 판 가운데: 구 맨 아래 0.05", rc == 0 and is_(bottom(ts, bump), 0.05), f"rc {rc} {bottom(ts, bump)} " + log[-600:])
+    # 기둥이 구 발자국 안 — 축에서 기둥까지 0.3, 구가 기둥 모서리에 먼저 닿는 높이 2 − (0.5 − √(0.5² − 0.3²)) = 1.9
+    rc, log, ts = dwi("b50_near", bump, 2.3, 2.8)
+    lh = low_high(ts[0], spec(bump))[0] if ts else (9e9, 9e9)
+    zc = (lh[0] + lh[1]) / 2
+    gap = math.hypot(0.3, zc - 2.0) - 0.5
+    check("[B50] 기둥이 발자국 안(축에서 0.3): 구 맨 아래 1.95(닫힌 식 1.9 + 틈), 기둥과 겹치지 않는다(가장 가까운 거리 > 0), ⚠️ 로 알린다",
+          rc == 0 and is_(lh[0], 1.95) and 0.0 < gap <= 0.05 and any("⚠️" in x and "옆의 높은 파트 3" in x for x in log.splitlines()),
+          f"rc {rc} {lh} 거리 {gap} " + log[-600:])
+    # 기운 판 z = 0.5·x — 구는 축 옆에서 먼저 닿는다: 0.75 + 0.5·(√1.25 − 1)
+    rc, log, ts = dwi("b50_tilt", F4.TILT, 1.5, 1.5)
+    z = 0.75 + 0.5 * (math.sqrt(1.25) - 1)
+    lh = low_high(ts[0], spec(F4.TILT))[0] if ts else (9e9, 9e9)
+    check("[B50] 기운 판(z = 0.5·x) 가운데: 구 맨 아래 = 0.75 + r(√1.25 − 1) + 0.05(예전 1.55), 판까지 수직 거리 = 0.05/√1.25, 같은 파트라 ⚠️ 없음",
+          rc == 0 and is_(lh[0], z + 0.05) and is_(((lh[0] + lh[1]) / 2 - 0.75) / math.sqrt(1.25) - 0.5, 0.05 / math.sqrt(1.25))
+          and "옆의 높은 파트" not in log, f"rc {rc} {lh} 바란 것 {z + 0.05} " + log[-600:])
+    # 원통 — 앞면(반지름 0.2)은 기둥을 비켜 가지만 뒤 단(0.8)이 기둥에 먼저 닿는다. 앞 단 높이보다 낮은 턱은 뒤 단 아래로 지나간다
+    rc, log, ts = dwi("b50_cyl", bump, 2.1, 2.8, imp=cyl5)
+    check("[B50] 원통 뒤 단(반지름 0.8, 앞 단 높이 0.1)이 축에서 0.5 떨어진 기둥(높이 2)에 먼저 닿는다: 앞면 2 − 0.1 + 0.05 = 1.95",
+          rc == 0 and is_(bottom(ts, bump), 1.95) and "옆의 높은 파트 3" in log, f"rc {rc} {bottom(ts, bump)} " + log[-600:])
+    curb = C.PLATE.replace("*END\n", F4.bump(2.6, 2.6, 0.08) + "*END\n")
+    rc, log, ts = dwi("b50_curb", curb, 2.1, 2.8, imp=cyl5)
+    check("[B50] 같은 자리의 턱이 앞 단 높이보다 낮으면(0.08): 앞면이 판에 처음 닿는다(0.05)", rc == 0 and is_(bottom(ts, curb), 0.05),
+          f"rc {rc} {bottom(ts, curb)} " + log[-600:])
+    rc, log, ts = dwi("b50_cyl_low", bump, 1.2, 1.2, imp=C.IMPS[1][1])
+    lh = low_high(ts[0], spec(bump)) if ts else []
+    check("[B50] 3단 원통이 판 가운데: 앞면 0.05, 가운데 단·뒤 단은 앞 단 높이(0.2)·가운데 단 높이(0.2)만큼 위 그대로",
+          rc == 0 and len(lh) == 3 and is_(lh[0][0], 0.05) and is_(lh[1][0], 0.25) and is_(lh[2][0], 0.45), f"rc {rc} {lh} " + log[-600:])
+    # 시편 밖 — 예전처럼 맨 위
+    rc, log, ts = dwi("b50_out", bump, 10.0, 10.0)
+    check("[B50] 내려오는 길에 시편이 없는 위치(10, 10): 예전처럼 모델 맨 위 2.05 + ⚠️", rc == 0 and is_(bottom(ts, bump), 2.05)
+          and any("⚠️" in x and "시편이 없다" in x for x in log.splitlines()), f"rc {rc} {bottom(ts, bump)} " + log[-600:])
+    # 위치 셋(Fast DOE) — 위치마다 따로
+    rc, log, ts = dwi("b50_multi", bump, "1.5,2.8,2.3", "1.5,2.8,2.8")
+    got = sorted(bottom(ts, bump, k) or 9e9 for k in range(len(ts)))
+    check("[B50] 위치 셋(가운데·기둥 위·기둥 옆): 0.05·2.05·1.95", rc == 0 and len(got) == 3 and all(is_(a, b) for a, b in zip(got, (0.05, 1.95, 2.05))),
+          f"rc {rc} {got}")
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("b47", b47), ("b49", b49)):
+    for name, fn in (("b47", b47), ("b49", b49), ("b50", b50)):
         if not only or name in only:
             fn()
     print()
