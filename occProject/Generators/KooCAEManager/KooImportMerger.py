@@ -10,6 +10,8 @@
 - 구속·부분 감쇠·강체벽·D2R(원문)은 지닌 번호(PID·NID·NSID·PSID·SSID·접촉·벽 차례)를 같이 밀어 옮긴다. 밀 번호를 정할 수
   없는 것(BOXID 강체벽·옮기지 않은 접촉을 가리키는 D2R 등)만 🔴(미룬 일 A34). *CONSTRAINED_RIGID_BODIES(_SET)도 옮긴다(A105)
 - 새 파일의 *INCLUDE는 모두 인라인 (IGA passthrough 비활성)
+- IGA 카드(*IGA_·*SECTION_IGA_·*SET_IGA_)는 R16 에서 번호 칸을 확인한 카드만 있으면 번호를 밀어 옮기고, 모르는 카드(*IGA_DEV_… 등)가
+  하나라도 있으면 IGA 카드를 하나도 옮기지 않고 🔴(종료 코드 3 — 미룬 일 A225, KooIGAMerge)
 
 사용 케이스:
 - 신규 파트 모델링 후 기존 모델에 합치기
@@ -39,6 +41,8 @@ def import_merge_k(simGenerator, option):
 
     print(f"[IMPORT_MERGE_K] 가져올 파일: {import_file}")
 
+    base_dm = dynaImporter.dynaManager   # 기준 덱 경로 — 가져올 덱을 읽으면 작업 폴더가 바뀔 수 있어 먼저 절대 경로로
+    base_path = os.path.abspath(os.path.join(base_dm.currentDirectory, base_dm.inputFile))
     # 1. 별도 importer로 새 모델 로드 (모든 include 인라인 + IGA 자동 보존 비활성)
     new_importer = _build_new_importer()
     new_importer.dynaManager._preserve_include_patterns = []
@@ -58,19 +62,29 @@ def import_merge_k(simGenerator, option):
     # 2. 기존 모델 maxID 계산
     dynaImporter.SyncronizeMaxID()
     offsets = _compute_offsets(dynaImporter, new_importer)
+    from KooCAEManager.KooIGAMerge import IGAMerge
+    iga = IGAMerge(dynaImporter, new_importer, base_path)
+    if not iga.prepare(offsets):   # IGA 카드가 없거나 옮길 수 없다 — 오프셋·나머지 병합은 예전 그대로(미룬 일 A225)
+        iga = None
     print(f"[IMPORT_MERGE_K] Offset (기존 maxID 기준): {offsets}")
 
     # 3. 새 매니저들에 OffsetID 적용 (MAT/EOS/HG는 offset 안 함)
     _apply_offsets(new_importer, offsets)
+    if iga is not None:
+        iga.shift_parts(offsets)
+        iga.drop_known(_CONFLICTS)
 
     # 4. MAT/EOS/HG: 기존에 없는 ID만 추가 (병합)
+    raw_from = iga.full if iga is not None and iga.full is not None else dynaImporter
     n_added_mat = _merge_materials(dynaImporter.matManager, new_importer.matManager,
-                                   _raw_ids(dynaImporter, "MAT_", RAW_MAT_NOT_MID),
-                                   _raw_ids(dynaImporter, "EOS_"), _used_mids(new_importer))
+                                   _raw_ids(raw_from, "MAT_", RAW_MAT_NOT_MID),
+                                   _raw_ids(raw_from, "EOS_"), _used_mids(new_importer))
     print(f"[IMPORT_MERGE_K] MAT/EOS 병합: 신규 추가 {n_added_mat}개 (기존 ID는 보존)")
 
     # 5. 나머지 매니저 병합(번호를 민 것만 — _merge_managers). 옮기거나 따로 알린 키워드를 돌려받는다(미룬 일 A34)
     handled = _merge_managers(dynaImporter, new_importer, offsets)
+    if iga is not None:
+        iga.move(offsets, handled)
 
     # 6. 최종 maxID 동기화
     dynaImporter.SyncronizeMaxID()

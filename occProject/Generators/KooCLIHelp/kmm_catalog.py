@@ -1373,6 +1373,9 @@ mode("IMPORT_MERGE_K", "다른 .k 파일을 불러와 ID 충돌 없이 현재 �
             "밀 번호를 정할 수 없는 것(BOXID 강체벽, 기준 덱 원문 강체벽 블록을 카드 세트로 나눌 수 없을 때의 가져온 벽, 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 과 그 짝, "
             "모든 절점·모든 강체·BOXID 에 거는 초기 속도, 기준 덱과 다른 몸체 하중, 기준 덱에 이미 있는 스프링백 경계)과 "
             "그 밖의 INTERFACE·하중·초기 조건·KMM 이 해석하지 않는 원문 키워드는 옮기지 않고 🔴(종료 코드 3) — 로그 목록을 보고 병합 뒤 직접 넣을 것.",
+            "IGA 카드(*IGA_·*SECTION_IGA_·*SET_IGA_)는 R16 에서 번호 칸을 확인한 카드만 있으면 IGA 번호를 기준 덱 IGA 번호 뒤로 함께 밀어 옮긴다. 모르는 IGA 카드"
+            "(*IGA_DEV_…, …_BEZIER_XYZ·BASIS_TRANSFORM)나 읽을 수 없는 칸이 하나라도 있으면 IGA 카드를 하나도 옮기지 않고 이름과 까닭을 🔴 로 알린다(종료 코드 3) — "
+            "FEM_TO_IGA·KooRemapper 가 만든 IGA 파일은 *IGA_DEV_ 카드를 써서 아직 가져올 수 없다(*INCLUDE 로 붙일 것).",
             "CONTROL·DATABASE·DAMPING_GLOBAL 설정은 기준 덱 것을 쓴다(가져온 설정은 알리기만 한다)."],
      examples=[Example("new_part.k 를 base_model 에 합침", _opt("base_model.k", "IMPORT_MERGE_K,1", """**ImportMergeK,1
 ImportFile,new_part.k

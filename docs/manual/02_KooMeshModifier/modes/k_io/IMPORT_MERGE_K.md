@@ -26,7 +26,7 @@
   - 원문 *BOUNDARY_NON_REFLECTING: SSID(옮긴 *SET_SEGMENT 를 가리킬 때만). *INTERFACE_SPRINGBACK_LSDYNA: PSID — 기준 덱에 이미 있으면 기준 덱 것을 두고 🔴.
 - 밀 번호를 정할 수 없는 것은 **옮기지 않고** 🔴 + 종료 코드 3('카드 소실')으로 알린다 — BOXID 강체벽(*DEFINE_BOX 를 옮기지 않는다), 기준 덱 원문 강체벽 블록을 R16 카드 세트로 나눌 수 없을 때의 가져온 벽(기준 덱 벽 수를 몰라 가져온 벽의 정의 차례를 정할 수 없다 — 2026-12-01, 미룬 일 A174 전엔 기준 덱에 원문 벽만 있어도 옮기지 않았다), 옮기지 않은 파트·셋·접촉·벽을 가리키는 D2R 세트와 그 세트를 RELSW 로 가리키는 세트, 위 하중·초기 조건의 옮길 수 없는 꼴, 그 밖의 *INTERFACE_*·하중·초기 조건 키워드와 KMM 이 해석하지 않는 원문 키워드.
 - 설정 카드(*CONTROL_*·*DATABASE_*·*DAMPING_GLOBAL·*TITLE·*PARAMETER)는 **기준 덱 것을 쓴다**(가져온 덱 설정은 옮기지 않고 알린다).
-- 새 파일의 `*INCLUDE` 는 모두 인라인하며, IGA passthrough 는 비활성화한다.
+- 새 파일의 `*INCLUDE` 는 모두 인라인하며, IGA passthrough 는 비활성화한다. IGA 카드는 번호 칸을 확인한 카드만 있으면 번호를 밀어 옮긴다(5절, 미룬 일 A225).
 
 > v131(2026-11-04) 전에는 PSID·LCID 오프셋이 늘 0 이었고(속성 이름 잘못), 같은 번호의 기준 덱 곡선·경계 조건·HOURGLASS·CONTROL 설정을 가져온 것으로 덮어썼으며, 구속·감쇠·강체벽은 밀리지 않은 PID·NSID 로 기준 덱 파트·셋을 가리켰다. 원문 블록·하중·초기 조건은 경고 없이 사라졌다. v131 부터 미룬 일 A34 전까지는 구속·부분 감쇠·강체벽·D2R 을 옮기지 않고 🔴 + 종료 코드 3 으로 알렸다.
 
@@ -102,7 +102,12 @@ ImportFile,new_part.k
 - **종료 코드 3 이면 병합 결과에 빠진 카드가 있다**: 로그의 🔴 목록(밀 번호를 정할 수 없는 강체벽·D2R, 하중·초기 조건·원문 키워드·번호 충돌)을 확인하고, 가져올 덱에서 빼거나 병합 뒤 직접 넣는다.
 - **(2026-12-01, 미룬 일 A34) 벽 차례**: 가져온 강체벽은 기준 덱 벽 뒤에 붙으므로 가져온 D2R 의 CODE 1·3 ENTNO(벽 차례)는 기준 덱 벽 수만큼 밀린다. 가져온 벽 가운데 옮기지 못한 것(원문 벽·BOXID)이 있으면 차례를 맞출 수 없어 CODE 1·3 D2R 을 옮기지 않는다. (2026-12-01, 미룬 일 A174) 기준 덱 벽 수는 KMM 이 해석하지 않는 원문 벽까지(한 블록 여러 벽은 R16 카드 세트로) 센다 — 공용 기록기가 기준 덱 벽(원문 포함)을 덱 정의 차례로 쓰고 가져온 벽은 그 뒤에 쓴다(미룬 일 A154). 그래서 기준 덱에 원문 벽이 있어도 가져온 벽을 옮긴다(예전엔 🔴 종료 코드 3). *RIGIDWALL_FORCE_TRANSDUCER 는 벽이 아니라 세지 않는다(예전엔 원문 벽으로 세어 기준 덱에 힘 변환기만 있어도 가져온 벽을 옮기지 않았다). (2026-12-12, 미룬 일 A193) 가져온 덱의 *RIGIDWALL_FORCE_TRANSDUCER(R16 카드 1 TID RWID·카드 2 HEADING·카드 3~ NSID)는 TID 를 기준 덱 원문 변환기 TID 최댓값만큼, RWID 를 옮긴 가져온 벽 가운데 번호 카드가 있는 꼴(_ID)의 새 번호로, NSID 를 절점 셋 오프셋만큼 밀어(칸 폭·콤마 꼴 그대로) 기준 덱 원문 끝에 더한다 — 예전엔 원문 키워드라 🔴 종료 코드 3. 번호 카드 없는 벽(정의 차례로 매기는 번호)·옮기지 않은 벽(원문 벽·BOXID)을 가리키거나 민 번호가 칸에 들지 않으면 그 블록은 예전처럼 옮기지 않고 🔴. *CONSTRAINED_RIGID_BODIES(_SET) 은 리더가 이름을 'RIGID_BODY' 로 견줘 모든 출력에서 빠지던 기존 결함이었다 — 미룬 일 A105 부터 읽어서 옮긴다.
 - **substring 매칭 충돌 주의**: 모드/옵션 키워드는 부분 문자열 매칭(`if "<kw>" in ...`)이라 `import_merge_k` 를 `merge_k` 보다 먼저 검사하는 식의 순서 의존이 있다 (KooMeshModifier.py:330-336, 2381 vs 2402). 새 키워드 추가 시 충돌 주의.
-- **새 모델 로드 시 IGA 보존 비활성 — IGA 모델은 가져올 수 없다**: 가져올 파일의 `*INCLUDE` 는 전부 인라인되고 IGA passthrough 가 꺼진다(`KooImportMerger.import_merge_k` 의 `_disable_auto_iga_passthrough`). 작은 덱으로 본 결과(2026-12-12) — 가져올 덱이 `*PARAMETER_LOCAL` 로 같은 이름 `sf` 를 2.0·3.0 으로 정한 인클루드 둘을 부르면, KMM 이 해석하는 카드(`*DEFINE_CURVE` 의 `&sf`)는 읽을 때 각 인클루드의 값(2.0·3.0)으로 바뀌어 옮겨지고 가져온 `*PARAMETER_LOCAL` 은 옮기지 않는다(로그 「가져온 덱의 설정 카드는 옮기지 않는다」·LOCAL 범위 ⚠️). 그러나 KMM 이 해석하지 않는 원문 키워드(IGA 카드 — 시험에선 `*IGA_POINT_UVW`)는 병합 결과로 옮기지 못하고 `🔴 … 옮기지 못했다 — 병합 결과에 없다: *IGA_POINT_UVW(2)` 와 종료 코드 3 으로 끝난다. 그러니 IGA 파트가 든 덱은 IMPORT_MERGE_K 대신 `*INCLUDE` 로 붙일 것.
+- **IGA 덱(2026-12-23, 미룬 일 A225)**: 가져올 덱의 `*INCLUDE` 는 모두 인라인하고 `*PARAMETER(_LOCAL)` 참조는 읽을 때 파일마다 제 스코프의 값으로 바꾸므로, 같은 이름 `&id` 를 쓰는 인클루드가 여럿이어도 섞이지 않는다(가져온 `*PARAMETER_LOCAL` 자체는 옮기지 않는다). IGA 카드는 **R16 Vol I 원문에서 번호 칸을 확인한 카드만** 번호를 밀어 옮긴다.
+  - 받는 카드: `*IGA_1D_BREP`·`_2D_BREP`, `*IGA_1D_NURBS_UVW/_XYZ`·`_2D_NURBS_UVW/_XYZ`·`_3D_NURBS_XYZ`, `*IGA_POINT_UVW`, `*IGA_EDGE_UVW/_XYZ`, `*IGA_FACE_UVW/_XYZ`, `*IGA_VOLUME_XYZ`, `*IGA_SHELL`·`_SOLID`, `*IGA_REFINE_SHELL/_SOLID`, `*IGA_INTEGRATION_SHELL_REDUCE/_SOLID_REDUCE`, `*IGA_MASS_…`, `*IGA_TIED_EDGE_TO_EDGE`, `*SECTION_IGA_SHELL/_SOLID(_TITLE)`, `*SET_IGA_{EDGE_UVW·EDGE_XYZ·FACE_UVW·FACE_XYZ·POINT_UVW}(_LIST·_LIST_GENERATE·_LIST_GENERATE_INCREMENT)(_COLLECT)(_TITLE)`.
+  - 번호: IGA 안의 번호(패치·점·모서리·면·부피·경계 고리·세분·IGA 셋)는 기준 덱 IGA 번호 최댓값 하나로 함께 민다 — 기준 덱에 IGA 가 없으면 0 이라 덱 글 그대로다. 파트 PID·절점 NID·단면 SECID·IDFNE 는 다른 카드와 같은 오프셋이다. 기준 덱이 IGA 파일을 `*INCLUDE` 로 남기면(자동 보존·`*PreserveIncludes`) 그 파일까지 펼쳐 따로 읽어 번호를 세고, 그 파일에 있는 재질·곡선 등과 같은 번호·같은 내용은 다시 더하지 않는다(다르면 번호 충돌 🔴).
+  - **전부 아니면 전무**: 다음이 하나라도 있으면 IGA 카드를 하나도 옮기지 않고 이름과 까닭을 🔴 로 말한다(종료 코드 3, 나머지 병합은 예전과 같다) — 위 목록에 없는 IGA 카드(**R16 매뉴얼에 없는 `*IGA_DEV_…`**, 번호가 다른 파일에 있는 `*IGA_…_BEZIER_XYZ`·`_BASIS_TRANSFORM…`·`*IGA_INCLUDE_BEZIER`), R16 카드 차례와 줄 수가 다른 블록, 값을 모르는 `&이름`, `*INTEGRATION_SHELL` 규칙을 가리키는 QR/IRID(음수), 글자 SECID, KMM 이 읽지 않은 파트(`*PART_COMPOSITE_IGA_SHELL`)·없는 절점을 가리키는 카드, 양쪽 덱의 IDFNE, 기준 덱에 IGA 가 있는데 가져온 덱에만 있는 모델 전체 카드(`*IGA_TIED_EDGE_TO_EDGE`, PATCHID 0 인 `*IGA_INTEGRATION_…_REDUCE`), 기준 덱에 없는 `*INCLUDE` 파일.
+  - 그래서 KMM `FEM_TO_IGA`·KooRemapper 가 만든 IGA 파일(`*IGA_DEV_STABILIZATION`·`*IGA_DEV_VOLUME_XYZ` 를 쓴다)은 아직 가져올 수 없다 — `*INCLUDE` 로 붙일 것.
+  - IGA 번호를 가리키는 다른 원문 카드(`*BOUNDARY_PRESCRIBED_MOTION_…_UVW`, `*LOAD_FACE_UVW/_XYZ`, `*LOAD_POINT_UVW`, `*INITIAL_STRESS_IGA_SHELL` 등)는 다른 원문 키워드처럼 옮기지 않고 🔴.
 - **OffsetID/Overwrite 의존**: `OverwritefromXxx` 로 합치는 매니저(node/part/section/nodeset/segmentset/contact)는 메서드 부재나 예외 시 경고 뒤 skip 된다. 경계 조건·구속·감쇠·강체벽(additional)·덱 D2R 은 전용 함수로 합치고, control/database 는 합치지 않는다(설정) — 결과 검증 필요.
 - **전용 예제·테스트 부재**: `Examples/` 에 입력 예시가 없다(grep 0건). 실사용 시 소규모 모델로 ID 오프셋·재료 병합 결과를 먼저 검증할 것.
 
@@ -110,4 +115,4 @@ ImportFile,new_part.k
 
 **구현됨** — 입력 트리거 등록(KooMeshModifier.py:330-336), 옵션 파서(KooMeshModifier.py:2381-2400), 디스패치(KooMeshModifier.py:2870-2872), Generate 핸들러(KooMeshModifier.py:2443-2445), AdvancedModification 위임(KooDynaAdvancedModification.py:5067-5070), 실제 병합 로직(KooImportMerger.py:16-274)까지 코드 경로가 모두 존재한다.
 
-단, 전용 예제·테스트 파일은 없고(`Examples/` grep 0건), IGA/특수 카드 모델 병합 시 동작은 코드상 비활성·skip 처리가 있어 **현장 검증 필요**(상기 5절 한계 참조).
+단, 전용 예제 파일은 없다(`Examples/` grep 0건). IGA 덱 병합은 작은 덱으로 번호 관계만 보았고(`tests/test_pre_deferred_t2.py` A225) LS-DYNA 로 돌려 보지는 않았다(상기 5절 한계 참조).
