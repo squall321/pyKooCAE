@@ -350,7 +350,7 @@
 - [x] A278 (T5 발견) REMAP 의 assemble 이 base_model 을 직접 적지 않으면 rc 1 — 러너가 넣는 model 을 assemble 은 읽지 않음 → 안 적었으면 input.k 를 넣음(첫 op 이 generate 면 넣지 않음). 시험 [ASM]
 - [x] A279 (T5 발견, 🔴) REMAP 다음 REMAP 에서 초기응력(Remap_dti.dynain)이 rc 0 으로 사라지고, `*INCLUDE` 로 나뉜 모델의 메시가 REMAP 에 안 보임 — 러너가 덱 하나만 복사 → 상대 경로 인클루드를 함께 두고, 이 단계 산출과 이름이 겹치는 것(Remap_dti…)은 S<앞 단계>_ 를 붙임. 응력을 쓰는 단계를 둘 이으면 초기값이 두 벌이라 ⚠️(KooRemapper 는 더하지 않고 카드를 하나 더 씀, LS-DYNA 가 어느 쪽을 쓰는지는 안 잼). 뒤 KMM 단계는 인클루드를 따라감(잼). 시험 [INC]·[STRESS]·[TWO]
 - [x] A280 (T5 발견) REMAP op strain 의 CSV 가 Remap_dti.k 로 다음 단계의 덱이 됨 → 키워드 줄이 없는 출력은 단계 실패. 시험 [CSV]
-- [ ] A281 (메인, S) KooRemapper convert hex20 은 옵션 없는 *ELEMENT_SOLID 에 카드 3(N11~N20)을 씀 — R16 은 _H20 에서만, KMM 은 까닭을 말하고 rc 1. DeckScan 은 그 줄을 요소로 세어 REMAP→KMM 사전 검사(A50)가 엉뚱한 PID 를 댄다(어차피 KMM 이 막는 덱) — KooRemapper 답을 보고 정함
+- [ ] A281 (메인, S) KooRemapper convert hex20 은 옵션 없는 *ELEMENT_SOLID 에 카드 3(N11~N20)을 씀 — R16(19-119)은 카드 3 을 「필요한 만큼」 이라고만 적어 틀렸다고 할 근거는 없음(솔버로 안 잼). KMM 은 카드 3 을 다음 요소와 가를 수 없어 까닭을 말하고 rc 1, DeckScan 은 그 줄을 요소로 세어 REMAP→KMM 사전 검사(A50)가 엉뚱한 PID 를 댄다 — KooRemapper 가 _H20 으로 쓰는 쪽을 그쪽 사용자에게 물음(12-23), 답을 보고 정함
 - [x] A282 (T1 발견) 배치 KMM 이 덱(.done)을 다 만든 뒤 요소 소실(종료 코드 3)로 끝나도 submit 은 잡을 다 내고 종료 0 · S → **6158b9bf — 덱마다 바로 내므로 낸 잡은 그대로 두고 🔴(로그·KooChainRun stop)·종료 1. 진짜 KMM 으로 재현·판정**
 - [x] A283 (T1 발견) rerun --exclude-nodes 가 node[001,003] 같은 압축 표기를 노드 이름 하나로 봄 — auto 는 다중 노드 잡이 --sequential 의 빈 노드 셈에서 안 빠지고, 손으로 준 목록은 쉼표에서 잘려 --exclude=003],node[001 · S → **ccec5f54 — scontrol show hostnames 로 폄(못 펴면 글 그대로). 대괄호 없는 목록은 그대로**
 - [ ] A284 (T2 발견, S) IMPORT_MERGE_K 가 기준 덱의 `*INCLUDE` 로 남긴 IGA 파일의 PID 를 세지 않아, FE 만 가져와도 같은 PID 가 둘 생김(rc 0, 알림 없음)
