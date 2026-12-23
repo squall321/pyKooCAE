@@ -27,8 +27,8 @@ KCR_BIN = os.environ.get("KCR_BIN")
 KCR_CMD = [KCR_BIN] if KCR_BIN else [sys.executable, str(ROOT / "KooChainRun")]
 # 🔴 러너의 LS-DYNA·KMM 뒤 정리(cleanup_after_exec)는 사용자의 squashfuse 를 모두 pkill·fuse 언마운트한다 — 계산 노드용이다.
 #    헤드 노드에서 돌리는 이 시험이 다른 세션의 컨테이너를 죽이지 않게 pkill·fusermount·findmnt 를 기록만 하는 가짜로(컨테이너 안도)
-SAFE_BIN = TMP / "safe_bin"
-SAFE_BIN.mkdir(parents=True, exist_ok=True)
+#    기록(<이름>.calls)은 이 실행만의 자리에(TMPDIR 아래, 없으면 TMP 아래) — 고정 자리면 같이 도는 다른 세션의 호출까지 센다(A264)
+SAFE_BIN = Path(tempfile.mkdtemp(prefix="kcr_stcx_safe_bin_", dir=os.environ.get("TMPDIR") or str(TMP)))
 for _n in ("pkill", "fusermount", "findmnt"):
     (SAFE_BIN / _n).write_text(f'#!/bin/bash\necho "$@" >> "{SAFE_BIN}/{_n}.calls"\nexit 0\n')
     os.chmod(SAFE_BIN / _n, 0o755)
