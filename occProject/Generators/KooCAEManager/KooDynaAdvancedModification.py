@@ -5870,6 +5870,14 @@ class KooDynaAdvancedModification:
                     removedNodeList[pid] = removedNodes
                     boundaryNodes.extend(addBDNodes)
 
+                # 댐퍼는 잘라 낸 경계(지운 요소와 남은 시편 요소가 함께 쓰는 절점)에만, 절점마다 하나 단다 — 질량 요소는 이어 붙은 물체가 아니라
+                # 세지 않는다. 예전엔 공에 걸친 요소마다 공 밖 절점을 담아, 자르지 않은 시편 둘레도 묶고 한 절점에 여러 개를 겹쳤다(미룬 일 B49)
+                n_overlap = len(boundaryNodes)
+                gone, kept = ({n.id for es in part_elems for e in es if e.type not in ("POINT", "POINT_NSET") for n in e.nodes}
+                              for part_elems in ([v.values() for v in removedElemList.values()],
+                                                 [self.dynaImporter.partManager.parts[pid].elementManager.elements.values() for pid in removedElemList]))
+                boundaryNodes = list({n.id: n for n in boundaryNodes if n.id in gone and n.id in kept}.values())
+
                 # 바깥 요소를 다 지운 뒤, 남은 요소 어디에도 안 쓰이는 후보 절점만 공용 절점표에서 지운다 — 파트마다 절점표를
                 # 통째로 바꿔 시편 파트가 둘 이상이면 시편 절점이 *NODE 에서 사라졌다(리뷰 G). 복원 루프는 지운 것만 되돌린다
                 usedNodeIds = {n.id for p in self.dynaImporter.partManager.parts.values()
@@ -5900,6 +5908,12 @@ class KooDynaAdvancedModification:
                 if not n_cut:
                     print(f"  DWI DampingSpring: 충격점 ({impactPoint[0]:g}, {impactPoint[1]:g}) 둘레 BoundaryDistance {stressWaveDistance:g} 밖에 "
                           f"시편 요소가 없어 아무것도 지우지 않았다 — 시편을 바꾸지 않아 다음 단계로 이어 갈 수 있다")
+                else:
+                    # 댐퍼 보 하나는 사용자가 적은 단면·길이 그대로다 — 겹친 수(요소 나눔에서 나온 우연)를 단면에 옮겨 싣지 않는다
+                    print(f"  DWI DampingSpring: 잘라 낸 경계의 절점 {len(boundaryNodes)}개에 댐퍼 보를 하나씩 단다"
+                          + (f" — 하나의 축 강성 E·폭·높이/길이 = {EDamp * dimensionDamper[0] * dimensionDamper[1] / offsetDampingDistance:.4g}"
+                             if matIDDamp == 0 and offsetDampingDistance > 0 else "")
+                          + f"(2026-12-23 전에는 자르지 않은 둘레까지 요소마다 겹쳐 {n_overlap}개였다 — 그만큼 단단하던 것과 맞추려면 YoungsModulusDamper 로)")
                 
                                           
             else:

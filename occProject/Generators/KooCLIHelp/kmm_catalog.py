@@ -454,7 +454,7 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
          K("Type", "Sphere|Cylinder", "Sphere", "충격추 형상"),
          K("Dimension", "실수 리스트", "0.008", "Sphere: 반지름. Cylinder 5값(2단): r,외곽r,앞높이,뒤높이,뒤r / 7값(3단): r,외곽r,앞높이,중간r,중간높이,뒤r,뒤높이"),
          K("MeshSize", "실수", "0.001 (치수/0.001 > 100 이면 치수/8)", "충격추 요소 크기 — 단위계에 맞게 지정 권장"),
-         K("DimensionDamper", "실수 리스트", "단위계별 (ton-mm-s 1,1,1 / SI 0.001×3)", "댐퍼 보 [폭, 높이, 길이]. 댐퍼 보는 BoundaryDistance(없으면 StressWaveVelocity×TFinal×DistanceMargin)가 0 이 아닐 때 경계 절점마다 생긴다"),
+         K("DimensionDamper", "실수 리스트", "단위계별 (ton-mm-s 1,1,1 / SI 0.001×3)", "댐퍼 보 [폭, 높이, 길이]. 댐퍼 보는 BoundaryDistance(없으면 StressWaveVelocity×TFinal×DistanceMargin)가 0 이 아닐 때 잘라 낸 경계(지운 요소와 남은 시편 요소가 함께 쓰는 절점)에만 절점마다 하나씩 생긴다 — 자르지 않은 시편 둘레에는 달지 않고, 아무것도 자르지 않으면 없다. 감쇠가 아니라 탄성 보다: 하나의 축 강성 = YoungsModulusDamper×폭×높이/길이. 2026-12-23 전에는 공에 걸친 요소마다 겹쳐 달아(솔리드 자른 면 속 절점 4개, 셸 2개) 합 강성이 그만큼 컸다 — 예전 결과와 맞추려면 YoungsModulusDamper 를 대략 로그의 예전 개수/지금 개수 배로"),
          K("DensityImpactor / YoungsModulusImpactor / PoissonRatioImpactor", "실수", "단위계별 (ton-mm-s 7.8e-9 / 2.07e5 / 0.3, SI 7800 / 2.07e11 / 0.3)", "충격추 본체(실린더의 뒤 단) 재질. 단위계는 Gravity 키, 없으면 모델 재질 밀도로 판정 (GenerationMode,Part 는 늘 ton-mm-s 값)"),
          K("...ImpactorFront / ...ImpactorMid", "실수", "본체와 같음", "실린더 앞 단·중간 단 재질 (Density/YoungsModulus/PoissonRatio 접두)"),
          K("MaterialIDImpactor[Front|Mid]", "정수", "0", "0 이면 새 재질 생성, 아니면 기존 MID 재사용"),

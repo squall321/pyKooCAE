@@ -32,7 +32,7 @@ KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid
 | `GenerationMode` | 생성 방식: `DampingSpring`/`OutsideRigidElement`/`OutsideRigidPart`/`Part` | `DampingSpring` | KooMeshModifier.py:1247, 1066-1068 |
 | `Type` | 충격추 형상: `Sphere` / `Cylinder` | `Sphere` | KooMeshModifier.py:1463-1466 / AdvMod:3705-3708 |
 | `Dimension` | 형상 치수. Sphere=`[radius]`. Cylinder 2단=`[r,outerR,hFront,hBack,backR]`(5값), 3단=`[r,outerR,hFront,midR,hMid,backR,hBack]`(7값) | `[0.008]` | KooMeshModifier.py:1474-1490 / AdvMod:4069-4096 |
-| `DimensionDamper` | 댐퍼(beam) 단면 `[width, height, offset]` | 모델 단위계(재질 밀도 판정)별 — ton-mm-s `[1,1,1]` mm, 그 밖 `[0.001,0.001,0.001]` m | KooMeshModifier.py:1467-1473 / AdvMod `_DwiFallbacks` |
+| `DimensionDamper` | 댐퍼(탄성 beam) 단면 `[폭, 높이, 길이]`. 잘라 낸 경계(지운 요소와 남은 시편 요소가 함께 쓰는 절점)에만 절점마다 하나(미룬 일 B49 — 아래 5절) | 모델 단위계(재질 밀도 판정)별 — ton-mm-s `[1,1,1]` mm, 그 밖 `[0.001,0.001,0.001]` m | KooMeshModifier.py:1467-1473 / AdvMod `_DwiFallbacks` |
 | `MeshSize` | 충격추 테트라 메시 크기 | `0.001` | KooMeshModifier.py:1497-1500 / AdvMod:3715-3718 |
 | `LocationX` / `LocationY` | 충격 위치 X/Y 좌표 리스트(DOE, 원래 모델 좌표). 입력 덱에 원점 이동 표지(`*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` — 앞 단계 DROP 이 모델을 원점 가운데로 옮긴 양, DTI 가 적는다)가 있으면 그만큼 옮겨 친다(미룬 일 A148 — 예전엔 DROP → IMPACT 체인에서 KCR 이 원래 model_file bbox 로 만든 위치가 다른 자리·시편 밖을 쳤다). 옮긴 양만 맞추고 DTI 원복(MovetoOriginAutomatic) 회전은 보정하지 않는다 | `[0.0]` | KooMeshModifier.py:1389-1402 / AdvMod:3610-3617 |
 | `Height` | 낙하 높이 리스트(위치와 1:1). 자유낙하 속도 √(2gh) 를 InitialVelocity 에 더한다 — g 는 `Gravity` > 재질 밀도 판정 > (판정 불가일 때만) 옛 추정 | `[0.5]` | KooMeshModifier.py:1403-1409 / `_ResolveFallGravity` |
@@ -192,6 +192,12 @@ OffsetDistance,0.00001
 ## 5. 주의사항 · 한계
 
 - **충격체 사면체 메시가 안 나오면 종료 코드 1(2026-12-13, 미룬 일 B42 — 사용자 결정 rc 1)**: 충격체(뒤·앞·가운데 단)의 사면체 메시는 `KooPart.GenerateTetraMeshfromShape` 가 gmsh 로 만든다. gmsh 가 메시를 만들지 못하면 쓴 gmsh·종료 상태·메시 파일·`-version` 진단(🔴) 뒤 임시 파일을 지우고 종료 코드 1 로 멈춘다 — 덱(`<입력>_dwit.k`·Run 폴더 `DropWeightImpactTestSet.k`)을 쓰지 않는다. 예전엔 진단만 내고 요소 없는 충격체가 든 덱을 rc 0 으로 썼다(A120 에서 진단을 더했고 끝 코드는 B42 결정을 기다렸다). 메시가 나오는 경로는 바이트 그대로다. 시험 `tests/test_pre_deferred_m13.py` b42·`tests/test_pre_deferred_r6.py` a120.
+- **경계 댐퍼 — 잘라 낸 경계에만, 절점마다 하나(2026-12-23, 미룬 일 B49)**: `DampingSpring` 이 `BoundaryDistance` 공 밖 요소를 지우면, 지운 요소와 남은
+  시편 요소가 함께 쓰는 절점(파트가 달라도, 질량 요소는 빼고)마다 바깥쪽으로 댐퍼 보 하나를 달고 그 끝을 6자유도 고정한다. 아무것도 지우지 않으면 댐퍼·고정 끝이
+  없다. 예전엔 공에 걸친 요소마다 그 공 밖 절점에 달아, 자르지 않은 시편 둘레(자유 끝)까지 고정 끝에 묶였고 한 절점에 요소 수만큼(솔리드 자른 면 속 절점 4개, 셸 2개)
+  겹쳤다. 댐퍼 하나의 단면은 사용자가 적은 `DimensionDamper` 그대로다 — 겹친 수는 요소 나눔에서 나온 우연이라 단면에 옮겨 싣지 않는다. 이름은 댐퍼지만 감쇠 상수가 없는
+  탄성 보라 하나의 축 강성은 k = E·폭·높이/길이, 경계 합은 (절점 수)·k 다. 예: 3×3 셸 판 가운데·공 0.6·E 1000·0.1×0.1×1.0 이면 k = 10, 12절점 합 120(예전 20개 합 200),
+  예전 결과와 맞추려면 `YoungsModulusDamper` 를 대략 로그에 적힌 예전 개수/지금 개수 배로 준다(예전 개수에는 자르지 않은 둘레 것도 들어 있다).
 - **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **g 단위계 판정**: 낙하속도 환산의 g 는 `Gravity` 키 > 모델 재질 밀도 판정(ton-mm-s → 9810, kg-m-s → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 9810)을 쓴다 — kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것(2026-09-17 `b77f95d7`, 도움말 `--help units`).
 - `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1389-1430`).

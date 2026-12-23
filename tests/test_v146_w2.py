@@ -7,6 +7,8 @@ LS-DYNA 는 부르지 않는다 — dynain 은 앞 단계 덱의 절점에 아�
   [B47] DYNAIN_TO_INITIAL 원복은 모델 상자 구석에 가까운 절점 셋으로 맞췄다 — 바닥판 낙하에서는 그 셋이 모두 바닥판 절점이라 시편이 떨어지고
         돈 자리 그대로 다음 단계로 갔고, 바닥이 강체벽이면 절점만 돌아오고 초기 응력은 앞 단계 끝 방향 그대로였다 → 시편 절점 모두의 최소제곱
         강체 맞춤으로 되돌리고, 전체 좌표계 응력·변형률도 같은 회전으로 돌린다. 돌리지 못하는 것(이력 변수 등)은 알린다
+  [B49] DROP_WEIGHT_IMPACT_TEST DampingSpring 의 댐퍼 보를 공에 걸친 요소마다 공 밖 절점에 달아, 자르지 않은 시편 둘레가 고정 끝에 묶이고 한
+        절점에 여러 개가 겹쳤다 → 잘라 낸 경계(지운 요소와 남은 요소가 함께 쓰는 절점)에만, 절점마다 하나
 """
 import math
 import sys
@@ -17,6 +19,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_v131_review as R   # noqa: E402 — KMM 실행·덱 조각·출력 읽기(KMM_GEN·KMM_BIN 도 이 모듈이 읽는다)
 import test_cumulative_chain as C   # noqa: E402 — DTI 실행·Run 폴더 읽기·DWI 옵션을 같이 쓴다
+import test_pre_deferred_f3 as F3   # noqa: E402 — 솔리드 판
 
 FAILS = []
 f10 = R.f10
@@ -317,9 +320,93 @@ def b47():
     b47_chain()
 
 
+# ── [B49] DWI 경계 댐퍼 ─────────────────────────────────────────────────────────────────────────────────────────────
+def dwi(tag, model, x, y, extra="", imp=None, mode="DampingSpring"):
+    """충격 덱 하나 — (rc, 로그, [위치마다 DropWeightImpactTestSet.k])."""
+    o = C.dwi_opt(mode, imp or C.IMPS[0][1], extra).replace("LocationX,1.5\nLocationY,1.5\n", f"LocationX,{x}\nLocationY,{y}\n")
+    if "," in str(x):   # 위치가 여럿이면 위치별 값도 그 수만큼
+        n = str(x).count(",") + 1
+        o = "\n".join(",".join([k] + [v] * n) if k in ("Height", "InitialVelocityX", "InitialVelocityY", "InitialVelocityZ") else ln
+                      for ln in o.splitlines() for k, _, v in [ln.partition(",")]) + "\n"
+    d, rc, log = R.run(tag, {"model.k": model}, o)
+    return rc, log, [t for _, t, _ in C.runs_of(d, "DropWeightImpactTestSet.k")]
+
+
+def bodies(t):
+    """{EID: 절점들} — 셸·솔리드(시편 번호만 쓰려고 부르는 쪽이 거른다)."""
+    return {(kw, e): [n for n in v[0][1] if n] for kw in ("*ELEMENT_SHELL", "*ELEMENT_SOLID") for e, v in R.elements(t, kw).items() if e > 0}
+
+
+def dampers(t):
+    """댐퍼 보의 (경계 절점, 고정 끝 절점) 목록."""
+    return [(v[0][1][0], v[0][1][1]) for e, v in sorted(R.elements(t, "*ELEMENT_BEAM").items()) if e > 0]
+
+
+def cut_nodes(model, t):
+    """잘라 낸 경계의 정답 — 입력 덱 요소 가운데 출력에 없는 것과 남은 것이 함께 쓰는 절점. 반환: (정답 절점, 지운 요소 수)."""
+    a, b = bodies(model), bodies(t)
+    kept, gone = {n for e in a if e in b for n in a[e]}, {n for e in a if e not in b for n in a[e]}
+    return kept & gone, len([e for e in a if e not in b])
+
+
+DAMP = "DimensionDamper,0.1,0.1,1.0\nYoungsModulusDamper,1000\n"
+
+
+def b49():
+    print("[B49] DampingSpring — 댐퍼 보는 잘라 낸 경계에만, 절점마다 하나")
+    # 손셈 — 3×3 판, 가운데, 공 0.6: 구석 요소 넷이 잘리고 남은 다섯(더하기 꼴)과 함께 쓰는 절점은 판 네 모서리 끝을 뺀 12개
+    rc, log, ts = dwi("b49_plate", C.PLATE, 1.5, 1.5, DAMP + "BoundaryDistance,0.6\n")
+    t = ts[0] if ts else ""
+    d = dampers(t)
+    want, n = cut_nodes(C.PLATE, t)
+    check("[B49] 3×3 판·공 0.6: 잘린 요소 4, 댐퍼는 손셈 12절점에 하나씩(예전엔 요소마다 겹쳐 20개)",
+          rc == 0 and n == 4 and want == set(range(1, 17)) - {1, 4, 13, 16} and sorted(a for a, _ in d) == sorted(want), f"rc {rc} 자름 {n} 댐퍼 {d}")
+    sec = [R.floats(x, 10)[:4] for _, b in R.kw_blocks(t, "*SECTION_BEAM_TITLE") + R.kw_blocks(t, "*SECTION_BEAM") for x in b[-1:]]
+    check("[B49] 댐퍼 하나는 적은 단면(0.1×0.1) 그대로 — 축 강성 E·폭·높이/길이 = 10, 경계 합 12×10 = 120(예전 20×10 = 200), 로그에 개수·강성",
+          [0.1] * 4 in sec and "절점 12개에 댐퍼 보를 하나씩" in log and "= 10(" in log and "겹쳐 20개였다" in log, f"{sec} " + log[-600:])
+    nd = R.nodes(t)
+    c = np.array([1.5, 1.5, 0.0])
+    ok = all(a in nd and b in nd and np.allclose(np.array(nd[b]) - nd[a], (np.array(nd[a]) - c) / np.linalg.norm(np.array(nd[a]) - c), atol=2e-6) for a, b in d)
+    check("[B49] 댐퍼 방향·길이는 예전 그대로(충격점에서 바깥쪽, 길이 1)", bool(d) and ok, d)
+    sets = [{n for x in b[2 if kw.endswith("_TITLE") else 1:] for n in R.ints(x, 10)} for kw, b in C.blocks_like(t, "*SET_NODE")]
+    spc = R.try_(lambda: [R.ints(b[-1], 10)[0] for _, b in C.blocks_like(t, "*BOUNDARY_SPC_SET")], [])
+    check("[B49] 고정 끝 셋(SPC)은 댐퍼 바깥 끝 12개", len(spc) == 1 and any(s - {0} == {b for _, b in d} for s in sets), f"{spc} {sets}")
+    # 자르지 않은 판 — 공 1.2 는 구석 요소에도 닿아 아무것도 지우지 않는다. 예전엔 둘레 절점을 고정 끝에 묶었다
+    rc, log, ts = dwi("b49_uncut", C.PLATE, 1.5, 1.5, DAMP + "BoundaryDistance,1.2\n")
+    t = ts[0] if ts else ""
+    check("[B49] 공이 판 모든 요소에 닿아 자르지 않음(공 1.2, 둘레 절점은 공 밖): 댐퍼·절점 셋·SPC 가 없다(예전엔 자르지 않은 둘레를 묶었다)",
+          rc == 0 and cut_nodes(C.PLATE, t) == (set(), 0) and dampers(t) == [] and not C.blocks_like(t, "*BOUNDARY_SPC_SET")
+          and not C.blocks_like(t, "*SET_NODE"), f"rc {rc} {dampers(t)}")
+    # 솔리드 판 가장자리 — 판 둘레(x = 0)에는 달지 않고 자른 면에만
+    block = F3.hexblock(5, 5)
+    rc, log, ts = dwi("b49_block", block, 0.5, 2.5, DAMP + "BoundaryDistance,1.6\n")
+    t = ts[0] if ts else ""
+    want, n = cut_nodes(block, t)
+    d = [a for a, _ in dampers(t)]
+    kept = {m for e, v in bodies(t).items() if e in bodies(block) for m in v}
+    free = {m for m in kept - want if math.dist(R.nodes(block)[m], (0.5, 2.5, 1.0)) > 1.6}
+    check("[B49] 5×5 솔리드 판 가장자리 가까이(0.5, 2.5)·공 1.6: 댐퍼는 자른 면 절점에 하나씩, 공 밖이어도 자르지 않은 절점에는 없다",
+          rc == 0 and 0 < n < 25 and bool(free) and len(d) == len(set(d)) and set(d) == want, f"rc {rc} 자름 {n} 댐퍼 {sorted(d)} 정답 {sorted(want)} 둘레 {free}")
+    # 파트 경계에서 잘린다 — 남은 파트와 지운 파트가 함께 쓰는 절점(파트마다 따로 세면 놓친다). 가장자리 질량 요소는 경계가 아니다
+    two = (C.PLATE.replace(C.QUADS, "".join(ln[:8] + f"{2:8d}" + ln[16:] + "\n" if k % 3 == 2 else ln + "\n" for k, ln in enumerate(C.QUADS.splitlines())))
+           .replace("*END\n", R.part(2, 1, 1, "right") + "*ELEMENT_MASS\n" + f"{900:8d}{1:8d}{1e-6:16.6e}\n" + "*END\n"))
+    rc, log, ts = dwi("b49_two", two, 0.5, 1.5, DAMP + "BoundaryDistance,1.4\n")
+    t = ts[0] if ts else ""
+    d = sorted(a for a, _ in dampers(t))
+    check("[B49] 옆 파트가 통째로 잘림(x ≥ 2) + 판 구석 질량 요소: 두 파트가 함께 쓰는 절점 3·7·11·15 에만 하나씩",
+          rc == 0 and cut_nodes(two, t) == ({3, 7, 11, 15}, 3) and d == [3, 7, 11, 15], f"rc {rc} {cut_nodes(two, t)} {d}")
+    # 충격점 둘 — 둘째 덱은 그 자리 하나만 친 덱과 같은 댐퍼
+    rc, _, ts = dwi("b49_multi", C.PLATE, "1.5,0.5", "1.5,0.5", DAMP + "BoundaryDistance,0.6\n")
+    rc1, _, t1 = dwi("b49_one", C.PLATE, 0.5, 0.5, DAMP + "BoundaryDistance,0.6\n")
+    got = sorted(sorted(a for a, _ in dampers(t)) for t in ts)
+    ref = sorted([sorted(set(range(1, 17)) - {1, 4, 13, 16}), sorted(a for a, _ in dampers(t1[0]))]) if t1 else []
+    check("[B49] 충격점 둘: 위치마다 그 자리의 잘라 낸 경계에 하나씩(둘째 위치가 하나만 친 덱과 같다)",
+          rc == 0 and rc1 == 0 and got == ref and all(len(set(g)) == len(g) for g in got), f"rc {rc}/{rc1} {got} {ref}")
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("b47", b47),):
+    for name, fn in (("b47", b47), ("b49", b49)):
         if not only or name in only:
             fn()
     print()

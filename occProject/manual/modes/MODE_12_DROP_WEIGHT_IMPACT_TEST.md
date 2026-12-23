@@ -86,7 +86,7 @@ KooMeshModifier.ImportOption()
 | Dimension | List[float] | 치수 | [0.008] |
 | MeshSize | float | 임팩터 메시 크기 | 0.001 |
 | **댐퍼 설정** |
-| DimensionDamper | List[float] | 댐퍼 치수 [폭, 높이, 길이] | [0.001,0.001,0.001] |
+| DimensionDamper | List[float] | 댐퍼(탄성 보) 치수 [폭, 높이, 길이] — 잘라 낸 경계 절점마다 하나 | [0.001,0.001,0.001] |
 | **초기 조건** |
 | InitialVelocityX | List[float] | X방향 속도들 | [0.0] |
 | InitialVelocityY | List[float] | Y방향 속도들 | [0.0] |
