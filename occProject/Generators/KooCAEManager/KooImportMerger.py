@@ -64,18 +64,18 @@ def import_merge_k(simGenerator, option):
     offsets = _compute_offsets(dynaImporter, new_importer)
     from KooCAEManager.KooIGAMerge import IGAMerge
     iga = IGAMerge(dynaImporter, new_importer, base_path)
-    if not iga.prepare(offsets):   # IGA 카드가 없거나 옮길 수 없다 — 오프셋·나머지 병합은 예전 그대로(미룬 일 A225)
-        iga = None
+    iga.widen(offsets)   # 기준 덱이 *INCLUDE 로 남긴 파일이 있으면 그 번호도 넘게(미룬 일 A284)
+    moving = iga.prepare(offsets)   # False = IGA 카드가 없거나 옮길 수 없다(미룬 일 A225)
     print(f"[IMPORT_MERGE_K] Offset (기존 maxID 기준): {offsets}")
 
     # 3. 새 매니저들에 OffsetID 적용 (MAT/EOS/HG는 offset 안 함)
     _apply_offsets(new_importer, offsets)
-    if iga is not None:
+    if moving:
         iga.shift_parts(offsets)
-        iga.drop_known(_CONFLICTS)
+    iga.drop_known(_CONFLICTS)
 
     # 4. MAT/EOS/HG: 기존에 없는 ID만 추가 (병합)
-    raw_from = iga.full if iga is not None and iga.full is not None else dynaImporter
+    raw_from = iga.full if iga.full is not None else dynaImporter
     n_added_mat = _merge_materials(dynaImporter.matManager, new_importer.matManager,
                                    _raw_ids(raw_from, "MAT_", RAW_MAT_NOT_MID),
                                    _raw_ids(raw_from, "EOS_"), _used_mids(new_importer))
@@ -83,7 +83,7 @@ def import_merge_k(simGenerator, option):
 
     # 5. 나머지 매니저 병합(번호를 민 것만 — _merge_managers). 옮기거나 따로 알린 키워드를 돌려받는다(미룬 일 A34)
     handled = _merge_managers(dynaImporter, new_importer, offsets)
-    if iga is not None:
+    if moving:
         iga.move(offsets, handled)
 
     # 6. 최종 maxID 동기화

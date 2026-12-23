@@ -14,6 +14,8 @@
   [A242] KAM *PCB 피처(ODB++ features)의 뜻 — ① 호(OC)를 꼭짓점·중심을 곧게 이은 현으로 만들었다 → 원호 ② L·A 줄은 외곽이 아니라 심볼 폭의
          획이라(ODB++ 8.1 — 외곽은 profile 의 면) 채우지 않는다. A 줄 하나가 삼각형 솔리드가 되던 것·솔리드가 하나도 없는데 종료 0 이던 것만
          고침 ③ 음극 면(S N)도 솔리드로 냈다 → 앞선 면만 지운다 ④ 한 블록에 같은 키가 두 번이면 뒤 블록 값이 밀렸다 → 🔴 종료 1 ⑤ \\G 경고
+  [A284] IMPORT_MERGE_K 가 기준 덱이 *INCLUDE 로 남긴 파일(IGA 자동 보존·*PreserveIncludes)의 번호를 세지 않아, FE 만 가져와도 같은 PID·NID·EID·
+         SECID·셋 번호가 두 벌이었다(rc 0) → 펼쳐 읽어 그 번호도 넘게 민다. 남긴 파일이 없는 덱은 그대로다
   [A285] KAM 이 거울 놓인 ArrayPCB 와 부품(아랫면 부품은 늘 거울)의 호를 덱 방향 그대로 돌려, 볼록 모서리가 파이고 파인 자리가 나왔다(rc 0)
          → 거울이면 도는 방향도 뒤집는다. 판정은 부피다(거울·회전으로 바뀌지 않는다)
   [A286] KAM *PCB 가 같은 면의 구멍을 모든 섬에서 빼, 구멍 안에 든 섬까지 지웠다 → 구멍보다 작은 섬은 뚫지 않는다. 끝점이 OB 와 다른 선 윤곽은
@@ -865,7 +867,101 @@ def test_a287():
           and "Traceback" not in out and not list(d.glob("*.st*p")), f"rc={rc} " + out[-400:])
 
 
-TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A285": test_a285, "A286": test_a286, "A287": test_a287}
+# ── [A284] 기준 덱이 *INCLUDE 로 남긴 파일의 번호 ─────────────────────────────────────────────────────────────────────
+def census(*texts):
+    """덱 글들의 정의 번호 → {종류: 차례대로의 번호 목록}. 절점·요소는 줄마다, 나머지는 블록마다(제목 줄을 건너뛰고 카드 1 첫 칸)."""
+    kinds = (("SECTION_", "SECID"), ("MAT_", "MID"), ("HOURGLASS", "HGID"), ("SET_NODE", "NSID"), ("SET_PART", "PSID"), ("SET_SEGMENT", "SSID"),
+             ("SET_SOLID", "SET_SOLID"), ("DEFINE_COORDINATE_SYSTEM", "CID"), ("DEFINE_CURVE", "LCID"), ("IGA_SOLID", "IGA_SOLID"))
+    out = {}
+    for text in texts:
+        kw, rows = None, []
+        for ln in text.splitlines() + ["*END"]:
+            if not ln.startswith("*"):
+                if not ln.startswith("$") and ln.strip():
+                    rows.append(ln)
+                continue
+            if kw == "NODE":
+                out.setdefault("NID", []).extend(int(r[:8]) for r in rows)
+            elif kw == "ELEMENT_SOLID":
+                out.setdefault("EID", []).extend(int(r[:8]) for r in rows)
+            elif kw == "PART":
+                out.setdefault("PID", []).extend(int(r[:10]) for r in rows[1::2])
+            for pre, kind in kinds:
+                if kw and rows and kw.startswith(pre):
+                    out.setdefault(kind, []).append(int(float(rows[1 if kw.endswith(("_TITLE", "_ID")) else 0][:10])))
+            kw, rows = ln.split()[0][1:], []
+    return out
+
+
+def fe_model(b, dx, mid, rho="7.85E-09", extra=""):
+    """번호를 모두 b 부터 매긴 육면체 하나 + 절점·파트·세그먼트·솔리드 셋(재질만 mid)."""
+    return (R.node_block({b + k: (x + dx, y, z) for k, (x, y, z) in enumerate(R.CUBE)}) + "*ELEMENT_SOLID\n" + R.hex_row(b, b, b) + R.part(b, b, mid)
+            + "*SECTION_SOLID\n" + f10(b, 1) + "*MAT_ELASTIC\n" + f10(mid, rho, 210000.0, 0.3)
+            + "*SET_NODE_LIST\n" + f10(b) + f10(b, b + 1) + "*SET_PART_LIST\n" + f10(b) + f10(b) + "*SET_SEGMENT\n" + f10(b) + f10(b, b + 1, b + 2, b + 3)
+            + "*SET_SOLID\n" + f10(b) + f10(b) + extra)
+
+
+def test_a284():
+    print("[A284] IMPORT_MERGE_K — 기준 덱이 *INCLUDE 로 남긴 파일(IGA 자동 보존·*PreserveIncludes)의 번호와도 겹치지 않는다")
+    keep_opt = R.IMO.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode")
+    dup = lambda c: {k: sorted({i for i in v if v.count(i) > 1}) for k, v in c.items() if len(set(v)) < len(v)}   # noqa: E731
+
+    def run(name, files, opt=R.IMO):
+        d, rc, log = R.run(name, files, opt)
+        return rc, log, R.read(d, "base_imported.k")
+
+    # 1. IGA 자동 보존 — 가져온 덱은 FE 뿐
+    old = K + iga_shell(3, 1, 50.0, n0=9, tag="old_sh") + iga_solid(2, 200, 70.0, tag="old_so") + "*END\n"
+    rc, log, t = run("a284_iga", {"base.k": R.cube_deck("*INCLUDE\nold.k\n"), "old.k": old, "imp.k": R.cube_deck()})
+    c = census(t, old)
+    check("[A284] 남긴 IGA 파일(PID·SECID 2·3, 절점 9~12) + FE 가져오기 — 종료 0, 겹치는 번호 없음, 파트 1·2·3 뒤의 4",
+          rc == 0 and R.no_tb(log) and "old.k" in t and not dup(c) and census(t)["PID"] == [1, 4] and len(census(t)["NID"]) == 16, f"rc={rc} {dup(c)} {c} " + log[-300:])
+    check("[A284]   가져온 요소는 가져온 파트·절점을 가리킨다", [e[0][0] for k, e in sorted(R.elements(t).items())] == [1, 4]
+          and set(R.elements(t).get(2, [(0, [])])[0][1]) == set(range(13, 21)), str(R.elements(t)))
+
+    # 2. *PreserveIncludes 로 남긴 FE 파일 — 절점·요소·파트·단면·셋까지
+    kept = K + fe_model(101, 10.0, 7) + "*END\n"
+    imp = K + fe_model(101, 20.0, 8) + "*END\n"
+    rc, log, t = run("a284_fe", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": kept, "imp.k": imp}, keep_opt)
+    c, got = census(t, kept), census(t)
+    check("[A284] 남긴 FE 파일과 번호가 모두 같은 덱 — 종료 0, NID·EID·PID·SECID·NSID·PSID·SSID·SET_SOLID 어느 것도 겹치지 않는다", rc == 0 and R.no_tb(log)
+          and not dup(c) and all(len(c[k]) == n for k, n in (("PID", 3), ("NID", 24), ("EID", 3), ("SECID", 3), ("NSID", 2), ("PSID", 2), ("SSID", 2),
+                                                             ("SET_SOLID", 2), ("MID", 3))), f"rc={rc} {dup(c)} {c} " + log[-300:])
+    check("[A284]   남긴 파일 이름을 말한다", "기준 덱이 *INCLUDE 로 남긴 파일의 번호도 넘게 민다: keep.k" in log, log[-300:])
+    small = K + fe_model(1, 10.0, 7) + "*END\n"
+    base = K + fe_model(101, 0.0, 1) + "*INCLUDE\nkeep.k\n*END\n"
+    rc, log, t = run("a284_small", {"base.k": base, "keep.k": small, "imp.k": imp}, keep_opt)
+    check("[A284] 남긴 파일의 번호가 본 파일보다 작으면 미는 양은 예전 그대로", rc == 0 and census(t)["PID"] == [101, 202] and not dup(census(t, small)),
+          f"rc={rc} {census(t)}")
+
+    # 3. 번호를 보존하는 정의(재질·좌표계) — 같으면 한 벌, 다르면 번호 충돌
+    csys = "*DEFINE_COORDINATE_SYSTEM\n" + f10(5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0) + f10(0.0, 1.0, 0.0)
+    kept = K + fe_model(101, 10.0, 7, extra=csys) + "*END\n"
+    rc, log, t = run("a284_same", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": kept, "imp.k": K + fe_model(101, 20.0, 7, extra=csys) + "*END\n"}, keep_opt)
+    c = census(t, kept)
+    check("[A284] 남긴 파일에 있는 같은 재질 MID 7·좌표계 CID 5 는 다시 더하지 않는다 — 종료 0", rc == 0 and not dup(c) and sorted(c["MID"]) == [1, 7] and c["CID"] == [5],
+          f"rc={rc} {c} " + log[-300:])
+    rc, log, t = run("a284_diff", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": kept, "imp.k": K + fe_model(101, 20.0, 7, rho="1.00E-09") + "*END\n"}, keep_opt)
+    check("[A284] 같은 MID 7 인데 내용이 다르면 번호 충돌 🔴 — 종료 3, 재질은 남긴 파일 것 하나", rc == 3 and not dup(census(t, kept))
+          and "재질 MID 7(기준 덱이 *INCLUDE 로 남긴 파일)" in log, f"rc={rc} {census(t, kept)} " + log[-300:])
+
+    # 4. 없는 인클루드 — 종료 코드는 예전 약속(A15)대로 두고, 있는 것은 센다
+    rc, log, t = run("a284_gone", {"base.k": R.cube_deck("*INCLUDE\ngone.k\n"), "imp.k": R.cube_deck()})
+    check("[A284] 남긴 파일이 없으면 🔴 로 말하고 예전처럼 민다(종료 0)", rc == 0 and census(t)["PID"] == [1, 2] and "gone.k 파일이 없어 그 안의 번호를 셀 수 없다" in log,
+          f"rc={rc} {census(t)} " + log[-300:])
+    rc, log, t = run("a284_gone2", {"base.k": R.cube_deck("*INCLUDE\ngone.k\n*INCLUDE\nkeep.k\n"), "keep.k": kept, "imp.k": imp}, keep_opt)
+    check("[A284] 하나는 없고 하나는 있으면 있는 것의 번호를 넘는다", rc == 0 and not dup(census(t, kept)) and "gone.k 파일이 없어" in log, f"rc={rc} {dup(census(t, kept))}")
+
+    rc, log, t = run("a284_bad", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": K + "*ELEMENT_SOLID\n      zz       1       1\n*END\n", "imp.k": imp}, keep_opt)
+    check("[A284] KMM 이 읽지 못하는 남긴 파일 — 번호를 셀 수 없다고 🔴 · 종료 3 · 출력은 나온다", rc == 3 and R.no_tb(log) and "펼쳐 읽지 못해 그 안의 번호를 셀 수 없다" in log
+          and census(t)["PID"] == [1, 102], f"rc={rc} " + log[-300:])
+
+    # 5. 남긴 파일이 없는 덱 — 오프셋·알림이 예전 그대로
+    rc, log, t = run("a284_none", {"base.k": R.cube_deck(), "imp.k": R.cube_deck()})
+    check("[A284] 남긴 인클루드가 없으면 그대로 — 파트 1·2, 새 알림 없음", rc == 0 and census(t)["PID"] == [1, 2] and "남긴 파일" not in log, f"rc={rc} " + log[-300:])
+
+
+TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A284": test_a284, "A285": test_a285, "A286": test_a286, "A287": test_a287}
 
 
 def main():

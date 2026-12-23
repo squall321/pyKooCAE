@@ -151,16 +151,9 @@ def _scan_base(importers):
     return top, any_iga, whole, idfne
 
 
-def _reread_base(base, path):
-    """기준 덱에 *INCLUDE 로 남긴 파일(IGA 자동 보존·*PreserveIncludes)이 있으면 모두 펼쳐 따로 다시 읽은 임포터, 없으면 None. 남긴 파일 안의
-    번호는 기준 덱 최댓값에 들어 있지 않아, 그대로 밀면 그 파일의 파트·패치와 겹친다. 읽는 동안의 알림·소실 장부는 이 덱의 판정에 섞지 않는다."""
-    dm = base.dynaManager
-    kept = getattr(dm, "_include_passthrough_data", None) or []
-    if not kept:
-        return None
-    gone = [os.path.basename(e.get("file", "")) for e in kept if e.get("missing")]
-    if gone:
-        raise _Unknown(f"기준 덱의 *INCLUDE {', '.join(gone)} 파일이 없어 그 안의 번호를 셀 수 없다")
+def _reread_base(path):
+    """기준 덱을 *INCLUDE 로 남긴 파일(IGA 자동 보존·*PreserveIncludes)까지 모두 펼쳐 따로 다시 읽은 임포터. 남긴 파일 안의 번호는 기준 덱
+    최댓값에 들어 있지 않아, 그대로 밀면 그 파일의 파트·패치와 겹친다. 읽는 동안의 알림·소실 장부는 이 덱의 판정에 섞지 않는다."""
     from KooCAEManager import KooElement as KE
     from KooCAEManager.KooImportMerger import _build_new_importer
     from KooCAEManager.KooMeshImporter import keep_i10_class_defaults
@@ -186,16 +179,40 @@ def _reread_base(base, path):
 
 
 class IGAMerge:
-    """가져온 덱의 IGA 카드 한 벌. prepare 가 오프셋을 넓히고 옮길 블록을 모두 만들어 둔 뒤(하나라도 안 되면 아무것도 옮기지 않는다)
-    shift_parts·move 가 옮긴다."""
+    """가져온 덱의 IGA 카드 한 벌. widen 이 기준 덱에 *INCLUDE 로 남은 파일의 번호까지 오프셋을 넓히고(IGA 카드가 없는 덱도), prepare 가 IGA 번호를
+    더해 옮길 블록을 모두 만들어 둔 뒤(하나라도 안 되면 아무것도 옮기지 않는다) shift_parts·move 가 옮긴다."""
 
     def __init__(self, base, new, path):
         self.base, self.new, self.path, self.full = base, new, path, None   # path = 기준 덱 파일, full = 인클루드를 모두 펼쳐 다시 읽은 기준 덱
-        self.moved, self.sections, self.same = [], set(), set()
+        self.moved, self.sections, self.same, self.ready, self.blind = [], set(), set(), False, None
         self.names = sorted({kw for kw, *_ in _blocks(new)})
 
+    def widen(self, off):
+        """기준 덱이 *INCLUDE 로 남긴 파일이 있으면 그 안의 번호도 넘게 오프셋을 넓힌다. 예전엔 본 파일만 세어, FE 만 가져와도 남긴 파일과 같은
+        PID·NID·EID·SECID·셋 번호가 두 벌이었다(rc 0, 미룬 일 A284). 남긴 파일이 없으면 off 를 건드리지 않는다. 셀 수 없는 까닭은 self.blind."""
+        from KooCAEManager.KooElement import note_content_loss
+        from KooCAEManager.KooImportMerger import _compute_offsets
+        kept = getattr(self.base.dynaManager, "_include_passthrough_data", None) or []
+        gone = [os.path.basename(e.get("file", "")) for e in kept if e.get("missing")]
+        if gone:   # 없는 인클루드는 리더가 이미 🔴 로 알렸고 종료 코드는 바꾸지 않는다(남은 결함 A15) — 여기서도 같다
+            self.blind = f"기준 덱의 *INCLUDE {', '.join(gone)} 파일이 없어 그 안의 번호를 셀 수 없다"
+            print(f"  🔴 [IMPORT_MERGE_K] {self.blind} — 가져온 번호가 그 파일의 번호와 겹칠 수 있다")
+        if len(gone) == len(kept):
+            return
+        try:
+            self.full = _reread_base(self.path)
+        except _Unknown as e:
+            self.blind = str(e)
+            print(f"  🔴 [IMPORT_MERGE_K] {self.blind} — 가져온 번호가 그 파일의 번호와 겹칠 수 있다")
+            note_content_loss("IMPORT_MERGE_K — 기준 덱이 *INCLUDE 로 남긴 파일의 번호를 세지 못함")
+            return
+        for k, v in _compute_offsets(self.full, self.new).items():
+            off[k] = max(off[k] or 0, v or 0)
+        print(f"[IMPORT_MERGE_K] 기준 덱이 *INCLUDE 로 남긴 파일의 번호도 넘게 민다: "
+              f"{', '.join(os.path.basename(e.get('file', '')) for e in kept if not e.get('missing'))}")
+
     def prepare(self, off):
-        """오프셋 표 off 에 'iga' 를 더하고(필요하면 다른 칸도 넓히고) True. 옮길 수 없으면 off 를 그대로 두고 까닭을 알린 뒤 False."""
+        """오프셋 표 off 에 'iga' 를 더하고 True. 옮길 수 없으면 off 를 그대로 두고 까닭을 알린 뒤 False."""
         if not self.names:
             return False
         try:
@@ -205,11 +222,12 @@ class IGAMerge:
                   f"않는다(일부만 옮기면 기준 덱 번호를 가리킨다)")
             return False
         off.update(wide)
+        self.ready = True
         return True
 
     def _plan(self, off):
         from KooCAEManager.KooDynaKeyword import _whole_int
-        from KooCAEManager.KooImportMerger import _cards, _compute_offsets, _norm_card, _put_field
+        from KooCAEManager.KooImportMerger import _cards, _norm_card, _put_field
         new, found, unknown = self.new, [], []
         for kw, bi, b, w in _blocks(new):
             cards = _cards(b, w)
@@ -236,10 +254,8 @@ class IGAMerge:
         if gone:
             raise _Unknown(f"*IGA_POINT_UVW 가 가리키는 절점 {gone[:5]} 이 가져온 덱에 없다")
 
-        self.full = _reread_base(self.base, self.path)
-        if self.full is not None:
-            for k, v in _compute_offsets(self.full, new).items():
-                off[k] = max(off[k] or 0, v or 0)
+        if self.blind:
+            raise _Unknown(self.blind)
         top, base_iga, whole, idfne = _scan_base([x for x in (self.base, self.full) if x is not None])
         if used[E] and idfne:
             raise _Unknown("기준 덱과 가져온 덱의 *IGA_SHELL 이 둘 다 IDFNE(첫 IGA 요소 번호)를 적어, 자동으로 매기는 요소 번호가 겹치지 않는지 셀 "
@@ -280,12 +296,15 @@ class IGAMerge:
 
     def drop_known(self, conflicts):
         """기준 덱이 *INCLUDE 로 남긴 파일에만 있는 재질·EOS·HOURGLASS·곡선·좌표계(번호를 보존하는 정의)를 가져온 덱도 정의하면 더하지 않는다 —
-        더하면 같은 번호가 두 벌이다. 내용이 다르면 번호 충돌로 모은다."""
+        더하면 같은 번호가 두 벌이다. 내용이 다르면 번호 충돌로 모은다. 곡선은 IGA 를 옮길 때만 — 그 밖에는 예전처럼 _merge_defines 가 ⚠️ 로만
+        알린다(미룬 일 A214, 사용자 결정 B52 전)."""
         from KooCAEManager.KooImportMerger import _same_card
         if self.full is None:
             return
         for label, mgr, name in (("재질 MID", "matManager", "materials"), ("EOS", "matManager", "eos"), ("HOURGLASS HGID", "additionalManager",
                                  "hourglasses"), ("곡선 LCID", "defineManager", "defines"), ("좌표계 CID", "defineManager", "defineCoordinateSystems")):
+            if name == "defines" and not self.ready:
+                continue
             here, there, mine = (getattr(getattr(x, mgr), name, None) or {} for x in (self.base, self.full, self.new))
             for key in [k for k in mine if k in there and k not in here]:
                 if not _same_card(there[key], mine[key]):
