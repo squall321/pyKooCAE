@@ -511,6 +511,7 @@ class ODBCADManager():
         self._exit_if_missing_keys("*PCB", self.PCBMissingKeys, self.PCBRepeatedKeys)
         curPath = os.getcwd()
         empty = []   # 솔리드가 하나도 안 나온 PCB — 예전엔 STEP 없이 종료 코드 0(미룬 일 A242)
+        broken = []   # 닫히지 않은 윤곽이 있던 PCB — 예전엔 말없이 음의 부피 솔리드(미룬 일 A286)
         for i in range(len(self.PCBFileList)):
             print("Import PCB: ", self.PCBFileList[i])
             curPCB = self.load_PCB(curPath, self.PCBFileList[i])
@@ -562,6 +563,8 @@ class ODBCADManager():
             #curShapeList = curPCB.GenerateSurfacewithWarpage()
             if len(curShapeList) == 0:
                 empty.append(self.PCBFileList[i])
+            if curPCB.broken > 0:
+                broken.append("{f} {n}개".format(f=self.PCBFileList[i], n=curPCB.broken))
             if os.environ.get("QT_QPA_PLATFORM") != "offscreen":   # 화면이 있을 때만 표시 — 예전엔 조건이 뒤집혀 offscreen(KAM 은 늘)에서 더미 함수에 DisplayShape 를 불러 STEP 을 쓰기 전에 AttributeError(미룬 일 A230 함께 찾은 것)
                 for curShape in curShapeList:
                     display.DisplayShape(curShape, update=True)
@@ -592,9 +595,13 @@ class ODBCADManager():
             
                         
 
+        if len(broken) > 0:
+            print("🔴 닫힌 외곽이 안 되는 윤곽을 뺀 *PCB: {f} — ODB++ 윤곽의 마지막 OS·OC 점은 OB 와 같아야 한다. STEP 에 그 윤곽이 없다(구멍이면 "
+                  "뚫리지 않았다) (종료 코드 1)".format(f=", ".join(broken)))
         if len(empty) > 0:
             print("🔴 솔리드를 하나도 못 만든 *PCB {n}개(STEP 없음): {f} — 피처 파일에 솔리드가 될 면(S…SE 의 OB…OE)이 없다. L·A 줄은 외곽이 아니라 "
                   "심볼 폭의 획이라 이어 붙여 채우지 않는다 — 보드 외곽은 ODB++ 의 profile 파일에 있다 (종료 코드 1)".format(n=len(empty), f=", ".join(empty)))
+        if len(empty) > 0 or len(broken) > 0:
             sys.exit(1)
         print("Import PCBs end")    
   

@@ -28,6 +28,9 @@ from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
 
 from KooODBCADManager.WarpageSurface import WarpageSurface
 
+_CLOSE_GAP = 1.e-3   # mm — 윤곽의 끝점과 첫 점(OB)이 이 안이면 좌표 반올림으로 보고 잇는다(미룬 일 A286)
+
+
 class PCB():
     def __init__(self,id):
         self.id = id
@@ -48,6 +51,7 @@ class PCB():
         self.mirror = False
         self.shape = []
         self.warpage = None
+        self.broken = 0
     
     def SetColor(self,r,g,b,a):
         self.color = [r,g,b,a]
@@ -404,10 +408,11 @@ class PCB():
     def Generate(self):
 
         shapeList = []
+        areaList = []   # 솔리드마다 윤곽 넓이 — 구멍보다 작은 섬(구멍 안에 든 섬)에서는 그 구멍을 빼지 않는다(미룬 일 A286)
         surfaceList = []   # 솔리드마다 면(S…SE) 번호 — 구멍은 같은 면의 섬에서만 뺀다(미룬 일 A240)
         negativeList = []   # 솔리드마다 음극 면(S N)인가 — 앞선 면을 지우는 기둥이지 솔리드가 아니다(미룬 일 A242)
         skipped = 0
-        broken = 0
+        self.broken = 0   # 닫힌 외곽이 안 되는 윤곽 수(구멍 포함) — ImportPCBs 가 종료 코드 1 로 알린다(미룬 일 A286)
         arcStrokes = 0
         thick = self.TotalThickness()
         for aPoly in self.polygons:
@@ -420,31 +425,32 @@ class PCB():
             negative = getattr(aPoly, "isNegative", False)
             wire = self._ContourWire(aPoly, self.location[2] - (0.5*thick if negative else 0))   # 지우는 기둥은 판 위아래로 반 두께씩 길다
             if wire is None:   # 점 둘 이하(L 줄 하나 등)는 면이 안 된다 — 예전엔 여기서 segfault
-                if any(edge.type == "Arc" for edge in aPoly.edges):
-                    broken = broken + 1
-                else:
-                    skipped = skipped + 1
+                skipped = skipped + 1
+                continue
+            if wire is False:
+                self.broken = self.broken + 1
                 continue
             fbuilder = BRepBuilderAPI_MakeFace(wire,True)
             face = fbuilder.Face()
             pbuilder = BRepPrimAPI_MakePrism(face,gp_Vec(0,0,2*thick if negative else thick))
             solid = pbuilder.Shape()
             shapeList.append(solid)
+            areaList.append(self._FaceArea(face))
             surfaceList.append(getattr(aPoly, "surfaceID", None))
             negativeList.append(negative)
         if skipped > 0:
             print("⚠️ PCB 피처에서 면을 만들 수 없는 윤곽 {n}개(점 둘 이하 — L 줄 하나 등)는 건너뛴다".format(n=skipped))
-        if broken > 0:
-            print("⚠️ PCB 피처에서 호(OC)가 있는데 닫힌 외곽이 안 되는 윤곽 {n}개(끝점이 OB 와 다르거나 반지름 0)는 건너뛴다".format(n=broken))
         if arcStrokes > 0:
             print("⚠️ PCB 피처의 A 줄 {n}개는 건너뛴다 — L·A 줄은 외곽이 아니라 심볼 폭의 획이다(면은 S…SE 의 OB…OE 로 적는다)".format(n=arcStrokes))
-        shapeList = self._CutHoles(shapeList, surfaceList)
+        shapeList = self._CutHoles(shapeList, surfaceList, areaList)
         shapeList = self._EraseNegative(shapeList, negativeList)
+        if self.broken > 0:   # 예전엔 열린 윤곽도 말없이 음의 부피 솔리드로 냈다(미룬 일 A286)
+            print("⚠️ PCB 피처에서 닫힌 외곽이 안 되는 윤곽 {n}개(끝점이 OB 와 다르거나 호 반지름 0)는 건너뛴다".format(n=self.broken))
         self.shape = shapeList
         return shapeList
 
     def _ContourWire(self, aPoly, z):
-        """윤곽 하나를 높이 z 의 닫힌 와이어로 — 면이 안 되면 None. 호(OC)가 없으면 예전처럼 꼭짓점 다각형, 있으면 변마다 선·호로 잇는다
+        """윤곽 하나를 높이 z 의 닫힌 와이어로 — 점 둘 이하면 None, 끝점이 첫 점(OB)과 다르거나 호를 세울 수 없으면 False. 호(OC)가 없으면 예전처럼 꼭짓점 다각형, 있으면 변마다 선·호로 잇는다
         (예전엔 호도 꼭짓점·중심을 곧게 이어 모서리가 현으로 깎였다, 미룬 일 A242)."""
         def place(x, y):
             [px, py, r] = Vertex2D(0, x, y).GetVertexCoordinates(self.location[0],self.location[1],self.rotation,self.mirror)
@@ -453,16 +459,19 @@ class PCB():
             point_list = [place(v.x, v.y) for v in aPoly.vertices]
             if self._TooFewPoints(point_list):
                 return None
+            if aPoly.vertices[0].Distance(aPoly.vertices[-1]) > _CLOSE_GAP:   # 끝점이 OB 와 다른(규격 밖) 윤곽
+                return False
+            point_list[-1] = point_list[0]
             pbuilder = BRepBuilderAPI_MakePolygon()
             for point in point_list:
                 pbuilder.Add(point)
             return pbuilder.Wire()
-        first, last = aPoly.edges[0].vertices[0], aPoly.edges[-1].vertices[1]
-        if first.Distance(last) > 1.e-6:   # 끝점이 OB 와 다른(규격 밖) 윤곽
-            return None
+        first = aPoly.edges[0].vertices[0]
+        if first.Distance(aPoly.edges[-1].vertices[1]) > _CLOSE_GAP:
+            return False
         wbuilder = BRepBuilderAPI_MakeWire()
         for edge in aPoly.edges:
-            v1, v2 = edge.vertices[0], edge.vertices[1]
+            v1, v2 = edge.vertices[0], first if edge is aPoly.edges[-1] else edge.vertices[1]
             if edge.type != "Arc":
                 if v1.Distance(v2) > 1.e-9:
                     wbuilder.Add(BRepBuilderAPI_MakeEdge(place(v1.x, v1.y), place(v2.x, v2.y)).Edge())
@@ -470,7 +479,7 @@ class PCB():
             c = edge.vertices[2]
             r1, r2 = c.Distance(v1), c.Distance(v2)
             if min(r1, r2) <= 1.e-9:
-                return None
+                return False
             a1 = math.atan2(v1.y - c.y, v1.x - c.x)
             sweep = (math.atan2(v2.y - c.y, v2.x - c.x) - a1) % (2*math.pi)   # 반시계로 잰 각
             if v1.Distance(v2) <= 1.e-9:   # 시작 = 끝이면 한 바퀴(ODB++ 규격)
@@ -484,9 +493,9 @@ class PCB():
             for k in range(n):
                 arc = GC_MakeArcOfCircle(place(*pts[2*k]), place(*pts[2*k + 1]), place(*pts[2*k + 2]))
                 if not arc.IsDone():
-                    return None
+                    return False
                 wbuilder.Add(BRepBuilderAPI_MakeEdge(arc.Value()).Edge())
-        return wbuilder.Wire() if wbuilder.IsDone() else None
+        return wbuilder.Wire() if wbuilder.IsDone() else False
 
     def _EraseNegative(self, solids, negatives):
         """음극 면(S N)은 피처 파일에서 앞선 면만 지우고 뒤에 오는 면은 그 위를 다시 덮는다(ODB++ 규격) — 솔리드로 내지 않는다(미룬 일 A242)."""
@@ -515,8 +524,17 @@ class PCB():
     def _TooFewPoints(self, point_list):
         return len({(round(p.X(), 9), round(p.Y(), 9)) for p in point_list}) < 3
 
-    def _CutHoles(self, solids, surfaces):
-        """구멍 윤곽(OB … H)을 같은 면(S…SE)의 섬 솔리드에서 뺀다 — 자르는 기둥은 판 두께보다 위아래로 한 두께씩 길다(미룬 일 A240)."""
+    def _FaceArea(self, face):
+        from OCC.Core.GProp import GProp_GProps
+        from OCC.Core.BRepGProp import brepgprop
+        props = GProp_GProps()
+        brepgprop.SurfaceProperties(face, props)
+        return abs(props.Mass())
+
+    def _CutHoles(self, solids, surfaces, areas):
+        """구멍 윤곽(OB … H)을 같은 면(S…SE)의 섬 솔리드에서 뺀다 — 자르는 기둥은 판 두께보다 위아래로 한 두께씩 길다(미룬 일 A240).
+        구멍은 그것을 품은 섬만 뚫는다 — 섬은 제 구멍보다 넓으므로, 구멍보다 작은 섬은 구멍 안에 든 섬(규격: 「Holes precede islands that
+        are contained in them」)이거나 떨어진 섬이다. 예전엔 구멍 안의 섬까지 지웠다(미룬 일 A286)."""
         if len(self.holePolygons) == 0:
             return solids
         from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
@@ -525,13 +543,15 @@ class PCB():
         for aHole in self.holePolygons:
             wire = self._ContourWire(aHole, self.location[2] - thick)
             if wire is None:
-                if any(edge.type == "Arc" for edge in aHole.edges):
-                    failed = failed + 1
+                continue
+            if wire is False:
+                self.broken = self.broken + 1
                 continue
             face = BRepBuilderAPI_MakeFace(wire,True).Face()
+            holeArea = self._FaceArea(face)
             tool = BRepPrimAPI_MakePrism(face,gp_Vec(0,0,3*thick)).Shape()
             for i in range(len(solids)):
-                if surfaces[i] == getattr(aHole, "surfaceID", None):
+                if surfaces[i] == getattr(aHole, "surfaceID", None) and areas[i] >= holeArea*(1 - 1.e-9):
                     cut = BRepAlgoAPI_Cut(solids[i], tool)
                     if cut.IsDone():
                         solids[i] = cut.Shape()

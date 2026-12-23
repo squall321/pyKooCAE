@@ -16,6 +16,8 @@
          고침 ③ 음극 면(S N)도 솔리드로 냈다 → 앞선 면만 지운다 ④ 한 블록에 같은 키가 두 번이면 뒤 블록 값이 밀렸다 → 🔴 종료 1 ⑤ \\G 경고
   [A285] KAM 이 거울 놓인 ArrayPCB 와 부품(아랫면 부품은 늘 거울)의 호를 덱 방향 그대로 돌려, 볼록 모서리가 파이고 파인 자리가 나왔다(rc 0)
          → 거울이면 도는 방향도 뒤집는다. 판정은 부피다(거울·회전으로 바뀌지 않는다)
+  [A286] KAM *PCB 가 같은 면의 구멍을 모든 섬에서 빼, 구멍 안에 든 섬까지 지웠다 → 구멍보다 작은 섬은 뚫지 않는다. 끝점이 OB 와 다른 선 윤곽은
+         말없이 음의 부피 솔리드였다 → 빼고 🔴·종료 1(STEP 은 나머지로 쓴다). 0.001 mm 안의 틈은 반올림으로 보고 잇는다
 """
 import math
 import os
@@ -742,7 +744,60 @@ def test_a285():
           f"rc={rc} {st} " + out[-300:])
 
 
-TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A285": test_a285}
+# ── [A286] 구멍 안의 섬 · 열린 윤곽 ─────────────────────────────────────────────────────────────────────────────────
+def test_a286():
+    os.environ.setdefault("KAM_GEN", str(GEN))
+    import test_pre_deferred_k7 as K7
+    d = K7.BASE / "a286"
+    d.mkdir()
+    mm = "U MM\n"
+
+    def run(name, body, want, rot=0, mir=False, log=None):
+        got, out = K7.pcbgen_run(d, "f.txt", mm + body, rot, mir)
+        ok = got is not None and len(got["vols"]) == len(want) and all(abs(a - b) <= 2e-6 for a, b in zip(got["vols"], sorted(want)))
+        check(f"[A286] {name} (회전 {rot}·거울 {mir}): 부피 {[round(v, 6) for v in want]}" + (f" · {log}" if log else ""),
+              ok and ((log in got["log"]) if log else "⚠️" not in got["log"]), out[-300:] + str(got and got["vols"]))
+
+    print("[A286] 구멍은 그것을 품은 섬만 뚫는다 — 구멍 안에 든 섬은 남는다(두께 0.05)")
+    P, H, B = sq(0, 0, 10, 10), sq(2, 2, 8, 8, "H"), sq(4, 4, 6, 6)
+    for rot, mir in ((0, False), (90, True)):
+        run("섬 안 구멍 안 섬", surf("P", P, H, B), [3.2, 0.2], rot, mir)
+        run("세 겹(섬·구멍·섬·구멍)", surf("P", P, H, B, sq(4.5, 4.5, 5.5, 5.5, "H")), [3.2, 0.15], rot, mir)
+    run("안쪽 섬이 구멍보다 앞에 적힌 파일", surf("P", P, B, H), [3.2, 0.2])
+    run("섬 둘에 구멍 하나씩 · 한 구멍 안에 섬", surf("P", P, sq(20, 0, 24, 4), H, B, sq(21, 1, 23, 3, "H")), [3.2, 0.2, 0.6])
+    run("둥근 구멍 안의 둥근 섬(호)", surf("P", P, DISK_H, "OB 5.5 5 I\nOC 5.5 5 5 5 Y\nOE\n"), [5 - math.pi * 0.05, math.pi * 0.0125])
+    run("음극 면의 구멍 안 섬은 거기를 지운다", surf("P", P) + surf("N", sq(1, 1, 9, 9), H, B), [5 - (64 - 36 + 4) * 0.05])
+
+    print("[A286] 끝점이 OB 와 다른 윤곽 — 예전엔 선 윤곽이 말없이 음의 부피 솔리드")
+    broken = "닫힌 외곽이 안 되는 윤곽 1개"
+    openc = "OB 0 0 I\nOS 0 10\nOS 10 10\nOS 10 0\nOE\n"
+    run("선 윤곽은 ⚠️ 뒤 건너뛰고 옆 섬은 그대로", surf("P", openc, sq(20, 0, 30, 10)), [5.0], log=broken)
+    run("열린 구멍 윤곽도 ⚠️", surf("P", P, "OB 2 2 H\nOS 8 2\nOS 8 8\nOS 2 8\nOE\n"), [5.0], log=broken)
+    for gap in ("0.0000005", "0.0004"):
+        run(f"틈 {gap} mm 은 반올림으로 보고 잇는다(선)", surf("P", openc.replace("OE", f"OS {gap} 0\nOE")), [5.0])
+        run(f"틈 {gap} mm 은 반올림으로 보고 잇는다(호)", surf("P", CORNER.replace("OS 0 0\nOE", f"OS {gap} 0\nOE")), [(100 - (4 - math.pi)) * 0.05])
+
+    def kam_pcb(name, *files):
+        w = d / name
+        w.mkdir()
+        opt = ""
+        for i, text in enumerate(files):
+            K7.write(w, f"f{i}.txt", mm + text)
+            opt += (f"*PCB\nFileName,f{i}.txt\nLocation,0.0,0.0,0.0\nRotation,0\n" + K7.PCB_TAIL.format(mir="False")).replace("*End\n", "")
+        K7.write(w, "pcb.txt", opt + "*End\n")
+        rc, out = K7.kam(["PCB", "pcb.txt", w, "false"], timeout=300)
+        return rc, out, [K7.stepbox(w / f"PCB_{i}.stp") if (w / f"PCB_{i}.stp").exists() else None for i in range(len(files))]
+
+    rc, out, st = kam_pcb("open", surf("P", openc, sq(20, 0, 30, 10)), surf("P", P, H, B))
+    check("[A286] KAM PCB 둘(열린 윤곽이 있는 것·구멍 안 섬): 종료 1 · 🔴 한 줄이 첫 파일과 개수를 짚는다 · STEP 둘 다 나온다(5 · 3.4)", rc == 1
+          and out.count("🔴") == 1 and "🔴 닫힌 외곽이 안 되는 윤곽을 뺀 *PCB: f0.txt 1개" in out and "Traceback" not in out and None not in st
+          and abs(st[0]["volume"] - 5.0) <= 1e-5 and abs(st[1]["volume"] - 3.4) <= 1e-5 and len(st[1]["solids"]) == 2, f"rc={rc} {st} " + out[-400:])
+    rc, out, st = kam_pcb("good", surf("P", P, H, B))
+    check("[A286] KAM PCB 구멍 안 섬: 종료 0 · 🔴 없음 · STEP 솔리드 2", rc == 0 and "🔴" not in out and st[0] is not None and len(st[0]["solids"]) == 2,
+          f"rc={rc} {st} " + out[-300:])
+
+
+TESTS = {"A215": test_a215, "A225": test_a225, "A242": test_a242, "A285": test_a285, "A286": test_a286}
 
 
 def main():
