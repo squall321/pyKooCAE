@@ -1200,7 +1200,7 @@ Scale,0.001,0.001,0.001
                        verify={"mode": "TRANSFORM", "id": 1, "expect": {
                            "@list": [["Translation", 0.0, 0.0, 10.0], ["Rotation", 0.0, 0.0, 90.0],
                                      ["Scale", 0.001, 0.001, 0.001]]}})],
-     notes=["키는 Translation (Translate 아님 — Translate 는 무시된다).",
+     notes=["키는 Translation (Translate 아님 — 모르는 줄은 ⚠️ 뒤 하지 않는다).",
             "좌표 카드도 같이 옮긴다 — 원문 *DEFINE_BOX(_LOCAL)·*DEFINE_VECTOR·*DEFINE_COORDINATE_VECTOR·*DEFINE_SD_ORIENTATION·"
             "*DATABASE_CROSS_SECTION_PLANE·*_INERTIA·*BOUNDARY_PRESCRIBED_MOTION_SET 카드 3 과 해석한 강체벽·"
             "*INITIAL_VELOCITY_GENERATION(점·방향·속도·돌림·길이·텐서를 R16 뜻대로, 값이 바뀐 칸만). 회전 뒤 축에 나란하지 않은 "

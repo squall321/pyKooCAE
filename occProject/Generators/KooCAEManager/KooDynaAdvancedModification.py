@@ -6743,7 +6743,15 @@ class KooDynaAdvancedModification:
         
         matKeywords = option["MIDs"]
         vars = option["Vars"]
-        
+        # 빠진 줄은 까닭을 말하고 멈춘다 — 예전엔 *VarList 가 없으면 IndexError, *MID 가 없으면 출력 이름이 입력 이름과 같아져
+        # 입력 덱을 덮어썼다(rc 0, 미룬 일 A270)
+        lack = [w for w, bad in (("*VarList,<변수>,<값>…", not vars or any(not v for v in vars.values())),
+                                 ("*MID<번호>,<*MAT 키워드>", not matKeywords)) if bad]
+        if lack:
+            print(f"🔴 MATERIAL_EXCHANGE: 옵션 블록에 {' · '.join(lack)} 줄이 없거나 값이 비었다 — 바꿀 재료 카드와 변수 값이 모두 있어야 한다. "
+                  "카드만 바꾸려면 변수 하나에 값 하나를 준다 (종료 코드 1)")
+            sys.exit(1)
+
         # first of vars, vars is dict
         # key is the variable name
         firstVar = vars[list(vars.keys())[0]]

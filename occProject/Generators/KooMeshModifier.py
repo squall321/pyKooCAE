@@ -1618,6 +1618,9 @@ class KooMeshModifier(KooSimulationGenerator):
                         elif "mirror" in line.lower():
                             svector = line.split(",")                            
                             curOptions.append(["Mirror", svector[1].strip()])   # 'Mirror, XY'(쉼표 뒤 공백)도 — 예전엔 말없이 건너뜀(미룬 일 A219)
+                        elif not line.startswith(("$", "#")):
+                            print(f"  ⚠️ TRANSFORM: 모르는 줄이라 하지 않았다: {line} — 키는 Translation·Rotation·VectorRotation·"
+                                  "VectortoVectorRotation·Scale·Mirror (미룬 일 A271)")
                         
                     self.modeIDOption[curModeID] = curOptions
                             
@@ -2050,6 +2053,8 @@ class KooMeshModifier(KooSimulationGenerator):
                         line = line.replace('\n','')
                         
                     self.modeIDOption[curModeID] = curOptions
+                # 블록 갈래는 continue 하지 않는다 — '**End…' 줄을 든 채 루프 머리로 가면 '*end' 로 보고 옵션 읽기를 끝내,
+                # 뒤 블록·전역 줄을 말없이 버린다(미룬 일 A269). 끝까지 흘러내려 다음 줄을 읽는다
                 elif "**materialexchange" in line.lower():
                     svector = line.split(",")
                     curModeID = int(svector[1])
@@ -2100,9 +2105,11 @@ class KooMeshModifier(KooSimulationGenerator):
                             # 각 *mid 블록을 고유 MID id 키로 저장 (다중 블록 누적; 과거엔
                             # 루프 밖 단일 저장이라 마지막 블록만 남았음)
                             curOptions["MIDs"][curKeywordName] = curKeyword
+                        else:   # 예전엔 모르는 줄(주석·오타 키·**End 없이 온 *End)에서 다음 줄을 읽지 않아 끝나지 않았다(A270)
+                            if not line.startswith(("$", "#")):
+                                print(f"  ⚠️ MaterialExchange: 모르는 옵션 줄을 건너뛴다: {line}")
+                            line = f.readline().strip()
                     self.modeIDOption[curModeID] = curOptions
-                    line = line.strip()
-                    continue
                 elif "**partlocationdoe" in line.lower():
                     svector = line.split(",")
                     curModeID = int(svector[1])
@@ -2181,8 +2188,6 @@ class KooMeshModifier(KooSimulationGenerator):
                         
 
                     self.modeIDOption[curModeID] = curOptions
-                    line = line.strip()
-                    continue    
 
 
                                                         
@@ -2205,8 +2210,6 @@ class KooMeshModifier(KooSimulationGenerator):
                         line = f.readline().strip()
                         line = line.replace('\n','')
                     self.modeIDOption[curModeID] = curOptions
-                    line  = line.strip()
-                    continue
                 elif "**rigifysmalldt" in line.lower() or "**rigidifysmalldt" in line.lower():
                     svector = line.split(",")
                     curModeID = int(svector[1])
@@ -2236,8 +2239,6 @@ class KooMeshModifier(KooSimulationGenerator):
                         line = f.readline().strip()
                         line = line.replace('\n','')
                     self.modeIDOption[curModeID] = curOptions
-                    line = line.strip()
-                    continue
                 elif "**remeshtetra" in line.lower():
                     svector = line.split(",")
                     curModeID = int(svector[1])
@@ -2275,8 +2276,6 @@ class KooMeshModifier(KooSimulationGenerator):
                         line = f.readline().strip()
                         line = line.replace('\n','')
                     self.modeIDOption[curModeID] = curOptions
-                    line = line.strip()
-                    continue
                 elif "**partvalidationsplit" in line.lower():
                     svector = line.split(",")
                     curModeID = int(svector[1])
@@ -2312,8 +2311,6 @@ class KooMeshModifier(KooSimulationGenerator):
                         line = f.readline().strip()
                         line = line.replace('\n','')
                     self.modeIDOption[curModeID] = curOptions
-                    line = line.strip()
-                    continue
                 elif "**partexchange" in line.lower():
                     svector = line.split(",")
                     curModeID = int(svector[1])
@@ -3524,7 +3521,8 @@ class KooMeshModifier(KooSimulationGenerator):
             else:
                 print("Invalid material ID")
         elif not pidsParts:
-            print("Invalid part ID")
+            print(f"  ⚠️ PART_EXCHANGE: 파트 {curPID if curPID else pidsMissing or '(*PID 없음)'} 가 덱에 없어 단면·재료를 바꾸지 않았다 — 덱은 그대로다"
+                  "(Invalid part ID, 종료 코드는 0)")
         if pidsParts and (section is not None or mat is not None):
             for p in pidsParts:
                 if section is not None:
