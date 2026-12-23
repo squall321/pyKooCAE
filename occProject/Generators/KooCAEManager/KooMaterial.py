@@ -29,14 +29,17 @@ def _f10_3(v):
         return s
 
 
+# *MAT_LOW_DENSITY_FOAM(*MAT_057) 에서 빈 칸의 기본값이 0 이 아닌 칸 — R16 Vol II 2-437 카드 표 Default 줄
+_LDF_DEFAULT = {"TC": 1.0e20, "HU": 1.0, "DAMP": 0.05, "SHAPE": 1.0}
+
+
 def _ldf_blank_note(kw, mid, card1, card2):
-    """*MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE — KMM 기록기는 0 으로 쓰고 R16 기본값은 1e20·1.0·0.05·1.0 이다.
-    값은 그대로 두고(사용자 결정 B36 전까지 _TITLE 꼴과 같다) 빈 칸이 있으면 재질마다 ⚠️ 한 줄(미룬 일 A103)."""
-    cells = [("TC", card1, 4, "1e20"), ("HU", card1, 5, "1.0"), ("DAMP", card1, 7, "0.05"), ("SHAPE", card2, 0, "1.0")]
-    blank = [f"{n}(R16 기본값 {d})" for n, c, j, d in cells if j >= len(c) or not str(c[j]).strip()]
+    """*MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 R16 기본값으로 채웠다고 재질마다 한 줄 알린다. 예전엔 0 으로 써 인장 절단
+    응력 0·감쇠 0 인 폼이 됐다(미룬 일 A103, 사용자 결정 B36). 덱에 적은 0 은 0 그대로다."""
+    cells = [("TC", card1, 4), ("HU", card1, 5), ("DAMP", card1, 7), ("SHAPE", card2, 0)]
+    blank = [f"{n} {_LDF_DEFAULT[n]:g}" for n, c, j in cells if j >= len(c) or not str(c[j]).strip()]
     if blank:
-        print(f"  ⚠️ {kw} MID {mid}: 빈 {'·'.join(blank)} 를 0 으로 쓴다 — R16 기본값으로 바꿀지는 사용자 결정(B36). "
-              f"뜻이 다르면 덱에 값을 적을 것")
+        print(f"  {kw} MID {mid}: 빈 칸을 R16 기본값으로 썼다 — {' · '.join(blank)}")
 
 
 def _elastic_tail(mat, card1, card11):
@@ -1832,11 +1835,11 @@ class KooMaterialManager():
             rho = KooDynaFloat(firstLine[1])
             E = KooDynaFloat(firstLine[2])
             LCID = KooDynaInt(firstLine[3])
-            TC = KooDynaFloat(firstLine[4])
-            HU = KooDynaFloat(firstLine[5])
+            TC = KooDynaFloat(firstLine[4], _LDF_DEFAULT["TC"])
+            HU = KooDynaFloat(firstLine[5], _LDF_DEFAULT["HU"])
             BETA = KooDynaFloat(firstLine[6])
-            DAMP = KooDynaFloat(firstLine[7])
-            SHAPE = KooDynaFloat(secondLine[0]) 
+            DAMP = KooDynaFloat(firstLine[7], _LDF_DEFAULT["DAMP"])
+            SHAPE = KooDynaFloat(secondLine[0], _LDF_DEFAULT["SHAPE"])
             FAIL = KooDynaFloat(secondLine[1]) 
             BVFLAG = KooDynaFloat(secondLine[2])    
             ED = KooDynaFloat(secondLine[3])    
@@ -1863,11 +1866,11 @@ class KooMaterialManager():
             rho = KooDynaFloat(firstLine[1])
             E = KooDynaFloat(firstLine[2])
             LCID = KooDynaInt(firstLine[3])
-            TC = KooDynaFloat(firstLine[4])
-            HU = KooDynaFloat(firstLine[5])
+            TC = KooDynaFloat(firstLine[4], _LDF_DEFAULT["TC"])
+            HU = KooDynaFloat(firstLine[5], _LDF_DEFAULT["HU"])
             BETA = KooDynaFloat(firstLine[6])
-            DAMP = KooDynaFloat(firstLine[7])
-            SHAPE = KooDynaFloat(secondLine[0]) 
+            DAMP = KooDynaFloat(firstLine[7], _LDF_DEFAULT["DAMP"])
+            SHAPE = KooDynaFloat(secondLine[0], _LDF_DEFAULT["SHAPE"])
             FAIL = KooDynaFloat(secondLine[1]) 
             BVFLAG = KooDynaFloat(secondLine[2])    
             ED = KooDynaFloat(secondLine[3])    
