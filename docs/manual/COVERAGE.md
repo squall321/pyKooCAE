@@ -181,3 +181,14 @@ SIF 의 KooRemapper 가 47 op(09-18 문서) → 63 op 이 되어 `04_KooRemapper
 - **KooAutomatedModeller** — 없는 generators 링크·「generators/ 비어 있음」·IP 게이트 exit(0)·Library/OCC 필수·전용 SIF 미확인 등 낡은 표기와 도움말과 어긋난 키 표를 고쳤다.
 - **KooRemapper** — 이미 생긴 정본 절·고쳐진 help 를 「없다·아직」 으로 적던 줄을 KooRemapper 소스(v1.8.0 · `8daa2e9e`) 근거로 고쳤다.
 - **부록** — 낙하 g 규약(`b77f95d7`·`5baae8d5`), jobs.json 최상위 메타 작성 주체(`KooChainRun` 의 `_submit_cumulative`), dynain 카드를 읽는 곳(KMM DYNAIN_TO_INITIAL), SEQ 별칭은 부르는 곳 없음, 소유자 전용 문서는 서버 작업 트리의 둘뿐.
+
+## 10. 2026-12-23 갱신 — KooRemapper 66 op 판 (A228)
+
+`04_KooRemapper` 전체를 Pre v145 에 들어가는 KooRemapper(소스 `b15ca99e` · 바이너리 `5229ec13…`)에 맞췄다. 쪽마다 흩어져 있던 판 표기는
+[README 의 「기준 판」](04_KooRemapper/README.md#기준-판) 한 곳으로 모으고, 「2026-10 정본 대조」 절은 각 op 의 주의사항에 녹였다.
+
+- **신규** — `deck_variants` · `surfmesh` 절, `apply_carryover_plan` 의 새 칸(`new_part_contacts` 등), 「이 판에서 새로 rc 1 로 멈추는 것」 표,
+  10절점 사면체 차례, 요소 번호가 겹친 덱, 위치 인자 op 의 `argv` 표.
+- **틀렸던 것을 고침** — matdb 규칙의 차례와 `match` 의 뜻, `extract-surface` 의 `--thickness`(필수), `explicit` 이 지우는 카드, 위치 인자 op 의 출력 이름
+  (`*_dti.k` 가 아니라 꼭 `Remap_dti.k`), `strain` · `generate` 는 REMAP 스텝으로 못 쓴다는 것, `scenario.json` 으로도 REMAP 을 쓴다는 것.
+- **알려진 결함** — 작은 덱으로 재현한 것은 해당 op 의 주의에 재현한 내용과 함께, 재현하지 않은 것은 「KooRemapper 쪽 보고」 로 적었다.

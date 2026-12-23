@@ -5,8 +5,7 @@ SmartTwinPreprocessor(pyKooCAE)의 도구들을 **하나의 파이프라인으�
 (`01_KooChainRun` ~ `04_KooRemapper`)을 참조하고, 이 문서는 **어떻게 조합하느냐**에 집중한다.
 
 > 근거: `01_KooChainRun/README.md`(커맨드 맵·워크플로우), `04_KooRemapper/`(op 레퍼런스),
-> 실측 config `Examples/HWWarrantyDropTest/Tests/Test_010_Sequential_Quick/scenario.json`,
-> `Examples/KooRemapper/remap_step/runner_config.template.json`.
+> 실측 config `Examples/HWWarrantyDropTest/Tests/Test_010_Sequential_Quick/scenario.json`.
 
 ---
 
@@ -16,7 +15,7 @@ SmartTwinPreprocessor(pyKooCAE)의 도구들을 **하나의 파이프라인으�
 |------|------|-----------|------|
 | **KooAutomatedModeller** (KAM) | CAD/ECAD(ODB++)·정의파일 → 형상 자동 생성 + FEA 메시 | ODB++/정의 → `.k` + STEP | [03_KooAutomatedModeller](../03_KooAutomatedModeller/README.md) |
 | **KooMeshModifier** (KMM) | `.k` 모델 변형 엔진(낙하 자세·메시 연산·재료/파트 교체·DOE·하중) | `.k` + 제어 `.txt` → 변형된 `.k` | [02_KooMeshModifier](../02_KooMeshModifier/README.md) |
-| **KooRemapper** (KR) | `.k` 메쉬·재료 리매핑 CLI(63 op). 재료 DB 교체·메시 매핑·어셈블리 등 | `.k`(+YAML) → 변환된 `.k` | [04_KooRemapper](../04_KooRemapper/README.md) |
+| **KooRemapper** (KR) | `.k` 메쉬·재료 리매핑 CLI(66 op). 재료 DB 교체·메시 매핑·어셈블리 등 | `.k`(+YAML) → 변환된 `.k` | [04_KooRemapper](../04_KooRemapper/README.md) |
 | **KooChainRun** (KCR) | 오케스트레이션. 시나리오 준비 → Slurm 제출 → 상태/재실행 → 후처리 | `scenario.json` → 대량 잡 → 결과/리포트 | [01_KooChainRun](../01_KooChainRun/README.md) |
 | **KooDynaPostProcessor** | 후처리 엔진(deep/sphere/impact 리포트 생성). KCR `postprocess`가 호출 | d3plot → 리포트 HTML | [후처리 가이드](../01_KooChainRun/postprocess/postprocess.md) |
 
@@ -57,7 +56,7 @@ scenario.json  ──(KooChainRun prepare, CumulativeDesigner)──▶  runner_
 ```
 
 - **`scenario.json`** — DOE(각도/위치/치수) 자동생성 규칙을 간결히 기술한다. 낙하/충격/열/진동 시나리오에 적합.
-- **`runner_config.json`** — 스텝을 명시적으로 나열한다. **REMAP(KooRemapper) 스텝은 이 계층에 직접 기술**한다(§5-2 참조).
+- **`runner_config.json`** — 스텝을 명시적으로 나열한다. REMAP(KooRemapper) 스텝은 여기에 직접 적어도 되고 `scenario.json` 에서 옮겨 와도 된다(§5-2 참조).
 
 ### 3-1. scenario.json 골격 (실측 발췌)
 
@@ -99,11 +98,10 @@ scenario.json  ──(KooChainRun prepare, CumulativeDesigner)──▶  runner_
 | 갈래 | 모드 | 구성 방식 | 담당 엔진 |
 |------|------|-----------|-----------|
 | **DOE 자동생성** | `DROP` · `IMPACT` · `THERM` · `VIBRATION` | `scenario.json` 의 `angle_source`/`simulation_params`로 CumulativeDesigner가 자동 전개 | KooMeshModifier |
-| **명시 스텝** | `REMAP` | `runner_config.json` 의 `scenario.steps`에 직접 기술(비-DOE 변환) | KooRemapper |
+| **명시 스텝** | `REMAP` | `scenario.json` 의 `cumulative.mode_sequence` + `cumulative.step_params`, 또는 `runner_config.json` 의 `scenario.steps` 에 직접 기술 | KooRemapper |
 
-> 경계(의도적): `scenario.json → runner_config.json` 자동생성은 DROP/IMPACT/THERM/VIBRATION 전용이다.
-> REMAP(재료 교체·메시 리매핑 같은 비-DOE 전처리)은 자동 DOE 대상이 아니므로 `runner_config.json` 에
-> 스텝으로 직접 넣는다(근거: `04_KooRemapper/README.md`).
+> DOE(각도 · 위치 · 조건)는 DROP/IMPACT/THERM/VIBRATION 에서만 펼쳐진다. REMAP 은 케이스마다 같은 변환을 하는 스텝이라, `mode_sequence` 에 끼우면
+> 함께 쓰인 모드의 DOE 를 그대로 따라간다([scenario_reference.md](../01_KooChainRun/scenarios/scenario_reference.md) 의 REMAP 절).
 
 ---
 
@@ -117,9 +115,9 @@ KooRemapper의 전처리(재료 DB 교체·메시 리매핑·어셈블리 등)�
 없으면 `project.model_file`)을 받아 KooRemapper를 실행하고, 결과를 `Run_<id>/Output/Remap_dti.k` 로
 써서 기존 `*_dti.k` 누적 규약으로 **다음 스텝에 자동 연결**한다. LS-DYNA 솔브는 없다.
 
-### 5-2. runner_config.json 스텝 스키마 (실측 근거)
+### 5-2. 스텝 스키마
 
-`Examples/KooRemapper/remap_step/runner_config.template.json` 발췌.
+`runner_config.json` 에 직접 적을 때.
 
 ```json
 {
@@ -134,9 +132,9 @@ KooRemapper의 전처리(재료 DB 교체·메시 리매핑·어셈블리 등)�
           "op": "matdb",
           "config": {
             "materials": [
-              {"match": "AL7003H", "mat_type": "MAT_PIECEWISE_LINEAR_PLASTICITY"},
-              {"match": "OCA Rigid Standard", "mat_type": "MAT_VISCOELASTIC"},
-              {"match": "*"}
+              {"match": "*"},
+              {"match_part": "*Frame*", "match": "AL7003H", "mat_type": "MAT_PIECEWISE_LINEAR_PLASTICITY"},
+              {"match_part": "*OCA*", "match": "OCA Rigid Standard", "mat_type": "MAT_VISCOELASTIC"}
             ]
           }
         }
@@ -149,9 +147,20 @@ KooRemapper의 전처리(재료 DB 교체·메시 리매핑·어셈블리 등)�
 }
 ```
 
-- `params.op` — 실행할 KooRemapper op(예: `matdb`). 전체 63 op 는 [04_KooRemapper](../04_KooRemapper/README.md) — 체인 스텝으로 쓸 수 있는 op 는 그 README 의 「REMAP 스텝으로 쓸 수 있나」 표.
-- `params.config` — **yaml-config op**용 설정 dict. `model`/`output` 은 러너가 자동 주입(입력 모델 → `Remap_dti.k`).
-- `params.argv` — **positional op**용 인자 리스트(예: `map` → `["bent.k","flat.k","out.k"]`). `config` 대신 사용.
+`scenario.json` 에 적을 때는 `cumulative.step_params` 의 스텝 번호 아래에 같은 `op` · `config` 를 둔다.
+
+```json
+"cumulative": {
+  "num_steps": 3,
+  "mode_sequence": ["DROP", "REMAP", "DROP"],
+  "step_params": {"2": {"op": "matdb", "config": {"materials": [{"match": "*"}]}}}
+}
+```
+
+- matdb 규칙은 위에서부터 모두 적용되고 마지막에 맞은 것이 남는다 — `{"match": "*"}` 는 맨 앞에 둔다. `match` 에 재질 이름만 쓰면 파트를 고르는 것이 아니라 제목 있는 재질 전부가 바뀐다([material_assembly.md](../04_KooRemapper/ops/material_assembly.md#matdb)).
+- `params.op` — 실행할 KooRemapper op(예: `matdb`). 전체 66 op 는 [04_KooRemapper](../04_KooRemapper/README.md) — 체인 스텝으로 쓸 수 있는 op 는 그 README 의 「REMAP 스텝으로 쓸 수 있나」 표.
+- `params.config` — **yaml-config op**용 설정 dict. `model`/`output` 은 러너가 자동 주입(입력 모델 → `Remap_dti.k`). `assemble` 만은 `base_model: "input.k"` 를 직접 적는다. 초기응력을 쓰는 op(warpage · bend · indent · formstrain · wrap · assemble)에는 `dynain_embed: true` 를 준다.
+- `params.argv` — **positional op**용 인자 리스트(예: `map` → `["/절대/bent.k", "input.k", "Remap_dti.k"]`). 출력 이름은 `Remap_dti.k` 그대로다. `config` 대신 사용.
 - `environment.kooremapper_path` — sif 내부 바이너리 경로. 생략 시 기본값으로 자동 탐색(`PathResolver.find_kooremapper()`).
 
 > op가 yaml-config형인지 positional형인지는 `04_KooRemapper/ops/` 각 페이지의 호출형태(바이너리 `Usage`)로 확인한다.
@@ -240,7 +249,7 @@ apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper map be
   `/data/...` 같은 공유 경로에 둔다(`/tmp` 로컬 금지, `01_KooChainRun/README.md §5`).
 - **단위계 일치** — `simulation_params`(density/E/속도/높이 등)는 변환 없이 데크에 기록되므로 모델 `.k`
   단위계(예: ton-mm-s)와 반드시 일치시킨다(`02_KooMeshModifier/modes/drop_impact/DROP_ATTITUDE.md §5`).
-- **REMAP은 자동 DOE 대상 아님** — REMAP 스텝은 `runner_config.json` 에 직접 기술한다(§4, §5).
+- **REMAP은 자동 DOE 대상 아님** — REMAP 은 DOE 를 펼치지 않고 함께 쓰인 모드의 DOE 를 따라간다(§4, §5).
 - **후처리 스크립트 의존** — `sphere_report.sh`/`impact_report.sh` 는 prepare 시 postprocess 옵션이 있어야
   자동 생성된다. 없으면 `postprocess` 가 경고만 하고 건너뛴다(`01_KooChainRun/README.md §5`).
 - **부분구현 주의** — KCR `status` 상세 진행률, `collect` 기본 경로는 부분구현이다(진행률은 `squeue`/`rerun`으로 확인).
