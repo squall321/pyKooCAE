@@ -64,7 +64,8 @@ GOLDEN = {   # 바꾸기 전 나무(8c3e7b4)에서 --print-golden 으로 뽑은 
     "therm_cross.rc": "4011ae4abe3b077877398d416ffb2832beff7c769ca131362a9f8b237c06d984",
     "therm_cross.steps": "0ac460b5c21b3a2afacbf2b41cf391b5eb2a5c9f4e7cb9a6bcd0f1b537e60c24",
     "a40_nodr_dti_txt": "31b169f6a2ec6f27d33ca1cef60949e0b2a03f7c2270fdb2db6e1db52090d52a",
-    "a41_uni_then_drop": "a542f26bd37f2238e00a97cad3fd8bd766e1839336879d5d173686a38211dd7e",
+    # 2026-12-23(B46): *INITIAL_VELOCITY 의 셈한 낙하 속도 한 칸만 다르다 — -9.905e+02 → -990.45444(√(2·9810·50)). 예전 값 a542f26b…
+    "a41_uni_then_drop": "6440e262aa0a0d147a264184f82deb76cef00c9998677b022f818083772bc1e5",
     "a41_drop_then_uni": "8cdb8350013bfe7918ced9f08ae6bf92b20f1a2e8b2622acda8f492ab7e30fc6",
 }
 

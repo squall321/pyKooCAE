@@ -209,6 +209,17 @@ def norm(text, d):
     return text.replace(str(d), "<S>")
 
 
+def vel4(text):
+    """*INITIAL_VELOCITY 카드의 10칸 실수를 유효숫자 4자리로 — v146 부터 셈한 낙하 속도를 10칸이 담는 만큼 쓴다(사용자 결정 B46)."""
+    out, vel = [], False
+    for ln in text.splitlines():
+        vel = ln.startswith("*INITIAL_VELOCITY") or (vel and not ln.startswith("*"))
+        if vel and "." in ln and not ln.startswith(("*", "$")):
+            ln = " ".join(f"{float(ln[k:k + 10]):.3e}" for k in range(0, len(ln.rstrip()), 10))
+        out.append(ln)
+    return "\n".join(out)
+
+
 # ── 러너 길 — Designer prepare → CumulativeScenarioRunner._create_step_config → _run_koomeshmodifier ──────────────────
 def env_of(d, kmm):
     return {"koomeshmodifier_path": kmm, "lsdyna_path": str(d / "no_dyna"), "ncpu": 1, "apptainer_tmpdir": str(d / "apptmp"),
@@ -374,8 +385,8 @@ def test_drop():
         ref = runner_kmm(rcp_ref, rc_ref)
         t_ref = norm(dropset(ref), d_ref)
         for nl, t in off_decks.items():
-            check(f"키 끔 Run 덱(DropSet.k) — {nl} KMM 이 {label} KMM 과 바이트가 같다", ref["rid"] and t_ref and t == t_ref,
-                  f"{len(t)} vs {len(t_ref)}")
+            check(f"키 끔 Run 덱(DropSet.k) — {nl} KMM 이 {label} KMM 과 바이트가 같다(셈한 낙하 속도의 자릿수만 다르다 — B46)", ref["rid"] and t_ref and vel4(t) == vel4(t_ref),
+                  [x for x in zip(t.splitlines(), t_ref.splitlines()) if x[0] != x[1]][:5])
 
 
 # ══ [IMPACT] impact.rigid_body·elform·d3plot_dt·material_id·keep_deck_* — prepare --check-impact ═══════════════════════

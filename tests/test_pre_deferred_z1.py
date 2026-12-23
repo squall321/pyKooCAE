@@ -48,7 +48,8 @@ FAILS = []
 PRINT_GOLDEN = "--print-golden" in sys.argv
 GOLDEN = {   # 바꾸기 전 나무(cb52a60)에서 --print-golden 으로 뽑은 sha256
     "a111_no_angles_rc": "da78dea5432657683c853201163165cdeba4597ac9cfee8e5400a26bd25dfb16",
-    "a112_vib_plain": "e9c7a1758fd12edbc3d5bec532069cb9299dbea2f955e9f8292ec30892f7e549",
+    # 2026-12-23(B46): *LOAD_BODY_GENERALIZED_SET_PART 의 셈한 AZ 두 칸만 다르다 — 8.7719e+05 → 877192.982, 4.2918e+06 → 4291845.49. 예전 값 e9c7a175…
+    "a112_vib_plain": "990a3f0a65d73186e7a44f7035609c44a838fe2e6a0a32d202da8f6c96ebd4c7",
     "a114b_same_cte": "bbc1a8efa94c75c33920ea26761eb69a411b30eef20a030d7244e8ba9e407407",
 }
 
