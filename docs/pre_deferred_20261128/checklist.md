@@ -340,7 +340,7 @@
 ### 12-23 미룬 일 묶음 (사용자 「미뤘던거 다 해」)
 - [ ] T1 KCR 작은 항목 — A259·A260·A262·A264·A232
 - [ ] T2 KMM·KAM — A215·A225(B54 는 지원하는 쪽으로)·A242
-- [ ] T3 설계 연구 PK-RL4(KMM 레시피 변수, owner pykoocae) → PK-RL6(비용 어림) — docs/design_study_20261212
+- [x] T3 설계 연구 PK-RL4(KMM 레시피 변수, owner pykoocae) → PK-RL6(비용 어림) — docs/design_study_20261212 → **582cab7b·945e6ef9 — 평가기 kmm_recipe_kcr(레시피 매개변수로 덱을 짓고 읽어 확인, deck_variants 와 섞기) · 비용 어림 est:wall·est:median 과 core_h_est, 런 출처 지문. 시험 pkrl4 80·pkrl6 35 통과, 포털에 알릴 것은 메인 세션**
 - [ ] T4 PK-RL5 — SmartTwinMCP 에 줄 도구 목록·요약 꼴, study result·status 에 덱 sha256
 - [ ] T5 문서 — A228·A231(KooRemapper 새 바이너리 판에 맞춰)·A77·A79
 - [ ] T6 열린 B — 권장안을 정리해 사용자에게 한 번에 묻는다
