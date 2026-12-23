@@ -1,0 +1,67 @@
+<!-- 설계 연구 도구를 SmartTwinMCP 로 내기 위한 넘김 문서(PK-RL5) — 도구 목록·인자·답 꼴·막을 것 -->
+# 설계 연구 MCP 도구 — SmartTwinMCP 로 넘기는 꼴 (PK-RL5)
+
+포털 계약(`docs/cad-revision-loop/contract.md` v1.8) §7 · §10 · §11 을 따른다. 정본 설명은 `docs/manual/01_KooChainRun/commands/study.md` 다.
+도구는 호스트 `KooChainRun study <낱말> …` 을 한 번 부르고, 그것이 표준 출력에 낸 **JSON 한 줄을 그대로** 돌려주면 된다.
+
+## 1. 도구 여섯
+
+| MCP 이름 | CLI | 표지 | 인자 |
+|---|---|---|---|
+| `study_create` | `study create <study_dir> --spec -`(정의는 표준 입력) | 바꿈 | `study_dir`, `spec`(객체) |
+| `study_ask` | `study ask <study_dir> --n N` | 읽기 | `study_dir`, `n`(1~1000, 기본 1) |
+| `study_tell` | `study tell <study_dir> --input - [--source S]`(평가는 표준 입력) | 바꿈 | `study_dir`, `evaluations`(목록), `source`(`llm`·`human`, 선택) |
+| `study_tick` | `study tick <study_dir> [--n N]` | 바꿈 | `study_dir`, `n`(1~1000, 선택) |
+| `study_status` | `study status <study_dir> --view V` | 읽기 | `study_dir`, `view`(`summary` 기본 · `full`) |
+| `study_result` | `study result <study_dir> [--cursor C] [--sort S] [--status T]` | 읽기 | `study_dir`, `cursor`, `sort`(`seq`·`best`), `status`(`all`·`done`·`failed`) |
+
+- **`study_run` 은 내지 않기를 권한다.** 잡이 다 끝날 때까지 돌아오지 않는다(기다림 위끝 기본 72 시간). MCP 로는 `study_tick` 이 그 자리를 대신한다.
+- 계약 C6 대로 바꾸는 셋은 `read_only: false` · `destructive: true` 다. `create` 와 `tell` 은 파일에 덧붙이기만 하고, `tick` 은 Slurm 잡을 낸다.
+- `study_tick` 은 LLM 보다 박자(cron · 자동 파이프라인)가 부르는 도구다. 답의 `wait_s` 뒤에 다시 부른다. 겹쳐 불러도 하나만 돌고 다른 쪽은 `busy` 로 끝난다.
+
+## 2. 답 꼴
+
+- 정상 답은 끝 코드 0 이다. `study_tick` 의 `busy` 도 정상 답이다.
+- 오류 답은 끝 코드 1 과 `{"error": 낱말, "why": 한 줄, "next": 다음 명령}` 이다. 낱말 목록은 study.md 2 절에 있다.
+- `next` 는 두 꼴이다. `study_tick` 의 정상 답은 낱말(`tick` · `result` · `status`)이고, 나머지는 `KooChainRun study <낱말> …` 명령 글이다.
+  LLM 에게는 도구 이름으로 바꿔 준다 — 낱말 또는 셋째 단어에 `study_` 를 붙인다(`run` 은 `study_tick`). `KooChainRun --help study` 면 도구 설명을 가리킨다.
+- 덱은 경로 대신 `deck_sha256` 으로 싣는다(`study_result` 의 줄, `study_status` 의 최선). 후보는 `id` 다. `view=full` 은 평가기 설정의 덱 경로를 싣는다.
+
+글자 수(목적 셋 · 제약 둘 · 변수 여덟 · 30 평가로 잰 값)
+
+| 도구 | CLI 한 줄 그대로 | 들여쓰기 2 로 다시 찍으면 | 상한 |
+|---|---|---|---|
+| `study_status` summary | 967 | **1,541** | 1,500 |
+| `study_result` 한 쪽(20줄) | 6,484 | 10,864 | 20줄 |
+| `study_tick` 끝난 연구 | 114 | 151 | 300 |
+
+`study_status` 는 한 줄 꼴로 1,500자를 맞춘다. **다시 들여쓰면 상한을 넘으므로** 받은 줄을 그대로 낸다.
+
+## 3. 도구 쪽에서 막을 것
+
+연구 정의(`spec`)는 서버 계정으로 도는 명령의 재료가 된다. 아래는 KooChainRun 이 막지 않으므로 도구가 본다.
+
+| 칸 | 할 일 |
+|---|---|
+| `study_dir` | 호출자 영역 안인지 `check_under(…, work_roots(user))` |
+| `evaluator.kooremapper` | **받지 않는다.** 실행할 명령을 통째로 받는 칸이다. 비우면 배포된 KooRemapper 를 쓴다 |
+| `evaluator.deck` · `bases[]` · `scenario`(경로일 때) | `check_under(…, input_roots(user))` |
+| `evaluator.scenario`(객체일 때) | 낙하 도구가 시나리오를 받을 때 쓰는 검사를 그대로 건다(실행 파일 경로 칸 등) |
+| `evaluator.submit_args` | 받지 않거나 허용 목록만(`--nodes` 등) |
+
+나머지 도구도 부를 때마다 `study_dir` 을 검사한다. 평가기 설정은 `study.json` 에 적히는데, 이 파일은 호출자 영역에 있어 밖에서 고칠 수 있다.
+그래서 `study_tick` 은 KooChainRun 을 부르기 전에 `study.json` 의 `evaluator` 를 위 표대로 다시 본다.
+
+## 4. 돌리는 자리
+
+- 로그인 노드(헤드)의 호스트 `KooChainRun` 으로 부른다. 계산 노드에서는 glibc 가 낮아 돌지 않는다.
+- `study_tick` 과 평가기 `dynaforge_kcr` 는 **Pre v145 부터** 있다. v144 에는 `create` · `ask` · `tell` · `run` · `status` · `result` 만 있다.
+  `KooChainRun study tick --help` 의 끝 코드가 0 이 아니면 옛 판이다.
+- `study_tick` 한 번은 덱 짓기 · prepare · submit 까지 한다. 큰 실제 덱으로 걸리는 시간은 아직 재지 않았다. 제한 시간은 넉넉히 둔다(권고 1,800초).
+  도중에 끊겨도 다음 tick 이 멈춘 후보부터 잇고, 이미 낸 잡은 다시 내지 않는다.
+- 잡은 서버 계정으로 나가며 SmartTwinMCP 의 잡 등록부에는 들지 않는다. 등록부에 넣을지는 SmartTwinMCP 가 정한다.
+
+## 5. 아직 아닌 것
+
+- 실제 해석으로는 아직 돌리지 않았다. 지금 시험은 가짜 Slurm 으로 배선만 본 것이다(LS-DYNA 라이선스 만료).
+- tick 으로 도는 연구에 `study_ask` · `study_tell` 을 섞지 않는다. ask 는 도는 후보를 빼지만 맡아 두지는 않는다.
