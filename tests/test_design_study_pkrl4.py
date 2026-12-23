@@ -382,8 +382,8 @@ def test_fail():
     SC().study_create(d, spec((var(T, name="t", param=None),), "no_pid"))
     code, out, err = P.kcr("study", "run", d)
     j = json.loads(out) if out.strip() else {}
-    check("없는 PID(KMM 은 끝 코드 0 으로 넘긴다) → 첫 묶음에서 deck_build 로 멈춤·끝 코드 1·까닭에 PID 44",
-          code == 1 and j.get("error") == "deck_build" and "기준값으로도" in j["why"] and "PID 44" in j["why"], f"{code} {out} {err[-400:]}")
+    check("없는 PID(KMM 끝 코드 1 — v145 까지는 0, B63) → 첫 묶음에서 deck_build 로 멈춤·끝 코드 1·까닭에 PID 44",
+          code == 1 and j.get("error") == "deck_build" and "기준값으로도" in j["why"] and ("파트 44" in j["why"] or "PID 44" in j["why"]), f"{code} {out} {err[-400:]}")
     check("  멈춘 연구는 원장이 그대로(평가 줄 없음·sbatch 없음)", not eval_lines(d) and not sbatch_lines(d))
     NUMBERS["why_no_pid"] = j.get("why")
 

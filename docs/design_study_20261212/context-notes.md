@@ -123,6 +123,7 @@
 
 37. **PK-RL4 — KMM 레시피 변수는 「되읽을 수 있는 자리」만 받는다(12-23)** — 작은 덱(400 KB)으로 재 보니 KMM 이 값을 싣지 않고도 끝 코드 0 을 내는 꼴이 있다.
     PART_EXCHANGE 의 없는 PID(「Invalid part ID」 한 줄뿐), TRANSFORM 의 오타 키 `Translate`, 쉼표로 쓴 카드 줄(다른 수로 읽는다)이다. 그래서 두 번 막는다.
+    (v146 부터 앞의 둘은 KMM 이 끝 코드 1 로 멈춘다 — 사용자 결정 B63. 이 막음은 옛 KMM 과 셋째 꼴 때문에 그대로 둔다.)
     - 만들 때 — 값 자리가 PART_TRANSLATE · TRANSFORM 의 옮김, PART_EXCHANGE · MATERIAL_EXCHANGE 의 단면 · 재질 칸이 아니면 bad_spec 이다. 다른 모드를 열려면 그 모드가 덱에서
       무엇을 바꾸는지 읽는 코드를 더해야 한다.
     - 지은 뒤 — 덱을 읽어 절점 자리와 카드 칸을 견준다. 파트 번호에서 SECID · MID 를 따라가 카드를 본다(KMM 은 새 번호를 단다). 다르면 덱을 쓰지 않는다.
