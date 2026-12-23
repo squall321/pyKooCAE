@@ -9,6 +9,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
         맞는 값은 예전 바이트
   [B63] 모드가 시킨 일을 하나도 하지 못했는데(없는 PID·CNRB·MID, 알아들은 줄이 없는 TRANSFORM 등) 그대로인 덱과 종료 코드 0 이던 것 → 🔴 와
         종료 코드 1, 결과 덱 없음. 일부라도 했거나(⚠️) 일부러 그대로 두거나(0,0,0) 조건에 걸린 것이 없으면 예전처럼 0
+  [A289] IMPORT_MERGE_K 가 기준 덱이 *INCLUDE 로 남긴 파일의 구속 CNSID·ICID·JID, 강체벽 RWID, D2R SWSET, 변환기 TID, 처방 운동 ID, 원문 좌표계
+        CID 를 세지 않아 같은 번호가 두 벌이던 것(종료 코드 0). 남긴 IGA 의 IDFNE 는 FE 만 가져올 때도 ⚠️
   [B36] *MAT_LOW_DENSITY_FOAM(_TITLE) 의 빈 TC·HU·DAMP·SHAPE 를 0 으로 썼다(인장 절단 응력 0 인 폼) → R16 기본값 1e20·1·0.05·1(Vol II 2-437)
 """
 import math
@@ -227,7 +229,75 @@ def b63():
     check("일부만 못 한 TRANSFORM 은 ⚠️ 를 남긴다", rc == 0 and "⚠️ TRANSFORM: 모르는 줄" in log, log[-300:])
 
 
-SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63)]
+# ── [A289] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+KEEP_OPT = R.IMO.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode")
+
+
+def a289():
+    print("[A289] IMPORT_MERGE_K — 기준 덱이 *INCLUDE 로 남긴 파일의 구속·강체벽·D2R·변환기·처방 운동 번호, 원문 좌표계 CID, IGA 의 IDFNE")
+    wall = lambda i, z: "*RIGIDWALL_PLANAR_ID\n" + f10(i, "w") + f10(0, 0) + f10(0., 0., z, 0., 0., 1., 0., 0.)   # noqa: E731
+    d2r = lambda sw, ent, pid: "*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(sw, 3, 0.0, 1.0, 0.0, ent) + f10(0, 0, 0, 0, 1, 0) + f10(pid)   # noqa: E731
+
+    def cons(b, z=-5.):
+        return ("*SET_NODE_LIST\n" + f10(b + 5) + f10(b, b + 1) + "*CONSTRAINED_NODE_SET_ID\n" + f10(b) + f10(b + 5, 1)
+                + "*CONSTRAINED_INTERPOLATION\n" + f10(b, b, 123) + f10(b + 1, 123)
+                + "*CONSTRAINED_JOINT_SPHERICAL_ID\n" + f10(b, "j") + f10(b, b + 1) + wall(b, z)
+                + "*RIGIDWALL_FORCE_TRANSDUCER\n" + f10(b, b) + "tr\n" + f10(b)
+                + "*DEFINE_CURVE\n" + f10(500 + b) + "%20.10E%20.10E\n%20.10E%20.10E\n" % (0, 0, 1, 1)
+                + "*BOUNDARY_PRESCRIBED_MOTION_NODE_ID\n" + f10(b, "m") + f10(b, 1, 2, 500 + b))
+    kws = {"CNSID": "*CONSTRAINED_NODE_SET_ID", "ICID": "*CONSTRAINED_INTERPOLATION", "JID": "*CONSTRAINED_JOINT_SPHERICAL_ID",
+           "RWID": "*RIGIDWALL_PLANAR_ID", "SWSET": "*DEFORMABLE_TO_RIGID_AUTOMATIC", "TID": "*RIGIDWALL_FORCE_TRANSDUCER",
+           "운동 ID": "*BOUNDARY_PRESCRIBED_MOTION_NODE_ID"}
+    first = lambda t: {k: [int(rr[0][:10]) for _, rr in R.kw_blocks(t, kw)] for k, kw in kws.items()}   # noqa: E731
+    keep = (K + T.fe_model(101, 10., 7, extra=cons(101) + d2r(101, 1, 101)) + "*END\n").replace(f10(101, "m"), f10(1, "m"))   # 병합은 1 부터 매긴다
+    imp = K + T.fe_model(101, 20., 8, extra=cons(101).replace("       601", "       602") + d2r(101, 1, 101)) + "*END\n"
+
+    d, rc, log = R.run("a289_cons", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": keep, "imp.k": imp}, KEEP_OPT)
+    t = R.read(d, "base_imported.k")
+    o, k_ = first(t), first(keep)
+    same = {n: sorted(set(o[n]) & set(k_[n])) for n in kws}
+    check("남긴 파일과 같은 번호가 하나도 없고 일곱 카드가 모두 옮겨졌다(종료 0)", rc == 0 and R.no_tb(log) and all(len(v) == 1 for v in o.values())
+          and not any(same.values()), f"rc={rc} 출력 {o} 겹침 {same} " + log[-600:])
+    ent = [cells(rr[0])[5] for _, rr in R.kw_blocks(t, kws["SWSET"])]
+    check("가져온 D2R 의 ENTNO 는 1 그대로 — 남긴 *INCLUDE 줄이 출력 끝이라 가져온 벽이 첫 벽이다(R16 Remark 2)", ent == ["1"]
+          and 0 < t.find("*RIGIDWALL_PLANAR_ID") < t.find("*INCLUDE"), ent)
+    tr = [cells(rr[0])[:2] for _, rr in R.kw_blocks(t, kws["TID"])]
+    check("가져온 변환기의 RWID 는 가져온 벽의 새 번호", tr and o["RWID"] and tr[0][1] == str(o["RWID"][0]), f"{tr} {o['RWID']}")
+
+    # 남긴 파일의 벽을 차례로 가리키던 기준 덱 D2R — 가져온 벽이 그 앞에 낀다
+    d, rc, log = R.run("a289_ent", {"base.k": R.cube_deck(d2r(1, 1, 1) + "*INCLUDE\nkeep.k\n"), "keep.k": K + wall(3, -7.) + "*END\n",
+                                    "imp.k": K + T.fe_model(101, 20., 8, extra=wall(1, -5.)) + "*END\n"}, KEEP_OPT)
+    warn = [l for l in log.splitlines() if "⚠️" in l and "ENTNO 1" in l]
+    check("남긴 파일의 벽을 가리키던 기준 덱 D2R(ENTNO 1)의 차례가 1 밀린다고 ⚠️", rc == 0 and len(warn) == 1 and "1 밀린다" in warn[0], f"rc={rc} " + log[-600:])
+
+    # 좌표계 — 남긴 파일의 원문 *DEFINE_COORDINATE_NODES 9 와 가져온 *DEFINE_COORDINATE_SYSTEM 9
+    sysc = "*DEFINE_COORDINATE_SYSTEM\n" + f10(9, 0., 0., 0., 1., 0., 0.) + f10(0., 1., 0.)
+    nodes = K + T.fe_model(101, 10., 7) + "*DEFINE_COORDINATE_NODES\n" + f10(8, 101, 102, 103) + f10(9, 101, 102, 103) + "*END\n"
+    d, rc, log = R.run("a289_cid", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": nodes, "imp.k": K + T.fe_model(1, 20., 8, extra=sysc)
+                                    + "*END\n"}, KEEP_OPT)
+    t = R.read(d, "base_imported.k")
+    check("남긴 파일의 _NODES CID 9 와 가져온 _SYSTEM CID 9 — 두 벌을 내지 않고 🔴 좌표계 CID 9·종료 코드 3", rc == 3 and "좌표계 CID 9" in log
+          and "*DEFINE_COORDINATE_SYSTEM" not in t, f"rc={rc} " + log[-500:])
+    d, rc, log = R.run("a289_cid_ok", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": nodes.replace(f10(9, 101, 102, 103), ""),
+                                       "imp.k": K + T.fe_model(1, 20., 8, extra=sysc) + "*END\n"}, KEEP_OPT)
+    check("지킴: 남긴 파일의 좌표계 번호(8)가 다르면 가져온 9 는 그대로 더한다", rc == 0 and "*DEFINE_COORDINATE_SYSTEM" in R.read(d, "base_imported.k"),
+          f"rc={rc} " + log[-500:])
+
+    # IDFNE — FE 만 가져온다
+    for name, idfne in (("2", 2), ("없음", 0)):
+        old = K + T.iga_shell(3, 1, 50.0, n0=9, idfne=idfne) + "*END\n"
+        d, rc, log = R.run(f"a289_idfne{idfne}", {"base.k": R.cube_deck("*INCLUDE\nold.k\n"), "old.k": old, "imp.k": R.cube_deck()}, R.IMO)
+        n = sum("IDFNE" in l and "⚠️" in l for l in log.splitlines())
+        check(f"남긴 IGA 의 IDFNE {name} + FE 만 가져오기 — ⚠️ {int(bool(idfne))}줄, 종료 코드 0", rc == 0 and n == int(bool(idfne)), f"rc={rc} {n}")
+
+    # 남긴 파일이 없으면 예전 번호 — 기준 덱에 구속·벽 1, 가져온 것 101 → 102
+    d, rc, log = R.run("a289_plain", {"base.k": R.cube_deck(cons(1, -9.) + d2r(1, 1, 1)), "imp.k": imp}, R.IMO)
+    o = first(R.read(d, "base_imported.k"))
+    check("지킴: 남긴 파일이 없는 덱 — 기준 덱 최댓값 1 뒤로(101 → 102, 처방 운동은 2), 예전과 같다", rc == 0
+          and all(o[n] == [1, 102] for n in kws if n != "운동 ID") and o["운동 ID"] == [1, 2], f"rc={rc} {o} " + log[-300:])
+
+
+SECTIONS = [("B36", b36), ("B46", b46), ("B63", b63), ("A289", a289)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

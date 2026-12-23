@@ -214,6 +214,10 @@ class IGAMerge:
     def prepare(self, off):
         """오프셋 표 off 에 'iga' 를 더하고 True. 옮길 수 없으면 off 를 그대로 두고 까닭을 알린 뒤 False."""
         if not self.names:
+            try:   # FE 만 가져와도 기준 덱의 IGA 요소 번호와 겹칠 수 있다(미룬 일 A289 — 예전엔 말이 없었다)
+                self._warn_idfne(_scan_base([x for x in (self.base, self.full) if x is not None])[3])
+            except _Unknown as e:
+                print(f"  ⚠️ [IMPORT_MERGE_K] {e} — *IGA_SHELL 의 IDFNE(첫 IGA 요소 번호)가 가져온 요소 번호와 겹치지 않는지 확인할 것")
             return False
         try:
             wide = self._plan(dict(off))
@@ -224,6 +228,11 @@ class IGAMerge:
         off.update(wide)
         self.ready = True
         return True
+
+    def _warn_idfne(self, idfne):
+        if idfne and getattr(self.new, "maxEID", 0):
+            print("  ⚠️ [IMPORT_MERGE_K] 기준 덱의 *IGA_SHELL 이 IDFNE(첫 IGA 요소 번호)를 적었다 — LS-DYNA 가 그 뒤로 매기는 IGA 요소 번호가 가져온 "
+                  "요소 번호와 겹치지 않는지 확인할 것")
 
     def _plan(self, off):
         from KooCAEManager.KooDynaKeyword import _whole_int
@@ -260,9 +269,7 @@ class IGAMerge:
         if used[E] and idfne:
             raise _Unknown("기준 덱과 가져온 덱의 *IGA_SHELL 이 둘 다 IDFNE(첫 IGA 요소 번호)를 적어, 자동으로 매기는 요소 번호가 겹치지 않는지 셀 "
                            "수 없다")
-        if idfne and getattr(new, "maxEID", 0):
-            print("  ⚠️ [IMPORT_MERGE_K] 기준 덱의 *IGA_SHELL 이 IDFNE(첫 IGA 요소 번호)를 적었다 — LS-DYNA 가 그 뒤로 매기는 IGA 요소 번호가 가져온 "
-                  "요소 번호와 겹치지 않는지 확인할 것")
+        self._warn_idfne(idfne)
         off[I] = top
         mine = set()
         for kw, bi, b, w, cards, nums in found:
