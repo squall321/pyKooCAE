@@ -150,7 +150,8 @@ def prepare_drop_weight_impact(user_config, scenario_path, output_path):
     run_sh_path = os.path.join(output_dir, "run.sh")
     _generate_dwi_run_sh(run_sh_path, output_dir, config_dir, total_cases, environment,
                          project_name=user_config.get("project_name", "DWI"),
-                         deep_sh=deep_sh_path, deep_timeout=deep_timeout, deep_sbatch=deep_sbatch)
+                         deep_sh=deep_sh_path, deep_timeout=deep_timeout, deep_sbatch=deep_sbatch,
+                         kmm_marks=_dwi_kmm_marks(os.path.join(config_dir, "dwi_0001.txt")))
 
     # 6. runner_config.json
     runner_config = {
@@ -649,6 +650,43 @@ def _write_dwi_step_config(config_path, model_file, output_dir,
         f.write("\n".join(lines) + "\n")
 
 
+def _dwi_kmm_marks(config_path):
+    """단계 설정에 KMM 이 [표식]을 찍어야 하는 새 키 줄(덱 그대로·충격체 강체·ELFORM·d3plot 간격)이 있으면 그 표식들 — 누적 러너와
+    같은 판정(_unread_table_keys — 빈 출력을 주면 봐야 할 표식 모두). 케이스마다 자리만 달라 첫 설정 하나로 안다."""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    return CumulativeScenarioRunner._unread_table_keys(config_path, "")
+
+
+def _dwi_kmm_sh(koomeshmodifier, kmm_marks):
+    """run.sh 의 KMM 부르기. 새 키 줄이 없으면(kmm_marks 빈 목록) 예전 글 그대로, 있으면 KMM 출력을 $WORKDIR/kmm.log 로 남겨 [표식]이 모두
+    있는지 본다 — 옛 KMM 은 그 줄을 무시하고 0 으로 끝나 케이스가 다른 충격체로 LS-DYNA 에 갔다(A262)."""
+    if not kmm_marks:
+        return f"""{koomeshmodifier} $CONFIG
+if [ $? -ne 0 ]; then
+    echo "FAIL (KooMeshModifier)" > $WORKDIR/status.txt
+    exit 1
+fi
+"""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    old, misread, need = CumulativeScenarioRunner._skew_words(kmm_marks)
+    return f"""{koomeshmodifier} $CONFIG 2>&1 | tee $WORKDIR/kmm.log
+if [ ${{PIPESTATUS[0]}} -ne 0 ]; then
+    echo "FAIL (KooMeshModifier)" > $WORKDIR/status.txt
+    exit 1
+fi
+# 새 키 줄을 KMM 이 읽고 적용했나 — 읽었으면 출력에 [키] 표식을 찍는다(누적 러너와 같은 판정). 없으면 LS-DYNA 를 돌리지 않는다
+UNREAD=""
+for MARK in {' '.join(kmm_marks)}; do
+    grep -qF "[$MARK]" $WORKDIR/kmm.log || UNREAD="$UNREAD $MARK"
+done
+if [ -n "$UNREAD" ]; then
+    echo "❌ [KMM version skew] $CONFIG 의$UNREAD 줄을 KMM 이 읽지 않았다(출력에 그 [표식]이 없다) — 이 노드의 KMM 이 {old} 이하일 수 있다. 옛 KMM 은 그 줄을 {misread} 이 케이스를 실패로 둔다. environment.koomeshmodifier_path 를 {need} 할 것"
+    echo "FAIL (KMM version skew:$UNREAD)" > $WORKDIR/status.txt
+    exit 1
+fi
+"""
+
+
 def _dwi_exec_options(env, sif_path):
     """run.sh 의 LS-DYNA apptainer exec 에 넣을 --bind·--env 글(뒤 빈칸 하나, 없으면 빈 글) — A260. 누적 러너와 같은 도우미
     (ApptainerWrapper.exec_options)로 environment.lsdyna_apptainer_env(라이선스 env 등)·shm_btl(배열 작업 하나 = 노드 하나라 self,vader,
@@ -670,8 +708,9 @@ def _dwi_exec_options(env, sif_path):
 
 
 def _generate_dwi_run_sh(run_sh_path, output_dir, config_dir, total_cases, environment,
-                         project_name="DWI", deep_sh=None, deep_timeout=7200, deep_sbatch=None):
+                         project_name="DWI", deep_sh=None, deep_timeout=7200, deep_sbatch=None, kmm_marks=()):
     """Slurm array job용 run.sh. deep_sh 가 있으면 LS-DYNA 정상 종료(rc 0·d3plot) 뒤 그 실행 폴더로 deep_report 를 돈다.
+    kmm_marks 는 KMM 출력에서 확인할 [표식](새 키 줄이 있을 때 — _dwi_kmm_marks).
     deep_sbatch 를 주면(auto_deep_mode separate_job — A58) 그 자리에서 돌지 않고 sbatch <deep_sbatch> <실행 폴더> 로 따로 낸다."""
     env = environment
     ncpu = env.get("ncpu", 4)
@@ -720,12 +759,7 @@ echo "  Config: $CONFIG"
 WORKDIR={output_dir}/results/$BASENAME
 mkdir -p $WORKDIR
 
-{koomeshmodifier} $CONFIG
-if [ $? -ne 0 ]; then
-    echo "FAIL (KooMeshModifier)" > $WORKDIR/status.txt
-    exit 1
-fi
-
+{_dwi_kmm_sh(koomeshmodifier, kmm_marks)}
 # 2. 생성된 .k 파일 찾기 + LS-DYNA 실행
 # RunDirectoryMode 의 KooMeshModifier 는 WORKDIR 직하가 아니라 Run_<ts>_<id>/ 아래에
 # 덱(DropWeightImpactTestSet.k)을 생성한다 — 최신 Run_* 의 Output/ 이 실제 실행 위치

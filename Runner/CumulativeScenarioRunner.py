@@ -2683,6 +2683,15 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
         return [mark for key, mark in CumulativeScenarioRunner.KMM_MARKED_LINES
                 if any(line.startswith(key) for line in lines) and f"[{mark}]" not in (stdout or "")]
 
+    @staticmethod
+    def _skew_words(unread: list) -> tuple:
+        """KMM 이 읽지 않은 키들 → (이 판 이하일 수 있다, 옛 KMM 이 그 줄을 어떻게 하나, 올릴 판) — 러너·배치 사전 생성·
+        drop_weight_impact run.sh 의 [KMM version skew] 알림 글."""
+        if any(k in CumulativeScenarioRunner.KMM_TABLE_MARKS for k in unread):
+            return "v131", "다른 키로 잘못 읽으므로(Height=0·tFinal 덮기 등)", "v132 이상으로"
+        return ("v143", "무시하므로(덱 *DATABASE_*·ENDTIM 덮기·충격체 탄성 ELFORM 1·d3plot 간격 = dt 등)",
+                "그 키를 읽는 판(v143 다음)으로")
+
     def _run_koomeshmodifier(self, config_file: str, working_dir: str) -> Optional[str]:
         """KooMeshModifier 실행
 
@@ -2735,11 +2744,7 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
             # 그 줄을 무시하고 0 으로 끝난다(덱 *DATABASE_*·ENDTIM 을 덮고 충격체는 탄성 ELFORM 1). 그런 줄이 없는 스텝 설정은 검사도 없다
             unread = self._unread_table_keys(config_file, result.stdout)
             if unread:
-                if any(k in self.KMM_TABLE_MARKS for k in unread):
-                    old, misread, need = "v131", "다른 키로 잘못 읽으므로(Height=0·tFinal 덮기 등)", "v132 이상으로"
-                else:
-                    old, misread, need = ("v143", "무시하므로(덱 *DATABASE_*·ENDTIM 덮기·충격체 탄성 ELFORM 1·d3plot 간격 = dt 등)",
-                                          "그 키를 읽는 판(v143 다음)으로")
+                old, misread, need = self._skew_words(unread)
                 logging.error(f"🔴 [KMM version skew] 스텝 설정 {config_file} 의 {', '.join(unread)} 줄을 KMM 이 읽지 않았다"
                               f"(출력에 {', '.join('[' + k + ']' for k in unread)} 표식이 없다) — 이 노드의 KMM({' '.join(cmd[:-1])})"
                               f"이 {old} 이하일 수 있다. 옛 KMM 은 그 줄을 {misread} 이 스텝을 "

@@ -473,8 +473,9 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
            "예전 그대로 KMM 이 시나리오 dt·tFinal 로 바꾼다. DROP(누적·large-scale·배치)·IMPACT(impact.keep_deck_* 가 앞선다)·"
            "drop_weight_impact 에 걸린다. 그 키를 읽는 KMM 판(v143 다음 판)에서만 뜻이 있다 — 옛 KMM(v143 까지)은 DROP 의 KeepDeckEndTime 에서 "
            "UNKNOWN_KEY 종료 코드 1, 다른 줄은 무시하고 0 으로 끝난다. 누적 러너(IMPACT prepare --check-impact 관문 포함)·large-scale 배열은 "
-           "KMM 출력에 [KeepDeckDatabase]·[KeepDeckEndTime] 표식이 없으면 그 스텝을 KMM 판 어긋남으로 실패로 둔다 — 배치 사전 생성·"
-           "drop_weight_impact run.sh 는 표식을 보지 않는다(옛 KMM 이면 줄이 무시된다). 충격 블록은 tFinal·dt 줄 앞에 써 옛 KMM 이 "
+           "KMM 출력에 [KeepDeckDatabase]·[KeepDeckEndTime] 표식이 없으면 그 스텝을 KMM 판 어긋남으로 실패로 둔다 — 배치 사전 생성은 "
+           "표식이 로그에 보인 뒤에만 DOE 잡을 내고(끝까지 없으면 한 건도 내지 않고 🔴 종료 1), drop_weight_impact run.sh 는 그 케이스를 "
+           "FAIL (KMM version skew)로 두고 LS-DYNA 를 돌리지 않는다. 충격 블록은 tFinal·dt 줄 앞에 써 옛 KMM 이 "
            "dt 로 잘못 읽어도 뒤 dt 줄이 덮는다"),
          K("postprocess.hotspot_clusters (+ hotspot_top_percent·hotspot_distance_factor·hotspot_min_elements·hotspot_max_clusters·hotspot_criterion·hotspot_time_aggregate)",
            "bool / 수 / 문자", "false", "DOE 마다 deep report 에 핫스팟 군집. 기준 7종(von_mises·max_principal·min_principal·max_shear·x/y/z_tension), 시간 집계 3종 (--help postprocess_json)"),
@@ -811,7 +812,8 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
      keys=[
          K("simulation_params.impactor", "객체", "-", "type(Sphere|Cylinder), radius, height, density, youngs_modulus, poisson_ratio, "
            "material_id·rigid_body·elform·d3plot_dt(--help IMPACT 의 impact 같은 키 — KMM MaterialIDImpactor·ImpactorRigidBody·"
-           "ImpactorElform·D3plotDt, 기본 없음)"),
+           "ImpactorElform·D3plotDt, 기본 없음). 뒤 셋·keep_deck_* 를 쓰면 run.sh 가 KMM 출력(results/dwi_NNNN/kmm.log)의 [표식]을 보고, "
+           "없으면(v143 이하 KMM) 그 케이스를 FAIL (KMM version skew)로 둔다"),
          K("simulation_params.locations", "객체", "-", "mode(grid|list|lhs|part_center), x_count/y_count 또는 spacing, margin"),
          K("simulation_params.generation_mode", "문자", "DampingSpring", "DampingSpring | OutsideRigidPart | OutsideRigidElement"),
          K("simulation_params.boundary_distance / offset_distance", "실수", "0 / -", "강체화 반경 / 초기 간격"),

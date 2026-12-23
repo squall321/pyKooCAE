@@ -2229,6 +2229,24 @@ Height,{height_list}
     return pregenerated_dir, cmd
 
 
+def _batch_skew_exit(unread, returncode, koomesh_log, pregenerated_dir, doe_count):
+    """배치 KMM 이 끝났는데 새 키 줄을 읽었다는 [표식]이 로그에 없다 — 덱이 그 키 없이(또는 잘못 읽혀) 만들어졌으므로 한 건도 내지 않고
+    🔴 종료 1(A262). 만들어진 Run_N/.done 은 지운다 — 남으면 KMM 을 바꿔 다시 submit 할 때 새 덱이 나오기 전에 옛 덱으로 낸다."""
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner
+    for d in range(1, doe_count + 1):
+        Path(pregenerated_dir, f"Run_{d}", ".done").unlink(missing_ok=True)
+    marks = ", ".join(f"[{k}]" for k in unread)
+    if returncode != 0:
+        print(f"\n🔴 KooMeshModifier 실패 (exit code: {returncode}) — 배치 설정의 {', '.join(unread)} 줄을 읽었다는 표식({marks})이 나오기 전에 "
+              f"멈췄다. DOE 잡은 한 건도 내지 않았다. 로그 확인: {koomesh_log} (종료 코드 1)")
+        sys.exit(1)
+    old, misread, need = CumulativeScenarioRunner._skew_words(unread)
+    print(f"\n🔴 [KMM version skew] 배치 설정 {pregenerated_dir}/batch_config.txt 의 {', '.join(unread)} 줄을 KMM 이 읽지 않았다(로그 "
+          f"{koomesh_log} 에 {marks} 표식이 없다) — 이 헤드 노드의 KMM 이 {old} 이하일 수 있다. 옛 KMM 은 그 줄을 {misread} DOE 잡은 "
+          f"한 건도 내지 않았다. environment.apptainer_sif·koomeshmodifier_path 를 {need} 한 뒤 submit 을 다시 할 것 (종료 코드 1)")
+    sys.exit(1)
+
+
 def _merge_doe_indexes(output_dir):
     """scratch 모드에서 DOE별로 생성된 simulation_index_doe_N.json 파일들을 병합
 
@@ -2849,13 +2867,27 @@ exit $EXIT_CODE
         )
         print(f"  PID: {proc.pid}, 로그: {koomesh_log}")
 
+        # A262 — 배치 설정에 새 키 줄(종료 시간 표·강체 각속도·덱 그대로)이 있으면 KMM 이 그 줄을 읽었다는 [표식]이 로그에 모두 보인 뒤에만
+        # 낸다(누적 러너와 같은 판정). KMM 출력은 파일로 모아 써 .done 보다 늦게 보일 수 있다. 그런 줄이 없으면 unread 가 늘 비어 예전 그대로
+        from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner as _CSR
+        _batch_config = os.path.join(pregenerated_dir, "batch_config.txt")
+
+        def _batch_unread():
+            return _CSR._unread_table_keys(_batch_config, Path(koomesh_log).read_text(encoding='utf-8', errors='replace'))
+
+        unread = _CSR._unread_table_keys(_batch_config, "")   # 봐야 할 표식 모두
+        if unread:
+            print(f"  KMM 표식 확인: {' '.join('[' + k + ']' for k in unread)} — 로그에 보인 뒤에 낸다")
+
         pending_does = set(range(1, doe_count + 1))
         poll_interval = 2  # 초
 
         while pending_does:
+            if unread:
+                unread = _batch_unread()
             # .done 파일 감지 → 즉시 sbatch 제출 (v134 — 함께 보이면 _doe_order 순서: 표가 있으면 긴 것부터, 없으면 번호 순서)
             newly_ready = []
-            for doe_idx in [d for d in _doe_order if d in pending_does]:
+            for doe_idx in [d for d in _doe_order if d in pending_does and not unread]:
                 done_path = os.path.join(pregenerated_dir, f"Run_{doe_idx}", ".done")
                 if os.path.isfile(done_path):
                     newly_ready.append(doe_idx)
@@ -2866,6 +2898,11 @@ exit $EXIT_CODE
 
             # KooMeshModifier 프로세스 종료 확인
             if proc.poll() is not None:
+                if unread:
+                    unread = _batch_unread()
+                if unread:   # 끝난 KMM 로그에도 표식이 없다 — 한 건도 내지 않는다
+                    koomesh_logf.close()
+                    _batch_skew_exit(unread, proc.returncode, koomesh_log, pregenerated_dir, doe_count)
                 # 프로세스 종료 → 남은 DOE 한번 더 확인
                 for doe_idx in [d for d in _doe_order if d in pending_does]:
                     done_path = os.path.join(pregenerated_dir, f"Run_{doe_idx}", ".done")

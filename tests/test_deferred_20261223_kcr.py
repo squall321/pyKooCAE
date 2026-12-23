@@ -16,6 +16,12 @@
          값도 그대로), 사용자 OMPI_MCA_btl 이 이긴다, sif_path 가 없으면 ⚠️, 진짜 LS-DYNA SIF 가 있으면 컨테이너 안 OMPI_MCA_btl 값
          (LS-DYNA 는 돌리지 않는다 — printenv), 키가 없으면 prepare 가 쓴 파일·화면이 고치기 전과 같다. 누적 러너의 실행 줄은 도우미를
          떼어낸 뒤에도 그대로(고치기 전 나무와 견줌)
+  [A262] drop_weight_impact run.sh 와 배치 사전 생성(batch_koomeshmodifier)이 KMM 출력의 [표식](새 키 줄을 읽었다는 줄)을 보지 않아 옛
+         KMM 이면 새 키를 무시한 덱으로 LS-DYNA 에 갔다 → 누적 러너와 같은 판정(_unread_table_keys). 판정: 표식을 찍지 않는 가짜 옛
+         KMM 으로 run.sh 를 돌리면 솔버를 부르지 않고 FAIL·종료 1(고치기 전 나무는 솔버가 불린다), 표식이 있으면 예전처럼 돈다, KMM
+         종료 코드는 tee 뒤에도 잡힌다. 배치 submit 은 표식이 로그에 보인 뒤에만 sbatch(늦게 찍혀도), 끝까지 없으면 sbatch 0 번·옛
+         .done 지움·🔴 종료 1. 진짜 KMM — 소스는 두 길 모두 지나가고, 옛 판 SIF(D23_OLD_SIF, v143)는 두 길 모두 막힌다. 새 키가 없으면
+         run.sh·배치 submit 의 sbatch 인자·스크립트·화면이 고치기 전과 같다
 """
 import json
 import os
@@ -58,6 +64,9 @@ with open(os.path.join(log, "calls.jsonl"), "a") as f:
 if name == "sbatch":
     n = len([x for x in os.listdir(log) if x.startswith("sbatch_")]) + 1
     shutil.copy2(args[-1], os.path.join(log, f"sbatch_{{n:03d}}.sh"))
+    if os.environ.get("D23_KMM_MARKS"):   # 이 sbatch 가 가짜 KMM 이 표식을 찍은 뒤인가
+        with open(os.path.join(log, "sbatch_after_marks.txt"), "a") as f:
+            f.write(str(os.path.exists(os.path.join(log, "marks_printed"))) + "\n")
     if str(n) in os.environ.get("D23_SBATCH_FAIL", "").split(","):
         sys.exit("sbatch: error: 가짜 실패")
     jid = int(os.environ.get("D23_FIRST_JOB", "1001")) + n - 1
@@ -217,13 +226,32 @@ def test_a232():
 
 # ══ drop_weight_impact — prepare 가 만든 run.sh 를 bash 로 ══════════════════════════════════════════════════════
 FAKE_KMM = r'''#!{py}
-# 가짜 KMM — <옵션 파일> 의 RunDirectoryMode 폴더에 Run_1/Output/DropWeightImpactTestSet.k 를 쓰고, D23_KMM_MARKS(쉼표) 의 [표식]을 찍는다
-import os, re, sys
+# 가짜 KMM — <옵션 파일> 의 RunDirectoryMode 폴더에 Run_1/Output/DropWeightImpactTestSet.k 를(DROP_ATTITUDE 면 Runid 마다 Run_N/DropSet.k·
+# .done 을) 쓰고, D23_KMM_MARKS(쉼표) 의 [표식]을 찍는다. D23_KMM_LATE(초)면 .done 을 다 만들고 그만큼 뒤에 찍는다
+import os, re, sys, time
 cfg = open(sys.argv[1], encoding="utf-8").read()
-out = re.search(r"\*RunDirectoryMode,True,(\S+)", cfg).group(1)
+out = re.search(r"\*RunDirectoryMode,True,([^,\s]+)", cfg).group(1)
+late = float(os.environ.get("D23_KMM_LATE") or 0)
+
+
+def marks():
+    for m in [x for x in os.environ.get("D23_KMM_MARKS", "").split(",") if x]:
+        print(f"  [{{m}}] 읽었다", flush=True)
+    open(os.path.join(os.environ["D23_LOG"], "marks_printed"), "w").close()
+
+
 print("KMM 시작", sys.argv[1], flush=True)
-for m in [x for x in os.environ.get("D23_KMM_MARKS", "").split(",") if x]:
-    print(f"  [{{m}}] 읽었다")
+if not late:
+    marks()
+if "DROP_ATTITUDE" in cfg and not os.environ.get("D23_KMM_RC"):
+    for r in re.search(r"^Runid,(.*)$", cfg, re.M).group(1).split(","):
+        os.makedirs(os.path.join(out, "Run_" + r, "Output"), exist_ok=True)
+        open(os.path.join(out, "Run_" + r, "DropSet.k"), "w").write("*KEYWORD\\n*END\\n")
+        open(os.path.join(out, "Run_" + r, ".done"), "w").write("done")
+    if late:
+        time.sleep(late)
+        marks()
+    sys.exit(0)
 if os.environ.get("D23_KMM_RC"):
     print("요소 소실 (종료 코드 3)", file=sys.stderr)
     sys.exit(int(os.environ["D23_KMM_RC"]))
@@ -343,7 +371,119 @@ def test_a260():
               [(g, x, y) for g, x, y in zip(grid, a, b) if x != y][:2])
 
 
-TESTS = {"A232": test_a232, "A260": test_a260}
+# ══ [A262] KMM 표식 — drop_weight_impact run.sh · 배치 사전 생성 ═══════════════════════════════════════════════
+IMP_NEW = {"rigid_body": True, "elform": 13, "d3plot_dt": 5e-05}
+SIM_NEW = {"keep_deck_database": True, "keep_deck_endtime": True}
+DWI_MARKS = ["KeepDeckDatabase", "KeepDeckEndTime", "ImpactorRigidBody", "ImpactorElform", "D3plotDt"]
+OLD_SIF = os.environ.get("D23_OLD_SIF", "/opt/apptainers/SmartTwinPreprocessor_backup_20261215_205146.sif")   # v143(12-15 에 물러난 판)
+
+
+def batch_campaign(tag, sim=None, kmm=None):
+    """DROP 1 스텝 · DOE 3 · batch_koomeshmodifier 캠페인 → (폴더, runner_config 경로)."""
+    def edit(rc):
+        rc["scenario"]["batch_koomeshmodifier"] = True
+        rc["simulation_params"].update(sim or {})
+    return drop_campaign(new_dir(tag), angles=3, env={"koomeshmodifier_path": str(kmm or KMM)}, rc_edit=edit)
+
+
+def batch_submit(tree, d, rcp, **environ):
+    log = new_dir("log")
+    return kcr(tree, ["submit", rcp], d, log, **environ), log
+
+
+def test_a262():
+    print("[A262] drop_weight_impact run.sh · 배치 사전 생성 — KMM 이 새 키 줄을 읽었다는 [표식]을 본다")
+    d = new_dir("a262_old")
+    p, sh = dwi_prepare(CODE, d, {"sif_path": "/opt/x/LS.sif"}, IMP_NEW, SIM_NEW)
+    q, log, st = dwi_run(sh)
+    check("(1) DWI 새 키 다섯 + 표식 없는 옛 KMM(종료 0) → 솔버를 부르지 않는다 · status.txt FAIL (KMM version skew: 다섯) · 종료 1 · ❌",
+          q.returncode == 1 and not calls(log, "apptainer") and st == "FAIL (KMM version skew: " + " ".join(DWI_MARKS) + ")"
+          and "❌ [KMM version skew]" in q.stdout and "v143 이하" in q.stdout, f"rc={q.returncode} {calls(log)} {st} {q.stdout[-700:]}")
+    q, log, st = dwi_run(sh, task=2, D23_KMM_MARKS=",".join(DWI_MARKS))
+    check("(2) 표식 다섯이 다 있으면 예전처럼 솔버까지(PASS) · KMM 출력은 화면과 results/…/kmm.log 둘 다",
+          q.returncode == 0 and len(calls(log, "apptainer")) == 1 and st == "PASS" and "[D3plotDt] 읽었다" in q.stdout
+          and "[D3plotDt] 읽었다" in (sh.parent / "results/dwi_0002/kmm.log").read_text(encoding="utf-8")
+          if (sh.parent / "results/dwi_0002/kmm.log").exists() else False, f"rc={q.returncode} {st} {q.stdout[-500:]}")
+    q, log, st = dwi_run(sh, D23_KMM_MARKS="KeepDeckDatabase,KeepDeckEndTime,D3plotDt")
+    check("  일부만 읽었으면 빠진 것만 짚고 막는다", q.returncode == 1 and not calls(log, "apptainer")
+          and st == "FAIL (KMM version skew: ImpactorRigidBody ImpactorElform)", f"{q.returncode} {st}")
+    q, log, st = dwi_run(sh, D23_KMM_MARKS=",".join(DWI_MARKS), D23_KMM_RC=3)
+    check("  KMM 이 종료 3 이면 tee 뒤에도 FAIL (KooMeshModifier)·종료 1", q.returncode == 1 and st == "FAIL (KooMeshModifier)"
+          and not calls(log, "apptainer"), f"{q.returncode} {st}")
+
+    def make(tree, dd):
+        q, sh2 = dwi_prepare(tree, dd, {"sif_path": "/opt/x/LS.sif"}, {"rigid_body": False}, {"keep_deck_database": False})
+        r, lg, s2 = dwi_run(sh2)
+        return q.stdout + r.stdout + json.dumps(calls(lg)) + str(s2) + "".join(
+            f"{x}\n{x.read_text(encoding='utf-8')}" for x in sorted(dd.rglob("*")) if x.is_file())
+    same_as_base("DWI 새 키 없음(false) — prepare·run.sh 실행의 화면·부른 명령·파일 모두", make)
+
+    # 배치 사전 생성 — submit 을 끝까지(가짜 KMM·가짜 sbatch)
+    d, rcp = batch_campaign("a262_b_old", SIM_NEW)
+    p, log = batch_submit(CODE, d, rcp)
+    left = sorted(x.parent.name for x in (d / "output/pregenerated").glob("Run_*/.done"))
+    check("(3) 배치 새 키 둘 + 표식 없는 옛 KMM → sbatch 0 번 · 🔴 [KMM version skew](두 키) · 종료 1 · 옛 .done 을 남기지 않는다",
+          p.returncode == 1 and not calls(log, "sbatch") and "🔴 [KMM version skew]" in p.stdout
+          and "KeepDeckDatabase, KeepDeckEndTime" in p.stdout and not left, f"rc={p.returncode} {len(calls(log, 'sbatch'))} {left} {p.stdout[-900:]}")
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_MARKS="KeepDeckDatabase,KeepDeckEndTime")
+    check("  KMM 을 바꿔 다시 submit → 셋 다 낸다 · 종료 0", p.returncode == 0 and len(calls(log, "sbatch")) == 3, f"{p.returncode} {p.stdout[-600:]}")
+    d, rcp = batch_campaign("a262_b_late", SIM_NEW)
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_MARKS="KeepDeckDatabase,KeepDeckEndTime", D23_KMM_LATE=5)
+    f = log / "sbatch_after_marks.txt"
+    after = f.read_text().split() if f.exists() else []
+    check("(4) .done 이 표식보다 먼저 보여도(5 초) 표식이 로그에 보인 뒤에만 낸다 — sbatch 셋 모두 표식 뒤",
+          p.returncode == 0 and after == ["True"] * 3, f"{p.returncode} {after} {p.stdout[-500:]}")
+    d, rcp = batch_campaign("a262_b_rc", SIM_NEW)
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_RC=1)
+    check("  표식 전에 KMM 이 종료 1 로 멈추면(옛 KMM 의 UNKNOWN_KEY) sbatch 0 번 · 🔴 KooMeshModifier 실패 · 종료 1",
+          p.returncode == 1 and not calls(log, "sbatch") and "🔴 KooMeshModifier 실패 (exit code: 1)" in p.stdout, f"{p.returncode} {p.stdout[-500:]}")
+
+    def make_b(tree, dd):
+        d0, rcp0 = src
+        shutil.copytree(d0, dd, dirs_exist_ok=True)
+        rc = dd / "runner_config.json"
+        rc.write_text(rc.read_text(encoding="utf-8").replace(str(d0), str(dd)), encoding="utf-8")
+        q, lg = batch_submit(tree, dd, rc)
+        files = [x for x in sorted(dd.rglob("*")) if x.is_file()]
+        return re.sub(r"PID: \d+", "PID", q.stdout) + str(q.returncode) + "\n".join(
+            json.dumps(c) for c in calls(lg)) + "\n".join(sent(lg)) + "".join(f"{x}\n{x.read_text(encoding='utf-8')}" for x in files)
+    src = batch_campaign("a262_b_none")
+    same_as_base("배치 새 키 없음 — submit 의 화면·종료 코드·부른 명령·스크립트·파일 모두", make_b)
+    real_kmm()
+
+
+def real_kmm():
+    """진짜 KMM — 시험 나무의 소스와 옛 판 SIF(v143)로 두 길을."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    import test_pre_deferred_e1 as E1   # 판 덱(plate)·출력 카드(DROP_DECK)·감싸개
+    kmms = [("소스", E1.KMM_SRC, True)]
+    if os.path.isfile(OLD_SIF) and os.access(E1.APPTAINER, os.X_OK):
+        kmms.append(("옛 v143", E1.wrapper("d23old", f'exec {E1.APPTAINER} exec --no-home -B /data "{OLD_SIF}" {E1.OLD_KMM} "$@"'), False))
+    else:
+        print(f"  (옛 판 SIF 가 없어 건너뛴다: {OLD_SIF})")
+    global MODEL
+    keep = MODEL
+    for name, kmm, new in kmms:
+        MODEL = E1.plate()
+        d = new_dir("a262_real")
+        p, sh = dwi_prepare(CODE, d, {"sif_path": "/opt/x/LS.sif", "koomeshmodifier_path": kmm},
+                            dict(IMP_NEW, density=7.85e-09, youngs_modulus=2e5, poisson_ratio=0.3), {"keep_deck_database": True})
+        q, log, st = dwi_run(sh)
+        want = (0, 1, "PASS") if new else (1, 0, "FAIL (KMM version skew: KeepDeckDatabase ImpactorRigidBody ImpactorElform D3plotDt)")
+        check(f"(5) 진짜 KMM({name}) — DWI run.sh {'는 솔버까지' if new else '가 솔버 전에 막는다'}",
+              (q.returncode, len(calls(log, "apptainer")), st) == want, f"{q.returncode} {st} {q.stdout[-900:]}")
+        MODEL = E1.DROP_DECK
+        d, rcp = batch_campaign("a262_real_b", {"keep_deck_database": True}, kmm)
+        p, log = batch_submit(CODE, d, rcp)
+        n = len(calls(log, "sbatch"))
+        lg = d / "output/slurm_scripts/batch_koomeshmodifier.log"
+        check(f"  진짜 KMM({name}) — 배치 submit {'은 셋 다 낸다' if new else '은 한 건도 내지 않는다(종료 1)'}",
+              (p.returncode, n) == ((0, 3) if new else (1, 0)) and (new or "🔴 [KMM version skew]" in p.stdout),
+              f"{p.returncode} {n} {p.stdout[-700:]} {lg.read_text(errors='replace')[-600:] if lg.exists() else ''}")
+    MODEL = keep
+
+
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262}
 
 
 def main():

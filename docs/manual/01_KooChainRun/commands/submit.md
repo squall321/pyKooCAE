@@ -164,7 +164,7 @@
 7. 기존 `jobs.json` 백업 후 빈 `jobs.json` 즉시 생성(crash 대비) (`KooChainRun:1371-1388`).
 8. DOE별 sbatch 스크립트(`run_doe_NNN.sh`) 생성: 노드 쓰기 점검, orphan Apptainer 정리, NFS 가용성 확인(lock 파일은 지우지 않는다 — A95), stagger sleep 후 `kcr_path run <config> --doe N` 호출 (`KooChainRun:1412-1619`).
 9. 제출 방식 3분기:
-   - **batch 모드**(`batch_koomeshmodifier` + pregenerated): KooMeshModifier를 `Popen`으로 백그라운드 실행하고, DOE별 `.done` 파일을 polling하여 준비된 DOE부터 즉시 `sbatch` (`KooChainRun:1653-1717`).
+   - **batch 모드**(`batch_koomeshmodifier` + pregenerated): KooMeshModifier를 `Popen`으로 백그라운드 실행하고, DOE별 `.done` 파일을 polling하여 준비된 DOE부터 즉시 `sbatch` (`KooChainRun:1653-1717`). 배치 설정에 새 키 줄(`EndTimeTable`·`RigidAngularVelocity`·`KeepDeckDatabase`·`KeepDeckEndTime`)이 있으면 KMM 이 그 줄을 읽었다는 `[표식]` 이 `batch_koomeshmodifier.log` 에 모두 보인 뒤에만 낸다 — KMM 이 끝났는데도 없으면(옛 KMM) DOE 잡을 한 건도 내지 않고 `🔴 [KMM version skew]` 뒤 종료 1(2026-12-23 A262). 그런 줄이 없으면 예전 그대로다.
    - **sequential 모드**(`--sequential`): DOE를 `--nodes`개 슬롯에 round-robin 분배(v134: ENDTIM 표가 있으면 칸 수 = 무릎, 긴 것부터 가장 덜 찬 칸 — 4-5), 슬롯당 `run_seq_NNN.sh` 1잡 생성. `time_limit`을 슬롯 최대 DOE 수만큼 곱해 확장 후 파티션 최대로 cap (`KooChainRun:1719-1901`).
    - **일반 모드**: 1~doe_count 전부 즉시 `sbatch`(v134: ENDTIM 표가 있으면 비용이 큰 DOE 부터 — 4-5). 첫 DOE에서 `sbatch` 자체가 실패하면 중단 (`KooChainRun:1903-1916`).
 10. 각 제출 시 `jobs.json`의 해당 DOE에 `job_id/job_name/status="submitted"/submitted_at/script_path` 기록 (`_sbatch_doe`, `KooChainRun:1625-1651` / sequential은 `KooChainRun:1887-1897`).
