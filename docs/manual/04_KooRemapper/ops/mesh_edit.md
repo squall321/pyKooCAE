@@ -536,7 +536,7 @@ tension: 100.0
 - `tension` 단위가 근거마다 다르게 표기된다. help는 `[force/length]`, 정본 §33은 MPa로 기술한다. 모델의 단위계에 맞춰 해석해야 한다. (정본 §33, help)
 - 축 중심 필드명은 help·example이 `center`, 정본 §33은 `axis_center`다. 여기서는 help·example 기준의 `center`를 썼다. (help, examples/wrap)
 - 생성된 프리스트레스는 반드시 [`relax`](load_bc_contact.md#relax) 로 평형화 후 본 해석에 넘긴다. (help)
-- 응력은 기본으로 `<output>.dynain` 에 따로 쓰고 덱에는 `*INCLUDE` 한 줄만 둔다. `dynain_embed: true` 를 주면 `*INITIAL_STRESS_SOLID` 카드가 덱 안에 들어간다 — REMAP 스텝에서는 이쪽을 쓴다(다음 REMAP 스텝은 `.k` 만 복사한다).
+- 응력은 기본으로 `<output>.dynain` 에 따로 쓰고 덱에는 `*INCLUDE` 한 줄만 둔다. `dynain_embed: true` 를 주면 `*INITIAL_STRESS_SOLID` 카드가 덱 안에 들어간다. REMAP 스텝에서는 어느 쪽이든 다음 스텝으로 따라간다(Pre v145 부터).
 - 덱에 없는 `target_pid` 는 rc 1 이다(v144 는 rc 0).
 
 ### 개발 현황
@@ -887,7 +887,7 @@ operations:
 - 방향별 제어점 수 = max(2, pr+1). LS-DYNA R12 이상이 필요하다. (help)
 - `target_pid`(단수)와 `target_pids`(복수)는 혼용할 수 있다. (examples/iga)
 - 전체 문서는 `examples/iga/iga_guide.md` 참조. (help)
-- REMAP 스텝에서는 스플라인 파일 `Remap_dti_iga_p{N}.k` 가 `Remap_dti.k` 옆에 따로 나오고 `*INCLUDE` 로 이어진다. 다음 REMAP 스텝은 `.k` 하나만 복사하므로 iga 는 REMAP 가운데 마지막에 둔다.
+- REMAP 스텝에서는 스플라인 파일 `Remap_dti_iga_p{N}.k` 가 `Remap_dti.k` 옆에 따로 나오고 `*INCLUDE` 로 이어진다. 다음 REMAP 스텝은 그 파일을 `S<앞 스텝>_` 가 붙은 이름으로 함께 가져간다(Pre v145 부터).
 
 ### 개발 현황
 
@@ -1030,7 +1030,7 @@ apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper extrac
 
 필요한 입력 — `examples/extract-parts/assembly.k` · `examples/extract-parts/part2_include.k`
 
-**체인(REMAP 스텝)으로 쓸 수 있다.** 러너는 입력 덱 **하나만** Output 폴더에 복사하므로, 덱이 `*INCLUDE` 로 나뉘어 있으면 `인클루드 닫힘을 다 읽지 못했다` 로 rc 1 이다. 인클루드가 없는 덱에 쓴다.
+**체인(REMAP 스텝)으로 쓸 수 있다.** `*INCLUDE` 로 나뉜 덱도 된다 — 러너가 상대 경로 인클루드를 함께 복사한다(Pre v145 부터, 그 전엔 `인클루드 닫힘을 다 읽지 못했다` 로 rc 1).
 
 ```yaml
 params:

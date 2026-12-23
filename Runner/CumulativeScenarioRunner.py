@@ -989,6 +989,10 @@ class CumulativeScenarioRunner:
                                 self.index = json.loads(content)
                     except (json.JSONDecodeError, OSError):
                         pass  # 손상 시 self.index 그대로 유지
+                # 끝남·실패 기록에는 시작 시각이 없다 — 같은 런이면 이어 둔다(status --table 의 걸린 시간 — A272)
+                old = self.index["scenarios"][0]["runs"].get(alias) or {}
+                if old.get("started_at") and "started_at" not in run_info and old.get("run_id") == run_info.get("run_id"):
+                    run_info = {**run_info, "started_at": old["started_at"]}
                 self.index["scenarios"][0]["runs"][alias] = run_info
                 self._save_index_unlocked()
             finally:
@@ -2868,6 +2872,37 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
+    @staticmethod
+    def _has_keyword_line(path: str) -> bool:
+        with open(path, "rb") as f:
+            return any(ln.startswith(b"*") for ln in f)
+
+    def _stage_remap_input(self, input_model: str, out_dir: str, in_name: str, step_num: int):
+        """REMAP 입력 덱과 그 상대 경로 *INCLUDE 파일을 Output 에 둔다(A279). 예전엔 덱 하나만 복사해, 앞 REMAP 이 따로 쓴 초기응력
+        (Remap_dti.dynain)이 다음 REMAP 에서 종료 코드 0 으로 사라지고 나뉜 모델의 메시도 보이지 않았다.
+        이 단계의 산출과 이름이 겹치는 인클루드(Remap_dti…)는 S<앞 단계>_ 를 붙여 두고 입력 덱의 이름도 그렇게 고친다 — 그대로 두면
+        KooRemapper 가 새 산출로 덮어 같은 파일을 두 번 넣은 덱이 된다."""
+        staged = os.path.join(out_dir, in_name)
+        shutil.copy2(input_model, staged)
+        self._warn_unstaged_includes(input_model, out_dir, self._stage_includes(input_model, out_dir))
+        new = {}
+        for name in sorted(os.listdir(out_dir)):
+            if name.startswith("Remap_dti"):
+                new[name.encode()] = f"S{step_num - 1:03d}_{name}".encode()
+                os.rename(os.path.join(out_dir, name), os.path.join(out_dir, f"S{step_num - 1:03d}_{name}"))
+        if not new:
+            return
+        with open(staged, "rb") as f:
+            lines = f.readlines()
+        kw = b""
+        for i, ln in enumerate(lines):
+            if ln.startswith(b"*"):
+                kw = ln.strip().upper()
+            elif kw.startswith(b"*INCLUDE") and ln.strip() in new:
+                lines[i] = ln.replace(ln.strip(), new[ln.strip()])
+        with open(staged, "wb") as f:
+            f.writelines(lines)
+
     def _run_kooremapper_step(self, doe_index: int, step_config: Dict[str, Any],
                               alias: str, condition: str, step_num: int) -> bool:
         """KooRemapper 변환 스텝 실행 (mode == 'REMAP').
@@ -2945,7 +2980,7 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
         # 'running' 을 적은 뒤의 입력 준비(복사·config 쓰기)가 실패하면 failed 로 적는다 — 예전엔 try 밖이라 별칭이 'running' 에
         # 남았다(A49). 예외는 다시 던져 _run_step_classified 의 결정적/재시도 분류를 예전 그대로 둔다
         try:
-            shutil.copy2(input_model, os.path.join(out_dir, in_name))
+            self._stage_remap_input(input_model, out_dir, in_name, step_num)
 
             # 호출 인자 구성
             config_dict = params.get("config")
@@ -2956,6 +2991,8 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
                 cfg["output"] = out_name
                 if op == "matdb":
                     cfg.setdefault("database", "/opt/kooremapper/materials/material_db.json")
+                if op == "assemble" and (((cfg.get("operations") or [{}])[0] or {}).get("type") != "generate"):
+                    cfg.setdefault("base_model", in_name)   # assemble 은 model 이 아니라 base_model 만 읽는다(A278)
                 self._dump_kooremapper_config(cfg, os.path.join(out_dir, "kooremapper_config.yaml"), op)
                 call_argv = [op, "kooremapper_config.yaml"]
             elif argv is not None:
@@ -3019,12 +3056,27 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
                 "mode": "REMAP", "condition": condition, "error": "output not produced"})
             return False
 
+        # 덱이 아닌 출력(strain 의 CSV 등)을 다음 단계의 덱으로 넘기지 않는다(A280)
+        if not self._has_keyword_line(out_path):
+            logging.error(f"🔴 REMAP op '{op}' 의 출력 {out_name} 에 LS-DYNA 키워드(*…) 줄이 없다 — 덱을 내지 않는 op(strain 등)은 "
+                          f"REMAP 단계로 쓸 수 없다: {alias}")
+            self._update_index(alias, {
+                "run_id": run_id, "status": "failed", "folder": f"Run_{run_id}",
+                "mode": "REMAP", "condition": condition, "error": f"output of '{op}' is not an LS-DYNA deck"})
+            return False
+
         # *PART 없는 요소 사전 검사(A50) — op 이 메시 전용 덱(*PART 없이 *NODE·*ELEMENT_*)을 냈으면 다음 KMM 단계가 요소 소실로 종료 코드 3
         # 에서 멈춘다(v126 부터 — 그 전엔 그 요소를 버린 채 LS-DYNA 까지 갔다). 다음 단계가 KMM 이고 덱을 확실히 읽었을 때만 여기서 멈추고,
         # 마지막 단계·다음도 REMAP·확실하지 않으면(찾지 못한 include·읽지 않는 파트 키워드) ⚠️ 만
         try:
             from Runner.DeckScan import scan_deck, elements_without_part
-            missing, why = elements_without_part(scan_deck(out_path))
+            out_info = scan_deck(out_path)
+            missing, why = elements_without_part(out_info)
+            had = scan_deck(input_model)["keywords"]
+            twice = sorted(k for k, n in out_info["keywords"].items() if k.startswith("*INITIAL_STR") and 0 < had.get(k, 0) < n)
+            if twice:   # KooRemapper 는 있던 초기응력에 더하지 않고 카드를 하나 더 쓴다(단독 op·assemble 둘 다 — A279)
+                logging.warning(f"⚠️ REMAP op '{op}' 이 이미 {', '.join(twice)} 가 있는 덱에 같은 카드를 더 썼다 — 같은 요소면 초기값이 두 벌이다. "
+                                f"응력을 쓰는 op 을 잇는 것은 한 REMAP 단계의 assemble operations 로 할 것(한 벌로 합친다): {alias}")
         except Exception as e:
             missing, why = {}, []
             logging.warning(f"⚠️ REMAP 출력 *PART 검사 실패({type(e).__name__}: {e}) — 검사 없이 넘긴다: {alias}")

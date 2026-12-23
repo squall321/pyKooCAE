@@ -159,7 +159,7 @@ KooRemapper의 전처리(재료 DB 교체·메시 리매핑·어셈블리 등)�
 
 - matdb 규칙은 위에서부터 모두 적용되고 마지막에 맞은 것이 남는다 — `{"match": "*"}` 는 맨 앞에 둔다. `match` 에 재질 이름만 쓰면 파트를 고르는 것이 아니라 제목 있는 재질 전부가 바뀐다([material_assembly.md](../04_KooRemapper/ops/material_assembly.md#matdb)).
 - `params.op` — 실행할 KooRemapper op(예: `matdb`). 전체 66 op 는 [04_KooRemapper](../04_KooRemapper/README.md) — 체인 스텝으로 쓸 수 있는 op 는 그 README 의 「REMAP 스텝으로 쓸 수 있나」 표.
-- `params.config` — **yaml-config op**용 설정 dict. `model`/`output` 은 러너가 자동 주입(입력 모델 → `Remap_dti.k`). `assemble` 만은 `base_model: "input.k"` 를 직접 적는다. 초기응력을 쓰는 op(warpage · bend · indent · formstrain · wrap · assemble)에는 `dynain_embed: true` 를 준다.
+- `params.config` — **yaml-config op**용 설정 dict. `model`/`output` 은 러너가 자동 주입(입력 모델 → `Remap_dti.k`). `assemble` 의 `base_model` 도 안 적으면 `input.k` 로 넣는다. 초기응력을 쓰는 op 을 둘 이상 이으려면 한 스텝의 `assemble` 로 한다.
 - `params.argv` — **positional op**용 인자 리스트(예: `map` → `["/절대/bent.k", "input.k", "Remap_dti.k"]`). 출력 이름은 `Remap_dti.k` 그대로다. `config` 대신 사용.
 - `environment.kooremapper_path` — sif 내부 바이너리 경로. 생략 시 기본값으로 자동 탐색(`PathResolver.find_kooremapper()`).
 

@@ -23,7 +23,7 @@ yaml-config op 이므로 REMAP 스텝에서는 config 를 파일로 두는 대�
 - `params.op` — op 이름(`matdb` / `matswap` / `assemble`)
 - `params.config` — YAML config 본문에 해당하는 dict
 
-러너가 넣어 주는 키는 **`model` 과 `output` 둘뿐**이다. matdb · matswap 은 그것으로 충분하니 나머지 고유 키(matdb 의 `materials`, matswap 의 `swaps`)만 채운다. **assemble 은 `base_model` 을 읽으므로 `"base_model": "input.k"` 를 직접 적는다** — 없으면 rc 1 `base_model not specified in assembly config` 다(첫 op 이 `generate` 면 필요 없다). 번들 · 상세 메시처럼 덱 밖의 파일은 절대 경로로 준다.
+러너가 넣어 주는 키는 `model` 과 `output`, 그리고 assemble 의 `base_model`(안 적었을 때)이다. matdb · matswap 은 그것으로 충분하니 나머지 고유 키(matdb 의 `materials`, matswap 의 `swaps`)만 채운다. assemble 의 `base_model` 은 Pre v145 부터 러너가 `input.k` 로 넣는다(첫 op 이 `generate` 면 넣지 않는다). 그 전 판에서는 직접 적는다 — 없으면 rc 1 `base_model not specified in assembly config` 다. 번들 · 상세 메시처럼 덱 밖의 파일은 절대 경로로 준다.
 
 ---
 
@@ -233,10 +233,10 @@ KooRemapper assemble config.yaml
 
 | 키 | 타입 | 설명 | 근거 |
 |---|---|---|---|
-| `base_model` | str | 입력 K 파일. 첫 오퍼레이션이 `generate` 면 생략 가능. **REMAP 스텝에서는 `input.k` 라고 직접 적는다**(러너가 넣는 키는 `model` 이라 읽히지 않는다) | 정본 §39, help, `examples/assemble/al_cu_explicit.yaml` |
+| `base_model` | str | 입력 K 파일. 첫 오퍼레이션이 `generate` 면 생략 가능. REMAP 스텝에서 안 적으면 러너가 `input.k` 를 넣는다(Pre v145 부터) | 정본 §39, help, `examples/assemble/al_cu_explicit.yaml` |
 | `output` | str | 출력 접두사(확장자 없음, REMAP 스텝에서는 러너 자동 주입) | 정본 §39, help |
 | `dynamic_relaxation` | bool | `true` 시 `*CONTROL_DYNAMIC_RELAXATION` 삽입. ⚠ **이완이 돌지 않는다** — 아래 알려진 결함 | 정본 §39, help, `examples/replace_test/assemble_dr_test.yaml` |
-| `dynain_embed` | bool | `true` 시 dynain 을 인라인 임베드(별도 `.dynain` 파일 없음). REMAP 스텝에서는 켠다 — 다음 REMAP 스텝은 `.k` 만 복사한다 | 정본 §39, help |
+| `dynain_embed` | bool | `true` 시 dynain 을 인라인 임베드(별도 `.dynain` 파일 없음). REMAP 스텝에서는 안 켜도 다음 스텝으로 따라간다(Pre v145 부터) | 정본 §39, help |
 | `material` | map | 전역 재료. `E`(Young's modulus), `nu`(Poisson's ratio) | 정본 §39, help, `examples/replace_test/assemble_replace.yaml` |
 | `operations` | list | 순차 실행할 오퍼레이션 목록. 각 항목은 `type` + 연산별 인자이고 **`type` 이 첫 키여야 한다**(아니면 rc 1) | 정본 §39, help |
 

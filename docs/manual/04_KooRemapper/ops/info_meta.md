@@ -74,7 +74,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 ```
 
 **체인(REMAP 스텝)으로는 쓸 수 없다.** 덱(`Remap_dti.k`)을 내지 않으므로 rc 0 이어도 러너가 「output not produced」로 실패를 친다
-(러너는 Output 폴더에 `input.k` 하나만 둔다). 체인 앞뒤에서 직접 실행한다.
+(러너는 Output 폴더에 `input.k` 와 그 인클루드만 둔다). 체인 앞뒤에서 직접 실행한다.
 
 ### 개발 현황
 

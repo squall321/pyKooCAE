@@ -6,7 +6,7 @@ SmartTwinPreprocessor.sif 안 `/opt/kooremapper/bin/KooRemapper`(C++ CLI, v1.8.0
 
 - 직접 실행: `apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper <op> ...`
 - REMAP 스텝: `params.op` 로 op를 선택하고, positional 계열은 `params.argv`(리스트), yaml-config 계열은 `params.config`(dict)로 인자를 전달한다. `squeeze` 는 positional 3인자(`<mesh.k> <config.yaml> <output_prefix>`)라 `params.argv` 로 전달하며, config.yaml 은 파일 경로로 준다. `strain` · `foldsurface` 는 덱을 내지 않아 REMAP 스텝으로 쓸 수 없다.
-- yaml-config 계열의 REMAP 스텝에는 **`dynain_embed: true`** 를 준다 — 빼면 응력이 `Remap_dti.dynain` 에 따로 나가 다음 REMAP 스텝에서 사라진다([README](../README.md#remap-스텝으로-쓸-수-있나) 「초기응력」). `model` · `output` 은 러너가 넣으므로 적지 않는다(`base_model` 대신 `model` 을 읽는다).
+- 응력은 `Remap_dti.dynain` 에 따로 나가고 다음 스텝으로 따라간다. 응력을 쓰는 op 을 둘 이상 이으려면 한 스텝의 `assemble` 로 한다([README](../README.md#remap-스텝으로-쓸-수-있나) 「초기응력」). `model` · `output` 은 러너가 넣으므로 적지 않는다(`base_model` 대신 `model` 을 읽는다).
 - YAML 설정의 BOM·탭·상대 경로 공통 규칙과 새로 거절되는 열거값은 [README §YAML 설정 공통 규칙](../README.md#yaml-설정-공통-규칙) 참조.
 
 호출형태 분류(help `Usage:` 기준).
@@ -415,7 +415,7 @@ parts:
 각 파트에 대해 바운딩 박스 중심(중립면)을 구하고, 그 중심 기준으로 지정 변형률만큼 절점을 압축한 뒤 Hooke의 법칙으로 역방향(인장) 초기 응력을 생성한다. LS-DYNA 동적 이완(dynamic relaxation)과 함께 써서 간섭 끼워맞춤을 모델링한다(정본 §7; help).
 
 ### REMAP 스텝
-`params.op: squeeze` + `params.argv: ["input.k", "/절대/config.yaml", "Remap_dti"]`. `config.yaml` 은 파트별 변형 조건(`parts`, `material`)을 담은 파일이다 — 위치 인자라 `params.config`(dict)로는 줄 수 없다. 응력은 `Remap_dti.dynain` 에 따로 나가므로, 다음 스텝도 REMAP 이면 [`assemble`](material_assembly.md#assemble) 의 `type: squeeze` 에 `dynain_embed: true` 를 쓴다.
+`params.op: squeeze` + `params.argv: ["input.k", "/절대/config.yaml", "Remap_dti"]`. `config.yaml` 은 파트별 변형 조건(`parts`, `material`)을 담은 파일이다 — 위치 인자라 `params.config`(dict)로는 줄 수 없다. 응력은 `Remap_dti.dynain` 에 따로 나가고 다음 스텝으로 따라간다(Pre v145 부터).
 
 ### 주의
 - `swelling` 과 `eps_x/y/z` 는 같은 파트에 동시 사용할 수 없다(정본 §7).

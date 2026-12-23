@@ -36,8 +36,8 @@ KooRemapper 쪽 기록을 옮긴 것은 「KooRemapper 쪽 보고」 라고 적�
 | yaml-config ops | `KooRemapper matdb config.yaml` | matdb, matswap, assemble, battery, cnrb2solid, hfdamp, contact, load, boundary, rbe, relax, database, bend, indent 등 |
 | positional ops | `KooRemapper map bent.k flat.k out.k` | map, shellmap, unfold, generate, strain, prestress, info, extract-surface 등. 일부는 config.yaml 을 **위치 인자**로 받는다(예: `generate-var <config.yaml> <output.k>`, `squeeze <mesh.k> <config.yaml> <output_prefix>`) |
 
-> 각 op는 필요한 **입력 파일이 작업 디렉토리에 있어야** 한다(CLI 특성). REMAP 스텝은 **입력 덱 하나만**(`input.k`) Output 폴더에
-> 준비한다 — 그 밖의 입력(조각 · 대응표 · 군 표 · 곡선 · `*INCLUDE` 파일)은 절대 경로로 주거나 덱이 가리키는 자리에 둔다
+> 각 op는 필요한 **입력 파일이 작업 디렉토리에 있어야** 한다(CLI 특성). REMAP 스텝은 입력 덱(`input.k`)과 그 덱이 상대 경로로
+> 부르는 `*INCLUDE` 파일만 Output 폴더에 준비한다 — 그 밖의 입력(조각 · 대응표 · 군 표 · 곡선)은 절대 경로로 준다
 > (아래 [REMAP 스텝으로 쓸 수 있나](#remap-스텝으로-쓸-수-있나)).
 
 ---
@@ -194,16 +194,16 @@ REMAP 스텝은 `2.0` 을 `2` 로 바꿔 쓰므로(`Runner/KooRemapperStep.py`) 
 
 ### REMAP 스텝으로 쓸 수 있나
 
-러너는 YAML op 의 설정에 `model: input.k` · `output: Remap_dti.k` 를 넣고, Output 폴더에 **입력 덱 하나만** 복사해 돌린 뒤,
+러너는 YAML op 의 설정에 `model: input.k` · `output: Remap_dti.k` 를 넣고, Output 폴더에 입력 덱과 그 상대 경로 `*INCLUDE` 파일을 복사해 돌린 뒤(인클루드는 Pre v145 부터),
 rc 0 이고 `Remap_dti.k` 파일이 있어야 성공으로 친다. 그 배선을 그대로 흉내 내(설정도 `Runner/KooRemapperStep.py` 로 씀) op 마다 돌린
 결과다. 덱을 내지 않는 op 은 rc 0 이어도 `output not produced` 로 실패한다.
 
 | op | 체인 | 까닭 · 조건 |
 |---|---|---|
 | `convert` · `refine` · `elform` · `disconnect` · `offset` · `restack` · `merge` · `strip` · `cleanup-nodes` · `relax` · `stabilize` · `database` · `hfdamp` · `load` · `boundary` · `rbe` · `cnrb2spring` · `cnrb2solid` · `cclip` · `tetremesh` · `optimize` · `modal` · `implicit` · `explicit` · `ale` · `matdb` | 된다 | `config` 만 주면 체인의 입력 덱에 적용된다 |
-| `iga` | 된다 | `Remap_dti.k` 옆에 스플라인 파일(`Remap_dti_iga_p*.k`)이 더 나온다 — 다음 스텝도 REMAP 이면 그 파일은 따라가지 않는다 |
-| `warpage` · `bend` · `indent` · `formstrain` · `wrap` | 된다 | **`dynain_embed: true` 를 같이 준다**(아래 「초기응력」) |
-| `assemble` | 된다 | **`base_model: "input.k"` 를 직접 적는다** — 러너가 넣는 키는 `model` 인데 assemble 은 `base_model` 만 읽는다. 없으면 rc 1 `base_model not specified in assembly config`. 첫 op 이 `generate` 면 필요 없다. 초기응력을 쓰는 op 이 들었으면 `dynain_embed: true` 도 |
+| `iga` | 된다 | `Remap_dti.k` 옆에 스플라인 파일(`Remap_dti_iga_p*.k`)이 더 나온다 — 다음 스텝으로 따라간다(다음이 REMAP 이면 `S<스텝>_` 가 붙은 이름으로) |
+| `warpage` · `bend` · `indent` · `formstrain` · `wrap` | 된다 | 응력을 쓰는 op 을 둘 이상 이으려면 한 스텝의 `assemble` 로(아래 「초기응력」) |
+| `assemble` | 된다 | `base_model` 을 안 적으면 러너가 `input.k` 를 넣는다(Pre v145 부터 — 그 전엔 rc 1 `base_model not specified in assembly config` 라 직접 적어야 했다). 첫 op 이 `generate` 면 넣지 않는다 |
 | `update` | 된다 | `dynain` 을 절대 경로로 |
 | `matswap` | 된다 | `swaps[].bundle` 을 절대 경로로 |
 | `cad_solid_merge_to_deck` | 된다 | `fragment` · `fragment_map` 을 절대 경로로 |
@@ -212,10 +212,10 @@ rc 0 이고 `Remap_dti.k` 파일이 있어야 성공으로 친다. 그 배선을
 | `stackwrap` · `refshell` | 된다 | 체인 입력 덱 대신 자기 입력(절대 경로)으로 새 덱을 짓는다 — 넣어 준 `model` 은 경고하고 무시 |
 | `contact` | 조건부 | 카드를 만드는 설정이어야 한다. 분석만 하는 설정은 덱을 쓰지 않아 실패한다 |
 | `meshfix` | 조건부 | `preview: true` 는 덱을 쓰지 않아 실패한다 |
-| `extract-parts` | 조건부 | 덱이 `*INCLUDE` 로 나뉘어 있으면 rc 1 이다(러너가 인클루드를 복사하지 않는다) |
+| `extract-parts` | 된다 | `parts` 나 `part_titles` 를 적는다. `*INCLUDE` 로 나뉜 덱도 된다(Pre v145 부터 — 그 전엔 러너가 인클루드를 복사하지 않아 rc 1) |
 | `map` · `shellmap` · `unfold` · `extract-surface` · `generate-var` · `prestress` · `squeeze` | `argv` 로 | 위치 인자 op 이다 — [아래 표](#위치-인자-op-의-argv) 꼴 그대로 |
 | `generate` | 안 된다 | 출력 이름이 `<접두사>_bent.k` · `_flat.k` 꼴이라 `Remap_dti.k` 가 없다. 상자가 필요하면 `assemble` 의 첫 op 으로 `generate` 를 쓴다 |
-| `strain` | 안 된다 | CSV 를 낸다. 출력 이름을 `Remap_dti.k` 로 주면 스텝은 성공으로 끝나고 **CSV 가 다음 스텝의 덱**이 된다 |
+| `strain` | 안 된다 | CSV 를 낸다. 출력 이름을 `Remap_dti.k` 로 줘도 키워드 줄이 없어 스텝이 실패한다(Pre v145 부터 — 그 전엔 성공으로 끝나고 **CSV 가 다음 스텝의 덱**이 됐다) |
 | `info` · `modelmeta` · `neutralaxis` · `section` · `surfview` · `surfmesh` · `stackdiagram` · `id_floor` · `foldsurface` · `linkage-fit` · `version` | 안 된다 | 덱 대신 콘솔 · JSON · SVG · CSV · YAML 을 낸다 — 체인 앞뒤에서 직접 실행한다 |
 | `battery` | 안 된다 | 산출 이름이 `<output>_tier0_phase1.k` 꼴이라 `Remap_dti.k` 가 없다 — 미리 만들어 `project.model_file` 로 준다 |
 | `deck_variants` | 안 된다 | `output` 이 폴더다. 설계 연구(`KooChainRun study`)가 스텝을 거치지 않고 직접 부른다 |
@@ -235,12 +235,16 @@ rc 0 이고 `Remap_dti.k` 파일이 있어야 성공으로 친다. 그 배선을
 | `prestress` | `["/절대/ref.k", "input.k", "Remap_dti.dynain", "--E", "210000", "--nu", "0.3"]` — `Remap_dti.k` + `Remap_dti.dynain`(`*INCLUDE`) |
 | `squeeze` | `["input.k", "/절대/config.yaml", "Remap_dti"]` — `Remap_dti.k` + `Remap_dti.dynain`(`*INCLUDE`) |
 
-`prestress` · `squeeze` 는 응력을 `.dynain` 에 따로 쓰므로 다음 스텝도 REMAP 이면 응력이 빠진다. squeeze 는 `assemble` 의
-`type: squeeze` 에 `dynain_embed: true` 를 주면 응력까지 한 덱에 들어간다.
+**초기응력은 다음 스텝까지 따라간다**(Pre v145 부터) — `warpage` · `bend` · `indent` · `formstrain` · `wrap` · `assemble` · `prestress` ·
+`squeeze` 는 응력을 `Remap_dti.dynain` 에 따로 쓰고 `Remap_dti.k` 에는 `*INCLUDE` 한 줄만 둔다. 다음 REMAP 스텝은 그 파일을
+`S<앞 스텝>_Remap_dti.dynain` 이름으로 함께 가져가고, 다음이 KMM 스텝(DROP 등)이면 KMM 이 인클루드를 읽어 생성 덱에 담는다(둘 다
+작은 덱으로 응력 줄 수를 세어 확인). 그 전 판은 `.k` 만 복사해 다음 REMAP 스텝에서 응력이 rc 0 으로 사라졌다 — 옛 판에서는
+`config` 에 `"dynain_embed": true` 를 준다(응력 카드가 `.k` 안에 들어간다).
 
-**초기응력을 다음 스텝까지 넘기려면** — `warpage` · `bend` · `indent` · `formstrain` · `wrap` · `assemble` 은 기본으로 응력을
-`Remap_dti.dynain` 에 따로 쓰고 `Remap_dti.k` 에는 `*INCLUDE` 한 줄만 둔다. 다음 REMAP 스텝은 `.k` 만 복사하므로 그 자리에서 응력이
-rc 0 으로 사라진다(다음이 DROP 같은 KMM 스텝일 때 KMM 이 그 인클루드를 따라가는지는 재지 않았다). `config` 에 `"dynain_embed": true` 를 주면 `*INITIAL_STRESS_*` 카드가 `.k` 안에 들어가 그대로 따라간다.
+- 메시를 바꾸는 op(`refine` 등)은 응력 카드가 가리키는 요소를 지우게 되면 rc 1 로 멈춘다 — 응력을 쓰는 스텝을 뒤에 둔다.
+- **응력을 쓰는 스텝을 둘 이상 이으면 초기값이 두 벌이 된다.** KooRemapper 는 있던 응력에 더하지 않고 카드를 하나 더 쓴다
+  (`dynain_embed` 여부와 상관없다). 러너가 ⚠️ 로 알린다. LS-DYNA 가 어느 쪽을 쓰는지는 재지 않았다. 한 스텝의 `assemble`
+  `operations` 에 차례로 적으면 한 벌로 합쳐진다.
 
 **`operations[]` 의 각 항목은 `type` 을 첫 키로 적는다** — `{"type": "refine", "ratio": 2}`. JSON 의 키 차례가 그대로 YAML 이 되고,
 assemble 은 `type` 으로 시작하지 않는 항목을 rc 1(`항목이 'type' 으로 시작하지 않습니다`)로 막는다.
@@ -256,7 +260,7 @@ v144 에서 rc 0 으로 지나가던 설정이 이 판에서는 스텝 실패가
 | 한 assemble 안에서 `disconnect` 로 절점을 나눈 파트에 이어 거는 `refine` · `contact`(모든 mode) · `boundary`(czm · full) · `load`(full) | `assemble 을 둘로 나눠…` | `mode: mefem` 뒤 refine · contact 만 rc 0, 나머지는 v144 도 rc 1 | REMAP 스텝을 둘로 나눈다 — 첫 스텝 `disconnect`, 다음 스텝 `refine`(또는 boundary · contact). `database` 는 뒤에 둬도 된다 |
 | [옛 차례의 10절점 사면체](#10절점-사면체의-중간절점-차례)가 든 덱에 `boundary` · `rbe`(rbe2) · `disconnect`(czm · mefem) | 10 절점 사면체가 매뉴얼 차례가 아니다 | 그대로 읽고 rc 0 | 앞에 `convert` `type: tet10` 스텝을 넣어 덱을 다시 쓴다 |
 | 지운 절점을 가리키는 카드 — assemble 의 `replace`(`*BOUNDARY_SPC_NODE` · `*SET_NODE_LIST`), `cnrb2solid`(PNODE), `restack` 이 옮기지 못하는 보간 구속 | 지운 절점을 가리키는 카드가 남는다 | 번호가 남은 채 rc 0 | 그 카드를 먼저 빼거나(`strip`) 바뀌지 않는 파트의 절점으로 옮긴다. 이 경우 덱은 쓰지 않는다 |
-| 대상 파트의 절점이 주 덱에 없는 덱 — `load` · `boundary`(절점이 인클루드 안에만 있어도), `offset`(인클루드 파일이 없을 때) | `… 절점 N 개가 주 덱에 없다` · `정의되지 않은 절점 N 개를 가리킨다` | 하중 · 구속 없는 덱을 rc 0 으로 냈다 | 인클루드를 미리 펼친 한 파일을 준다. 러너는 덱 하나만 복사하므로 REMAP 스텝에서는 늘 그래야 한다 |
+| 대상 파트의 절점이 주 덱에 없는 덱 — `load` · `boundary`(절점이 인클루드 안에만 있어도), `offset`(인클루드 파일이 없을 때) | `… 절점 N 개가 주 덱에 없다` · `정의되지 않은 절점 N 개를 가리킨다` | 하중 · 구속 없는 덱을 rc 0 으로 냈다 | `flatten_includes: true` 를 주거나 인클루드를 미리 펼친 한 파일을 준다 |
 | 정수 칸의 소수 — `nmode: 10.5` · `level: 2.5` | 정수여야 한다 | 잘라서 rc 0 | 정수로 적는다. `2.0` 은 러너가 `2` 로 바꿔 쓴다 |
 
 `matdb` 의 `target_pid(s)` 는 이 판부터 듣는다 — v144 는 `[WARN]` 만 남기고 덱 전체 재질을 바꿨으므로, 같은 설정의 산출이 달라진다.
@@ -297,8 +301,8 @@ merge · strip · matswap · matdb · load · boundary · rbe · cclip · cnrb2s
 안내한다. config 에 `flatten_includes: true` 를
 넣으면 닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다(실측 — 안 쪼갠 덱과 같은 산출). 「모든 파트」 op 은 주 덱에 파트가 있으면
 그것만 고치고 인클루드 파트는 고치지 않았다고 `[WARN]` 으로 말한다. 못 읽는 인클루드 · 순환 · 폭을 바꾸는 `*INCLUDE ±` 는 펼치지
-않는다. ⚠ **REMAP 체인에서는** 러너가 입력 덱 **하나만** Output 폴더에 복사하므로 인클루드 파일이 그 자리에 없다 — 펼칠 것이 없어
-「찾지 못했다」로 멈춘다. 체인에 넣을 덱은 미리 펼친 한 파일로 준다. 정본 §3.1(i).
+않는다. REMAP 체인에서도 된다 — 러너가 상대 경로
+인클루드를 함께 복사한다(Pre v145 부터, `refine` · `boundary` 로 확인). 정본 §3.1(i).
 
 ### `restack`·`merge` 는 rc=1 이 기본이다 — 체인이 멈출 수 있다
 
