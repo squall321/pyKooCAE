@@ -4,6 +4,7 @@
       (인자를 주면 그 항목만. 실제 sbatch·srun·mpirun·LS-DYNA 는 부르지 않는다 — PATH 앞에 둔 가짜 실행 파일이 받은 인자·스크립트를
        적는다. pkill·fusermount 도 가짜, SLURM_JOB_ID 는 지우고 시작한다 — 헤드에서 러너 정리 길은 돌지 않는다)
       D23_ROOT=<다른 나무> : 그 나무의 KooChainRun·Runner 로 돈다(고치기 전 나무에서 FAIL 이 나는지 보는 용도)
+      KCR_BIN=<컴파일본> : 시험할 나무의 KooChainRun 대신 그 실행 파일을 부른다
       D23_BASE=<고치기 전 나무> : 키를 주지 않은 산출의 바이트를 견줄 나무(기본 /data/koopark/Test_deferred_20261223/t1/base =
       ba27f3fe). 없으면 그 견줌만 건너뛴다
 
@@ -56,6 +57,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CODE = Path(os.environ.get("D23_ROOT") or ROOT).resolve()   # 시험할 나무 (기본 = 이 파일이 든 나무)
 BASE = Path(os.environ.get("D23_BASE") or "/data/koopark/Test_deferred_20261223/t1/base")
 PY = str(ROOT / "venv312" / "bin" / "python")
+KCR_BIN = os.environ.get("KCR_BIN")
 
 os.environ.pop("SLURM_JOB_ID", None)
 if tempfile.gettempdir().startswith("/tmp"):
@@ -168,8 +170,13 @@ def directives(script):
     return dict(re.findall(r"^#SBATCH --([a-z-]+)=(\S+)", script, re.M))
 
 
+def kcr_cmd(tree):
+    """그 나무의 KooChainRun 을 부르는 앞부분 — 시험할 나무이고 KCR_BIN 이 있으면 그 실행 파일(컴파일본)."""
+    return [KCR_BIN] if KCR_BIN and Path(tree) == CODE else [PY, Path(tree) / "KooChainRun"]
+
+
 def kcr(tree, args, cwd, log, **environ):
-    return run([PY, Path(tree) / "KooChainRun", *args], cwd, log, **environ)
+    return run([*kcr_cmd(tree), *args], cwd, log, **environ)
 
 
 NODE = lambda nid, x, y, z: f"{nid:>8}{x:>16.6f}{y:>16.6f}{z:>16.6f}\n"  # noqa: E731
@@ -214,7 +221,10 @@ def same_as_base(label, make):
     got = []
     for tree in (CODE, BASE):
         d = new_dir("cmp")
-        got.append(make(tree, d).replace(str(d), "<D>").replace(str(tree), "<TREE>"))
+        text = make(tree, d)
+        if KCR_BIN and tree == CODE:   # 컴파일본은 스크립트에 제 실행 파일 경로를 적는다
+            text = text.replace(str(Path(KCR_BIN).resolve().parent / "KooChainRun"), "<TREE>/KooChainRun")
+        got.append(text.replace(str(d), "<D>").replace(str(tree), "<TREE>"))
     a, b = (re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?", "<T>", g) for g in got)
     diff = [x for x in zip(a.splitlines(), b.splitlines()) if x[0] != x[1]][:6]
     check(f"[바이트] {label}", a == b and len(a) > 200, f"길이 {len(a)}·{len(b)} {diff}")
@@ -569,7 +579,7 @@ def cum_campaign(tag, env=None, steps=2, tree=None, angles=2):
     d = new_dir(tag) / "camp"   # 제 부모 폴더 — submit 의 KC-03 점검이 옆 폴더 캠페인 수를 화면에 적는다
     d.mkdir()
     kcr_sh = d / "kcr.sh"
-    kcr_sh.write_text(f'#!/bin/bash\nexec {PY} {tree or CODE}/KooChainRun "$@"\n')
+    kcr_sh.write_text(f'#!/bin/bash\nexec {" ".join(map(str, kcr_cmd(tree or CODE)))} "$@"\n')
     os.chmod(kcr_sh, 0o755)
     (d / "post.sif").write_text("x")
 
