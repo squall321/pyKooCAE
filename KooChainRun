@@ -2602,6 +2602,7 @@ def _submit_cumulative(args, config_path):
     submitted_jobs = []
     expected_jobs = None   # 내야 할 잡 수 — 덜 냈으면 끝에서 🔴 + 종료 코드 1(예전엔 FAILED 줄만 찍고 rc 0)
     no_deck = []           # 배치 KMM 이 덱을 만들지 못해 내지 않은 DOE(A274)
+    batch_rc = 0           # 배치 KMM 종료 코드 — 덱을 다 만든 뒤에도 요소 소실이면 3 이다(A282)
 
     # ====================================================================
     # DOE sbatch 스크립트 사전 생성 (batch/일반 공통)
@@ -2971,7 +2972,8 @@ exit $EXIT_CODE
         koomesh_logf.close()
         if proc.poll() is None:
             proc.wait()
-        print(f"\n  KooMeshModifier 종료 (exit code: {proc.returncode})")
+        batch_rc = proc.returncode
+        print(f"\n  KooMeshModifier 종료 (exit code: {batch_rc})")
 
     elif getattr(args, 'sequential', False):
         # ==============================================================
@@ -3232,6 +3234,11 @@ echo "========================================"
         print(f"🔴 배치 제출 실패 — 잡 {expected_jobs}개 가운데 {expected_jobs - len(submitted_jobs)}개를 내지 못했다. KooMeshModifier 가 "
               f"만들지 못해 덱이 없는 DOE {no_deck[:10]}{' …' if len(no_deck) > 10 else ''} (종료 코드 {proc.returncode}, 로그 {koomesh_log}). "
               f"원인을 고친 뒤 {how} (종료 코드 1)")
+        sys.exit(1)
+    if batch_rc:   # 덱(.done)마다 바로 내므로 KMM 이 끝에 내리는 판정은 낸 뒤에 안다
+        print(f"🔴 KooMeshModifier 가 덱을 다 만든 뒤 종료 코드 {batch_rc} 로 끝났다{'(요소·카드 소실 — 그 덱은 해석에 쓸 수 없다)' if batch_rc == 3 else ''} — "
+              f"로그 {koomesh_log}. 낸 잡 {len(submitted_jobs)}개가 그 덱으로 돈다 — `KooChainRun stop {config_path.parent}` 로 멈추고 "
+              f"원인을 고친 뒤 submit 을 다시 할 것 (종료 코드 1)")
         sys.exit(1)
     if expected_jobs is not None and len(submitted_jobs) < expected_jobs:
         print(f"🔴 sbatch 제출 실패 — 잡 {expected_jobs}개 가운데 {expected_jobs - len(submitted_jobs)}개를 내지 못했다(위 FAILED 줄). "

@@ -34,6 +34,8 @@
   [A275] 배치 submit 을 다시 하면 앞 실행의 pregenerated/Run_N/.done 을 보고 새 덱이 나오기 전에(옛 덱으로) 냈다. 판정: 늦게 쓰는 가짜 KMM 으로
          다시 submit 할 때 sbatch 마다 그때 덱이 새것인가
   [A274] 배치 KMM 이 덱을 다 만들지 못해 DOE 잡을 덜 냈는데 submit 종료 0 → 누적 submit 의 다른 길처럼 하나라도 못 내면 🔴 종료 1
+  [A282] 배치 KMM 이 덱(.done)을 다 만든 뒤 요소 소실(종료 코드 3) 등 0 이 아닌 코드로 끝나도 submit 은 잡을 모두 내고 종료 0 이었다 → 낸 잡은 그대로
+         두고 🔴(로그·stop 안내)·종료 1. 판정: 가짜 KMM 과, *PART 없는 요소가 든 덱을 읽는 진짜 KMM
   [A273] submit --mode large-scale 이 --partition·--memory 도 받고 쓰지 않았다 → 준 값이 environment 를 이긴다(단계 배열·못 낸 단계의 rerun·
          종합 리포트 잡 아님)
   [A276] large-scale + scratch_run + nodes_per_job 2 이상 — scratch 는 첫 노드의 로컬 폴더라 다른 노드 랭크가 덱을 못 본다 → 누적과 같이
@@ -792,6 +794,31 @@ def test_a274():
     check("(4) 모두 내면 예전처럼 종료 0 · 🔴 없음", p.returncode == 0 and len(calls(log, "sbatch")) == 3 and "🔴" not in p.stdout, p.stdout[-400:])
 
 
+def test_a282():
+    print("[A282] 배치 KMM 이 덱을 다 만든 뒤 0 이 아닌 코드로 끝나면 submit 종료 1")
+    d, rcp = batch_campaign("a282")
+    p, log = batch_submit(CODE, d, rcp, D23_KMM_N_RC=3)
+    last = p.stdout.split("🔴")[-1]
+    check("(1) 덱 셋 · KMM 종료 3 → 셋 다 냈다는 것·종료 코드·stop 을 짚는 🔴 뒤 종료 1", p.returncode == 1 and len(calls(log, "sbatch")) == 3
+          and "종료 코드 3" in last and "KooChainRun stop" in last and "덱이 없는 DOE" not in p.stdout, f"rc={p.returncode} {p.stdout[-900:]}")
+    global MODEL
+    sys.path.insert(0, str(ROOT / "tests"))
+    import test_pre_deferred_e1 as E1
+    keep, lines = MODEL, E1.DROP_DECK.splitlines()
+    i = next(k for k, x in enumerate(lines) if x.startswith("*ELEMENT_SOLID")) + 1
+    while lines[i].startswith("$"):
+        i += 1
+    MODEL = "\n".join(lines[:i] + [f"{9001:8d}{99:8d}" + lines[i][16:]] + lines[i:]) + "\n"   # PID 99 를 정의한 *PART 가 없는 요소
+    try:
+        d, rcp = batch_campaign("a282_real", kmm=E1.KMM_SRC)
+        p, log = batch_submit(CODE, d, rcp)
+    finally:
+        MODEL = keep
+    lg = (d / "output/slurm_scripts/batch_koomeshmodifier.log").read_text(errors="replace")
+    check("(2) 진짜 KMM — *PART 없는 요소가 든 덱이면 로그에 요소 소실, submit 은 🔴 · 종료 1", p.returncode == 1 and "요소 소실" in lg
+          and "종료 코드 3" in p.stdout.split("🔴")[-1], f"rc={p.returncode} {p.stdout[-700:]} {lg[-500:]}")
+
+
 # ══ [A273]·[A276] large-scale — --partition·--memory · scratch_run + 다중 노드 ═══════════════════════════════════
 def test_a273():
     print("[A273] submit --mode large-scale --partition·--memory → 단계 배열의 #SBATCH")
@@ -850,7 +877,7 @@ def test_a276():
         same_as_base(f"{label} — 화면·스크립트 그대로", make)
 
 
-TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274,
+TESTS = {"A232": test_a232, "A260": test_a260, "A262": test_a262, "A259": test_a259, "A277": test_a277, "A275": test_a275, "A274": test_a274, "A282": test_a282,
          "A273": test_a273, "A276": test_a276}
 
 
