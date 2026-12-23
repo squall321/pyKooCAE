@@ -4387,8 +4387,11 @@ class KooDynaAdvancedModification:
         # 예전엔 알림만 내고 그대로 남아 옮긴 모델과 어긋났다(남은 결함 A14 → 미룬 일 A21)
         from KooCAEManager.KooRawCoordTransform import Affine, move_coord_cards
         aff = Affine()
+        turn = [np.eye(3)]   # 회전·거울 단계만 모은 것 — 초기 응력·변형률은 배율을 받지 않는다(미룬 일 A304)
 
         def cs_trsf(trsf):   # 점으로 정의한 좌표계도 절점과 같은 변환으로 — 좌표계를 출력에 쓰기 시작해서(v131 리뷰 R3)
+            turn[0] = np.array([[trsf.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)]) @ turn[0]
+
             def f(x, y, z):
                 p = gp_Pnt(x, y, z).Transformed(trsf)
                 return p.X(), p.Y(), p.Z()
@@ -4520,6 +4523,27 @@ class KooDynaAdvancedModification:
                 aff.then_trsf(trsf)
                 self._PMAxisFollow(trsf, "VectorToVectorRotation")
         move_coord_cards(self.dynaImporter, aff)   # 원문 좌표 카드·강체벽·IVG(미룬 일 A21) — 항등이면 덱 그대로
+        self._TurnInitialTensors(turn[0])
+
+    def _TurnInitialTensors(self, B):
+        """TRANSFORM 의 회전·거울 B 를 덱의 전체 좌표계 초기 응력·변형률에도 준다 — 예전엔 절점만 돌고 응력은 옛 방향으로 남았다(rc 0, 알림
+        없음 — 미룬 일 A304). *INITIAL_STRESS_SECTION 은 단면 카드를 따라가는 값이라 돌릴 것이 없다."""
+        B = np.where(np.abs(B - np.round(B)) <= 1e-12, np.round(B) + 0.0, B)   # 90° 배수의 cos 90° = 6e-17 따위
+        if (B == np.eye(3)).all():
+            return
+        imp = self.dynaImporter
+        raw = [k for k, b in (getattr(imp.dynaManager, "_raw_keyword_dict", None) or {}).items() if b and k.startswith(("INITIAL_STRESS", "INITIAL_STRAIN"))
+               and not k.startswith("INITIAL_STRESS_SECTION") and not imp.keywordInterpreted.get(k, False)]
+        solid = [x for x in imp.initialManager.inits.values() if type(x).__name__ in ("KooInitialStressSolid", "KooInitialStressSolidSet")]
+        if not raw and not solid:
+            return
+        mirror = np.linalg.det(B) < 0
+        how = "거울 변환" if mirror else f"회전({np.degrees(np.arccos(np.clip((np.trace(B) - 1) / 2, -1, 1))):.4g}°)"
+        self._RotateDynainTensors(B, how, imp, raw, "TRANSFORM")
+        many = sum(n > 1 for x in solid for n in x.nint)
+        if mirror and (many or raw):
+            print(f"  ⚠️ TRANSFORM 거울: 요소의 절점 차례를 뒤집으므로 면 안 적분점이 여럿인 요소(솔리드 {many}개, 원문 셸·두꺼운 셸은 NPLANE > 1)의 "
+                  f"초기 응력은 적분점 차례가 새 절점 차례와 맞지 않는다 — 값은 옮겼지만 요소 안 자리는 덱에서 확인할 것")
                 
     # 낙하추 충격(DWI) 재질 폴백 감시 — 세 DWI 함수 공용
     # 🔴 폴백값이 SI(E=2.07e11 Pa, rho=7800 kg/m^3)인데 이 프로젝트의 모델은
@@ -8834,10 +8858,10 @@ class KooDynaAdvancedModification:
             print(f"  ⚠️ DTI 원복: 되돌린 뒤에도 덱 자리에서 최대 {left.max():.3g} 떨어진 절점이 있다(시편 대각선 {size:.3g} 의 5% 넘음) — 떨어져 나간 "
                   f"조각이나 큰 변형, 지우지 않은 바닥·장치 파트가 맞춤에 섞이면 자세가 그만큼 틀어진다. 다음 단계 덱의 자세를 확인할 것")
         if turned:
-            self._RotateDynainTensors(R.T, np.degrees(angle), dynainImporter, rawTensors)
+            self._RotateDynainTensors(R.T, f"회전({np.degrees(angle):.4g}°)", dynainImporter, rawTensors)
 
-    def _RotateDynainTensors(self, B, deg, dynainImporter, rawTensors):
-        """원복이 절점을 B(= Rᵀ)만큼 돌렸을 때 dynain 이 실은 전체 좌표계 응력·변형률도 돌리고, 돌리지 못한 것을 알린다 — 이력 변수(HISV)는
+    def _RotateDynainTensors(self, B, how, dynainImporter, rawTensors, tag="DTI 원복"):
+        """원복(또는 TRANSFORM)이 절점을 B(원복은 Rᵀ)만큼 돌렸을 때 dynain(덱)이 실은 전체 좌표계 응력·변형률도 돌리고, 돌리지 못한 것을 알린다 — 이력 변수(HISV)는
         무엇이 든 칸인지 재질마다 달라 그대로 둔다(R16 *INITIAL_STRESS_SOLID 비고 2 — *INCLUDE_TRANSFORM 의 회전도 "Only the actual stress
         tensor is transformed correctly"). 배응력·변형 기울기 같은 텐서 이력을 쓰는 재질이면 그 이력만 되돌리기 전 방향으로 남는다."""
         from KooCAEManager import KooInitialTensor as KT
@@ -8857,7 +8881,8 @@ class KooDynaAdvancedModification:
         for x in dynainImporter.initialManager.inits.values():
             name = {"KooInitialStressSolid": "INITIAL_STRESS_SOLID", "KooInitialStressSolidSet": "INITIAL_STRESS_SOLID_SET"}.get(type(x).__name__)
             if name is None:
-                bad.append(f"{type(x).__name__}(속도 등 — 응력이 아니다)")
+                if dynainImporter is not imp:   # TRANSFORM 의 속도 등은 이미 같이 돌렸다
+                    bad.append(f"{type(x).__name__}(속도 등 — 응력이 아니다)")
                 continue
             done.append(f"*{name} {KT.rotate_solid_init(x, B)}개")
             ids = x.sid if name.endswith("_SET") else x.eid
@@ -8888,9 +8913,9 @@ class KooDynaAdvancedModification:
                             set()).update(h)
             bad += [f"*{kw} 의 {why} — 요소 {c}개" for why, c in left.items()]
         if done:
-            print(f"  DTI 원복: 전체 좌표계 응력·변형률도 같은 회전({deg:.4g}°)으로 돌린다 — 텐서 {', '.join(done)}")
+            print(f"  {tag}: 전체 좌표계 응력·변형률도 같은 {how}으로 돌린다 — 텐서 {', '.join(done)}")
         if bad:
-            print(f"  🔴 DTI 원복: 절점은 {deg:.4g}° 되돌렸는데 다음은 돌리지 못했다 — 되돌리기 전 방향으로 남는다: {'; '.join(bad)}")
+            print(f"  🔴 {tag}: 절점은 {how}을 했는데 다음은 돌리지 못했다 — 돌리기 전 방향으로 남는다: {'; '.join(bad)}")
         if not any(hist.values()):
             return
         # 이력 변수가 있는 요소의 재질 — 방향이 있는 이력을 쓰는 것이 분명한 재질이면 🔴, 아니면 ⚠️
@@ -8914,12 +8939,12 @@ class KooDynaAdvancedModification:
                     or any(w in key for w in ("KINEMATIC", "RUBBER", "FOAM", "HYPERELASTIC", "VISCOELASTIC", "ORTHOTROPIC", "ANISOTROPIC")))
             (directional if hard else others).append(f"MID {m} {name}(요소 {c}개)")
         if directional:
-            print(f"  🔴 DTI 원복: 응력은 {deg:.4g}° 돌렸지만 이력 변수(HISV)는 그대로다 — {', '.join(directional)} 는 배응력·변형 기울기·재질 축처럼 "
-                  f"방향이 있는 이력을 쓰는 재질이라 그 이력이 되돌리기 전 방향으로 남아 다음 단계 응력이 그만큼 틀릴 수 있다(회전이 크면 이 단계 "
+            print(f"  🔴 {tag}: 응력은 {how}을 했지만 이력 변수(HISV)는 그대로다 — {', '.join(directional)} 는 배응력·변형 기울기·재질 축처럼 "
+                  f"방향이 있는 이력을 쓰는 재질이라 그 이력이 돌리기 전 방향으로 남아 다음 단계 응력이 그만큼 틀릴 수 있다(회전이 크면 이 단계 "
                   f"결과를 이어 쓰지 말 것)")
         if others:
-            print(f"  ⚠️ DTI 원복: 이력 변수(HISV)는 돌리지 않는다 — {', '.join(others)}. 스칼라 이력(유효 소성 변형률·손상 등)이면 맞고, 방향이 있는 "
-                  f"이력이면 {deg:.4g}° 어긋난다")
+            print(f"  ⚠️ {tag}: 이력 변수(HISV)는 돌리지 않는다 — {', '.join(others)}. 스칼라 이력(유효 소성 변형률·손상 등)이면 맞고, 방향이 있는 "
+                  f"이력이면 {how}만큼 어긋난다")
 
     def _DropCarriedKmmCards(self, option):
         """앞 단계 KMM 이 만들어 dynaintoinitial.txt 에 번호를 적은 재질·단면(*RemoveMaterialbyID·*RemoveSectionbyID — DROP 바닥판, 충격

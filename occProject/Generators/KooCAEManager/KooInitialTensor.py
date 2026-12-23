@@ -1,4 +1,4 @@
-# *INITIAL_STRESS_*·*INITIAL_STRAIN_* 의 전체 좌표계 텐서를 강체 회전만큼 돌리는 함수 — 앞 단계 결과 원복(DYNAIN_TO_INITIAL)이 쓴다
+# *INITIAL_STRESS_*·*INITIAL_STRAIN_* 의 전체 좌표계 텐서를 강체 회전만큼 돌리는 함수 — 앞 단계 결과 원복(DYNAIN_TO_INITIAL)과 TRANSFORM 이 쓴다
 import numpy as np
 
 # 좌표계 근거(R16 Vol I) — *INITIAL_STRESS_SOLID·_SHELL·_TSHELL 의 SIGij, *INITIAL_STRESS_SHELL 의 TENij, *INITIAL_STRAIN_SHELL·_SOLID·

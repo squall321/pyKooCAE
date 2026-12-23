@@ -11,6 +11,8 @@ LS-DYNA 는 부르지 않는다 — dynain 은 앞 단계 덱의 절점에 아�
         절점에 여러 개가 겹쳤다 → 잘라 낸 경계(지운 요소와 남은 요소가 함께 쓰는 절점)에만, 절점마다 하나
   [B50] DWI 충격체를 늘 모델 맨 위 z 위에 놓아, 충격 위치가 가장 높은 곳이 아니면 그 틈만큼 더 떨어져야 했다(TFinal 안에 닿지 않기도 했다) →
         그 위치에서 충격체의 실제 아래쪽 모양이 시편에 처음 닿는 높이에. 옆의 높은 파트가 발자국 안이면 거기에 먼저 닿는 높이(겹치지 않는다) + ⚠️
+  [A304] TRANSFORM 의 회전·거울이 절점만 옮기고 덱의 *INITIAL_STRESS_*·*INITIAL_STRAIN_* 은 옛 방향으로 남겼다(rc 0, 알림 없음) → 같은 회전·거울을
+        응력에도 준다. 견줄 행렬은 출력 절점에서 따로 구한다(KMM 의 회전 차례를 믿지 않는다)
 """
 import math
 import sys
@@ -486,9 +488,44 @@ def b50():
           f"rc {rc} {got}")
 
 
+def a304():
+    print("[A304] TRANSFORM — 초기 응력·변형률도 같은 회전·거울로")
+    s = [tuple(round(x * k, 6) for x in S6) for k in (1.0, 1.1, 1.3)]
+    ez = tuple(round(x * 1e-3, 6) for x in S6)
+    st = ("*INITIAL_STRESS_SOLID\n" + f10(1, 1, 0, 0, 0, 0, 0, 0) + f10(*s[0], 0.01) + f10(2, 1, 0, 1, 0, 0, 0, 0) + e16(*s[1][:5]) + e16(s[1][5], 0.0123, 0.0, 0.0, 0.0)
+          + "*INITIAL_STRESS_SHELL\n" + f10(11, 1, 1, 0, 0, 0, 0, 0) + f10(0.5, *s[2], 0.02) + "*INITIAL_STRAIN_SHELL\n" + f10(11, 0, 0, 0, 0) + f10(*ez) + f10(*ez)
+          + "*INITIAL_VELOCITY_NODE\n" + f10(1, 100.0, 0.0, 0.0))
+    deck = TT.replace("*END\n", st + "*END\n")
+    P = np.array([p for _, p in sorted(R.nodes(deck).items())])
+    six = lambda out, kw, k, a=0: (R.try_(lambda: R.floats([r for _, b in R.kw_blocks(out, kw) for r in b][k], 10)[a:a + 6], []) or [])   # noqa: E731
+    outs = {}
+    for name, opt in (("z 90°", "Rotation,0,0,90"), ("10°·20°·30°", "Rotation,10,20,30"), ("벡터 → 벡터", "VectorToVectorRotation,1,0,0,1,1,1"), ("거울 XY", "Mirror,XY"),
+                      ("거울 YZ", "Mirror,YZ"), ("거울 XZ 뒤 회전, 배율·이동", "Mirror,XZ\n*Scale,2,2,2\n*Rotation,0,40,0\n*Translation,1,2,3")):
+        d, rc, log = R.run("a304", {"model.k": deck}, "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n*" + opt + "\n**EndTransform\n*End\n")
+        out = R.read(d, "model_trans.k")
+        outs[name] = (out, log)
+        Q = np.array([p for _, p in sorted(R.nodes(out).items())])
+        if Q.shape != P.shape:
+            check(f"[A304] {name}: 출력 덱", False, f"rc {rc} " + log[-900:])
+            continue
+        M = np.linalg.lstsq(P - P.mean(axis=0), Q - Q.mean(axis=0), rcond=None)[0].T   # 출력 절점에서 구한 선형 변환
+        M /= abs(np.linalg.det(M)) ** (1 / 3)                                          # 배율은 응력에 들지 않는다
+        got = [solid_stress(out)[0], six(out, "*INITIAL_STRESS_SHELL", 1, 1), six(out, "*INITIAL_STRAIN_SHELL", 1), six(out, "*INITIAL_STRAIN_SHELL", 2)]
+        want = [back(v, M) for v in (s[0], s[2], ez, ez)]
+        check(f"[A304] {name}: 솔리드·셸 응력과 셸 변형률 = M·σ·Mᵀ(M 은 출력 절점에서)",
+              rc == 0 and R.no_tb(log) and all(close(g, w, t) for g, w, t in zip(got, want, (2e-4, 2e-4, 2e-7, 2e-7))), f"rc {rc} {got} 바란 것 {want} " + log[-700:])
+        check(f"[A304] {name}: 로그가 무엇을 돌렸는지 적고, 속도는 못 돌린 것으로 세지 않는다", "TRANSFORM: 전체 좌표계 응력·변형률도" in log and "🔴 TRANSFORM" not in log, log[-900:])
+    check("[A304] 거울이면 면 안 적분점이 여럿인 요소의 차례를 ⚠️ 로 알리고, 회전이면 알리지 않는다",
+          "⚠️ TRANSFORM 거울" in outs["거울 XY"][1] and "⚠️ TRANSFORM 거울" not in outs["z 90°"][1], outs["거울 XY"][1][-500:])
+    d, rc, log = R.run("a304_t", {"model.k": deck}, "*Inputfile\nmodel.k\n*Mode\nTRANSFORM,1\n**Transform,1\n*Translation,1,2,3\n**EndTransform\n*End\n")
+    out = R.read(d, "model_trans.k")
+    check("[A304] 지킴: 이동만 하면 응력 글이 그대로고 알림도 없다", rc == 0 and close(solid_stress(out)[0], s[0], 1e-9) and "응력·변형률도" not in log
+          and [b for _, b in R.kw_blocks(out, "*INITIAL_STRESS_SHELL")] == [b for _, b in R.kw_blocks(deck, "*INITIAL_STRESS_SHELL")], f"rc {rc} " + log[-500:])
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("b47", b47), ("b49", b49), ("b50", b50)):
+    for name, fn in (("b47", b47), ("b49", b49), ("b50", b50), ("a304", a304)):
         if not only or name in only:
             fn()
     print()
