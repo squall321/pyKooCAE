@@ -13,14 +13,14 @@ else:
         os.environ["LD_LIBRARY_PATH"] = path + ":" + ld_path
 import numpy as np
 import math
-from OCC.Core.gp import gp_Trsf, gp_Vec, gp_Ax2, gp_Dir, gp_Pnt, gp_Ax1
+from OCC.Core.gp import gp_Trsf, gp_Vec, gp_Ax2, gp_Dir, gp_Pnt, gp_Ax1, gp_Elips
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeSphere
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire, BRepBuilderAPI_MakeFace
-from OCC.Core.GC import GC_MakeArcOfCircle, GC_MakeSegment
+from OCC.Core.GC import GC_MakeArcOfCircle, GC_MakeArcOfEllipse, GC_MakeSegment
 from OCC.Extend.TopologyUtils import TopologyExplorer
 
 
@@ -115,7 +115,13 @@ class CylinderwithMassImpactModule(ImpactModule):
         rm = r_small + (r_big - r_small) * math.sin(math.radians(45))
         zm = h * (1.0 - math.cos(math.radians(45)))
         pmid = P(rm, zm)
-        arc = GC_MakeArcOfCircle(p1, pmid, p2).Value()
+        if r_big - r_small > h * (1.0 + 1e-9):
+            # 폭이 높이보다 크면 세 점을 지나는 원호는 바닥(평탄부) 아래로 내려가 시편에 먼저 닿고 처음부터 겹쳤다(미룬 일 A305) — 같은 세 점을
+            # 지나며 바닥에 접하는 사분 타원으로(가운데 (r_small, h), 긴 반지름 폭·짧은 반지름 높이, −90° → 0°)
+            axis = gp_Ax2(P(r_small, h), gp_Dir(uy*wz - uz*wy, uz*wx - ux*wz, ux*wy - uy*wx), gp_Dir(ux, uy, uz))
+            arc = GC_MakeArcOfEllipse(gp_Elips(axis, r_big - r_small, h), -0.5 * math.pi, 0.0, True).Value()
+        else:
+            arc = GC_MakeArcOfCircle(p1, pmid, p2).Value()
         e_arc = BRepBuilderAPI_MakeEdge(arc).Edge()
         e_bottom = BRepBuilderAPI_MakeEdge(GC_MakeSegment(p0, p1).Value()).Edge()
         e_top = BRepBuilderAPI_MakeEdge(GC_MakeSegment(p2, p3).Value()).Edge()

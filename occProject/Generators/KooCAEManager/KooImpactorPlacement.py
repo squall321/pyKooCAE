@@ -20,13 +20,15 @@ def impactor_profile(kind, dimension):
     rs, rb, h = dimension[0], dimension[1], dimension[2]
     rm, hm, rk, hk = dimension[3:7] if len(dimension) >= 7 else (0, 0, dimension[4], dimension[3])
     out = []
-    if rb > rs:   # 볼록 호 — (rs, 0)·45° 점·(rb, h) 를 지나는 원
+    if rb - rs > h * (1.0 + 1e-9):   # 폭이 높이보다 큰 볼록 호 — 앞면에 접하는 사분 타원(미룬 일 A305)
+        out.append((rs, rb, lambda d: h - h * np.sqrt(np.maximum(1.0 - ((d - rs) / (rb - rs)) ** 2, 0.0))))
+    elif rb > rs:   # 볼록 호 — (rs, 0)·45° 점·(rb, h) 를 지나는 원
         w, a, b = rb - rs, math.sqrt(0.5), 1.0 - math.sqrt(0.5)
         det = 2.0 * (w * a * h - w * h * b)
         s1, s2 = (w * a) ** 2 + (h * b) ** 2, w * w + h * h
         cx, cz = (s1 * h - s2 * h * b) / det, (w * a * s2 - w * s1) / det
         rho = math.hypot(cx, cz)
-        # 높이가 폭보다 크면 호가 외곽 반지름보다 부푼다(cz < h). 폭이 높이보다 크면 앞면 아래로 조금 내려가는데 앞면에서 자른다
+        # 높이가 폭보다 크면 호가 외곽 반지름보다 부푼다(cz < h)
         out.append((rs, rs + (cx + rho if cz < h else w),
                     lambda d: np.maximum(cz - np.sqrt(np.maximum(rho * rho - (d - rs - cx) ** 2, 0.0)), 0.0)))
     else:

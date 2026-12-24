@@ -6,6 +6,7 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
 
   [A316] 시편이 *ELEMENT_SOLID_H20 처럼 KMM 이 원문으로 넘기는 요소면 DWI 가 「내려오는 길에 시편이 없다(시편 밖)」 는 틀린 ⚠️ 를 내고 충격체를 모델
          맨 위에 놓았다 → 원문 요소의 꼴도 높이 계산에 넣는다. 꼴을 모르는 요소가 남으면 시편 밖이라 하지 않고 그렇다고 알리며 예전 높이로 둔다
+  [A305] 원통 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면(평탄부)보다 아래로 내려와 처음부터 겹쳤다 → 앞면에서 자란다(사분 타원)
 """
 import collections
 import itertools
@@ -292,9 +293,58 @@ def a316():
     check("[A316] 스프링·관성 요소가 있어도 H20 윗면 + 0.05", rc == 0 and g[0] is not None and abs(g[0] - OFF) < 2e-4, f"rc {rc} {g} {warns(log)}")
 
 
+# ── [A305] 원통 앞 단 ─────────────────────────────────────────────────────────────────────────────────────────────
+def front(t, spec):
+    """원통 앞 단(맨 아래 파트) 절점의 (축에서 거리, z) 와 부피 — 축은 충격 위치 (1.5, 1.5)."""
+    nd, by = R.nodes(t), {}
+    for e, v in R.elements(t).items():
+        pid, ns = v[0]
+        if e > 0 and len(set(ns)) == 4 and not set(ns) & spec:
+            by.setdefault(pid, []).append(ns[:4])
+    if not by:
+        return np.zeros((0, 2)), 0.0
+    els = min(by.values(), key=lambda q: min(nd[n][2] for x in q for n in x))
+    p = np.array([nd[n] for n in {n for x in els for n in x}])
+    vol = sum(abs(np.linalg.det(np.array([np.array(nd[x[k]]) - nd[x[0]] for k in (1, 2, 3)]))) / 6 for x in els)
+    return np.column_stack([np.hypot(p[:, 0] - 1.5, p[:, 1] - 1.5), p[:, 2]]), vol
+
+
+def a305():
+    print("[A305] 원통 앞 단의 볼록 호 — 앞면(평탄부)이 맨 아래다. 처음부터 겹치지 않는다(평평한 판 z 0)")
+    spec = set(R.nodes(C.PLATE))
+    for name, dim, rs, rb, h, mesh in (("2단 .3/.9·앞 높이 .2(예전 0.0146 아래)", "0.3,0.9,0.2,0.4,0.9", 0.3, 0.9, 0.2, 0.1),
+                                       ("3단 .2/.8·앞 높이 .15", "0.2,0.8,0.15,0.8,0.2,0.9,0.2", 0.2, 0.8, 0.15, 0.1),
+                                       ("납작한 앞 단 .1/1.1·높이 .1", "0.1,1.1,0.1,0.4,1.1", 0.1, 1.1, 0.1, 0.1)):
+        imp = f"ImpactorType,Cylinder\nImpactorDimension,{dim}\n"
+        d, rc, log = R.run("a305", {"model.k": C.PLATE}, C.dwi_opt("DampingSpring", imp).replace("OffsetDistance,0.05", "OffsetDistance,0.001")
+                           .replace("MeshSize,0.25", f"MeshSize,{mesh}"))
+        ts = [t for _, t, _ in C.runs_of(d, "DropWeightImpactTestSet.k")]
+        q, vol = front(ts[0], spec) if ts else (np.zeros((0, 2)), 0.0)
+        low = q[:, 1].min() if len(q) else None
+        check(f"[A305] {name}: 앞 단 맨 아래 = 판 + 틈 0.001(판을 뚫지 않는다)", rc == 0 and low is not None and abs(low - 0.001) < 1e-6, f"rc {rc} 맨 아래 {low} " + log[-300:])
+        flat = q[np.abs(q[:, 1] - 0.001) < 1e-6][:, 0].max() if len(q) else 0
+        check(f"[A305] {name}: 판에 닿는 앞면은 반지름 {rs} 의 평탄부 그대로", abs(flat - rs) < 1e-6, flat)
+        # 옆모습은 단조 — 평탄부 밖에서는 축에서 멀수록 높다(메시 절점은 곡면 위에 있다). 위 끝은 바깥 반지름·앞 단 높이 그대로
+        side = q[(q[:, 0] > rs + 1e-6) & (q[:, 1] < 0.001 + h - 1e-6)] if len(q) else q
+        env = side[side[:, 0] >= rs]
+        hull = [z for r, z in env if z < 0.001 - 1e-9]
+        top = q[np.abs(q[:, 1] - 0.001 - h) < 1e-6][:, 0].max() if len(q) else 0
+        check(f"[A305] {name}: 위 끝은 바깥 반지름 {rb}·높이 {h} 그대로, 앞면 아래 절점 없음", not hull and abs(top - rb) < 1e-6, f"{top} {hull[:5]}")
+        # 부피 — 원판 rs + 사분 타원 회전체: π rs² h + 2π rs·(π/4)w h + (2π/3) w² h (파푸스 — 사분 타원 도심 4w/3π)
+        w = rb - rs
+        want = math.pi * rs * rs * h + 2 * math.pi * rs * (math.pi / 4) * w * h + 2 * math.pi / 3 * w * w * h
+        check(f"[A305] {name}: 앞 단 부피 = 닫힌 식(사분 타원) 3% 안", abs(vol / want - 1) < 0.03, f"{vol} {want} {vol / want - 1:+.4f}")
+    # 호의 옆구리가 이웃 부품(윗면 z 2, 축에서 0.6)에 먼저 닿는 자리 — 사분 타원이 그 거리에서 앞면보다 0.2 − 0.2·√(1 − (0.3/0.6)²) = 0.0267949 높다
+    rc, log, ts = W.dwi("a305_side", F4.BUMP, 2.0, 2.8, "", "ImpactorType,Cylinder\nImpactorDimension,0.3,0.9,0.2,0.4,0.9\n")
+    spec = set(R.nodes(F4.BUMP))
+    low = min((z for n, (_, _, z) in R.nodes(ts[0]).items() if n not in spec and z > 1.0), default=None) if ts else None
+    check("[A305] 호의 옆구리가 이웃 부품에 먼저 닿으면 앞면은 2 − 0.0267949 + 틈 0.05", rc == 0 and low is not None
+          and abs(low - (2 - (0.2 - 0.2 * math.sqrt(0.75)) + 0.05)) < 1e-6, f"rc {rc} {low} " + log[-300:])
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316),):
+    for name, fn in (("a316", a316), ("a305", a305)):
         if not only or name in only:
             fn()
     print()

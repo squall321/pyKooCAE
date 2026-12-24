@@ -31,7 +31,7 @@ KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid
 |---|---|---|---|
 | `GenerationMode` | 생성 방식: `DampingSpring`/`OutsideRigidElement`/`OutsideRigidPart`/`Part` | `DampingSpring` | KooMeshModifier.py:1247, 1066-1068 |
 | `Type` | 충격추 형상: `Sphere` / `Cylinder` | `Sphere` | KooMeshModifier.py:1463-1466 / AdvMod:3705-3708 |
-| `Dimension` | 형상 치수. Sphere=`[radius]`. Cylinder 2단=`[r,outerR,hFront,hBack,backR]`(5값), 3단=`[r,outerR,hFront,midR,hMid,backR,hBack]`(7값) | `[0.008]` | KooMeshModifier.py:1474-1490 / AdvMod:4069-4096 |
+| `Dimension` | 형상 치수. Sphere=`[radius]`. Cylinder 2단=`[r,outerR,hFront,hBack,backR]`(5값), 3단=`[r,outerR,hFront,midR,hMid,backR,hBack]`(7값). 앞면은 반지름 r 의 평탄부, 그 둘레는 (r, 0) → (outerR, hFront) 의 볼록 호다(5절) | `[0.008]` | KooMeshModifier.py:1474-1490 / AdvMod:4069-4096 |
 | `DimensionDamper` | 댐퍼(탄성 beam) 단면 `[폭, 높이, 길이]`. 잘라 낸 경계(지운 요소와 남은 시편 요소가 함께 쓰는 절점)에만 절점마다 하나(미룬 일 B49 — 아래 5절) | 모델 단위계(재질 밀도 판정)별 — ton-mm-s `[1,1,1]` mm, 그 밖 `[0.001,0.001,0.001]` m | KooMeshModifier.py:1467-1473 / AdvMod `_DwiFallbacks` |
 | `MeshSize` | 충격추 테트라 메시 크기 | `0.001` | KooMeshModifier.py:1497-1500 / AdvMod:3715-3718 |
 | `LocationX` / `LocationY` | 충격 위치 X/Y 좌표 리스트(DOE, 원래 모델 좌표). 입력 덱에 원점 이동 표지(`*COMMENT` `KMM_ORIGIN_SHIFT dx dy dz` — 앞 단계 DROP 이 모델을 원점 가운데로 옮긴 양, DTI 가 적는다)가 있으면 그만큼 옮겨 친다(미룬 일 A148 — 예전엔 DROP → IMPACT 체인에서 KCR 이 원래 model_file bbox 로 만든 위치가 다른 자리·시편 밖을 쳤다). DTI 원복이 시편을 앞 단계 덱 자세로 되돌리므로(미룬 일 B47) 옮긴 양만 맞추면 된다 | `[0.0]` | KooMeshModifier.py:1389-1402 / AdvMod:3610-3617 |
@@ -203,6 +203,9 @@ OffsetDistance,0.00001
   `*ELEMENT_BEAM_ORIENTATION` 등)도 카드의 절점으로 꼴을 지어 함께 본다(2026-12-24, 미룬 일 A316 — `GenerationMode=Part` 의 충격 위치도). H20·H27 은 앞 여덟 절점(꼭짓점), 절점
   차례가 매뉴얼에 없는 고차 꼴(H64·P21·P40·T15·T20)은 모든 절점의 볼록 껍질이다. 예전엔 없는 요소로 쳐 「시편 밖」 이라 알리고 모델 맨 위에 놓았다. 꼴을 모르는 요소(NURBS·IGA
   조각, SPH 등 입자, 읽지 않고 남긴 인클루드 안의 요소, 카드 차례가 R16 과 다른 것)가 있으면 그 키워드를 ⚠️ 로 알리고 모델 맨 위에 놓는다.
+- **원통 앞 단의 볼록 호(2026-12-24, 미룬 일 A305)**: outerR − r ≤ hFront 이면 (r, 0)·45° 점·(outerR, hFront) 을 지나는 원호, outerR − r > hFront 이면 같은 세 점을 지나며
+  앞면에 접하는 사분 타원이다. 예전엔 뒤의 경우도 원호라 앞면(평탄부) 아래로 내려왔다 — r .3·outerR .9·hFront .2 에서 0.0146, `OffsetDistance` 가 그보다 작으면 평평한 판에서도
+  처음부터 겹쳤다. 앞 단 부피는 이 예에서 1.0 % 준다(그만큼 충격체 질량도). 폭이 높이보다 크지 않은 충격추(8파이 `4,10,6,…`, 15파이 `7.5,22.25,15,…` 등)는 바이트 그대로다.
 - **경계 댐퍼 — 잘라 낸 경계에만, 절점마다 하나(2026-12-23, 미룬 일 B49)**: `DampingSpring` 이 `BoundaryDistance` 공 밖 요소를 지우면, 지운 요소와 남은
   시편 요소가 함께 쓰는 절점(파트가 달라도, 질량 요소는 빼고)마다 바깥쪽으로 댐퍼 보 하나를 달고 그 끝을 6자유도 고정한다. 아무것도 지우지 않으면 댐퍼·고정 끝이
   없다. 예전엔 공에 걸친 요소마다 그 공 밖 절점에 달아, 자르지 않은 시편 둘레(자유 끝)까지 고정 끝에 묶였고 한 절점에 요소 수만큼(솔리드 자른 면 속 절점 4개, 셸 2개)
