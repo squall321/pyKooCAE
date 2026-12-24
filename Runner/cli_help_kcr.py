@@ -775,7 +775,8 @@ mode("REMAP", "누적 스텝 사이에 KooRemapper 변환(재질 교체 등)을 
             'REMAP 출력에 *PART 없는 요소(메시 전용 덱)가 있으면 다음 단계가 KMM 일 때 그 REMAP 단계가 실패한다(재시도 없음 — 다음 KMM 이 '
             '요소 소실로 종료 코드 3). 마지막 단계·다음도 REMAP·찾지 못한 *INCLUDE 나 *PART_COMPOSITE 처럼 확실하지 않으면 ⚠️ 만.',
             '상대 경로 *INCLUDE 와 초기응력 파일(Remap_dti.dynain)은 다음 단계로 따라간다. 응력을 쓰는 op 을 둘 이상 이으려면 한 단계의 '
-            'assemble operations 로 — 단계를 나누면 같은 요소의 초기값이 두 벌이 된다(⚠️). 덱이 아닌 출력(strain 의 CSV)은 단계 실패다.',
+            'assemble operations 로 — 단계를 나누면 같은 요소의 초기값이 두 벌이 된다(⚠️). 덱이 아닌 출력(strain 의 CSV)은 단계 실패다. '
+            '다른 솔버용 파일을 내는 export_solver 도 단계로 쓸 수 없다(직접 실행한다).',
             'Pre v145 의 KooRemapper 부터 새로 실패하는 것 — assemble 의 파트를 고르지 않는 단계(database·load 등)에 적은 target_pid, 덱에 없는 '
             '파트 번호, 한 assemble 안에서 disconnect 뒤에 이은 refine·contact(REMAP 스텝을 둘로 나눈다), 옛 차례 10절점 사면체가 든 덱의 '
             'boundary·rbe2·disconnect(앞에 convert type: tet10 스텝을 둔다), 정수 칸의 소수(nmode: 10.5).',

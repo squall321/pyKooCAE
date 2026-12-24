@@ -2925,6 +2925,13 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
                                        "mode": "REMAP", "condition": condition,
                                        "error": "params.op missing"})
             return False
+        if op == "export_solver":   # Abaqus 파일도 줄이 * 로 시작해 아래 「덱이 아닌 출력」 검사를 지나 다음 단계의 덱이 됐다(A317)
+            logging.error(f"🔴 REMAP op 'export_solver' 는 다른 솔버(Abaqus·ANSYS·Gmsh·OpenRadioss)가 읽을 파일을 낸다 — 체인의 단계로 쓸 수 없다. "
+                          f"내보낼 덱에 KooRemapper 를 직접 실행할 것: {alias}")
+            self._update_index(alias, {"run_id": "", "status": "failed", "folder": "",
+                                       "mode": "REMAP", "condition": condition,
+                                       "error": "export_solver writes a file for another solver, not an LS-DYNA deck"})
+            return False
 
         # 이미 끝난 REMAP 스텝은 건너뛴다 — 다른 모드처럼 resume·rerun 이 다시 돌리지 않는다(A49). 산출물이 없으면 다시 돈다
         prev_rec = self.index["scenarios"][0]["runs"].get(alias) or {}
