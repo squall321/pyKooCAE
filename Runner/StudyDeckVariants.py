@@ -41,7 +41,7 @@ def _sif_sha256(cmd):
     key = (tuple(cmd), st.st_size, st.st_mtime_ns)
     if key not in _SHA_CACHE:
         try:
-            p = subprocess.run(cmd[:-1] + ["sha256sum", cmd[-1]], capture_output=True, text=True, errors="replace", timeout=300)
+            p = subprocess.run(cmd[:-1] + ["sha256sum", cmd[-1]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         except (OSError, subprocess.TimeoutExpired):
             return None
         sha = p.stdout.split(" ", 1)[0]
