@@ -380,10 +380,10 @@
 - [x] A308 (W3 발견) 🔴 거울 TRANSFORM 에서 CID 가 아닌 방향의 부호 — 처방 운동 DOF 8(VID 둘레 돌림)의 SF, *LOAD_NODE 팔로워 DOF 4(M1~M3 법선)·DOF 8(M3 ≤ 0, M1→M2 둘레), *INITIAL_VELOCITY_GENERATION NX = −999(두 절점 축)의 OMEGA 를 안 바꿔 거울상과 반대로 돈다(rc 0, 알림 없음, 재현 /data/koopark/Test_v146/w3/tools/probe_mirror_vid.py) → **고침(12-24, aac38945)** — 처방 운동 DOF ±8 은 SF 부호, 팔로워 DOF 4·8 은 절점 차례(M2·M3 / M1·M2), NX −999 는 OMEGA 부호
 - [x] A309 (W3 발견) 거울이 아닌 변환에서 국부 좌표로 적은 점 — *LOAD_BODY_GENERALIZED XC~ZC(CID 있음)가 배율을 안 따라가고, 원점이 (0,0,0) 인 *DEFINE_COORDINATE_VECTOR 를 쓰면 이동도 안 따라간다(A192·A215 와 같은 종류). *LOAD_BODY_RX~RZ + CID 의 XC~ZC 가 CID 기준인지는 R16 이 적지 않음 → **고침(12-24, ec410465)** — GENERALIZED + CID 의 회전 중심이 배율·이동(_VECTOR 좌표계)을 따라간다. RX~RZ + CID 는 덱 그대로 + 🔴(이동·돌림·배율에도)
 - [x] A310 (W3 발견) CID 0 인 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 은 회전·거울을 안 따라가고 알림도 없음(코드로만 봄) → **고침(12-24, c4e7b0e3)** — V1~V3·PART_MOVE 를 옮긴다. LINEAR_GLOBAL 은 축이 전역 축으로 갈 때만, 아니면 덱 그대로 + 🔴
-- [ ] A311 (W3 발견) 사용자가 적은 값이 아직 4자리·소수 3자리로 잘리는 자리 — MATERIAL_EXCHANGE *VarList(>10.3e, 파일 이름에도 쓰임), THERMAL_LOAD 의 BaseTempC·대류 h·TINF·온도 경계, INITIAL_TEMPERATURE(>10.3f). B46 은 셈하거나 돌린 값만이라 안 고침
-- [ ] A312 (W3 발견) COHESIVE_BETWEEN_CONFORMAL_MESHES 의 새 코히시브 셸 EID 가 1 부터라 기존 솔리드 EID 1 과 같은 번호가 두 벌
-- [ ] A313 (W3 발견) RIGIDIFY_SMALL_DT 의 없는 *ElementIDs 는 말없이 종료 코드 0(하는 일이 조건 검색이라 B63 밖으로 둠)
-- [ ] A314 (W3 발견) 번호를 아직 안 세는 곳 — 해석 안 하는 꼴의 *BOUNDARY_…_ID, DROP 의 D2R 짝 SWSET 20·10, 남긴 파일 안에서 다시 *INCLUDE 한 파일, IDFNE 뒤의 요소 번호
+- [x] A311 (W3 발견) 사용자가 적은 값이 아직 4자리·소수 3자리로 잘리는 자리 — MATERIAL_EXCHANGE *VarList(>10.3e, 파일 이름에도 쓰임), THERMAL_LOAD 의 BaseTempC·대류 h·TINF·온도 경계, INITIAL_TEMPERATURE(>10.3f). B46 은 셈하거나 돌린 값만이라 안 고침 → **고침(12-24, 30625982)** — 10칸이 담는 만큼. 4자리 이름이 같아지는 표본만 출력 이름에 카드 글을 넣는다(예전엔 뒤 것이 앞 덱을 덮어썼다)
+- [x] A312 (W3 발견) COHESIVE_BETWEEN_CONFORMAL_MESHES 의 새 코히시브 셸 EID 가 1 부터라 기존 솔리드 EID 1 과 같은 번호가 두 벌 → **고침(12-24, 4ecc6ad0)** — 덱의 가장 큰 요소 번호 다음부터
+- [x] A313 (W3 발견) RIGIDIFY_SMALL_DT 의 없는 *ElementIDs 는 말없이 종료 코드 0(하는 일이 조건 검색이라 B63 밖으로 둠) → **고침(12-24, fbe97f4a)** — 적은 번호가 모두 없고 조건에 걸린 것도 없으면 🔴·rc 1, 일부면 ⚠️·0. DROP 의 RigidifyElementIDs 는 ⚠️·0
+- [x] A314 (W3 발견) 번호를 아직 안 세는 곳 — 해석 안 하는 꼴의 *BOUNDARY_…_ID, DROP 의 D2R 짝 SWSET 20·10, 남긴 파일 안에서 다시 *INCLUDE 한 파일, IDFNE 뒤의 요소 번호 → **고침(12-24, d13b7cee·d6d92e33)** — 남긴 파일 속 *INCLUDE 의 번호·SWSET 을 센다. IDFNE 는 ⚠️(개수를 모른다), IMPORT_MERGE_K 가 IDFNE 를 6번째 칸에서 읽던 것을 7번째 칸으로. 원문 *BOUNDARY_…_ID 는 R16 이 「does not need to be unique」 라 하여 안 고침(B64)
 - [x] A315 (W3 발견) *LOAD_BODY_* 의 빈 SF 를 0 으로 써 낸다(R16 기본값 1.0). LS-DYNA 가 적힌 0 을 기본값으로 바꿔 읽는지는 모름 → **고침(12-24, 4f2a5a27)** — 빈 칸은 1.0 + 알림, 적은 0 은 0
 - [x] v145 — KooRemapper a1da83c5(K23 새 절점 세트·초기 속도·SPC, deck_variants op, hfdamp selective PART_COMPOSITE 만이면 rc 1 등) + C14. 사용자 승인 12-20: 빌드·굽기·판정·헤드 교체·Drive(C14 합친 뒤) · **12-20 첫 빌드(f69443b4)는 22:11 UTC earlyoom SIGTERM(rc 143, 가용 6%·스왑 가득 — 시작 가용 21.7 GB)으로 끊김. 설치 전이라 NFS·SIF 소스 트리는 v144 그대로, build_dist 추적 파일은 HEAD 로 되돌림. 사용자 결정 12-20: 나중에 한가할 때 다시(그때 main 머리로 — tick 꼴 포함). 판정 장치 /data/koopark/Pre_v145 준비됨** · **12-22 KooRemapper 새 판 5229ec13**(main 732eba01, dist-20261222-233350Z)으로 굽는다 — 호스트 바이너리로 pkrl2 73·REMAP 설정 시험·판정 r4 9/9 통과. 새 rc 1 다섯 가지·target_pids 를 파트마다 도는 것은 docs/manual/04_KooRemapper 에 옮김(A228) · **12-23 사용자 「한동안 cae00 업데이트 없다 생각하고 미뤘던거 다 해」** — 미룬 고침을 모은 뒤 v145 를 굽는다(빌드·판정·SIF·헤드·Drive·메일 승인). A265·C22-PK1 합침. A215~A288 묶음(가지 a283)까지 싣는다. KooRemapper 는 5229ec13 그대로, 그쪽 다음 판은 v146 → **12-23 배포(main 4b22eb72, KooRemapper 5229ec13): 빌드 17:26 UTC rc 0(최저 가용 17.3 GB) · 컴파일본 판정 모두 통과(KMM·KCR 시험, study, REMAP 잇기, KAM 고침 여섯) · SIF a33febcf 판정 모두 통과, 헤드 v144 는 아는 불량 넷에서 실패 · 헤드 교체 19:02 UTC(백업 _backup_20261223_190248 = v144) · tar SmartTwinPreprocessor_20261224_v145 7d39794e. · Drive 19:09 UTC(원격 sha256 셋 모두 같음, 별칭 = v145)·메일 보냄. LS-DYNA 로는 안 돌림(라이선스)**
 
@@ -414,7 +414,7 @@
 ### v147 묶음 (사용자 12-24 「v147 남은 것들 개발 시작하자」 — 개발 승인. 빌드·굽기·배포는 다시 묻는다)
 - [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py) → 네 항목은 **main 에 합침(12-24, 3fb5c6c1)**, 이어서 A323~A327
 - [ ] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py)
-- [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py)
+- [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py) → 네 항목은 **main 에 합침(12-24, d6d92e33)**, 이어서 A328~A332
 - [x] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py) → **main 에 합침(12-24, 763e12f2)**. 매뉴얼 04 는 두 KooRemapper 판에 작은 덱 80여 경우를 돌려 확인하고 고쳤다(탐침 /data/koopark/Test_v147/w4/kr). KAM 시험 13개·KCR 시험 통과
 - [ ] 합친 뒤 전체 회귀, v146(f362eb71) 소스와 KMM 출력 대조 → 바뀐 출력 목록을 사용자에게
 - [x] KooRemapper 새 판 미리 보기(12-24 알림, 바이너리 cf8ec376 · 코드 2c5e0b45) — 바이너리 사본·기록 /data/koopark/Test_v147/kr_cf8ec376. KooRemapper 를 부르는 시험 11개(remap_chain·kooremapper_chain_config·design_study pkrl2·pkrl4·ready_deck·tick·kcr_endtime_presim·pre_deferred c1·c13·c14·v1) 통과, 우리 IGA 예제 넷은 앞 판과 결과가 같다(포털이 봐 달라고 한 REMAP 설정 확인). 정수로 읽는 설정 칸 이름 108개는 앞 판과 같다(_KR_INT_KEYS 에 더할 것 없음). 판정 r4 는 8/9 — 갈린 bom_merge_deck 은 merge 의 열팽창 계수 고침(1.0 → 1.167e-5) 때문이라 v147 판정에는 기대값을 새로 잰 사본을 쓴다(새 값이 맞다는 것은 KooRemapper 쪽이 손셈으로 확인: 부피가 같은 세 층 1.2e-5·0·2.3e-5 의 평균)
@@ -433,7 +433,12 @@
 - [ ] A325 (W1 발견, S) *LOAD_BODY_VECTOR 의 빈 V 칸이 ValueError(rc 1)
 - [ ] A326 (W1 발견) CID 0 인 *CONSTRAINED_LINEAR_LOCAL·*DEFINE_PLANE·*CONSTRAINED_COORDINATE·*LOAD_MOTION_NODE·*CONSTRAINED_LINEAR 가 회전·거울을 안 따라가고 알림도 없음(재현함). 절점 차례로 방향이 서는 관절(ROTATIONAL_MOTOR·SCREW·RACK_AND_PINION)은 거울에서 다루지 않음(코드로만 봄)
 - [ ] A327 (W1 발견, S) _CID_TELL 이 _ID 꼴 *LOAD_SEGMENT(_SET)_NONUNIFORM 의 ID 줄을 묶음마다 있다고 봐 묶음이 여럿이면 CID 를 잘못 읽을 수 있음(코드로만 봄)
-- v147 의 범위는 A327 까지다. 이 뒤에 찾는 것은 적어 두고 v148 로 미룬다
+- [ ] A328 (W3 발견, 12-24) 🔴 CONVERT_CNRB_TO_SOLID 의 새 솔리드 번호가 CNRB 마다 1 부터 — 둘을 바꾸면 솔리드끼리, 덱의 셸과도 같은 번호(rc 0 — 재현함). A312 와 같은 원인
+- [ ] A329 (W3 발견) Run 폴더에 남긴 인클루드는 베끼는데 그 안에서 *INCLUDE 한 파일은 베끼지 않는다(재현함)
+- [ ] A330 (W3 발견) DROP 이 만드는 *BOUNDARY_SPC_SET_ID 가 덱의 *CONSTRAINED_LOCAL_ID 와 같은 번호(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」 — 재현함)
+- [ ] A331 (W3 발견, S) RIGIDIFY_SMALL_DT 에 적은 요소가 있어도 재질을 못 읽거나 *ExceptPID 파트면 말없이 rc 0(재현함)
+- [ ] A332 (W3 발견, S) 설계 연구(StudyKmmRecipe)가 「KMM 이 유효숫자 4 자리로 써서」 라며 *VarList 값을 거절 — A311 로 까닭이 낡았다. v147 은 글만 고친다. 받는 범위를 넓히는 것은 포털과 정한다
+- v147 의 범위는 A332 까지다(W1·W2·W3 의 첫 보고에서 나온 것까지). 이 뒤에 찾는 것은 적어 두고 v148 로 미룬다
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
@@ -562,6 +567,7 @@
 | B61 | (A252, 운영 K21) KCR 충격체 기본 | 강체 몸통 + 앞단 ELFORM 13 / 지금(탄성 ELFORM 1) + 키로 고름 | 사용자 판단(결과 값이 바뀜) |
 | B62 | (A254) 단일 노드 기본 OMPI_MCA_btl=self,vader | 기본 켬 / 키로만 | 키로만(현행) — 12-23 serviceapptainers-08 이 LS-DYNA 이미지 쪽 기본값을 self,vader,tcp 로 바꾼 후보 SIF 둘을 구움(mpp_d 09c68a8f · mpp_s 94aaa7d5, 배포 전·운영 교체는 사용자 승인 뒤). 이미지가 바뀌면 KCR 기본을 켤 까닭이 없고, shm_btl(--env)은 여전히 이미지 값을 이긴다 |
 | B63 | (A271) KMM 이 시킨 일을 하나도 하지 않은 때의 끝 코드 — PART_EXCHANGE 의 없는 PID·TRANSFORM 의 모르는 줄 | rc 1 / rc 0 + ⚠️(현행) | **사용자 결정(12-23): rc 1** → v146 W3 (9676f196) |
+| B64 | (A314) 덱의 *SENSOR_DEFINE_FORCE 등이 처방 운동·SPC 를 ID 로 가리킬 때, KMM 이 새로 만드는 *BOUNDARY_…_ID 가 해석하지 않는 덱 카드와 같은 번호를 받을 수 있다(R16 은 겹침을 허용) | 지금대로 / 덱 번호를 피한다 | 사용자 판단(권장 — 피한다) |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
