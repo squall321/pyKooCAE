@@ -8645,6 +8645,9 @@ class KooDynaAdvancedModification:
             elemMan : ElementManager = ElementManager(self.dynaImporter.nodeManager)
             partCohesive = KooPart(self.dynaImporter.nodeManager, elemMan, mat, section, self.dynaImporter.nodeSetManager)
             self.dynaImporter.partManager.CreatePartfromKooPart(partCohesive)
+            # 새 셸은 덱의 가장 큰 요소 번호 다음부터 — 예전엔 짝마다 1 부터라 덱의 요소 1 과, 짝끼리도 겹쳤다(미룬 일 A312, R16
+            # *ELEMENT_SHELL EID 「Chose a unique number with respect to other elements」)
+            self.dynaImporter.SyncronizeMaxID()
             elemMan.CreateElementsfromSegments(sharedNodes, boundaryCohesiveA)
             segmentASet :KooSegmentSet = self.dynaImporter.segmentSetManager.CreateSegmentSet()
             segmentASet.AddSegments(boundaryCohesiveA)

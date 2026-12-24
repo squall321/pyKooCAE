@@ -6,6 +6,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
 
   [A311] 사용자가 적은 값(MATERIAL_EXCHANGE *VarList, THERMAL_LOAD 의 BaseTempC·대류 H·TempC, *INITIAL_TEMPERATURE)이 유효숫자 4자리·소수
          3자리로 나갔다 → 10칸이 담는 만큼. 4자리에서 같아지는 두 표본은 출력 이름까지 같아 뒤 것이 앞 것을 덮어썼다 → 그 표본만 이름이 갈린다
+  [A312] COHESIVE_BETWEEN_CONFORMAL_MESHES 의 새 셸 EID 가 짝마다 1 부터라 덱의 요소 1 과, 짝끼리도 같은 번호였다 → 덱(남긴 인클루드 포함)의 가장
+         큰 요소 번호 다음부터(R16 *ELEMENT_SHELL EID 「Chose a unique number with respect to other elements」)
 """
 import sys
 from pathlib import Path
@@ -98,7 +100,38 @@ def a311():
           and cells(bc[1])[3] == "-4.000e+01", f"rc={rc} {bc}")
 
 
-SECTIONS = [("A311", a311)]
+# ── [A312] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a312():
+    print("[A312] COHESIVE_BETWEEN_CONFORMAL_MESHES — 새 셸의 요소 번호가 덱의 요소·다른 짝의 셸과 겹치지 않는다")
+    import test_v146_w3 as W
+
+    def stack(eids):
+        """면을 나누는 육면체 파트 1·2·3…(한 변 10) — 파트 k 의 요소 번호 eids[k]."""
+        n = {1 + 4 * k + j: (x, y, 10.0 * k) for k in range(len(eids) + 1) for j, (x, y) in enumerate(((0, 0), (10, 0), (10, 10), (0, 10)))}
+        t = "*KEYWORD\n" + R.node_block(n) + "*ELEMENT_SOLID\n" + "".join(R.hex_row(e, 1 + k, 1 + 4 * k) for k, e in enumerate(eids))
+        return t + "".join(R.part(1 + k) for k in range(len(eids))) + R.SOLID1 + R.ELASTIC
+
+    def coh(tag, files, pairs, head=""):
+        opt = ("*Inputfile\nmodel.k\n" + head + "*Mode\nCOHESIVE_BETWEEN_CONFORMAL_MESHES,1\n**CohesiveBetweenConformalMeshes,1\nRO,2.3e-9\nEN,1000.0\n"
+               "ET,100.0\nGIC,10.0\nGIIC,10.0\nT,100.0\nS,100.0\n" + "".join(f"Pair,{a},{b},0.15\n" for a, b in pairs)
+               + "**EndCohesiveBetweenConformalMeshes\n*End\n")
+        d, rc, log = R.run("a312_" + tag, files, opt)
+        t = R.read(d, "model_cbcm.k")
+        return rc, R.elements(t), R.elements(t, "*ELEMENT_SHELL"), log
+    rc, solid, shell, log = coh("two", {"model.k": stack([1, 2, 7]) + "*END\n"}, [(1, 2), (2, 3)])
+    check("짝 둘(요소 1·2·7) — 셸 둘이 저마다의 파트에 서고 번호는 8·9, 솔리드 번호는 그대로", rc == 0 and sorted(solid) == [1, 2, 7]
+          and sorted(shell) == [8, 9] and all(len(v) == 1 for v in shell.values()) and len({v[0][0] for v in shell.values()}) == 2,
+          f"rc={rc} {solid} {shell} " + log[-300:])
+    check("  셸 하나마다 면의 네 절점(면적 100) — 층이 사라지지 않았다", all(len({x for x in v[0][1] if x}) == 4 for v in shell.values()) and shell, shell)
+    raw = "*ELEMENT_DISCRETE\n" + "".join(f"{x:>8}" for x in (40, 9, 1, 16)) + "\n"
+    rc, solid, shell, log = coh("raw", {"model.k": stack([1, 2]) + raw + "*END\n"}, [(1, 2)])
+    check("KMM 이 해석하지 않는 요소(*ELEMENT_DISCRETE 40)의 번호 뒤 — 41", rc == 0 and sorted(shell) == [41], f"rc={rc} {shell} " + log[-300:])
+    keep = "*KEYWORD\n" + W.two_hex(3, 500., 113, 2) + "*END\n"   # 요소 3·4
+    rc, solid, shell, log = coh("keep", {"model.k": stack([1, 2]) + "*INCLUDE\nkeep.k\n*END\n", "keep.k": keep}, [(1, 2)], "*PreserveIncludes\nkeep.k\n")
+    check("*INCLUDE 로 남긴 파일의 요소 3·4 뒤 — 5", rc == 0 and sorted(shell) == [5], f"rc={rc} {shell} " + log[-300:])
+
+
+SECTIONS = [("A311", a311), ("A312", a312)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}
