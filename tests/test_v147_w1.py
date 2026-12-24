@@ -12,6 +12,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
   [A310] 전역(CID 0)으로 적은 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 이 회전·거울·배율을 안 따라가던 것(알림
         없음) → 벡터·거리는 돌리고, 선형 구속은 축이 전역 축으로 갈 때만 DOF·COEF 를 바꾸고 아니면 덱 그대로 + 🔴
   [A315] *LOAD_BODY_* 의 빈 SF 를 0 으로 써 내 하중이 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(덱에 적은 0 은 0 그대로)
+  [A323] 거울이 *LOAD_SEGMENT·*SET_SEGMENT·*LOAD_BLAST_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸리던 것(알림 없음) → 요소처럼
+        차례를 뒤집고, 선분·솔리드 면 번호처럼 못 다루는 꼴은 덱 그대로 + 🔴
 """
 import random
 import sys
@@ -409,7 +411,133 @@ def a310():
     check("long('+') 20칸 카드: V (0.48, 0.6, 0.64)", rc == 0 and len(r) == 2 and near([float(r[1][a:a + 20]) for a in (20, 40, 60)], [0.48, 0.6, 0.64]), r)
 
 
-SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315)]
+# ── [A323] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# 육면체 바닥(z = 0) 모서리 가운데 절점과 뿔(9) — 9 는 육면체 밖이라 세모 두 장의 법선이 축에 나란하지 않다
+MID323 = "*NODE\n" + "".join(f"{i:8d}{x:16.6f}{y:16.6f}{z:16.6f}\n" for i, x, y, z in (
+    (9, 0.4, 0.3, 1.7), (211, 0.5, 0, 0), (212, 1, 0.5, 0), (213, 0.5, 1, 0), (214, 0, 0.5, 0), (215, 0.5, 0.5, 0)))
+SEG323 = (MID323 + "*LOAD_SEGMENT\n" + f10(1, 1.0, 0, 1, 4, 3, 2) + f10(1, 2.0, 0, 5, 6, 9, 9) + f10(1, 3.0, 0, 6, 7, 9)       # 네모·세모(N4 = N3)·세모(N4 빈칸)
+          + f10(1, 4.0, 0, 1, 4, 3, 2, 214) + f10(213, 212, 211) + f10(1, 5.0, 0, 1, 3, 2, 215, 212) + f10(211)                 # 8절점·6절점
+          + f10(1, 6.0, 0, 1, 3, 2, 2, 215) + f10(212, 2, 211)                                                                  # 8절점 꼴로 적은 세모(N3 = N4 = N7)
+          + "*LOAD_SEGMENT_ID\n" + f10(29, "side") + f10(1, 7.0, 0, 1, 2, 6, 5)
+          + "*SET_SEGMENT\n" + f10(1) + f10(1, 4, 3, 2, 0.5, 0.6, 0.7, 0.8) + f10(5, 6, 9, 9, 0.1, 0.2, 0.3, 0.4) + f10(6, 7, 9)
+          + "*SET_SEGMENT_TITLE\nseg set two\n" + f10(2, 0.1, 0.2, 0.3, 0.4) + f10(1, 2, 6, 5, 1.5, 1.6, 1.7, 1.8)
+          + "*SET_SEGMENT_COLLECT\n" + f10(3) + f10(1, 4, 3, 2, 0.5, 0.6) + "5,6,9,9,0.1\n"
+          + "*SET_SEGMENT_GENERAL\n" + f10(4) + f10("SEG", 1, 4, 3, 2, 0.5) + f10("DSEG", 5, 6, 9, 9) + f10("PART", 1)
+          + "*SET_SEGMENT_GENERAL_TITLE\ntitle 1 2 3 4\n" + f10(5) + f10("SEG", 1, 2, 6, 5)
+          + "*SET_SEGMENT_ADD\n" + f10(6) + f10(1, 2)
+          + "*LOAD_SEGMENT_SET\n" + f10(1, 1, 1.0) + "*LOAD_BLAST_SEGMENT\n" + f10(1, 1, 4, 3, 2, 0, 0, 1.0) + f10(1, 5, 6, 9, 9)
+          + "*LOAD_SEGMENT_NONUNIFORM\n" + f10(1, 1.0, 0, 0, 0, 0.6, -0.48, 0.64) + f10(1, 4, 3, 2, 214, 213, 212, 211) + f10(1, 2, 3, 4, 5, 6, 7, 8)
+          + "".join("*LOAD_SEGMENT_SET_NONUNIFORM\n" + f10(2, -1, 1.0, 0, 0, "EF%d" % k) + f10(0, 0.6, -0.48, 0.64) for k in (1, 2, 3, 4)))
+
+
+def seg_facts(ns, xyz):
+    """세그먼트 절점 칸(4·6·8절점 꼴, 0 은 빈칸) → 양의 압력이 미는 방향(극성 벡터), 모서리(절점 쌍) → 가운데 절점 — R16 33-101 그림 33-12, Remark 5."""
+    ns = (list(ns) + [0] * 8)[:8]
+    six = ns[4] and not ns[6]                                   # 6절점 꼴 — N4 는 세모의 첫 모서리 가운데 절점
+    c = ns[:3] if six or ns[3] in (0, ns[2]) else ns[:4]
+    a, b = sub(xyz[c[1]], xyz[c[0]]), sub(xyz[c[2]], xyz[c[0]])
+    m = {}
+    if ns[4]:
+        ring, mid = (ns[:3], ns[3:6]) if six else (ns[:4], ns[4:])
+        m = {frozenset((ring[k], ring[(k + 1) % len(ring)])): n for k, n in enumerate(mid)}
+    return ("p", [-x for x in unit(cross(a, b))]), m, frozenset(c)
+
+
+def physics323(t):
+    """덱 → ({이름: 압력 방향}, {이름: 방향이 아닌 사실 — 모서리 가운데 절점·절점의 값·셋 속성·모서리 하중이 걸리는 절점 쌍})."""
+    xyz, way, rest = R.nodes(t), {}, {}
+    ints = lambda r, a=0, n=8: [int(x or 0) for x in ([c.strip() for c in r.split(",")] if "," in r else [r[i:i + 10].strip() for i in range(0, 80, 10)])[a:a + n] + [""] * 8][:n]   # noqa: E731
+
+    def put(name, ns, extra=()):
+        d, m, c = seg_facts(ns, xyz)
+        way[name], rest[name] = d, (m, c, extra)
+    for kw, head in (("*LOAD_SEGMENT", 0), ("*LOAD_SEGMENT_ID", 1)):
+        for _, rr in R.kw_blocks(t, kw):
+            k = head
+            while k < len(rr):
+                ns = ints(rr[k], 3, 5)
+                if ns[4]:
+                    k += 1
+                    ns += ints(rr[k], 0, 3)
+                put(("하중", fl(rr[k - bool(ns[4])])[1]), ns)
+                k += 1
+    for kw, head, a in (("*SET_SEGMENT", 0, 0), ("*SET_SEGMENT_TITLE", 1, 0), ("*SET_SEGMENT_COLLECT", 0, 0), ("*SET_SEGMENT_GENERAL", 0, 1),
+                        ("*SET_SEGMENT_GENERAL_TITLE", 1, 1)):
+        for _, rr in R.kw_blocks(t, kw):
+            for k, r in enumerate(rr[head + 1:]):
+                if a and r[:10].strip() not in ("SEG", "DSEG"):
+                    rest[("셋", int(rr[head][:10]), k)] = r
+                else:
+                    put(("셋", int(rr[head][:10]), k), ints(r, a, 4), tuple(float(x or 0) for x in ((r.split(",") + [""] * 8)[4:8] if "," in r else
+                                                                                                [r[i:i + 10].strip() for i in range(40 + 10 * a, 80, 10)])))
+    for k, r in enumerate(rows(t, "*LOAD_BLAST_SEGMENT")):
+        put(("폭풍", k), ints(r, 1, 4), tuple(fl(r)[5:]))
+    q = rows(t, "*LOAD_SEGMENT_NONUNIFORM")
+    if q:
+        rest["절점마다의 값"] = {n: p for n, p in zip(ints(q[1]), fl(q[2]))}
+    s2 = next((ints(rr[2], 0, 4) for _, rr in R.kw_blocks(t, "*SET_SEGMENT_TITLE") if int(rr[1][:10]) == 2), None)
+    for k, r in enumerate(rows(t, "*LOAD_SEGMENT_SET_NONUNIFORM")[::2]):   # EF1 N1–N2 · EF2 N2–N3 · EF3 N3–N4 · EF4 N4–N1(그림 33-14)
+        e = int(r[50:60].strip()[2:]) - 1
+        rest[("모서리 하중", k)] = frozenset((s2[e], s2[(e + 1) % 4]))
+    return way, rest
+
+
+def a323():
+    print("[A323] 거울과 세그먼트의 절점 차례 — 양의 압력은 N1→N2→N3 법선의 반대로 민다(R16 33-101). 거울상의 압력은 거울상 방향이어야 한다")
+    deck = R.cube_deck(CURVE + SEG323)
+    w0, r0 = physics323(deck)
+    names = [k for k in w0 if k != ("셋", 4, 1)]
+    check("덱 확인 — 바닥·옆면은 육면체 안쪽으로 민다", near(w0[("하중", 1.0)][1], [0, 0, 1]) and near(w0[("하중", 7.0)][1], [0, 1, 0]) and len(names) >= 17, w0)
+    for name, lines, Q, s, b in MIRRORS + MOVES:
+        d, rc, log = R.run("a323", {"model.k": deck}, trans(*lines))
+        w1, r1 = physics323(R.read(d, "model_trans.k"))
+        bad = judge(w0, w1, Q, s, b)
+        check(f"{name}: 세그먼트 {len(w0)}개의 압력 방향이 모델과 같이 간다", rc == 0 and not bad, bad)
+        check("  가운데 절점의 모서리·셋 속성·절점마다의 값·모서리 하중이 걸리는 변은 그대로 · 🔴 없음", r1 == r0 and "🔴" not in log,
+              ([(k, r0[k], r1.get(k)) for k in r0 if r0[k] != r1.get(k)], [l for l in log.splitlines() if "🔴" in l]))
+        moved = " ".join(l for l in log.splitlines() if "같이 옮겼다" in l)
+        check("  " + ("옮긴 개수를 알린다" if det(Q) < 0 else "거울이 아니면 차례 그대로·알림 없음"),
+              all(("*" + k in moved) == (det(Q) < 0) for k in ("LOAD_SEGMENT ", "SET_SEGMENT ", "SET_SEGMENT_COLLECT", "SET_SEGMENT_GENERAL", "LOAD_BLAST_SEGMENT")), moved)
+    # 거울이 아니면 글자까지 그대로 — 원문으로 지나가는 셋·폭풍 하중
+    raw = ("*SET_SEGMENT_COLLECT", "*SET_SEGMENT_GENERAL", "*SET_SEGMENT_GENERAL_TITLE", "*SET_SEGMENT_ADD", "*LOAD_BLAST_SEGMENT")
+    d, rc, log = R.run("a323t", {"model.k": deck}, trans("Rotation,10,20,30"))
+    check("돌림: 원문으로 지나가는 셋 글 그대로", all(rows(R.read(d, "model_trans.k"), k) == rows(deck, k) for k in raw))
+    # 못 다루는 꼴 — 선분(2차원: 방향이 전역 z 로 선다), 솔리드 면 번호(요소 절점 차례가 거울에서 바뀐다), 세모가 섞이거나 요소에서 만드는 셋의 EF2~4
+    pair = lambda sid, e: "*LOAD_SEGMENT_SET_NONUNIFORM\n" + f10(sid, 1, 1.0, 0, 0, e) + f10(0, 0.6, -0.48, 0.64)   # noqa: E731
+    base = MID323 + "*SET_SEGMENT\n" + f10(1) + f10(5, 6, 9, 9) + "*SET_SEGMENT\n" + f10(2) + f10(1, 4, 3, 2)
+    for name, card, kw, red in (
+            ("*LOAD_SEGMENT 선분(N4 = N3 = N2)", "*LOAD_SEGMENT\n" + f10(1, 1.0, 0, 1, 2, 2, 2), "LOAD_SEGMENT", True),
+            ("*LOAD_SEGMENT 선분(N3 N4 빈칸)", "*LOAD_SEGMENT\n" + f10(1, 1.0, 0, 1, 2), "LOAD_SEGMENT", True),
+            ("*LOAD_SEGMENT 모르는 꼴(N5 만)", "*LOAD_SEGMENT\n" + f10(1, 1.0, 0, 1, 4, 3, 2, 214) + f10(0), "LOAD_SEGMENT", True),
+            ("*SET_SEGMENT 선분", "*SET_SEGMENT\n" + f10(8) + f10(1, 2, 2, 2) + f10(1, 4, 3, 2), "SET_SEGMENT", True),
+            ("*SET_SEGMENT_COLLECT 선분", "*SET_SEGMENT_COLLECT\n" + f10(8) + f10(1, 2), "SET_SEGMENT_COLLECT", True),
+            ("*SET_SEGMENT_GENERAL PSLDF3(솔리드 면 번호)", "*SET_SEGMENT_GENERAL\n" + f10(8) + f10("PSLDF3", 1), "SET_SEGMENT_GENERAL", True),
+            ("*SET_SEGMENT_GENERAL SET_SLDF1", "*SET_SEGMENT_GENERAL\n" + f10(8) + f10("SET_SLDF1", 1), "SET_SEGMENT_GENERAL", True),
+            ("*SET_SEGMENT_GENERAL PART(요소가 뒤집힌다)", "*SET_SEGMENT_GENERAL\n" + f10(8) + f10("PART", 1), "SET_SEGMENT_GENERAL", False),
+            ("EF2 + 네모 셋", pair(2, "EF2"), "LOAD_SEGMENT_SET_NONUNIFORM", False),
+            ("EF1 + 세모 셋", pair(1, "EF1"), "LOAD_SEGMENT_SET_NONUNIFORM", False),
+            ("EF2 + 세모 셋", pair(1, "EF2"), "LOAD_SEGMENT_SET_NONUNIFORM", True),
+            ("EF1 + 요소에서 만드는 셋", "*SET_SEGMENT_GENERAL\n" + f10(8) + f10("PART", 1) + pair(8, "EF1"), "LOAD_SEGMENT_SET_NONUNIFORM", True),
+            ("ELTYPE 빈칸 + 요소에서 만드는 셋", "*SET_SEGMENT_GENERAL\n" + f10(8) + f10("PART", 1) + pair(8, ""), "LOAD_SEGMENT_SET_NONUNIFORM", False)):
+        d, rc, log = R.run("a323u", {"model.k": R.cube_deck(CURVE + base + card)}, trans("Mirror,YZ"))
+        said = [l for l in log.splitlines() if "🔴" in l and "*" + kw + "(" in l]
+        t = R.read(d, "model_trans.k")
+        same = "GENERAL" not in name or rows(t, "*SET_SEGMENT_GENERAL") == rows(card, "*SET_SEGMENT_GENERAL")
+        check(f"{name}: {'덱 그대로 + 🔴' if red else '🔴 없음'}", rc == 0 and bool(said) == red and same, f"rc={rc} {said} {log[-300:]}")
+        d, rc, log = R.run("a323v", {"model.k": R.cube_deck(CURVE + base + card)}, trans("Rotation,10,20,30"))
+        if red:
+            check("  돌림에는 조용하다", rc == 0 and "🔴" not in log, log[-300:])
+    # 거울 뒤에도 셋이 육면체 바깥을 본다 — 접촉·팔로워 하중이 쓰는 법선
+    d, rc, log = R.run("a323o", {"model.k": R.cube_deck(CURVE + "*SET_SEGMENT\n" + f10(1) + f10(1, 4, 3, 2) + f10(5, 6, 7, 8) + f10(1, 2, 6, 5) + f10(2, 3, 7, 6)
+                                                        + f10(3, 4, 8, 7) + f10(4, 1, 5, 8))}, trans("Mirror,XZ"))
+    t = R.read(d, "model_trans.k")
+    xyz, segs = R.nodes(t), [[int(x) for x in fl(r)[:4]] for r in rows(t, "*SET_SEGMENT_TITLE")[2:]]
+    mid = [sum(xyz[n][k] for n in range(1, 9)) / 8 for k in range(3)]
+    out = [sum(-a * (sum(xyz[n][k] for n in s) / 4 - mid[k]) for k, a in enumerate(seg_facts(s, xyz)[0][1])) for s in segs]
+    check("Mirror,XZ 뒤 육면체 여섯 면의 법선이 모두 바깥을 본다", len(out) == 6 and all(x > 0.4 for x in out), out)
+
+
+SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315), ("A323", a323)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

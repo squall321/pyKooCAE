@@ -1235,6 +1235,8 @@ Scale,0.001,0.001,0.001
             "*CONSTRAINED_JOINT_STIFFNESS·덱에 없는 CID 등)는 🔴 로 알린다(종료 코드 0).",
             "거울은 벡터·절점으로 정한 축 둘레 돌림도 뒤집는다(2026-12-24) — 처방 운동 DOF ±8(VID)·*INITIAL_VELOCITY_GENERATION NX −999 는 SF·OMEGA 부호, "
             "팔로워 하중(*LOAD_NODE·*LOAD_RIGID_BODY DOF 4·8)은 법선 힘이면 M2·M3, 두 절점 둘레 모멘트(M3 ≤ 0)면 M1·M2 차례. 예전엔 거울상과 반대로 돌았다.",
+            "거울은 세그먼트(*LOAD_SEGMENT·*SET_SEGMENT(_COLLECT·_GENERAL SEG)·*LOAD_BLAST_SEGMENT)의 절점 차례도 요소처럼 뒤집는다(2026-12-24) — 예전엔 "
+            "압력이 거울상의 반대로 걸렸다. 선분·솔리드 면 번호(PSLDFn)·정할 수 없는 모서리 하중(EFn)은 덱 그대로 + 🔴.",
             "국부 좌표(CID)로 적은 *LOAD_BODY_GENERALIZED 회전 중심은 등방 배율과, *DEFINE_COORDINATE_VECTOR(원점 (0,0,0)) 좌표계면 이동도 받는다(2026-12-24). "
             "*LOAD_BODY_RX·RY·RZ + CID 의 회전 중심은 R16 이 CID 기준인지 적지 않아 덱 그대로 + 🔴(종료 코드 0).",
             "전역(CID 0)으로 적은 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3 와 *PART_MOVE 거리도 옮긴다(2026-12-24). *CONSTRAINED_LINEAR_GLOBAL 은 식의 축이 모두 "

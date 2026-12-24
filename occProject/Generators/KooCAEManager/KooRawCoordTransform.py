@@ -32,8 +32,10 @@ CIDL 이 원문 *DEFINE_COORDINATE_VECTOR(원점 (0,0,0) — 방향뿐)인 해�
 CIDL 이 점 좌표계·*DEFINE_COORDINATE_NODES 면 거울·배율에서만 다시 센다(미룬 일 A215 — cidl_children).
 전역(CID 0)으로 적은 끄는 힘 방향(*LOAD_SEGMENT(_SET)_NONUNIFORM)은 벡터, *PART_MOVE 거리는 A·d 로 옮긴다. *CONSTRAINED_LINEAR_GLOBAL 은 축이
 전역 축으로 갈 때만 DOF·COEF 를 바꾸고 아니면 덱 그대로 + 🔴(미룬 일 A310).
+거울은 세그먼트(*LOAD_SEGMENT·*SET_SEGMENT·*LOAD_BLAST_SEGMENT)의 절점 차례도 요소처럼 뒤집는다(미룬 일 A323 — segments).
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
+import re
 
 _I3 = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 # 옮길 좌표·벡터를 지닌 키워드(이름 앞부분) — 예전 알림(A14)과 같은 목록. 여기서 옮기지 않는 꼴은 알린다
@@ -326,6 +328,21 @@ def _tokens(kw, head):
 
 def _fields_f(dk, line, fmt, n):
     return [dk.num(x, 0.0) for x in dk.fields(line, fmt, n)]
+
+
+def _segment_mirror(ns):
+    """세그먼트 절점 칸(4·6·8절점, 0 은 빈칸)의 거울상 차례 — 새 i 번째 칸에 올 옛 칸 번호들. 선분·모르는 꼴은 None. 세모·네모는 N2 N1 N4 N3(KMM 이
+    YZ 거울에서 셸을 뒤집는 차례), 가운데 절점은 제 모서리를 따라간다(R16 *LOAD_SEGMENT Remark 5 — 6절점 4 = 1–2, 5 = 2–3, 6 = 3–1, 8절점 5 = 1–2,
+    6 = 2–3, 7 = 3–4, 8 = 4–1, 미룬 일 A323)."""
+    n = (list(ns) + [0] * 8)[:8]
+    if 0 in n[:3] or n[2] == n[1]:
+        return None
+    mid = [x != 0 for x in n[4:]]
+    if not any(mid):
+        return (1, 0, 3, 2, 4, 5, 6, 7) if n[3] else (1, 0, 2, 3, 4, 5, 6, 7)
+    if n[3] and all(mid):
+        return 1, 0, 3, 2, 4, 7, 6, 5
+    return (1, 0, 2, 3, 5, 4, 6, 7) if mid == [True, True, False, False] and n[3] not in (0, n[2]) else None
 
 
 def _groups(dk, kw, size, title, skip_blank=False):
@@ -1496,6 +1513,76 @@ class _Mover:
                     self.ed.put(block, pos, lines, j, fmt, {c + 1 + k: x for k, x in enumerate(r[0])})
                     self.done(kw)
 
+    # ── 거울과 세그먼트의 절점 차례(미룬 일 A323) ─────────────────────────────────────────────────────────────────────────────
+    # 세그먼트의 법선은 N1→N2→N3 의 오른손 방향이고 양의 압력은 그 반대로 민다(R16 33-101 그림 33-12 — 접촉·에어백·법선 방향 처방 운동도 이 차례를
+    # 쓴다). 절점만 거울로 가면 같은 차례의 법선이 거울상의 반대로 선다. 요소는 뒤집으면서 세그먼트는 그대로 두어 압력이 말없이 반대로 걸렸다. 셋 속성
+    # A1~A4 는 세그먼트의 값이라 그대로다. *LOAD_SEGMENT_NONUNIFORM 은 V 쪽으로 미는 힘이고 N 과 P 가 짝이라 차례가 뜻을 바꾸지 않는다(그대로 둔다)
+    def segments(self):
+        dk, interpreted = self.dk, getattr(self.imp, "keywordInterpreted", {}) or {}
+        odd, kinds = {}, {}   # 키워드 → 못 뒤집은 세그먼트의 절점 / 셋 번호 → 세그먼트 꼴들(q 네모·t 세모·x 못 뒤집었거나 LS-DYNA 가 요소에서 만든다)
+
+        def flip(kw, ns, kind):
+            p = _segment_mirror(ns)
+            kind.add("x" if p is None else "t" if ns[3] in (0, ns[2]) else "q")
+            if p is None:
+                odd.setdefault(kw, []).append("-".join(str(n) for n in ns if n) or "없음")
+                return None
+            return [ns[k] for k in p[:len(ns)]]
+
+        for ld in self.imp.loadManager.loads.values():
+            if type(ld).__name__ == "KooLoadSegment":
+                nodes = [getattr(ld, f"n{i}") for i in range(1, 9)]   # 절점 객체 또는 번호(0·None 은 빈칸)
+                by = {int(getattr(n, "id", n) or 0): n for n in nodes}
+                new = flip("LOAD_SEGMENT", [int(getattr(n, "id", n) or 0) for n in nodes], set())
+                if new:
+                    ld.SetNodes(*(by[n] if n else o for n, o in zip(new, nodes)))
+                    self.done("LOAD_SEGMENT")
+        for sid, st in self.imp.segmentSetManager.segmentSetList.items():
+            new = [flip("SET_SEGMENT", x, kinds.setdefault(int(sid), set())) for x in st.segments]
+            if any(new):
+                st.segments = [y or x for x, y in zip(st.segments, new)]
+                self.done("SET_SEGMENT")
+        for kw in list(dk.raw):
+            tok = _tokens(kw, "SET_SEGMENT") if kw.startswith("SET_SEGMENT_") else None
+            # *LOAD_BLAST_SEGMENT(BID N1~N4 …)도 법선이 폭원 쪽을 봐야 한다(R16 33-20 Remark 2)
+            if interpreted.get(kw, False) or not (kw == "LOAD_BLAST_SEGMENT" if tok is None else tok <= {"GENERAL", "COLLECT", "TITLE"}):
+                continue
+            gen, first = tok is not None and "GENERAL" in tok, 0 if tok is None else 1 + ("TITLE" in tok)
+            c = int(gen or tok is None)   # N1 이 있는 칸 — GENERAL 은 OPTION, 폭풍 하중은 BID 가 앞에 있다
+            for lines, fmt, block, pos in list(dk.blocks(kw, keep_blank=True, where=True)):
+                kind, hit = set(), False
+                for j in range(first, len(lines)):
+                    f = dk.fields(lines[j], fmt, 8)
+                    opt = f[0].strip().upper()
+                    if gen and opt not in ("SEG", "DSEG"):   # 파트·요소·상자에서 만드는 줄은 뒤집은 요소의 절점 차례를 따라간다
+                        kind.add("x")
+                        if opt.startswith(("PSLDF", "BRSLDF", "SET_SLDF")):
+                            self.cannot(kw, f"{opt} — 솔리드 면 번호로 고르는 줄인데 거울에서 요소 절점 차례가 바뀌어 다른 면을 가리킨다")
+                    elif lines[j].strip():
+                        new = flip(kw, [dk.int(x, 0) for x in f[c:c + 4]], kind)
+                        hit |= new is not None and self._put_int(block, pos, lines, j, fmt, {c + i: n for i, n in enumerate(new)})
+                if tok is not None and len(lines) >= first:
+                    kinds[dk.int(dk.fields(lines[first - 1], fmt, 1)[0], 0)] = kind
+                if hit:
+                    self.done(kw)
+        for kw, segs in odd.items():
+            self.cannot(kw, f"세그먼트 {len(segs)}개(절점 {segs[0]}{' …' if len(segs) > 1 else ''}) — 선분이거나 절점 수를 알 수 없는 꼴이라 거울에서 절점 "
+                            "차례를 정하지 못했다(압력·법선이 거울상의 반대일 수 있다)")
+        # 모서리 하중 ELTYPE EFn — 모서리 1 은 N1–N2, 2 는 N2–N3, 3 은 N3–N4, 4 는 N4–N1(R16 그림 33-14). 네모를 N2 N1 N4 N3 으로 뒤집으면 1·3 은
+        # 제자리고 2 와 4 가 바뀐다
+        for kw in ("LOAD_SEGMENT_SET_NONUNIFORM", "LOAD_SEGMENT_SET_NONUNIFORM_ID"):
+            for lines, fmt, block, pos in list(dk.blocks(kw, keep_blank=True, where=True)):
+                for j in range(kw.endswith("_ID"), len(lines), 2):
+                    f = dk.fields(lines[j], fmt, 8)
+                    e, sid = f[5].strip().upper(), dk.int(f[0], 0)
+                    if e not in ("EF1", "EF2", "EF3", "EF4"):
+                        continue
+                    if not kinds.get(sid, {"x"}) <= ({"q", "t"} if e == "EF1" else {"q"}):
+                        self.cannot(kw, f"SSID {sid} ELTYPE {e} — 셋에 네모가 아닌 세그먼트가 있거나 셋을 LS-DYNA 가 만들어 거울 뒤의 모서리 번호를 정하지 못했다")
+                    elif e in ("EF2", "EF4"):
+                        lines[j] = block[pos[j]] = re.sub("(?i)" + e, "EF4" if e == "EF2" else "EF2", str(block[pos[j]]))
+                        self.done(kw)
+
     def part_move(self, kw):
         """원문 *PART_MOVE — PID XMOV YMOV ZMOV(16칸) CID IFSET(R16 37-38). CID 0 이면 전역 거리라 A·d(x + d 가 A·x + b + A·d 로 간다), 국부 좌표계
         (CID > 0)·벡터(CID < 0, ZMOV 만) 거리는 길이라 등방 배율 s 배(미룬 일 A310). 국부 성분의 거울 부호는 _CID_TELL 이 알린다."""
@@ -2151,6 +2238,7 @@ def move_coord_cards(imp, aff, label="TRANSFORM"):
         mv.boundaries()
     mv.mat_interpreted()   # 해석해 원문 글로 쓰는 재질의 AOPT 방향 칸(미룬 일 A125)
     if M.dsign < 0:
+        mv.segments()          # 세그먼트의 절점 차례 — 압력·접촉 법선이 거울상을 따라가게(미룬 일 A323)
         mv.mirror_angles()     # 거울의 셸·두꺼운 셸 층 각·요소 BETA — 재질 기준축을 보고(위 두 줄이 matrec 을 채운다, 미룬 일 A140)
         mv.cid_tell()          # 국부 좌표계(CID)로 적었는데 이 도구가 부호를 바꾸지 않는 카드(미룬 일 A292)
     if mv.moved:
