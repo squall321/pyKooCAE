@@ -97,4 +97,5 @@
 - [x] 도움말(cli_help_kcr) · 매뉴얼(study.md 2-8) · 넘김 문서(pk_rl5_mcp.md)
 - [x] 포털 · SmartTwinMCP 에 알리기(12-23 보냄, 포털이 꼴이 맞다고 답함 — 명령 꼴 · status 의 waiting · repro.deck 에 없는 칸 · max_inflight 기본 1) — context-notes 48
 - [x] 포털이 실제로 돌려 찾은 결함(12-23) — 로그인 노드에 KooRemapper 가 없어 `study tick` 의 dynaforge_kcr 이 deck_build 로 멈춤(v145). 호스트에 없으면 시나리오 틀의 전처리 SIF 로 감싸 부른다(KMM 도 같은 규칙) · 바이너리 sha256 은 SIF 안에서 잰다 · `study deck` 줄의 모르는 칸은 `ignored`. 시험 pkrl2 [SIF](가짜 apptainer 한 바퀴 + 실물 v145 SIF 로 덱 짓기)·ready_deck [LINE]
-- [ ] 컴파일본 KooChainRun 으로 같은 시험(`KCR_BIN`, 굽기 때) · 허브가 지은 진짜 덱으로 한 바퀴(덱을 클러스터로 옮기는 길이 먼저다)
+- [x] 컴파일본 KooChainRun 으로 같은 시험(`KCR_BIN`) — v146 컴파일본·SIF 둘 다 통과(12-24)
+- [ ] 허브가 지은 진짜 덱으로 한 바퀴(덱은 포털이 게이트웨이 도구 `artifact_to_cluster_input` 으로 넣는다)
