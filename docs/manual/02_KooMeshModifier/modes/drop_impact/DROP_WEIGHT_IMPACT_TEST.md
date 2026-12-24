@@ -45,7 +45,7 @@ KooMeshModifier 입력 `.k`(텍스트) 블록은 `**DropWeightImpactTest,<modeid
 | `KeepDeckEndTime` | 덱 `*CONTROL_TERMINATION` ENDTIM 을 지킨다(2026-12-14, 미룬 일 A255) — 이 모드의 종료 시간이 덱 ENDTIM 이 되어, 종료 시간에서 셈하는 값(d3plot·INTFOR `NPLTC = int(ENDTIM/dt)`, DWI 응력파 거리, DR 끝 시간 기본값, 메타 t_final)도 그 값을 따른다. 끄면(기본, 예전 그대로) 덱 ENDTIM 을 `tFinal` 로 바꾼다. 덱에 `*CONTROL_TERMINATION` 이 없으면 ⚠️ 뒤 `tFinal` 로 만든다. 덱 ENDTIM 이 0 이하·값이 True/False 가 아니면 종료 코드 1. DTMIN 은 이 키와 상관없이 `DTMIN` 키를 줄 때만 바뀐다(없으면 덱 값 그대로) | `False` | `_KeepDeckEndTime` |
 | `DynainDynamicRelaxation[Nrcyck\|Tol\|Fctr\|Term]` | 누적 스텝용 동적 이완(DR) 블록과 그 파라미터 | `False` / `0` | 도움말 |
 | `OffsetDistance` | 충격추-시편 초기 간격 — 충격 위치에서 충격추가 시편에 처음 닿는 높이에서 띄우는 거리(5절 「충격체 높이」, 미룬 일 B50) | `1e-9`(파서) / `1e-11`(소비측 fallback) | KooMeshModifier.py:1294-1300 / AdvMod:3748-3751 |
-| `BoundaryDistance` | 응력파 흡수/강체화 경계 거리(0=비활성). 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigidElement·OutsideRigidPart — 충격점 둘레와 겹치는 파트는 그대로)만 dynaintoinitial.txt 에 `*SpecimenModified`(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없으면 적지 않고 알린다(미룬 일 A152 — 예전엔 바꾼 것이 없어도 적어 DTI 가 rc 1). 충격점(공 중심)은 충격 위치 `LocationX/Y`(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면이다 — 예전엔 모델 맨 위 z 라 판보다 높은 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림). 충격체를 놓는 높이는 5절 「충격체 높이」 | `0.0` | KooMeshModifier.py:1305-1308 / AdvMod:3606-3609 |
+| `BoundaryDistance` | 응력파 흡수/강체화 경계 거리(0=비활성). 충격점마다 실제로 요소를 지웠거나(DampingSpring) 강체로 바꿨을 때(OutsideRigidElement·OutsideRigidPart — 충격점 둘레와 겹치는 파트는 그대로)만 dynaintoinitial.txt 에 `*SpecimenModified`(바꾼 개수)를 적어 다음 DTI 가 멈춘다. 경계 밖에 시편이 없으면 적지 않고 알린다(미룬 일 A152 — 예전엔 바꾼 것이 없어도 적어 DTI 가 rc 1). 충격점(공 중심)은 충격 위치 `LocationX/Y`(원점 이동 표지가 있으면 옮긴 덱 좌표 — 충격체를 놓는 자리와 같다) 아래 시편 윗면이다 — 예전엔 모델 맨 위 z 라 판보다 높은 파트가 있으면 공이 충격 자리에 닿지 않아 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 충격 위치 아래에 시편이 없으면 모델 맨 위 z(알림). 원문으로 넘기는 요소(`*ELEMENT_SOLID_H20` 등)는 윗면은 보지만(미룬 일 A316) 지우거나 강체로 바꾸지 않는다. 충격체를 놓는 높이는 5절 「충격체 높이」 | `0.0` | KooMeshModifier.py:1305-1308 / AdvMod:3606-3609 |
 | `StressWaveVelocity` + `DistanceMargin` | BoundaryDistance=0 일 때 `stressWaveDistance = v·tFinal·margin` 로 자동 산출 | `0.0` | KooMeshModifier.py:1062-1079 / AdvMod:3811-3816 |
 | `MaterialIDImpactor` / `…ImpactorFront` / `…ImpactorMid` / `…Damper` / `…Wall` | 기존 모델의 재질 ID 재사용(0=신규 생성) | `0` | KooMeshModifier.py:1345-1362 / AdvMod:3622-3640 |
 | `ImpactorElform` | 충격체 사면체 파트 모두(앞 단·가운데 단·몸통)의 `*SECTION_SOLID` ELFORM. 4절점 사면체에 맞는 R16 값만 — 1 상수 응력(퇴화 육면체)·4 S/R 2차 사면체(절점 회전)·10 1점 사면체·13 1점 절점 압력 사면체·60 1점 사면체. 다른 값(10절점용 16·17 등)은 종료 코드 1(2026-12-14, 미룬 일 A252) | `1`(예전 그대로) | `IMPACTOR_TET_ELFORMS` |
@@ -199,6 +199,10 @@ OffsetDistance,0.00001
   있으면 그 파트에 먼저 닿는 높이에 놓고 ⚠️ 로 알린다(바로 아래를 치려면 위치나 치수를 바꿀 것). 내려오는 길에 시편이 없으면 예전처럼 모델 맨 위에 놓고 ⚠️.
   예전엔 늘 모델 맨 위(zMax) 위라, 충격 위치가 가장 높은 면이 아니면 그 틈만큼 더 떨어져야 했다(TFinal 안에 닿지 않기도 했다) — 충격 위치가 모두 가장 높은 면이면
   출력은 바이트 그대로다. 예: 판(z 0) 가운데를 치고 다른 자리에 높이 2 의 파트 → 구 맨 아래 2.05 이던 것이 0.05, 기운 판(z = 0.5x) 위 반지름 0.5 구 → 0.75 + 0.059 + 0.05.
+  KMM 이 해석하지 않고 원문으로 넘기는 요소(`*ELEMENT_SOLID_H20`·`_H27`·`_T15`·`_ORTHO`·`_DOF`, `*ELEMENT_SHELL_BETA`·`_OFFSET`·`_COMPOSITE`, `*ELEMENT_TSHELL_COMPOSITE`,
+  `*ELEMENT_BEAM_ORIENTATION` 등)도 카드의 절점으로 꼴을 지어 함께 본다(2026-12-24, 미룬 일 A316 — `GenerationMode=Part` 의 충격 위치도). H20·H27 은 앞 여덟 절점(꼭짓점), 절점
+  차례가 매뉴얼에 없는 고차 꼴(H64·P21·P40·T15·T20)은 모든 절점의 볼록 껍질이다. 예전엔 없는 요소로 쳐 「시편 밖」 이라 알리고 모델 맨 위에 놓았다. 꼴을 모르는 요소(NURBS·IGA
+  조각, SPH 등 입자, 읽지 않고 남긴 인클루드 안의 요소, 카드 차례가 R16 과 다른 것)가 있으면 그 키워드를 ⚠️ 로 알리고 모델 맨 위에 놓는다.
 - **경계 댐퍼 — 잘라 낸 경계에만, 절점마다 하나(2026-12-23, 미룬 일 B49)**: `DampingSpring` 이 `BoundaryDistance` 공 밖 요소를 지우면, 지운 요소와 남은
   시편 요소가 함께 쓰는 절점(파트가 달라도, 질량 요소는 빼고)마다 바깥쪽으로 댐퍼 보 하나를 달고 그 끝을 6자유도 고정한다. 아무것도 지우지 않으면 댐퍼·고정 끝이
   없다. 예전엔 공에 걸친 요소마다 그 공 밖 절점에 달아, 자르지 않은 시편 둘레(자유 끝)까지 고정 끝에 묶였고 한 절점에 요소 수만큼(솔리드 자른 면 속 절점 4개, 셸 2개)

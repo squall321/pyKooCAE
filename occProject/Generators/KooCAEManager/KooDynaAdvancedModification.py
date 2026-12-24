@@ -5260,18 +5260,28 @@ class KooDynaAdvancedModification:
         return nx, ny
 
     def _DwiSpecimenTop(self):
-        """충격체를 놓을 높이를 셈할 시편 꼴 — 이 DWI 가 만드는 파트는 빼고, 요소를 자르거나 강체로 바꾸기 전 것을 한 번 모은다(미룬 일 B50)."""
-        from KooCAEManager.KooImpactorPlacement import SpecimenTop
-        return SpecimenTop({pid: p for pid, p in self.dynaImporter.partManager.parts.items() if pid in self._dwiSpecPIDs})
+        """충격체를 놓을 높이를 셈할 시편 꼴 — 이 DWI 가 만드는 파트는 빼고, 요소를 자르거나 강체로 바꾸기 전 것을 한 번 모은다(미룬 일 B50).
+        KMM 이 해석하지 않고 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)의 꼴도 넣는다. 꼴을 모르는 요소가 남으면 알린다(미룬 일 A316)."""
+        from KooCAEManager.KooImpactorPlacement import SpecimenTop, raw_element_shapes
+        self._dwiRaw, self._dwiUnknown = raw_element_shapes(self.dynaImporter)
+        if self._dwiUnknown:
+            print(f"  ⚠️ DWI: KMM 이 꼴을 모르는 요소({', '.join('*' + k for k in self._dwiUnknown)})가 덱에 있다 — 충격체가 어디에 처음 닿는지 셈할 수 "
+                  f"없어 예전처럼 모델 맨 위(*NODE 절점 기준) 위에 놓는다. 그 요소와 겹치거나 떠 있지 않은지 확인할 것")
+        return SpecimenTop({pid: p for pid, p in self.dynaImporter.partManager.parts.items() if pid in self._dwiSpecPIDs}, self._dwiRaw)
 
     def _DwiFirstTouchZ(self, specTop, x, y, impactorType, dimension, zMax, mode):
         """충격체를 놓을 높이 — 충격 위치 (x, y) 에서 −z 로 내려오는 충격체의 맨 아래가 시편에 처음 닿는 z(구 중심은 여기 + 반지름 + OffsetDistance,
         원통 앞면은 여기 + OffsetDistance). 충격체의 실제 아래쪽 모양(구면·원통 앞면과 볼록 호·가운데·뒤 단)과 그 아래 시편 요소 꼴로 구한다
         (KooImpactorPlacement). 예전엔 늘 모델 맨 위 zMax 위라, 충격 위치가 가장 높은 곳이 아니면 그 틈만큼 더 떨어져야 했고 TFinal 안에 닿지 않기도
         했다(미룬 일 B50, 사용자 결정 2026-12-23). 옆의 높은 파트가 충격체 발자국 안에 있으면 그 파트에 먼저 닿는 높이다 — 첫 순간에 겹치지
-        않는다. 처음 닿는 높이가 zMax 이면(반올림 안) zMax 그대로, 발자국 아래에 시편이 없으면 zMax 로 두고 알린다."""
+        않는다. 처음 닿는 높이가 zMax 이면(반올림 안) zMax 그대로, 발자국 아래에 시편이 없으면 zMax 로 두고 알린다. 꼴을 모르는 요소가 있으면
+        그 요소가 더 높을 수 있어 zMax 로 둔다(미룬 일 A316)."""
         from KooCAEManager.KooImpactorPlacement import impactor_profile
         touch, under = specTop.first_touch(x, y, impactor_profile(impactorType, dimension))
+        if self._dwiUnknown:
+            print(f"  DWI {mode}: 충격 위치 ({x:g}, {y:g}) — 꼴을 아는 요소만 보면 "
+                  + (f"z {touch[0]:g} 에 처음 닿는다" if touch is not None else "닿는 것이 없다") + f". 충격체는 모델 맨 위 z {zMax:g} 위에 놓는다")
+            return zMax
         if touch is None:
             print(f"  ⚠️ DWI {mode}: 충격 위치 ({x:g}, {y:g}) 에서 충격체가 내려오는 길에 시편이 없다(시편 밖) — 충격체를 예전처럼 모델 맨 위 z {zMax:g} 위에 "
                   f"놓는다. 충격 위치를 확인할 것")
@@ -5296,21 +5306,21 @@ class KooDynaAdvancedModification:
         (KooElement.element_top_z_at — 절점 좌표, 셸은 중립면). (x, y) 는 충격체를 놓는 자리와 같은 목록(_DwiDeckLocations 로 옮긴 덱 좌표,
         A148)이다. 예전엔 모델 전체 zMax(box[5]) 라 판보다 높은 다른 파트가 있으면 공 중심이 충격 자리 위에 떠, BoundaryDistance 가 그 틈보다
         작으면 충격 자리 요소까지 강체로 바뀌거나 지워졌다(미룬 일 A179). 시편 윗면이 zMax 와 같으면(반올림 안) zMax 그대로, (x, y) 아래에
-        시편 요소가 없으면(충격 위치가 시편 밖) zMax 그대로 두고 알린다. 충격체를 놓는 높이는 _DwiFirstTouchZ 가 따로 정한다."""
+        시편 요소가 없으면(충격 위치가 시편 밖) zMax 그대로 두고 알린다. 충격체를 놓는 높이는 _DwiFirstTouchZ 가 따로 정한다. 원문으로 넘기는
+        요소(_dwiRaw)도 본다(미룬 일 A316)."""
         from KooCAEManager.KooElement import element_top_z_at
         pm = self.dynaImporter.partManager
         zMax = box[5]
         top = None
-        for pid in (getattr(self, "_dwiSpecPIDs", None) or set(pm.parts)):
-            part = pm.parts.get(pid)
-            if part is None:
-                continue
-            for e in part.elementManager.elements.values():
+        groups = [pm.parts[pid].elementManager.elements.values() for pid in (getattr(self, "_dwiSpecPIDs", None) or set(pm.parts)) if pid in pm.parts]
+        for elems in groups + [self._dwiRaw]:
+            for e in elems:
                 z = element_top_z_at(e, x, y)
                 if z is not None and (top is None or z > top):
                     top = z
         if top is None:
-            print(f"  DWI {mode}: 충격 위치 ({x:g}, {y:g}) 아래에 시편 요소가 없다(시편 밖) — 충격점 높이는 예전처럼 모델 맨 위 z {zMax:g}")
+            print(f"  DWI {mode}: 충격 위치 ({x:g}, {y:g}) 아래에 " + ("꼴을 아는 시편 요소가 없다" if self._dwiUnknown else "시편 요소가 없다(시편 밖)")
+                  + f" — 충격점 높이는 예전처럼 모델 맨 위 z {zMax:g}")
             return zMax
         size = max(box[3] - box[0], box[4] - box[1], box[5] - box[2], abs(zMax), 1.0)
         if top >= zMax - 1e-9 * size:
@@ -6486,6 +6496,10 @@ class KooDynaAdvancedModification:
                 continue
             part = self.dynaImporter.partManager.parts[partID]
             xMinPart, xMaxPart, yMinPart, yMaxPart, zMinPart, zMaxPart = part.elementManager.GetBoundaryBox()
+            rawNodes = [n for e in self._dwiRaw if e.pid == partID for n in e.nodes]
+            if rawNodes:   # 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)도 이 파트다 — 예전엔 읽은 요소만 봐 그런 파트의 충격 위치가 (0, 0) 이었다(A316)
+                xMinPart, xMaxPart, yMinPart, yMaxPart, zMinPart, zMaxPart = part.elementManager.GetBoundaryBoxfromNodes(
+                    rawNodes + [n for e in part.elementManager.elements.values() for n in e.nodes])
             xcPart = (xMinPart + xMaxPart) / 2.0
             ycPart = (yMinPart + yMaxPart) / 2.0
             zcPart = (zMinPart + zMaxPart) / 2.0

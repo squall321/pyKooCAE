@@ -469,7 +469,7 @@ mode("DROP_WEIGHT_IMPACT_TEST", "낙추(충격추) 시험 덱 — 구·다단 �
          K("DTMIN", "실수", "없음", "CONTROL_TERMINATION DTMIN"),
          K("KeepDeckDatabase", "True/False", "False", "덱에 이미 있는 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 를 모든 칸 그대로 두고 없는 카드만 시나리오 값으로 만든다. 끄면(기본) 다섯을 통째로 바꾼다(NODOUT·ELOUT·NCFORC = DT dt·BINARY 1·LCUR 0, D3PLOT·INTFOR = DTCYCL dt·LCDT 빈칸·NPLTC int(종료 시간/dt)). RCFORC·MATSUM·GLSTAT 등은 어느 쪽이든 덱 그대로 (2026-12-14)"),
          K("KeepDeckEndTime", "True/False", "False", "덱 *CONTROL_TERMINATION ENDTIM 을 지킨다 — 이 모드의 종료 시간이 덱 ENDTIM 이 되고 d3plot·INTFOR NPLTC 등 종료 시간에서 셈하는 값도 그 값으로. 끄면(기본) 덱 ENDTIM 을 tFinal 로 바꾼다. 덱에 *CONTROL_TERMINATION 이 없으면 ⚠️ 뒤 tFinal 로 만든다. 덱 ENDTIM 이 0 이하거나 값이 True/False 가 아니면 종료 코드 1 (2026-12-14)"),
-         K("OffsetDistance", "실수", "1e-9", "충격추와 시편의 초기 간격 — 충격 위치에서 −z 로 내려오는 충격추의 실제 아래쪽 모양(구면, 원통 앞면·볼록 호·가운데·뒤 단)이 시편에 처음 닿는 높이에서 이만큼 띄운다(셸은 중립면). 옆의 높은 파트가 발자국 안에 있으면 그 파트에 먼저 닿는 높이다(겹치지 않게, ⚠️). 내려오는 길에 시편이 없으면 모델 맨 위(⚠️). 2026-12-23 전에는 늘 모델 맨 위 위라 충격 위치가 가장 높은 면이 아니면 그 틈만큼 더 떨어졌다"),
+         K("OffsetDistance", "실수", "1e-9", "충격추와 시편의 초기 간격 — 충격 위치에서 −z 로 내려오는 충격추의 실제 아래쪽 모양(구면, 원통 앞면·볼록 호·가운데·뒤 단)이 시편에 처음 닿는 높이에서 이만큼 띄운다(셸은 중립면). 옆의 높은 파트가 발자국 안에 있으면 그 파트에 먼저 닿는 높이다(겹치지 않게, ⚠️). 내려오는 길에 시편이 없으면 모델 맨 위(⚠️). 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)도 카드의 절점으로 꼴을 지어 함께 보고, 꼴을 모르는 요소(NURBS·IGA·SPH 등)가 있으면 그 키워드를 알리고 모델 맨 위에 놓는다(⚠️). 2026-12-23 전에는 늘 모델 맨 위 위라 충격 위치가 가장 높은 면이 아니면 그 틈만큼 더 떨어졌다"),
          K("GenerationMode", "DampingSpring|OutsideRigidElement|OutsideRigidPart|Part", "DampingSpring",
            "OutsideRigidElement·OutsideRigidPart = 충격 지점에서 BoundaryDistance 밖의 요소·파트를 강체로(댐퍼 대신, KMM 이 해석하지 "
            "않는 재질의 파트는 강체로 바꾸지 않는다), Part = PartIDs 파트 표면 격자에 자동 배치. 넷 다 *RunDirectoryMode 를 따른다"),

@@ -1,6 +1,7 @@
 # 충격체(구·단 원통)가 −z 로 내려오며 시편에 처음 닿는 높이를 구하는 함수 — DROP_WEIGHT_IMPACT_TEST 가 충격체를 놓을 때 쓴다(미룬 일 B50)
 import math
-from itertools import combinations
+from functools import lru_cache
+from itertools import chain, combinations
 
 import numpy as np
 
@@ -41,8 +42,10 @@ def impactor_profile(kind, dimension):
     return out
 
 
-_TRI = {k: np.array(list(combinations(range(k), 3)), dtype=int).reshape(-1, 3) for k in range(9)}
-_SEG = {k: np.array(list(combinations(range(k), 2)), dtype=int).reshape(-1, 2) for k in range(9)}
+@lru_cache(maxsize=None)
+def _picks(k, m):
+    """꼭짓점 k 개에서 m 개를 고르는 모든 번호 묶음."""
+    return np.array(list(combinations(range(k), m)), dtype=int).reshape(-1, m)
 
 
 def _top_in_disc(p, R):
@@ -52,7 +55,8 @@ def _top_in_disc(p, R):
     inside = p[:, 0] ** 2 + p[:, 1] ** 2 <= R * R
     if inside.any():
         best = p[inside, 2].max()
-    a, b = p[_SEG[len(p)][:, 0]], p[_SEG[len(p)][:, 1]]
+    seg = _picks(len(p), 2)
+    a, b = p[seg[:, 0]], p[seg[:, 1]]
     d = b - a
     A = d[:, 0] ** 2 + d[:, 1] ** 2
     B = a[:, 0] * d[:, 0] + a[:, 1] * d[:, 1]
@@ -65,7 +69,7 @@ def _top_in_disc(p, R):
         if len(z):
             best = max(best, z.max())
     if len(p) >= 3:
-        t = p[_TRI[len(p)]]
+        t = p[_picks(len(p), 3)]
         a, u, v = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
         n = np.cross(u, v)
         ok = np.abs(n[:, 2]) > 1e-12 * np.maximum(np.linalg.norm(n, axis=1), 1e-300)   # 곧추선 면은 변이 본다
@@ -82,7 +86,125 @@ def _top_in_disc(p, R):
     return best
 
 
+# 원문으로 남아도 충격체가 닿을 꼴이 없는 요소 키워드(R16 *ELEMENT) — 질량·관성·스프링·베어링·보이기용 선·성형 설정·행렬 요소·보 급송과 도르래·
+# 셸 원천·기준 형상(지금 형상이 아니다)·안전벨트 기구
+_NO_SHAPE = ("ELEMENT_MASS", "ELEMENT_INERTIA", "ELEMENT_BEARING", "ELEMENT_PLOTEL", "ELEMENT_BLANKING", "ELEMENT_LANCING", "ELEMENT_TRIM",
+             "ELEMENT_DIRECT_MATRIX_INPUT", "ELEMENT_BEAM_PULLEY", "ELEMENT_BEAM_SOURCE", "ELEMENT_SHELL_SOURCE_SINK", "ELEMENT_SOLID_REFERENCE",
+             "ELEMENT_SEATBELT_")
+_HIGH = {"H20": 20, "H27": 27, "H64": 64, "P21": 21, "P40": 40, "T15": 15, "T20": 20}
+_SOLID_TOK = {"ORTHO", "DOF", "TET4TOTET10", "H8TOH20", "H8TOH27", "H8TOH64"} | set(_HIGH)
+_SHELL_TOK = {"THICKNESS", "BETA", "MCID", "OFFSET", "DOF", "COMPOSITE", "LONG", "SHL4", "TO", "SHL8"}
+_BEAM_TOK = {"THICKNESS", "SCALAR", "SCALR", "SECTION", "PID", "OFFSET", "ORIENTATION", "WARPAGE"}   # 하나에 카드 한 장씩
+
+
+def _has_shape(kw):
+    """충격체가 닿을 수 있는 꼴을 정의하는 키워드인가 — *ELEMENT_*(꼴 없는 것 빼고)와 IGA 조각."""
+    if kw.startswith("ELEMENT_"):
+        return not (kw.startswith(_NO_SHAPE) or (kw.startswith("ELEMENT_DISCRETE") and not kw.startswith("ELEMENT_DISCRETE_SPHERE")))
+    return kw.startswith(("IGA_SHELL", "IGA_SOLID", "IGA_INCLUDE_BEZIER"))
+
+
+class RawShape:
+    """KMM 이 해석하지 않고 원문으로 넘기는 요소 하나의 꼴. nodes 는 꼭짓점(차례를 모르는 고차 요소는 카드의 모든 절점 — 볼록 껍질은 같다),
+    ids 는 카드에 적힌 모든 절점 번호. type 은 비운다 — nodes 를 모두 꼭짓점으로 본다."""
+    type = ""
+
+    def __init__(self, pid, nodes, ids):
+        self.pid, self.nodes, self.ids = pid, nodes, ids
+
+
+def _raw_rows(kw, lines, fmt):
+    """원문 *ELEMENT_ 블록 → [(PID, 꼭짓점 번호들, 절점 번호들)] — 카드 차례는 R16 *ELEMENT_SOLID·_SHELL·_TSHELL·_BEAM. 꼴을 모르거나 카드가 그
+    차례와 맞지 않으면 ValueError."""
+    w = {"long": 20, "i10": 10}.get(fmt, 8)
+    lines = [str(x).rstrip("\r\n") for x in lines if not str(x).startswith("$")]
+    fam = next((f for f in ("SOLID", "SHELL", "TSHELL", "BEAM") if kw == "ELEMENT_" + f or kw.startswith("ELEMENT_" + f + "_")), "")
+    tok = set(kw[len("ELEMENT_" + fam):].split("_")) - {""}
+    high = [_HIGH[t] for t in tok if t in _HIGH]
+    if not tok <= {"SOLID": _SOLID_TOK, "SHELL": _SHELL_TOK, "TSHELL": {"BETA", "COMPOSITE"}, "BEAM": _BEAM_TOK}.get(fam, set()) or not fam or len(high) > 1:
+        raise ValueError(kw)
+
+    def cells(k, n, width=w):
+        if k >= len(lines):
+            raise ValueError("카드가 모자란다")
+        f = lines[k].split(",") if "," in lines[k] else [lines[k][i * width:(i + 1) * width] for i in range(n)]
+        return ([c.strip() for c in f] + [""] * n)[:n]
+
+    def ply(k):   # 겹(적분점) 카드인가 — R16 「The fourth field must be zero or blank to be interpreted as a Card 6」
+        c = cells(k, 4, 20 if fmt == "long" else 10)[3]
+        return c == "" or c.strip("0.") == ""
+
+    ints = lambda cs: [int(c) if c else 0 for c in cs]
+    out, k = [], 0
+    while k < len(lines):
+        if not lines[k].strip():
+            k += 1
+            continue
+        f = ints(cells(k, 10))
+        k += 1
+        if fam == "SOLID":
+            if high or not f[2]:   # 카드 1(EID PID)·카드 2·3(N1…, 한 줄에 10개) — 8절점까지는 옛 한 줄 꼴(EID PID N1…N8)도 있다
+                if any(f[2:]):
+                    raise ValueError("H20 등의 카드 1 에 절점이 있다")
+                n = high[0] if high else 10
+                ids = [x for j in range(-(-n // 10)) for x in ints(cells(k + j, 10))][:n]
+                k += -(-n // 10)
+            else:
+                ids = f[2:]
+            if high and not all(ids):
+                raise ValueError("절점이 빈 고차 요소")
+            # R16 그림 19-31·19-32 — H20·H27 은 앞 여덟이 꼭짓점, 10절점 사면체는 앞 넷. 나머지 고차 꼴은 차례가 매뉴얼에 없어 모든 절점을 쓴다
+            if high and not tok & {"H20", "H27"}:
+                corner = ids
+            else:
+                corner = ids[:4] if len(ids) == 10 and all(ids) else ids[:8]
+            k += 2 * ("ORTHO" in tok) + ("DOF" in tok)
+            least = 4
+        elif fam == "SHELL":
+            ids, corner, least = f[2:], f[2:6], 3
+            k += (1 + any(f[6:])) * bool(tok & {"THICKNESS", "BETA", "MCID"}) + ("OFFSET" in tok) + ("DOF" in tok)
+        elif fam == "TSHELL":
+            ids, corner, least = f[2:], f[2:], 6
+            k += "BETA" in tok
+        else:
+            ids = corner = [x for x in f[2:4] if x > 0]   # N3 은 방향 절점, N2 = −N1 은 땅에 묶은 것
+            least = 1
+            k += len(tok)
+        while "COMPOSITE" in tok and k < len(lines) and ply(k):
+            k += 1
+        ids, corner = [x for x in ids if x], list(dict.fromkeys(x for x in corner if x))
+        if f[0] <= 0 or f[1] <= 0 or len(corner) < least:
+            raise ValueError("요소 카드가 아니다")
+        out.append((f[1], corner, ids))
+    return out
+
+
+def raw_element_shapes(importer):
+    """KMM 이 해석하지 않고 원문으로 넘기는 요소의 꼴 → ([RawShape], [꼴을 모르는 키워드 이름]). 해석한 요소만 보면 *ELEMENT_SOLID_H20 같은 시편이
+    없는 것처럼 보여 충격체가 엉뚱한 높이에 갔다(미룬 일 A316). 카드를 못 읽거나 *NODE 에 없는 절점을 가리키는 키워드, 절점 대신 조정점·입자로
+    된 요소(NURBS·IGA·SPH 등), KMM 이 읽지 않고 남긴 인클루드 안의 요소는 꼴을 모른다고 돌려준다."""
+    dm, nodes = importer.dynaManager, importer.nodeManager.nodes
+    shapes, unknown = [], []
+    fmts = getattr(dm, "_block_formats", None) or {}
+    for kw, blocks in (getattr(dm, "_raw_keyword_dict", None) or {}).items():
+        if importer.keywordInterpreted.get(kw, False) or not _has_shape(kw) or not any(str(x).strip() for b in blocks for x in b):
+            continue
+        fm = list(fmts.get(kw) or []) + [None] * len(blocks)
+        try:
+            shapes += [RawShape(pid, [nodes[n] for n in corner], ids)
+                       for block, fmt in zip(blocks, fm) for pid, corner, ids in _raw_rows(kw, block, fmt)]
+        except (ValueError, KeyError):
+            unknown.append(kw)
+    for entry in getattr(dm, "_include_passthrough_data", None) or []:
+        for kw, _, _ in dm._pt_iter_blocks(entry.get("content") or "", entry.get("plan")):
+            if _has_shape(kw) and kw not in unknown:
+                unknown.append(kw)
+    return shapes, unknown
+
+
 def _corners(e):
+    if not e.type:   # RawShape
+        return e.nodes
     if e.type in ("POINT", "POINT_NSET"):   # 질량 요소
         return []
     return [n for n in e.nodes if n is not None][:_BALL_CORNERS.get(e.type, 8)]
@@ -90,17 +212,16 @@ def _corners(e):
 
 class SpecimenTop:
     """시편 요소들의 꼴(꼭짓점의 볼록 껍질 — KooElement.element_touches_ball 과 같다. 셸은 중립면, 질량 요소는 뺀다)을 한 번 모아 두고, 충격
-    위치마다 충격체가 처음 닿는 높이를 구한다."""
+    위치마다 충격체가 처음 닿는 높이를 구한다. raw = 원문으로 넘기는 요소의 꼴(raw_element_shapes)."""
 
-    def __init__(self, parts):
+    def __init__(self, parts, raw=()):
         self.elems, flat, size = [], [], []
-        for pid, part in parts.items():
-            for e in part.elementManager.elements.values():
-                c = _corners(e)
-                if len(c) >= 2:
-                    self.elems.append((pid, e))
-                    flat.extend(c)
-                    size.append(len(c))
+        for pid, e in chain(((pid, e) for pid, part in parts.items() for e in part.elementManager.elements.values()), ((e.pid, e) for e in raw)):
+            c = _corners(e)
+            if len(c) >= 2:
+                self.elems.append((pid, e))
+                flat.extend(c)
+                size.append(len(c))
         at = np.concatenate([[0], np.cumsum(size)[:-1]]).astype(int) if size else np.zeros(0, dtype=int)
         lohi = lambda f, k: f.reduceat(np.fromiter((getattr(n, k) for n in flat), dtype=float, count=len(flat)), at) if size else np.zeros(0)
         self.x0, self.x1 = lohi(np.minimum, "x"), lohi(np.maximum, "x")
