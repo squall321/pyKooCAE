@@ -51,7 +51,9 @@ REMAP 스텝. `params.op=explicit`, `params.config={"keep_dr_curves": false}`.
 | 지운다 | `*DEFINE_CURVE` 가운데 SIDR=1 이고 다른 카드가 가리키지 않는 것(`keep_dr_curves: false` 일 때) |
 | **남긴다** | `*CONTROL_IMPLICIT_` 의 `MODAL_DYNAMIC` · `MODAL_DYNAMIC_DAMPING` · `INERTIA_RELIEF` · `JOINTS` · `CONSISTENT_MASS` · `ACCELERATION` · `SSD` · `TERMINATION` · `EXPLICIT_HYBRID` |
 
-> 정본 §32 는 `MODAL_DYNAMIC` 과 `INERTIA_RELIEF` 도 지운다고 적지만 바이너리는 남긴다(v144 도 같다). 이런 카드가 든 덱은 `strip` 의 `keywords` 에 그 이름을 적어 따로 지운다.
+- **켜진 이완 카드를 지우면 `[WARN]` 한 줄로 말한다** — `explicit` · `implicit` · `modal` 이 모두 그렇다(이 판부터). 이완이 필요한 덱이면 [`relax`](load_bc_contact.md#relax) 를 이 op 들 **뒤에** 돌린다. `implicit` · `modal` 뒤에는 `relax` 대신 원본의 그 카드를 `*END` 앞에 옮겨 적는다(relax 는 `*CONTROL_IMPLICIT_*` 를 지운다).
+
+> 정본 §32 는 `MODAL_DYNAMIC` 과 `INERTIA_RELIEF` 도 지운다고 적지만 바이너리는 남긴다(v144 부터 이 판까지 같다). 이런 카드가 든 덱은 `strip` 의 `keywords` 에 그 이름을 적어 따로 지운다.
 
 - **다른 카드가 가리키는 SIDR=1 곡선은 `[WARN]` 을 남기고 남긴다.** v144 는 지워서 없는 곡선을 가리키는 덱을 냈다.
 - `*CONTROL_DYNAMIC_RELAXATION` 의 `IDRFLG` 가 -999 면(이완 끔 표시) 그 카드 · `D3DRLF` · SIDR=1 곡선을 모두 남긴다. v144 는 지웠다.
@@ -279,7 +281,7 @@ REMAP 스텝. `params.op=ale`, `params.config={"ale_parts": [...], "fsi_pids": [
 | `nadv` | int | `1` | Advection cycles |
 | `meth` | int | `2` | Advection 방법(2=Van Leer) |
 | `ctype` | int | `2` | FSI coupling type(2=accel+vel) |
-| `pfac` | float | `0.1` | FSI penalty factor |
+| `pfac` | float | `0.1` | FSI penalty factor. 카드 2 의 셋째 칸(PFAC)에 적는다 — v146 까지는 여덟째 칸(DAMP)에 적어, 안 줘도 감쇠 0.1 이 걸렸다 |
 | `detonation` | dict | (옵션) | `{pid, x, y, z, lt}`, tnt/c4 프리셋용 기폭점 |
 
 > **키 이름 주의**. 파트·재료·FSI 파트의 키는 `ale_parts`(항목 `pid`·`material`)와 `fsi_pids` 뿐이다. 옛 문서의 `parts`/`preset`/`lagrangian_pids` 로 적으면 `YAML missing 'ale_parts' entries` 로 rc 1 이다. (help, examples/ale/*)
@@ -320,7 +322,9 @@ ale_parts:
 
 - 프리셋 밀도/EOS 값은 t/mm/s → MPa 단위 기준이므로 모델 `.k` 단위계와 일치해야 한다. (help)
 - `detonation`은 tnt/c4 폭발물 프리셋에서만 유효하다. (help)
-- **알려진 결함 — 같은 PID 를 `ale_parts` 와 `fsi_pids` 에 모두 적으면** 콘솔에 `[ERROR] … Self-coupling not allowed.` 를 찍지만 rc 0 으로 끝나고, `*CONSTRAINED_LAGRANGE_IN_SOLID` 가 없는(커플링이 빠진) 덱을 쓴다(재현함). REMAP 스텝은 rc 만 보므로 그대로 다음으로 넘어간다 — 두 목록이 겹치지 않는지 미리 본다.
+- 같은 PID 를 `ale_parts` 와 `fsi_pids` 에 모두 적으면 rc 1 이다(v146 까지는 커플링이 빠지거나 겹친 덱을 rc 0 으로 냈다).
+- `ale_parts` 의 파트가 2차 솔리드이거나(먼저 `elform` 으로 1차로 내린다) `*SECTION_SOLID` 가 주 덱에 없으면 rc 1 이다(KooRemapper 쪽 보고).
+- `fsi_pids` 를 주면 덱에 있던 `*CONSTRAINED_LAGRANGE_IN_SOLID` 를 갈아 넣는다 — 지운 수와 번호를 `[WARN]` 으로 말한다(help).
 - 덱에 없는 PID 는 rc 1 이다.
 - **인클루드 마스터 덱** — ale 은 주 덱만 고쳐 쓰므로 `*PART` 가 `*INCLUDE` 안에 있으면 멈춘다(rc 1 · 산출 없음 · 「PID 1 의 *PART 가 인클루드 「…」 안에 있다」). **`flatten_includes: true`** 를 주면 닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다(안 쪼갠 덱과 같은 산출). 아니면 파트가 든 파일을 `model` 로 지목한다. 새 번호는 인클루드 닫힘까지 센다. 정본 §35 · §3.1(i).
 

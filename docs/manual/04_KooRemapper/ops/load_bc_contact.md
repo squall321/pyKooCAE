@@ -60,7 +60,7 @@ loads:
 | `mode` | `pressure`(압력) / `normal_pressure`(노출면 전체에 압력, `direction` 불필요) / `force`(총 힘을 투영면적으로 나눠 압력으로). 그 밖의 값은 rc=1 — 중력(`gravity`)은 이 op 에 없다 |
 | `value` | 하중 크기 |
 | `direction` | 하중 방향 벡터 `[x, y, z]`(`normal_pressure` 외 필수) |
-| `select` | 면 선택 방식. `direction`(방향벡터 각도 내 법선 면) / `set`(기존 `*SET_SEGMENT`, `set_id` 필요) / `tied`(tied 접촉 참여 면). **`all` 은 `load` 에 없다** — 주면 rc=1 `[load] loads[0]: unsupported select 'all' (allowed: direction, set, tied)` |
+| `select` | 면 선택 방식. `direction`(바깥 법선이 방향벡터와 `angle` 안인 면) / `set`(기존 `*SET_SEGMENT`, `set_id` 필요) / `tied`(그 파트가 든 tied 접촉의 면 — 그 파트 쪽만). **`all` 은 `load` 에 없다** — 주면 rc=1 `[load] loads[0]: unsupported select 'all' (allowed: direction, set, tied)` |
 | `angle` | 면 선택 각도 허용치(°) |
 | `curve` | 선택. `[[t, f], ...]` 시간-하중 곡선 |
 
@@ -72,13 +72,16 @@ loads:
 apptainer exec <sif> /opt/kooremapper/bin/KooRemapper load load_tied.yaml
 ```
 
-PID 10이 참여하는 tied 접촉 세그먼트를 자동 탐색해, 그중 z 방향 면에 시간 곡선 압력을 부과한다. (`examples/load/load_tied.yaml` — 아래 주의대로 윗면과 아랫면이 함께 골라진다)
+PID 10이 참여하는 tied 접촉 세그먼트를 자동 탐색해, 그중 z 방향 면에 시간 곡선 압력을 부과한다. (`examples/load/load_tied.yaml`)
 
 ### 주의사항
 
 - 예전 정본 §26 본문 표는 `type/nid/pid/dof/lcid` 형태의 노드/파트 ID 기반 구버전 스키마를 보여 주었으나, 지금 정본 §26 도 v1.8.0 바이너리 help·shipped 예제와 같은 위 `part/mode/select/direction` 면-선택 스키마를 적는다. 실제 실행 기준은 help·예제다.
-- **`direction` 은 부호를 가리지 않는다** — `[0, 0, 1]` 을 줘도 윗면과 **아랫면이 함께** 골라진다(두 판 모두, 작은 상자와 `load_tied.yaml` 로 확인).
-  마주 보는 두 면에 안쪽으로 같은 압력이 걸려 합력이 0 이 되고, `mode: force` 도 두 면의 넓이로 나눠 똑같이 지워진다. 한 면에만 걸려면 그 면의 `*SET_SEGMENT` 를 덱에 두고 `select: set` · `set_id` 로 고른다.
+- **`direction` 은 바깥 법선의 방향이다** — 솔리드 · 두께 셸에서 `[0, 0, 1]` 은 윗면만, `[0, 0, -1]` 은 아랫면만 고른다. 맞는 면이 없으면 rc 1 이다.
+  양의 압력은 고른 면을 안쪽으로 누른다. 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 다 본다.
+- **v146 까지는 마주 보는 두 면을 함께 골랐다** — 압력의 합이 0 이 되고 `mode: force` 도 두 면의 넓이로 나눴다. 그 판으로 만든 하중 덱은 다시 만든다.
+- `select: tied` 도 이 판부터 `part` 로 적은 파트의 면에만 건다(v146 까지는 상대 파트의 면에도 — KooRemapper 쪽 보고).
+- 작은 압력도 그대로 적는다. v146 까지는 소수 네 자리라 아주 작은 압력이 0 이 되고, 배율 0 은 솔버가 기본값 1.0 으로 읽었다(KooRemapper 쪽 보고).
 - assemble 의 `- type: load` 항목에 `target_pid` 를 적으면 rc 1 이다(v144 는 무시했다) — 대상 파트는 `loads[]` 의 `part` 에만 적는다.
 - `select: tied` 에서 `contact_id` 가 없는 번호이거나 tied 접촉이 아니거나 면이 0 개면 rc 1 이다.
 
@@ -115,7 +118,7 @@ model: mesh.k
 output: mesh_bc.k
 boundaries:
   - part: 9
-    dof: all                 # all | x | y | z | xy | xz | yz
+    dof: all                 # all | xyz | xy | xz | yz | x | y | z | rx | ry | rz | custom
     direction: [0, 0, -1]    # 면 선택 방향
     select: direction        # direction | all | set  (set 은 set_id 필수)
     angle: 45.0              # 면 선택 각도 허용치(°)
@@ -124,9 +127,10 @@ boundaries:
 | 키 | 설명 |
 |---|---|
 | `part` | 경계 대상 파트 ID |
-| `dof` | 구속 자유도. `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`(두 병진) |
+| `dof` | 구속 자유도. `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(여러 병진) / `rx`·`ry`·`rz`(단일 회전) / `custom`(`dofx` ~ `dofrz` 를 1 · 0 으로). 그 밖의 값(`123` 등)은 rc=1. `dof` 도 칸도 없으면 `all` |
+| `dofx` ~ `dofrz` | 1 이면 그 자유도를 고정. `dof` 없이 이것만 적어도 된다 |
 | `direction` | 면 선택 방향 벡터 |
-| `select` | `direction`(방향 면) / `all`(파트 노출면 전체 — 이때 `direction` 은 무시된다) / `set`(기존 `*SET_NODE`, `set_id` 필요). 그 밖의 값은 rc=1 `boundary: boundaries[i]: unsupported select '<값>' (allowed: direction, all, set)` |
+| `select` | `direction`(바깥 법선이 그 방향인 면) / `all`(파트 노출면 전체 — 이때 `direction` 은 무시된다) / `set`(기존 `*SET_NODE`, `set_id` 필요). 그 밖의 값은 rc=1 `boundary: boundaries[i]: unsupported select '<값>' (allowed: direction, all, set)` |
 | `angle` | 면 선택 각도 허용치(°) |
 
 근거: help, `examples/boundary/boundary_fixed.yaml`, `examples/boundary/boundary_partial.yaml`.
@@ -137,14 +141,15 @@ boundaries:
 apptainer exec <sif> /opt/kooremapper/bin/KooRemapper boundary boundary_partial.yaml
 ```
 
-PID 9 의 z 방향 면은 z 만, PID 11 의 z 방향 면은 `xyz` 병진을 구속(회전 자유)한다. (`examples/boundary/boundary_partial.yaml` — 예제 주석은 하단면 · 상단면이라고 적지만 아래 주의대로 두 면이 함께 묶인다)
+PID 9 의 z 방향 면은 z 만, PID 11 의 z 방향 면은 `xyz` 병진을 구속(회전 자유)한다. (`examples/boundary/boundary_partial.yaml`)
 
 ### 주의사항
 
-- help의 `dof` 목록은 `all|x|y|z|xy|xz|yz`이나, 예제는 세 방향 병진 구속에 `xyz`도 사용한다(`boundary_partial.yaml`).
+- **v146 까지는 `dofx: 1` 처럼 칸만 적거나 `dof: 123` 처럼 모르는 낱말을 적으면 여섯 자유도를 모두 고정했다**(rc 0). 이 판은 앞의 것은 적은 칸만 고정하고 뒤의 것은 rc 1 이다. 그렇게 만든 덱은 다시 만든다.
+- `boundaries` 가 비면 rc 1 이다(v146 은 덱을 그대로 냈다).
 - 예전 정본 §27 본문 표는 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 형태의 노드 ID 기반 구버전 스키마를 보여 주었으나, 지금 정본 §27 도 v1.8.0 help·예제와 같은 위 `part/dof/select` 면-선택 스키마를 적는다.
-- **`direction` 은 부호를 가리지 않는다** — `[0, 0, -1]` 을 줘도 아랫면과 **윗면이 함께** 골라진다(두 판 모두, 작은 상자와 저장소 예제로 확인).
-  아랫면만 묶으려던 판이 윗면까지 고정된다. 한 면만 묶으려면 그 면의 `*SET_NODE` 를 덱에 두고 `select: set` · `set_id` 로 고른다.
+- **`direction` 은 바깥 법선의 방향이다** — `[0, 0, -1]` 은 아랫면만 고른다. 맞는 면이 없으면 rc 1 이다.
+  v146 까지는 윗면까지 함께 골라, 아랫면만 묶으려던 판이 양쪽에서 고정됐다. 그 판으로 만든 구속 덱은 다시 만든다.
 - 2차 요소(20절점 육면체 · 10절점 사면체 · 8 · 6절점 셸)의 면이면 모서리 중간절점도 함께 묶는다. v144 는 코너만 묶어 면이 덜 고정됐다
   (작은 HEX20 상자에서 132 → 362 절점).
 - 덱에 없는 `part` 는 rc 1 이다(v144 는 경고 뒤 rc 0).
@@ -199,7 +204,7 @@ rbe:
 | `select` | `direction`(방향 면) / `all`(면 전체). 이 둘뿐이다 — `set` 이나 오타는 rc=1 `rbe: constraints[i]: unsupported select '<값>' (allowed: direction, all)` 이다 |
 | `direction` | 면 선택 방향 벡터 |
 | `angle` | 면 선택 각도 허용치(°) |
-| `type` | `rbe2`(강체: 슬레이브가 마스터와 정확히 동일 이동) / `rbe3`(보간: 마스터 이동이 슬레이브 가중 평균) |
+| `type` | `rbe2`(강체: 슬레이브가 마스터와 정확히 동일 이동) / `rbe3`(보간 · 기본: 마스터 이동이 슬레이브 가중 평균). 소문자로 적는다 — `RBE3` 은 rc=1(v146 은 조용히 `rbe2` 로 묶었다) |
 | `mode` | `spider`(centroid 마스터 노드 1개) / `face`(면마다 centroid 노드) |
 
 근거: help, `examples/boundary/rbe_spider.yaml`, `examples/boundary/rbe_face.yaml`, `examples/boundary/rbe_spider_rbe2.yaml`.
@@ -215,8 +220,8 @@ PID 9 의 z 방향 면에 centroid 노드 1개 + `*CONSTRAINED_INTERPOLATION`(RB
 ### 주의사항
 
 - 정본 §28 본문 표는 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 형태의 노드 ID 직접 지정 구버전 스키마를 보여주나, v1.8.0 help·예제는 위 `part/select/mode` 면-선택 스키마를 사용한다.
-- **`direction` 은 부호를 가리지 않는다** — 마주 보는 두 면이 함께 골라져 중심 절점이 파트 가운데에 놓인다(두 판 모두, 작은 상자로 확인).
-  `rbe` 에는 `select: set` 이 없어 한 면만 고를 수 없다 — 한 면만 필요하면 카드를 직접 쓴다.
+- **`direction` 은 바깥 법선의 방향이다** — 그쪽 면만 묶고 중심 절점도 그 면 위에 놓인다. 맞는 면이 없거나 `rbe` 목록이 비면 rc 1 이다.
+  v146 까지는 마주 보는 두 면을 함께 묶어 중심 절점이 파트 가운데에 놓였다. 그 판으로 만든 덱은 다시 만든다.
 - 옛 차례의 10절점 사면체가 든 덱에서 `rbe2` 는 rc 1, `rbe3` 는 `[WARN]` 뒤 rc 0 이다 — `convert` `type: tet10` 을 먼저 돌린다.
 
 ### 개발 현황
@@ -320,7 +325,7 @@ LS-DYNA 쪽에서 거절된다. (정본 §25.2, `examples/contact/15_create_ther
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `scope` | — | `all`: 모든 파트 쌍 탐색 |
-| `include` / `exclude` | — | 파트 이름 키워드로 대상/제외 선택(대소문자 무시) |
+| `include` / `exclude` | — | 파트 이름 키워드로 대상/제외 선택(대소문자 무시). assemble 안에서도 `scope: all` 과 함께 적은 `exclude` 를 따른다(이 판부터 — KooRemapper 쪽 보고). **`create` 는 이 키를 쓰지 않고 말도 없다** — 빼려던 파트까지 접촉에 든다 |
 | `tolerance` | 0.1 | 접촉 간격 허용치 |
 | `normal_angle` | 45.0 | 법선 방향 허용 각도(°) |
 | `auto_create` | false | 검출 쌍마다 접촉 자동 생성 |
@@ -331,7 +336,7 @@ LS-DYNA 쪽에서 거절된다. (정본 §25.2, `examples/contact/15_create_ther
 
 ### Optional Cards (create / modify / detect+auto_create 공통)
 
-`friction`, `fd`(Card 2) · `soft`, `sofscl`, `depth`, `sbopt`(Card A) · `penmax`, `thkopt`, `shlthk`(Card B) · `igap`, `ignore`(Card C) 등을 지정한다. (정본 §25.7, `examples/contact/11_detect_optcards.yaml`)
+`friction`, `fd`(Card 2) · `soft`, `sofscl`, `depth`, `sbopt`(Card A) · `penmax`, `thkopt`, `shlthk`(Card B) · `igap`, `ignore`(Card C) 등을 지정한다. `friction: -1` 은 `*PART_CONTACT` 의 마찰, `-2` 는 마찰표다(v146 까지는 assemble 안에서 음수가 0 이 됐다). (정본 §25.7, `examples/contact/11_detect_optcards.yaml`)
 
 ### 예제
 
@@ -428,7 +433,7 @@ REMAP 스텝: `params.op=relax`, `params.config`에 아래 YAML 내용을 dict�
 model: cylinder_wrapped.k
 output: cylinder_relaxed.k
 level: 2               # 1(빠름)~5(최대 보수), 기본 2
-mode: explicit         # explicit(IDRFLG=1) | implicit(IDRFLG=5), 기본 explicit
+mode: explicit         # explicit(IDRFLG=1) | implicit(IDRFLG=5, 본 해석은 양해법), 기본 explicit
 drterm: 100.0          # DR 종료 시간 (0=수렴까지)
 endtime: 1.0           # DR 후 해석 종료 시간(선택)
 d3drlf: true           # DATABASE_BINARY_D3DRLF 출력(기본 true)
@@ -470,7 +475,8 @@ apptainer exec <sif> /opt/kooremapper/bin/KooRemapper relax relax_implicit_test.
 
 - `strip: true`는 `*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거한다. (정본 §31)
 - 세부 오버라이드(nrcyck 등)를 생략하면 레벨 기본값이 쓰인다. (help)
-- 이완이 필요하면 이 op 을 쓴다. assemble 최상위의 `dynamic_relaxation: true` 는 `IDRFLG` 0(돌지 않음)을 쓰는 결함이 있다([assemble 주의](material_assembly.md#assemble)). scenario.json 의 `simulation_params.dynamic_relaxation` 은 KooMeshModifier 의 옵션이라 이 결함과 무관하다.
+- **`mode: implicit` 은 예하중만 음해법으로 풀고 본 해석은 양해법이다**(`*CONTROL_IMPLICIT_GENERAL` 의 `IMFLAG` 0). v146 까지는 1 이라 본 해석까지 음해법으로 돌았다 — 그 판의 낙하 덱은 다시 만든다.
+- assemble 최상위의 `dynamic_relaxation: true` 로도 넣을 수 있다. v146 까지는 `IDRFLG` 0(돌지 않음)이라 이 op 을 따로 써야 했다([assemble 주의](material_assembly.md#assemble)). scenario.json 의 `simulation_params.dynamic_relaxation` 은 KooMeshModifier 의 옵션이라 무관하다.
 - relax 로 넣은 이완 카드는 뒤에 `implicit` · `modal` · `explicit` 을 돌리면 지워진다([solver_setup.md](solver_setup.md)). relax 는 그 뒤에 둔다.
 
 ### 개발 현황
@@ -552,7 +558,7 @@ apptainer exec <sif> /opt/kooremapper/bin/KooRemapper stabilize stabilize.yaml
 
 - 레벨은 누적된다. `level: N`은 1~N 조치를 모두 포함한다. (정본 §36)
 - Lv 5(셸 안정화)는 모델에 `*ELEMENT_SHELL`이 없으면 자동 skip된다. (help)
-- Lv 11(Erosion)은 `confirm_erosion: true`가 없으면 대화형 y/N 확인을 요구한다. 자동 파이프라인에서는 반드시 `confirm_erosion: true`를 넣어야 한다. (help)
+- Lv 11(Erosion)은 `confirm_erosion: true`가 없으면 대화형 y/N 확인을 요구한다. 터미널이 아니면(파이프 · REMAP 스텝) 묻지 않고 ERODE 만 뺀 채 `[WARN]` 과 함께 rc 0 이다(이 판부터 — v146 까지는 답을 끝없이 기다릴 수 있었다). 자동 파이프라인에서 지우기를 켜려면 `confirm_erosion: true`를 넣는다. (help)
 
 ### 개발 현황
 

@@ -105,7 +105,7 @@ YAML 필드(help).
 | 타입 | 키 | 설명 |
 |---|---|---|
 | 공통 | `type` | `flat`(기본) 또는 `curved` |
-| flat | `reference.flat_mesh` | 자동 스케일용 참조 메시. **이 칸의 상대 경로만 작업 폴더 기준**이다 — YAML 옆에 둬도 `Cannot open file` 로 rc 1 이므로 절대 경로로 적는다 |
+| flat | `reference.flat_mesh` | 자동 스케일용 참조 메시. 상대 경로는 YAML 폴더 기준이다(이 판부터 — v146 까지는 작업 폴더에서 찾았다). 명령줄의 `--ref` 는 작업 폴더 기준이다 |
 | flat | `elements_j` / `elements_k` | J/K 방향 요소 수 |
 | flat | `variable_density.<zone>.length` / `.num_elements` | 존별 길이·요소 수 |
 | curved | `reference.flat_mesh` | 스케일용(선택) |
@@ -205,7 +205,7 @@ config 필드는 예제 관찰 기반이다(examples/battery/swell/stacked/stack
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC, NMC 양극/흑연 음극 팽창률 |
 | `swelling.enabled` | 적으면 그 값이 이긴다 — `false` 면 `mode: swell` 이어도 팽창 카드를 쓰지 않는다. 생략하면 phase 2 · `mode: swell` 에서 켠다(help) |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | (stacked) 탭 크기와 두 탭의 가운데 x. 셀과 겹치지 않으면 rc 1 |
-| `dr_endtim` / `dr_tolerance` / `dr_factor` / `dr_nrcyck` | Dynamic Relaxation 파라미터 |
+| `dr_endtim` / `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `dr_endtim` 은 끝 시간이다. 나머지 셋은 이완 카드의 칸에 적힐 뿐 해석에 쓰이지 않는다 — `IDRFLG` 가 0 이라 이완 단계가 없다(help) |
 | `timestep_safety` / `output_interval` | 타임스텝 안전계수·출력 간격 |
 
 ### 예제
@@ -222,7 +222,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 
 ### 동작 원리
 
-`layer_thickness` 로 전극·집전체·세퍼레이터·파우치 층을 쌓아 `model_type`(stacked/wound) 셀을 구성하고, `swelling` 의 인터칼레이션 팽창률(예: 흑연 10%)을 적용한 뒤 `dr_*` 설정의 Dynamic Relaxation 으로 팽창 상태 평형을 찾는다(examples/battery/swell/* 주석).
+`layer_thickness` 로 전극·집전체·세퍼레이터·파우치 층을 쌓아 `model_type`(stacked/wound) 셀을 구성하고, `swelling` 의 인터칼레이션 팽창률(예: 흑연 10%)을 적용한 뒤 `dr_endtim` 까지 준정적 과도해석으로 푼다 — 평형에 이르렀는지는 끝난 뒤 운동에너지로 본다(examples/battery/swell/* 주석).
 
 ### 주의
 
@@ -261,7 +261,7 @@ config 필드(help + examples/cclip/*.yaml).
 | `model` | 입력 모델 .k | help |
 | `output` | 출력 접두사 — `.k` + `_cclip_report.json` 생성 | help |
 | `mode` | `analytic` 또는 `deck`(LS-DYNA press deck) | help |
-| `attach` | `none` 또는 `cnrb`(foot tied to board) | help |
+| `attach` | `none` 또는 `cnrb`(foot tied to board). 그 밖의 값은 rc 1(KooRemapper 쪽 보고) | help |
 | `stress_output` | `embed` 또는 `include`(.dynain + `*INCLUDE`) | help |
 | `free_output` | true 시 `<output>_free.k`(눌리지 않은 원안)도 출력 | help |
 | `element` | `shell` 또는 `solid`(through-thickness HEX8) | help |

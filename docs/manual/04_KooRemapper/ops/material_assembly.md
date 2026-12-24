@@ -51,25 +51,27 @@ KooRemapper matdb config.yaml
 | `mat_type` | str | 기본 구조 카드 유형(예: `MAT_ELASTIC`, `MAT_024`) | 정본 §24, help |
 | `thermal` | bool | 열 재료 카드 기본 삽입 여부(기본 `false`) | 정본 §24, help |
 | `damping_preset` | str | 감쇠 프리셋(선택). **`smartphone_drop` / `smartphone_drop_aggressive` / `quasi_static` / `off` 만** 받는다(대소문자 무시). 그 밖의 값은 rc=1 `matdb: unsupported damping_preset '<값>' (allowed: …)` — 옛 문서의 `light`/`moderate`/`heavy`/`custom` 은 이제 오류다. `off` 는 프리셋이 아니라 '감쇠 세기는 그대로 두고 묵은 `*DAMPING_PART_*` 만 지운다' 는 관용구다 | 실행 확인 |
-| `materials` | list | 재질 규칙 목록. 위에서부터 모두 적용하고 **뒤 규칙이 앞 규칙을 덮는다**. 생략하면 `match: "*"` 하나와 같다 | 실행 확인 |
+| `materials` | list | 재질 규칙 목록. 위에서부터 모두 적용하고 **뒤 규칙이 앞 규칙을 덮는다**(`match: "*"` 는 빼고 — 다른 규칙이 안 고른 재질에만). 생략하면 `match: "*"` 하나와 같다 | 실행 확인 |
 | `target_pid` / `target_pids` | int / list | 이 파트들의 재질만 바꾼다. 고르지 않은 파트와 나눠 쓰는 재질은 두고 고른 파트에 새 MID 를 준다. **v144 는 이 키를 무시하고 덱 전체를 바꿨다** | 실행 확인, help |
 
 `materials[]` 항목은 **어느 재질을 바꿀지**와 **무엇으로 바꿀지**를 정한다. 아래 표의 결과는 재질 셋(`AL7003H Frame` · `OCA Rigid Standard` · `Glass GG5`)인 작은 덱으로 돌려 확인했다.
 
 | 규칙 | 바뀌는 재질 | 무엇으로 |
 |---|---|---|
-| `match: "*"` | 제목 있는 모든 재질 | 재질 제목과 가장 맞는 DB 재질을 자동으로 고른다. 맞는 것이 없으면 그대로 둔다 |
-| `match_part: "*Frame*"` + `match: "AL7003H"` | `*PART` 제목이 패턴에 맞는 파트. `*` · `?` 글롭이고 대소문자를 가리지 않는다. 패턴의 빈칸은 「그리고」 다 — 조각마다 제목 **전체**에 맞아야 하므로 빈칸 든 제목은 `"*Alu* *Frame*"` 로 적는다(`"*Alu Frame*"` 는 아무것도 못 고른다) | `match` 에 적은 DB 재질. 그 파트에 **새 MID** 를 준다 — 같은 재질을 쓰던 다른 파트는 그대로다 |
+| `match: "*"`(또는 `all`) | 다른 규칙이 고르지 않은, 제목 있는 모든 재질 — 적은 자리와 상관없다. v146 까지는 앞 규칙이 고른 재질도 덮었다 | 재질 제목과 가장 맞는 DB 재질을 자동으로 고른다. 맞는 것이 없으면 그대로 둔다 |
+| `match_part: "*Frame*"` + `match: "AL7003H"` | `*PART` 제목이 패턴에 맞는 파트. `*` · `?` 글롭이고 대소문자를 가리지 않는다. 제목을 그대로 적은 것(`"Alu Frame"`)도 맞는다(이 판부터). 글롭에서 빈칸은 「그리고」 라 빈칸 든 제목은 `"*Alu* *Frame*"` 로 적는다 | `match` 에 적은 DB 재질(DB 에 없는 이름이면 rc 1 — v146 은 자동 맞춤으로 넘어갔다). 그 파트에 **새 MID** 를 준다 — 같은 재질을 쓰던 다른 파트는 그대로다 |
 | `match_part: "*Frame*"` + `mid: 4` | 위와 같다 | DB 열쇠 번호가 4 인 재질 |
 | `match: "<글>"` 만 — 글이 DB 의 이름 · 태그와 **같음**(대소문자 무시) | **제목 있는 재질 전부** | 그 DB 재질. 덱 전체가 한 재질이 된다 |
 | `match: "<글>"` 만 — 글이 DB 이름 · 태그와 다름 | 재질 제목에 그 글이 든 것 | 자동으로 고른다(`"*"` 와 다른 DB 재질이 잡힐 수 있으니 산출의 재질 제목을 본다) |
-| `mid: N` 만 | 덱의 MID 가 N 인 재질 | DB 열쇠 번호가 N 인 재질. `match` 를 같이 적어도 쓰지 않는다 |
+| `mid: N` 만 | 덱의 MID 가 N 인 재질 | DB 열쇠 번호가 N 인 재질. DB 에 그 번호가 없으면 그대로 둔다 |
+| `mid: N` + `match: "SUS304"` | 덱의 MID 가 N 인 재질 | 이름이 그 글인 DB 재질(없으면 rc 1). **v146 까지는 `match` 를 버리고 DB 의 N 번을 넣었다** — 강판이 DB 1 번 테이프가 되는 식이다 |
 
 항목마다 `mat_type`(구조 카드 유형)과 `thermal`(열 재료 삽입)로 최상위 값을 덮어쓸 수 있다. `mat_type` 은 **고른 DB 재질이 가진 카드**여야 한다 — 없으면 rc 1 이다(예: `DB MID=5 (PC_QF1035) has no card for MAT_PIECEWISE_LINEAR_PLASTICITY`).
 
 ### 예제
 
-번들 DB 로 전체를 자동으로 바꾸고, 프레임과 OCA 파트만 따로 지정한다. **`"*"` 를 맨 앞에 둔다** — 뒤에 두면 앞의 두 규칙이 고른 재질까지 자동 매칭으로 다시 덮인다.
+번들 DB 로 전체를 자동으로 바꾸고, 프레임과 OCA 파트만 따로 지정한다. `"*"` 는 이 판에서는 어디에 적어도 같지만 맨 앞에 두면 v146 이하에서도 같은 덱이 나온다(뒤에 두면
+그 판들은 앞의 두 규칙이 고른 재질까지 자동 매칭으로 덮었다).
 
 ```yaml
 # model / output 은 REMAP 스텝에서 러너가 자동 주입. database 를 생략하면 번들 DB
@@ -89,8 +91,10 @@ materials:
 
 ### 동작 원리
 
-- 규칙을 차례로 적용한다. 정본 §24 와 help 는 `"*"` 를 「앞 규칙에 맞지 않은 나머지」 라고 적지만, 실제로는 앞 규칙이 바꾼 재질도 다시 맞춘다.
-- 맞는 재질이 하나도 없어도 rc 0 이다 — `[matdb] WARNING: No DB match for MID=…` · `No materials matched` 를 로그에서 본다.
+- 규칙을 차례로 적용하고, 끝으로 `"*"` 를 아무 규칙도 고르지 않은 재질에 건다.
+- 맞는 재질이 하나도 없어도 rc 0 이다 — `[WARN] [matdb] No DB match for N material(s), left as they are: MID=…` 를 로그에서 본다.
+- 주 덱의 카드만 고친다. 규칙에 맞는 재질이 인클루드 파일에 있으면 그대로 두고 `[WARN]` 으로 번호를 말한다. 함께 바꾸려면
+  `flatten_includes: true` 를 준다.
 - `thermal: true` 이면 `*MAT_THERMAL_ISOTROPIC` 과 `*MAT_ADD_THERMAL_EXPANSION` 을 자동 삽입하고 TMID 링크를 자동 연결한다. (근거: 정본 §24, help)
 - assemble 내부에서도 `- type: matdb` 로 동일 알고리즘을 호출할 수 있다(정본 §39.15).
 
@@ -104,7 +108,7 @@ materials:
   - 절대 경로는 적은 자리 그대로 쓰고 번들 폴백이 없다.
   - 어느 파일을 실제로 읽었는지 `[matdb] Loaded N materials from <경로>` 로 항상 남는다.
 - 매칭된 DB 재료의 감쇠 카드는 `damping_preset` 유무와 상관없이 항상 삽입된다. 묵은 `*DAMPING_PART_*` 제거는 값을 줬을 때만 일어나므로, 프리셋 없이 두 번 돌리면 감쇠 카드가 중복된다.
-- **알려진 결함** — `match_part` 에 맞는 파트가 둘 이상이고 **제목이 같으면서 MID 를 나눠 쓰면** 마지막 파트만 새 재질이 된다(rc 0, 재현함). MID 가 서로 다르면 둘 다 바뀐다. 제목을 파트마다 다르게 하거나 `target_pids` 로 고른다.
+- `match_part` 에 맞는 파트가 여럿이면 모두 새 MID 를 하나씩 받는다. v146 까지는 제목이 같으면서 MID 를 나눠 쓰는 파트 가운데 마지막 것만 바뀌었다(rc 0).
 
 ### 개발 현황
 
@@ -235,10 +239,10 @@ KooRemapper assemble config.yaml
 |---|---|---|---|
 | `base_model` | str | 입력 K 파일. 첫 오퍼레이션이 `generate` 면 생략 가능. REMAP 스텝에서 안 적으면 러너가 `input.k` 를 넣는다(Pre v145 부터) | 정본 §39, help, `examples/assemble/al_cu_explicit.yaml` |
 | `output` | str | 출력 접두사(확장자 없음, REMAP 스텝에서는 러너 자동 주입) | 정본 §39, help |
-| `dynamic_relaxation` | bool | `true` 시 `*CONTROL_DYNAMIC_RELAXATION` 삽입. ⚠ **이완이 돌지 않는다** — 아래 알려진 결함 | 정본 §39, help, `examples/replace_test/assemble_dr_test.yaml` |
+| `dynamic_relaxation` | bool | `true` 시 `*CONTROL_DYNAMIC_RELAXATION` 을 `IDRFLG` 1 로 삽입. v146 까지는 0(돌지 않음)이었다 — 아래 | 정본 §39, help, `examples/replace_test/assemble_dr_test.yaml` |
 | `dynain_embed` | bool | `true` 시 dynain 을 인라인 임베드(별도 `.dynain` 파일 없음). REMAP 스텝에서는 안 켜도 다음 스텝으로 따라간다(Pre v145 부터) | 정본 §39, help |
 | `material` | map | 전역 재료. `E`(Young's modulus), `nu`(Poisson's ratio) | 정본 §39, help, `examples/replace_test/assemble_replace.yaml` |
-| `operations` | list | 순차 실행할 오퍼레이션 목록. 각 항목은 `type` + 연산별 인자이고 **`type` 이 첫 키여야 한다**(아니면 rc 1) | 정본 §39, help |
+| `operations` | list | 순차 실행할 오퍼레이션 목록. 각 항목은 `type` + 연산별 인자이고 키 차례는 상관없다(v146 까지는 `type` 이 첫 키가 아니면 rc 1) | 정본 §39, help |
 
 ### 공통 특성
 
@@ -425,12 +429,17 @@ operations:
 - `replace` 로 지운 절점을 `*BOUNDARY_SPC_NODE` · `*SET_NODE_LIST` 가 가리키면 **rc 1 이고 덱을 쓰지 않는다**(v144 는 없는 절점 번호가 남은 덱을 rc 0 으로 냈다). 그 카드를 먼저 빼고(`strip`) 매핑한 뒤 `boundary` 로 다시 건다.
 - `restack` 이 참조를 못 옮기면 rc 1 이다 — `pid_refs` · `strict_no_write` 는 [restack](mesh_edit.md#restack) 과 같다.
 
-알려진 결함(이 판에서 작은 덱으로 재현 — 모두 rc 0).
+- **초기 응력을 낸 요소를 뒤 단계가 지우면 rc 1 이다**(`squeeze` 다음 `refine`). 나누는 단계를 앞에 둔다. v146 은 없는 요소의 응력 카드가 남은 덱을 rc 0 으로 냈다.
+- **`squeeze` · `bend` · `indent` · `replace` 가 응력을 셀 재질을 못 찾으면 rc 1 이다**(KooRemapper 쪽 보고). 인클루드의 재질은 읽는다.
+- **셸과 솔리드가 같은 EID 를 쓰는 덱은 rc 1 이다** — [README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱).
+- `replace` 는 셸 면 밖이라 매핑하지 못한 상세 메시 절점을 평평한 자리에 그대로 두고, `[WARN]` 한 줄로 그 절점 수와 음의 야코비안이 된 요소 수를 말한다.
 
-- **`dynamic_relaxation: true` 는 `IDRFLG` 0 을 쓴다** — LS-DYNA 에서 0 은 「돌지 않음」 이라(R16 Vol I `*CONTROL_DYNAMIC_RELAXATION`) 응력이 평형화되지 않은 채 본 해석이 시작된다. 산출 덱에 [`relax`](load_bc_contact.md#relax) 를 따로 돌린다. scenario.json 의 `simulation_params.dynamic_relaxation` 은 KooMeshModifier 의 옵션이라 이 결함과 무관하다.
-- **셸과 솔리드가 같은 EID 를 쓰는 덱에 `refine` 을 걸면 그 솔리드가 산출에서 빠진다** — 먼저 `info` 로 겹침을 본다([README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)).
-- **`*END` 가 없는 덱**에는 `database` · `control` 의 새 카드가 들어가지 않는다(`offset` 은 rc 1). 덱 끝에 `*END` 를 둔다.
-- `replace` 는 셸 면 밖이라 매핑하지 못한 상세 메시 절점을 평평한 자리에 그대로 두고 `[WARN]` 한 줄만 남긴다.
+v146 까지의 산출을 갖고 있으면 볼 것(둘 다 rc 0 이었다).
+
+- `dynamic_relaxation: true` 가 `IDRFLG` 0 을 썼다 — LS-DYNA 에서 0 은 「돌지 않음」 이라(R16 Vol I `*CONTROL_DYNAMIC_RELAXATION`) 응력이 평형화되지 않은 채 본 해석이 시작된다. 이 판으로 다시 만들거나 산출 덱에 [`relax`](load_bc_contact.md#relax) 를 돌린다. scenario.json 의 `simulation_params.dynamic_relaxation` 은 KooMeshModifier 의 옵션이라 무관하다.
+- `*END` 가 없는 덱에는 `database` · `control` 의 새 카드가 들어가지 않았다. 이 판은 넣는다.
+
+그 밖에.
 
 - `type: identity` 는 아무것도 고치지 않는 연산이다 — 산출이 입력과 바이트까지 같다. 쓰기 경로를 확인할 때 쓴다.
 - 새 번호(절점 · 요소 · 파트 · 섹션 · 재질 · 세트 · 곡선 · 접촉)는 **인클루드 닫힘까지** 센 최대값 위에서 낸다.

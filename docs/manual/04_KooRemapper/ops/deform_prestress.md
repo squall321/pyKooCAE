@@ -19,9 +19,10 @@ SmartTwinPreprocessor.sif 안 `/opt/kooremapper/bin/KooRemapper`(C++ CLI, v1.8.0
 
 - 덱에 없는 파트 번호가 목록에 하나라도 있으면 rc 1 이고 출력을 쓰지 않는다. 여럿은 `target_pids: [1, 3]` 으로 적는다. `warpage` · `indent` 는
   파트를 꼭 적어야 한다(`all` 도 rc 1).
-- `operations[]` 의 각 항목은 `type` 을 첫 키로 적는다.
+- `operations[]` 항목의 키 차례는 상관없다(v146 까지는 `type` 이 첫 키여야 했다).
+- 입력 덱에 초기 응력 카드가 이미 있으면 같은 요소에 카드가 두 벌이 된다 — `[WARN] 초기 응력 카드가 두 벌인 요소 N 개` 뒤 rc 0 이다(이 판부터 말한다). 한 벌로 쓰려면 한 `assemble` 의 `operations` 에 차례로 적는다.
 - 옮길 절점이 `*INCLUDE` 안에만 있으면 rc 1 이다. `flatten_includes: true` 를 주면 한 덱으로 펼쳐 지나간다. `squeeze` 에는 이 키가 없어 펼친 한 파일을 준다.
-- 셸과 솔리드가 같은 요소 번호를 쓰는 덱은 [README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)를 먼저 본다 — `bend` 는 rc 1 이다.
+- 셸과 솔리드가 같은 요소 번호를 쓰는 덱은 rc 1 이다([README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)).
 
 각 op의 `사용법` 줄은 help `Usage:` 와 정확히 일치한다. yaml-config 계열의 config 스키마는 help의 `YAML Config Format` 과 예제 YAML을 정본으로 삼고, 정본 매뉴얼 §N 이 추가로 문서화한 파라미터는 그 출처를 명시해 구분한다.
 
@@ -57,7 +58,7 @@ apptainer exec SmartTwinPreprocessor.sif \
 두 메시의 동일 토폴로지 요소 간 절점 변위로부터 변형률 텐서를 구하고, 각 요소의 εxx, εyy, εzz, εxy, εyz, εxz 6성분을 CSV로 기록한다(정본 §10).
 
 ### REMAP 스텝
-**쓸 수 없다.** 산출이 CSV 라 `Remap_dti.k` 가 없다. 출력 이름을 억지로 `Remap_dti.k` 로 주면 스텝은 성공으로 끝나고 CSV 가 다음 스텝의 덱이 된다 — 직접 실행한다.
+**쓸 수 없다.** 산출이 CSV 라 `Remap_dti.k` 가 없다. 출력 이름을 억지로 `Remap_dti.k` 로 줘도 키워드 줄이 없어 스텝이 실패한다(Pre v145 부터) — 직접 실행한다.
 
 ### 주의
 - 두 메시는 동일 토폴로지여야 한다(변위 매칭 전제, 정본 §10). 절점 수가 다르면 rc 1 `Mesh node counts do not match` 다.
@@ -109,11 +110,12 @@ apptainer exec SmartTwinPreprocessor.sif \
 위 예제(`prestress_out`)는 `prestress_out`(dynain) + `prestress_out.k` + `prestress_out.csv` 를 만든다. 알아보기 쉬운 이름을 원하면 `prestress_out.dynain` 을 준다.
 
 ### REMAP 스텝
-`params.op: prestress` + `params.argv: ["/절대/ref.k", "input.k", "Remap_dti.dynain", "--E", "210000", "--nu", "0.3"]`. 체인의 덱이 변형 메시다. `Remap_dti.k`(변형 메시 사본 + `*INCLUDE`)와 `Remap_dti.dynain` 이 나온다 — 응력을 덱 안에 넣는 옵션이 없으므로 다음 스텝도 REMAP 이면 응력이 빠진다.
+`params.op: prestress` + `params.argv: ["/절대/ref.k", "input.k", "Remap_dti.dynain", "--E", "210000", "--nu", "0.3"]`. 체인의 덱이 변형 메시다. `Remap_dti.k`(변형 메시 사본 + `*INCLUDE`)와 `Remap_dti.dynain` 이 나온다 — 다음 스텝이 REMAP 이어도 러너가 그 파일을 함께 옮긴다(Pre v145 부터).
 
 ### 주의
 - 두 메시는 동일 토폴로지여야 한다(help).
-- 재료가 없고 `--E`/`--nu` 도 없으면 응력을 계산할 수 없다(변형률만, 정본 §6·help).
+- 재료가 덱에 하나도 없고 `--E`/`--nu` 도 없으면 응력을 계산할 수 없다(변형률만, 정본 §6·help).
+- **재료가 있는 덱에서 한 파트라도 재질을 못 찾으면 rc 1 이다**(v146 까지는 그 파트의 응력을 0 으로 쓰고 rc 0). 재질 카드를 넣거나 `--E` · `--nu` 를 준다. 재질이 고무 · 폼처럼 E 를 셀 수 없는 종류면 그 파트만 0 이고 `[WARN]` 이다(help).
 - `--strain` 기본값은 help 기준 `green` 이다(정본 §6 본문의 기본값 서술과 차이가 있으므로 v1.8.0 바이너리 기준 `green` 을 따른다).
 - 쓰는 파일(dynain · 메시 사본 · CSV) 가운데 하나가 입력 메시와 같은 파일이면 rc 1 이다(help).
 - **솔리드 네이티브**다 — `*INITIAL_STRESS_SOLID` 를 쓰므로 대상은 솔리드 요소다. 셸만 있는 덱은 계산할 요소가 없어 **종료 코드 1** 로 끊는다. 셸 적층이면 `restack` 으로 솔리드 층을 만든 뒤 쓴다.
@@ -293,6 +295,7 @@ operations:
 
 ### 주의
 - 응력은 노드 변위 적용 전에 계산된다(중립면 보존, 정본 §13).
+- 솔리드만 다룬다 — 셸 · 두께 셸뿐인 파트는 rc 1 이다(help). 재질을 못 찾은 파트가 있어도 rc 1 이다(인클루드의 재질은 읽는다).
 - `plane` 은 `xy`/`yz`/`zx` 다(`xz` 는 rc 1). `source` 가 없어도 rc 1 이다.
 
 ### 개발현황
@@ -386,8 +389,10 @@ positional 로 입력 메시·config·출력 접두를 받지만, config 는 파
 | `parts[].eps_x`/`eps_y`/`eps_z` | part | 축별 변형률(음수 = 압축) |
 | `material.E` | top | 영률(K-파일 재료 오버라이드, 선택) |
 | `material.nu` | top | 푸아송 비(선택) |
+| `parts[].swelling` | part | 등방 팽창 — 축마다 늘어나는 비율(0.03 = 길이 3 %) |
+| `swelling_time` | top | 팽창 온도를 0 에서 1 로 올리는 시간. 없으면 덱의 해석 끝 시간 |
 
-정본 §7 은 추가로 파트별 `swelling`(등방 팽창) 모드를 문서화한다. `swelling` 파트는 절점을 이동하지 않고 `*MAT_ADD_THERMAL_EXPANSION` + `*INITIAL_TEMPERATURE` + `*LOAD_THERMAL_VARIABLE` 카드를 삽입하며 dynain 에는 포함되지 않는다.
+`swelling` 파트는 절점을 이동하지 않고 `*MAT_ADD_THERMAL_EXPANSION` 과 온도 하중(`*DEFINE_CURVE` + `*LOAD_THERMAL_VARIABLE_NODE`)을 넣으며 dynain 에는 포함되지 않는다. **v146 까지는 `*INITIAL_TEMPERATURE_NODE` 만 써서 구조 해석에서 부풀지 않는 덱이었다** — 다시 만든다. 온도 하중을 손으로 더해 쓰던 덱은 그 카드를 뺀다(덱에 `*LOAD_THERMAL_*` 이 이미 있으면 새 온도 하중을 쓰지 않고 `[WARN]` 이 까닭을 말한다).
 
 ### 예제
 `examples/squeeze/ex01_stress_yaml_material.yaml`(변형률 지정 + YAML 재료).
@@ -421,6 +426,8 @@ parts:
 - `swelling` 과 `eps_x/y/z` 는 같은 파트에 동시 사용할 수 없다(정본 §7).
 - `swelling` 파트는 K-파일에 해당 파트의 `*MAT_*` 카드가 반드시 있어야 한다(MID 연결, examples/squeeze/ex04_swelling.yaml).
 - 솔리드만 다룬다 — 셸 · 두께 셸뿐인 파트는 아무것도 쓰지 않고 rc 1 이다.
+- 응력을 셀 재질을 못 찾은 파트가 있으면 rc 1 이다. 인클루드의 재질도 읽는다.
+- 한 `assemble` 안에서 `squeeze` 뒤에 그 파트를 `refine` 하면 rc 1 이다 — `refine` 을 앞에 둔다.
 - `parts[].pid` 에 덱에 없는 번호가 있으면 rc 1 이다(v144 는 `[WARN] Part 99 not found in mesh, skipping` 뒤 rc 0).
 - config 앞의 UTF-8 BOM 은 무시한다. `help squeeze` 가 「BOM 이 붙으면 rc=1」 이라고 적은 것은 낡은 문구다.
 

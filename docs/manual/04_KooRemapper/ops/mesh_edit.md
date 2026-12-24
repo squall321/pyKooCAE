@@ -18,9 +18,9 @@ config 스키마 관례는 두 갈래다.
 - wrap · update — `operations` 래퍼 없이 최상위 flat 스키마 (help, examples/wrap).
 
 > `operations` 없이 op 의 키를 최상위에 바로 적는 평평한 꼴(`model: … / output: … / ratio: 2`)도 convert · refine · elform · disconnect · offset ·
-> restack · iga 가 모두 받는다(두 꼴을 각각 돌려 확인). REMAP 스텝의 `config` 는 어느 쪽이든 된다. `operations` 를 쓸 때는 각 항목의 **첫 키를 `type`** 으로 둔다.
+> restack · iga 가 모두 받는다(두 꼴을 각각 돌려 확인). REMAP 스텝의 `config` 는 어느 쪽이든 된다. `operations` 항목의 키 차례는 상관없다(v146 까지는 첫 키가 `type` 이어야 했다).
 
-셸과 솔리드가 같은 요소 번호를 쓰는 덱에 이 페이지의 op 을 걸면 요소가 조용히 빠지거나 바뀌지 않을 수 있다 — 먼저 `info` 로 본다([README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)).
+셸과 솔리드가 같은 요소 번호를 쓰는 덱에는 이 페이지의 `convert` · `refine` · `elform` · `disconnect` 가 rc 1 로 멈춘다(v146 까지는 요소가 조용히 빠지거나 바뀌지 않았다) — 먼저 `info` 로 본다([README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱)).
 
 ---
 
@@ -88,6 +88,10 @@ operations:
 - **`tet10` 의 중간절점 차례는 N8 = 2-4, N9 = 3-4, N10 = 1-4 다**(LS-DYNA R16 Vol I 그림 19-31). v144 까지는 1-4 · 2-4 · 3-4 로 썼다. 옛 판으로 만든 TET10 덱은 같은 `type: tet10` 으로 **한 번 더 넣어** 고친다 — 산출이 이 판이 처음부터 만든 덱과 바이트까지 같고, 이미 맞는 덱은 그대로 나온다. 덱이 옛 차례인지는 `info` 의 `[WARN] 10 절점 사면체 …` 로 안다. ([README](../README.md#10절점-사면체의-중간절점-차례))
 - 덱에 없는 `target_pid` 는 rc 1 이다(v144 는 아무것도 안 바꾸고 rc 0).
 - `elform`을 생략하면 위 매핑 표의 기본값이 적용된다. (정본 §16)
+- **20절점 육면체는 `*ELEMENT_SOLID_H20` 으로 쓴다**(이 판부터 — v146 까지는 `*ELEMENT_SOLID` 의 여러 줄 꼴). 옛 꼴의 덱도 읽는다. `elform` 의 23 과 2차 `offset` 도 같다.
+- 이웃 파트가 이미 2차면 맞닿은 면의 중간절점을 다시 쓴다(KooRemapper 쪽 보고). v146 까지는 파트를 나눠 올리면 그 면의 중간절점이 두 벌이라 이어지지 않았다 — 그런 덱은 1차 덱에서 다시 올린다.
+- 응집 솔리드(ELFORM 19 ~ 22) 파트는 그대로 두고 `[WARN]` 으로 말한다.
+- 바꿀 섹션이 인클루드에만 있으면 rc 1 이다 — `flatten_includes: true` 를 주거나 그 섹션을 주 덱으로 옮긴다.
 
 ### 개발 현황
 
@@ -143,7 +147,10 @@ REMAP 스텝: `params.op=refine`, `params.config`=위 YAML dict.
 | HEX8 | 8개 서브 헥스 | 27개 서브 헥스 |
 | QUAD4 | 4개 서브 쿼드 | 9개 서브 쿼드 |
 | TRIA3 | 4개 서브 삼각형 | 9개 서브 삼각형 |
-| TET4 | 8개 서브 테트 | — (미지원) |
+| TET4 | 8개 서브 테트 | 27개 서브 테트 |
+| 쐐기 | 8개 | 27개 |
+| 피라미드 | 피라미드 6 + 사면체 4 | 피라미드 19 + 사면체 16 |
+| 응집 솔리드(ELFORM 19 ~ 22) | 4개(면 방향으로만) | 9개(면 방향으로만) |
 
 ### 예제
 
@@ -163,16 +170,15 @@ operations:
 
 ### 주의사항
 
-- TET4는 `ratio=3`을 지원하지 않는다. (정본 §17)
+- v146 까지는 `ratio: 3` 이 사면체를, 두 비율 모두 쐐기를 말없이 건너뛰었다(사면체는 재현함, 쐐기는 KooRemapper 쪽 보고). 응집 솔리드는 두께 방향까지 나눠 두세 겹이 됐다. 그렇게 만든 덱은 다시 만든다.
 - 덱에 없는 `target_pid` 는 rc 1 이다(목록이면 하나만 없어도). v144 는 rc 0 으로 지나갔다.
 - 쪼갠 요소를 가리키는 `*SET_SOLID` · `*DATABASE_HISTORY_SOLID` 가 있으면 rc 1 이다 — 그 카드를 먼저 빼거나 파트 세트로 바꾼다.
 - 한 assemble 안에서 `disconnect` 뒤에 refine 을 걸면 rc 1(`assemble 을 둘로 나눠…`)이다. REMAP 이면 스텝을 둘로 나눈다.
 
-알려진 결함(이 판에서 작은 덱으로 재현 — 모두 rc 0).
-
-- **셸과 솔리드가 같은 EID 를 쓰면 그 솔리드가 산출에서 빠진다** — 단독 refine 도, assemble 안의 refine 도 같다.
-- `*NODE` 의 TC · RC(절점 구속)를 새 절점에 물려주지 않는다 — z = 0 면 절점 66 개가 구속된 판을 쪼개면 새로 생긴 165 개는 구속이 없다. 구속을 `*NODE` 가 아니라 `*BOUNDARY_SPC_SET` 으로 주거나, 쪼갠 뒤 [`boundary`](load_bc_contact.md#boundary) 로 다시 건다.
-- 맞붙은 두 파트 가운데 하나만 쪼개면 경계면에 이웃 파트와 이어지지 않은 절점(매달린 절점)이 생기고 경고가 없다. 맞붙은 파트를 함께 고르거나 tied 접촉으로 잇는다.
+- 파트를 적지 않았는데 요소가 인클루드에만 있는 파트가 있으면 rc 1 이다 — `flatten_includes: true` 로 펼치거나 `target_pid` 로 고칠 파트를 적는다.
+- 쪼갠 면을 가리키는 `*SET_SEGMENT` · `*LOAD_SEGMENT` 는 자식 면으로 바꿔 쓴다(v146 까지는 부모의 꼭짓점 그대로).
+- `*NODE` 의 TC · RC(절점 구속)를 새 절점에 물려준다(작은 상자에서 구속 절점 9 → 25). v146 까지는 새 절점에 구속이 없었다 — 그 판으로 쪼갠 덱은 구속을 다시 본다.
+- 맞붙은 두 파트 가운데 하나만 쪼개면 경계면에 이웃과 이어지지 않은 절점(매달린 절점)이 생긴다. 이 판은 `[WARN]` 으로 PID 와 수를 말한다(v146 까지는 말이 없었다). 맞붙은 파트를 함께 고르거나 tied 접촉으로 잇는다.
 
 ### 개발 현황
 
@@ -245,7 +251,8 @@ operations:
 ### 주의사항
 
 - `target_elform`은 숫자 또는 위 별칭표의 별칭을 쓸 수 있다. example들은 숫자 값을 사용한다. (정본 §18, examples/elform)
-- 셸과 솔리드의 EID 가 겹친 덱에서는 셸 파트만 바뀌고 rc 0 이다(재현함).
+- 셸과 솔리드의 EID 가 겹친 덱은 rc 1 이다. v146 까지는 셸 파트만 바꾸고 rc 0 이었다.
+- 한 `assemble` 안에서 차수를 바꾼 파트에 `elform` 을 다시 걸거나, `elform` 으로 1차로 내린 파트를 다시 2차로 올리면 rc 1 이다(뒤의 것은 KooRemapper 쪽 보고) — 실행을 둘로 나눈다.
 
 ### 개발 현황
 
@@ -398,7 +405,7 @@ REMAP 스텝: `params.op=offset`, `params.config`=위 YAML dict.
 | `thickness` | 예 | 균일 오프셋 두께 | — |
 | `thickness_formula` | 아니오 | 가변 두께 수식(x/y/z 변수) | — |
 | `num_layers` | 아니오 | 레이어 수 | 1 |
-| `offset_direction` | 예 | 압출 방향(`+normal` 등) | — |
+| `offset_direction` | 아니오 | 압출 방향 — `+normal` · `-normal` · `both` · `+x` · `-x` · `+y` · `-y` · `+z` · `-z`. 부호 없는 `x` 와 모르는 낱말은 rc 1. **v146 까지는 모르는 낱말이 조용히 `+z` 였다** — `x` 로 만든 덱은 다시 만든다 | `+normal` |
 | `connection_mode` | 아니오 | `tied` / `czm` / `contact` / `none` | `tied` |
 | `new_pid` | 아니오 | 새 파트 ID | 자동 |
 | `part_title` | 아니오 | 파트 제목 | — |
@@ -457,6 +464,7 @@ operations:
 - TSHELL 도 `connection_mode` 를 솔리드와 같은 뜻으로 받는다 — `tied`(기본) · `none` 이면 0층이 원본 면 절점을 공유해 붙고, `czm` 은 복제한 절점과 원본 면 사이에 코히시브(ELFORM 20)를 면 수만큼 만들고, `contact` 는 복제해 떼고 접촉 안내를 붙인다.
 - **셸 층(`element_type: shell`)은 원본 면과 떨어진 별도 면이다** — `tied`(기본)는 원본 면에 **묶음 접촉**으로 묶는다(새 `*SET_SEGMENT` 둘 + `*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET`, restack 의 셸 계면과 같은 꼴) · `czm` 은 거절(rc 1) · `contact` · `none` 은 묶지 않는다 · `offset_direction: both` 는 묶지 않고 경고. ⚠ 솔버로 돌려 본 것은 아니다.
 - `source_pid` 대신 `target_pid(s)` 로 여러 파트를 차례로 돌출할 수 있다(둘을 함께 주면 rc 1). 정본 §22 · §39.
+- `new_pid` 가 이미 쓰는 번호(요소만 있는 PID · 보 · 인클루드의 파트까지)면 rc 1 이다(KooRemapper 쪽 보고). 빼면 가장 큰 번호 다음을 준다.
 - 덱이 `*END` 로 끝나지 않으면 rc 1 이다(쓴 덱을 되읽는 검사에서 멈춘다) — `*END` 를 넣고 다시 돌린다.
 
 ### 개발 현황
@@ -506,7 +514,7 @@ REMAP 스텝: `params.op=wrap`, `params.config`=위 YAML dict.
 | `model` | 예 | 입력 K-파일 | — |
 | `output` | 예 | 출력 접두어 | — |
 | `target_pid` | 예 | 대상 파트 ID(하나 이상, 리스트) | — |
-| `axis` | 예 | 와인딩 축 `x`/`y`/`z` | — |
+| `axis` | 예 | 와인딩 축 `x`/`y`/`z`. 그 밖의 값은 rc 1(help — 전에는 `z` 로 셈했다) | — |
 | `tension` | 예 | 와인딩 인장력 | — |
 | `center` | 아니오 | 축 중심 좌표 `[c1, c2]` | 자동 감지 |
 | `material.E`, `material.nu` | 예 | 탄성계수 / 포아송비 | — |
@@ -1354,7 +1362,7 @@ plan: examples/apply_carryover_plan/plan.json
 output: deck_applied.k
 ```
 
-- 선택 키 — `report`(기본 `<output 줄기>_carryover.json`), `rebind: geometric` · `rebind_tol`(바꾼 파트를 가리키는 카드를 새 조각에 자리로 잇기), `shared_nodes: follow`(나눠 쓰는 절점 함께 옮기기), `new_part_contacts: report | inherit`(기본 `report` — 새 파트가 물려받을 만한 접촉을 보고만 한다. `inherit` 는 닮은 옛 파트의 접촉을 실제로 만든다, 정본 §52.11). `rebind` 부터 `new_part_contacts` 까지 넷은 이 판에서 더해진 키이고 v144 는 모르는 키로 rc 1 이다. 모르는 키는 이 판도 거절한다.
+- 선택 키 — `report`(기본 `<output 줄기>_carryover.json`), `rebind: geometric` · `rebind_tol`(바꾼 파트를 가리키는 카드를 새 조각에 자리로 잇기), `shared_nodes: follow`(나눠 쓰는 절점 함께 옮기기), `new_part_contacts: report | inherit`(기본 `report` — 새 파트가 물려받을 만한 접촉을 보고만 한다. `inherit` 는 닮은 옛 파트의 접촉을 실제로 만든다, 정본 §52.11). `rebind` 부터 `new_part_contacts` 까지 넷은 v145 에서 더해진 키다. `new_part_velocity: report | inherit`(기본 `report`)는 이 판에서 더해졌다 — 새 파트에 초기 속도가 없으면 경고만 하고, `inherit` 이면 맞닿은 옛 파트의 초기 속도를 건다. 낙하 덱에 새 파트를 넣을 때 본다. 모르는 키는 rc 1 이라 옛 판에 새 키를 주면 멈춘다.
 - 전부 아니면 전무다 — 하나라도 걸리면 걸린 것을 모두 보고에 적고 덱을 쓰지 않은 채 rc 1.
 - 계획의 `deck.sha256` 이 `model` 파일의 바이트와 같아야 한다. REMAP 스텝에서도 돌지만(`plan` 은 절대 경로, 동반 파일은 그 옆) 앞 스텝이 덱을 고쳤으면 sha 가 달라 거절된다.
 - 정본 §52.

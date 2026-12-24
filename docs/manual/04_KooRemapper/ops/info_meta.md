@@ -1,4 +1,4 @@
-# KooRemapper ops — 정보·메타(info · modelmeta · version · neutralaxis · linkage-fit · section · surfview · surfmesh · stackdiagram)
+# KooRemapper ops — 정보·메타(info · modelmeta · version · neutralaxis · linkage-fit · section · surfview · surfmesh · stackdiagram · export_solver · decktables · meshtables)
 
 모델을 변형하지 않고 메시/모델의 상태만 읽어내는 조회·추출 op 묶음이다. `info` 는 메시 요약을 콘솔에 출력하고, `modelmeta` 는 파트별 기하·재료·연결성을 JSON으로 추출하며, `version` 은 바이너리 버전을 출력한다. `neutralaxis` 는 적층 중립축·굽힘강성을, `linkage-fit` 은 접힌 덱에서 힌지를 찾고, `section`(단면) · `surfview`(자유면) · `stackdiagram`(층 모식도)은 그림을, `surfmesh` 는 3D 뷰어용 표면 삼각형을 낸다.
 
@@ -46,7 +46,8 @@ Usage: KooRemapper info <mesh_file> [--strict]
 | 검증 결과 | 메시 유효성 검사 |
 | 요소 품질 | Jacobian 최소/최대 · 음수 Jacobian 요소 수. 셸(QUAD4)과 기하를 믿을 수 없는 2차 솔리드(ELFORM 25~28 · 칸이 모자란 카드)는 재지 않는다 — TET10 · 20/27/64절점 육면체는 코너로 잰다 |
 | 옛 차례 10절점 사면체 | 중간절점이 LS-DYNA 차례(N8=2-4 · N9=3-4 · N10=1-4)가 아니면 `[WARN]` — [README](../README.md#10절점-사면체의-중간절점-차례) |
-| 겹친 요소 번호 | 셸과 솔리드처럼 다른 족이 같은 EID 를 쓰면 `[WARN]` — [README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱). 이 경고는 쓰는 op 이 그런 덱을 거절한다고 말하지만 `refine` 등은 막지 않는다 |
+| 겹친 요소 번호 | 셸과 솔리드처럼 다른 족이 같은 EID 를 쓰면 `[WARN]` — [README](../README.md#셸과-솔리드의-요소-번호가-겹친-덱). 덱을 쓰는 op 은 그런 덱을 rc 1 로 거절한다(v146 의 `refine` 등은 막지 않았다) |
+| 못 담은 요소 카드 | 절점 칸이 모자란 카드 · 두 줄로 적은 `*ELEMENT_TSHELL` 이 있으면 `[WARN]` 으로 수와 첫 요소를 말한다(위 요소 수에서 빠진 것이다). rc 는 그대로 0 이다 |
 
 ### 주의사항
 
@@ -600,3 +601,152 @@ apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper stackd
 ### 개발 현황
 
 [기준 판](../README.md#기준-판) 바이너리에 있다. 정본 `KooRemapper/docs/KooRemapper_Manual.md` §45.4 · 회귀 `tools/regress/test_stackdiagram.py`.
+
+---
+
+## export_solver
+
+### 용도
+
+덱을 다른 솔버가 읽는 파일로 쓰고, 카드마다 어떻게 옮겼는지를 보고(JSON)로 낸다. Pre v147 부터 있다.
+
+| `target` | 산출 | 옮기는 것 |
+|---|---|---|
+| `abaqus` | `.inp` | 메시 · 재질 · 섹션 · 구속 · 하중 · 접촉 · 해석 설정 |
+| `ansys` | `.cdb`(하중이 있으면 `<산출>_loads.inp` 가 하나 더) | 위와 같다 |
+| `gmsh` | `.msh` 4.1 | 메시만 |
+| `openradioss` | 다듬은 `.k` | OpenRadioss 가 다르게 읽는 칸을 고친 LS-DYNA 덱 |
+
+**산출을 Abaqus · ANSYS 로 열어 본 적이 없다**(KooRemapper 쪽 보고 — Abaqus 카드는 CalculiX 로, OpenRadioss 산출은 starter 로 일부만 확인). 처음 쓰면 질량 · 요소 수 · 하중 합을 원본과 견준다.
+
+### 호출 형태
+
+```
+KooRemapper export_solver <config.yaml>
+```
+
+### config YAML 인자
+
+| 키 | 필수 · 기본 | 설명 |
+|---|---|---|
+| `model` | 필수 | 읽을 덱. `*INCLUDE` 닫힘까지 읽는다 |
+| `target` | 필수 | `abaqus` \| `ansys` \| `gmsh` \| `openradioss` |
+| `output` | 기본 `<model>_<target>.<확장자>` | 산출 파일 |
+| `report` | 기본 `<output>_<target>_export.json` | 보고 |
+| `strict` | 기본 `false` | `true` 면 근사 · 못 옮김이 하나라도 있을 때 산출을 쓰지 않는다(rc 1) |
+
+### 예제
+
+```yaml
+model: model.k
+target: abaqus
+output: model.inp
+```
+
+```bash
+apptainer exec SmartTwinPreprocessor.sif /opt/kooremapper/bin/KooRemapper export_solver ex.yaml
+```
+
+### 종료 코드와 보고
+
+| rc | 뜻 |
+|---|---|
+| 0 | 모두 옮겼거나 뜻이 없는 카드뿐이다 |
+| 3 | 파일을 썼지만 근사(`approx`)나 못 옮김(`dropped`)이 있다 — 보통의 덱은 대개 이것이다 |
+| 1 | 산출을 쓰지 않았다(보고는 쓴다) |
+
+보고의 `summary` 가 카드 블록 수를 `exact` · `approx` · `dropped` · `ignored` 로 세고, `keywords[].why` 가 까닭을 말한다. ELFORM 1 상자 하나를 abaqus 로 내면 rc 3 이고 까닭은 「감차 요소인데 모래시계 카드가 없다」 였다.
+
+### 주의사항
+
+- **체인(REMAP 스텝)으로는 쓸 수 없다** — 다음 스텝이 읽을 LS-DYNA 덱이 아니다. Pre v147 의 러너는 이 op 을 부르기 전에 스텝을 실패로 끝낸다. 체인이 끝난 덱에 직접 실행한다.
+- 단위는 바꾸지 않는다. 대상에 없는 재질은 그 카드의 밀도 · E · 푸아송비로 만든 탄성 재질로 대신하고 `dropped` 로 말한다.
+- 페리다이나믹스 유리는 같은 자리의 절점을 합쳐 이어진 메시로 낸다 — 깨지는 거동은 옮겨지지 않는다(help).
+
+### 개발 현황
+
+[기준 판](../README.md#기준-판) 바이너리에 있다. 대응표와 여는 순서는 정본 `KooRemapper/docs/KooRemapper_Manual.md` §54.
+
+---
+
+## decktables
+
+### 용도
+
+덱의 파트 · 재질 · 섹션 · 접촉 · 세트 카드를 줄마다 표(JSON)로 낸다. 덱은 쓰지 않는다. Pre v147 부터 있다.
+
+### 호출 형태
+
+```
+KooRemapper decktables <config.yaml>
+```
+
+### config YAML 인자
+
+| 키 | 필수 · 기본 | 설명 |
+|---|---|---|
+| `model` | 필수 | 읽을 덱. `*INCLUDE` 닫힘까지 읽는다 |
+| `output` | 필수 | 출력 접두사 — `<output>_decktables.json` 을 쓴다 |
+
+### 예제
+
+```yaml
+model: model.k
+output: t
+```
+
+`t_decktables.json` 의 맨 위 칸은 `format` · `version` · `complete`(인클루드를 다 읽었나) · `parts` · `materials` · `sections` · `contacts` · `sets` · `notes` 다. 재질 한 줄은 이런 꼴이다.
+
+```json
+{"row": 1, "kind": "structural", "mid": 1, "keyword": "*MAT_ELASTIC", "title": "M1", "ro": 7.85e-09, "e": 210000, "pr": 0.3, "sigy": null, "n_parts": 1}
+```
+
+### 주의사항
+
+- 빈 칸 · 못 읽은 칸은 `null` 이고 까닭은 `null_why` · `values_reason` · `members_reason` 에 있다.
+- 접촉의 빈 칸은 LS-DYNA 기본값으로 채운다(적힌 0 은 0). 세트는 멤버 수만 낸다(help).
+- **체인(REMAP 스텝)으로는 쓸 수 없다.** 산출이 JSON 이다 — 직접 실행한다. 기하 · 질량은 [`modelmeta`](#modelmeta) 다.
+
+### 개발 현황
+
+[기준 판](../README.md#기준-판) 바이너리에 있다.
+
+---
+
+## meshtables
+
+### 용도
+
+절점 · 요소 · 세트 멤버를 줄마다 표(TSV)로 낸다. 덱은 쓰지 않는다. Pre v147 부터 있다.
+
+### 호출 형태
+
+```
+KooRemapper meshtables <config.yaml>
+```
+
+### config YAML 인자
+
+| 키 | 필수 · 기본 | 설명 |
+|---|---|---|
+| `model` | 필수 | 읽을 덱. `*INCLUDE` 닫힘까지 읽는다 |
+| `output` | 필수 | 출력 접두사 |
+
+### 산출
+
+| 파일 | 칸 |
+|---|---|
+| `<output>_nodes.tsv` | `nid` `x` `y` `z` `tc` `rc` |
+| `<output>_elements.tsv` | `row` `type` `eid` `pid` `shape` `n1` … `n20` `thic1` … `thic4` `mass` |
+| `<output>_set_members.tsv` | `row` `type` `sid` `member` `n1` … `n4` |
+| `<output>_meshtables.json` | 줄 수와 `notes`(표가 담지 못한 것) |
+
+### 주의사항
+
+- 덱에 적힌 그대로다 — 요소의 절점은 카드의 칸 차례이고 `shape` 가 접은 꼴(`hex8` 등)을 말한다. 세트는 ADD · GENERATE 를 푼 뒤의 멤버다(help).
+- 못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 절점과 요소 줄의 `&` 매개변수가 있으면 rc 1 이다(help).
+- **체인(REMAP 스텝)으로는 쓸 수 없다.** 산출이 TSV 다 — 직접 실행한다.
+
+### 개발 현황
+
+[기준 판](../README.md#기준-판) 바이너리에 있다.
