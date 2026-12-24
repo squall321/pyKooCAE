@@ -414,7 +414,7 @@
 ### v147 묶음 (사용자 12-24 「v147 남은 것들 개발 시작하자」 — 개발 승인. 빌드·굽기·배포는 다시 묻는다)
 - [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py) → 네 항목은 **main 에 합침(12-24, 3fb5c6c1)**, 이어서 A323~A327
 - [x] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py) → A305~A307·A316·A319~A322 **main 에 합침(12-24)**. 남긴 인클루드가 다시 인클루드한 파일의 요소도 보게 이음(A314 의 _pt_kept_files)
-- [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py) → 네 항목은 **main 에 합침(12-24, d6d92e33)**, 이어서 A328~A332
+- [x] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py) → 네 항목은 **main 에 합침(12-24, d6d92e33)**, 이어서 A328~A332 + A335 **main 에 합침(12-24)**
 - [x] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py) → **main 에 합침(12-24, 763e12f2)**. 매뉴얼 04 는 두 KooRemapper 판에 작은 덱 80여 경우를 돌려 확인하고 고쳤다(탐침 /data/koopark/Test_v147/w4/kr). KAM 시험 13개·KCR 시험 통과
 - [ ] 합친 뒤 전체 회귀, v146(f362eb71) 소스와 KMM 출력 대조 → 바뀐 출력 목록을 사용자에게
 - [x] KooRemapper 새 판 미리 보기(12-24 알림, 바이너리 cf8ec376 · 코드 2c5e0b45) — 바이너리 사본·기록 /data/koopark/Test_v147/kr_cf8ec376. KooRemapper 를 부르는 시험 11개(remap_chain·kooremapper_chain_config·design_study pkrl2·pkrl4·ready_deck·tick·kcr_endtime_presim·pre_deferred c1·c13·c14·v1) 통과, 우리 IGA 예제 넷은 앞 판과 결과가 같다(포털이 봐 달라고 한 REMAP 설정 확인). 정수로 읽는 설정 칸 이름 108개는 앞 판과 같다(_KR_INT_KEYS 에 더할 것 없음). 판정 r4 는 8/9 — 갈린 bom_merge_deck 은 merge 의 열팽창 계수 고침(1.0 → 1.167e-5) 때문이라 v147 판정에는 기대값을 새로 잰 사본을 쓴다(새 값이 맞다는 것은 KooRemapper 쪽이 손셈으로 확인: 부피가 같은 세 층 1.2e-5·0·2.3e-5 의 평균)
@@ -433,14 +433,18 @@
 - [ ] A325 (W1 발견, S) *LOAD_BODY_VECTOR 의 빈 V 칸이 ValueError(rc 1)
 - [ ] A326 (W1 발견) CID 0 인 *CONSTRAINED_LINEAR_LOCAL·*DEFINE_PLANE·*CONSTRAINED_COORDINATE·*LOAD_MOTION_NODE·*CONSTRAINED_LINEAR 가 회전·거울을 안 따라가고 알림도 없음(재현함). 절점 차례로 방향이 서는 관절(ROTATIONAL_MOTOR·SCREW·RACK_AND_PINION)은 거울에서 다루지 않음(코드로만 봄)
 - [ ] A327 (W1 발견, S) _CID_TELL 이 _ID 꼴 *LOAD_SEGMENT(_SET)_NONUNIFORM 의 ID 줄을 묶음마다 있다고 봐 묶음이 여럿이면 CID 를 잘못 읽을 수 있음(코드로만 봄)
-- [ ] A328 (W3 발견, 12-24) 🔴 CONVERT_CNRB_TO_SOLID 의 새 솔리드 번호가 CNRB 마다 1 부터 — 둘을 바꾸면 솔리드끼리, 덱의 셸과도 같은 번호(rc 0 — 재현함). A312 와 같은 원인
-- [ ] A329 (W3 발견) Run 폴더에 남긴 인클루드는 베끼는데 그 안에서 *INCLUDE 한 파일은 베끼지 않는다(재현함)
-- [ ] A330 (W3 발견) DROP 이 만드는 *BOUNDARY_SPC_SET_ID 가 덱의 *CONSTRAINED_LOCAL_ID 와 같은 번호(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」 — 재현함)
-- [ ] A331 (W3 발견, S) RIGIDIFY_SMALL_DT 에 적은 요소가 있어도 재질을 못 읽거나 *ExceptPID 파트면 말없이 rc 0(재현함)
-- [ ] A332 (W3 발견, S) 설계 연구(StudyKmmRecipe)가 「KMM 이 유효숫자 4 자리로 써서」 라며 *VarList 값을 거절 — A311 로 까닭이 낡았다. v147 은 글만 고친다. 받는 범위를 넓히는 것은 포털과 정한다
+- [x] A328 (W3 발견, 12-24) 🔴 CONVERT_CNRB_TO_SOLID 의 새 솔리드 번호가 CNRB 마다 1 부터 — 둘을 바꾸면 솔리드끼리, 덱의 셸과도 같은 번호(rc 0 — 재현함). A312 와 같은 원인 → **고침(12-24, 5ffcee4a)** — 덱의 가장 큰 요소 번호 다음부터. 요소를 만드는 다른 모드도 훑어 A335 하나를 더 찾았다(WEAK_COUPLING 은 d3plot 이 필요해 못 봄)
+- [x] A329 (W3 발견) Run 폴더에 남긴 인클루드는 베끼는데 그 안에서 *INCLUDE 한 파일은 베끼지 않는다(재현함) → **고침(12-24, c3f8816e)** — 부른 이름 그대로 하위 폴더째. 절대 경로는 그대로, 없는 파일·폴더 밖·이름이 같은 다른 파일은 ⚠️
+- [x] A330 (W3 발견) DROP 이 만드는 *BOUNDARY_SPC_SET_ID 가 덱의 *CONSTRAINED_LOCAL_ID 와 같은 번호(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」 — 재현함) → **고침(12-24, 3953988a)** — 그 카드가 있는 덱만 그 번호 뒤로
+- [x] A331 (W3 발견, S) RIGIDIFY_SMALL_DT 에 적은 요소가 있어도 재질을 못 읽거나 *ExceptPID 파트면 말없이 rc 0(재현함) → **고침(12-24, 368c1782)** — 강체로 한 요소가 하나도 없으면 까닭과 함께 🔴·1, 일부면 ⚠️·0. 이미 강체인 파트면 0
+- [x] A332 (W3 발견, S) 설계 연구(StudyKmmRecipe)가 「KMM 이 유효숫자 4 자리로 써서」 라며 *VarList 값을 거절 — A311 로 까닭이 낡았다. v147 은 글만 고친다. 받는 범위를 넓히는 것은 포털과 정한다 → **고침(12-24, 214f9dab)** — 글만. 받는 범위를 넓히는 것은 포털과 정한다
 - v147 의 범위는 A332 까지다(W1·W2·W3 의 첫 보고에서 나온 것까지). 이 뒤에 찾는 것은 적어 두고 v148 로 미룬다
 - [ ] A333 (W2 발견, v148) 🔴 DWI DampingSpring + BoundaryDistance 로 자른 뒤 지운 절점을 여전히 가리키는 다른 원문 카드(알림 없이 rc 0 — 점검 덱으로 확인) — *ELEMENT_DISCRETE(먼저)·_PLOTEL·_SEATBELT_ACCELEROMETER·_BEARING, *SET_NODE·_GENERAL·_COLUMN, *SET_SEGMENT, *LOAD_SEGMENT·*LOAD_NODE_POINT, *DATABASE_HISTORY_NODE(_ID·_LOCAL), *INITIAL_VELOCITY_NODE·*INITIAL_TEMPERATURE_NODE, *BOUNDARY_SPC_NODE_BIRTH_DEATH, *CONSTRAINED_EXTRA_NODES_NODE·_SPOTWELD·_RIVET·_JOINT_SPHERICAL·_LINEAR_GLOBAL, *DEFINE_COORDINATE_NODES·*DEFINE_VECTOR_NODES
 - [ ] A334 (W2 발견, v148) OutsideRigidPart 가 읽은 요소만 보고 파트를 가른다 — 한 파트에 H20 과 읽은 육면체가 섞이면 H20 바로 위를 쳐도 육면체가 강체 파트로 옮겨진다(rc 0, 알림 없음 — 재현 /data/koopark/Test_v147/w2/probe/mixrigid.py)
+- [x] A335 (W3 발견, 12-24) 🔴 DROP_WEIGHT_IMPACT_TEST GenerationMode Part 의 첫 충격 자리에서 충격체와 시편의 요소 번호가 겹친다(rc 0, v146 까지) — A328 과 같은 한 줄이라 v147 에 넣음 → **고침(12-24, d6274a86)**
+- [ ] A336 (W3 발견, v148) RIGIDIFY_SMALL_DT — *MAT_ELASTIC_TITLE 의 제목에 RIGID 가 들면 강체로 보고 건너뛰고, 조건만 줄 때 재질을 못 읽은 파트를 말없이 건너뛴다(둘 다 재현함)
+- [ ] A337 (W3 발견, v148) 남긴 인클루드의 사본 — DECOMPOSE_K 도 안의 *INCLUDE 파일을 베끼지 않고(MERGE_K 는 코드로만 봄), 다른 폴더의 같은 이름 둘(a/clash.k·b/clash.k)은 하나만 베끼며, *INCLUDE_TRANSFORM 이 부르는 파일은 베끼지 않는다. 모두 알림 없음(재현함)
+- [ ] A338 (W3 발견, v148) *INCLUDE 파일 이름의 이어 쓰기 ` +`(R16 Remark 2)를 읽지 못한다 — 🔴 로 알리지만 rc 0(재현함)
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
