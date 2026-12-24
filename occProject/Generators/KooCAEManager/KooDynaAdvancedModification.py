@@ -5134,7 +5134,7 @@ class KooDynaAdvancedModification:
                     self.dynaImporter.partManager.ChangetoRigidPartNotinSphere(impactPoint, stressWaveDistance, exceptPIDs)
             # 시편 바깥을 실제로 강체로 바꿨을 때만 — 이 결과는 다음 단계로 이어 갈 수 없다(DTI 가 멈춘다). 예전엔 BoundaryDistance 가
             # 시편보다 커서 아무것도 바꾸지 않아도 적어 다음 DTI 가 rc 1 이었다(미룬 일 A152). 충격점마다 따로(되돌린 뒤 다시 바꾼다)
-            self._dwiSpecimenModified = self._DwiRigidifiedReason(mode, stressWaveDistance) if stressWaveDistance != 0.0 else ""
+            self._dwiSpecimenModified = self._DwiRigidifiedReason(mode, stressWaveDistance, impactPoint) if stressWaveDistance != 0.0 else ""
                     
                                                                     
             self.dynaImporter.SyncronizeMaxID()  
@@ -5331,7 +5331,25 @@ class KooDynaAdvancedModification:
               f"높은 파트 등)라 거기에 두면 BoundaryDistance 공이 충격 자리에 닿지 않는다(미룬 일 A179)")
         return top
 
-    def _DwiRigidifiedReason(self, mode, distance):
+    def _DwiRawOutside(self, mode, point, distance):
+        """BoundaryDistance 공 밖에 있는데 지우거나 강체로 바꾸지 못한 원문 요소(*ELEMENT_SOLID_H20 등)를 알린다(미룬 일 A321). 공에 닿는지는 읽은
+        요소와 같이 본다(element_touches_ball). OutsideRigidPart 는 공에 닿는 요소가 하나도 없는 파트의 것만 센다. 반환: 읽은 시편 요소만 보고 「시편이
+        없다」 고 할 수 없나(그런 원문 요소나 꼴을 모르는 요소가 있나)."""
+        from KooCAEManager.KooElement import element_touches_ball
+        hits = [element_touches_ball(e, *point, distance) for e in self._dwiRaw]
+        out = [e for e, hit in zip(self._dwiRaw, hits) if not hit]
+        if mode == "OutsideRigidPart":
+            parts = self.dynaImporter.partManager.parts
+            near = {e.pid for e, hit in zip(self._dwiRaw, hits) if hit}
+            near |= {pid for pid in {e.pid for e in out} if pid in parts and parts[pid].elementManager.IsOverlappingwithSphere(*point, distance)}
+            out = [e for e in out if e.pid not in near]
+        if out:
+            print(f"  ⚠️ DWI {mode}: 충격점 ({point[0]:g}, {point[1]:g}) 둘레 BoundaryDistance {distance:g} 밖에 KMM 이 원문으로 넘기는 시편 요소 {len(out)}개"
+                  f"({', '.join('*' + k for k in dict.fromkeys(e.kw for e in out))})가 있다 — "
+                  + ("지우지 않고 그대로 둔다" if mode == "DampingSpring" else "강체로 바꾸지 않고 그대로 둔다"))
+        return bool(out or self._dwiUnknown)
+
+    def _DwiRigidifiedReason(self, mode, distance, point):
         """OutsideRigid* 가 이 충격점에서 강체로 바꾼 시편(시편 파트의 강체 짝 파트에 든 요소)을 세어 *SpecimenModified 까닭 글을 —
         바꾼 것이 없으면 "" 와 알림(미룬 일 A152). 쉼표는 쓰지 않는다(dynaintoinitial.txt 한 줄 값)."""
         pm = self.dynaImporter.partManager
@@ -5339,9 +5357,10 @@ class KooDynaAdvancedModification:
         hit = {pid: len(rp.elementManager.elements) for pid, rp in getattr(pm, "partsRigid", {}).items()
                if pid in spec and rp.elementManager.elements}
         n = sum(hit.values())
+        raw = self._DwiRawOutside(mode, point, distance)
         if not n:
-            print(f"  DWI {mode}: BoundaryDistance {distance:g} 밖에 시편이 없어 아무것도 강체로 바꾸지 않았다 — 시편을 바꾸지 않아 다음 단계로 "
-                  f"이어 갈 수 있다")
+            print(f"  DWI {mode}: BoundaryDistance {distance:g} 밖에 " + ("KMM 이 읽은 시편 요소가" if raw else "시편이")
+                  + f" 없어 아무것도 강체로 바꾸지 않았다 — 시편을 바꾸지 않아 다음 단계로 이어 갈 수 있다")
             return ""
         if mode == "OutsideRigidPart":
             return (f"OutsideRigidPart 가 충격점 둘레 {distance:g} 밖의 시편 파트 {'·'.join(str(p) for p in sorted(hit))}"
@@ -5997,9 +6016,10 @@ class KooDynaAdvancedModification:
                 n_cut = sum(len(v) for v in removedElemList.values())
                 self._dwiSpecimenModified = (f"DampingSpring 이 충격점 둘레 {stressWaveDistance:g} 밖의 시편 요소 {n_cut}개를 지웠다"
                                              if n_cut else "")
+                raw = self._DwiRawOutside("DampingSpring", impactPoint, stressWaveDistance)
                 if not n_cut:
                     print(f"  DWI DampingSpring: 충격점 ({impactPoint[0]:g}, {impactPoint[1]:g}) 둘레 BoundaryDistance {stressWaveDistance:g} 밖에 "
-                          f"시편 요소가 없어 아무것도 지우지 않았다 — 시편을 바꾸지 않아 다음 단계로 이어 갈 수 있다")
+                          f"{'KMM 이 읽은 ' if raw else ''}시편 요소가 없어 아무것도 지우지 않았다 — 시편을 바꾸지 않아 다음 단계로 이어 갈 수 있다")
                 else:
                     # 댐퍼 보 하나는 사용자가 적은 단면·길이 그대로다 — 겹친 수(요소 나눔에서 나온 우연)를 단면에 옮겨 싣지 않는다
                     print(f"  DWI DampingSpring: 잘라 낸 경계의 절점 {len(boundaryNodes)}개에 댐퍼 보를 하나씩 단다"

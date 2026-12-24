@@ -12,6 +12,7 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
   [A319] DampingSpring 이 시편을 자를 때 원문 요소(H20 등)와 지운 요소가 함께 쓰는 절점이 *NODE 에서 사라지고 그 경계에 댐퍼가 없었다 → 원문
          요소는 남은 요소다. 절점 번호를 모르는 요소가 있으면 지운 요소의 절점을 남기고 알린다
   [A320] 자른 뒤 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 *NODE 에 없는 절점을 가리켰다 → 그 절점을 요소 없이 남기고 알린다
+  [A321] BoundaryDistance 가 원문 요소를 지우거나 강체로 바꾸지 않으면서 알리지 않았고, 그런 요소뿐이면 「시편 요소가 없어」 라고 했다 → 알린다
 """
 import collections
 import itertools
@@ -534,9 +535,52 @@ def a320():
           and warns(log, "*ELEMENT_INERTIA", "읽지 못하는"), f"rc {rc} {warns(log)}")
 
 
+# ── [A321] 자르거나 강체로 바꾸지 못한 원문 요소 알림 ─────────────────────────────────────────────────────────────
+def a321():
+    print("[A321] BoundaryDistance 공 밖의 원문 요소는 지우거나 강체로 바꾸지 않는다 — 실제로 밖에 있을 때만 개수·키워드로 알린다")
+    modes = (("DampingSpring", W.DAMP, "지우지 않고"), ("OutsideRigidElement", "", "강체로 바꾸지 않고"), ("OutsideRigidPart", "", "강체로 바꾸지 않고"))
+    none = lambda log: [x for x in log.splitlines() if "아무것도" in x]   # noqa: E731
+
+    def pair(pid2):   # 원문 상자 둘 — x 0..1(H20, 파트 1)·x 5..6(ORTHO, 파트 pid2)
+        d = Deck()
+        box(d, "ELEMENT_SOLID_H20", 1, 0.0, 1.0)
+        box(d, "ELEMENT_SOLID_ORTHO", 2, 5.0, 1.0)
+        d.blocks[-1] = d.blocks[-1].replace(row([2, 1]), row([2, pid2])) + (R.part(pid2, 1, 1, "far") if pid2 != 1 else "")
+        return d.text()
+    for mode, damp, word in modes:
+        run = lambda model, x, bd: W.dwi("a321", model, x, 0.5, damp + f"BoundaryDistance,{bd}\n", mode=mode)   # noqa: E731,B023
+        told = lambda log: warns(log, "원문으로 넘기는 시편 요소", word)   # noqa: E731,B023
+        rc, log, ts = run(pair(6), 0.4, 0.3)
+        check(f"[A321] {mode}: 원문 상자 둘(다른 파트) 가운데 먼 것 하나만 밖 — 1개(*ELEMENT_SOLID_ORTHO)를 알리고, 읽은 요소가 없다고 말한다",
+              rc == 0 and len(ts) == 1 and len(told(log)) == 1 and "1개(*ELEMENT_SOLID_ORTHO)" in told(log)[0] and len(none(log)) == 1 and "KMM 이 읽은 시편 요소가 없어" in none(log)[0],
+              f"rc {rc} {told(log)} {none(log)}")
+        rc, log, ts = run(pair(1), 0.4, 0.3)
+        want = 0 if mode == "OutsideRigidPart" else 1
+        check(f"[A321] {mode}: 두 상자가 한 파트 — {'파트가 공과 겹쳐 알리지 않는다' if not want else '요소마다 보므로 1개를 알린다'}",
+              rc == 0 and len(told(log)) == want, f"rc {rc} {told(log)}")
+        rc, log, ts = run(pair(6), 0.4, 9)
+        check(f"[A321] {mode}: 공(9)이 모두 덮으면 알림이 없고 예전 글 그대로다", rc == 0 and not told(log) and len(none(log)) == 1
+              and "KMM 이 읽은" not in none(log)[0] and "밖에 시편" in none(log)[0], f"rc {rc} {told(log)} {none(log)}")
+        rc, log, ts = run(chain()[1], 2.5, 0.3)   # 읽은 육면체를 치고 원문 상자가 밖 — 자르거나 바꾼 것이 있어도 알린다
+        check(f"[A321] {mode}: 읽은 요소를 치고 원문 요소가 밖 — *ELEMENT_SOLID_H20 1개를 알린다", rc == 0 and len(told(log)) == 1 and "1개(*ELEMENT_SOLID_H20)" in told(log)[0],
+              f"rc {rc} {told(log)}")
+        rc, log, ts = run(chain()[1], 0.4, 0.3)
+        check(f"[A321] {mode}: 원문 요소를 치고 읽은 요소만 밖 — 알림 없음", rc == 0 and not told(log), f"rc {rc} {told(log)}")
+        # 꼴을 모르는 요소(못 읽는 H20 카드)뿐 — 밖인지 모르니 개수를 말하지 않고, 시편이 없다고도 하지 않는다
+        d = Deck()
+        box(d, "ELEMENT_SOLID_H20", 1, 0.0, 1.0)
+        d.blocks[-1] = "\n".join(d.blocks[-1].splitlines()[:-1]) + "\n"
+        rc, log, ts = run(d.text(), 0.5, 0.3)
+        check(f"[A321] {mode}: 꼴을 모르는 요소뿐 — 「읽은 시편 요소가 없어」 라고 말한다", rc == 0 and not told(log) and len(none(log)) == 1
+              and "KMM 이 읽은 시편 요소가 없어" in none(log)[0], f"rc {rc} {told(log)} {none(log)}")
+    rc, log, ts = W.dwi("a321_two", pair(6), "0.4,5.5", "0.5,0.5", W.DAMP + "BoundaryDistance,0.3\n")
+    got = [x.split("시편 요소 ")[1].split("가")[0] for x in warns(log, "원문으로 넘기는 시편 요소")]
+    check("[A321] 충격점 둘: 자리마다 그 밖의 것을 말한다", rc == 0 and got == ["1개(*ELEMENT_SOLID_ORTHO)", "1개(*ELEMENT_SOLID_H20)"], f"rc {rc} {got}")
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319), ("a320", a320)):
+    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319), ("a320", a320), ("a321", a321)):
         if not only or name in only:
             fn()
     print()

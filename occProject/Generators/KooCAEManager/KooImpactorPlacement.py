@@ -112,8 +112,8 @@ class RawShape:
     꼭짓점으로 본다."""
     type = ""
 
-    def __init__(self, pid, nodes, ids, refs):
-        self.pid, self.nodes, self.ids, self.refs = pid, nodes, ids, refs
+    def __init__(self, kw, pid, nodes, ids, refs):
+        self.kw, self.pid, self.nodes, self.ids, self.refs = kw, pid, nodes, ids, refs
 
 
 def _raw_rows(kw, lines, fmt):
@@ -197,7 +197,7 @@ def raw_element_shapes(importer):
             continue
         fm = list(fmts.get(kw) or []) + [None] * len(blocks)
         try:
-            shapes += [RawShape(pid, [nodes[n] for n in corner], ids, refs)
+            shapes += [RawShape(kw, pid, [nodes[n] for n in corner], ids, refs)
                        for block, fmt in zip(blocks, fm) for pid, corner, ids, refs in _raw_rows(kw, block, fmt)]
         except (ValueError, KeyError):
             unknown.append(kw)
