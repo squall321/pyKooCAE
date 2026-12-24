@@ -1,4 +1,4 @@
-# v147 묶음 W3(KMM — 적은 값의 자릿수, 코히시브 층의 요소 번호, 콕 집은 요소가 없을 때, 아직 안 세던 번호)을 판정하는 시험
+# v147 묶음 W3(KMM — 적은 값의 자릿수, 새 요소 번호, 콕 집은 요소가 없을 때, 아직 안 세던 번호, 남긴 파일의 사본)을 판정하는 시험
 """
 실행: TMPDIR=<NFS 폴더> V131_TMP=<NFS 폴더> venv312/bin/python tests/test_v147_w3.py [A311 A312 …]   (인자를 주면 그 항목만)
       KMM_GEN=<다른 나무의 occProject/Generators> 그 나무의 소스로 · KMM_BIN=<KooMeshModifier 실행 파일> 컴파일본으로 돈다
@@ -13,6 +13,7 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
   [A314] KMM 이 새로 매기는 번호가 아직 세지 않던 곳 — *INCLUDE 로 남긴 파일이 다시 *INCLUDE 한 파일(DROP 바닥판·DWI 충격체·COHESIVE 층 등이 그
          파일의 번호를 받았다), 남긴 파일의 D2R SWSET(DROP 의 짝 20·10 과 같은 번호), *IGA_SHELL 의 IDFNE(R16 카드 1 의 7번째 칸 — 6번째 칸을 읽고
          있었다) 뒤로 LS-DYNA 가 매기는 요소 번호. 마지막은 개수를 셀 수 없어 ⚠️ 로 알린다
+  [A328] CONVERT_CNRB_TO_SOLID 의 새 솔리드 EID 가 CNRB 마다 1 부터라 덱의 요소와도, 다른 CNRB 의 솔리드와도 겹쳤다 → A312 와 같은 길
 """
 import sys
 from pathlib import Path
@@ -253,7 +254,36 @@ def a314():
           f"rc={rc} {got} " + log[-300:])
 
 
-SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314)]
+# ── [A328] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a328():
+    print("[A328] CONVERT_CNRB_TO_SOLID — 새 솔리드의 요소 번호가 덱의 요소·다른 CNRB 의 솔리드와 겹치지 않는다")
+    import test_v146_w3 as W
+    import test_pre_deferred_m11 as M   # 원통 CNRB 덱(셸 1~16, 높이 셋 × 둘레 8 절점, CNRB PID 200)과 옵션
+    n = R.nodes(M.CNRB_DECK)
+    ids = [i + 100 for i in sorted(n) if i > 1]
+    second = (R.node_block({i + 100: (x + 500, y, z) for i, (x, y, z) in n.items() if i > 1}) + "*SET_NODE_LIST\n" + f10(2)
+              + "".join(f10(*ids[k:k + 8]) for k in range(0, 24, 8)) + "*CONSTRAINED_NODAL_RIGID_BODY\n" + f10(300, 0, 2))
+    head = M.CNRB_DECK[:M.CNRB_DECK.rindex("*END")] + second
+    raw = "*ELEMENT_DISCRETE\n" + "".join(f"{x:>8}" for x in (40, 9, 2, 102)) + "\n"
+    keep = "*KEYWORD\n" + W.two_hex(41, 900., 501, 2) + "*END\n"   # 요소 41·42
+
+    def conv(tag, files, pre=""):
+        d, rc, log = R.run("a328_" + tag, files, M.CNRB_OPT.replace("*Mode", pre + "*Mode", 1))
+        t = R.read(d, "model_cnrb2solid.k")
+        return rc, R.elements(t), R.elements(t, "*ELEMENT_SHELL"), log
+    # 솔리드 수 손셈: 원통마다 높이 두 칸 × (가운데 2×2 + 둘레 8) = 24
+    for tag, files, pre, first, why in (
+            ("two", {"model.k": head + "*END\n"}, "", 17, "셸 1~16 뒤"),
+            ("raw", {"model.k": head + raw + "*INCLUDE\nkeep.k\n*END\n", "keep.k": keep}, "*PreserveIncludes\nkeep.k\n", 43,
+             "해석하지 않는 *ELEMENT_DISCRETE 40 과 남긴 파일의 요소 41·42 뒤")):
+        rc, solid, shell, log = conv(tag, files, pre)
+        pid = {p: sorted(e for e, v in solid.items() if [q[0] for q in v] == [p]) for p in (200, 300)}
+        check(f"CNRB 둘 — 솔리드 24 + 24 가 저마다 한 번씩, 번호는 {why} {first} 부터 잇달아", rc == 0 and sorted(shell) == list(range(1, 17))
+              and sorted(pid[200] + pid[300]) == list(range(first, first + 48)) and len(pid[200]) == len(pid[300]) == 24 and len(solid) == 48,
+              f"rc={rc} {pid} " + log[-300:])
+
+
+SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

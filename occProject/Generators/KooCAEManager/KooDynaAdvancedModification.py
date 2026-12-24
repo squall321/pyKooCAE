@@ -7888,6 +7888,8 @@ class KooDynaAdvancedModification:
                                     section.id, material.id, "", "", "", "", "")
             self.dynaImporter.partManager.AddPart(newPart)
             self.dynaImporter.partManager.maxID = max(self.dynaImporter.partManager.maxID, cnrb_pid)
+            # 새 솔리드는 덱의 가장 큰 요소 번호 다음부터 — 예전엔 CNRB 마다 1 부터라 덱의 요소와도, 다른 CNRB 의 솔리드와도 겹쳤다(미룬 일 A328)
+            self.dynaImporter.SyncronizeMaxID()
 
             # 8. R_max 기준 전체 O-grid 생성 후 작은 R 구간 바깥 요소 생략
             # 8a. R 구조 분석
