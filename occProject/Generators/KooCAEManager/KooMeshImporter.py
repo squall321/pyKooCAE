@@ -823,6 +823,7 @@ class KooDynaImporter():
         print("Damping Imported")
         self.maxSSID = self.importSegmentSet()
         print("SegmentSet Imported")
+        self._reserve_raw_local_ids()
         self.maxBID = self.importBoundaryNode()
         print("BoundaryNode Imported")
         self.maxLID = self.importLoad()
@@ -1052,6 +1053,24 @@ class KooDynaImporter():
                     top = max(top, int(tok))
         if top > (getattr(self.contactManager, "maxid", 0) or 0):
             self.contactManager.maxid = top
+
+    def _reserve_raw_local_ids(self):
+        """원문 *CONSTRAINED_LOCAL_ID(남긴 파일 안의 것도)의 ID 를 경계 번호에 예약한다 — KMM 이 만드는 *BOUNDARY_SPC_SET_ID(DROP 바닥판 고정)가
+        그 번호를 받았다(미룬 일 A330 — R16 *CONSTRAINED_LOCAL ID 「must be unique and cannot be shared with *BOUNDARY_SPC」). ID 없이 적은 덱
+        *BOUNDARY_SPC_SET 도 읽을 때 번호가 붙어 …_ID 로 나가므로 경계를 읽기 전에 부른다. 그 카드가 없는 덱은 그대로다."""
+        from types import SimpleNamespace
+        from KooCAEManager.KooImportMerger import _raw_card1_max
+        dm, bm = self.dynaManager, self.boundaryNodeManager
+        views = [self]
+        for entry in dm._pt_kept_files():
+            if "CONSTRAINED_LOCAL" not in entry["content"].upper():
+                continue
+            raw, fmts = {}, {}
+            for kw, lines, fmt in dm._pt_iter_blocks(entry["content"], entry.get("plan")):
+                raw.setdefault(kw, []).append(lines)
+                fmts.setdefault(kw, []).append(fmt)
+            views.append(SimpleNamespace(dynaManager=SimpleNamespace(_raw_keyword_dict=raw, _block_formats=fmts)))
+        bm.maxid = max([bm.maxid or 0] + [_raw_card1_max(v, "CONSTRAINED_LOCAL", tok="ID") for v in views])
 
     def _reserve_rigidwall_ids(self):
         """강체벽이 쓰는 번호를 예약한다 — KMM 이 해석하지 않는 원문 강체벽의 RWID(*RIGIDWALL_…_ID 의 ID 카드)는 강체벽 번호에, 강체벽 표시

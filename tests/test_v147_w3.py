@@ -16,6 +16,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
   [A328] CONVERT_CNRB_TO_SOLID 의 새 솔리드 EID 가 CNRB 마다 1 부터라 덱의 요소와도, 다른 CNRB 의 솔리드와도 겹쳤다 → A312 와 같은 길
   [A329] 기본 출력(Run 폴더의 <모델>_drop.k 등) 옆에 남긴 파일은 베끼는데 그 파일이 다시 *INCLUDE 한 파일은 베끼지 않아 그 폴더에서 덱을 풀 수
          없었다 → 부른 이름 그대로(하위 폴더째) 함께 베낀다. 절대 경로는 그대로 두고, 없는 파일·폴더 밖(`../`)·같은 이름의 다른 파일은 ⚠️
+  [A330] KMM 이 번호를 매기는 *BOUNDARY_SPC_SET_ID(DROP 바닥판 고정, ID 없이 적은 덱 *BOUNDARY_SPC_SET)가 덱의 *CONSTRAINED_LOCAL_ID 와 같은
+         번호였다(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」) → 그 카드가 있는 덱에서만 그 번호 뒤로
 """
 import os
 import subprocess
@@ -355,7 +357,42 @@ def a329():
           and not {n for n in new if n.endswith(".k")} - {"work/model_drop.k", "work/model_dump.k"} and "베끼지 않았다" not in log, f"rc={rc} {sorted(new)}")
 
 
-SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329)]
+# ── [A330] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a330():
+    print("[A330] KMM 이 매기는 *BOUNDARY_SPC 의 ID 가 덱의 *CONSTRAINED_LOCAL_ID 와 겹치지 않는다")
+    loc = lambda i: "*CONSTRAINED_LOCAL_ID\n" + f"{i:>10}{'loc':>70}\n" + f10(3, 0, 3, 0.5, 0.5, 0.0, 0, 0.1)   # noqa: E731
+    long = "*CONSTRAINED_LOCAL_ID +\n" + f"{7:>20}{'loc':>70}\n" + "".join(f"{x:>20}" for x in (3, 0, 3, 0.5)) + "\n" + "".join(f"{x:>20}" for x in (0.5, 0.0, 0, 0.1)) + "\n"
+    nset = "*SET_NODE_LIST\n" + f10(77) + f10(1, 2, 3, 4)
+    spc = nset + "*BOUNDARY_SPC_SET\n" + f10(77, 0, 1, 1, 1, 0, 0, 0)
+    mine = nset + "*BOUNDARY_SPC_SET_ID\n" + f"{1:>10}{'mine':>70}\n" + f10(77, 0, 1, 1, 1, 0, 0, 0)
+    drop = R.drop([0]).replace("*RunDirectoryMode,True,runs\n", "")
+    keep = lambda o: o.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode", 1)   # noqa: E731
+
+    def ids(tag, extra, opt, kept=None, out="model_drop.k", name="model.k", more=None):
+        """출력 덱의 (*BOUNDARY_SPC_SET_ID 의 ID 목록, *CONSTRAINED_LOCAL_ID 의 ID 목록)."""
+        files = {name: R.cube_deck(extra + ("*INCLUDE\nkeep.k\n" if kept else "")), **(more or {})}
+        if kept:
+            files["keep.k"] = "*KEYWORD\n" + kept + "*END\n"
+        d, rc, log = R.run("a330_" + tag, files, keep(opt) if kept else opt)
+        t = R.read(d, out)
+        first = lambda kw: [int(rr[0].split()[0]) for _, rr in R.kw_blocks(t, kw)]   # noqa: E731
+        return rc, first("*BOUNDARY_SPC_SET_ID"), first("*CONSTRAINED_LOCAL_ID"), log
+    for tag, extra, opt, kept, out, want, why in (
+            ("drop", loc(1), drop, None, "model_drop.k", ([2], [1]), "DROP 바닥판 고정 — LOCAL 1 뒤 2"),
+            ("long", long, drop, None, "model_drop.k", ([8], [7]), "20칸(+) LOCAL 7 뒤 8"),
+            ("auto", loc(1) + spc, R.TRANS, None, "model_trans.k", ([2], [1]), "ID 없이 적은 덱 *BOUNDARY_SPC_SET — KMM 이 붙이는 번호도 2"),
+            ("both", loc(1) + spc, drop, None, "model_drop.k", ([2, 3], [1]), "덱 SPC 2, 바닥판 고정 3"),
+            ("kept", spc, drop, loc(1), "model_drop.k", ([2, 3], []), "남긴 파일 안의 LOCAL 1 — 2·3"),
+            ("mine", loc(5) + mine, drop, None, "model_drop.k", ([1, 6], [5]), "덱이 적은 *BOUNDARY_SPC_SET_ID 1 은 그대로, 바닥판 고정은 LOCAL 5 뒤 6")):
+        rc, got, lid, log = ids(tag, extra, opt, kept, out)
+        check(why, rc == 0 and (got, lid) == want, f"rc={rc} {got} {lid} " + log[-300:])
+    rc, got, lid, log = ids("imp", loc(1), R.IMO, None, "base_imported.k", "base.k", {"imp.k": R.cube_deck(spc)})
+    check("IMPORT_MERGE_K — 가져온 *BOUNDARY_SPC_SET 이 기준 덱의 LOCAL 1 뒤 2", rc == 0 and (got, lid) == ([2], [1]), f"rc={rc} {got} {lid} " + log[-300:])
+    rc, got, lid, log = ids("none", spc + loc(1).replace("_ID\n" + f"{1:>10}{'loc':>70}\n", "\n"), drop)
+    check("지킴: ID 없는 *CONSTRAINED_LOCAL 이면 예전처럼 1·2", rc == 0 and (got, lid) == ([1, 2], []), f"rc={rc} {got} {lid} " + log[-300:])
+
+
+SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329), ("A330", a330)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

@@ -256,6 +256,9 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   A314) 남긴 파일이 다시 `*INCLUDE` 한 파일(그 안의 것도, 없는 파일은 빼고)과 남긴 파일의 D2R SWSET(DROP 의 짝 20·10)도 본다. 세지 못하는 것 — 1억이 넘는 절점 번호(본 파일 `*NODE` 가 8칸일
   때), `*IGA_SHELL` 의 IDFNE(카드 1 의 7번째 칸) 뒤로 LS-DYNA 가 매기는 요소 번호. 뒤 것은 모드가 만든 요소 번호가 IDFNE 에 닿으면 `⚠️ <모드>: 새 요소 번호가 … 까지 갔는데` 로
   알린다(본 파일의 `*IGA_SHELL` 도, 종료 코드 0).
+- **`*CONSTRAINED_LOCAL_ID` 와 경계 번호(2026-12-24, 미룬 일 A330)**: 덱(남긴 파일 포함)에 `*CONSTRAINED_LOCAL_ID` 가 있으면 KMM 이 매기는 경계 번호(DROP 바닥판 고정
+  `*BOUNDARY_SPC_SET_ID`, DWI 처방 운동, ID 없이 적어 KMM 이 번호를 붙이는 덱 `*BOUNDARY_SPC_SET`)는 그 ID 뒤부터다 — R16 은 그 ID 를 「must be unique and cannot be shared
+  with *BOUNDARY_SPC」 라고 적는다. 예전엔 같은 번호가 되었다(종료 코드 0). 덱이 스스로 적은 `*BOUNDARY_SPC_…_ID` 번호는 그대로 둔다. 그 카드가 없는 덱은 바이트까지 그대로다.
 - **새 키를 읽었다는 표식(2026-12-14)**: `KeepDeckDatabase`·`KeepDeckEndTime`(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·
   WEAK_COUPLING)·`ImpactorElform`·`ImpactorRigidBody`·`D3plotDt`(DROP_WEIGHT_IMPACT_TEST)를 읽고 적용하면 로그에 `[키 이름]` 이 든 줄을
   한 번 찍는다(`EndTimeTable`·`RigidAngularVelocity` 의 `[…]` 줄과 같은 꼴) — KooChainRun 이 스텝 설정에 그 키를 썼는데 KMM 출력에
