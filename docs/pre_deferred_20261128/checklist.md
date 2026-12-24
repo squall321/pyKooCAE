@@ -369,7 +369,7 @@
 - [x] A297 (W4 발견, S) KAM PBA 가 층 파일을 끝까지 읽지 않음(rc 0) — zip 의 압축이 다 풀리면 남은 줄을 버림(실제 보드 하나 피처 111434개 중 2058개, 관통 구멍 층은 전부), UNITS= 줄·「OB」 가 든 설명 줄에서 끊김(다른 보드의 한 층 11498개 전부) → 읽는 함수 하나로 합침, 못 읽으면 rc 1
 - [x] A298 (W4 발견, M) KAM PBA 가 matrix 의 층 극성 POLARITY=NEGATIVE 를 읽기만 하고 듣지 않음 — 음극으로 그린 층(옛 방식 전원·접지층)은 구리와 빈 곳이 뒤집혀 나옴(rc 0) → 보드 전체 구리에서 그린 것을 지우고 비아를 얹음. 실제 자료에는 없어 만든 보드로만 확인
 - [x] A299 (W4 발견, S) KAM PBA 가 동박 층을 TYPE=SIGNAL 만 쌓아 POWER_GROUND·MIXED 층이 말없이 빠짐(rc 0) — 공개 표본 보드 하나에서 동박 열 층 가운데 셋 → 셋 다 쌓음. Thickness 는 그 층까지 세어 적어야 함
-- [ ] A300 (W4 발견, S) KAM PBA 가 스텝 폴더를 steps/pcb·steps/mentor 만 읽음 — 이름이 다른 보드는 까닭 없는 IndexError(종료 1)로 멈춤. ODB++ 에서 스텝 이름은 자유다(matrix 의 STEP NAME). 지금은 꾸러미 안의 스텝 폴더 이름을 pcb 로 바꾸면 된다
+- [x] A300 (W4 발견, S) KAM PBA 가 스텝 폴더를 steps/pcb·steps/mentor 만 읽음 — 이름이 다른 보드는 까닭 없는 IndexError(종료 1)로 멈춤. ODB++ 에서 스텝 이름은 자유다(matrix 의 STEP NAME). 지금은 꾸러미 안의 스텝 폴더 이름을 pcb 로 바꾸면 된다 → **고침(12-24, 52f512b4)** — steps 안에서 층(layers/<층>/features)을 가진 스텝을 찾는다. 하나면 그것을 쓰고 이름을 적으며, 없거나 여럿이면 🔴·종료 코드 1. pcb·mentor 가 있으면 예전 그대로
 - [x] A301 (W4 발견, S) KAM PBA 가 호 배선(A 피처)을 「The number of points is not correct」 한 줄만 남기고 빠뜨림(rc 0) — 공개 표본 보드의 플렉스 동박 두 층에서 608개 → 부채꼴 띠 + 두 끝의 원으로 지음
 - [x] A302 (W4 발견, M) KAM PBA 가 드릴 층을 합칠 때 층마다 0 부터인 심볼 번호를 그대로 덮어써, 앞서 든 비아가 나중 드릴 층의 지름을 받음(rc 0) — 공개 표본 보드에서 비아 14655개 가운데 14610개, 절연층을 지나는 비아 단면적 합 331 → 45958 mm². 가진 실제 보드 둘은 비아 지름표가 맞아떨어져 비아는 0개지만, **동박 층의 배선·패드도** 드릴 층의 심볼 0 으로 덮였다 — 실제 보드 하나의 안쪽 다섯 층에서 폭 0.03·0.04 mm 배선 2,067개가 0.09 mm → 합칠 때 번호를 새로 매김
 - [x] A303 (W4 발견, S) KAM PBA 가 부품·패키지·층 파일의 이름·속성 글에 UTF-8 이 아닌 글자가 있으면 멈춤(종료 1) → 그 글자만 바꿔 읽음
@@ -415,15 +415,15 @@
 - [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py)
 - [ ] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py)
 - [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py)
-- [ ] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py)
+- [x] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py) → **main 에 합침(12-24, 763e12f2)**. 매뉴얼 04 는 두 KooRemapper 판에 작은 덱 80여 경우를 돌려 확인하고 고쳤다(탐침 /data/koopark/Test_v147/w4/kr). KAM 시험 13개·KCR 시험 통과
 - [ ] 합친 뒤 전체 회귀, v146(f362eb71) 소스와 KMM 출력 대조 → 바뀐 출력 목록을 사용자에게
 - [x] KooRemapper 새 판 미리 보기(12-24 알림, 바이너리 cf8ec376 · 코드 2c5e0b45) — 바이너리 사본·기록 /data/koopark/Test_v147/kr_cf8ec376. KooRemapper 를 부르는 시험 11개(remap_chain·kooremapper_chain_config·design_study pkrl2·pkrl4·ready_deck·tick·kcr_endtime_presim·pre_deferred c1·c13·c14·v1) 통과, 우리 IGA 예제 넷은 앞 판과 결과가 같다(포털이 봐 달라고 한 REMAP 설정 확인). 정수로 읽는 설정 칸 이름 108개는 앞 판과 같다(_KR_INT_KEYS 에 더할 것 없음). 판정 r4 는 8/9 — 갈린 bom_merge_deck 은 merge 의 열팽창 계수 고침(1.0 → 1.167e-5) 때문이라 v147 판정에는 기대값을 새로 잰 사본을 쓴다(새 값이 맞다는 것은 KooRemapper 쪽이 손셈으로 확인: 부피가 같은 세 층 1.2e-5·0·2.3e-5 의 평균)
 - [x] A281 이어 확인 — 새 판의 `convert hex20` 덱(*ELEMENT_SOLID_H20)을 KMM TRANSFORM·DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 로 넘겨 종료 코드 0, 요소 줄 그대로, 낙하·충격 결과의 절점이 모두 있음. 5229ec13 의 꼴(옵션 없는 카드 3)은 KMM 이 종료 코드 1 로 멈춘다
 - [ ] v147 에 KooRemapper 새 판을 싣는다 — 굽기 전에 그쪽 최신 sha256 을 다시 받는다. 새 이미지가 나오면 포털에도 알린다(운영 안내에 「v146 의 KooRemapper 는 12-22 판」 이라고 적어 둠)
 - [ ] docs/manual/04_KooRemapper 를 새 판에 맞춘다(그쪽 main docs/requests/hwax-portal-cae00-checks-2026-10-30.md §1-29) — matdb `match: "*"` 는 다른 규칙이 안 고른 재질에만(material_assembly.md 54·61·79행의 「뒤 규칙이 덮는다」와 예제), squeeze `swelling` 의 온도 하중·`swelling_time`, boundary `dofx`, ale 의 `ale_parts`·`fsi_pids` 겹침 rc 1(solver_setup.md 323행의 「알려진 결함」), 새로 rc 1 인 꼴, `export_solver`
 - [ ] A316 (메인 발견, 12-24) 시편이 *ELEMENT_SOLID_H20 처럼 KMM 이 원문으로 넘기는 요소뿐이면 DROP_WEIGHT_IMPACT_TEST 가 시편 안쪽 자리에서도 「충격체가 내려오는 길에 시편이 없다(시편 밖)」 ⚠️ 를 내고 예전 높이(모델 맨 위)에 놓는다 — v146 B50 이 읽은 요소만 보기 때문. 옆에 더 높은 파트가 있으면 충격체가 뜬다. 고치거나 글을 「모양을 모르는 요소」 로 바로잡는다
-- [ ] A317 (메인 발견, 12-24) `export_solver` 는 근사·못 옮김이 있으면 rc 3 인데 KCR 은 0 만 성공으로 본다(Runner/CumulativeScenarioRunner.py REMAP 단계·Runner/KooRemapperStep.py). REMAP 뒤는 LS-DYNA 덱을 받으므로 체인에서 쓸 일은 없어 보인다 — 받아 줄지, 체인에서 못 쓴다고 알릴지 정한다
-- [ ] A318 (메인 발견, 12-24) Examples/KooRemapper/remap_step/runner_config.template.json(git 에 없는 파일)의 matdb 규칙이 옛 꼴 — `match: "AL7003H"` 는 DB 이름과 똑같아 제목 있는 재질 전부에 걸린다. 5229ec13(v146)은 rc 1 로 멈추고, cf8ec376 은 rc 0 으로 재질 9개 가운데 8개를 AL7003H 로 바꾼다. 매뉴얼의 예는 이미 바른 꼴. `match: "*"` 를 맨 앞에, 나머지를 `match_part: "MIDFRAME"`·`"DISPLAY_OCA"` 로 바꾸면 두 판에서 산출이 같다(kr_cf8ec376/fix.yaml). 파일을 고치고 git 에 넣을지 정한다
+- [x] A317 (메인 발견, 12-24) `export_solver` 는 근사·못 옮김이 있으면 rc 3 인데 KCR 은 0 만 성공으로 본다(Runner/CumulativeScenarioRunner.py REMAP 단계·Runner/KooRemapperStep.py). REMAP 뒤는 LS-DYNA 덱을 받으므로 체인에서 쓸 일은 없어 보인다 — 받아 줄지, 체인에서 못 쓴다고 알릴지 정한다 → **막음(12-24, cb4bbb88)** — 다 옮긴 덱이면 rc 0 이라 Abaqus 파일이 다음 단계의 LS-DYNA 덱이 되는 것을 재현했다. 러너가 부르기 전에 단계를 failed 로 끝낸다. rc 3 은 성공으로 받지 않는다
+- [x] A318 (메인 발견, 12-24) Examples/KooRemapper/remap_step/runner_config.template.json(git 에 없는 파일)의 matdb 규칙이 옛 꼴 — `match: "AL7003H"` 는 DB 이름과 똑같아 제목 있는 재질 전부에 걸린다. 5229ec13(v146)은 rc 1 로 멈추고, cf8ec376 은 rc 0 으로 재질 9개 가운데 8개를 AL7003H 로 바꾼다. 매뉴얼의 예는 이미 바른 꼴. `match: "*"` 를 맨 앞에, 나머지를 `match_part: "MIDFRAME"`·`"DISPLAY_OCA"` 로 바꾸면 두 판에서 산출이 같다(kr_cf8ec376/fix.yaml). 파일을 고치고 git 에 넣을지 정한다 → **고침(12-24, 4602d170)** — `*` 를 맨 앞에, 파트 규칙은 match_part 로. 두 KooRemapper 판에서 같은 재질이 나온다. git 에 넣었고 옛 파일 넷은 /data/koopark/Test_v147/w4/remap_step_orig
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
