@@ -412,7 +412,7 @@
 - [x] v146 배포(12-24, main f362eb71, KooRemapper 5229ec13) — 빌드 01:06 UTC rc 0(1시간 54분, 최저 가용 13.15 GB) · 컴파일본 시험 75개 rc 0 · 그 가운데 여덟 시험은 일부 항목을 건너뜀(일곱은 소스 함수를 바로 부르는 항목, e1 은 옛 판 대조 — SIF 판정에서 v143 SIF 로 돌려 통과) · SIF ecb990a8 판정 통과(pba 1건은 apptainer 의 「fuse2fs not found」 안내를 시험이 결함으로 읽은 것 — 판정기를 고쳐 다시 돌려 통과), v145 는 아는 불량 넷(w2·w3·pba·login)에서 실패 · 헤드 교체 01:41 UTC(백업 _backup_20261224_014156 = v145 a33febcf) · tar SmartTwinPreprocessor_20261224_v146 9b0d6695 · Drive 01:48 UTC(원격 sha256 같음, 별칭 = v146)·메일 보냄. 계산 노드는 꺼져 있어 안 바꿈. LS-DYNA·실제 Slurm 으로는 안 돌림(라이선스). 다음 판은 /data/koopark/Pre_v146 를 베껴 OLD=ecb990a8 로 시작
 
 ### v147 묶음 (사용자 12-24 「v147 남은 것들 개발 시작하자」 — 개발 승인. 빌드·굽기·배포는 다시 묻는다)
-- [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py) → 네 항목은 **main 에 합침(12-24, 3fb5c6c1)**, 이어서 A323~A327
+- [x] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py) → 네 항목은 **main 에 합침(12-24, 3fb5c6c1)**, 이어서 A323~A327 **main 에 합침(12-24)**
 - [x] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py) → A305~A307·A316·A319~A322 **main 에 합침(12-24)**. 남긴 인클루드가 다시 인클루드한 파일의 요소도 보게 이음(A314 의 _pt_kept_files)
 - [x] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py) → 네 항목은 **main 에 합침(12-24, d6d92e33)**, 이어서 A328~A332 + A335 **main 에 합침(12-24)**
 - [x] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py) → **main 에 합침(12-24, 763e12f2)**. 매뉴얼 04 는 두 KooRemapper 판에 작은 덱 80여 경우를 돌려 확인하고 고쳤다(탐침 /data/koopark/Test_v147/w4/kr). KAM 시험 13개·KCR 시험 통과
@@ -428,11 +428,11 @@
 - [x] A320 (W2 발견) 같은 자르기 뒤 지운 절점을 가리키는 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 남는다(알림 없음) → **고침(12-24, e3e38e3a)** — 카드는 두고 절점을 요소 없이 남기고 ⚠️
 - [x] A321 (W2 발견, S) BoundaryDistance 는 원문 요소를 지우거나 강체로 바꾸지 않는데 로그가 알리지 않는다 — 자를 것이 원문 요소뿐이면 「시편 요소가 없어」 라고 틀리게 적는다 → **고침(12-24, 27dcd7dc)** — 공 밖에 실제로 있을 때 개수·키워드를 알린다(로그만)
 - [x] A322 (W2 발견, S) DWI 결과 json 의 parts_in_radius 에 원문 요소뿐인 파트가 빠진다(코드로만 봄) → **고침(12-24, d53800c6)** — 재현됨. 원문 요소뿐인 파트와 원문 요소 수도 든다
-- [ ] A323 (W1 발견, 12-24) 🔴 거울 TRANSFORM 이 *LOAD_SEGMENT·*SET_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸린다(rc 0, 알림 없음 — 재현함)
-- [ ] A324 (W1 발견) 🔴 *LOAD_NODE_POINT DOF 1~3 의 빈 SF 로 하중이 통째로 사라진다(빈 키워드만, rc 0 — 재현함). A315 와 같은 종류
-- [ ] A325 (W1 발견, S) *LOAD_BODY_VECTOR 의 빈 V 칸이 ValueError(rc 1)
-- [ ] A326 (W1 발견) CID 0 인 *CONSTRAINED_LINEAR_LOCAL·*DEFINE_PLANE·*CONSTRAINED_COORDINATE·*LOAD_MOTION_NODE·*CONSTRAINED_LINEAR 가 회전·거울을 안 따라가고 알림도 없음(재현함). 절점 차례로 방향이 서는 관절(ROTATIONAL_MOTOR·SCREW·RACK_AND_PINION)은 거울에서 다루지 않음(코드로만 봄)
-- [ ] A327 (W1 발견, S) _CID_TELL 이 _ID 꼴 *LOAD_SEGMENT(_SET)_NONUNIFORM 의 ID 줄을 묶음마다 있다고 봐 묶음이 여럿이면 CID 를 잘못 읽을 수 있음(코드로만 봄)
+- [x] A323 (W1 발견, 12-24) 🔴 거울 TRANSFORM 이 *LOAD_SEGMENT·*SET_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸린다(rc 0, 알림 없음 — 재현함) → **고침(12-24, 731b36a0)** — 거울이면 N2 N1 N4 N3. *LOAD_SEGMENT·*SET_SEGMENT(_COLLECT·_GENERAL SEG)·*LOAD_BLAST_SEGMENT, 모서리 하중 EF2↔EF4. 못 다루는 꼴은 🔴
+- [x] A324 (W1 발견) 🔴 *LOAD_NODE_POINT DOF 1~3 의 빈 SF 로 하중이 통째로 사라진다(빈 키워드만, rc 0 — 재현함). A315 와 같은 종류 → **고침(12-24, 97a8149b)** — 빈 칸은 1.0 + 알림(없던 하중이 새로 나온다). 다른 하중 카드는 원래 맞다
+- [x] A325 (W1 발견, S) *LOAD_BODY_VECTOR 의 빈 V 칸이 ValueError(rc 1) → **고침(12-24, c44185e5)** — 빈 칸은 0.0(R16 기본값)
+- [x] A326 (W1 발견) CID 0 인 *CONSTRAINED_LINEAR_LOCAL·*DEFINE_PLANE·*CONSTRAINED_COORDINATE·*LOAD_MOTION_NODE·*CONSTRAINED_LINEAR 가 회전·거울을 안 따라가고 알림도 없음(재현함). 절점 차례로 방향이 서는 관절(ROTATIONAL_MOTOR·SCREW·RACK_AND_PINION)은 거울에서 다루지 않음(코드로만 봄) → **고침(12-24, 7ae491d9)** — LINEAR·_LOCAL·DEFINE_PLANE·CONSTRAINED_COORDINATE 는 옮기고, 나머지 CID 0 카드와 거울의 돌림 관절은 덱 그대로 + 🔴(DROP_ATTITUDE 원점 이동에도 나올 수 있다, rc 0)
+- [x] A327 (W1 발견, S) _CID_TELL 이 _ID 꼴 *LOAD_SEGMENT(_SET)_NONUNIFORM 의 ID 줄을 묶음마다 있다고 봐 묶음이 여럿이면 CID 를 잘못 읽을 수 있음(코드로만 봄) → **고침(12-24, 178a6618)** — ID 줄은 키워드에 한 장. 빔 SCALAR·SCALR 은 16자 칸(알림 글만)
 - [x] A328 (W3 발견, 12-24) 🔴 CONVERT_CNRB_TO_SOLID 의 새 솔리드 번호가 CNRB 마다 1 부터 — 둘을 바꾸면 솔리드끼리, 덱의 셸과도 같은 번호(rc 0 — 재현함). A312 와 같은 원인 → **고침(12-24, 5ffcee4a)** — 덱의 가장 큰 요소 번호 다음부터. 요소를 만드는 다른 모드도 훑어 A335 하나를 더 찾았다(WEAK_COUPLING 은 d3plot 이 필요해 못 봄)
 - [x] A329 (W3 발견) Run 폴더에 남긴 인클루드는 베끼는데 그 안에서 *INCLUDE 한 파일은 베끼지 않는다(재현함) → **고침(12-24, c3f8816e)** — 부른 이름 그대로 하위 폴더째. 절대 경로는 그대로, 없는 파일·폴더 밖·이름이 같은 다른 파일은 ⚠️
 - [x] A330 (W3 발견) DROP 이 만드는 *BOUNDARY_SPC_SET_ID 가 덱의 *CONSTRAINED_LOCAL_ID 와 같은 번호(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」 — 재현함) → **고침(12-24, 3953988a)** — 그 카드가 있는 덱만 그 번호 뒤로
@@ -445,6 +445,10 @@
 - [ ] A336 (W3 발견, v148) RIGIDIFY_SMALL_DT — *MAT_ELASTIC_TITLE 의 제목에 RIGID 가 들면 강체로 보고 건너뛰고, 조건만 줄 때 재질을 못 읽은 파트를 말없이 건너뛴다(둘 다 재현함)
 - [ ] A337 (W3 발견, v148) 남긴 인클루드의 사본 — DECOMPOSE_K 도 안의 *INCLUDE 파일을 베끼지 않고(MERGE_K 는 코드로만 봄), 다른 폴더의 같은 이름 둘(a/clash.k·b/clash.k)은 하나만 베끼며, *INCLUDE_TRANSFORM 이 부르는 파일은 베끼지 않는다. 모두 알림 없음(재현함)
 - [ ] A338 (W3 발견, v148) *INCLUDE 파일 이름의 이어 쓰기 ` +`(R16 Remark 2)를 읽지 못한다 — 🔴 로 알리지만 rc 0(재현함)
+- [ ] A339 (W1 발견, v148) 🔴 *CONSTRAINED_JOINT_COOR_… — 전역 좌표로 적은 관절이 TRANSFORM 의 회전·이동 뒤에도 그대로이고 알림이 없다(재현함). 모델만 옮겨 간다
+- [ ] A340 (W1 발견, v148) CID > 0 으로 적은 점(*DEFINE_PLANE·*CONSTRAINED_COORDINATE_LOCAL 등)·*ALE_STRUCTURED_MESH 의 국부 길이가 등방 배율을, 원점 (0,0,0) 의 *DEFINE_COORDINATE_VECTOR 면 이동도 안 받고 알림이 없다(A309 이웃)
+- [ ] A341 (W1 발견, v148, S) *SET_SEGMENT 의 빈 A1~A4 를 0.000 으로 쓴다 — R16 은 빈칸이면 DA1~DA4. LS-DYNA 가 0 을 빈칸으로 보는지 모름
+- [ ] A342 (W1 발견, v148, S) TRANSFORM 작은 것 — *BOUNDARY_RADIATION_SEGMENT_VF 등의 세그먼트 차례, 카드 수가 개체마다 다른 카드의 둘째 개체부터 CID 0 알림 없음, CID 칸이 없는 전역 카드(*CONTROL_FORMING_PRE_BENDING·*INTERFACE_LINKING_NODE 등), 음수 배율(Scale −1)이 요소 차례를 안 뒤집는 듯(재현 안 함), TRANSFORM.md 32행의 낡은 설명
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
