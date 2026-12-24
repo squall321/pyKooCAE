@@ -377,14 +377,14 @@
 - [ ] A305 (W2 발견, S) 원통 충격체 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면보다 아래로 내려옴(예 r .3/.9·높이 .2 에서 0.0146, 8파이·15파이 예제는 0) — OffsetDistance 보다 크면 평평한 판에서도 처음부터 겹침
 - [ ] A306 (W2 발견, S) DWI DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓임(코드·출력 덱에서 봄)
 - [ ] A307 (W2 발견, S) DWI BoundaryDistance 공 밖 절점의 *ELEMENT_MASS 가 붙은 요소가 남아도 지워짐(코드·출력 덱에서 봄)
-- [ ] A308 (W3 발견) 🔴 거울 TRANSFORM 에서 CID 가 아닌 방향의 부호 — 처방 운동 DOF 8(VID 둘레 돌림)의 SF, *LOAD_NODE 팔로워 DOF 4(M1~M3 법선)·DOF 8(M3 ≤ 0, M1→M2 둘레), *INITIAL_VELOCITY_GENERATION NX = −999(두 절점 축)의 OMEGA 를 안 바꿔 거울상과 반대로 돈다(rc 0, 알림 없음, 재현 /data/koopark/Test_v146/w3/tools/probe_mirror_vid.py)
-- [ ] A309 (W3 발견) 거울이 아닌 변환에서 국부 좌표로 적은 점 — *LOAD_BODY_GENERALIZED XC~ZC(CID 있음)가 배율을 안 따라가고, 원점이 (0,0,0) 인 *DEFINE_COORDINATE_VECTOR 를 쓰면 이동도 안 따라간다(A192·A215 와 같은 종류). *LOAD_BODY_RX~RZ + CID 의 XC~ZC 가 CID 기준인지는 R16 이 적지 않음
-- [ ] A310 (W3 발견) CID 0 인 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 은 회전·거울을 안 따라가고 알림도 없음(코드로만 봄)
+- [x] A308 (W3 발견) 🔴 거울 TRANSFORM 에서 CID 가 아닌 방향의 부호 — 처방 운동 DOF 8(VID 둘레 돌림)의 SF, *LOAD_NODE 팔로워 DOF 4(M1~M3 법선)·DOF 8(M3 ≤ 0, M1→M2 둘레), *INITIAL_VELOCITY_GENERATION NX = −999(두 절점 축)의 OMEGA 를 안 바꿔 거울상과 반대로 돈다(rc 0, 알림 없음, 재현 /data/koopark/Test_v146/w3/tools/probe_mirror_vid.py) → **고침(12-24, aac38945)** — 처방 운동 DOF ±8 은 SF 부호, 팔로워 DOF 4·8 은 절점 차례(M2·M3 / M1·M2), NX −999 는 OMEGA 부호
+- [x] A309 (W3 발견) 거울이 아닌 변환에서 국부 좌표로 적은 점 — *LOAD_BODY_GENERALIZED XC~ZC(CID 있음)가 배율을 안 따라가고, 원점이 (0,0,0) 인 *DEFINE_COORDINATE_VECTOR 를 쓰면 이동도 안 따라간다(A192·A215 와 같은 종류). *LOAD_BODY_RX~RZ + CID 의 XC~ZC 가 CID 기준인지는 R16 이 적지 않음 → **고침(12-24, ec410465)** — GENERALIZED + CID 의 회전 중심이 배율·이동(_VECTOR 좌표계)을 따라간다. RX~RZ + CID 는 덱 그대로 + 🔴(이동·돌림·배율에도)
+- [x] A310 (W3 발견) CID 0 인 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 은 회전·거울을 안 따라가고 알림도 없음(코드로만 봄) → **고침(12-24, c4e7b0e3)** — V1~V3·PART_MOVE 를 옮긴다. LINEAR_GLOBAL 은 축이 전역 축으로 갈 때만, 아니면 덱 그대로 + 🔴
 - [ ] A311 (W3 발견) 사용자가 적은 값이 아직 4자리·소수 3자리로 잘리는 자리 — MATERIAL_EXCHANGE *VarList(>10.3e, 파일 이름에도 쓰임), THERMAL_LOAD 의 BaseTempC·대류 h·TINF·온도 경계, INITIAL_TEMPERATURE(>10.3f). B46 은 셈하거나 돌린 값만이라 안 고침
 - [ ] A312 (W3 발견) COHESIVE_BETWEEN_CONFORMAL_MESHES 의 새 코히시브 셸 EID 가 1 부터라 기존 솔리드 EID 1 과 같은 번호가 두 벌
 - [ ] A313 (W3 발견) RIGIDIFY_SMALL_DT 의 없는 *ElementIDs 는 말없이 종료 코드 0(하는 일이 조건 검색이라 B63 밖으로 둠)
 - [ ] A314 (W3 발견) 번호를 아직 안 세는 곳 — 해석 안 하는 꼴의 *BOUNDARY_…_ID, DROP 의 D2R 짝 SWSET 20·10, 남긴 파일 안에서 다시 *INCLUDE 한 파일, IDFNE 뒤의 요소 번호
-- [ ] A315 (W3 발견) *LOAD_BODY_* 의 빈 SF 를 0 으로 써 낸다(R16 기본값 1.0). LS-DYNA 가 적힌 0 을 기본값으로 바꿔 읽는지는 모름
+- [x] A315 (W3 발견) *LOAD_BODY_* 의 빈 SF 를 0 으로 써 낸다(R16 기본값 1.0). LS-DYNA 가 적힌 0 을 기본값으로 바꿔 읽는지는 모름 → **고침(12-24, 4f2a5a27)** — 빈 칸은 1.0 + 알림, 적은 0 은 0
 - [x] v145 — KooRemapper a1da83c5(K23 새 절점 세트·초기 속도·SPC, deck_variants op, hfdamp selective PART_COMPOSITE 만이면 rc 1 등) + C14. 사용자 승인 12-20: 빌드·굽기·판정·헤드 교체·Drive(C14 합친 뒤) · **12-20 첫 빌드(f69443b4)는 22:11 UTC earlyoom SIGTERM(rc 143, 가용 6%·스왑 가득 — 시작 가용 21.7 GB)으로 끊김. 설치 전이라 NFS·SIF 소스 트리는 v144 그대로, build_dist 추적 파일은 HEAD 로 되돌림. 사용자 결정 12-20: 나중에 한가할 때 다시(그때 main 머리로 — tick 꼴 포함). 판정 장치 /data/koopark/Pre_v145 준비됨** · **12-22 KooRemapper 새 판 5229ec13**(main 732eba01, dist-20261222-233350Z)으로 굽는다 — 호스트 바이너리로 pkrl2 73·REMAP 설정 시험·판정 r4 9/9 통과. 새 rc 1 다섯 가지·target_pids 를 파트마다 도는 것은 docs/manual/04_KooRemapper 에 옮김(A228) · **12-23 사용자 「한동안 cae00 업데이트 없다 생각하고 미뤘던거 다 해」** — 미룬 고침을 모은 뒤 v145 를 굽는다(빌드·판정·SIF·헤드·Drive·메일 승인). A265·C22-PK1 합침. A215~A288 묶음(가지 a283)까지 싣는다. KooRemapper 는 5229ec13 그대로, 그쪽 다음 판은 v146 → **12-23 배포(main 4b22eb72, KooRemapper 5229ec13): 빌드 17:26 UTC rc 0(최저 가용 17.3 GB) · 컴파일본 판정 모두 통과(KMM·KCR 시험, study, REMAP 잇기, KAM 고침 여섯) · SIF a33febcf 판정 모두 통과, 헤드 v144 는 아는 불량 넷에서 실패 · 헤드 교체 19:02 UTC(백업 _backup_20261223_190248 = v144) · tar SmartTwinPreprocessor_20261224_v145 7d39794e. · Drive 19:09 UTC(원격 sha256 셋 모두 같음, 별칭 = v145)·메일 보냄. LS-DYNA 로는 안 돌림(라이선스)**
 
 ### 12-23 미룬 일 묶음 (사용자 「미뤘던거 다 해」)
@@ -412,7 +412,7 @@
 - [x] v146 배포(12-24, main f362eb71, KooRemapper 5229ec13) — 빌드 01:06 UTC rc 0(1시간 54분, 최저 가용 13.15 GB) · 컴파일본 시험 75개 rc 0 · 그 가운데 여덟 시험은 일부 항목을 건너뜀(일곱은 소스 함수를 바로 부르는 항목, e1 은 옛 판 대조 — SIF 판정에서 v143 SIF 로 돌려 통과) · SIF ecb990a8 판정 통과(pba 1건은 apptainer 의 「fuse2fs not found」 안내를 시험이 결함으로 읽은 것 — 판정기를 고쳐 다시 돌려 통과), v145 는 아는 불량 넷(w2·w3·pba·login)에서 실패 · 헤드 교체 01:41 UTC(백업 _backup_20261224_014156 = v145 a33febcf) · tar SmartTwinPreprocessor_20261224_v146 9b0d6695 · Drive 01:48 UTC(원격 sha256 같음, 별칭 = v146)·메일 보냄. 계산 노드는 꺼져 있어 안 바꿈. LS-DYNA·실제 Slurm 으로는 안 돌림(라이선스). 다음 판은 /data/koopark/Pre_v146 를 베껴 OLD=ecb990a8 로 시작
 
 ### v147 묶음 (사용자 12-24 「v147 남은 것들 개발 시작하자」 — 개발 승인. 빌드·굽기·배포는 다시 묻는다)
-- [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py)
+- [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py) → 네 항목은 **main 에 합침(12-24, 3fb5c6c1)**, 이어서 A323~A327
 - [ ] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py)
 - [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py)
 - [x] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py) → **main 에 합침(12-24, 763e12f2)**. 매뉴얼 04 는 두 KooRemapper 판에 작은 덱 80여 경우를 돌려 확인하고 고쳤다(탐침 /data/koopark/Test_v147/w4/kr). KAM 시험 13개·KCR 시험 통과
@@ -424,6 +424,16 @@
 - [ ] A316 (메인 발견, 12-24) 시편이 *ELEMENT_SOLID_H20 처럼 KMM 이 원문으로 넘기는 요소뿐이면 DROP_WEIGHT_IMPACT_TEST 가 시편 안쪽 자리에서도 「충격체가 내려오는 길에 시편이 없다(시편 밖)」 ⚠️ 를 내고 예전 높이(모델 맨 위)에 놓는다 — v146 B50 이 읽은 요소만 보기 때문. 옆에 더 높은 파트가 있으면 충격체가 뜬다. 고치거나 글을 「모양을 모르는 요소」 로 바로잡는다
 - [x] A317 (메인 발견, 12-24) `export_solver` 는 근사·못 옮김이 있으면 rc 3 인데 KCR 은 0 만 성공으로 본다(Runner/CumulativeScenarioRunner.py REMAP 단계·Runner/KooRemapperStep.py). REMAP 뒤는 LS-DYNA 덱을 받으므로 체인에서 쓸 일은 없어 보인다 — 받아 줄지, 체인에서 못 쓴다고 알릴지 정한다 → **막음(12-24, cb4bbb88)** — 다 옮긴 덱이면 rc 0 이라 Abaqus 파일이 다음 단계의 LS-DYNA 덱이 되는 것을 재현했다. 러너가 부르기 전에 단계를 failed 로 끝낸다. rc 3 은 성공으로 받지 않는다
 - [x] A318 (메인 발견, 12-24) Examples/KooRemapper/remap_step/runner_config.template.json(git 에 없는 파일)의 matdb 규칙이 옛 꼴 — `match: "AL7003H"` 는 DB 이름과 똑같아 제목 있는 재질 전부에 걸린다. 5229ec13(v146)은 rc 1 로 멈추고, cf8ec376 은 rc 0 으로 재질 9개 가운데 8개를 AL7003H 로 바꾼다. 매뉴얼의 예는 이미 바른 꼴. `match: "*"` 를 맨 앞에, 나머지를 `match_part: "MIDFRAME"`·`"DISPLAY_OCA"` 로 바꾸면 두 판에서 산출이 같다(kr_cf8ec376/fix.yaml). 파일을 고치고 git 에 넣을지 정한다 → **고침(12-24, 4602d170)** — `*` 를 맨 앞에, 파트 규칙은 match_part 로. 두 KooRemapper 판에서 같은 재질이 나온다. git 에 넣었고 옛 파일 넷은 /data/koopark/Test_v147/w4/remap_step_orig
+- [ ] A319 (W2 발견, 12-24) 🔴 DWI DampingSpring + BoundaryDistance — 원문으로 넘기는 요소(H20 등)와 지운 요소가 함께 쓰는 절점이 *NODE 에서 사라져 H20 이 없는 절점을 가리킨다(rc 0, v146 도 같다)
+- [ ] A320 (W2 발견) 같은 자르기 뒤 지운 절점을 가리키는 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 남는다(알림 없음)
+- [ ] A321 (W2 발견, S) BoundaryDistance 는 원문 요소를 지우거나 강체로 바꾸지 않는데 로그가 알리지 않는다 — 자를 것이 원문 요소뿐이면 「시편 요소가 없어」 라고 틀리게 적는다
+- [ ] A322 (W2 발견, S) DWI 결과 json 의 parts_in_radius 에 원문 요소뿐인 파트가 빠진다(코드로만 봄)
+- [ ] A323 (W1 발견, 12-24) 🔴 거울 TRANSFORM 이 *LOAD_SEGMENT·*SET_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸린다(rc 0, 알림 없음 — 재현함)
+- [ ] A324 (W1 발견) 🔴 *LOAD_NODE_POINT DOF 1~3 의 빈 SF 로 하중이 통째로 사라진다(빈 키워드만, rc 0 — 재현함). A315 와 같은 종류
+- [ ] A325 (W1 발견, S) *LOAD_BODY_VECTOR 의 빈 V 칸이 ValueError(rc 1)
+- [ ] A326 (W1 발견) CID 0 인 *CONSTRAINED_LINEAR_LOCAL·*DEFINE_PLANE·*CONSTRAINED_COORDINATE·*LOAD_MOTION_NODE·*CONSTRAINED_LINEAR 가 회전·거울을 안 따라가고 알림도 없음(재현함). 절점 차례로 방향이 서는 관절(ROTATIONAL_MOTOR·SCREW·RACK_AND_PINION)은 거울에서 다루지 않음(코드로만 봄)
+- [ ] A327 (W1 발견, S) _CID_TELL 이 _ID 꼴 *LOAD_SEGMENT(_SET)_NONUNIFORM 의 ID 줄을 묶음마다 있다고 봐 묶음이 여럿이면 CID 를 잘못 읽을 수 있음(코드로만 봄)
+- v147 의 범위는 A327 까지다. 이 뒤에 찾는 것은 적어 두고 v148 로 미룬다
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
