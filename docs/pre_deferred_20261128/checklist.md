@@ -374,9 +374,9 @@
 - [x] A302 (W4 발견, M) KAM PBA 가 드릴 층을 합칠 때 층마다 0 부터인 심볼 번호를 그대로 덮어써, 앞서 든 비아가 나중 드릴 층의 지름을 받음(rc 0) — 공개 표본 보드에서 비아 14655개 가운데 14610개, 절연층을 지나는 비아 단면적 합 331 → 45958 mm². 가진 실제 보드 둘은 비아 지름표가 맞아떨어져 비아는 0개지만, **동박 층의 배선·패드도** 드릴 층의 심볼 0 으로 덮였다 — 실제 보드 하나의 안쪽 다섯 층에서 폭 0.03·0.04 mm 배선 2,067개가 0.09 mm → 합칠 때 번호를 새로 매김
 - [x] A303 (W4 발견, S) KAM PBA 가 부품·패키지·층 파일의 이름·속성 글에 UTF-8 이 아닌 글자가 있으면 멈춤(종료 1) → 그 글자만 바꿔 읽음
 - [x] A304 (W2 발견, M) TRANSFORM 의 Rotation·Mirror 가 *INITIAL_STRESS_SOLID 등 전체 좌표계 초기 응력·변형률을 돌리지 않고 알림도 없음(rc 0) — z 90° 에 11·12·13·1·2·3 이 그대로 나옴(재현) → **2af3e951 — 회전·거울을 텐서에도 준다(못 돌린 카드 🔴, 이력 변수·거울의 면 안 적분점 차례 ⚠️). 이동·배율만이면 그대로. 시험 test_v146_w2.py a304**
-- [ ] A305 (W2 발견, S) 원통 충격체 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면보다 아래로 내려옴(예 r .3/.9·높이 .2 에서 0.0146, 8파이·15파이 예제는 0) — OffsetDistance 보다 크면 평평한 판에서도 처음부터 겹침
-- [ ] A306 (W2 발견, S) DWI DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓임(코드·출력 덱에서 봄)
-- [ ] A307 (W2 발견, S) DWI BoundaryDistance 공 밖 절점의 *ELEMENT_MASS 가 붙은 요소가 남아도 지워짐(코드·출력 덱에서 봄)
+- [x] A305 (W2 발견, S) 원통 충격체 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면보다 아래로 내려옴(예 r .3/.9·높이 .2 에서 0.0146, 8파이·15파이 예제는 0) — OffsetDistance 보다 크면 평평한 판에서도 처음부터 겹침 → **고침(12-24, 7512a0f9)** — 폭 > 앞 높이일 때만 앞면에 접하는 사분 타원. 8파이·15파이 치수는 바이트 동일
+- [x] A306 (W2 발견, S) DWI DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓임(코드·출력 덱에서 봄) → **고침(12-24, a267d4db)** — z 와 나란하면 N3 을 x 로 옮긴다
+- [x] A307 (W2 발견, S) DWI BoundaryDistance 공 밖 절점의 *ELEMENT_MASS 가 붙은 요소가 남아도 지워짐(코드·출력 덱에서 봄) → **고침(12-24, 93c086f8)** — 지운 요소에만 붙은 질량만 함께 지우고 개수를 알린다
 - [x] A308 (W3 발견) 🔴 거울 TRANSFORM 에서 CID 가 아닌 방향의 부호 — 처방 운동 DOF 8(VID 둘레 돌림)의 SF, *LOAD_NODE 팔로워 DOF 4(M1~M3 법선)·DOF 8(M3 ≤ 0, M1→M2 둘레), *INITIAL_VELOCITY_GENERATION NX = −999(두 절점 축)의 OMEGA 를 안 바꿔 거울상과 반대로 돈다(rc 0, 알림 없음, 재현 /data/koopark/Test_v146/w3/tools/probe_mirror_vid.py) → **고침(12-24, aac38945)** — 처방 운동 DOF ±8 은 SF 부호, 팔로워 DOF 4·8 은 절점 차례(M2·M3 / M1·M2), NX −999 는 OMEGA 부호
 - [x] A309 (W3 발견) 거울이 아닌 변환에서 국부 좌표로 적은 점 — *LOAD_BODY_GENERALIZED XC~ZC(CID 있음)가 배율을 안 따라가고, 원점이 (0,0,0) 인 *DEFINE_COORDINATE_VECTOR 를 쓰면 이동도 안 따라간다(A192·A215 와 같은 종류). *LOAD_BODY_RX~RZ + CID 의 XC~ZC 가 CID 기준인지는 R16 이 적지 않음 → **고침(12-24, ec410465)** — GENERALIZED + CID 의 회전 중심이 배율·이동(_VECTOR 좌표계)을 따라간다. RX~RZ + CID 는 덱 그대로 + 🔴(이동·돌림·배율에도)
 - [x] A310 (W3 발견) CID 0 인 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 은 회전·거울을 안 따라가고 알림도 없음(코드로만 봄) → **고침(12-24, c4e7b0e3)** — V1~V3·PART_MOVE 를 옮긴다. LINEAR_GLOBAL 은 축이 전역 축으로 갈 때만, 아니면 덱 그대로 + 🔴
@@ -413,7 +413,7 @@
 
 ### v147 묶음 (사용자 12-24 「v147 남은 것들 개발 시작하자」 — 개발 승인. 빌드·굽기·배포는 다시 묻는다)
 - [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py) → 네 항목은 **main 에 합침(12-24, 3fb5c6c1)**, 이어서 A323~A327
-- [ ] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py)
+- [x] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py) → A305~A307·A316·A319~A322 **main 에 합침(12-24)**. 남긴 인클루드가 다시 인클루드한 파일의 요소도 보게 이음(A314 의 _pt_kept_files)
 - [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py) → 네 항목은 **main 에 합침(12-24, d6d92e33)**, 이어서 A328~A332
 - [x] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py) → **main 에 합침(12-24, 763e12f2)**. 매뉴얼 04 는 두 KooRemapper 판에 작은 덱 80여 경우를 돌려 확인하고 고쳤다(탐침 /data/koopark/Test_v147/w4/kr). KAM 시험 13개·KCR 시험 통과
 - [ ] 합친 뒤 전체 회귀, v146(f362eb71) 소스와 KMM 출력 대조 → 바뀐 출력 목록을 사용자에게
@@ -421,13 +421,13 @@
 - [x] A281 이어 확인 — 새 판의 `convert hex20` 덱(*ELEMENT_SOLID_H20)을 KMM TRANSFORM·DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 로 넘겨 종료 코드 0, 요소 줄 그대로, 낙하·충격 결과의 절점이 모두 있음. 5229ec13 의 꼴(옵션 없는 카드 3)은 KMM 이 종료 코드 1 로 멈춘다
 - [ ] v147 에 KooRemapper 새 판을 싣는다 — 굽기 전에 그쪽 최신 sha256 을 다시 받는다. 새 이미지가 나오면 포털에도 알린다(운영 안내에 「v146 의 KooRemapper 는 12-22 판」 이라고 적어 둠)
 - [ ] docs/manual/04_KooRemapper 를 새 판에 맞춘다(그쪽 main docs/requests/hwax-portal-cae00-checks-2026-10-30.md §1-29) — matdb `match: "*"` 는 다른 규칙이 안 고른 재질에만(material_assembly.md 54·61·79행의 「뒤 규칙이 덮는다」와 예제), squeeze `swelling` 의 온도 하중·`swelling_time`, boundary `dofx`, ale 의 `ale_parts`·`fsi_pids` 겹침 rc 1(solver_setup.md 323행의 「알려진 결함」), 새로 rc 1 인 꼴, `export_solver`
-- [ ] A316 (메인 발견, 12-24) 시편이 *ELEMENT_SOLID_H20 처럼 KMM 이 원문으로 넘기는 요소뿐이면 DROP_WEIGHT_IMPACT_TEST 가 시편 안쪽 자리에서도 「충격체가 내려오는 길에 시편이 없다(시편 밖)」 ⚠️ 를 내고 예전 높이(모델 맨 위)에 놓는다 — v146 B50 이 읽은 요소만 보기 때문. 옆에 더 높은 파트가 있으면 충격체가 뜬다. 고치거나 글을 「모양을 모르는 요소」 로 바로잡는다
+- [x] A316 (메인 발견, 12-24) 시편이 *ELEMENT_SOLID_H20 처럼 KMM 이 원문으로 넘기는 요소뿐이면 DROP_WEIGHT_IMPACT_TEST 가 시편 안쪽 자리에서도 「충격체가 내려오는 길에 시편이 없다(시편 밖)」 ⚠️ 를 내고 예전 높이(모델 맨 위)에 놓는다 — v146 B50 이 읽은 요소만 보기 때문. 옆에 더 높은 파트가 있으면 충격체가 뜬다. 고치거나 글을 「모양을 모르는 요소」 로 바로잡는다 → **고침(12-24, c72bbbdc)** — 원문 카드의 절점으로 꼴을 짓는다(H20·H27·ORTHO·셸·보 옵션 꼴). 꼴을 모르는 요소가 있으면 ⚠️ 와 함께 모델 맨 위
 - [x] A317 (메인 발견, 12-24) `export_solver` 는 근사·못 옮김이 있으면 rc 3 인데 KCR 은 0 만 성공으로 본다(Runner/CumulativeScenarioRunner.py REMAP 단계·Runner/KooRemapperStep.py). REMAP 뒤는 LS-DYNA 덱을 받으므로 체인에서 쓸 일은 없어 보인다 — 받아 줄지, 체인에서 못 쓴다고 알릴지 정한다 → **막음(12-24, cb4bbb88)** — 다 옮긴 덱이면 rc 0 이라 Abaqus 파일이 다음 단계의 LS-DYNA 덱이 되는 것을 재현했다. 러너가 부르기 전에 단계를 failed 로 끝낸다. rc 3 은 성공으로 받지 않는다
 - [x] A318 (메인 발견, 12-24) Examples/KooRemapper/remap_step/runner_config.template.json(git 에 없는 파일)의 matdb 규칙이 옛 꼴 — `match: "AL7003H"` 는 DB 이름과 똑같아 제목 있는 재질 전부에 걸린다. 5229ec13(v146)은 rc 1 로 멈추고, cf8ec376 은 rc 0 으로 재질 9개 가운데 8개를 AL7003H 로 바꾼다. 매뉴얼의 예는 이미 바른 꼴. `match: "*"` 를 맨 앞에, 나머지를 `match_part: "MIDFRAME"`·`"DISPLAY_OCA"` 로 바꾸면 두 판에서 산출이 같다(kr_cf8ec376/fix.yaml). 파일을 고치고 git 에 넣을지 정한다 → **고침(12-24, 4602d170)** — `*` 를 맨 앞에, 파트 규칙은 match_part 로. 두 KooRemapper 판에서 같은 재질이 나온다. git 에 넣었고 옛 파일 넷은 /data/koopark/Test_v147/w4/remap_step_orig
-- [ ] A319 (W2 발견, 12-24) 🔴 DWI DampingSpring + BoundaryDistance — 원문으로 넘기는 요소(H20 등)와 지운 요소가 함께 쓰는 절점이 *NODE 에서 사라져 H20 이 없는 절점을 가리킨다(rc 0, v146 도 같다)
-- [ ] A320 (W2 발견) 같은 자르기 뒤 지운 절점을 가리키는 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 남는다(알림 없음)
-- [ ] A321 (W2 발견, S) BoundaryDistance 는 원문 요소를 지우거나 강체로 바꾸지 않는데 로그가 알리지 않는다 — 자를 것이 원문 요소뿐이면 「시편 요소가 없어」 라고 틀리게 적는다
-- [ ] A322 (W2 발견, S) DWI 결과 json 의 parts_in_radius 에 원문 요소뿐인 파트가 빠진다(코드로만 봄)
+- [x] A319 (W2 발견, 12-24) 🔴 DWI DampingSpring + BoundaryDistance — 원문으로 넘기는 요소(H20 등)와 지운 요소가 함께 쓰는 절점이 *NODE 에서 사라져 H20 이 없는 절점을 가리킨다(rc 0, v146 도 같다) → **고침(12-24, 31493c61)** — 절점을 남기고 그 경계에도 댐퍼를 단다. 번호를 모르는 요소가 있으면 절점·질량을 모두 남기고 ⚠️
+- [x] A320 (W2 발견) 같은 자르기 뒤 지운 절점을 가리키는 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 남는다(알림 없음) → **고침(12-24, e3e38e3a)** — 카드는 두고 절점을 요소 없이 남기고 ⚠️
+- [x] A321 (W2 발견, S) BoundaryDistance 는 원문 요소를 지우거나 강체로 바꾸지 않는데 로그가 알리지 않는다 — 자를 것이 원문 요소뿐이면 「시편 요소가 없어」 라고 틀리게 적는다 → **고침(12-24, 27dcd7dc)** — 공 밖에 실제로 있을 때 개수·키워드를 알린다(로그만)
+- [x] A322 (W2 발견, S) DWI 결과 json 의 parts_in_radius 에 원문 요소뿐인 파트가 빠진다(코드로만 봄) → **고침(12-24, d53800c6)** — 재현됨. 원문 요소뿐인 파트와 원문 요소 수도 든다
 - [ ] A323 (W1 발견, 12-24) 🔴 거울 TRANSFORM 이 *LOAD_SEGMENT·*SET_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸린다(rc 0, 알림 없음 — 재현함)
 - [ ] A324 (W1 발견) 🔴 *LOAD_NODE_POINT DOF 1~3 의 빈 SF 로 하중이 통째로 사라진다(빈 키워드만, rc 0 — 재현함). A315 와 같은 종류
 - [ ] A325 (W1 발견, S) *LOAD_BODY_VECTOR 의 빈 V 칸이 ValueError(rc 1)
@@ -439,6 +439,8 @@
 - [ ] A331 (W3 발견, S) RIGIDIFY_SMALL_DT 에 적은 요소가 있어도 재질을 못 읽거나 *ExceptPID 파트면 말없이 rc 0(재현함)
 - [ ] A332 (W3 발견, S) 설계 연구(StudyKmmRecipe)가 「KMM 이 유효숫자 4 자리로 써서」 라며 *VarList 값을 거절 — A311 로 까닭이 낡았다. v147 은 글만 고친다. 받는 범위를 넓히는 것은 포털과 정한다
 - v147 의 범위는 A332 까지다(W1·W2·W3 의 첫 보고에서 나온 것까지). 이 뒤에 찾는 것은 적어 두고 v148 로 미룬다
+- [ ] A333 (W2 발견, v148) 🔴 DWI DampingSpring + BoundaryDistance 로 자른 뒤 지운 절점을 여전히 가리키는 다른 원문 카드(알림 없이 rc 0 — 점검 덱으로 확인) — *ELEMENT_DISCRETE(먼저)·_PLOTEL·_SEATBELT_ACCELEROMETER·_BEARING, *SET_NODE·_GENERAL·_COLUMN, *SET_SEGMENT, *LOAD_SEGMENT·*LOAD_NODE_POINT, *DATABASE_HISTORY_NODE(_ID·_LOCAL), *INITIAL_VELOCITY_NODE·*INITIAL_TEMPERATURE_NODE, *BOUNDARY_SPC_NODE_BIRTH_DEATH, *CONSTRAINED_EXTRA_NODES_NODE·_SPOTWELD·_RIVET·_JOINT_SPHERICAL·_LINEAR_GLOBAL, *DEFINE_COORDINATE_NODES·*DEFINE_VECTOR_NODES
+- [ ] A334 (W2 발견, v148) OutsideRigidPart 가 읽은 요소만 보고 파트를 가른다 — 한 파트에 H20 과 읽은 육면체가 섞이면 H20 바로 위를 쳐도 육면체가 강체 파트로 옮겨진다(rc 0, 알림 없음 — 재현 /data/koopark/Test_v147/w2/probe/mixrigid.py)
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
