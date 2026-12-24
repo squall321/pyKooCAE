@@ -15,6 +15,7 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
   [A323] 거울이 *LOAD_SEGMENT·*SET_SEGMENT·*LOAD_BLAST_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸리던 것(알림 없음) → 요소처럼
         차례를 뒤집고, 선분·솔리드 면 번호처럼 못 다루는 꼴은 덱 그대로 + 🔴
   [A324] *LOAD_NODE_POINT 의 빈 SF 를 0 으로 써 하중이 통째로 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(이웃 하중·처방 운동 카드의 빈 SF 도 본다)
+  [A325] *LOAD_BODY_VECTOR 의 빈 V 칸에서 죽던 것 → R16 기본값 0.0
 """
 import random
 import sys
@@ -538,7 +539,7 @@ def a323():
     check("Mirror,XZ 뒤 육면체 여섯 면의 법선이 모두 바깥을 본다", len(out) == 6 and all(x > 0.4 for x in out), out)
 
 
-# ── [A324] ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── [A324]·[A325] ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def node_loads(t):
     """*LOAD_NODE_POINT 줄 → {(NID, DOF, CID): SF}."""
     return {(int(f[0]), int(f[1]), int(f[4])): f[3] for f in (fl(r) for r in rows(t, "*LOAD_NODE_POINT"))}
@@ -576,8 +577,21 @@ def a324():
     check("이웃 카드의 빈 SF 도 0 이 되지 않는다", rc == 0 and all(k in raw or seen[k] and fl(seen[k][-1])[sf[k]] == 1.0 for k in near_kw), seen)
 
 
+def a325():
+    print("[A325] *LOAD_BODY_VECTOR 의 빈 V 칸 — R16 기본값 0.0(예전엔 ValueError, rc 1)")
+    kw = "*LOAD_BODY_VECTOR\n"
+    vec = lambda t: [(fl(a)[1], fl(b)[:3]) for a, b in zip(*[iter(rows(t, "*LOAD_BODY_VECTOR"))] * 2)]   # noqa: E731 — (SF, V)
+    deck = R.cube_deck(CURVE + kw + f10(1, 2.0) + f10("", "", 1.0) + kw + f10(1, 3.0) + "       1.0\n" + kw + f10(1, 4.0) + ",0.5,\n" + kw + f10(1, 5.0) + f10(1.0, 2.0, 3.0))
+    for line, want in (("Translation,1,0,0", [(2.0, [0, 0, 1]), (3.0, [1, 0, 0]), (4.0, [0, 0.5, 0]), (5.0, [1, 2, 3])]),
+                       ("Mirror,XY", [(2.0, [0, 0, -1]), (3.0, [1, 0, 0]), (4.0, [0, 0.5, 0]), (5.0, [1, 2, -3])]),
+                       ("Rotation,0,0,90", [(2.0, [0, 0, 1]), (3.0, [0, 1, 0]), (4.0, [-0.5, 0, 0]), (5.0, [-2, 1, 3])])):
+        d, rc, log = R.run("a325", {"model.k": deck}, trans(line))
+        got = vec(R.read(d, "model_trans.k")) if rc == 0 else None
+        check(f"{line}: 빈 V 는 0 으로 읽는다", rc == 0 and len(got) == 4 and all(a[0] == b[0] and near(a[1], b[1]) for a, b in zip(got, want)), (rc, got, log[-200:]))
+
+
 SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315), ("A323", a323),
-            ("A324", a324)]
+            ("A324", a324), ("A325", a325)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

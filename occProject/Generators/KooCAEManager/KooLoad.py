@@ -1023,9 +1023,9 @@ class KooLoadManager:
                 load = self.CreateLoadBodyRZ(lcid, sf, lciddr, xc, yc, zc, cid) 
             elif dynaLoad[0] == "*LOAD_BODY_VECTOR": 
                 parameters = dynaLoad[2] 
-                fx = float(parameters[0])
-                fy = float(parameters[1])
-                fz = float(parameters[2])
+                fx = KooDynaFloat(parameters[0])   # 빈 칸은 R16 기본값 0.0 — 예전엔 ValueError 로 죽었다(미룬 일 A325)
+                fy = KooDynaFloat(parameters[1])
+                fz = KooDynaFloat(parameters[2])
                 load = self.CreateLoadBodyVector(lcid, sf, lciddr, xc, yc, zc, cid, fx, fy, fz)
                 
         if dynaLoad[0] == "*LOAD_NODE_POINT":
