@@ -1,0 +1,46 @@
+{
+  "project": {
+    "name": "REMAP_EXAMPLE",
+    "model_file": "@DIR@/model.k",
+    "output_dir": "@DIR@/output",
+    "index_file": "@DIR@/output/simulation_index.json"
+  },
+  "scenario": {
+    "id": "remap_s1",
+    "name": "remap_matdb_example",
+    "type": "cumulative",
+    "total_steps": 1,
+    "doe_count": 1,
+    "steps": [
+      {
+        "step": 1,
+        "mode": "REMAP",
+        "condition": "remap",
+        "params": {
+          "op": "matdb",
+          "config": {
+            "materials": [
+              {"match": "*"},
+              {"match_part": "MIDFRAME", "match": "AL7003H", "mat_type": "MAT_PIECEWISE_LINEAR_PLASTICITY"},
+              {"match_part": "DISPLAY_OCA", "match": "OCA Rigid Standard", "mat_type": "MAT_VISCOELASTIC"}
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "execution": {
+    "checkpoint_file": "@DIR@/output/checkpoint.json",
+    "timeout_per_step_seconds": 600,
+    "timeout_koomeshmodifier_seconds": 600,
+    "retry_on_failure": false,
+    "max_retries": 0
+  },
+  "environment": {
+    "koomeshmodifier_path": "/bin/true",
+    "kooremapper_path": "/opt/kooremapper/bin/KooRemapper",
+    "apptainer_sif": "@SIF@",
+    "apptainer_bind": "@DIR@:@DIR@",
+    "apptainer_tmpdir": "@DIR@/output/tmp"
+  }
+}
