@@ -16,6 +16,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
         차례를 뒤집고, 선분·솔리드 면 번호처럼 못 다루는 꼴은 덱 그대로 + 🔴
   [A324] *LOAD_NODE_POINT 의 빈 SF 를 0 으로 써 하중이 통째로 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(이웃 하중·처방 운동 카드의 빈 SF 도 본다)
   [A325] *LOAD_BODY_VECTOR 의 빈 V 칸에서 죽던 것 → R16 기본값 0.0
+  [A326] 전역(CID 0)으로 적은 *CONSTRAINED_LINEAR(_LOCAL)·*DEFINE_PLANE·*CONSTRAINED_COORDINATE 가 안 따라가던 것(알림 없음) → 식·점·축을 옮긴다.
+        CID 칸을 지닌 나머지 카드의 CID 0 과 거울에서 돌림 방향이 절점 차례로 서는 관절은 덱 그대로 + 🔴
   [A327] 거울의 🔴 목록이 _ID 꼴(ID 줄은 키워드에 한 장)과 *ELEMENT_BEAM_SCALAR·_SCALR 의 CID 칸을 엉뚱한 자리에서 읽던 것
 """
 import random
@@ -592,10 +594,182 @@ def a325():
         check(f"{line}: 빈 V 는 0 으로 읽는다", rc == 0 and len(got) == 4 and all(a[0] == b[0] and near(a[1], b[1]) for a, b in zip(got, want)), (rc, got, log[-200:]))
 
 
-# ── [A327] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── [A326] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def lin_text(kw, eqs, cid=None):
+    return "".join(f"*{kw}\n" + f10(i) + "".join(f10(*((n, d, c) if cid is None else (n, d, g[0] if g else cid, c))) for n, d, c, *g in e) for i, e in eqs.items())
+
+
+def lin_read(t):
+    """*CONSTRAINED_LINEAR(옛 이름 — 전역)·_LOCAL → {(키워드, LCID): [(절점, 종류 u 변위·r 돌림·v 전압, 전역으로 편 축, 계수)]}."""
+    fr, out = T.solve_csys(t)[0], {}
+    for kw, k in (("CONSTRAINED_LINEAR", 0), ("CONSTRAINED_LINEAR_LOCAL", 1)):
+        for _, rr in R.kw_blocks(t, "*" + kw):
+            out[(kw, int(fl(rr[0])[0]))] = e = []
+            for f in map(fl, rr[1:]):
+                d, cid = int(f[1]), int(f[2]) if k else 0
+                e.append((int(f[0]), "v" if d > 6 else "r" if d > 3 else "u", (0, 0, 0) if d > 6 else (fr[cid][1] if cid else T.DIAG(1, 1, 1))[(d - 1) % 3], f[2 + k]))
+    return out
+
+
+def lin_same(e0, e1, Q, s):
+    """임의의 변위·돌림·전압 마당과 그것을 모델과 같이 옮긴 마당(u' = s·Q·u, θ' = det(Q)·Q·θ)에서 두 식의 남은 값이 늘 같은 비인가(eq_same 과 같은 뜻, CID 도)."""
+    rng, ratio = random.Random(326), []
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b))   # noqa: E731
+    for _ in range(12):
+        f0 = {n: {"u": [rng.uniform(-1, 1) for _ in range(3)], "r": [rng.uniform(-1, 1) for _ in range(3)], "v": rng.uniform(-1, 1)} for n in (1, 2, 3)}
+        f1 = {n: {"u": [s * x for x in T.mul(Q, f["u"])], "r": [det(Q) * x for x in T.mul(Q, f["r"])], "v": f["v"]} for n, f in f0.items()}
+        res = [sum(c * (f[n]["v"] if k == "v" else dot(ax, f[n][k])) for n, k, ax, c in e) for e, f in ((e0, f0), (e1, f1))]
+        ratio.append(res[1] / res[0])
+    return len(e0) == len(e1) and abs(ratio[0]) > 1e-9 and max(abs(r / ratio[0] - 1) for r in ratio) < 1e-5
+
+
+MIX326 = {6: [(1, 3, 1.0, 0), (2, 1, -1.0, 7)], 7: [(1, 1, 1.0, 0), (2, 2, 2.0, 7), (3, 5, 0.75, 7), (3, 6, -0.5, 0)]}   # CID 0 과 7 이 섞인 식
+PLANE326 = ("*DEFINE_PLANE\n" + f10(5, 1.0, 2.0, 3.0, 2.0, 2.5, 3.0, 0) + f10(1.0, 3.0, 3.5) + f10(6, 1.0, 2.0, 3.0, 2.0, 2.5, 3.0, 7) + f10(1.0, 3.0, 3.5)
+            + "*DEFINE_PLANE_TITLE\nplane 1 2 3\n" + f10(8, -1.0, 0.5, 0.0, 0.25, 0.0, 1.0) + f10(0.0, 0.0, 2.0) + "*DEFINE_PLANE\n9,1.,0.,0.,0.,1.,0.\n0.,0.,1.\n")
+IDIR = {1: (0, (0,)), 2: (0, (1,)), 3: (0, (2,)), 11: (1, (0,)), 12: (1, (1,)), 13: (1, (2,)), 14: (1, (0, 1)), 15: (1, (1, 2)), 16: (1, (0, 2)), 17: (1, (0, 1, 2))}
+COORD326 = ("*CONSTRAINED_COORDINATE\n" + "".join(f10(i, 1, sg * d, 0.25, 0.5, 0.75) for i, (d, sg) in enumerate(((d, 1 if k % 2 else -1) for k, d in enumerate(IDIR)), 1))
+            + "*CONSTRAINED_COORDINATE_LOCAL\n" + f10(21, -1, -13, 0.25, 0.5, 0.75, 7) + f10(22, 1, 2, 1.25, 0.5, 0.75, 0))
+
+
+def physics326(t):
+    """점들(전역으로 편 것)과 구속 축({ID: (돌림인가, 축마다의 절댓값 벡터 묶음, IDIR 부호)})."""
+    fr, pts, axes = T.solve_csys(t)[0], {}, {}
+    put = lambda key, cid, p: pts.__setitem__(key, ("x", list(p) if not cid else [fr[cid][0][i] + sum(p[k] * fr[cid][1][k][i] for k in range(3)) for i in range(3)]))   # noqa: E731
+    num = lambda r: [float(x or 0) for x in (r.split(",") + [""] * 8)[:8]] if "," in r else fl(r)   # noqa: E731
+    for kw, title in (("*DEFINE_PLANE", 0), ("*DEFINE_PLANE_TITLE", 1)):
+        for _, rr in R.kw_blocks(t, kw):
+            for k in range(title, len(rr), 2 + title):
+                a, b = num(rr[k]), num(rr[k + 1])
+                for i, p in enumerate((a[1:4], a[4:7], b[0:3])):
+                    put(("plane", int(a[0]), i), int(a[7]), p)
+    for r in rows(t, "*CONSTRAINED_COORDINATE") + rows(t, "*CONSTRAINED_COORDINATE_LOCAL"):
+        f = fl(r)
+        put(("coord", int(f[0])), int(f[6]), f[3:6])
+        rot, ks = IDIR[abs(int(f[2]))]
+        ax = fr[int(f[6])][1] if f[6] else T.DIAG(1, 1, 1)
+        axes[int(f[0])] = (rot, sorted([round(abs(x), 4) + 0.0 for x in ax[k]] for k in ks), f[2] > 0)
+    return pts, axes
+
+
+# 옮기지 않고 알리는 카드(CID 0 = 전역) — 이름: (CID 로 지은 글, 어긋나는 변환: p 모든 변환·l 이동 말고·d 회전·거울·축마다 다른 배율)
+TELL326 = {
+    "CONSTRAINED_LOCAL": (lambda c: f10(3, 7, 1, 0.5, 0.0, 0.0, c), "p"), "CONSTRAINED_LOCAL_ID": (lambda c: f10(9, "wall") + f10(3, 7, 1, 0.5, 0.0, 0.0, c), "p"),
+    "CONTROL_FORMING_PRE_BENDING_LOCAL": (lambda c: f10(1, -10.0, 1.0, 0, 0, 0.5, 0, 0) + f10(c), "p"),
+    "DEFINE_CONTACT_VOLUME": (lambda c: f10(1, c, 0, 0.5, 0, 0) + f10(0, 1, 0, 1, 0, 1), "p"),
+    "DEFINE_DE_INJECTION": (lambda c: f10(1, 1, 0.5, 0, 0, 1, 1, c) + f10(1.0, 0.1, 0.1, 0, 0, 1.0) + f10(0), "p"),
+    "DEFINE_FORMING_BLANKMESH": (lambda c: f10(1, 0.1, 1.0, 1.0, 0, 1, c) + f10(1, 1, 1, 0.5), "p"),
+    "DEFINE_REGION": (lambda c: f10(1, "region") + f10(0, c, 0) + f10(0, 1, 0, 1, 0, 1), "p"),
+    "DEFINE_SPH_ACTIVE_REGION": (lambda c: f10(1, 0, 0, 1, 0, c, 0) + f10(0, 0, 0, 1, 1, 1) + f10(-1, -1, -1, 2, 2, 2), "p"),
+    "DEFINE_SPH_INJECTION_SIMPLIFIED": (lambda c: f10(1, 1.0, 1.0, 0.1, 0, c, 0) + f10(0.5, 0, 0, 0, 0, 1.0), "p"),
+    "ELEMENT_BEARING": (lambda c: f10(1, 1, 1, c, 2, c, 8) + f10(1, 0.3, 1, 0.3), "d"),
+    "ELEMENT_INERTIA": (lambda c: "%8d%8d%8d\n" % (91, 1, 7) + f10(1, 0, 0, 2, 0, 3, 1) + "%8d%8d%8d\n" % (92, 2, c) + f10(1, 0.1, 0, 2, 0, 3, 1), "d"),
+    "ELEMENT_INERTIA_OFFSET": (lambda c: "%8d%8d%8d\n" % (93, 1, 7) + f10(1, 0, 0, 2, 0, 3, 1) + f10(0.1) + "%8d%8d%8d\n" % (94, 2, c) + f10(1, 0, 0, 2, 0, 3, 1) + f10(0.1), "l"),
+    "FREQUENCY_DOMAIN_RANDOM_VIBRATION": (lambda c: f10(1, 5, 0, 100, 0) + f10(0.01) + f10(1, 0, 0, 0, 1, 1, 1) + f10() + f10(0, 0, 3, 1, 0, 0, 0, c), "d"),
+    "INITIAL_VOLUME_FRACTION_GEOMETRY": (lambda c: f10(1, 1, 1, 3) + f10(5, 0, 2) + f10(0, 0, 0, 1, 1, 1, c), "p"),
+    "INTERFACE_LINKING_NODE_SET_LOCAL": (lambda c: f10(1, 1) + f10(c, 0, 0, 0), "d"),
+    "LOAD_NURBS_SHELL": (lambda c: f10(1, 1, 1.0, 0, 0, "TRACT", "RS") + f10(c, 0, 0, 1.0) + f10(0, 0, 1, 1), "d"),
+    "LOAD_SEISMIC_SSI_NODE": (lambda c: f10(1, 1, 1, 1) + f10(1.0, c), "d"), "LOAD_SEISMIC_SSI_POINT": (lambda c: f10(1, 0.5, 0, 0, 1, 1, 1) + f10(1.0, c), "p"),
+    "PERTURBATION_NODE": (lambda c: f10(1, 1, 0.1, 3, 0, c) + f10(1.0, 5.0), "p"),
+    "ALE_STRUCTURED_MESH": (lambda c: f10(1, 1) + f10(1, 1, 1, 0, c), "p"),
+    "COSIM_FMI_INTERFACE": (lambda c: f10("EXP", "NSET", 1, "FX", 0, 1.0, c), "d"),
+    "SENSOR_DEFINE_FORCE": (lambda c: f10(1, "SPC", 1, "Z", 7) + f10(2, "SPC", 1, "Z", c), "d"),
+    "SENSOR_DEFINE_FORCE_UPDATE": (lambda c: f10(3, "SPC", 1, "X", 7) + f10(0, 1) + f10(4, "SPC", 1, "X", c) + f10(0, 1), "d"),
+    "LOAD_MOTION_NODE": (lambda c: f10(1, 1, 1, 1.0, c, 2, 5, c), "d")}
 BEAM326 = "%8d%8d%8d%8d%8d\n%16.3f%16.3f%16d%16d%16d\n"   # 요소 줄 + SCALAR·SCALR 카드(두 칸씩 — R16 19-9)
 
 
+def a326():
+    print("[A326] 전역(CID 0)으로 적은 나머지 카드 — 식·점은 옮기고, 못 옮기는 카드와 절점 차례로 도는 관절은 알린다")
+    lin = lin_text("CONSTRAINED_LINEAR", {10 + k: e for k, e in EQS.items()}) + lin_text("CONSTRAINED_LINEAR_LOCAL", {20 + k: e for k, e in EQS.items() if k < 5}, 0) \
+        + lin_text("CONSTRAINED_LINEAR_LOCAL", MIX326, 0)
+    deck = R.cube_deck(BASE310 + CS310 + lin + PLANE326 + COORD326)
+    e0, (p0, a0) = lin_read(deck), physics326(deck)
+    turns = [("돌림 z 90°", ("Rotation,0,0,90",), T.rot(0, 0, 90), 1.0, (0, 0, 0)), ("돌림 x 90°·y 180°", ("Rotation,90,180,0",), T.rot(90, 180, 0), 1.0, (0, 0, 0)),
+             ("돌림 z 90°·거울 XZ·배율 2", ("Rotation,0,0,90", "Mirror,XZ", "Scale,2,2,2"), T.matmul(T.DIAG(1, -1, 1), T.rot(0, 0, 90)), 2.0, (0, 0, 0))]
+    for label, lines, Q, s, b in MIRRORS + MOVES + turns:
+        d, rc, log = R.run("a326", {"model.k": deck}, trans(*lines))
+        t = R.read(d, "model_trans.k")
+        e1, (p1, a1), mono = lin_read(t), physics326(t), all(sum(abs(x) > 1e-9 for x in r) == 1 for r in Q)
+        stuck = " ".join(l for l in log.splitlines() if "🔴" in l and "한 카드로 옮길 수 없어" in l)
+        red = " ".join(l for l in log.splitlines() if "🔴" in l and "부호를 바꾸지 못했다" in l)
+        skip7 = det(Q) < 0   # 거울에서 CID 7 로 적은 성분·점의 부호는 A292 가 🔴 로 알린다
+        bad = [k for k in e0 if not (skip7 and k[1] in MIX326) and not lin_same(e0[k], e1.get(k, []), Q, s)]
+        if mono:
+            check(f"{label}: 선형 구속 {len(e0)}식이 같은 구속이다(CID 0·7 이 섞인 식도)", rc == 0 and set(e1) == set(e0) and not bad and "CONSTRAINED_LINEAR" not in stuck, f"{bad} {stuck}")
+        else:   # 전압 식 15 만 방향이 없다
+            check(f"{label}: 선형 구속은 덱 그대로 + 🔴(전압만 쓰는 식은 말하지 않는다)", rc == 0 and all(rows(t, k) == rows(deck, k) for k in ("*CONSTRAINED_LINEAR", "*CONSTRAINED_LINEAR_LOCAL"))
+                  and "*CONSTRAINED_LINEAR(LCID 11, 12, 13, 14 " in stuck and "*CONSTRAINED_LINEAR_LOCAL(LCID 21, 22, 23, 24, 6, 7 " in stuck, stuck)
+        # 국부 좌표(CID 7)의 점은 좌표계를 따라간다 — 배율(길이)과 거울(부호)은 이 항목의 몫이 아니다
+        keep = {k: v for k, v in p0.items() if not (k[:2] in (("plane", 6), ("coord", 21)) and (skip7 or s != 1.0)) and (mono or k[0] != "coord" or k[1] == 21)}
+        bad = judge(keep, {k: v for k, v in p1.items() if k in keep}, Q, s, b)
+        check(f"  *DEFINE_PLANE·*CONSTRAINED_COORDINATE 의 점 {len(keep)}개가 모델과 같이 간다", not bad, bad)
+        if mono:
+            want = {i: (rot, sorted([round(abs(x), 4) + 0.0 for x in T.mul(Q, v)] for v in vs), sg) for i, (rot, vs, sg) in a0.items()}
+            check("  구속 축(IDIR)도 같이 간다 · 🔴 없음", want == a1 and "CONSTRAINED_COORDINATE" not in stuck, (want, a1, stuck))
+        else:   # 셋 다 묶는 17 은 어떤 돌림에도 맞다
+            check("  IDIR 이 전역 축으로 가지 않는 점은 카드째 덱 그대로 + 🔴(셋 다 묶는 17 은 옮긴다)", "*CONSTRAINED_COORDINATE(ID 1, 2, 3, 4, 5, 6, 7, 8, 9 " in stuck
+                  and [r for r in rows(t, "*CONSTRAINED_COORDINATE")][:9] == rows(deck, "*CONSTRAINED_COORDINATE")[:9]
+                  and not judge({0: p0[("coord", 10)]}, {0: p1[("coord", 10)]}, Q, s, b), stuck)
+        if skip7:
+            check("  거울 — CID 7 로 적은 것은 예전처럼 🔴(CID 7)", all(f"*{k}(CID 7" in red for k in ("CONSTRAINED_LINEAR_LOCAL", "DEFINE_PLANE", "CONSTRAINED_COORDINATE_LOCAL")), red)
+    d, rc, log = R.run("a326h", {"model.k": deck}, trans("Rotation,0,0,90"))
+    t = R.read(d, "model_trans.k")
+    check("손셈: z 90° — ux1 − uz2(CID 7) 은 uy1 이 되고 CID 7 항은 덱 그대로", [r.split() for r in rows(t, "*CONSTRAINED_LINEAR_LOCAL")][-5:] ==
+          [["7"], ["1", "2", "0", "1.0"], ["2", "2", "7", "2.0"], ["3", "5", "7", "0.75"], ["3", "6", "0", "-0.5"]], rows(t, "*CONSTRAINED_LINEAR_LOCAL")[-5:])
+    d, rc, log = R.run("a326n", {"model.k": deck}, trans("Scale,2,1,1"))
+    t = R.read(d, "model_trans.k")
+    stuck = " ".join(l for l in log.splitlines() if "🔴" in l)
+    check("Scale,2,1,1: 점은 x 만 두 배, 한 축 식은 그대로 맞고 축·CID 가 섞인 식은 🔴", rc == 0 and near(physics326(t)[0][("plane", 5, 1)][1], [4.0, 2.5, 3.0])
+          and near(physics326(t)[0][("coord", 9)][1], [0.5, 0.5, 0.75]) and "*CONSTRAINED_LINEAR(LCID 12, 13, 14 " in stuck and "*CONSTRAINED_LINEAR_LOCAL(LCID 22, 23, 24, 6, 7 " in stuck, stuck)
+    # R16 의 세 칸(NID DOF COEF)보다 많이 적힌 카드는 뜻을 정하지 않는다
+    old = "*CONSTRAINED_LINEAR\n" + f10(2) + f10(1, 0, 0, 1, 0, 0, 0, 1.0) + f10(2, 0, 0, 1, 0, 0, 0, -1.0)
+    d, rc, log = R.run("a326o", {"model.k": R.cube_deck(old)}, trans("Rotation,0,0,90"))
+    check("*CONSTRAINED_LINEAR 에 칸이 셋보다 많으면 덱 그대로 + 🔴", rc == 0 and any("🔴" in l and "*CONSTRAINED_LINEAR(" in l for l in log.splitlines())
+          and rows(R.read(d, "model_trans.k"), "*CONSTRAINED_LINEAR") == rows("*KEYWORD\n" + old + "*END\n", "*CONSTRAINED_LINEAR"), log[-300:])
+
+    def said(log):
+        line = " ".join(l for l in log.splitlines() if "🔴" in l and "한 카드로 옮길 수 없어" in l)
+        return {k for k in [*TELL326, "ELEMENT_BEAM_SCALAR", "ELEMENT_BEAM_SCALR"] if re.search(rf"\*{k}\([^;]*CID 0 — ", line)}
+    text = lambda c: "".join("*" + k + "\n" + fn(c) for k, (fn, _) in TELL326.items()) + "".join(   # noqa: E731
+        f"*ELEMENT_BEAM_{k}\n" + BEAM326 % (e, 9, 1, 2, 0, 1.0, 1.0, 7, a, b) + BEAM326 % (e + 1, 9, 1, 2, 0, 1.0, 1.0, c, a, b) for k, e, a, b in (("SCALAR", 71, 1, 1), ("SCALR", 73, 7, 1)))
+    kinds = {**{k: v for k, (_, v) in TELL326.items()}, "ELEMENT_BEAM_SCALAR": "d", "ELEMENT_BEAM_SCALR": "d"}
+    zero, seven = R.cube_deck(BASE310 + CS310 + text(0)), R.cube_deck(BASE310 + CS310 + text(7))
+    for lines, see in ((("Translation,1,2,3",), "p"), (("Scale,2,2,2",), "pl"), (("Rotation,10,20,30",), "pld"), (("Mirror,YZ",), "pld"), (("Mirror,YZ", "Mirror,XY"), "pld"), (("Scale,2,1,1",), "pld")):
+        d, rc, log = R.run("a326t", {"model.k": zero}, trans(*lines))
+        t, got = R.read(d, "model_trans.k"), said(log)
+        want = {k for k, v in kinds.items() if v in see}
+        check(f"{'·'.join(lines)}: CID 0 카드 {len(want)}종을 🔴 로 알리고 덱 그대로 쓴다", rc == 0 and got == want and all(rows(t, "*" + k) == rows(zero, "*" + k) for k in kinds),
+              f"rc={rc} 더 {got - want} 덜 {want - got} 글 {[k for k in kinds if rows(t, '*' + k) != rows(zero, '*' + k)]}")
+        d, rc, log = R.run("a326s", {"model.k": seven}, trans(*lines))
+        check("  CID 를 적은 같은 카드에는 그 알림이 없다", rc == 0 and not said(log), said(log))
+    # 좌표로 읽는 DOF2 1~3 은 평행 이동에도 어긋난다 / CID 0 이 전역 값이 아니거나(다른 좌표계를 쓴다·없다) 전역 성분이 없는 카드는 조용하다
+    for name, card, line, tell in (("*LOAD_MOTION_NODE DOF2 3(좌표)", "*LOAD_MOTION_NODE\n" + f10(1, 1, 1, 1.0, 0, 2, 3, 0), "Translation,1,2,3", True),
+                                   ("*LOAD_MOTION_NODE CID1 7·CID2 0", "*LOAD_MOTION_NODE\n" + f10(1, 1, 1, 1.0, 7, 2, 5, 0), "Rotation,0,0,90", True),
+                                   ("*LOAD_NURBS_SHELL PRESS", "*LOAD_NURBS_SHELL\n" + f10(1, 1, 1.0, 0, 0, "PRESS", "RS") + f10(0, 0, 1, 1), "Rotation,0,0,90", False),
+                                   ("*SENSOR_DEFINE_FORCE VID 5(벡터가 따라간다)", "*SENSOR_DEFINE_FORCE\n" + f10(1, "SPC", 1, 5), "Rotation,0,0,90", False),
+                                   ("*BOUNDARY_SPH_NOSLIP VID 5", "*BOUNDARY_SPH_NOSLIP\n" + f10(1, 0, 0, 5, 1), "Rotation,0,0,90", False),
+                                   ("*CONSTRAINED_JOINT_STIFFNESS CIDB 0(= CIDA)", "*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED\n" + f10(1, 1, 1, 7, 0) + f10(1, 1, 1), "Rotation,0,0,90", False),
+                                   ("*DEFINE_DE_INJECT_SHAPE(CID 칸이 없다)", "*DEFINE_DE_INJECT_SHAPE\n" + f10(1, 0, 1), "Rotation,0,0,90", False),
+                                   ("*ALE_STRUCTURED_MESH NID0 1 이동", "*ALE_STRUCTURED_MESH\n" + f10(1, 1) + f10(1, 1, 1, 1, 0), "Translation,1,2,3", False),
+                                   ("*ALE_STRUCTURED_MESH NID0 1 돌림", "*ALE_STRUCTURED_MESH\n" + f10(1, 1) + f10(1, 1, 1, 1, 0), "Rotation,0,0,90", True)):
+        d, rc, log = R.run("a326q", {"model.k": R.cube_deck(BASE310 + CS310 + card)}, trans(line))
+        kw = card.split("\n")[0]
+        check(f"{line} {name}: {'🔴' if tell else '조용하다'}", rc == 0 and any("🔴" in l and kw + "(" in l for l in log.splitlines()) == tell, log[-300:])
+    # 절점 차례로 도는 방향이 서는 관절·각도 압력 — 거울에서만 알린다(R16 10-64 PARM·10-68 나선각·그림 10-26, 33-118)
+    joint = lambda *par: f10(1, 2, 3, 4, 5, 6) + f10(*par)   # noqa: E731
+    js = {"CONSTRAINED_JOINT_ROTATIONAL_MOTOR": (joint("", 1, 0), True), "CONSTRAINED_JOINT_SCREW_ID": (f10(5, "screw") + joint(0.5), True), "CONSTRAINED_JOINT_RACK_AND_PINION": (joint(0.5), True),
+          "CONSTRAINED_JOINT_GEARS": (joint(2.0, 0, 0, 1.0, 20.0), True), "CONSTRAINED_JOINT_GEARS_ID": (f10(6, "spur") + joint(2.0, 0, 0, 1.0), False),
+          "CONSTRAINED_JOINT_TRANSLATIONAL_MOTOR": (joint("", 1, 0), False), "CONSTRAINED_JOINT_REVOLUTE": (f10(1, 2, 3, 4), False), "CONSTRAINED_JOINT_PULLEY": (joint(2.0), False),
+          "LOAD_SEGMENT_SET_ANGLE": (f10(1, 1, 1, 1.0) + f10(1, 2, 3, 4), True)}
+    deck = R.cube_deck(BASE310 + "".join("*" + k + "\n" + c for k, (c, _) in js.items()))
+    for lines, mirror in ((("Mirror,XY",), True), (("Rotation,10,20,30",), False), (("Mirror,YZ", "Mirror,XY"), False)):
+        d, rc, log = R.run("a326j", {"model.k": deck}, trans(*lines))
+        red = " ".join(l for l in log.splitlines() if "🔴" in l)
+        got = {k for k in js if f"*{k}(" in red}
+        check(f"{'·'.join(lines)}: 돌림 방향이 절점 차례로 서는 관절은 {'거울에서 🔴' if mirror else '조용하다'}", rc == 0 and got == ({k for k, (_, x) in js.items() if x} if mirror else set()), red)
+
+
+# ── [A327] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 def a327():
     print("[A327] 거울의 🔴 목록이 _ID 꼴의 CID 칸을 읽는 자리 — ID 줄은 키워드에 한 장이다(R16 33-112·33-119)")
     two = lambda c: f10(3, 1, 1.0) + f10(c, 0, 0, 1.0)                      # noqa: E731 — SSID LCID SF / CID V
@@ -611,11 +785,11 @@ def a327():
     for kw, a in (("ELEMENT_BEAM_SCALAR", 3), ("ELEMENT_BEAM_SCALR", 7)):
         d, rc, log = R.run("a327b", {"model.k": R.cube_deck(CS310 + f"*{kw}\n" + BEAM326 % (71, 9, 1, 2, 0, 1.0, 1.0, 0, 3 if a == 3 else 0, 3) + BEAM326 % (72, 9, 1, 2, 0, 1.0, 1.0, 7, a, 3))},
                            trans("Mirror,YZ"))
-        check(f"*{kw}: CID 7", rc == 0 and ids(log, kw) == {7}, (ids(log, kw), log[-300:]))
+        check(f"*{kw}: 요소 72 의 CID 7 과 요소 71 의 CID 0(전역 — A326)만 읽는다", rc == 0 and ids(log, kw) == {0, 7}, (ids(log, kw), log[-300:]))
 
 
 SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315), ("A323", a323),
-            ("A324", a324), ("A325", a325), ("A327", a327)]
+            ("A324", a324), ("A325", a325), ("A326", a326), ("A327", a327)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}
