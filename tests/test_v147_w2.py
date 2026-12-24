@@ -8,6 +8,7 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
          맨 위에 놓았다 → 원문 요소의 꼴도 높이 계산에 넣는다. 꼴을 모르는 요소가 남으면 시편 밖이라 하지 않고 그렇다고 알리며 예전 높이로 둔다
   [A305] 원통 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면(평탄부)보다 아래로 내려와 처음부터 겹쳤다 → 앞면에서 자란다(사분 타원)
   [A306] DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓였다 → 축 밖에 놓는다
+  [A307] BoundaryDistance 공 밖 절점의 질량 요소가 그 절점에 붙은 요소가 남아도 지워졌다 → 남은 요소가 쓰는 절점의 질량은 남긴다
 """
 import collections
 import itertools
@@ -378,9 +379,60 @@ def a306():
         check(f"[A306] ({x}, {y}): 나란하지 않은 댐퍼의 N3 은 예전 자리 그대로", bool(same) and max(same) < 1e-6, max(same, default=None))
 
 
+# ── [A307] 질량 요소 ──────────────────────────────────────────────────────────────────────────────────────────────
+def masses(t):
+    """{(키워드, EID): [(절점·셋, 질량)]}"""
+    out = {}
+    for kw in ("*ELEMENT_MASS", "*ELEMENT_MASS_NODE_SET"):
+        for h, rows in R.kw_blocks(t, kw):
+            w = R.width(h, R.deck_i10(t))
+            for r in rows:
+                out.setdefault((kw, int(r[:w])), []).append((int(r[w:2 * w]), float(r[2 * w:2 * w + 16])))
+    return out
+
+
+def a307():
+    print("[A307] BoundaryDistance — 남은 시편 요소가 쓰는 절점의 질량은 남는다(3×3 판, 가운데, 공 0.6: 구석 요소 넷만 잘린다)")
+    m = lambda e, n, v, p=1: f"{e:8d}{n:8d}{v:16.6e}{p:8d}\n"   # noqa: E731
+    keep, gone = set(range(1, 17)) - {1, 4, 13, 16}, {1, 4, 13, 16}
+    extra = ("*ELEMENT_MASS\n" + "".join(m(100 + n, n, n * 1e-6) for n in range(1, 17)) + m(200, 2, 5e-6) + m(200, 1, 7e-6)   # 같은 EID 두 줄(2 는 남는 절점, 1 은 잘린 절점)
+             + "*ELEMENT_MASS_NODE_SET\n" + m(300, 21, 9e-6) + m(301, 22, 8e-6)
+             + "*SET_NODE_LIST\n" + f10(21) + f10(6, 7, 10, 11) + "*SET_NODE_LIST\n" + f10(22) + f10(1, 4))
+    deck = C.PLATE.replace("*END\n", extra + "*END\n")
+    for mode in ("DampingSpring", "OutsideRigidElement", "OutsideRigidPart"):
+        rc, log, ts = W.dwi("a307", deck, 1.5, 1.5, (W.DAMP if mode == "DampingSpring" else "") + "BoundaryDistance,0.6\n", mode=mode)
+        t = ts[0] if ts else ""
+        got = masses(t)
+        one = {n for (kw, e), v in got.items() if kw == "*ELEMENT_MASS" and 100 < e < 120 for n, _ in v}
+        val = all(abs(x - n * 1e-6) < 1e-12 for (kw, e), v in got.items() if kw == "*ELEMENT_MASS" and 100 < e < 120 for n, x in v)
+        els = {n for _, v in W.bodies(t).items() for n in v}
+        cut = mode == "DampingSpring"
+        check(f"[A307] {mode}: 남은 요소가 쓰는 절점의 질량 {'12개가 그대로, 잘린 구석 넷만 빠진다' if cut else '16개가 모두 그대로다'}",
+              rc == 0 and val and one == (keep if cut else keep | gone) and keep <= els, f"rc {rc} {sorted(one)} " + log[-300:])
+        check(f"[A307] {mode}: 같은 EID 로 적은 질량(절점 2 — 남은 요소)도 남는다", (2, 5e-6) in got.get(("*ELEMENT_MASS", 200), []), got.get(("*ELEMENT_MASS", 200)))
+        check(f"[A307] {mode}: 절점 셋 질량 — 남은 절점의 셋(6·7·10·11)은 남는다{', 잘린 구석만의 셋은 빠진다' if cut else ''}",
+              ("*ELEMENT_MASS_NODE_SET", 300) in got and (("*ELEMENT_MASS_NODE_SET", 301) in got) != cut, sorted(k for k in got if k[0].endswith("SET")))
+        nd = R.nodes(t)
+        check(f"[A307] {mode}: 질량이 가리키는 절점은 모두 *NODE 에 있다", bool(nd) and all(n in nd for k, v in got.items() if k[0] == "*ELEMENT_MASS" for n, _ in v), "")
+    # 자르지 않은 판(공 1.2) — 구석 질량만 공 밖이다. 예전엔 질량만 지우고 「시편 요소를 지웠다」 고 했다
+    rc, log, ts = W.dwi("a307_uncut", deck, 1.5, 1.5, W.DAMP + "BoundaryDistance,1.2\n")
+    got = masses(ts[0]) if ts else {}
+    tot = sum(x for v in got.values() for _, x in v)
+    check("[A307] 자르지 않는 공(1.2): 전체 질량 그대로(1.65e-4), 「아무것도 지우지 않았다」", rc == 0 and abs(tot - (136e-6 + 12e-6 + 17e-6)) < 1e-10
+          and "아무것도 지우지 않았다" in log, f"rc {rc} {tot} " + "\n".join(x for x in log.splitlines() if "DampingSpring" in x))
+    # 충격점 둘 — 둘째 자리에서도 자기 자리의 질량만 빠진다
+    rc, log, ts = W.dwi("a307_two", deck, "1.5,0.5", "1.5,0.5", W.DAMP + "BoundaryDistance,0.6\n")
+    ok = []
+    for t in ts:
+        els = {n for _, v in W.bodies(t).items() for n in v}
+        one = {n for (kw, e), v in masses(t).items() if kw == "*ELEMENT_MASS" and 100 < e < 120 for n, _ in v}
+        ok.append(one == els & set(range(1, 17)))
+    check("[A307] 충격점 둘: 덱마다 남은 요소가 쓰는 절점의 질량만 있다", rc == 0 and ok == [True, True], f"rc {rc} {ok}")
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306)):
+    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307)):
         if not only or name in only:
             fn()
     print()

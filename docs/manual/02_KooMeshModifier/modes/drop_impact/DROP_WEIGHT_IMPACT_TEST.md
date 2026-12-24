@@ -214,6 +214,9 @@ OffsetDistance,0.00001
   예전 결과와 맞추려면 `YoungsModulusDamper` 를 대략 로그에 적힌 예전 개수/지금 개수 배로 준다(예전 개수에는 자르지 않은 둘레 것도 들어 있다).
   보의 방향 절점 N3 은 보 가운데에서 z 로 길이의 절반을 옮긴 자리다. 댐퍼가 z 와 나란하면(충격점 바로 아래 절점) x 로 옮긴다(2026-12-24, 미룬 일 A306 — 예전엔 N1 과 같은
   자리에 놓여 R16 `*ELEMENT_BEAM` 의 r-s 면을 정하지 못했다).
+- **자른 시편의 질량 요소(2026-12-24, 미룬 일 A307)**: `*ELEMENT_MASS`·`*ELEMENT_MASS_NODE_SET` 은 그 절점이 모두 지운 요소에만 붙어 있을 때만 함께 지우고 개수를 알린다. 예전엔 질량
+  절점이 공 밖이면 붙은 요소가 남아도 지웠고, 절점 셋 질량은 공 안이어도 모두 지워 전체 질량이 줄었다. 그 밖의 질량 카드(`*ELEMENT_INERTIA`·`*ELEMENT_MASS_PART`·
+  `*ELEMENT_MASS_MATRIX`)는 원문 그대로 남는다 — `_MASS_PART` 의 질량은 남은 요소가 나눠 갖고, 지운 절점을 가리키는 `_INERTIA`·`_MASS_MATRIX` 카드는 손으로 지워야 한다.
 - **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **g 단위계 판정**: 낙하속도 환산의 g 는 `Gravity` 키 > 모델 재질 밀도 판정(ton-mm-s → 9810, kg-m-s → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 9810)을 쓴다 — kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것(2026-09-17 `b77f95d7`, 도움말 `--help units`).
 - `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1389-1430`).

@@ -5898,6 +5898,7 @@ class KooDynaAdvancedModification:
             removedNodeList = {}
             
             if stressWaveDistance != 0.0:
+                from KooCAEManager.KooElement import point_rows
                 nodeSetInside = self.dynaImporter.nodeSetManager.CreateNodeSetwithNodes("BoundaryNodes", 0.0,0.0,0.0,0.0,"MECH",0, [])
                 nodeSetFixed = self.dynaImporter.nodeSetManager.CreateNodeSetwithNodes("BoundaryFixNodes", 0.0,0.0,0.0,0.0,"MECH",0, [])
                 spcBoundary = self.dynaImporter.boundaryNodeManager.CreateBoundarySPCNodeSet(nodeSetFixed,0,1,1,1,1,1,1,"SPC_BottomFix")          
@@ -5930,6 +5931,26 @@ class KooDynaAdvancedModification:
                               for part_elems in ([v.values() for v in removedElemList.values()],
                                                  [self.dynaImporter.partManager.parts[pid].elementManager.elements.values() for pid in removedElemList]))
                 boundaryNodes = list({n.id: n for n in boundaryNodes if n.id in gone and n.id in kept}.values())
+
+                # 질량은 지운 요소에만 붙은 것만 함께 지운다 — 질량 요소는 절점 하나짜리라 공 밖이면 붙은 요소가 남아도 지워져 전체 질량이 줄었고,
+                # 절점 셋 질량(*ELEMENT_MASS_NODE_SET)은 절점을 들고 있지 않아 공 안이어도 지워졌다(미룬 일 A307). 원문으로 넘기는 요소는 자르지
+                # 않으니 남은 요소다. 절점 셋을 못 찾으면 남긴다
+                lost = gone - kept - {nid for e in self._dwiRaw for nid in e.ids}
+                nodeSets = self.dynaImporter.nodeSetManager.nodeSets
+                for pid, elems in removedElemList.items():
+                    back = {}
+                    for eid, e in elems.items():
+                        if e.type in ("POINT", "POINT_NSET"):
+                            nids = [[n.id for n in x.nodes] if x.type == "POINT" else list(nodeSets[x.nsid].nodes) if x.nsid in nodeSets else []
+                                    for x in point_rows(e)]
+                            if not all(ns and lost.issuperset(ns) for ns in nids):
+                                back[eid] = e
+                    self.dynaImporter.partManager.parts[pid].elementManager.AddElements(back)
+                    for eid in back:
+                        del elems[eid]
+                n_mass = sum(len(point_rows(e)) for elems in removedElemList.values() for e in elems.values() if e.type in ("POINT", "POINT_NSET"))
+                if n_mass:
+                    print(f"  DWI DampingSpring: 지운 시편 요소에만 붙은 질량 요소 {n_mass}개도 함께 지웠다")
 
                 # 바깥 요소를 다 지운 뒤, 남은 요소 어디에도 안 쓰이는 후보 절점만 공용 절점표에서 지운다 — 파트마다 절점표를
                 # 통째로 바꿔 시편 파트가 둘 이상이면 시편 절점이 *NODE 에서 사라졌다(리뷰 G). 복원 루프는 지운 것만 되돌린다
