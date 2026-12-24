@@ -838,7 +838,7 @@ class ODBCADManager():
                             compManID = len(self.componentManager)+1
                             print("Start to import component: ", compName)
                             isTop = False
-                            if "top" in file_name:
+                            if "top" in file_name.split("/layers/")[-1]:   # 층 이름만 — 스텝 이름은 자유다(steps/laptop, 미룬 일 A300)
                                 isTop = True
                             sumThickness = 0.0
                             for thickness in self.thicknessODBFile[ith]:
@@ -873,7 +873,7 @@ class ODBCADManager():
                             compManID = len(self.componentManager)+1                          
                             print("Start to import component: ", compName)
                             isTop = False
-                            if "top" in file_name:
+                            if "top" in file_name.split("/layers/")[-1]:   # 층 이름만 — 스텝 이름은 자유다(steps/laptop, 미룬 일 A300)
                                 isTop = True                        
                             sumThickness = 0.0
                             for thickness in self.thicknessODBFile[ith]:

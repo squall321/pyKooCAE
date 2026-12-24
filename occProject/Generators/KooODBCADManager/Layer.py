@@ -316,6 +316,14 @@ class Layer:
             raise
             
 
+def board_steps(names):
+    """판을 읽을 스텝 폴더 — pcb·mentor 가 있으면 예전처럼 그것만, 없으면 layers/<층>/features 를 가진 스텝 모두.
+    ODB++ 의 스텝 이름은 자유라 예전엔 이름이 다르면 층을 하나도 못 읽고 IndexError 로 끝났다(미룬 일 A300)."""
+    if any(n.startswith(("steps/pcb/", "steps/mentor/")) for n in names):
+        return ["pcb", "mentor"]
+    return sorted({n.split("/")[1] for n in names if n.startswith("steps/") and "/layers/" in n and n.endswith("/features")})
+
+
 class PrintedCircuitBoard():
     def __init__(self):
         self.features = []
@@ -503,6 +511,14 @@ class PrintedCircuitBoard():
                     contents = " ".join(contents)
                     contents = contents.replace("\r","")
                     self.ImportMatrix(contents)
+            steps = board_steps(zip_file.namelist())
+            if steps != ["pcb", "mentor"]:
+                if len(steps) != 1:
+                    print("🔴 ODB++ 꾸러미에서 보드 스텝을 정하지 못했다 — {w}. steps/pcb·steps/mentor 가 없으면 층(steps/<스텝>/layers/<층>/features)을 가진 스텝이 "
+                          "하나여야 한다. 보드인 스텝의 폴더 이름을 pcb 로 바꿀 것 (종료 코드 1)".format(
+                              w="층을 가진 스텝이 여럿이다: " + ", ".join(steps) if steps else "층을 가진 스텝이 steps/ 에 없다"))
+                    sys.exit(1)
+                print("Board step : steps/" + steps[0])
             for file_name in zip_file.namelist():                 
                 with zip_file.open(file_name, 'r') as file:                    
                     
@@ -517,7 +533,7 @@ class PrintedCircuitBoard():
                         contents = contents.replace("\r","")
                         self.ImportMatrix(contents)
                     el'''
-                    if "steps/pcb/profile" in file_name or "steps/mentor/profile" in file_name:
+                    if any("steps/" + s + "/profile" in file_name for s in steps):
                         file.close()
                         print("Import profile data...")
                         for curFeature in self.features:
@@ -531,13 +547,14 @@ class PrintedCircuitBoard():
                         pass 
 
                     elif "features" in file_name:                        
-                        if "steps/pcb/layers/" in file_name or "steps/mentor/layers/" in file_name:
+                        if any("steps/" + s + "/layers/" in file_name for s in steps):
                             pass
                         else:
                             continue
                         #print("File Name : ", file_name)
-                        layerName = file_name.replace("steps/pcb/layers/","")
-                        layerName = layerName.replace("steps/mentor/layers/","")
+                        layerName = file_name
+                        for s in steps:
+                            layerName = layerName.replace("steps/" + s + "/layers/","")
                         layerName = layerName.replace("/features","")
                         #print("Layer Name : ", layerName)
                         for curLayer in self.layers:
