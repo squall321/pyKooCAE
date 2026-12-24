@@ -20,7 +20,7 @@ _HEAD_LIST = {   # 카드 1 의 번호 칸 + 나머지 줄 모두 여덟 번호(
     "IGA_1D_BREP": {0: I}, "IGA_2D_BREP": {0: I}, "IGA_FACE_UVW": {0: I, 1: I, 2: I}, "IGA_FACE_XYZ": {0: I, 1: I, 3: I, 4: I},
     "IGA_VOLUME_XYZ": {0: I, 1: I, 2: I, 3: I, 4: I}}
 _ONE = {   # 한 장 카드
-    "IGA_EDGE_UVW": {0: I, 1: I, 2: I}, "IGA_POINT_UVW": {0: I, 1: N}, "IGA_SHELL": {0: I, 1: P, 4: I, 5: E},
+    "IGA_EDGE_UVW": {0: I, 1: I, 2: I}, "IGA_POINT_UVW": {0: I, 1: N}, "IGA_SHELL": {0: I, 1: P, 4: I, 6: E},
     "IGA_SOLID": {0: I, 1: P, 5: I}, "IGA_INTEGRATION_SHELL_REDUCE": {0: I}, "IGA_INTEGRATION_SOLID_REDUCE": {0: I},
     "IGA_TIED_EDGE_TO_EDGE": {}}
 _EACH = {"IGA_EDGE_XYZ": {0: I, 1: I, 3: I, 4: I, 5: I}}   # 줄마다 한 정의

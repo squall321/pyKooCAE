@@ -247,7 +247,7 @@ def iga_shell(p, b, x0=0.0, n0=1, tag="sh", idfne=0, irid="0", ref=str, mat=True
     t += f10(*[10.0 * k for k in range(8)]) + f10(80.0)
     if mat:
         t += "*MAT_ELASTIC\n" + f10(r(p), "7.85E-09", 200000.0, 0.3)
-    t += "*IGA_SHELL\n" + f10(r(b + 2), r(p), 1.0, 1.0, r(b + 4), r(idfne) if idfne else 0)
+    t += "*IGA_SHELL\n" + f10(r(b + 2), r(p), 1.0, 1.0, r(b + 4), "", r(idfne) if idfne else 0)
     t += "*IGA_FACE_XYZ\n" + f10(r(b + 2), r(b + 1), 0, r(b + 60), 0) + f10(r(b + 3))
     t += "*IGA_1D_BREP\n" + f10(r(b + 3)) + "$ 고리\n" + f10(*[r(b + 20 + k) for k in range(4)])
     t += "*IGA_2D_NURBS_XYZ\n" + f10(r(b + 1), 2, 2, 1, 1) + f10(0, 1) + f20(0.0, 0.0, 1.0, 1.0) + f20(0.0, 1.0) + "".join(f20(*q, 1.0) for q in pts)
@@ -493,7 +493,7 @@ def test_a225():
     check("[A225] 기준 덱에만 — 종료 0, 가져온 패치에도 먹는다고 ⚠️", rc == 0 and "*IGA_TIED_EDGE_TO_EDGE 는 모델의 모든 IGA 패치에" in log, f"rc={rc} " + log[-400:])
     d, rc, log, t = imo("idfne1", {"base.k": fe, "imp.k": K + iga_shell(1, 1, idfne=1000) + "*END\n"})
     sh = [x[1] for x in iga_lines(t) if x[0] == "*IGA_SHELL"]
-    check("[A225] IDFNE 1000(가져온 덱에만) — 기준 덱 요소 1개 뒤로(1001)", rc == 0 and len(sh) == 1 and R.ints(sh[0].replace("1.0", "  1"), 10)[5] == 1001, str(sh))
+    check("[A225] IDFNE 1000(가져온 덱에만) — 기준 덱 요소 1개 뒤로(1001)", rc == 0 and len(sh) == 1 and R.ints(sh[0].replace("1.0", "  1"), 10)[6] == 1001, str(sh))
 
     # 7. IGA 단면 _TITLE — 제목 줄은 번호로 보지 않는다(제목의 &글 도)
     d, rc, log, t = imo("title", {"base.k": base, "imp.k": K + iga_shell(1, 1, tag="tt", title=True) + "*END\n"})
