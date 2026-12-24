@@ -5994,6 +5994,8 @@ class KooDynaAdvancedModification:
                     x3 = x1 + dirR[0]*offsetDampingDistance*0.5
                     y3 = y1 + dirR[1]*offsetDampingDistance*0.5
                     z3 = z1 + dirR[2]*offsetDampingDistance*0.5 + 0.5*offsetDampingDistance
+                    if math.hypot(dirR[0], dirR[1]) < 1e-4:   # 방향이 z 와 나란하면 z 로 옮긴 N3 은 보 축 위(N1 과 같은 자리)라 r-s 면을 못 정한다
+                        x3, z3 = x3 + 0.5*offsetDampingDistance, z1 + dirR[2]*offsetDampingDistance*0.5   # x 로 옮긴다(R16 *ELEMENT_BEAM, 미룬 일 A306)
 
                     node2 = nodeMan.CreateNode(x2, y2, z2)
                     node3 = nodeMan.CreateNode(x3, y3, z3)

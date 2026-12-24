@@ -212,6 +212,8 @@ OffsetDistance,0.00001
   겹쳤다. 댐퍼 하나의 단면은 사용자가 적은 `DimensionDamper` 그대로다 — 겹친 수는 요소 나눔에서 나온 우연이라 단면에 옮겨 싣지 않는다. 이름은 댐퍼지만 감쇠 상수가 없는
   탄성 보라 하나의 축 강성은 k = E·폭·높이/길이, 경계 합은 (절점 수)·k 다. 예: 3×3 셸 판 가운데·공 0.6·E 1000·0.1×0.1×1.0 이면 k = 10, 12절점 합 120(예전 20개 합 200),
   예전 결과와 맞추려면 `YoungsModulusDamper` 를 대략 로그에 적힌 예전 개수/지금 개수 배로 준다(예전 개수에는 자르지 않은 둘레 것도 들어 있다).
+  보의 방향 절점 N3 은 보 가운데에서 z 로 길이의 절반을 옮긴 자리다. 댐퍼가 z 와 나란하면(충격점 바로 아래 절점) x 로 옮긴다(2026-12-24, 미룬 일 A306 — 예전엔 N1 과 같은
+  자리에 놓여 R16 `*ELEMENT_BEAM` 의 r-s 면을 정하지 못했다).
 - **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **g 단위계 판정**: 낙하속도 환산의 g 는 `Gravity` 키 > 모델 재질 밀도 판정(ton-mm-s → 9810, kg-m-s → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 9810)을 쓴다 — kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것(2026-09-17 `b77f95d7`, 도움말 `--help units`).
 - `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1389-1430`).

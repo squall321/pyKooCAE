@@ -7,6 +7,7 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
   [A316] 시편이 *ELEMENT_SOLID_H20 처럼 KMM 이 원문으로 넘기는 요소면 DWI 가 「내려오는 길에 시편이 없다(시편 밖)」 는 틀린 ⚠️ 를 내고 충격체를 모델
          맨 위에 놓았다 → 원문 요소의 꼴도 높이 계산에 넣는다. 꼴을 모르는 요소가 남으면 시편 밖이라 하지 않고 그렇다고 알리며 예전 높이로 둔다
   [A305] 원통 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면(평탄부)보다 아래로 내려와 처음부터 겹쳤다 → 앞면에서 자란다(사분 타원)
+  [A306] DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓였다 → 축 밖에 놓는다
 """
 import collections
 import itertools
@@ -342,9 +343,44 @@ def a305():
           and abs(low - (2 - (0.2 - 0.2 * math.sqrt(0.75)) + 0.05)) < 1e-6, f"rc {rc} {low} " + log[-300:])
 
 
+# ── [A306] 댐퍼 방향 절점 ─────────────────────────────────────────────────────────────────────────────────────────
+def block3(n, nz, dx=1.0, dz=1.0):
+    """육면체 n×n×nz 덱 — 윗면 z = nz·dz."""
+    nid = lambda i, j, k: k * (n + 1) ** 2 + j * (n + 1) + i + 1   # noqa: E731
+    pts = {nid(i, j, k): (i * dx, j * dx, k * dz) for k in range(nz + 1) for j in range(n + 1) for i in range(n + 1)}
+    q = ((0, 0), (1, 0), (1, 1), (0, 1))
+    rows = "".join(row([k * n * n + j * n + i + 1, 1] + [nid(i + a, j + b, k + c) for c in (0, 1) for a, b in q])
+                   for k in range(nz) for j in range(n) for i in range(n))
+    return "*KEYWORD\n*CONTROL_TERMINATION\n" + f10(0.001) + R.node_block(pts) + "*ELEMENT_SOLID\n" + rows + R.part(1) + R.SOLID1 + R.ELASTIC + "*END\n"
+
+
+def a306():
+    print("[A306] DampingSpring 댐퍼 보의 방향 절점 N3 은 보 축 밖에 있다(R16 *ELEMENT_BEAM — N1·N2·N3 의 평면이 r-s 면을 정한다)")
+    L = 1.0
+    for x, y, n_axis in ((2.0, 2.0, 1), (2.3, 1.7, 0)):
+        deck = block3(4, 4)
+        rc, log, ts = W.dwi("a306", deck, x, y, f"DimensionDamper,0.1,0.2,{L}\nYoungsModulusDamper,1000\nBoundaryDistance,1.4\n")
+        t = ts[0] if ts else ""
+        nd, b = R.nodes(t), [v[0][1][:3] for e, v in sorted(R.elements(t, "*ELEMENT_BEAM").items()) if e > 0]
+        c = np.array([x, y, 4.0])
+        sin, same, axis = [], [], 0
+        for n1, n2, n3 in b:
+            p1, p2, p3 = (np.array(nd[k]) for k in (n1, n2, n3))
+            u, v = p2 - p1, p3 - p1
+            sin.append(np.linalg.norm(np.cross(u, v)) / max(np.linalg.norm(u) * np.linalg.norm(v), 1e-30))   # N3 이 N1 과 겹치면 0
+            dirv = (p1 - c) / np.linalg.norm(p1 - c)
+            if math.hypot(dirv[0], dirv[1]) < 1e-9:
+                axis += 1
+            else:   # z 와 나란하지 않은 댐퍼 — 예전 자리(가운데 + 0.5·L·z) 그대로
+                same.append(np.abs(p3 - (p1 + 0.5 * L * dirv + np.array([0, 0, 0.5 * L]))).max())
+        check(f"[A306] 충격 위치 ({x}, {y}): 댐퍼 {len(b)}개, 바로 아래(방향 −z) {axis}개 — 모두 N3 이 축 밖(sin > 0.05)",
+              rc == 0 and len(b) > 4 and axis == n_axis and min(sin) > 0.05, f"rc {rc} {len(b)} {axis} 가장 작은 sin {min(sin, default=None)} " + log[-300:])
+        check(f"[A306] ({x}, {y}): 나란하지 않은 댐퍼의 N3 은 예전 자리 그대로", bool(same) and max(same) < 1e-6, max(same, default=None))
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316), ("a305", a305)):
+    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306)):
         if not only or name in only:
             fn()
     print()
