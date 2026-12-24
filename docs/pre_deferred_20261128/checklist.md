@@ -411,7 +411,12 @@
 - [x] v146 빌드 뒤 — 새 모듈 KooInitialTensor·KooImpactorPlacement(함수 안에서 불러옴)·StudyReadyDeck 이 컴파일본에 들었는지 실행으로 확인: `KMM_BIN=<실행 파일> tests/test_v146_w2.py`·`test_v146_w3.py`, StudyReadyDeck 은 `KCR_BIN=<실행 파일> tests/test_design_study_ready_deck.py`, 로그인 노드 꼴(호스트에 KooRemapper 없음)은 컴파일본 `study tick` 을 새 SIF 로 한 바퀴 → 컴파일본과 SIF 둘 다에서 통과(로그인 노드 꼴은 /data/koopark/Pre_v146/login_study.py)
 - [x] v146 배포(12-24, main f362eb71, KooRemapper 5229ec13) — 빌드 01:06 UTC rc 0(1시간 54분, 최저 가용 13.15 GB) · 컴파일본 시험 75개 rc 0 · 그 가운데 여덟 시험은 일부 항목을 건너뜀(일곱은 소스 함수를 바로 부르는 항목, e1 은 옛 판 대조 — SIF 판정에서 v143 SIF 로 돌려 통과) · SIF ecb990a8 판정 통과(pba 1건은 apptainer 의 「fuse2fs not found」 안내를 시험이 결함으로 읽은 것 — 판정기를 고쳐 다시 돌려 통과), v145 는 아는 불량 넷(w2·w3·pba·login)에서 실패 · 헤드 교체 01:41 UTC(백업 _backup_20261224_014156 = v145 a33febcf) · tar SmartTwinPreprocessor_20261224_v146 9b0d6695 · Drive 01:48 UTC(원격 sha256 같음, 별칭 = v146)·메일 보냄. 계산 노드는 꺼져 있어 안 바꿈. LS-DYNA·실제 Slurm 으로는 안 돌림(라이선스). 다음 판은 /data/koopark/Pre_v146 를 베껴 OLD=ecb990a8 로 시작
 
-### v147 묶음 (아직 시작 안 함 — 개발·빌드·배포는 사용자에게 묻는다)
+### v147 묶음 (사용자 12-24 「v147 남은 것들 개발 시작하자」 — 개발 승인. 빌드·굽기·배포는 다시 묻는다)
+- [ ] W1 KMM 좌표 변환 — A308·A309·A310·A315(가지 v147-w1, tests/test_v147_w1.py)
+- [ ] W2 KMM 충격 — A305·A306·A307·A316(가지 v147-w2, tests/test_v147_w2.py)
+- [ ] W3 KMM 값·번호 — A311·A312·A313·A314(가지 v147-w3, tests/test_v147_w3.py)
+- [ ] W4 KAM·KCR·예제·매뉴얼 — A300·A317·A318·04_KooRemapper(가지 v147-w4, tests/test_v147_w4.py)
+- [ ] 합친 뒤 전체 회귀, v146(f362eb71) 소스와 KMM 출력 대조 → 바뀐 출력 목록을 사용자에게
 - [x] KooRemapper 새 판 미리 보기(12-24 알림, 바이너리 cf8ec376 · 코드 2c5e0b45) — 바이너리 사본·기록 /data/koopark/Test_v147/kr_cf8ec376. KooRemapper 를 부르는 시험 11개(remap_chain·kooremapper_chain_config·design_study pkrl2·pkrl4·ready_deck·tick·kcr_endtime_presim·pre_deferred c1·c13·c14·v1) 통과, 우리 IGA 예제 넷은 앞 판과 결과가 같다(포털이 봐 달라고 한 REMAP 설정 확인). 정수로 읽는 설정 칸 이름 108개는 앞 판과 같다(_KR_INT_KEYS 에 더할 것 없음). 판정 r4 는 8/9 — 갈린 bom_merge_deck 은 merge 의 열팽창 계수 고침(1.0 → 1.167e-5) 때문이라 v147 판정에는 기대값을 새로 잰 사본을 쓴다(새 값이 맞다는 것은 KooRemapper 쪽이 손셈으로 확인: 부피가 같은 세 층 1.2e-5·0·2.3e-5 의 평균)
 - [x] A281 이어 확인 — 새 판의 `convert hex20` 덱(*ELEMENT_SOLID_H20)을 KMM TRANSFORM·DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 로 넘겨 종료 코드 0, 요소 줄 그대로, 낙하·충격 결과의 절점이 모두 있음. 5229ec13 의 꼴(옵션 없는 카드 3)은 KMM 이 종료 코드 1 로 멈춘다
 - [ ] v147 에 KooRemapper 새 판을 싣는다 — 굽기 전에 그쪽 최신 sha256 을 다시 받는다. 새 이미지가 나오면 포털에도 알린다(운영 안내에 「v146 의 KooRemapper 는 12-22 판」 이라고 적어 둠)
