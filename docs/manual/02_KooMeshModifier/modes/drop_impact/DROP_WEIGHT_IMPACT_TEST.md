@@ -219,7 +219,9 @@ OffsetDistance,0.00001
   거기 붙은 질량 요소를 모두 남기고 ⚠️ 로 알린다. 그 요소와 맞닿은 경계에는 댐퍼가 없다.
 - **자른 시편의 질량 요소(2026-12-24, 미룬 일 A307)**: `*ELEMENT_MASS`·`*ELEMENT_MASS_NODE_SET` 은 그 절점이 모두 지운 요소에만 붙어 있을 때만 함께 지우고 개수를 알린다. 예전엔 질량
   절점이 공 밖이면 붙은 요소가 남아도 지웠고, 절점 셋 질량은 공 안이어도 모두 지워 전체 질량이 줄었다. 그 밖의 질량 카드(`*ELEMENT_INERTIA`·`*ELEMENT_MASS_PART`·
-  `*ELEMENT_MASS_MATRIX`)는 원문 그대로 남는다 — `_MASS_PART` 의 질량은 남은 요소가 나눠 갖고, 지운 절점을 가리키는 `_INERTIA`·`_MASS_MATRIX` 카드는 손으로 지워야 한다.
+  `*ELEMENT_MASS_MATRIX`)는 원문 그대로 남는다 — `_MASS_PART` 의 질량은 남은 요소가 나눠 갖고, `_INERTIA`·`_MASS_MATRIX` 가 지운 요소의 절점에 있으면 그 절점을 요소 없이 남기고
+  ⚠️ 로 알린다(미룬 일 A320 — 예전엔 절점만 지워 카드가 없는 절점을 가리켰다). 지운 부분에 붙은 카드면 덱에서 뺀다 — 요소가 없는 절점이라 카드의
+  관성만으로 관성 텐서가 양정치여야 한다(R16 `*ELEMENT_INERTIA` Remark 2 — 질량만 적은 카드는 그렇지 않다).
 - **3단 실린더(7값 Dimension)의 `GenerationMode=Part`(byPart)**: 2026-11-30 `6dcaade6`(미룬 일 A26)부터 된다 — 가운데 단 파트·재질·TIED 둘·초기 속도를 다른 두 경로와 같게 만든다. 그 전엔 `NotImplementedError` 였다 (`KooDynaAdvancedModification.DropWeightImpactTestbyPart`).
 - **g 단위계 판정**: 낙하속도 환산의 g 는 `Gravity` 키 > 모델 재질 밀도 판정(ton-mm-s → 9810, kg-m-s → 9.81)이고, 둘 다 안 되면 WARNING 뒤 옛 추정(`Height>100` 이면 9810)을 쓴다 — kg-mm-ms·g-cm-s 모델은 `Gravity` 를 꼭 줄 것(2026-09-17 `b77f95d7`, 도움말 `--help units`).
 - `LocationX/Y`, `Height`, `InitialVelocityX/Y/Z` 는 인덱스 매칭 리스트이므로 길이가 일치해야 함(파서가 길이 검증은 하지 않음 — `KooMeshModifier.py:1389-1430`).

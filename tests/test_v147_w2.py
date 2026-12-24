@@ -11,6 +11,7 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
   [A307] BoundaryDistance 공 밖 절점의 질량 요소가 그 절점에 붙은 요소가 남아도 지워졌다 → 남은 요소가 쓰는 절점의 질량은 남긴다
   [A319] DampingSpring 이 시편을 자를 때 원문 요소(H20 등)와 지운 요소가 함께 쓰는 절점이 *NODE 에서 사라지고 그 경계에 댐퍼가 없었다 → 원문
          요소는 남은 요소다. 절점 번호를 모르는 요소가 있으면 지운 요소의 절점을 남기고 알린다
+  [A320] 자른 뒤 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 *NODE 에 없는 절점을 가리켰다 → 그 절점을 요소 없이 남기고 알린다
 """
 import collections
 import itertools
@@ -502,9 +503,40 @@ def a319():
     check("[A319] 못 읽는 카드가 있어도 자르지 않으면(공 9) 절점 알림이 없다", rc == 0 and not warns(log, "BoundaryDistance"), warns(log))
 
 
+# ── [A320] 원문 관성·질량 행렬 카드 ───────────────────────────────────────────────────────────────────────────────
+def a320():
+    print("[A320] 지운 절점을 가리키는 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX — 그 절점을 요소 없이 남기고 알린다(3×3 판, 공 0.6: 구석 1·4·13·16 이 잘린다)")
+    num = lambda w, *v: "".join(f"{x:{w}.3e}" for x in v) + "\n"   # noqa: E731
+    mat = lambda w: num(w, 1e-6, 0, 1e-6, 0, 0, 1e-6, 0) + "\n" + num(w, 1e-9, 0, 0, 0, 0, 0, 1e-9)   # noqa: E731 — 가운데 카드는 빈 줄(모두 0)
+    ine = lambda w: num(w, 1e-6, 0, 0, 1e-6, 0, 1e-6, 3e-6)   # noqa: E731
+    cases = (("*ELEMENT_INERTIA", "*ELEMENT_INERTIA\n" + row([501, 1, 0]) + ine(10) + row([502, 6, 0]) + ine(10), {1}),
+             ("*ELEMENT_INERTIA %(10칸)", "*ELEMENT_INERTIA %\n" + row([501, 6, 0], 10) + ine(10) + row([502, 4, 0], 10) + ine(10), {4}),
+             ("*ELEMENT_INERTIA +(20칸)", "*ELEMENT_INERTIA +\n" + row([501, 13, 0], 20) + ine(20), {13}),
+             ("*ELEMENT_INERTIA(쉼표)", "*ELEMENT_INERTIA\n501,16,0\n1e-6,0,0,1e-6,0,1e-6,3e-6\n", {16}),
+             ("*ELEMENT_INERTIA_OFFSET", "*ELEMENT_INERTIA_OFFSET\n" + row([501, 1, 0]) + ine(10) + "\n" + row([502, 16, 0]) + ine(10) + num(10, .1, 0, 0), {1, 16}),
+             ("*ELEMENT_MASS_MATRIX", "*ELEMENT_MASS_MATRIX\n" + row([503, 13, 0]) + mat(10) + row([504, 4, 0]) + mat(10), {4, 13}),
+             ("*ELEMENT_MASS_MATRIX_NODE_SET", "*ELEMENT_MASS_MATRIX_NODE_SET\n" + row([503, 21, 0]) + mat(10) + "*SET_NODE_LIST\n" + f10(21) + f10(1, 6), {1}),
+             ("가리키는 카드 없음", "", set()),
+             ("남은 절점만 가리킨다", "*ELEMENT_INERTIA\n" + row([501, 6, 0]) + ine(10), set()))
+    for name, extra, keep in cases:
+        rc, log, ts = W.dwi("a320", C.PLATE.replace("*END\n", extra + "*END\n"), 1.5, 1.5, W.DAMP + "BoundaryDistance,0.6\n")
+        t = ts[0] if ts else ""
+        gone = set(range(1, 17)) - set(R.nodes(t))
+        kw = extra.split("\n")[0].split()[0] if extra else ""
+        same = not kw or R.kw_blocks(t, kw) and R.kw_blocks(t, kw)[0][1] == R.kw_blocks(extra, kw)[0][1]
+        said = warns(log, "BoundaryDistance", "요소 없는 절점")
+        check(f"[A320] {name}: 카드는 그대로, 구석 넷 가운데 {sorted(keep) or '아무것도'} 만 *NODE 에 남{'고 ⚠️' if keep else '는다(알림 없음)'}",
+              rc == 0 and bool(ts) and gone == {1, 4, 13, 16} - keep and same and bool(said) == bool(keep)
+              and all(f"{n}" in said[0] for n in keep) and (not keep or "SET" in kw or kw.replace("_OFFSET", "") in said[0]), f"rc {rc} {gone} {said} " + log[-200:])
+    # 읽지 못하는 카드 — 어느 절점인지 모르니 모두 남기고 알린다
+    rc, log, ts = W.dwi("a320_bad", C.PLATE.replace("*END\n", "*ELEMENT_INERTIA\n     501     abc       0\n" + ine(10) + "*END\n"), 1.5, 1.5, W.DAMP + "BoundaryDistance,0.6\n")
+    check("[A320] 읽지 못하는 관성 카드: 구석 절점 넷이 모두 남고 이름으로 알린다", rc == 0 and bool(ts) and set(range(1, 17)) <= set(R.nodes(ts[0]))
+          and warns(log, "*ELEMENT_INERTIA", "읽지 못하는"), f"rc {rc} {warns(log)}")
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319)):
+    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319), ("a320", a320)):
         if not only or name in only:
             fn()
     print()

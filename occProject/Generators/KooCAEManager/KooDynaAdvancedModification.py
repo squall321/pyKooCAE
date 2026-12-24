@@ -5262,8 +5262,10 @@ class KooDynaAdvancedModification:
     def _DwiSpecimenTop(self):
         """충격체를 놓을 높이를 셈할 시편 꼴 — 이 DWI 가 만드는 파트는 빼고, 요소를 자르거나 강체로 바꾸기 전 것을 한 번 모은다(미룬 일 B50).
         KMM 이 해석하지 않고 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)의 꼴도 넣는다. 꼴을 모르는 요소가 남으면 알린다(미룬 일 A316)."""
-        from KooCAEManager.KooImpactorPlacement import SpecimenTop, raw_element_shapes
+        from KooCAEManager.KooImpactorPlacement import SpecimenTop, raw_element_shapes, raw_mass_nodes
         self._dwiRaw, self._dwiUnknown, self._dwiBlind = raw_element_shapes(self.dynaImporter)
+        self._dwiMassIds, bad = raw_mass_nodes(self.dynaImporter)
+        self._dwiBlind += bad
         if self._dwiUnknown:
             print(f"  ⚠️ DWI: KMM 이 꼴을 모르는 요소({', '.join('*' + k for k in self._dwiUnknown)})가 덱에 있다 — 충격체가 어디에 처음 닿는지 셈할 수 "
                   f"없어 예전처럼 모델 맨 위(*NODE 절점 기준) 위에 놓는다. 그 요소와 겹치거나 떠 있지 않은지 확인할 것")
@@ -5967,8 +5969,8 @@ class KooDynaAdvancedModification:
                                 for n in (x.nodes or [])}
                 usedNodeIds |= {nid for e in self._dwiRaw for nid in e.refs}   # 원문으로 넘기는 요소(보의 N3 까지, 미룬 일 A319)
                 # 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 등)가 가리키는 절점도 남긴다 — 예전엔 지워 그 카드가
-                # *NODE 에 없는 절점을 가리켰다(남은 결함 A25). 요소 없는 절점으로 남기고 알린다
-                refNodeIds = self._NodeIDsReferencedOutsideElements()
+                # *NODE 에 없는 절점을 가리켰다(남은 결함 A25). 요소 없는 절점으로 남기고 알린다. 원문 관성·질량 행렬 카드도 같다(미룬 일 A320)
+                refNodeIds = self._NodeIDsReferencedOutsideElements() | self._dwiMassIds
                 if self._dwiBlind:   # 절점 번호를 모르는 요소가 지운 요소의 절점을 쓸 수 있다 — 깨진 덱 대신 절점을 모두 남기고 알린다(A319)
                     blindNodes = {nid for v in removedNodeList.values() for nid in v} - usedNodeIds - refNodeIds
                     usedNodeIds |= blindNodes
@@ -5984,8 +5986,10 @@ class KooDynaAdvancedModification:
                     nodeMan.RemoveNodes(removedNodeList[pid])
                 if keptRefNodes:
                     print(f"  ⚠️ DWI BoundaryDistance: 지운 바깥 요소의 절점 {len(keptRefNodes)}개({sorted(keptRefNodes)[:10]}"
-                          f"{' …' if len(keptRefNodes) > 10 else ''})는 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 등)가 "
-                          f"가리켜 지우지 않고 요소 없는 절점으로 남긴다")
+                          f"{' …' if len(keptRefNodes) > 10 else ''})는 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE"
+                          f"{'·*ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX' if keptRefNodes & self._dwiMassIds else ''} 등)가 "
+                          f"가리켜 지우지 않고 요소 없는 절점으로 남긴다"
+                          + (". 지운 부분에 붙은 관성·질량 행렬이면 그 카드를 덱에서 뺄 것" if keptRefNodes & self._dwiMassIds else ""))
 
                 nodeSetInside.AddNodes(boundaryNodes)
                 # 시편 바깥 요소를 실제로 지웠을 때만 — 이 결과는 다음 단계로 이어 갈 수 없다(DTI 가 멈춘다). 예전엔 지운 것이 없어도

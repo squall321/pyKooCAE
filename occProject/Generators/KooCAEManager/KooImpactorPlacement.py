@@ -210,6 +210,26 @@ def raw_element_shapes(importer):
     return shapes, unknown, unknown + blind
 
 
+def raw_mass_nodes(importer):
+    """원문으로 남는 *ELEMENT_INERTIA(_OFFSET)·*ELEMENT_MASS_MATRIX 가 가리키는 절점 → ({절점 번호}, [읽지 못한 키워드 이름]). 카드 1 의 둘째
+    칸이 절점이고 개체마다 카드가 2(_OFFSET 3)·4 장이다(R16). *ELEMENT_MASS_MATRIX_NODE_SET 은 절점 셋을 가리켜 보지 않는다(미룬 일 A320)."""
+    dm = importer.dynaManager
+    ids, bad = set(), []
+    for kw, n in (("ELEMENT_INERTIA", 2), ("ELEMENT_INERTIA_OFFSET", 3), ("ELEMENT_MASS_MATRIX", 4)):
+        blocks = (getattr(dm, "_raw_keyword_dict", None) or {}).get(kw) or []
+        fmts = list((getattr(dm, "_block_formats", None) or {}).get(kw) or []) + [None] * len(blocks)
+        for block, fmt in zip(blocks, fmts):
+            w = {"long": 20, "i10": 10}.get(fmt, 8)
+            lines = [str(x).rstrip("\r\n") for x in block if not str(x).startswith("$")]
+            while lines and not lines[-1].strip():
+                lines.pop()
+            try:
+                ids |= {int(c.split(",")[1] if "," in c else c[w:2 * w]) for c in lines[::n]}
+            except (ValueError, IndexError):
+                bad.append(kw)
+    return ids, bad
+
+
 def _corners(e):
     if not e.type:   # RawShape
         return e.nodes
