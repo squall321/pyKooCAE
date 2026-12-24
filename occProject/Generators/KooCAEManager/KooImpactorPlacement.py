@@ -108,16 +108,17 @@ def _has_shape(kw):
 
 class RawShape:
     """KMM 이 해석하지 않고 원문으로 넘기는 요소 하나의 꼴. nodes 는 꼭짓점(차례를 모르는 고차 요소는 카드의 모든 절점 — 볼록 껍질은 같다),
-    ids 는 카드에 적힌 모든 절점 번호. type 은 비운다 — nodes 를 모두 꼭짓점으로 본다."""
+    ids 는 요소가 이어 붙는 모든 절점 번호, refs 는 카드가 가리키는 모든 절점 번호(ids 와 보의 방향 절점 N3). type 은 비운다 — nodes 를 모두
+    꼭짓점으로 본다."""
     type = ""
 
-    def __init__(self, pid, nodes, ids):
-        self.pid, self.nodes, self.ids = pid, nodes, ids
+    def __init__(self, pid, nodes, ids, refs):
+        self.pid, self.nodes, self.ids, self.refs = pid, nodes, ids, refs
 
 
 def _raw_rows(kw, lines, fmt):
-    """원문 *ELEMENT_ 블록 → [(PID, 꼭짓점 번호들, 절점 번호들)] — 카드 차례는 R16 *ELEMENT_SOLID·_SHELL·_TSHELL·_BEAM. 꼴을 모르거나 카드가 그
-    차례와 맞지 않으면 ValueError."""
+    """원문 *ELEMENT_ 블록 → [(PID, 꼭짓점 번호들, 이어 붙는 절점 번호들, 가리키는 절점 번호들)] — 카드 차례는 R16 *ELEMENT_SOLID·_SHELL·_TSHELL·
+    _BEAM. 꼴을 모르거나 카드가 그 차례와 맞지 않으면 ValueError."""
     w = {"long": 20, "i10": 10}.get(fmt, 8)
     lines = [str(x).rstrip("\r\n") for x in lines if not str(x).startswith("$")]
     fam = next((f for f in ("SOLID", "SHELL", "TSHELL", "BEAM") if kw == "ELEMENT_" + f or kw.startswith("ELEMENT_" + f + "_")), "")
@@ -144,6 +145,7 @@ def _raw_rows(kw, lines, fmt):
             continue
         f = ints(cells(k, 10))
         k += 1
+        n3 = []
         if fam == "SOLID":
             if high or not f[2]:   # 카드 1(EID PID)·카드 2·3(N1…, 한 줄에 10개) — 8절점까지는 옛 한 줄 꼴(EID PID N1…N8)도 있다
                 if any(f[2:]):
@@ -170,6 +172,7 @@ def _raw_rows(kw, lines, fmt):
             k += "BETA" in tok
         else:
             ids = corner = [x for x in f[2:4] if x > 0]   # N3 은 방향 절점, N2 = −N1 은 땅에 묶은 것
+            n3 = [x for x in f[4:5] if x > 0]
             least = 1
             k += len(tok)
         while "COMPOSITE" in tok and k < len(lines) and ply(k):
@@ -177,31 +180,34 @@ def _raw_rows(kw, lines, fmt):
         ids, corner = [x for x in ids if x], list(dict.fromkeys(x for x in corner if x))
         if f[0] <= 0 or f[1] <= 0 or len(corner) < least:
             raise ValueError("요소 카드가 아니다")
-        out.append((f[1], corner, ids))
+        out.append((f[1], corner, ids, ids + n3))
     return out
 
 
 def raw_element_shapes(importer):
-    """KMM 이 해석하지 않고 원문으로 넘기는 요소의 꼴 → ([RawShape], [꼴을 모르는 키워드 이름]). 해석한 요소만 보면 *ELEMENT_SOLID_H20 같은 시편이
-    없는 것처럼 보여 충격체가 엉뚱한 높이에 갔다(미룬 일 A316). 카드를 못 읽거나 *NODE 에 없는 절점을 가리키는 키워드, 절점 대신 조정점·입자로
-    된 요소(NURBS·IGA·SPH 등), KMM 이 읽지 않고 남긴 인클루드 안의 요소는 꼴을 모른다고 돌려준다."""
+    """KMM 이 해석하지 않고 원문으로 넘기는 요소의 꼴 → ([RawShape], [꼴을 모르는 키워드 이름], [절점 번호를 모르는 키워드 이름]).
+    해석한 요소만 보면 *ELEMENT_SOLID_H20 같은 시편이 없는 것처럼 보여 충격체가 엉뚱한 높이에 갔다(미룬 일 A316). 카드를 못 읽거나 *NODE 에 없는 절점을 가리키는 키워드, 절점 대신 조정점·입자로
+    된 요소(NURBS·IGA·SPH 등), KMM 이 읽지 않고 남긴 인클루드 안의 요소는 꼴을 모른다고 돌려준다. 절점 번호를 모르는 것은 그 모두와, 그 인클루드 안의
+    꼴 없는 요소(스프링 등 — 파트를 가리키는 *ELEMENT_MASS_PART 는 빼고)다(미룬 일 A319)."""
     dm, nodes = importer.dynaManager, importer.nodeManager.nodes
-    shapes, unknown = [], []
+    shapes, unknown, blind = [], [], []
     fmts = getattr(dm, "_block_formats", None) or {}
     for kw, blocks in (getattr(dm, "_raw_keyword_dict", None) or {}).items():
         if importer.keywordInterpreted.get(kw, False) or not _has_shape(kw) or not any(str(x).strip() for b in blocks for x in b):
             continue
         fm = list(fmts.get(kw) or []) + [None] * len(blocks)
         try:
-            shapes += [RawShape(pid, [nodes[n] for n in corner], ids)
-                       for block, fmt in zip(blocks, fm) for pid, corner, ids in _raw_rows(kw, block, fmt)]
+            shapes += [RawShape(pid, [nodes[n] for n in corner], ids, refs)
+                       for block, fmt in zip(blocks, fm) for pid, corner, ids, refs in _raw_rows(kw, block, fmt)]
         except (ValueError, KeyError):
             unknown.append(kw)
     for entry in getattr(dm, "_include_passthrough_data", None) or []:
         for kw, _, _ in dm._pt_iter_blocks(entry.get("content") or "", entry.get("plan")):
             if _has_shape(kw) and kw not in unknown:
                 unknown.append(kw)
-    return shapes, unknown
+            elif kw.startswith("ELEMENT_") and not kw.startswith("ELEMENT_MASS_PART") and kw not in unknown + blind:
+                blind.append(kw)
+    return shapes, unknown, unknown + blind
 
 
 def _corners(e):

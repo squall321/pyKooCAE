@@ -9,6 +9,8 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
   [A305] 원통 앞 단의 볼록 호가 (바깥 − 안 반지름) > 앞 단 높이면 앞면(평탄부)보다 아래로 내려와 처음부터 겹쳤다 → 앞면에서 자란다(사분 타원)
   [A306] DampingSpring 의 방향이 z 와 나란하면 방향 절점 N3 이 보 축 위에 놓였다 → 축 밖에 놓는다
   [A307] BoundaryDistance 공 밖 절점의 질량 요소가 그 절점에 붙은 요소가 남아도 지워졌다 → 남은 요소가 쓰는 절점의 질량은 남긴다
+  [A319] DampingSpring 이 시편을 자를 때 원문 요소(H20 등)와 지운 요소가 함께 쓰는 절점이 *NODE 에서 사라지고 그 경계에 댐퍼가 없었다 → 원문
+         요소는 남은 요소다. 절점 번호를 모르는 요소가 있으면 지운 요소의 절점을 남기고 알린다
 """
 import collections
 import itertools
@@ -430,9 +432,79 @@ def a307():
     check("[A307] 충격점 둘: 덱마다 남은 요소가 쓰는 절점의 질량만 있다", rc == 0 and ok == [True, True], f"rc {rc} {ok}")
 
 
+# ── [A319] 자른 시편과 원문 요소 ──────────────────────────────────────────────────────────────────────────────────
+def chain(kind="ELEMENT_SOLID_H20", extra=lambda d, a, b: ""):
+    """x 0..1 원문 요소 상자(파트 1) — 1..2·2..3 육면체(EID 11·12, 파트 6). 면을 나눠 쓴다. 반환: (Deck, 덱 글, 원문 상자와 11 이 함께 쓰는 넷,
+    11 과 12 가 함께 쓰는 넷, 12 만 쓰는 넷)."""
+    d = Deck()
+    box(d, kind, 1, 0.0, 1.0)
+    at = {(x, y, z): n for n, x, y, z in d.nodes}
+    sq = ((0, 0), (1, 0), (1, 1), (0, 1))
+    s = [at[1.0, y, z] for y, z in sq]
+    a, b = ([d.node(x, y, z) for y, z in sq] for x in (2.0, 3.0))
+    brick = lambda p, q: [p[0], q[0], q[1], p[1], p[3], q[3], q[2], p[2]]   # noqa: E731
+    d.blocks += ["*ELEMENT_SOLID\n" + row([11, 6] + brick(s, a)) + row([12, 6] + brick(a, b)), R.part(6, 1, 1, "hex")]
+    return d, d.text(extra(d, a, b)), s, a, b
+
+
+def ends(t):
+    """댐퍼 보가 붙은 시편 절점들(차례대로 — 겹치면 겹친 그대로)."""
+    return sorted(a for a, _ in W.dampers(t))
+
+
+def a319():
+    print("[A319] DampingSpring — 원문 요소(x 0..1)와 지운 육면체가 함께 쓰는 절점은 남고, 그 경계에도 댐퍼가 절점마다 하나 달린다")
+    cut = lambda bd=0.3: W.DAMP + f"BoundaryDistance,{bd}\n"   # noqa: E731
+    for kind in ("ELEMENT_SOLID_H20", "ELEMENT_SOLID_H27", "ELEMENT_SOLID_ORTHO"):
+        d, model, s, a, b = chain(kind)
+        xyz = {n: (x, y, z) for n, x, y, z in d.nodes}
+        rc, log, ts = W.dwi("a319", model, "0.4,2.5", "0.5,0.5", cut())   # 원문 상자를 치면 육면체 둘 다, 둘째 육면체를 치면 가운데 것만 잘린다
+        ok = {}
+        for t in ts:
+            nd, el = R.nodes(t), {e for k, e in W.bodies(t) if e in (11, 12)}
+            ok["원문" if not el else "육면체"] = (el, sorted(set(xyz) - set(nd)), ends(t), max(max(abs(p - q) for p, q in zip(nd[n], xyz[n])) for n in xyz if n in nd))
+        got = ok.get("원문", (None,) * 4)
+        check(f"[A319] {kind} 를 친다: 육면체 둘을 지워도 원문 요소의 절점은 모두 제자리, 육면체만 쓰던 여덟만 사라진다",
+              rc == 0 and len(ts) == 2 and got[0] == set() and got[1] == sorted(a + b) and got[3] < 1e-6, f"rc {rc} {got} " + log[-300:])
+        check(f"[A319] {kind} 를 친다: 댐퍼는 함께 쓰던 네 절점에 하나씩", got[2] == sorted(s), got[2])
+        got = ok.get("육면체", (None,) * 4)
+        check(f"[A319] 둘째 육면체를 친다(앞 자리에서 지운 것은 되돌아온다): 가운데 육면체 양쪽 경계 4 + 4 절점에 댐퍼, 사라진 절점 없음",
+              got[0] == {12} and got[1] == [] and got[2] == sorted(s + a), got)
+    # 원문 보의 방향 절점 N3 이 지운 육면체의 절점 — 카드가 가리키니 남긴다. 이어 붙은 것이 아니라 댐퍼는 없다
+    beam = lambda d, a, b: "*ELEMENT_BEAM_THICKNESS\n" + row([50, 5, 1, 4, b[0], 0, 0, 0, 0, 2]) + "".join(f"{v:16.4f}" for v in (.1, .1, .1, .1, 0)) + "\n"   # noqa: E731
+    d, model, s, a, b = chain(extra=beam)
+    rc, log, ts = W.dwi("a319_n3", model, 0.4, 0.5, cut())
+    t = ts[0] if ts else ""
+    check("[A319] 원문 보의 방향 절점 N3 은 *NODE 에 남고 댐퍼는 달리지 않는다", rc == 0 and sorted({n[0] for n in d.nodes} - set(R.nodes(t))) == sorted(a + b[1:])
+          and ends(t) == sorted(s), f"rc {rc} {ends(t)} " + log[-300:])
+    # 질량 — 원문 요소가 쓰는 절점의 것은 남고(A307 과 같은 뜻), 지운 육면체만 쓰던 절점의 것은 함께 지운다
+    m = lambda e, n: f"{e:8d}{n:8d}{1e-6:16.6e}{6:8d}\n"   # noqa: E731
+    d, model, s, a, b = chain(extra=lambda d, a, b: "*ELEMENT_MASS\n" + m(300, 2) + m(301, b[0]))
+    rc, log, ts = W.dwi("a319_mass", model, 0.4, 0.5, cut())
+    check("[A319] 질량: 함께 쓰던 절점 2 의 것은 남고 지운 육면체만 쓰던 절점의 것은 빠진다", rc == 0 and bool(ts) and 2 in s
+          and sorted(masses(ts[0])) == [("*ELEMENT_MASS", 300)], masses(ts[0]) if ts else log[-300:])
+    # 절점 번호를 모르는 요소 — 못 읽는 H20 카드(끝 줄이 빠졌다), 읽지 않고 남긴 인클루드 안의 스프링. 지운 요소의 절점을 남기고 이름으로 알린다
+    d, model, s, a, b = chain(extra=lambda d, a, b: "*ELEMENT_MASS\n" + m(301, b[0]))
+    bad = "".join(ln for i, ln in enumerate(model.splitlines(True)) if model.splitlines()[i - 2] != "       1       1")
+    inc = "*KEYWORD\n*ELEMENT_DISCRETE\n" + row([900, 1, a[0], b[0], 0]) + "*END\n"
+    for name, files, kw, pre in (("못 읽는 H20 카드", {"model.k": bad}, "*ELEMENT_SOLID_H20", ""),
+                                 ("보존 인클루드 안의 스프링", {"model.k": model.replace("*END\n", "*INCLUDE\nkeep.k\n*END\n"), "keep.k": inc}, "*ELEMENT_DISCRETE",
+                                  "*PreserveIncludes\nkeep.k\n")):
+        o = pre + C.dwi_opt("DampingSpring", C.IMPS[0][1], cut()).replace("LocationX,1.5\nLocationY,1.5\n", "LocationX,0.4\nLocationY,0.5\n")
+        r, rc, log = R.run("a319_blind", files, o)
+        ts = [t for _, t, _ in C.runs_of(r, "DropWeightImpactTestSet.k")]
+        t = ts[0] if ts else ""
+        check(f"[A319] {name}: 지운 요소의 절점과 거기 붙은 질량이 모두 남고 ⚠️ 가 {kw} 와 댐퍼를 말한다", rc == 0 and {n[0] for n in d.nodes} <= set(R.nodes(t))
+              and not {e for _, e in W.bodies(t)} & {11, 12} and ("*ELEMENT_MASS", 301) in masses(t) and warns(log, kw, "BoundaryDistance", "댐퍼"),
+              f"rc {rc} {warns(log)} " + log[-300:])
+    # 자르지 않으면 알리지 않는다
+    rc, log, ts = W.dwi("a319_uncut", bad, 0.4, 0.5, cut(9))
+    check("[A319] 못 읽는 카드가 있어도 자르지 않으면(공 9) 절점 알림이 없다", rc == 0 and not warns(log, "BoundaryDistance"), warns(log))
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307)):
+    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319)):
         if not only or name in only:
             fn()
     print()

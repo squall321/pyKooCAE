@@ -5263,7 +5263,7 @@ class KooDynaAdvancedModification:
         """충격체를 놓을 높이를 셈할 시편 꼴 — 이 DWI 가 만드는 파트는 빼고, 요소를 자르거나 강체로 바꾸기 전 것을 한 번 모은다(미룬 일 B50).
         KMM 이 해석하지 않고 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)의 꼴도 넣는다. 꼴을 모르는 요소가 남으면 알린다(미룬 일 A316)."""
         from KooCAEManager.KooImpactorPlacement import SpecimenTop, raw_element_shapes
-        self._dwiRaw, self._dwiUnknown = raw_element_shapes(self.dynaImporter)
+        self._dwiRaw, self._dwiUnknown, self._dwiBlind = raw_element_shapes(self.dynaImporter)
         if self._dwiUnknown:
             print(f"  ⚠️ DWI: KMM 이 꼴을 모르는 요소({', '.join('*' + k for k in self._dwiUnknown)})가 덱에 있다 — 충격체가 어디에 처음 닿는지 셈할 수 "
                   f"없어 예전처럼 모델 맨 위(*NODE 절점 기준) 위에 놓는다. 그 요소와 겹치거나 떠 있지 않은지 확인할 것")
@@ -5930,12 +5930,18 @@ class KooDynaAdvancedModification:
                 gone, kept = ({n.id for es in part_elems for e in es if e.type not in ("POINT", "POINT_NSET") for n in e.nodes}
                               for part_elems in ([v.values() for v in removedElemList.values()],
                                                  [self.dynaImporter.partManager.parts[pid].elementManager.elements.values() for pid in removedElemList]))
-                boundaryNodes = list({n.id: n for n in boundaryNodes if n.id in gone and n.id in kept}.values())
+                # 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)는 자르지 않으니 모두 남은 요소다 — 지운 요소와 함께 쓰는 절점은 잘라 낸 경계다. 예전엔
+                # 없는 것으로 봐 그 절점을 *NODE 에서 지우고 댐퍼도 달지 않았다(미룬 일 A319). 지운 보의 방향 절점 N3 은 이어 붙은 것이 아니다
+                rawIds = {nid for e in self._dwiRaw for nid in e.ids}
+                rawCut = {n.id: n for elems in removedElemList.values() for e in elems.values() if e.type not in ("POINT", "POINT_NSET")
+                          for n in (e.nodes[:2] if e.type == "LINE3" else e.nodes) if n.id in rawIds}
+                kept |= rawIds
+                boundaryNodes = list({**{n.id: n for n in boundaryNodes if n.id in gone and n.id in kept}, **rawCut}.values())
 
                 # 질량은 지운 요소에만 붙은 것만 함께 지운다 — 질량 요소는 절점 하나짜리라 공 밖이면 붙은 요소가 남아도 지워져 전체 질량이 줄었고,
-                # 절점 셋 질량(*ELEMENT_MASS_NODE_SET)은 절점을 들고 있지 않아 공 안이어도 지워졌다(미룬 일 A307). 원문으로 넘기는 요소는 자르지
-                # 않으니 남은 요소다. 절점 셋을 못 찾으면 남긴다
-                lost = gone - kept - {nid for e in self._dwiRaw for nid in e.ids}
+                # 절점 셋 질량(*ELEMENT_MASS_NODE_SET)은 절점을 들고 있지 않아 공 안이어도 지워졌다(미룬 일 A307). 절점 셋을 못 찾거나, 절점
+                # 번호를 모르는 요소(_dwiBlind)가 있어 지운 요소에만 붙었는지 모르면 남긴다
+                lost = set() if self._dwiBlind else gone - kept
                 nodeSets = self.dynaImporter.nodeSetManager.nodeSets
                 for pid, elems in removedElemList.items():
                     back = {}
@@ -5959,9 +5965,17 @@ class KooDynaAdvancedModification:
                 usedNodeIds |= {n.id for p in self.dynaImporter.partManager.parts.values()   # 같은 EID 로 더 읽은 덱 질량 줄(A235)
                                 for e in p.elementManager.elements.values() for x in (getattr(e, "same_eid", None) or ())
                                 for n in (x.nodes or [])}
+                usedNodeIds |= {nid for e in self._dwiRaw for nid in e.refs}   # 원문으로 넘기는 요소(보의 N3 까지, 미룬 일 A319)
                 # 요소 밖 카드(PID 0 *ELEMENT_MASS·*SET_NODE·*BOUNDARY_SPC_NODE 등)가 가리키는 절점도 남긴다 — 예전엔 지워 그 카드가
                 # *NODE 에 없는 절점을 가리켰다(남은 결함 A25). 요소 없는 절점으로 남기고 알린다
                 refNodeIds = self._NodeIDsReferencedOutsideElements()
+                if self._dwiBlind:   # 절점 번호를 모르는 요소가 지운 요소의 절점을 쓸 수 있다 — 깨진 덱 대신 절점을 모두 남기고 알린다(A319)
+                    blindNodes = {nid for v in removedNodeList.values() for nid in v} - usedNodeIds - refNodeIds
+                    usedNodeIds |= blindNodes
+                    if any(removedElemList.values()):
+                        print(f"  ⚠️ DWI BoundaryDistance: KMM 이 절점 번호를 읽지 못하는 요소({', '.join('*' + k for k in self._dwiBlind)})가 지운 요소의 절점을 "
+                              f"쓸 수 있어, 지운 요소의 절점 {len(blindNodes)}개와 거기 붙은 질량 요소를 지우지 않고 남긴다. 그 요소와 맞닿은 경계에는 "
+                              f"댐퍼를 달지 못한다 — 그 자리를 확인할 것")
                 keptRefNodes = set()
                 for pid in removedNodeList:
                     keptRefNodes |= {nid for nid in removedNodeList[pid] if nid in refNodeIds and nid not in usedNodeIds}
