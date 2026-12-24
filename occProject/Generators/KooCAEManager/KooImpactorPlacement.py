@@ -201,8 +201,8 @@ def raw_element_shapes(importer):
                        for block, fmt in zip(blocks, fm) for pid, corner, ids, refs in _raw_rows(kw, block, fmt)]
         except (ValueError, KeyError):
             unknown.append(kw)
-    for entry in getattr(dm, "_include_passthrough_data", None) or []:
-        for kw, _, _ in dm._pt_iter_blocks(entry.get("content") or "", entry.get("plan")):
+    for entry in dm._pt_kept_files():   # 그 안에서 다시 *INCLUDE 한 파일까지(미룬 일 A314)
+        for kw, _, _ in dm._pt_iter_blocks(entry["content"], entry.get("plan")):
             if _has_shape(kw) and kw not in unknown:
                 unknown.append(kw)
             elif kw.startswith("ELEMENT_") and not kw.startswith("ELEMENT_MASS_PART") and kw not in unknown + blind:

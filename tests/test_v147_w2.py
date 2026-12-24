@@ -493,7 +493,9 @@ def a319():
     inc = "*KEYWORD\n*ELEMENT_DISCRETE\n" + row([900, 1, a[0], b[0], 0]) + "*END\n"
     for name, files, kw, pre in (("못 읽는 H20 카드", {"model.k": bad}, "*ELEMENT_SOLID_H20", ""),
                                  ("보존 인클루드 안의 스프링", {"model.k": model.replace("*END\n", "*INCLUDE\nkeep.k\n*END\n"), "keep.k": inc}, "*ELEMENT_DISCRETE",
-                                  "*PreserveIncludes\nkeep.k\n")):
+                                  "*PreserveIncludes\nkeep.k\n"),
+                                 ("보존 인클루드가 다시 인클루드한 파일 안의 스프링(A314)", {"model.k": model.replace("*END\n", "*INCLUDE\nkeep.k\n*END\n"),
+                                  "keep.k": "*KEYWORD\n*INCLUDE\ninner.k\n*END\n", "inner.k": inc}, "*ELEMENT_DISCRETE", "*PreserveIncludes\nkeep.k\n")):
         o = pre + C.dwi_opt("DampingSpring", C.IMPS[0][1], cut()).replace("LocationX,1.5\nLocationY,1.5\n", "LocationX,0.4\nLocationY,0.5\n")
         r, rc, log = R.run("a319_blind", files, o)
         ts = [t for _, t, _ in C.runs_of(r, "DropWeightImpactTestSet.k")]
