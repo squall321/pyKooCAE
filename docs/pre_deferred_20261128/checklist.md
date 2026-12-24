@@ -451,6 +451,11 @@
 - [ ] A340 (W1 발견, v148) CID > 0 으로 적은 점(*DEFINE_PLANE·*CONSTRAINED_COORDINATE_LOCAL 등)·*ALE_STRUCTURED_MESH 의 국부 길이가 등방 배율을, 원점 (0,0,0) 의 *DEFINE_COORDINATE_VECTOR 면 이동도 안 받고 알림이 없다(A309 이웃)
 - [ ] A341 (W1 발견, v148, S) *SET_SEGMENT 의 빈 A1~A4 를 0.000 으로 쓴다 — R16 은 빈칸이면 DA1~DA4. LS-DYNA 가 0 을 빈칸으로 보는지 모름
 - [ ] A342 (W1 발견, v148, S) TRANSFORM 작은 것 — *BOUNDARY_RADIATION_SEGMENT_VF 등의 세그먼트 차례, 카드 수가 개체마다 다른 카드의 둘째 개체부터 CID 0 알림 없음, CID 칸이 없는 전역 카드(*CONTROL_FORMING_PRE_BENDING·*INTERFACE_LINKING_NODE 등), 음수 배율(Scale −1)이 요소 차례를 안 뒤집는 듯(재현 안 함), TRANSFORM.md 32행의 낡은 설명
+- [ ] A343 (후처리 요청·사용자 결정 12-24, v148) 충격·낙하 덱이 「어느 파트가 얼마나 맞았는가」 를 기록한다 — 장치 파트마다 *CONTACT_FORCE_TRANSDUCER_PENALTY_ID(파트 ↔ 임팩터 파트, 파트 ↔ 바닥 파트, SURFATYP·SURFBTYP 3). **기본 켬**, 끄는 옵션을 두고 끄면 v147 과 바이트 동일. 대상 = DROP_WEIGHT_IMPACT_TEST 세 갈래(접촉의 SURFA 가 SSTYP 5 「전체」)와 낙하 바닥 접촉. 볼 것 — 누적 체인에서 임팩터·바닥을 지울 때 변환기도 지우기(DTI·다음 DWI), 번호 예약, RobustContact·Tied 일괄 변환이 변환기를 접촉으로 다루지 않기, 덱이 이미 가진 변환기, 강체벽 바닥(상대 파트 없음 — 넣지 않음), 파트가 많은 덱의 rcforc 크기. 요청서 = KooD3plotReader docs/requests/pykoocae-contact-output-request-2026-12-24.md
+- [ ] A344 (같은 요청, v148) RCFORC·MATSUM·GLSTAT·SLEOUT 이 원본 덱에 없으면 넣는다(있으면 덱 값 그대로). **기본 켬**, A343 과 같은 옵션으로 끈다. 지금 KEEP_DECK_DB_CARDS 는 NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 만 다룬다
+- [ ] A345 (같은 요청, v148) 누적 2단계 덱에 RCFORC·MATSUM·GLSTAT·SLEOUT 과 그 단계의 변환기가 남는지 — A147 시험(test_pre_deferred_f1.py)에 더한다(지금은 2단계의 GLSTAT 만 직접 본다)
+- [ ] A343·A344 를 cae00 에서 실제 해석으로 확인(사용자가 돌림, 12-24) — 같은 덱을 옵션 켬·끔으로 짧게 풀어 ① 절점 변위·glstat 이 같은가 ② 임팩터 쪽 변환기 충격량 합 ≈ 임팩터 운동량 변화(matsum, 예전 0.52 배) ③ 누적 2단계. 시험 덱 묶음과 돌리는 법을 v148 과 함께 준비한다. 결과가 바뀌면 기본을 끈다
+- [ ] v148 에 실을 KooRemapper = 3ced97d5(코드 fdb9dfc9, 12-24 알림 — battery phase: 2) — 싣기 전에 KooRemapper 를 부르는 시험을 다시 돌린다. v147 은 15ff0c89(결정 73)
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
