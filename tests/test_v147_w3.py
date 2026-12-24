@@ -8,6 +8,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
          3자리로 나갔다 → 10칸이 담는 만큼. 4자리에서 같아지는 두 표본은 출력 이름까지 같아 뒤 것이 앞 것을 덮어썼다 → 그 표본만 이름이 갈린다
   [A312] COHESIVE_BETWEEN_CONFORMAL_MESHES 의 새 셸 EID 가 짝마다 1 부터라 덱의 요소 1 과, 짝끼리도 같은 번호였다 → 덱(남긴 인클루드 포함)의 가장
          큰 요소 번호 다음부터(R16 *ELEMENT_SHELL EID 「Chose a unique number with respect to other elements」)
+  [A313] RIGIDIFY_SMALL_DT 의 *ElementIDs 가 덱에 없는 번호뿐이어도 그대로인 덱과 종료 코드 0 이던 것 → 한 일이 하나도 없으면 🔴 와 종료 코드 1, 결과
+         덱 없음(B63 의 단위 — 모드 하나). 일부만 없거나 조건(dt·종횡비)에 걸린 요소가 있으면 ⚠️ 와 0, 번호 없이 조건만 주고 걸린 것이 없으면 0
 """
 import sys
 from pathlib import Path
@@ -131,7 +133,39 @@ def a312():
     check("*INCLUDE 로 남긴 파일의 요소 3·4 뒤 — 5", rc == 0 and sorted(shell) == [5], f"rc={rc} {shell} " + log[-300:])
 
 
-SECTIONS = [("A311", a311), ("A312", a312)]
+# ── [A313] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a313():
+    print("[A313] RIGIDIFY_SMALL_DT — 콕 집은 요소(*ElementIDs)가 덱에 없을 때")
+    tet = {101: (50, 0, 0), 102: (51, 0, 0), 103: (50, 1, 0), 104: (50, 0, 1)}
+    deck = ("*KEYWORD\n" + R.node_block({**R.cubes(2), **tet}) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 1, 9)
+            + "".join(f"{n:8d}" for n in (3, 2, 101, 102, 103, 104, 104, 104, 104, 104)) + "\n" + R.part(1) + R.part(2) + R.SOLID1 + R.ELASTIC + "*END\n")
+
+    def rig(tag, body):
+        d, rc, log = R.run("a313_" + tag, {"model.k": deck},
+                           "*Inputfile\nmodel.k\n*Mode\nRIGIDIFY_SMALL_DT,1\n**RigidifySmallDt,1\n" + body + "**End\n*End\n")
+        t = R.read(d, "model_rsdt.k")
+        return rc, {e: v[0][0] for e, v in R.elements(t).items()}, t, log
+    line = lambda log, mark: [ln for ln in log.splitlines() if mark in ln]   # noqa: E731
+    for tag, body, why in (("none", "*ElementIDs,998,999\n", "번호만"),
+                           ("none_off", "*ElementIDs,998,999\n*DtThreshold,1e-30\n", "번호 + 아무것도 걸리지 않는 dt 문턱")):
+        rc, e, t, log = rig(tag, body)
+        check(f"번호가 모두 없고 한 일이 없다({why}) — 🔴·종료 코드 1·결과 덱 없음", rc == 1 and not t and R.no_tb(log)
+              and any("RIGIDIFY_SMALL_DT" in ln and "998, 999" in ln and "종료 코드 1" in ln for ln in line(log, "🔴")), f"rc={rc} {e} " + log[-400:])
+    rc, e, t, log = rig("part", "*ElementIDs,2,999\n")
+    check("일부만 없다(2, 999) — 요소 2 는 새 강체 파트 3 으로, 없는 999 는 ⚠️, 종료 코드 0", rc == 0 and e == {1: 1, 2: 3, 3: 2}
+          and any("999" in ln and " 2," not in ln for ln in line(log, "⚠️")), f"rc={rc} {e} " + log[-400:])
+    rc, e, t, log = rig("cond", "*ElementIDs,999\n*DtThreshold,1.0\n")
+    check("번호는 없지만 dt 문턱에 사면체 3 이 걸렸다 — ⚠️ 와 0, 요소 3 이 강체 파트로", rc == 0 and e == {1: 1, 2: 1, 3: 3}
+          and any("999" in ln for ln in line(log, "⚠️")), f"rc={rc} {e} " + log[-400:])
+    rc, e, t, log = rig("quiet", "*DtThreshold,1e-30\n")
+    check("지킴: 번호 없이 조건만 주고 걸린 것이 없으면 알림 없이 0, 덱 그대로", rc == 0 and e == {1: 1, 2: 1, 3: 2} and not line(log, "⚠️"),
+          f"rc={rc} {e} " + log[-400:])
+    d, rc, log = R.run("a313_drop", {"model.k": deck}, R.drop([0], "RigidifyElementIDs,999\n"))
+    check("DROP_ATTITUDE 의 RigidifyElementIDs — 낙하는 했으니 ⚠️ 와 0", rc == 0 and len(R.dropsets(d)) == 1
+          and any("999" in ln for ln in line(log, "⚠️")), f"rc={rc} " + log[-400:])
+
+
+SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

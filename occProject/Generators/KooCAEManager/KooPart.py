@@ -3230,6 +3230,11 @@ class KooPartManager():
         if exceptPIDs is None:
             exceptPIDs = set()
         manual_eids = set(element_ids) if element_ids else set()
+        # 콕 집은 번호가 없으면 알린다 — 예전엔 말없이 넘어갔다(미룬 일 A313). 모드가 한 일이 없는지는 부른 쪽이 판단한다
+        missing = sorted(manual_eids - {e for p in self.parts.values() for e in p.elementManager.elements}) if manual_eids else []
+        if missing:
+            print(f"  ⚠️ 강체로 할 요소 {', '.join(map(str, missing[:10]))}{f' … ({len(missing)}개)' if len(missing) > 10 else ''} 가 KMM 이 읽은 파트의 "
+                  f"요소에 없다 — 그 번호는 건너뛴다")
         # LS-DYNA 는 요소 종류마다 EID 를 따로 매긴다 — 같은 번호가 솔리드·셸·빔에도 있으면 TSHELL 은 건드리지 않는다
         # (v129 까지 TSHELL 은 요소로 읽지 않아 대상이 아니었다, 리뷰 W 🟡4). TSHELL 에만 있는 번호만 TSHELL 에 적용한다
         from KooCAEManager.KooElement import is_tshell   # ConvertHexato,TShell 로 TShellMode 가 된 파트도 TSHELL 이다(v131 M7)

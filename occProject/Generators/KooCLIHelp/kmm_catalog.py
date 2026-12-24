@@ -918,7 +918,7 @@ mode("RIGIDIFY_SMALL_DT", "stable dt 가 작은 요소를 강체 파트로 분�
      syntax=["**RigidifySmallDt,<ID>", "*DtThreshold,<dt>", "**End"],
      keys=[K("*DtThreshold", "실수", "1e-8", "이보다 stable dt 가 작은 요소를 강체화"),
            K("*MaxAspectRatio", "실수", "0 (끔)", "종횡비가 이 값보다 큰 요소도"),
-           K("*ElementIDs", "정수 리스트", "없음", "지정 요소를 강제로"),
+           K("*ElementIDs", "정수 리스트", "없음", "지정 요소를 강제로. 덱에 없는 번호는 ⚠️ — 모두 없고 위 두 조건에 걸린 요소도 없으면 🔴 종료 코드 1(덱을 쓰지 않는다)"),
            K("*ExceptPID", "정수 리스트", "없음", "제외 파트")],
      examples=[Example("dt 1e-8 미만 + 종횡비 20 초과 요소 강체화, 파트 5·6 제외", _opt("model.k", "RIGIDIFY_SMALL_DT,1", """**RigidifySmallDt,1
 *DtThreshold,1.0e-8
