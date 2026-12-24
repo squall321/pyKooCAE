@@ -799,6 +799,7 @@ class KooLoadManager:
         self.maxid = 0 
         self.loads = {}
         self.bodyLoads = []
+        self.blankNodeSF = 0   # 읽은 *LOAD_NODE_POINT 가운데 SF 칸이 빈 카드 수(미룬 일 A324)
 
     def OffsetID(self, offsetLCID, offsetNID):
         for key in self.loads:
@@ -1037,8 +1038,6 @@ class KooLoadManager:
                     firstLine[1] = "0"
                 if len(firstLine[2]) == 0:
                     firstLine[2] = "0"
-                if len(firstLine[3]) == 0:
-                    firstLine[3] = "0.0"
                 if len(firstLine[4]) == 0:
                     firstLine[4] = "0"
 
@@ -1048,6 +1047,9 @@ class KooLoadManager:
                 dof = KooDynaInt(firstLine[1])
                 lcid = KooDynaInt(firstLine[2])
                 sf = KooDynaFloat(firstLine[3])
+                if dof in (1, 2, 3) and not firstLine[3].strip():   # 빈 칸은 R16 기본값 1.0 — 예전엔 0 이라 하중이 통째로 빠졌다(미룬 일 A324)
+                    sf = 1.0
+                    self.blankNodeSF += 1
                 cid = KooDynaInt(firstLine[4])
                 m1 = KooDynaFloat(firstLine[5],"")
                 m2 = KooDynaFloat(firstLine[6],"")

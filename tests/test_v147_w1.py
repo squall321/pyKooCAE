@@ -14,6 +14,7 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
   [A315] *LOAD_BODY_* 의 빈 SF 를 0 으로 써 내 하중이 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(덱에 적은 0 은 0 그대로)
   [A323] 거울이 *LOAD_SEGMENT·*SET_SEGMENT·*LOAD_BLAST_SEGMENT 의 절점 차례를 뒤집지 않아 압력이 거울상의 반대로 걸리던 것(알림 없음) → 요소처럼
         차례를 뒤집고, 선분·솔리드 면 번호처럼 못 다루는 꼴은 덱 그대로 + 🔴
+  [A324] *LOAD_NODE_POINT 의 빈 SF 를 0 으로 써 하중이 통째로 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(이웃 하중·처방 운동 카드의 빈 SF 도 본다)
 """
 import random
 import sys
@@ -537,7 +538,46 @@ def a323():
     check("Mirror,XZ 뒤 육면체 여섯 면의 법선이 모두 바깥을 본다", len(out) == 6 and all(x > 0.4 for x in out), out)
 
 
-SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315), ("A323", a323)]
+# ── [A324] ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+def node_loads(t):
+    """*LOAD_NODE_POINT 줄 → {(NID, DOF, CID): SF}."""
+    return {(int(f[0]), int(f[1]), int(f[4])): f[3] for f in (fl(r) for r in rows(t, "*LOAD_NODE_POINT"))}
+
+
+def a324():
+    print("[A324] 빈 SF — *LOAD_NODE_POINT 는 R16 기본값 1.0 과 한 줄 알림(덱에 적은 0 은 하중이 없는 줄이라 예전처럼 쓰지 않는다)")
+    kw, frame = "*LOAD_NODE_POINT\n", "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0, 0, 0, 1, 0, 0, 0) + f10(0, 1, 0)
+    deck = R.cube_deck(CURVE + frame + kw + f10(1, 1, 1, "", 0) + "         2         2         1\n" + "3,3,1,,0\n" + kw + f10(4, 3, 1, "", 7)
+                       + kw + f10(5, 3, 1, "0.0", 0) + f10(6, 3, 1, -2.5, 0) + kw + f10(7, 4, 1, "", 0, 1, 2, 3))
+    d, rc, log = R.run("a324", {"model.k": deck})
+    t = R.read(d, "model_trans.k")
+    note = [l for l in log.splitlines() if "빈 SF" in l]
+    want = {(1, 1, 0): 1.0, (2, 2, 0): 1.0, (3, 3, 0): 1.0, (4, 3, 7): 1.0, (6, 3, 0): -2.5, (7, 4, 0): 0.0}   # 7 은 원문 줄 — 빈 칸 그대로
+    check("빈 칸·짧은 줄·콤마·CID 모두 SF 1.0, 적은 0 은 하중 없음, 적은 −2.5 는 그대로", rc == 0 and node_loads(t) == want, (rc, node_loads(t)))
+    check("원문으로 남는 팔로워(DOF 4) 줄은 빈 SF 글 그대로", f10(7, 4, 1, "", 0, 1, 2, 3).rstrip("\n") in rows(t, "*LOAD_NODE_POINT"), rows(t, "*LOAD_NODE_POINT"))
+    check("블록이 여럿이어도 알림은 한 줄 — 카드 4장", len(note) == 1 and "LOAD_NODE_POINT" in note[0] and "4장" in note[0] and "1.0" in note[0], note)
+    for line, exp in (("Mirror,XY", {(1, 1, 0): 1.0, (2, 2, 0): 1.0, (3, 3, 0): -1.0, (4, 3, 7): -1.0, (6, 3, 0): 2.5}),
+                      ("Rotation,0,0,90", {(1, 2, 0): 1.0, (2, 1, 0): -1.0, (3, 3, 0): 1.0, (4, 3, 7): 1.0, (6, 3, 0): -2.5})):
+        d, rc, log = R.run("a324m", {"model.k": deck}, trans(line))
+        got = {k: v for k, v in node_loads(R.read(d, "model_trans.k")).items() if k[1] != 4}
+        check(f"{line}: 빈 SF 의 하중도 1.0 으로 옮겨진다", rc == 0 and got == exp, (rc, got))
+    d, rc, log = R.run("a324q", {"model.k": R.cube_deck(CURVE + kw + f10(1, 1, 1, 1.0, 0) + f10(2, 1, 1, 0, 0))})
+    check("SF 를 다 적은 덱은 알림 없음", rc == 0 and "빈 SF" not in log and node_loads(R.read(d, "model_trans.k")) == {(1, 1, 0): 1.0}, log[-300:])
+    # 이웃 하중 카드 — 빈 SF 가 0 이 되면 안 된다(해석하는 것은 1.0, 원문은 빈 칸 그대로)
+    near_kw = {"*LOAD_NODE_SET": f10(1, 3, 1), "*LOAD_RIGID_BODY": f10(1, 3, 1), "*LOAD_SEGMENT": f10(1, "", 0, 1, 4, 3, 2), "*LOAD_SEGMENT_SET": f10(1, 1),
+               "*LOAD_SHELL_SET": f10(1, 1), "*BOUNDARY_PRESCRIBED_MOTION_NODE": f10(6, 3, 2, 1), "*BOUNDARY_PRESCRIBED_MOTION_RIGID": f10(1, 3, 2, 1),
+               "*BOUNDARY_PRESCRIBED_MOTION_SET": f10(1, 3, 2, 1)}
+    sets = SETS308 + "*SET_SEGMENT\n" + f10(1) + f10(1, 4, 3, 2) + "*SET_SHELL_LIST\n" + f10(1) + f10(9)
+    d, rc, log = R.run("a324n", {"model.k": R.cube_deck(CURVE + sets + "".join(k + "\n" + v for k, v in near_kw.items()))})
+    t = R.read(d, "model_trans.k")
+    seen = {k: [r for h in (k, k + "_ID") for r in rows(t, h)] for k in near_kw}
+    raw = [k for k in near_kw if rows(t, k) == [near_kw[k].rstrip("\n")]]
+    sf = {"*LOAD_SEGMENT": 1, "*LOAD_SEGMENT_SET": 2, "*BOUNDARY_PRESCRIBED_MOTION_NODE": 4, "*BOUNDARY_PRESCRIBED_MOTION_RIGID": 4}
+    check("이웃 카드의 빈 SF 도 0 이 되지 않는다", rc == 0 and all(k in raw or seen[k] and fl(seen[k][-1])[sf[k]] == 1.0 for k in near_kw), seen)
+
+
+SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315), ("A323", a323),
+            ("A324", a324)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

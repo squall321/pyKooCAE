@@ -2530,6 +2530,8 @@ class KooDynaImporter():
             loads = loadNodePointKeyword.getLoadNodePointList()
             for load in loads:
                 self.loadManager.AddLoadfromDyna(load, self.nodeManager,self.nodeSetManager,self.segmentSetManager)
+            if self.loadManager.blankNodeSF:
+                print(f"  *LOAD_NODE_POINT: 빈 SF 카드 {self.loadManager.blankNodeSF}장을 R16 기본값 1.0 으로 썼다")
             self._keep_raw_load_node_rows()
         if "LOAD_SEGMENT" in dynaKeyword:
             loadSegmentKeyword : LoadSegment = dynaKeyword["LOAD_SEGMENT"]
