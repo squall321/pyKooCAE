@@ -13,9 +13,11 @@ LS-DYNA 는 부르지 않는다 — 출력 덱의 충격체·시편 절점으로
          요소는 남은 요소다. 절점 번호를 모르는 요소가 있으면 지운 요소의 절점을 남기고 알린다
   [A320] 자른 뒤 원문 *ELEMENT_INERTIA·*ELEMENT_MASS_MATRIX 가 *NODE 에 없는 절점을 가리켰다 → 그 절점을 요소 없이 남기고 알린다
   [A321] BoundaryDistance 가 원문 요소를 지우거나 강체로 바꾸지 않으면서 알리지 않았고, 그런 요소뿐이면 「시편 요소가 없어」 라고 했다 → 알린다
+  [A322] 결과 json 의 parts_in_radius 에 원문 요소뿐인 파트가 빠졌다 → 원문 요소도 센다
 """
 import collections
 import itertools
+import json
 import math
 import sys
 from pathlib import Path
@@ -578,9 +580,36 @@ def a321():
     check("[A321] 충격점 둘: 자리마다 그 밖의 것을 말한다", rc == 0 and got == ["1개(*ELEMENT_SOLID_ORTHO)", "1개(*ELEMENT_SOLID_H20)"], f"rc {rc} {got}")
 
 
+# ── [A322] json parts_in_radius ──────────────────────────────────────────────────────────────────────────────────
+def a322():
+    print("[A322] 결과 json 의 parts_in_radius — 원문 요소뿐인 파트와 원문 요소의 수도 든다(구 반지름 0.5 → 1R 0.5 … 4R 2.0)")
+    d = Deck()
+    box(d, "ELEMENT_SOLID_H20", 1, 0.0, 1.0)      # 파트 1 — 원문뿐, x 0..1
+    box(d, "ELEMENT_SOLID_ORTHO", 2, 3.0, 1.0)    # 파트 7 — 원문 하나와 읽은 육면체 하나(x 4..5)
+    d.blocks[-1] = d.blocks[-1].replace(row([2, 1]), row([2, 7])) + R.part(7, 1, 1, "mixed")
+    ns = [d.node(4.0 + a, b, c) for a, b, c in HEX]
+    d.blocks.append("*ELEMENT_SOLID\n" + row([20, 7] + ns))
+    d.blocks.append(R.part(8, 1, 1, "empty"))     # 요소가 없는 파트 — 들지 않는다
+    o = C.dwi_opt("DampingSpring", C.IMPS[0][1]).replace("LocationX,1.5\nLocationY,1.5\n", "LocationX,0.9\nLocationY,0.5\n")
+    r, rc, log = R.run("a322", {"model.k": d.text()}, o)
+    rs = C.runs_of(r, "DropWeightImpactTestSet.k")
+    got = {k: (v["part_ids"], v["part_names"], v["element_count"]) for k, v in
+           json.loads((rs[0][0] / "DropWeightImpactTestSet.json").read_text())["location"]["parts_in_radius"].items()} if rs else {}
+    # 파트 상자의 가운데까지 xy 거리 − 반대각선 ≤ 반경(예전 규칙 그대로). 파트 1 은 0.4 − 0.707 이라 늘 든다. 파트 7 은 x 3..5·y 0..1 — 가운데
+    # (4, .5) 까지 3.1, 반대각선 √(2² + 1²)/2 = 1.118 → 1.982 라 4R(2.0)에만 든다(읽은 육면체만 보면 3.6 − 0.707 이라 들지 않는다)
+    want = {**{f"{k}R": ([1], 1) for k in (1, 2, 3)}, "4R": ([1, 7], 3)}
+    check("[A322] 원문 요소(H20)뿐인 파트 1 을 친다: 1R~3R 파트 1·요소 1개, 4R 파트 1·7·요소 3개", rc == 0 and {k: (sorted(v[0]), v[2]) for k, v in got.items()} == want, f"rc {rc} {got} " + log[-300:])
+    o = o.replace("LocationX,0.9\n", "LocationX,4.5\n")
+    r, rc, log = R.run("a322", {"model.k": d.text()}, o)
+    rs = C.runs_of(r, "DropWeightImpactTestSet.k")
+    got = {k: (v["part_ids"], v["element_count"]) for k, v in json.loads((rs[0][0] / "DropWeightImpactTestSet.json").read_text())["location"]["parts_in_radius"].items()} if rs else {}
+    # 파트 1 까지 4.0 − 0.7071 = 3.293 > 2.0. 파트 7 은 원문 1 + 읽은 1 = 2개
+    check("[A322] 원문과 읽은 요소가 섞인 파트 7 을 친다: 요소 2개로 센다", rc == 0 and got == {f"{k}R": ([7], 2) for k in (1, 2, 3, 4)}, f"rc {rc} {got} " + log[-300:])
+
+
 def main():
     only = {a.lower() for a in sys.argv[1:]}
-    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319), ("a320", a320), ("a321", a321)):
+    for name, fn in (("a316", a316), ("a305", a305), ("a306", a306), ("a307", a307), ("a319", a319), ("a320", a320), ("a321", a321), ("a322", a322)):
         if not only or name in only:
             fn()
     print()

@@ -6227,6 +6227,9 @@ class KooDynaAdvancedModification:
                 ref_radius = 1.0
 
             parts_in_radius = {}
+            rawParts = {}   # 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)도 그 파트의 요소다 — 예전엔 그런 요소뿐인 파트가 빠졌다(미룬 일 A322)
+            for e in self._dwiRaw:
+                rawParts.setdefault(e.pid, []).append(e)
             impact_xy = np.array([locX[i], locY[i]])
             for mult in [1, 2, 3, 4]:
                 r = ref_radius * mult
@@ -6241,11 +6244,14 @@ class KooDynaAdvancedModification:
                         continue
                     if impactMidPart is not None and pid == impactMidPart.id:
                         continue
-                    if not p.elementManager.elements:
+                    raw = rawParts.get(pid, [])
+                    if not p.elementManager.elements and not raw:
                         continue
                     # 파트 바운딩 박스 중심과 충격점 XY 거리
                     try:
-                        pMinX, pMaxX, pMinY, pMaxY, pMinZ, pMaxZ = p.elementManager.GetBoundaryBox()
+                        pMinX, pMaxX, pMinY, pMaxY, pMinZ, pMaxZ = (
+                            p.elementManager.GetBoundaryBoxfromNodes([n for e in raw + list(p.elementManager.elements.values()) for n in e.nodes])
+                            if raw else p.elementManager.GetBoundaryBox())
                         p_center = np.array([(pMinX + pMaxX) / 2.0, (pMinY + pMaxY) / 2.0])
                         dist_xy = np.linalg.norm(p_center - impact_xy)
                         p_half_diag = np.sqrt((pMaxX - pMinX)**2 + (pMaxY - pMinY)**2) / 2.0
@@ -6253,7 +6259,7 @@ class KooDynaAdvancedModification:
                         if dist_xy - p_half_diag <= r:
                             pids_in_r.append(pid)
                             pnames_in_r.append(getattr(p, 'name', f'Part_{pid}'))
-                            elem_count += len(p.elementManager.elements)
+                            elem_count += len(p.elementManager.elements) + len(raw)
                     except Exception:
                         continue
                 parts_in_radius[f"{mult}R"] = {
