@@ -5,6 +5,8 @@
 LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSFORM 을 돌리고, 옮기기 전·후 덱의 방향·점을 이 파일이 R16 규칙으로 처음부터 풀어 전역
 벡터로 견준다(부호 규칙을 구현에서 베끼지 않는다). 모델이 x' = A·x + b 로 갔으면 힘은 Q·f, 돌림·모멘트는 det(Q)·Q·w, 점은 A·p + b 여야 한다.
 
+  [A308] 거울이 CID 가 아닌 방향의 돌림을 반대로 두던 것 — 처방 운동 DOF ±8(VID 둘레), 팔로워 DOF 4(법선 힘)·8(M1→M2 둘레 모멘트),
+        *INITIAL_VELOCITY_GENERATION NX −999(두 절점 축) → SF·OMEGA 부호와 M1~M3 차례
   [A315] *LOAD_BODY_* 의 빈 SF 를 0 으로 써 내 하중이 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(덱에 적은 0 은 0 그대로)
 """
 import sys
@@ -43,6 +45,49 @@ def near(a, b, tol=1e-5):
     return all(abs(x - y) <= tol * max(1.0, abs(y)) for x, y in zip(a, b))
 
 
+def unit(v):
+    n = sum(x * x for x in v) ** 0.5
+    return [x / n for x in v]
+
+
+def cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def sub(a, b):
+    return [x - y for x, y in zip(a, b)]
+
+
+# 이름, 옵션 줄, Q(닮음의 직교 부분), 배율 s, 이동 b — 모델은 x' = s·Q·x + b
+MIRRORS = [("거울 YZ", ("Mirror,YZ",), T.DIAG(-1, 1, 1), 1.0, (0, 0, 0)), ("거울 XY", ("Mirror,XY",), T.DIAG(1, 1, -1), 1.0, (0, 0, 0)),
+           ("거울 XZ", ("Mirror,XZ",), T.DIAG(1, -1, 1), 1.0, (0, 0, 0)),
+           ("돌림·거울 XZ·이동·배율 2", ("Rotation,10,20,30", "Mirror,XZ", "Translation,1,2,3", "Scale,2,2,2"),
+            T.matmul(T.DIAG(1, -1, 1), T.rot(10, 20, 30)), 2.0, (2, 4, 6))]
+MOVES = [("돌림", ("Rotation,10,20,30",), T.rot(10, 20, 30), 1.0, (0, 0, 0)), ("이동", ("Translation,1,2,3",), T.DIAG(1, 1, 1), 1.0, (1, 2, 3)),
+         ("배율 2", ("Scale,2,2,2",), T.DIAG(1, 1, 1), 2.0, (0, 0, 0)),
+         ("거울 둘", ("Mirror,YZ", "Mirror,XY"), T.DIAG(-1, 1, -1), 1.0, (0, 0, 0)),
+         ("이동·돌림·배율 0.5", ("Translation,1,2,3", "Rotation,10,20,30", "Scale,0.5,0.5,0.5"), T.rot(10, 20, 30), 0.5,
+          tuple(0.5 * x for x in T.mul(T.rot(10, 20, 30), (1, 2, 3))))]
+
+
+def det(A):
+    return sum(A[0][i] * cross(A[1], A[2])[i] for i in range(3))
+
+
+def judge(p0, p1, Q, s, b, tol=1e-5):
+    """옮기기 전 덱의 {이름: (종류, 전역 값)} 이 변환을 받은 값과 뒤 덱의 값이 다른 것 — 극성 p 는 Q·v, 축성 a 는 det(Q)·Q·w, 점 x 는 s·Q·p + b,
+    옮기는 거리 d 는 s·Q·d."""
+    bad = {}
+    for k, (kind, g) in p0.items():
+        v = T.mul(Q, g)
+        want = {"p": v, "a": [det(Q) * x for x in v], "x": [s * x + y for x, y in zip(v, b)], "d": [s * x for x in v]}[kind]
+        if k not in p1 or not near(p1[k][1], want, tol):
+            bad[k] = (p1.get(k, ("", "없음"))[1], "기대", want)
+    if set(p1) - set(p0):
+        bad["더 있는 것"] = sorted(set(p1) - set(p0), key=str)
+    return bad
+
+
 CURVE = "*DEFINE_CURVE\n" + f10(1) + "%20.5f%20.5f\n" * 2 % (0, 1, 1, 1)
 
 
@@ -76,7 +121,116 @@ def a315():
         check(f"{line}: 빈 SF 는 1.0 의 부호가 바뀌고 적은 0 은 0 그대로", rc == 0 and got == want, f"rc={rc} {got} 기대 {want}")
 
 
-SECTIONS = [("A315", a315)]
+# ── [A308] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+VEC308 = ("*DEFINE_COORDINATE_NODES\n" + f10(31, 101, 102, 104, 1, "Y") + "*DEFINE_VECTOR\n" + f10(5, 0.1, 0.2, 0.3, 1.1, -0.4, 0.9, 0)
+          + "*DEFINE_VECTOR\n" + f10(6, 0.1, 0.2, 0.3, 1.1, -0.4, 0.9, 31) + "*DEFINE_VECTOR_NODES\n" + f10(7, 101, 103))
+SETS308 = "*SET_NODE_LIST\n" + f10(1) + f10(1, 2, 3, 4)
+
+
+def pm_rows(t):
+    """처방 운동 카드 1 마다 (키워드, 카드 1 칸 여덟, 카드 3 또는 None) — KMM 은 RIGID 에 ID 줄을 붙여 쓴다."""
+    for kw in ("NODE", "NODE_ID", "RIGID", "RIGID_ID", "SET", "SET_ID"):
+        for _, rr in R.kw_blocks(t, "*BOUNDARY_PRESCRIBED_MOTION_" + kw):
+            k = 0
+            while k < len(rr):
+                k += kw.endswith("_ID")
+                c = fl(rr[k])
+                c3 = fl(rr[k + 1], 2) if 9 <= abs(int(c[1])) <= 11 else None
+                yield kw.replace("_ID", ""), c, c3
+                k += 1 + (c3 is not None)
+
+
+def physics308(t):
+    """덱 글 → {(카드, 몇째): (극성 p·축성 a·점 x, 전역 값)} — 방향을 절점·벡터·좌표계에서 처음부터 푼다(R16 5-78~80·17-457·33-80·28-125)."""
+    nd, fr = {k: v[:3] for k, v in R.nodes(t).items()}, T.solve_csys(t)[0]
+    vec, out, seq = {}, {}, {}
+    for r in rows(t, "*DEFINE_VECTOR"):
+        f = fl(r)
+        d = sub(f[4:7], f[1:4])
+        ax = fr[int(f[7])][1] if f[7] else T.DIAG(1, 1, 1)
+        vec[int(f[0])] = [sum(d[k] * ax[k][i] for k in range(3)) for i in range(3)]
+    for r in rows(t, "*DEFINE_VECTOR_NODES"):
+        f = fl(r, 3)
+        vec[int(f[0])] = sub(nd[int(f[2])], nd[int(f[1])])
+
+    def put(kw, kind, sf, u):
+        seq[kw] = seq.get(kw, 0) + 1
+        out[(kw, seq[kw])] = (kind, [sf * x for x in u])
+    e = lambda k: [float(i == k) for i in range(3)]   # noqa: E731
+    for kw, c, c3 in pm_rows(t):
+        dof, sf = abs(int(c[1])), c[4] or 1.0
+        if dof in (4, 8):
+            put("PM_" + kw, "p" if dof == 4 else "a", sf, unit(vec[int(c[5])]))
+        elif dof < 8:
+            put("PM_" + kw, "p" if dof < 4 else "a", sf, e((dof - 1) % 4))
+        else:   # 9 = x 축(OFFSET 은 y, z)·10 = y 축(z, x)·11 = z 축(x, y)
+            a = dof - 9
+            put("PM_" + kw, "a", sf, e(a))
+            q = [0.0] * 3
+            q[(a + 1) % 3], q[(a + 2) % 3] = c3
+            out[("PM_" + kw, seq["PM_" + kw], "축에서 원점까지")] = ("x", q)
+    for kw in ("LOAD_NODE_POINT", "LOAD_NODE_SET", "LOAD_NODE_SET_ONCE", "LOAD_RIGID_BODY"):
+        rr = rows(t, "*" + kw)
+        for r in rr[::2] if kw.endswith("ONCE") else rr:
+            c = fl(r)
+            dof, sf, m = int(c[1]), 1.0 if kw.endswith("ONCE") else c[3] or 1.0, [int(x) for x in c[5:]]   # _ONCE 는 SF 를 쓰지 않는다(33-79)
+            if dof in (4, 8):
+                v = sub(nd[m[1]], nd[m[0]])
+                put(kw, "p" if dof == 4 else "a", sf, unit(cross(v, sub(nd[m[2]], nd[m[0]])) if m[2] > 0 else v))
+            else:
+                put(kw, "p" if dof < 4 else "a", sf, e((dof - 1) % 4))
+    for _, rr in R.kw_blocks(t, "*INITIAL_VELOCITY_GENERATION"):
+        c1, c2 = fl(rr[0]), fl(rr[1])
+        ax = fr[int(c1[7])][1] if c1[7] else T.DIAG(1, 1, 1)
+        if c2[3] == -999.0:   # 두 절점 축은 ICID 로 돌리지 않는다(28-125)
+            put("IVG", "a", c1[2], unit(sub(nd[int(c2[5])], nd[int(c2[4])])))
+        else:
+            put("IVG", "a", c1[2], [sum(c2[3 + k] * ax[k][i] for k in range(3)) for i in range(3)])
+        put("IVG", "p", 1.0, [sum(c1[3 + k] * ax[k][i] for k in range(3)) for i in range(3)])
+    return out
+
+
+def a308():
+    print("[A308] 거울 — VID 둘레 돌림(DOF ±8)·팔로워 하중(DOF 4·8)·두 절점 회전축(NX −999)도 거울상이다")
+    pm = "".join("*BOUNDARY_PRESCRIBED_MOTION_NODE\n" + f10(1 + i, d, 0, 1, sf, v) for i, (d, sf, v) in
+                 enumerate(((8, 2.0, 5), (-8, "", 5), (8, -1.5, 6), (8, 3.0, 7), (4, 2.5, 5), (4, 2.5, 6))))
+    pm += "".join("*BOUNDARY_PRESCRIBED_MOTION_RIGID\n" + f10(1, d, 0, 1, sf, v) for d, sf, v in ((8, 2.0, 5), (-8, 2.0, 7), (4, 1.5, 7)))
+    pm += "*BOUNDARY_PRESCRIBED_MOTION_SET\n" + f10(1, 8, 0, 1, 2.0, 5) + f10(1, -8, 0, 1, "", 6) + f10(1, 4, 0, 1, 2.0, 7)
+    pm += "*BOUNDARY_PRESCRIBED_MOTION_SET_ID\n" + f10(9, "spin") + f10(1, 8, 0, 1, 0.75, 7)
+    m = lambda *v: f10(1, *v)   # noqa: E731
+    load = "".join("*" + kw + "\n" + m(4, 1, 3.0, 0, 101, 102, 103) + m(8, 1, 3.0, 0, 101, 102, 103) + m(4, 1, 3.0, 0, 101, 102, 0)
+                   + m(8, 1, 3.0, 0, 101, 102, 0) + m(4, 1, "", 7, 102, 103, 104) + m(8, 1, -2.0, 0, 103, 104, -1)
+                   for kw in ("LOAD_NODE_POINT", "LOAD_NODE_SET", "LOAD_RIGID_BODY"))
+    load += "*LOAD_NODE_SET_ONCE\n" + "".join(m(d, 1, 0.0, 0, 101, 102, n) + f10(1) for d in (4, 8) for n in (103, 0))
+    ivg = "".join("*INITIAL_VELOCITY_GENERATION\n" + f10(1, 2, om, 1.5, -2.5, 3.5, 0, cid) + f10(0, 0, 0, -999, a, b, 0, 0)
+                  for om, cid, a, b in ((12.5, 0, 101, 102), (-3.0, 31, 103, 101), (0.0, 0, 101, 102)))
+    ivg += "*INITIAL_VELOCITY_GENERATION\n" + f10(1, 2, 12.5, 1.5, -2.5, 3.5, 0, 31) + f10(0.5, 0.25, 0.75, 0.6, 0.0, 0.8, 0, 0)
+    deck = R.cube_deck(T.N215 + CURVE + SETS308 + VEC308 + pm + load + ivg)
+    p0 = physics308(deck)
+    for label, lines, Q, s, b in MIRRORS + MOVES:
+        d, rc, log = R.run("a308", {"model.k": deck}, trans(*lines))
+        bad = judge(p0, physics308(R.read(d, "model_trans.k")), Q, s, b)
+        for g in dict.fromkeys(k[0] for k in p0):
+            check(f"{label}: {g} {sum(k[0] == g for k in p0)}개", rc == 0 and not [k for k in bad if k[0] == g or k == "더 있는 것"],
+                  f"rc={rc} " + str({k: v for k, v in bad.items() if k[0] == g}))
+    # 축이 전역 축인 처방 운동 회전축(DOF ±9·10·11)·DOF 1~7 — 좌표 평면 거울에서 함께 맞는가(이웃 꼴 확인)
+    axis = "".join("*BOUNDARY_PRESCRIBED_MOTION_SET\n" + f10(1, d, 0, 1, 2.0) + f10(0.5, 0.25) for d in (9, 10, 11, -9, -10, -11))
+    axis += "".join("*BOUNDARY_PRESCRIBED_MOTION_SET\n" + f10(1, d, 0, 1, 2.0) for d in (1, 2, 3, 5, 6, 7))
+    deck = R.cube_deck(CURVE + SETS308 + axis)
+    p0 = physics308(deck)
+    for label, lines, Q, s, b in MIRRORS[:3]:
+        d, rc, log = R.run("a308ax", {"model.k": deck}, trans(*lines))
+        bad = judge(p0, physics308(R.read(d, "model_trans.k")), Q, s, b)
+        check(f"{label}: 이웃 꼴 — DOF ±9·10·11(카드 3 점과 돌림)·1·2·3·5·6·7", rc == 0 and not bad and len(p0) == 18, f"rc={rc} {bad}")
+    # 손셈 — 육면체 아랫면 절점 1·2·3 의 법선은 +z. 거울 YZ 는 +z 힘을 +z 로 둔다: 거울 뒤 1·2·3 은 시계 방향(−z)이라 1·3·2 라야 +z 다
+    hand = "*LOAD_NODE_SET\n" + f10(1, 4, 1, 3.0, 0, 1, 2, 3) + f10(1, 8, 1, 3.0, 0, 1, 2, 3) + f10(1, 4, 1, 3.0, 0, 1, 2, 0) + f10(1, 8, 1, 3.0, 0, 1, 2, 0)
+    d, rc, log = R.run("a308h", {"model.k": R.cube_deck(CURVE + SETS308 + hand)}, trans("Mirror,YZ"))
+    got = [[int(x) for x in fl(r)] for r in rows(R.read(d, "model_trans.k"), "*LOAD_NODE_SET")]
+    check("손셈: 거울 YZ — 법선 힘 1 3 2, 법선 모멘트 1 2 3 그대로, 두 절점 힘 1 2 0 그대로, 두 절점 모멘트 2 1 0, SF 3 그대로",
+          got == [[1, 4, 1, 3, 0, 1, 3, 2], [1, 8, 1, 3, 0, 1, 2, 3], [1, 4, 1, 3, 0, 1, 2, 0], [1, 8, 1, 3, 0, 2, 1, 0]], got)
+
+
+SECTIONS = [("A308", a308), ("A315", a315)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

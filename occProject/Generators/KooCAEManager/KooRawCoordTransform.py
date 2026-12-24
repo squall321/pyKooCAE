@@ -7,7 +7,7 @@ A 가 닮음(A = s·Q, Q 직교 — 회전·거울·등방 배율과 그 곱)이
   점(상자 모서리·국부 상자 원점·벽 꼬리/법선 머리/모서리 머리·자름면 점·무게중심·회전 중심)  x' = A·x + b
   방향(상자 국부 축·*DEFINE_VECTOR·*DEFINE_COORDINATE_VECTOR·스프링 방향)               v' = Q·v (크기 그대로) — 평행 이동에 안 바뀐다
   병진 속도(IVG VX~VZ·관성 VTX~VTZ)                                                    v' = Q·v
-  돌림(IVG 회전축 NX~NZ — OMEGA 는 그대로·관성 VRX~VRZ)                                 w' = det(Q)·Q·w (유사 벡터 — 거울은 돌림을 뒤집는다)
+  돌림(IVG 회전축 NX~NZ — OMEGA 는 그대로, 두 절점 축(NX −999)은 거울에서 OMEGA 부호·관성 VRX~VRZ)                                 w' = det(Q)·Q·w (유사 벡터 — 거울은 돌림을 뒤집는다)
   길이(국부 상자 크기·벽 OFFSET·자름면 RADIUS·벽과 자름면의 LENL·LENM)                      L' = s·L
   관성 텐서                                                                             IRCS 0: I' = Q·I·Qᵀ · IRCS 1: 국부 축을 돌리고 거울이면 IXZ·IYZ 부호
   질량·속도·관성의 크기는 배율에 그대로 둔다 — TRANSFORM 의 배율은 기하만 바꾼다(재질·밀도도 그대로).
@@ -20,7 +20,7 @@ A 가 닮음이 아니면(축마다 다른 배율) 축에 나란히 남는 상�
 방향 칸(미룬 일 A90): 벡터 칸 — *INITIAL_VELOCITY(_NODE·_RIGID_BODY) 병진·돌림 속도, *LOAD_NODE_POINT 힘(성분 줄), *LOAD_BODY_VECTOR·
 *LOAD_BODY_GENERALIZED 가속도·각속도(회전 중심은 점), 원문 *ELEMENT_SOLID_ORTHO 재질 방향 a·d — 는 위 방향 규칙(축마다 다른 배율이면
 그대로 + ⚠️), 원문 빔 방향(*ELEMENT_BEAM_ORIENTATION — 가상 셋째 절점)은 A·v 방향·오프셋(_OFFSET)은 A·w. DOF 꼴 칸 — SPC 고정 플래그,
-처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY DOF 1·2·3·5·6·7, *LOAD_BODY_X·Y·Z·RX·RY·RZ 축 — 은 그 축이 다시 전역 축으로 갈 때만(90° 배수 회전·
+처방 운동·*LOAD_NODE·*LOAD_RIGID_BODY DOF 1·2·3·5·6·7(거울은 VID 둘레 돌림 ±8 의 SF 와 팔로워 4·8 의 절점 차례도, A308), *LOAD_BODY_X·Y·Z·RX·RY·RZ 축 — 은 그 축이 다시 전역 축으로 갈 때만(90° 배수 회전·
 좌표 평면 거울·배율, 그 축을 도는 회전) 축·SF 부호를 바꾸고 아니면 그대로 + ⚠️(종료 코드 0). CID·ICID 국부 좌표 칸은 그 좌표계가
 따라가 덱 그대로다 — 거울만 다르다(미룬 일 A292): LS-DYNA 좌표계는 늘 오른손이라 한 축(보통 국부 z)이 거울상의 반대로 서므로, 그 축의 힘·속도와
 나머지 두 축 둘레 돌림의 부호를 바꾸고(_Mover._signs), 부호를 바꾸지 않는 CID 카드(_CID_TELL)는 🔴 로 알린다(종료 코드 0).
@@ -881,7 +881,7 @@ class _Mover:
                 c = dk.fields(lines[j1], fmt, 8)
                 dof, vad = dk.int(c[1], 0), dk.int(c[2], 0)
                 sf = dk.num(c[4], 1.0) if c[4].strip() else 1.0
-                r = self._dof(kw, dof, sf)   # DOF 1·2·3·5·6·7(미룬 일 A90)
+                r = self._vid_spin(dof, sf) or self._dof(kw, dof, sf)   # DOF 1·2·3·5·6·7(미룬 일 A90)·±8(A308)
                 if r is not None:
                     self._put_int(block, pos, lines, j1, fmt, {1: r[0]})
                     if r[1] != sf:
@@ -1099,6 +1099,8 @@ class _Mover:
                 continue
             if not nodes_axis:
                 iv.XC, iv.YC, iv.ZC = M.pt([float(iv.XC), float(iv.YC), float(iv.ZC)])
+            elif M.dsign < 0:   # 축 NY → NZ 는 화살표라 거울상으로 가는데 돌림은 뒤집힌다(R16 28-125 — ICID 가 있어도 이 축은 절점 그대로, A308)
+                iv.OMEGA = -float(iv.OMEGA) + 0.0
             if M.sim and not local:
                 iv.VX, iv.VY, iv.VZ = _mv(M.Q, vel)
                 if not nodes_axis:
@@ -1127,8 +1129,9 @@ class _Mover:
         return _mv(M.Q, trans), [M.detQ * a + 0.0 for a in _mv(M.Q, rot)] if rot else []
 
     def _dof(self, kw, dof, sf, flip_ok=True):
-        """DOF 1·2·3(병진)·5·6·7(돌림 — 유사 벡터) → (새 DOF, 새 SF) 또는 None(바꿀 것이 없거나 바꿀 수 없음 — 알린다). 그 밖 DOF(±4·±8 VID 방향 —
-        *DEFINE_VECTOR 가 따라간다, 팔로워 4·8, ±9·10·11 카드 3, 12 세그먼트 법선)는 None. 방향이 뒤집히면 SF 부호(빈칸·0 은 기본값 1.0)."""
+        """DOF 1·2·3(병진)·5·6·7(돌림 — 유사 벡터) → (새 DOF, 새 SF) 또는 None(바꿀 것이 없거나 바꿀 수 없음 — 알린다). 그 밖 DOF(±4 VID 방향 —
+        *DEFINE_VECTOR 가 따라간다, ±8 은 _vid_spin, 팔로워 4·8 은 load_node_raw, ±9·10·11 카드 3, 12 세그먼트 법선)는 None. 방향이 뒤집히면 SF
+        부호(빈칸·0 은 기본값 1.0)."""
         a = abs(int(dof or 0))
         if a not in (1, 2, 3, 5, 6, 7):
             return None
@@ -1147,6 +1150,11 @@ class _Mover:
         if nd == a and s > 0:
             return None
         return nd, (float(sf) if s > 0 else -(float(sf or 0.0) or 1.0))
+
+    def _vid_spin(self, dof, sf):
+        """처방 운동 DOF ±8(VID 둘레 돌림) → 거울 뒤 (DOF, SF) 또는 None(그대로). *DEFINE_VECTOR·_NODES 는 화살표라 거울상 M·v 로 가는데 돌림은
+        축성이라 거울상이 −M·(ω·v) 다 — SF 부호를 바꾼다(빈칸·0 은 기본값 1.0, 미룬 일 A308). 병진 ±4 는 VID 만 따라가면 맞다."""
+        return (dof, -(float(sf or 0.0) or 1.0)) if self.M.dsign < 0 and abs(int(dof or 0)) == 8 else None
 
     def _flags(self, kw, fl):
         """고정 플래그 [x y z rx ry rz](1 = 고정, R16) → 새 플래그 또는 None(바꿀 것이 없거나 바꿀 수 없음 — 알린다). 고정 축 묶음이 펼치는
@@ -1293,19 +1301,21 @@ class _Mover:
                         self.done("BOUNDARY_SPC_NODE")
             elif isinstance(b, (B.KooBoundaryPrescribedMotionNode, B.KooBoundaryPrescribedMotionRigid)):
                 kw = "BOUNDARY_PRESCRIBED_MOTION_" + ("RIGID" if isinstance(b, B.KooBoundaryPrescribedMotionRigid) else "NODE")
-                r = self._dof(kw, b.dof, b.sf)
+                r = self._vid_spin(b.dof, b.sf) or self._dof(kw, b.dof, b.sf)
                 if r is not None:
                     b.dof, b.sf = r
                     self.done(kw)
             elif isinstance(b, B.KooBoundaryPrescribedMotionNodes):
                 for i in range(len(b.nodes)):
-                    r = self._dof("BOUNDARY_PRESCRIBED_MOTION_NODE", b.dofs[i], b.sfs[i])
+                    r = self._vid_spin(b.dofs[i], b.sfs[i]) or self._dof("BOUNDARY_PRESCRIBED_MOTION_NODE", b.dofs[i], b.sfs[i])
                     if r is not None:
                         b.dofs[i], b.sfs[i] = r
                         self.done("BOUNDARY_PRESCRIBED_MOTION_NODE")
 
     # 원문 *LOAD_NODE_SET(_ONCE)·남은 *LOAD_NODE_POINT 줄·*LOAD_RIGID_BODY — 카드 NID/NSID/PID DOF LCID SF CID M1 M2 M3(R16), _ONCE 는 카드
-    # 2(LCIDSF)가 뒤따르고 SF 를 쓰지 않는다
+    # 2(LCIDSF)가 뒤따르고 SF 를 쓰지 않는다. 팔로워 DOF 4(힘)·8(모멘트)의 방향은 절점 차례로 선다(R16 33-80 Remark 2 — M3 > 0 이면 법선
+    # t = (M2 − M1) × (M3 − M1), 아니면 M1 → M2). 거울에서 화살표 M1 → M2 는 거울상으로 가고 외적 t 는 거울상의 반대로 서므로, 법선 힘과 M1 → M2
+    # 둘레 모멘트만 어긋난다 — SF 를 쓰지 않는 _ONCE 까지 맞도록 부호 대신 절점 차례를 바꾼다(요소와 같다, 미룬 일 A308)
     def load_node_raw(self, kw):
         dk = self.dk
         once = kw.endswith("_ONCE")
@@ -1313,7 +1323,12 @@ class _Mover:
             j = 0
             while j < len(lines):
                 c = dk.fields(lines[j], fmt, 8)
-                if dk.int(c[4], 0) == 0:
+                dof, m = dk.int(c[1], 0), [dk.int(x, 0) for x in c[5:8]]
+                if dof in (4, 8):   # CID 를 쓰지 않는다
+                    if self.M.dsign < 0 and (dof == 4) == (m[2] > 0):
+                        self._put_int(block, pos, lines, j, fmt, {6: m[2], 7: m[1]} if dof == 4 else {5: m[1], 6: m[0]})
+                        self.done(kw)
+                elif dk.int(c[4], 0) == 0:
                     sf = dk.num(c[3], 1.0) if c[3].strip() else 1.0
                     r = self._dof(kw, dk.int(c[1], 0), sf, flip_ok=not once)
                     if r is not None:
