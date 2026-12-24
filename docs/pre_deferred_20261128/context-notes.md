@@ -72,8 +72,9 @@
 70. **v147 출력 대조에서 짝이 어긋난 둘** — 비교기 cmpkmm.py 가 ① 하위 폴더에 있는 옵션 속 절대 경로를 사본으로 바꾸지 않아 옛 판도 같은 폴더에 썼고(e1 dwi_output) ② 한 번에 여러 Run 을 지을 때 json 이 같으면 무작위 번호로 짝을 지었다(f1 a152_two). 덱 줄이 가장 많이 겹치는 것끼리 짝짓는 cmpkmm2.py·run2.sh 로 다시 견주니 e1 차이 0, f1 은 A335 하나다. 다음 판은 cmpkmm2.py 를 쓴다.
 71. **A335 와 KooChainRun** — KooChainRun 의 기본은 DampingSpring 이고 도움말도 Part 를 적지 않지만, 시나리오 `simulation_params.generation_mode` 에 적은 글은 그대로 KMM 에 간다. 거기에 Part 를 직접 적은 연구만 다시 지을 덱이다.
 72. **StudyDeckVariants 의 encoding** — 전체 회귀의 인코딩 감사가 잡았다(d7496813). v146 의 관문을 지난 뒤에 넣은 고침(f3990f8a)이라 그때 안 걸렸다. 관문 뒤에 소스를 고치면 test_encoding_guard·test_cli_help 는 다시 돌린다.
-73. **v147 의 KooRemapper 는 15ff0c89** — 처음 승인은 cf8ec376 이었고, 사용자가 12-24 에 새 판으로 바꿨다(assemble 의 contact create 가 pids 를 모두 씀, battery mode: swell 의 온도 0→1). KooRemapper 의 회귀 시험 둘에서 cf8ec376 은 43항 실패, 15ff0c89 는 89항 모두 통과. 같은 날 나온 3ced97d5 는 v148 로 미룬다.
+73. **v147 의 KooRemapper 는 15ff0c89** — 처음 승인은 cf8ec376 이었고, 사용자가 12-24 에 새 판으로 바꿨다(assemble 의 contact create 가 pids 를 모두 씀, battery mode: swell 의 온도 0→1). KooRemapper 의 회귀 시험 둘에서 cf8ec376 은 43항 실패, 15ff0c89 는 89항 모두 통과. 같은 날 나온 3ced97d5 는 v148 로 미룬다(그 뒤 7c7e4ad4 가 대신함, 결정 75).
 74. **접촉 출력(A343~A345)의 기본은 켬** — 후처리 세션의 요청. 나는 라이선스 만료로 「해석 결과가 바뀌지 않는다」 를 잴 수 없어 기본 끔을 권했고, 사용자가 기본 켬으로 정했다(다 만들면 cae00 에서 직접 시험). 그래서 끄는 옵션과 cae00 용 켬·끔 견주기 덱을 함께 낸다.
+75. **v148 의 KooRemapper 는 7c7e4ad4, v147 의 아는 한계로 초기 응력 방향을 적는다** — 새 회귀 시험을 v147 의 고정 사본(15ff0c89)에 돌리니 초기 응력 38항 가운데 26항이 실패했다. x 축으로 90도 돌아간 요소에서 전역 y 와 z 응력이 서로 뒤바뀐다(453·1583 이어야 할 자리가 1583·453 꼴). v147 에서 새로 생긴 것이 아니라 그 전 판부터 있던 것이다. v147 의 판을 또 바꾸는 것은 사용자가 정한다.
 
 ## v147 — v146 과 달라지는 출력
 

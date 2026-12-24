@@ -458,7 +458,11 @@
 - [ ] A344 (같은 요청, v148) RCFORC·MATSUM·GLSTAT·SLEOUT 이 원본 덱에 없으면 넣는다(있으면 덱 값 그대로). **기본 켬**, A343 과 같은 옵션으로 끈다. 지금 KEEP_DECK_DB_CARDS 는 NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 만 다룬다
 - [ ] A345 (같은 요청, v148) 누적 2단계 덱에 RCFORC·MATSUM·GLSTAT·SLEOUT 과 그 단계의 변환기가 남는지 — A147 시험(test_pre_deferred_f1.py)에 더한다(지금은 2단계의 GLSTAT 만 직접 본다)
 - [ ] A343·A344 를 cae00 에서 실제 해석으로 확인(사용자가 돌림, 12-24) — 같은 덱을 옵션 켬·끔으로 짧게 풀어 ① 절점 변위·glstat 이 같은가 ② 임팩터 쪽 변환기 충격량 합 ≈ 임팩터 운동량 변화(matsum, 예전 0.52 배) ③ 누적 2단계. 시험 덱 묶음과 돌리는 법을 v148 과 함께 준비한다. 결과가 바뀌면 기본을 끈다
-- [ ] v148 에 실을 KooRemapper = 3ced97d5(코드 fdb9dfc9, 12-24 알림 — battery phase: 2) — 싣기 전에 KooRemapper 를 부르는 시험을 다시 돌린다. v147 은 15ff0c89(결정 73)
+- [ ] v148 에 실을 KooRemapper = **7c7e4ad4**(코드 72c0f531, 12-24 넷째 판 — 3ced97d5 를 대신함). v147 은 15ff0c89(결정 73·75)
+  - 바뀐 것 — ① 🔴 `prestress`·`map` 의 prestress·`assemble` 의 `replace`(`prestress: true`)가 초기 응력을 전역 성분(코시)으로 적음(전엔 편 메시 좌표의 값이라 돌아간 요소의 방향이 틀림) ② battery `mode: side` 압입자의 자리와 구속 ③ battery `mode: bare`·`airbag_fill` 외압의 방향 ④ 처음 틈 `plate_gap` 기본 1.0 → 0.1 mm(전과 같게 하려면 1.0 을 적음) ⑤ battery `phase: 2` 는 열 해석을 켜지 않고 온도로 부푼 뒤 눌림
+  - [x] 싣기 전 시험(12-24, 사본 /data/koopark/Test_v148/kr_7c7e4ad4) — KooRemapper 회귀 여섯 모두 통과(38·143·50·102·42·44항), KooRemapper 를 부르는 우리 시험 여섯 rc 0. 솔버로는 못 잼
+  - [ ] 이미지 안 판정(sif_tests 의 KR feat_*)을 새 회귀 여섯으로 바꾸고 r5 판정을 다시 돌린다
+  - [ ] 매뉴얼 04_KooRemapper(deform_prestress.md·mesh_generate.md)를 위 ①~⑤ 에 맞춘다
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
