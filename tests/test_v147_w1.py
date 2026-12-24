@@ -16,8 +16,10 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
         차례를 뒤집고, 선분·솔리드 면 번호처럼 못 다루는 꼴은 덱 그대로 + 🔴
   [A324] *LOAD_NODE_POINT 의 빈 SF 를 0 으로 써 하중이 통째로 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(이웃 하중·처방 운동 카드의 빈 SF 도 본다)
   [A325] *LOAD_BODY_VECTOR 의 빈 V 칸에서 죽던 것 → R16 기본값 0.0
+  [A327] 거울의 🔴 목록이 _ID 꼴(ID 줄은 키워드에 한 장)과 *ELEMENT_BEAM_SCALAR·_SCALR 의 CID 칸을 엉뚱한 자리에서 읽던 것
 """
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -590,8 +592,30 @@ def a325():
         check(f"{line}: 빈 V 는 0 으로 읽는다", rc == 0 and len(got) == 4 and all(a[0] == b[0] and near(a[1], b[1]) for a, b in zip(got, want)), (rc, got, log[-200:]))
 
 
+# ── [A327] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+BEAM326 = "%8d%8d%8d%8d%8d\n%16.3f%16.3f%16d%16d%16d\n"   # 요소 줄 + SCALAR·SCALR 카드(두 칸씩 — R16 19-9)
+
+
+def a327():
+    print("[A327] 거울의 🔴 목록이 _ID 꼴의 CID 칸을 읽는 자리 — ID 줄은 키워드에 한 장이다(R16 33-112·33-119)")
+    two = lambda c: f10(3, 1, 1.0) + f10(c, 0, 0, 1.0)                      # noqa: E731 — SSID LCID SF / CID V
+    one = lambda c: f10(1, 1.0, 0, 0, c, 0, 0, 1.0) + f10(1, 4, 3, 2, 9) + f10(1, 1, 1, 1)   # noqa: E731 — … CID V / N1~N5 / P
+    sets = "*SET_SEGMENT\n" + f10(3) + f10(1, 4, 3, 2)
+    ids = lambda log, kw: {int(x) for m in re.findall(rf"\*{kw}\(CID ([\d, ]+) — ", log) for x in m.split(",")}   # noqa: E731
+    for kw, fn in (("LOAD_SEGMENT_SET_NONUNIFORM", two), ("LOAD_SEGMENT_NONUNIFORM", one)):
+        for name, cids in (("둘째 묶음만 CID 7", (0, 7)), ("셋째 묶음만 CID 7", (0, 0, 7)), ("모두 CID 0", (0, 0, 0, 0, 0)), ("모두 CID 7", (7, 7))):
+            for tail, head in (("", ""), ("_ID", f10(5, "traction"))):
+                d, rc, log = R.run("a327", {"model.k": R.cube_deck(BASE310 + CS310 + sets + f"*{kw}{tail}\n" + head + "".join(map(fn, cids)))}, trans("Mirror,YZ"))
+                check(f"*{kw}{tail} {name}", rc == 0 and ids(log, kw + tail) == set(cids) - {0}, (ids(log, kw + tail), log[-300:]))
+    # *ELEMENT_BEAM_SCALAR·_SCALR 의 CID 칸 — 카드는 두 칸(16자)씩이다(R16 19-9). SCALAR 의 넷째 값은 CID 가 아니라 DOFN1
+    for kw, a in (("ELEMENT_BEAM_SCALAR", 3), ("ELEMENT_BEAM_SCALR", 7)):
+        d, rc, log = R.run("a327b", {"model.k": R.cube_deck(CS310 + f"*{kw}\n" + BEAM326 % (71, 9, 1, 2, 0, 1.0, 1.0, 0, 3 if a == 3 else 0, 3) + BEAM326 % (72, 9, 1, 2, 0, 1.0, 1.0, 7, a, 3))},
+                           trans("Mirror,YZ"))
+        check(f"*{kw}: CID 7", rc == 0 and ids(log, kw) == {7}, (ids(log, kw), log[-300:]))
+
+
 SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315), ("A323", a323),
-            ("A324", a324), ("A325", a325)]
+            ("A324", a324), ("A325", a325), ("A327", a327)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

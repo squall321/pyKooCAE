@@ -112,7 +112,8 @@ _CID_TELL = (
     ("DEFINE_SPH_ACTIVE_REGION", (5,), 0, None, None, "국부 좌표로 적은 영역"),
     ("DEFINE_SPH_INJECTION_SIMPLIFIED", (5,), 0, None, None, "분사 면·방향"),
     ("DEFINE_SPH_INJECTION", (2,), 0, 2, None, "분사 면·속도"),
-    ("ELEMENT_BEAM_SCAL", (2, 3), 1, 2, None, "빔 국부 축의 힘·자유도"),
+    ("ELEMENT_BEAM_SCALAR", (2,), 1, 2, 16, "빔 국부 축의 힘·자유도"),        # VOL INER CID DOFN1 DOFN2 — 값마다 두 칸(16자)이다(R16 19-9)
+    ("ELEMENT_BEAM_SCALR", (2, 3), 1, 2, 16, "빔 국부 축의 힘·자유도"),      # VOL INER CID1 CID2 DOFNS
     ("ELEMENT_BEARING", (3, 5), 0, None, None, "축 둘레 돌림"),
     ("ELEMENT_INERTIA", (2,), 0, None, 8, "관성 곱(IXY·IXZ·IYZ)"),
     ("FREQUENCY_DOMAIN_RANDOM_VIBRATION", (7,), 0, None, None, "가진 방향"),
@@ -545,7 +546,7 @@ class _Mover:
             tok, seen = _tokens(kw, head), []
             for lines, fmt in dk.blocks(kw, keep_blank=True):
                 at = first + bool(tok & {"ID", "TITLE"})
-                size = None if step is None else step + (step > 1 and bool(tok & {"ID", "TITLE"}))
+                size = None if step is None else step + (step > 1 and "TITLE" in tok)   # 제목은 개체마다, ID 줄은 키워드에 한 장(미룬 일 A327)
                 for j in range(at, len(lines)):
                     if size and (j - at) % size:
                         continue
