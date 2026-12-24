@@ -3854,6 +3854,7 @@ class KooMeshModifier(KooSimulationGenerator):
 
         # *INCLUDE 참조 파일들을 출력 폴더에 복사
         import shutil
+        self._CopyKeptIncludes(outputDir)   # 남긴 파일부터 — 펼쳐 읽은(아무도 부르지 않는) 파일의 사본이 이름을 먼저 차지하지 않게
         include_files = getattr(self.dynaImporter, '_include_files', [])
         for src in include_files:
             if src and os.path.exists(src):
@@ -3874,6 +3875,64 @@ class KooMeshModifier(KooSimulationGenerator):
                     shutil.copy2(src, dst)
                     self._base_out_open = None
                     print(f"  IGA 파일 복사: {os.path.basename(src)}")
+
+    def _CopyKeptIncludes(self, outputDir):
+        """남긴 파일(통과 인클루드)과 그 안에서 다시 *INCLUDE 한 파일을 기본 출력 폴더에 베낀다 — 예전엔 안의 파일을 베끼지 않아 Run 폴더의
+        덱을 솔버가 읽지 못했다(미룬 일 A329). 이름은 KMM 리더처럼 부른 파일의 폴더에서 찾고, 사본에서도 같은 이름으로 찾아지게 하위 폴더째
+        둔다. 절대 경로는 그 자리에서 읽게 두고, 없는 파일·출력 폴더 밖을 가리키는 이름(`../`)·같은 이름의 다른 파일이 이미 있는 자리는
+        ⚠️ 로 알린다(폴더 밖에 쓰지 않고, 있는 파일을 덮지 않는다)."""
+        import filecmp
+        import shutil
+        dm = self.dynaImporter.dynaManager
+        calls = {os.path.realpath(e["file"]): dm._pt_include_names(e) for e in dm._pt_kept_files()}
+        root = os.path.abspath(outputDir)
+
+        def same(a, b):
+            return os.path.isfile(b) and filecmp.cmp(a, b, shallow=False)
+
+        def copy(src, dst):
+            self._base_out_open = dst   # 베끼다 멈추면 RunDirectoryMode 는 지운다(A186)
+            shutil.copy2(src, dst)
+            self._base_out_open = None
+            print(f"  Include 파일 복사: {os.path.relpath(dst, root)}")
+
+        todo = []
+        for entry in getattr(dm, "_include_passthrough_data", []):
+            src = entry.get("file", "")
+            if not entry.get("missing") and os.path.exists(src):
+                dst = os.path.join(root, os.path.basename(src))
+                if not os.path.exists(dst):
+                    copy(src, dst)
+                todo.append((os.path.abspath(src), dst))
+        done = set(todo)
+        while todo:
+            src, dst = todo.pop(0)
+            if os.path.realpath(os.path.dirname(src)) == os.path.realpath(os.path.dirname(dst)):
+                continue   # 제자리 — 안의 이름도 모두 예전 그대로 찾아진다
+            for name in calls.get(os.path.realpath(src), ()):
+                path, to = os.path.join(os.path.dirname(src), name), os.path.join(os.path.dirname(dst), name)
+                why = None
+                if not os.path.isfile(path) or not os.access(path, os.R_OK):
+                    why = f"그 파일이 없거나 읽을 수 없다: {os.path.normpath(path)}"
+                elif os.path.isabs(name):
+                    print(f"  남긴 파일 {os.path.basename(src)} 안의 *INCLUDE {name} — 절대 경로라 베끼지 않는다(솔버가 그 자리에서 읽는다)")
+                    continue
+                elif os.path.commonpath([root, os.path.normpath(to)]) != root:
+                    why = None if same(path, to) else "출력 폴더 밖을 가리키는 이름이라 폴더 밖에 쓰지 않는다"
+                else:
+                    os.makedirs(os.path.dirname(to), exist_ok=True)
+                    if not os.path.exists(to):
+                        copy(path, to)
+                    elif not same(path, to):
+                        why = "이름이 같은 다른 파일이 이미 있어 덮지 않는다 — 솔버가 그 이름으로 다른 파일을 읽는다"
+                if why:
+                    print(f"  ⚠️ 남긴 파일 {os.path.basename(src)} 안의 *INCLUDE {name} — 출력 폴더에 베끼지 않았다({why}). "
+                          f"그 폴더의 덱을 풀기 전에 파일 자리나 이름을 바로잡을 것")
+                    continue
+                key = (os.path.normpath(path), os.path.normpath(to))
+                if key not in done:
+                    done.add(key)
+                    todo.append(key)
 
     def _BaseOutputFailed(self, e, additionalword):
         """RunDirectoryMode(Run 폴더 덱 모드가 마지막)에서 기본 출력·인클루드 사본을 쓰지 못했다(쿼터·디스크 참 — Run 폴더를 쓰지 못했으면 Run

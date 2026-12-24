@@ -14,8 +14,13 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
          파일의 번호를 받았다), 남긴 파일의 D2R SWSET(DROP 의 짝 20·10 과 같은 번호), *IGA_SHELL 의 IDFNE(R16 카드 1 의 7번째 칸 — 6번째 칸을 읽고
          있었다) 뒤로 LS-DYNA 가 매기는 요소 번호. 마지막은 개수를 셀 수 없어 ⚠️ 로 알린다
   [A328] CONVERT_CNRB_TO_SOLID 의 새 솔리드 EID 가 CNRB 마다 1 부터라 덱의 요소와도, 다른 CNRB 의 솔리드와도 겹쳤다 → A312 와 같은 길
+  [A329] 기본 출력(Run 폴더의 <모델>_drop.k 등) 옆에 남긴 파일은 베끼는데 그 파일이 다시 *INCLUDE 한 파일은 베끼지 않아 그 폴더에서 덱을 풀 수
+         없었다 → 부른 이름 그대로(하위 폴더째) 함께 베낀다. 절대 경로는 그대로 두고, 없는 파일·폴더 밖(`../`)·같은 이름의 다른 파일은 ⚠️
 """
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -283,7 +288,74 @@ def a328():
               f"rc={rc} {pid} " + log[-300:])
 
 
-SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328)]
+# ── [A329] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def tree(tag, files, opt):
+    """하위 폴더가 있는 파일들로 KMM 을 work/ 에서 돌린다 → (맨 위 폴더, rc, 로그, {새 파일의 상대 경로})."""
+    top = Path(tempfile.mkdtemp(prefix=f"a329_{tag}_", dir=os.environ.get("V131_TMP") or None))
+    for k, t in files.items():
+        (top / k).parent.mkdir(parents=True, exist_ok=True)
+        (top / k).write_text(t.replace("@TOP@", str(top)))
+    (top / "work" / "opt.txt").write_text(opt)
+    was = {p for p in top.rglob("*") if p.is_file()}
+    r = subprocess.run(R.KMM_CMD + ["opt.txt"], cwd=top / "work", capture_output=True, text=True, timeout=300, env=R.ENV)
+    return top, r.returncode, r.stdout + r.stderr, {str(p.relative_to(top)) for p in top.rglob("*") if p.is_file()} - {str(p.relative_to(top)) for p in was}
+
+
+def called(path, seen):
+    """덱이 *INCLUDE 로 부르는 파일을 부른 파일의 폴더에서 따라가 {적은 이름: 찾은 파일의 표지(없으면 None)}. 표지 = 그 파일 첫 $ 줄."""
+    out, on = {}, False
+    for ln in path.read_text().splitlines():
+        if ln.startswith("*"):
+            on = ln.strip().upper() == "*INCLUDE"
+        elif on and ln.strip() and not ln.startswith("$"):
+            p = path.parent / ln.strip()
+            out[ln.strip()] = next((x for x in p.read_text().splitlines() if x.startswith("$")), "") if p.is_file() else None
+            if p.is_file() and p.resolve() not in seen:
+                seen.add(p.resolve())
+                out.update(called(p, seen))
+    return out
+
+
+def a329():
+    print("[A329] 남긴 파일이 다시 *INCLUDE 한 파일도 출력 폴더로 따라온다")
+    inc = lambda mark, *names: f"$ {mark}\n*KEYWORD\n*TITLE\n{mark}\n" + "".join(f"*INCLUDE\n{n}\n" for n in names) + "*END\n"   # noqa: E731
+    model = lambda *names: R.cube_deck("".join(f"*INCLUDE\n{n}\n" for n in names))   # noqa: E731
+    opt = R.drop([0], "RunID,1\n").replace("*Mode", "*PreserveIncludes\nkeep*.k\n*Mode", 1)   # *RunDirectoryMode,True,runs
+    warn = lambda log, name: [ln for ln in log.splitlines() if "⚠️" in ln and f"*INCLUDE {name} " in ln]   # noqa: E731
+    run = "work/runs/Run_1/"
+    # 1. 하위 폴더·돌아 부르기 — 남긴 파일이 모델의 하위 폴더에 있다. 사본 keep.k 는 Run_1/ 바로 아래라 안의 이름도 거기서부터 찾아져야 한다
+    files = {"work/model.k": model("in/keep.k"), "work/in/keep.k": inc("K", "deep.k", "more/a.k", "lib/../deep.k"), "work/in/deep.k": inc("D", "keep.k"),
+             "work/in/lib/none.txt": "", "work/in/more/a.k": inc("A", "b.k", "../deep.k"), "work/in/more/b.k": inc("B"), "work/deep.k": inc("다른 deep.k")}
+    top, rc, log, new = tree("sub", files, opt)
+    main = top / run / "model_drop.k"
+    got = called(main, set()) if main.is_file() else {}
+    check("Run 폴더 덱에서 부른 이름을 따라가면 모두 제 파일이다(하위 폴더·../ 로 되짚기·서로 부르기)", rc == 0 and R.no_tb(log)
+          and got == {"keep.k": "$ K", "deep.k": "$ D", "more/a.k": "$ A", "lib/../deep.k": "$ D", "b.k": "$ B", "../deep.k": "$ D"},
+          f"rc={rc} {got} " + log[-300:])
+    check("  베낀 것은 그 네 파일뿐이고(모델 폴더에 새 파일 없음) 알림도 없다", {n for n in new if n.endswith(".k") and "Set.k" not in n}
+          == {run + n for n in ("model_drop.k", "keep.k", "deep.k", "more/a.k", "more/b.k")} and "베끼지 않았다" not in log, sorted(new))
+    # 2. 베끼지 않는 이름 — 절대 경로(그대로 읽힌다)·없는 파일·폴더 밖·같은 이름의 다른 파일
+    files = {"work/model.k": model("in/keep.k", "other/keep2.k"), "work/in/keep.k": inc("K", "@TOP@/far/abs.k", "gone.k", "../outer.k", "keep2.k", "ok.k"),
+             "far/abs.k": inc("F"), "work/outer.k": inc("O"), "work/in/keep2.k": inc("K2 — 다른 파일"), "work/other/keep2.k": inc("K2"), "work/in/ok.k": inc("OK")}
+    top, rc, log, new = tree("not", files, opt)
+    main = top / run / "model_drop.k"
+    got = called(main, set()) if main.is_file() else {}
+    far = f"{top}/far/abs.k"
+    check("절대 경로 — 베끼지 않고 그대로 읽힌다(⚠️ 없음, 로그 한 줄)", rc == 0 and got.get(far) == "$ F" and not any(n.endswith("abs.k") for n in new)
+          and not warn(log, far) and far in log, f"rc={rc} {got} " + log[-400:])
+    check("없는 파일 gone.k·폴더 밖 ../outer.k·이름이 같은 다른 파일 keep2.k — 저마다 ⚠️ 한 줄, 종료 코드 0", rc == 0
+          and [len(warn(log, n)) for n in ("gone.k", "../outer.k", "keep2.k", "ok.k")] == [1, 1, 1, 0], [ln for ln in log.splitlines() if "⚠️" in ln])
+    check("  폴더 밖(runs/outer.k)에 쓰지 않고, 덱이 부른 keep2.k 를 덮지 않는다", "work/runs/outer.k" not in new and got.get("keep2.k") == "$ K2"
+          and got.get("ok.k") == "$ OK", f"{got} {sorted(new)}")
+    # 3. 지킴 — 남긴 파일이 모델 옆에 있고 출력도 그 옆이면 이미 제자리다
+    beside = opt.replace("*RunDirectoryMode,True,runs\n", "")
+    files = {"work/model.k": model("keep.k"), "work/keep.k": inc("K", "sub/a.k", "gone.k"), "work/sub/a.k": inc("A")}
+    top, rc, log, new = tree("beside", files, beside)
+    check("지킴: 출력이 남긴 파일 옆이면 아무것도 베끼지 않고 알림도 없다", rc == 0 and (top / "work/model_drop.k").is_file()
+          and not {n for n in new if n.endswith(".k")} - {"work/model_drop.k", "work/model_dump.k"} and "베끼지 않았다" not in log, f"rc={rc} {sorted(new)}")
+
+
+SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

@@ -13892,10 +13892,7 @@ class DynaManager():
         while todo:
             entry = todo.pop(0)
             yield entry
-            if not re.search(r'(?im)^\*include\b', entry["content"]):
-                continue
-            names = [ln.strip() for kw, lines, _ in self._pt_iter_blocks(entry["content"], entry.get("plan")) if kw == 'INCLUDE' for ln in lines]
-            for name in filter(None, names):
+            for name in self._pt_include_names(entry):
                 path = os.path.join(os.path.dirname(entry["file"]), name)
                 if os.path.realpath(path) in seen:
                     continue
@@ -13908,6 +13905,13 @@ class DynaManager():
                 inner = {"file": path, "content": text}
                 inner["defs"], inner["plan"] = self._pt_read_defs(path, text)
                 todo.append(inner)
+
+    def _pt_include_names(self, entry):
+        """남긴 파일(_pt_kept_files 의 한 항목)이 *INCLUDE 로 부르는 이름들 — 적은 글 그대로(파라미터는 그 자리 값으로)."""
+        if not re.search(r'(?im)^\*include\b', entry["content"]):
+            return []
+        names = [ln.strip() for kw, lines, _ in self._pt_iter_blocks(entry["content"], entry.get("plan")) if kw == 'INCLUDE' for ln in lines]
+        return [n for n in names if n]
 
     def _pt_iter_blocks(self, content, plan):
         """보존 인클루드 글의 키워드 블록을 차례로 (키워드, 줄들, 형식). 키워드 이름·*END·Ctrl-Z·주석·형식 표시('%'·'+'·'-')는 리더와 같은
