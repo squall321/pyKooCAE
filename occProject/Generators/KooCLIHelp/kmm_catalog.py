@@ -1233,6 +1233,8 @@ Scale,0.001,0.001,0.001
             "팔로워 하중(*LOAD_NODE·*LOAD_RIGID_BODY DOF 4·8)은 법선 힘이면 M2·M3, 두 절점 둘레 모멘트(M3 ≤ 0)면 M1·M2 차례. 예전엔 거울상과 반대로 돌았다.",
             "국부 좌표(CID)로 적은 *LOAD_BODY_GENERALIZED 회전 중심은 등방 배율과, *DEFINE_COORDINATE_VECTOR(원점 (0,0,0)) 좌표계면 이동도 받는다(2026-12-24). "
             "*LOAD_BODY_RX·RY·RZ + CID 의 회전 중심은 R16 이 CID 기준인지 적지 않아 덱 그대로 + 🔴(종료 코드 0).",
+            "전역(CID 0)으로 적은 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3 와 *PART_MOVE 거리도 옮긴다(2026-12-24). *CONSTRAINED_LINEAR_GLOBAL 은 식의 축이 모두 "
+            "전역 축으로 갈 때만 DOF·COEF 를 바꾸고, 임의 각 회전 등은 덱 그대로 + 🔴(종료 코드 0).",
             "재질 방향도 옮긴다 — *MAT 카드의 AOPT 1·4 점 P 는 점, 2·3·4 벡터 a·v·d 는 벡터(원문 *MAT_002·_002_ANIS·_T02·_086·_033_96·"
             "_122·_226·_036·_133 과 *MAT_COMPOSITE_DAMAGE·_ENHANCED_COMPOSITE_DAMAGE), 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도. "
             "거울의 재질 카드 각(BETA)·AOPT 0 축·이방성 강성, 카드 차례를 읽지 않는 AOPT 재질, *MAT_ADD_PZELECTRIC 의 AOPT 1·2 점·벡터, "

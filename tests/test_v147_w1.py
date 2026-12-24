@@ -9,8 +9,11 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
         *INITIAL_VELOCITY_GENERATION NX −999(두 절점 축) → SF·OMEGA 부호와 M1~M3 차례
   [A309] 국부 좌표로 적은 회전 중심 — *LOAD_BODY_GENERALIZED XC~ZC(CID)가 배율을 안 받고, 원점이 (0,0,0) 에 남는 *DEFINE_COORDINATE_VECTOR 면
         이동도 안 따라가던 것(알림 없음). *LOAD_BODY_RX~RZ + CID 는 R16 이 뜻을 적지 않아 덱 그대로 + 🔴
+  [A310] 전역(CID 0)으로 적은 *LOAD_SEGMENT(_SET)_NONUNIFORM V1~V3·*PART_MOVE·*CONSTRAINED_LINEAR_GLOBAL 이 회전·거울·배율을 안 따라가던 것(알림
+        없음) → 벡터·거리는 돌리고, 선형 구속은 축이 전역 축으로 갈 때만 DOF·COEF 를 바꾸고 아니면 덱 그대로 + 🔴
   [A315] *LOAD_BODY_* 의 빈 SF 를 0 으로 써 내 하중이 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(덱에 적은 0 은 0 그대로)
 """
+import random
 import sys
 from pathlib import Path
 
@@ -280,7 +283,133 @@ def a309():
               rc == 0 and got == [[*c, 7.0]] * 3 and len(lines) == red and ("회전 중심" in log) == red, f"rc={rc} {got} {lines}")
 
 
-SECTIONS = [("A308", a308), ("A309", a309), ("A315", a315)]
+# ── [A310] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+W_MOVE = (8, 16, 16, 16, 8, 8)   # *PART_MOVE 칸 너비(R16 37-38)
+CARDS310 = {
+    "LOAD_SEGMENT_NONUNIFORM": "*LOAD_SEGMENT_NONUNIFORM\n" + "".join(
+        f10(lc, 1.0, 0, 0, cid, 0.6, -0.48, 0.64) + f10(1, 2, 3, 4) + f10(1.0, 1.0, 2.0, 2.0) for lc, cid in ((1, 0), (-1, 0), (1, 7))),
+    "LOAD_SEGMENT_SET_NONUNIFORM": "*LOAD_SEGMENT_SET_NONUNIFORM\n" + "".join(
+        f10(1, lc, 2.0) + f10(cid, 0.6, -0.48, 0.64) for lc, cid in ((1, 0), (1, 7), (-1, 0)))
+        + "*LOAD_SEGMENT_SET_NONUNIFORM\n1,1,2.0\n0,0.6,-0.48,0.64\n",
+    "LOAD_SEGMENT_SET_NONUNIFORM_ID": "*LOAD_SEGMENT_SET_NONUNIFORM_ID\n" + f10(5, "traction") + (f10(1, 1, 2.0) + f10(0, 0.6, -0.48, 0.64)) * 2,
+    "PART_MOVE": "*PART_MOVE\n" + "".join("%8d%16.4f%16.4f%16.4f%8d%8d\n" % (1, 1.5, -2.5, 3.5, cid, 0) for cid in (0, 7, -5))
+                 + "*PART_MOVE\n1,1.5,-2.5,3.5,0,0\n"}
+CS310 = "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0.5, 0.2, 0.1, 1.5, 1.2, 0.4, 0) + f10(0.1, 1.3, 0.9) + "*DEFINE_VECTOR\n" + f10(5, 0.1, 0.2, 0.3, 1.1, -0.4, 0.9, 0)
+BASE310 = CURVE + "*SET_SEGMENT\n" + f10(1) + f10(1, 2, 3, 4)
+# 식 하나가 키워드 하나 — LCID 와 항(절점, DOF, COEF): 한 축, 병진 셋, 돌림 둘, 병진·돌림 섞임(계수의 비가 길이), 전압
+EQS = {1: [(1, 3, 1.0), (2, 3, -1.0)], 2: [(1, 1, 1.0), (2, 2, -0.5), (3, 3, 0.25)], 3: [(1, 4, 1.0), (2, 6, 2.0)],
+       4: [(1, 1, 1.0), (2, 1, -1.0), (2, 5, 0.75), (3, 6, -1.5)], 5: [(1, 7, 1.0), (2, 7, -2.0)]}
+
+
+def eq_text(eqs):
+    return "".join("*CONSTRAINED_LINEAR_GLOBAL\n" + f10(i) + "".join(f10(n, d, c) for n, d, c in e) for i, e in eqs.items())
+
+
+def eq_read(t):
+    return {int(fl(rr[0], 1)[0]): [(int(a), int(b), c) for a, b, c in (fl(r, 3) for r in rr[1:])] for _, rr in R.kw_blocks(t, "*CONSTRAINED_LINEAR_GLOBAL")}
+
+
+def eq_same(e0, e1, Q, s):
+    """옮기기 전 식 e0 의 남은 값 Σ C·u 가 임의의 변위·돌림·전압 마당에서 뒤 식 e1 에 옮긴 마당(u' = s·Q·u, θ' = det(Q)·Q·θ, 전압 그대로)을 넣은 값과
+    늘 같은 비인가 — 비가 0 이 아닌 상수면 두 식은 같은 구속이다."""
+    rng, ratio = random.Random(147), []
+    for _ in range(12):
+        f0 = {n: ([rng.uniform(-1, 1) for _ in range(3)], [rng.uniform(-1, 1) for _ in range(3)], rng.uniform(-1, 1)) for n in (1, 2, 3)}
+        f1 = {n: ([s * x for x in T.mul(Q, u)], [det(Q) * x for x in T.mul(Q, th)], v) for n, (u, th, v) in f0.items()}
+        res = [sum(c * ((f[n][0] + f[n][1])[d - 1] if d < 7 else f[n][2]) for n, d, c in e) for e, f in ((e0, f0), (e1, f1))]
+        ratio.append(res[1] / res[0])
+    return abs(ratio[0]) > 1e-9 and max(abs(r / ratio[0] - 1) for r in ratio) < 1e-6
+
+
+def physics310(t):
+    fr, out, seq = T.solve_csys(t)[0], {}, {}
+    vec = {int(f[0]): sub(f[4:7], f[1:4]) for f in map(fl, rows(t, "*DEFINE_VECTOR"))}
+
+    def cells(r, widths):
+        if "," in r:
+            return [float(x or 0) for x in r.split(",")] + [0.0] * 8
+        at = [sum(widths[:i]) for i in range(len(widths))]
+        return [float(r[a:a + w].strip() or 0.0) for a, w in zip(at, widths)]
+
+    def put(kw, cid, kind, v):
+        seq[kw] = seq.get(kw, 0) + 1
+        ax = fr[cid][1] if cid > 0 else T.DIAG(1, 1, 1)
+        out[(kw, seq[kw], cid)] = (kind, [sum(v[k] * ax[k][i] for k in range(3)) for i in range(3)])
+    for kw, first, step in (("LOAD_SEGMENT_NONUNIFORM", 0, 3), ("LOAD_SEGMENT_SET_NONUNIFORM", 1, 2), ("LOAD_SEGMENT_SET_NONUNIFORM_ID", 2, 2)):
+        for _, rr in R.kw_blocks(t, "*" + kw):
+            for r in rr[first::step]:
+                c = cells(r, (10,) * 8)[0 if "SET" in kw else 4:]
+                put(kw, int(c[0]), "p", c[1:4])
+    for r in rows(t, "*PART_MOVE"):
+        c = cells(r, W_MOVE)
+        put("PART_MOVE", int(c[4]), "d", [c[3] * x for x in unit(vec[-int(c[4])])] if c[4] < 0 else c[1:4])   # CID < 0 — ZMOV 만큼 벡터 쪽으로
+    return out
+
+
+def a310():
+    print("[A310] 전역으로 적은 끄는 힘 방향·파트 이동·선형 구속도 모델과 같이 돈다(뒤 덱에서 처음부터 푼 전역 벡터·구속식의 뜻으로 견준다)")
+    deck = R.cube_deck(BASE310 + CS310 + "".join(CARDS310.values()) + eq_text(EQS))
+    p0 = physics310(deck)
+    turns = [("돌림 z 90°", ("Rotation,0,0,90",), T.rot(0, 0, 90), 1.0, (0, 0, 0)), ("돌림 x 90°·y 180°", ("Rotation,90,180,0",), T.rot(90, 180, 0), 1.0, (0, 0, 0)),
+             ("돌림 z 90°·거울 XZ·배율 2", ("Rotation,0,0,90", "Mirror,XZ", "Scale,2,2,2"), T.matmul(T.DIAG(1, -1, 1), T.rot(0, 0, 90)), 2.0, (0, 0, 0))]
+    for label, lines, Q, s, b in MIRRORS + MOVES + turns:
+        d, rc, log = R.run("a310", {"model.k": deck}, trans(*lines))
+        t = R.read(d, "model_trans.k")
+        bad = judge(p0, physics310(t), Q, s, b)
+        if det(Q) < 0:   # 국부 좌표(CID 7)로 적은 성분의 부호는 A292 가 🔴 로 알린다 — 값은 여기서 보지 않는다
+            red = " ".join(l for l in log.splitlines() if "🔴" in l and "부호를 바꾸지 못했다" in l)
+            told = [k for k in bad if len(k) == 3 and k[2] == 7 and "*" + k[0] + "(CID 7" in red]
+            bad = {k: v for k, v in bad.items() if k not in told}
+        for kw in CARDS310:
+            n = sum(k[0] == kw for k in p0)
+            check(f"{label}: *{kw} {n}개", rc == 0 and n > 1 and not [k for k in bad if k[0] == kw or k == "더 있는 것"], f"rc={rc} {bad}")
+        eq, mono = eq_read(t), all(sum(abs(x) > 1e-9 for x in r) == 1 for r in Q)
+        red = [l for l in log.splitlines() if "🔴" in l and "CONSTRAINED_LINEAR_GLOBAL" in l]
+        if mono:
+            check(f"{label}: *CONSTRAINED_LINEAR_GLOBAL 다섯 식이 같은 구속이고 알림이 없다", set(eq) == set(EQS) and not red
+                  and all(len(eq[i]) == len(e) and eq_same(e, eq[i], Q, s) for i, e in EQS.items()), f"{eq} {red}")
+        else:   # 한 식의 DOF 번호로 적을 수 없다 — 덱 그대로 + 🔴(전압 식 5 는 방향이 없어 말하지 않는다)
+            check(f"{label}: *CONSTRAINED_LINEAR_GLOBAL 덱 그대로 + 🔴 한 줄(LCID 1~4)", eq == EQS and len(red) == 1 and "1, 2, 3, 4" in red[0], f"{eq} {red}")
+    # 손셈 — z 둘레 90°: x → +y, y → −x
+    d, rc, log = R.run("a310h", {"model.k": deck}, trans("Rotation,0,0,90"))
+    t = R.read(d, "model_trans.k")
+    v = [fl(r)[5:8] for r in rows(t, "*LOAD_SEGMENT_NONUNIFORM")[::3]]
+    m = [[float(r[a:a + 16]) for a in (8, 24, 40)] for r in rows(t, "*PART_MOVE")[:3]]
+    check("손셈: z 90° — V (0.6, −0.48, 0.64) → (0.48, 0.6, 0.64), CID 7 은 그대로", rc == 0 and near(v[0], [0.48, 0.6, 0.64]) and near(v[2], [0.6, -0.48, 0.64]), v)
+    check("  파트 이동 (1.5, −2.5, 3.5) → (2.5, 1.5, 3.5), CID 7·−5 는 그대로", near(m[0], [2.5, 1.5, 3.5]) and m[1] == m[2] == [1.5, -2.5, 3.5], m)
+    check("  구속식 C1·ux1 − 0.5·uy2 + 0.25·uz3 → uy1 + 0.5·ux2 + 0.25·uz3", eq_read(t).get(2) == [(1, 2, 1.0), (2, 1, 0.5), (3, 3, 0.25)], eq_read(t))
+    # 축을 도는 임의 각 — z 만 쓰는 식은 그대로 맞고(알림 없음) x·y 가 든 식만 🔴
+    d, rc, log = R.run("a310z", {"model.k": R.cube_deck(eq_text({k: EQS[k] for k in (1, 2, 5)}))}, trans("Rotation,0,0,30"))
+    red = [l for l in log.splitlines() if "🔴" in l and "CONSTRAINED_LINEAR_GLOBAL" in l]
+    check("z 30°: z 만 쓰는 식 1 은 조용하고 식 2 만 🔴", rc == 0 and len(red) == 1 and "LCID 2 " in red[0] and eq_read(R.read(d, "model_trans.k")) == {k: EQS[k] for k in (1, 2, 5)}, red)
+    # 축마다 다른 배율 — 파트 이동은 A·d(절점이 그만큼 간다), 끄는 힘 방향·축이 섞인 식은 정할 수 없다, 국부·벡터로 적은 거리도
+    d, rc, log = R.run("a310n", {"model.k": deck}, trans("Scale,2,1,1"))
+    t = R.read(d, "model_trans.k")
+    m = [[float(r[a:a + 16]) for a in (8, 24, 40)] for r in rows(t, "*PART_MOVE")[:3]]
+    left = " ".join(l for l in log.splitlines() if "⚠️" in l and "옮기지 않고" in l)
+    red = [l for l in log.splitlines() if "🔴" in l and "CONSTRAINED_LINEAR_GLOBAL" in l]
+    check("Scale,2,1,1: 파트 이동 CID 0 은 (3, −2.5, 3.5), CID 7·−5 는 그대로 + ⚠️", rc == 0 and near(m[0], [3.0, -2.5, 3.5]) and m[1] == m[2] == [1.5, -2.5, 3.5]
+          and "*PART_MOVE(" in left, f"{m} {left}")
+    check("  끄는 힘 방향은 그대로 + ⚠️", all(f"*{k}(" in left for k in CARDS310) and rows(t, "*LOAD_SEGMENT_NONUNIFORM") == rows(deck, "*LOAD_SEGMENT_NONUNIFORM"), left)
+    check("  구속식은 축이 섞인 2·3·4 만 🔴 · 글 그대로", len(red) == 1 and "LCID 2, 3, 4 " in red[0] and eq_read(t) == EQS, red)
+    # 평행 이동 — 글 그대로·알림 없음 / 줄 수가 모자란 블록 — 그대로 + ⚠️ / long 카드
+    d, rc, log = R.run("a310t", {"model.k": deck}, trans("Translation,1,2,3"))
+    t = R.read(d, "model_trans.k")
+    check("Translation,1,2,3: 글 그대로·알림 없음", rc == 0 and "🔴" not in log and not any("*" + k + "(" in log or "*" + k + " " in log for k in CARDS310)
+          and all(rows(t, "*" + k) == rows(deck, "*" + k) for k in [*CARDS310, "CONSTRAINED_LINEAR_GLOBAL"]), log[-600:])
+    pair = f10(1, 1, 2.0) + f10(0, 0.6, -0.48, 0.64)
+    short = "*LOAD_SEGMENT_SET_NONUNIFORM\n" + pair + "*LOAD_SEGMENT_SET_NONUNIFORM\n" + pair + f10(1, 1, 2.0)
+    d, rc, log = R.run("a310s", {"model.k": R.cube_deck(BASE310 + short)}, trans("Rotation,0,0,90"))
+    kw = "*LOAD_SEGMENT_SET_NONUNIFORM"
+    check("한 블록이라도 카드 줄 수가 맞지 않으면 그 키워드는 모두 글 그대로 + ⚠️", rc == 0 and rows(R.read(d, "model_trans.k"), kw) == rows("*KEYWORD\n" + short + "*END\n", kw)
+          and any("⚠️" in l and kw + "(" in l for l in log.splitlines()), log[-400:])
+    d, rc, log = R.run("a310l", {"model.k": R.cube_deck(BASE310 + "*LOAD_SEGMENT_SET_NONUNIFORM+\n" + "%20d%20d%20.5f\n" % (1, 1, 2.0)
+                                                         + "%20d%20.6f%20.6f%20.6f\n" % (0, 0.6, -0.48, 0.64))}, trans("Rotation,0,0,90"))
+    r = [r for k, rr in R.kw_blocks(R.read(d, "model_trans.k"), "*LOAD_SEGMENT_SET_NONUNIFORM") for r in rr]   # KMM 은 머리와 + 를 띄어 쓴다
+    check("long('+') 20칸 카드: V (0.48, 0.6, 0.64)", rc == 0 and len(r) == 2 and near([float(r[1][a:a + 20]) for a in (20, 40, 60)], [0.48, 0.6, 0.64]), r)
+
+
+SECTIONS = [("A308", a308), ("A309", a309), ("A310", a310), ("A315", a315)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

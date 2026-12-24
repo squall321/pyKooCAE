@@ -30,6 +30,8 @@ AOPT 재질은 ⚠️. 거울의 셸·두꺼운 셸 층 각 B·요소 BETA 는 �
 원문 *BOUNDARY_SPC_SYMMETRY_PLANE 의 점·법선·TOL 도 옮기고, *BOUNDARY_PRESCRIBED_ORIENTATION_RIGID(방향 곡선)는 몸체 기준이 아니면 ⚠️.
 CIDL 이 원문 *DEFINE_COORDINATE_VECTOR(원점 (0,0,0) — 방향뿐)인 해석한 *DEFINE_COORDINATE_SYSTEM 은 국부 좌표를 다시 센다(미룬 일 A192).
 CIDL 이 점 좌표계·*DEFINE_COORDINATE_NODES 면 거울·배율에서만 다시 센다(미룬 일 A215 — cidl_children).
+전역(CID 0)으로 적은 끄는 힘 방향(*LOAD_SEGMENT(_SET)_NONUNIFORM)은 벡터, *PART_MOVE 거리는 A·d 로 옮긴다. *CONSTRAINED_LINEAR_GLOBAL 은 축이
+전역 축으로 갈 때만 DOF·COEF 를 바꾸고 아니면 덱 그대로 + 🔴(미룬 일 A310).
 값이 바뀐 칸만 고쳐 쓰고 나머지 글자는 덱 그대로 둔다(변환이 항등이면 아무것도 바꾸지 않는다)."""
 import math
 
@@ -42,7 +44,8 @@ COORD_KW = ("DEFINE_BOX", "DEFINE_VECTOR", "DEFINE_COORDINATE_VECTOR", "DEFINE_S
 # 좌표가 없는 같은 머리 키워드 — 알리지 않는다(*RIGIDWALL_FORCE_TRANSDUCER 는 벽 번호·절점 셋뿐이다)
 _NO_COORD = ("DEFINE_VECTOR_NODES", "INITIAL_VELOCITY_GENERATION_START_TIME", "RIGIDWALL_FORCE_TRANSDUCER")
 # 방향만 든 칸을 옮기는 원문 처리 — 평행 이동에는 바뀌지 않아 건너뛴다(DROP 원점 이동이 이 모듈을 탄다 — 미룬 일 A155)
-_DIR_ONLY = frozenset(("spc_raw", "load_node_raw", "init_velocity_rigid", "solid_ortho", "beam_vectors", "prescribed_orientation"))
+_DIR_ONLY = frozenset(("spc_raw", "load_node_raw", "init_velocity_rigid", "solid_ortho", "beam_vectors", "prescribed_orientation",
+                       "segment_nonuniform", "part_move", "linear_global"))
 
 # 재질 방향(AOPT) 칸 자리(미룬 일 A125) — 재질 이름('MAT_'·'_TITLE' 뺀 R16 긴 이름) → (개체마다 카드 수가 정해졌나, 카드 수(정해지지 않았으면
 # 한 개체의 최대 — 블록에 한 개체만 받는다), AOPT, 점 P(XP 칸), 방향 벡터 a·v·d(첫 칸)들, 재질 각(BETA·MANGLE — AOPT 0·3 의 요소 법선 둘레))
@@ -288,7 +291,7 @@ class _Edit:
         self.dk = dk
 
     def put(self, block, pos, lines, j, fmt, vals, w=None):
-        """w 를 주면 고정폭 칸 너비(요소 카드의 16칸 실수 등 — long·콤마는 리더 규칙 그대로)."""
+        """w 를 주면 고정폭 칸 너비(요소 카드의 16칸 실수 등 — long·콤마는 리더 규칙 그대로). 칸마다 다르면 너비 묶음."""
         from KooCAEManager.KooDefine import _real10
         line = str(block[pos[j]])
         eol = "\n" if line.endswith("\n") else ""
@@ -304,12 +307,12 @@ class _Edit:
                     changed = True
             s = ",".join(parts)
         else:
-            w = 20 if fmt == "long" else (w or 10)
+            ws = w if isinstance(w, tuple) and fmt != "long" else (20 if fmt == "long" else (w or 10),) * (max(vals) + 1)
             for i, v in sorted(vals.items()):
-                if _differs(self.dk.num(s[i * w:(i + 1) * w], 0.0), v):
-                    s = s.ljust((i + 1) * w)
-                    s = s[:i * w] + (_real10(v) if w == 10 else _real16(v) if w == 16 else format(format(float(v), ".14g"), ">20")) \
-                        + s[(i + 1) * w:]
+                a, w = sum(ws[:i]), ws[i]
+                if _differs(self.dk.num(s[a:a + w], 0.0), v):
+                    s = s.ljust(a + w)
+                    s = s[:a] + (_real10(v) if w == 10 else _real16(v) if w == 16 else format(format(float(v), ".14g"), ">20")) + s[a + w:]
                     changed = True
         if changed:
             block[pos[j]] = s + eol
@@ -1476,6 +1479,65 @@ class _Mover:
                     self.ed.put(block, pos, lines, j2, fmt, {i: x for i, x in enumerate(r[0] + r[1])})
                 self.done(kw)
 
+    def segment_nonuniform(self, kw):
+        """원문 *LOAD_SEGMENT(_SET)_NONUNIFORM(_ID) 의 끄는 힘 방향 V1~V3 — CID 0 이면 벡터(LCID < 0 도 처음 방향은 이 칸이다 — R16 33-113·121,
+        미룬 일 A310). CID 가 있으면 좌표계가 따라가고 거울의 부호는 _CID_TELL 이 알린다. ID 줄은 키워드에 한 장이다(R16 「ID Card … Card Sets」)."""
+        dk, on = self.dk, kw.startswith("LOAD_SEGMENT_SET")
+        head = "ID" in _tokens(kw, "LOAD_SEGMENT")
+        size, at, c = (2, 1, 0) if on else (3, 0, 4)   # 묶음 카드 수, CID·V 가 있는 카드, CID 칸
+        blocks = list(dk.blocks(kw, keep_blank=True, where=True))
+        if any(len(b[0]) <= head or (len(b[0]) - head) % size for b in blocks):   # 일부 블록만 옮기지 않는다(_groups 와 같다)
+            return self.skip(kw, "카드 줄 수가 개체 단위로 나누어떨어지지 않는다")
+        for lines, fmt, block, pos in blocks:
+            for j in range(head + at, len(lines), size):
+                f = dk.fields(lines[j], fmt, 8)
+                r = self._turn(kw, [dk.num(x, 0.0) for x in f[c + 1:c + 4]]) if dk.int(f[c], 0) == 0 else None
+                if r is not None:
+                    self.ed.put(block, pos, lines, j, fmt, {c + 1 + k: x for k, x in enumerate(r[0])})
+                    self.done(kw)
+
+    def part_move(self, kw):
+        """원문 *PART_MOVE — PID XMOV YMOV ZMOV(16칸) CID IFSET(R16 37-38). CID 0 이면 전역 거리라 A·d(x + d 가 A·x + b + A·d 로 간다), 국부 좌표계
+        (CID > 0)·벡터(CID < 0, ZMOV 만) 거리는 길이라 등방 배율 s 배(미룬 일 A310). 국부 성분의 거울 부호는 _CID_TELL 이 알린다."""
+        M, dk, w = self.M, self.dk, (8, 16, 16, 16, 8, 8)
+        for lines, fmt, block, pos in list(dk.blocks(kw, where=True)):
+            for j, line in enumerate(lines):
+                f = dk.fields(line, fmt, 6, widths=w)
+                d, cid = [dk.num(x, 0.0) for x in f[1:4]], dk.int(f[4], 0) if len(f) > 4 else 0
+                if cid and not M.sim:
+                    self.skip(kw, f"CID {cid} — 축마다 다른 배율이라 국부 좌표계·벡터 쪽으로 옮기는 거리를 정할 수 없다")
+                    continue
+                new = dict(enumerate(_mv(M.A, d) if cid == 0 else [M.s * x for x in d], 1)) if cid >= 0 else {3: M.s * d[2]}
+                if self.ed.put(block, pos, lines, j, fmt, new, w):
+                    self.done(kw)
+
+    def linear_global(self, kw):
+        """원문 *CONSTRAINED_LINEAR_GLOBAL — 카드 1 LCID, 나머지 줄마다 NID DOF COEF(Σ C·u = 0, 전역 축 변위 1~3·돌림 4~6·전압 7 — R16 10-134).
+        축이 전역 축으로 갈 때만 DOF 를 바꾸고 뒤집힌 축은 COEF 부호, 돌림은 유사 벡터라 거울에서 부호가 하나 더 붙는다. 변위와 돌림이 섞인 식의 계수 비는
+        길이라 등방 배율이면 돌림 항이 s 배다. 한 항이라도 못 옮기면 그 식은 덱 그대로 두고 🔴(미룬 일 A310)."""
+        M, dk, stay = self.M, self.dk, []
+        for lines, fmt, block, pos in list(dk.blocks(kw, keep_blank=True, where=True)):
+            rows = [dk.fields(x, fmt, 3) for x in lines]
+            dof = [dk.int(r[1], 0) if j and len(r) > 1 else 0 for j, r in enumerate(rows)]
+            used = {d for d in dof if 1 <= d <= 6}
+            to = {d: M.axis((d - 1) % 3) for d in used}
+            if None in to.values() or not M.sim and len(used) > 1:
+                stay.append(dk.int(rows[0][0], 0))
+                continue
+            mixed, put = len({d > 3 for d in used}) > 1, False
+            for j, d in enumerate(dof):
+                if d in to:
+                    k, sg = to[d]
+                    f = sg * (M.dsign * (M.s if mixed else 1.0) if d > 3 else 1.0)
+                    put |= bool(self._put_int(block, pos, lines, j, fmt, {1: k + 1 + 3 * (d > 3)}))
+                    put |= self.ed.put(block, pos, lines, j, fmt, {2: f * dk.num(rows[j][2] if len(rows[j]) > 2 else "", 0.0)})
+            if put:
+                self.done(kw)
+        if stay:
+            self.cannot(kw, f"LCID {', '.join(map(str, stay[:10]))}{f' 외 {len(stay) - 10}개' if len(stay) > 10 else ''} — "
+                            "DOF·COEF 가 전역 축 기준인데 이 변환 뒤의 축이 전역 축이 아니거나 축마다 배율이 달라 한 식으로 옮기지 않는다. 돌린 좌표계의 "
+                            "*CONSTRAINED_LINEAR_LOCAL 로 다시 적을 것")
+
     # 원문 *INITIAL_VELOCITY_RIGID_BODY — PID VX VY VZ VXR VYR VZR ICID(R16)
     def init_velocity_rigid(self, kw):
         dk = self.dk
@@ -2015,6 +2077,10 @@ def _raw_dir_handler(kw):
         return "load_body_generalized"
     if kw == "INITIAL_VELOCITY_RIGID_BODY":
         return "init_velocity_rigid"
+    if "NONUNIFORM" in kw and kw.startswith("LOAD_SEGMENT_") and _tokens(kw, "LOAD_SEGMENT") <= {"SET", "NONUNIFORM", "ID"}:
+        return "segment_nonuniform"
+    if kw in ("PART_MOVE", "CONSTRAINED_LINEAR_GLOBAL"):
+        return "part_move" if kw == "PART_MOVE" else "linear_global"
     if kw.startswith("ELEMENT_SOLID") and "ORTHO" in _tokens(kw, "ELEMENT_SOLID"):
         return "solid_ortho"
     if kw.startswith("ELEMENT_BEAM_") and _tokens(kw, "ELEMENT_BEAM") & {"OFFSET", "ORIENTATION"}:
