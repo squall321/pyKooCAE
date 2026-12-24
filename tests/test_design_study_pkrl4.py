@@ -9,7 +9,7 @@
     그래서 KPI 가 후보 값과 맞으면 덱이 값을 실어 날랐다는 뜻이다.
   - 불량 덱·KMM 끝 코드 3 은 진짜 KMM 을 부른 뒤 산출을 고치는 대역(fake_kmm.py)으로 만든다.
 
-  [SPEC]  만들 때 bad_spec — 판 없음·없는 레시피·받지 않는 매개변수·범위 밖·빠진 매개변수·되읽을 수 없는 자리·칸이 밀리는 카드·4 자리로 깎이는
+  [SPEC]  만들 때 bad_spec — 판 없음·없는 레시피·받지 않는 매개변수·범위 밖·빠진 매개변수·되읽을 수 없는 자리·칸이 밀리는 카드·4 자리를 넘는
           *VarList·두 owner 가 고치는 칸·섞을 수 없는 변수·dynaforge_kcr 에 pykoocae 변수. 고친 레시피(해시 다름)도 거절
   [READ]  지은 덱을 시험이 따로 읽어 본다 — 셸 두께·파트 옮김·모델 돌리기(회전 차례)·새 재질 번호와 E·*VarList. 대역이 두께·절점·재질을 망친 덱은
           failed 이고 덱 파일이 남지 않는다
@@ -249,7 +249,8 @@ def test_spec():
     bad("정수 매개변수에 실수 변수", spec((var(T, name="n", param=None, bounds=[0, 5]),), "shift_n"), "integer")
     bad("뒤에 칸이 있는 카드 자리 — 글자 수가 바뀌는 정수", spec((var(T, name="e", param=None, bounds=[9000, 90000], integer=True),), "mat_e"),
         "밀린다")
-    bad("*VarList 는 4 자리로 깎인다 — 연속 변수", spec((var(T, name="e", param=None, bounds=[60000, 90000]),), "mat_var"), "4 자리")
+    bad("*VarList 는 유효숫자 4 자리까지만 받는다 — 연속 변수(카드 칸에 적으라고 알린다)",
+        spec((var(T, name="e", param=None, bounds=[60000, 90000]),), "mat_var"), "유효숫자 4 자리를 넘는 값은 받지 않는다. 카드 칸에 적을 것")
     bad("PID 자리 변수(되읽을 수 없음)", spec((var(T, name="pid", param=None, bounds=[2, 6], integer=True),), "move_pid"), "되읽어")
     bad("확인할 수 없는 모드(RIGIDIFY_SMALL_DT)", spec((var(T, name="dt", param=None, bounds=[1e-8, 1e-7]),), "small_dt"), "되읽어")
     bad("pykoocae 변수가 없음", spec((RIB, P.VARS[1])), "dynaforge_kcr")

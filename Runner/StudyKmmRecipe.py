@@ -6,7 +6,7 @@ KMM 은 오타 키·없는 PID 를 조용히 넘기는 자리가 있다(rc 0 인
                     PART_TRANSLATE  Translate,<pid>,dx,dy,dz 의 dx·dy·dz          → 절점 자리
                     TRANSFORM       Translation·Rotation·Scale                    → 절점 자리(모델 전체)
                     PART_EXCHANGE   *SECTION_…·*MAT_… 카드 칸                     → 그 파트의 SECID·MID 가 가리키는 카드
-                    MATERIAL_EXCHANGE  *VarList 값 하나(KMM 이 유효숫자 4 자리로 쓴다)·카드 칸 → 그 MID 의 카드
+                    MATERIAL_EXCHANGE  *VarList 값 하나(유효숫자 4 자리까지만 받는다)·카드 칸 → 그 MID 의 카드
   지은 뒤(verify)   덱을 읽어 절점 자리와 카드 칸을 견준다. 앞 단계(deck_variants)가 넣은 값이 남았는지도 본다. 다르면 덱을 쓰지 않는다
 
 자리(<연구>/decks/recipe/<열쇠 12>)
@@ -254,7 +254,7 @@ class Plan:
             if r and r[0] == "var" and spans:
                 x = _num(ln.split(",")[2])
                 if x is None or _sig6(x) != _sig6(float("%10.3e" % x)):
-                    raise RecipeError(f"*VarList {r[1]}={ln.split(',')[2]} — KMM 이 유효숫자 4 자리로 써서 값이 달라진다")
+                    raise RecipeError(f"*VarList {r[1]}={ln.split(',')[2]} — 유효숫자 4 자리를 넘는 값은 받지 않는다. 카드 칸에 적을 것")
                 names[r[1]] = (spans[0][0], ln.split(",")[2])
         mid = None
         for ln, r, spans in zip(lines, roles, marks):

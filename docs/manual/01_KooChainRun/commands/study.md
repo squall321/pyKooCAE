@@ -192,7 +192,7 @@ KMM 레시피(MCP 등록소의 판 — `*Recipe,<이름>,<판>`)의 매개변수
 | `PART_TRANSLATE` | `Translate,<pid>,dx,dy,dz` 의 dx·dy·dz | 그 파트 절점이 그만큼 옮겨졌고 나머지는 그대로인가(공차 덱 대각의 1e-6) |
 | `TRANSFORM` | `Translation`·`Rotation`·`Scale`(모델 전체, 원점 기준) | 모든 절점의 자리 |
 | `PART_EXCHANGE` | `*SECTION_…`·`*MAT_…` 카드 칸 | 그 파트의 SECID·MID 가 가리키는 카드의 그 칸(유효숫자 6) |
-| `MATERIAL_EXCHANGE` | `*VarList,<이름>,<값 하나>` · 카드 칸 | 그 MID 카드의 그 칸. KMM 이 `*VarList` 값을 유효숫자 4 자리로 써서 연속 변수는 받지 않는다 |
+| `MATERIAL_EXCHANGE` | `*VarList,<이름>,<값 하나>` · 카드 칸 | 그 MID 카드의 그 칸. `*VarList` 는 유효숫자 4 자리를 넘는 값을 받지 않는다(연속 변수를 둘 수 없다) — 그런 값은 카드 칸에 적는다 |
 
 - 카드 줄은 10 칸 고정폭이라 자리 뒤에 다른 칸이 있으면 값의 글자 수가 늘 같아야 한다(글자 수가 같은 정수·고르기). 셸 두께처럼 줄에 값 하나면
   `+{{t}}` 로 둔다 — T1 만 채우고 T2~T4 는 기본(T1)이 된다. 줄 전체가 `{{t}}` 하나면 KMM 이 받지 않는다.

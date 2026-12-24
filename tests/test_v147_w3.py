@@ -20,6 +20,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
          번호였다(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」) → 그 카드가 있는 덱에서만 그 번호 뒤로
   [A331] RIGIDIFY_SMALL_DT 의 *ElementIDs 가 덱에 있어도 그 파트의 재질을 못 읽거나 *ExceptPID 로 뺀 파트면 그대로인 덱과 말 없는 0 이었다 → A313 과
          같은 단위 — 한 일이 하나도 없으면 🔴·1(까닭을 적는다), 일부면 ⚠️·0. 이미 강체인 파트의 요소뿐이면 바란 대로라 ⚠️·0
+  [A332] 설계 연구(kmm_recipe_kcr)가 *VarList 값을 거절하며 「KMM 이 유효숫자 4 자리로 써서」 라고 했다 — A311 뒤로는 사실이 아니다 → 받는 범위는
+         그대로 두고 글만 「4 자리를 넘는 값은 받지 않는다. 카드 칸에 적을 것」 으로. 판정은 tests/test_design_study_pkrl4.py SPEC 이 한다
 """
 import os
 import subprocess
@@ -446,8 +448,16 @@ def a331():
           and line(log, "⚠️", "요소 2(PID 2)", "읽지 못해"), f"rc={rc} " + log[-500:])
 
 
+# ── [A332] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a332():
+    print("[A332] 설계 연구가 *VarList 값을 거절하는 까닭의 글")
+    r = subprocess.run([sys.executable, str(ROOT / "tests/test_design_study_pkrl4.py"), "SPEC"], capture_output=True, text=True)
+    check("거절하는 범위는 그대로, 까닭은 「4 자리를 넘는 값은 받지 않는다. 카드 칸에 적을 것」(test_design_study_pkrl4 SPEC)",
+          r.returncode == 0 and "카드 칸에 적으라고 알린다" in r.stdout, (r.stdout + r.stderr)[-600:])
+
+
 SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329), ("A330", a330),
-            ("A331", a331)]
+            ("A331", a331), ("A332", a332)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}
