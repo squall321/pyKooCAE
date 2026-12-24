@@ -22,6 +22,7 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
          같은 단위 — 한 일이 하나도 없으면 🔴·1(까닭을 적는다), 일부면 ⚠️·0. 이미 강체인 파트의 요소뿐이면 바란 대로라 ⚠️·0
   [A332] 설계 연구(kmm_recipe_kcr)가 *VarList 값을 거절하며 「KMM 이 유효숫자 4 자리로 써서」 라고 했다 — A311 뒤로는 사실이 아니다 → 받는 범위는
          그대로 두고 글만 「4 자리를 넘는 값은 받지 않는다. 카드 칸에 적을 것」 으로. 판정은 tests/test_design_study_pkrl4.py SPEC 이 한다
+  [A335] DROP_WEIGHT_IMPACT_TEST 의 GenerationMode Part 가 첫 충격 자리에서 번호를 맞추지 않아 충격체 요소가 시편과 같은 번호였다 → A312 와 같은 길
 """
 import os
 import subprocess
@@ -456,8 +457,41 @@ def a332():
           r.returncode == 0 and "카드 칸에 적으라고 알린다" in r.stdout, (r.stdout + r.stderr)[-600:])
 
 
+# ── [A335] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a335():
+    print("[A335] DROP_WEIGHT_IMPACT_TEST — 충격체·바닥판의 요소 번호가 시편과 겹치지 않는다(시편 육면체 아홉의 번호를 101·201·…·901 로 흩어 어디서 겹쳐도 걸리게, 방식 넷 × 자리 하나·둘)")
+    import test_cumulative_chain as C
+    import test_v146_w2 as W2
+    import test_v147_w2 as V
+    lines, inside = [], False
+    for ln in V.block3(3, 1).splitlines(True):
+        inside = ln.startswith("*ELEMENT_SOLID") if ln.startswith("*") else inside
+        lines.append(f"{int(ln[:8]) * 100 + 1:8d}{ln[8:]}" if inside and not ln.startswith("*") else ln)
+    model = "".join(lines)
+    for mode in ("DampingSpring", "OutsideRigidElement", "OutsideRigidPart", "Part"):
+        for name, imp in C.IMPS:
+            for n, xy, grid in ((1, ("1.5", "1.5"), "1X1"), (2, ("0.5,2.5", "1.5,1.5"), "2X1")):
+                if mode == "Part":
+                    rc, log, ts = W2.dwi("a335", model, 1.5, 1.5, f"PartIDs,1\nLocationMode,{grid}\n", imp, mode)
+                else:
+                    rc, log, ts = W2.dwi("a335", model, *xy, "", imp, mode)
+                bad, few = [], []
+                for i, t in enumerate(ts):
+                    seen = {}
+                    for kw in ("*ELEMENT_SOLID", "*ELEMENT_SHELL", "*ELEMENT_BEAM"):
+                        for e, v in R.elements(t, kw).items():
+                            seen.setdefault(e, []).extend(v)
+                    twice = sorted(e for e, v in seen.items() if len(v) > 1)
+                    if twice:
+                        bad.append((i, len(twice), twice[:3]))
+                    if len(seen) < 20 or not set(range(101, 902, 100)) <= set(seen):   # 충격체 요소까지 읽었는지
+                        few.append((i, len(seen)))
+                check(f"{mode} · {name} · 자리 {n}: 덱 {n}개 모두 요소 번호가 한 번씩", rc == 0 and len(ts) == n and not bad and not few,
+                      f"rc={rc} 덱 {len(ts)} 겹침 {bad} 적음 {few} " + (log[-300:] if rc else ""))
+
+
 SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329), ("A330", a330),
-            ("A331", a331), ("A332", a332)]
+            ("A331", a331), ("A332", a332), ("A335", a335)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

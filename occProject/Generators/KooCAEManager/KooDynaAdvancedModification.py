@@ -6556,6 +6556,8 @@ class KooDynaAdvancedModification:
                 print(f"Fast DOE mode 초기화 실패, 기존 방식 사용: {e}")
                 use_fast_mode = False
 
+        # 첫 충격 자리의 충격체도 덱의 가장 큰 요소 번호 다음부터 — 빠른 경로는 아래 맞춤을 건너뛰어 시편과 같은 번호를 받았다(미룬 일 A335)
+        self.dynaImporter.SyncronizeMaxID()
         i = 0
         n_out = 0   # *RunDirectoryMode 출력 순번(runid 차례) — 파트·위치를 건너 센다
         for partID in partIDs:
