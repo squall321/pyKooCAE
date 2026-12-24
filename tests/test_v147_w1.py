@@ -7,6 +7,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 TRANSF
 
   [A308] 거울이 CID 가 아닌 방향의 돌림을 반대로 두던 것 — 처방 운동 DOF ±8(VID 둘레), 팔로워 DOF 4(법선 힘)·8(M1→M2 둘레 모멘트),
         *INITIAL_VELOCITY_GENERATION NX −999(두 절점 축) → SF·OMEGA 부호와 M1~M3 차례
+  [A309] 국부 좌표로 적은 회전 중심 — *LOAD_BODY_GENERALIZED XC~ZC(CID)가 배율을 안 받고, 원점이 (0,0,0) 에 남는 *DEFINE_COORDINATE_VECTOR 면
+        이동도 안 따라가던 것(알림 없음). *LOAD_BODY_RX~RZ + CID 는 R16 이 뜻을 적지 않아 덱 그대로 + 🔴
   [A315] *LOAD_BODY_* 의 빈 SF 를 0 으로 써 내 하중이 사라지던 것 → R16 기본값 1.0 과 한 줄 알림(덱에 적은 0 은 0 그대로)
 """
 import sys
@@ -16,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 import test_v131_review as R        # noqa: E402 — KMM 실행(KMM_GEN·KMM_BIN)·덱 조각·출력 읽기
 import test_pre_deferred_t2 as T    # noqa: E402 — 좌표계를 처음부터 푸는 solve_csys 와 행렬 도구
+import test_v146_w3 as W            # noqa: E402 — 좌표계 여섯(CS292·CIDS)과 CID 로 적은 칸을 전역으로 펴는 physics
 
 f10 = R.f10
 FAILS = []
@@ -230,7 +233,54 @@ def a308():
           got == [[1, 4, 1, 3, 0, 1, 3, 2], [1, 8, 1, 3, 0, 1, 2, 3], [1, 4, 1, 3, 0, 1, 2, 0], [1, 8, 1, 3, 0, 2, 1, 0]], got)
 
 
-SECTIONS = [("A308", a308), ("A315", a315)]
+# ── [A309] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a309():
+    print("[A309] *LOAD_BODY_GENERALIZED 의 국부 회전 중심(CID)은 전역 점 o + R·c 로 펴서 A·p + b 다(좌표계 여섯 — 점·CIDL·_VECTOR·_NODES DIR X·Y·Z)")
+    gen = lambda cid, om=(0.5, 0.75, -1.25), c=(0.5, 0.25, -0.75): "*LOAD_BODY_GENERALIZED_SET_PART\n" + f10(1, 0, 1, 0, *c) \
+        + f10(1.5, -2.5, 3.5, *om, cid, "CORI")   # noqa: E731
+    base = CURVE + "*SET_PART_LIST\n" + f10(1) + f10(1)
+    cards = "".join(map(gen, W.CIDS))
+    for where, deck in (("좌표계 뒤에 적은 카드", R.cube_deck(base + W.CS292 + cards)), ("좌표계보다 먼저 적은 카드", R.cube_deck(base + cards + W.CS292))):
+        p0 = W.physics(deck)
+        for label, lines, Q, s, b in MIRRORS + MOVES:
+            d, rc, log = R.run("a309", {"model.k": deck}, trans(*lines))
+            bad = judge(p0, W.physics(R.read(d, "model_trans.k")), Q, s, b)
+            check(f"{where} · {label}: 회전 중심·가속도·각속도", rc == 0 and len(p0) == 18 and not bad, f"rc={rc} {bad}")
+            check(f"  {label}: 다 옮겼으면 회전 중심 알림이 없다", "회전 중심" not in log, log[-500:])
+    # 손셈 — x 축이 +y, z 축이 +z 인 *_VECTOR 좌표계(y 축 = −x)로 적은 (1, 2, 3) 은 전역 (−2, 1, 3). 이동 (10, 0, 0) → (8, 1, 3) = 국부 (1, −8, 3)
+    vec = "*DEFINE_COORDINATE_VECTOR\n" + f10(10, 0, 1, 0, -1, 0, 0, 0)
+    for line, want in (("Translation,10,0,0", [1, -8, 3]), ("Scale,2,2,2", [2, 4, 6]), ("Rotation,0,0,90", [1, 2, 3])):
+        d, rc, log = R.run("a309h", {"model.k": R.cube_deck(base + vec + gen(10, c=(1, 2, 3)))}, trans(line))
+        got = [fl(rr[0])[4:7] for _, rr in R.kw_blocks(R.read(d, "model_trans.k"), "*LOAD_BODY_GENERALIZED_SET_PART")]
+        check(f"손셈: {line} — 국부 (1, 2, 3) → {want}", rc == 0 and len(got) == 1 and near(got[0], want), f"rc={rc} {got}")
+    # 회전 중심은 돌림에만 쓴다(R16 33-31) — 각속도가 없으면 카드 글 그대로. 축마다 다른 배율은 정할 수 없어 ⚠️
+    deck = R.cube_deck(base + W.CS292 + "".join(gen(c, om=("", "", "")) for c in W.CIDS))
+    for line in ("Translation,1,2,3", "Scale,2,2,2", "Rotation,10,20,30", "Scale,2,1,1"):
+        d, rc, log = R.run("a309z", {"model.k": deck}, trans(line))
+        kw = "*LOAD_BODY_GENERALIZED_SET_PART"
+        check(f"각속도가 없는 카드 — {line}: 글 그대로·알림 없음", rc == 0 and "회전 중심" not in log
+              and rows(R.read(d, "model_trans.k"), kw) == rows(deck, kw), f"rc={rc} " + log[-300:])
+    deck = R.cube_deck(base + W.CS292 + cards)
+    d, rc, log = R.run("a309n", {"model.k": deck}, trans("Scale,2,1,1"))
+    left = [l for l in log.splitlines() if "⚠️" in l and "LOAD_BODY_GENERALIZED_SET_PART" in l and "회전 중심" in l]
+    kw = "*LOAD_BODY_GENERALIZED_SET_PART"
+    check("축마다 다른 배율: 글 그대로 + ⚠️ 한 줄", rc == 0 and len(left) == 1 and rows(R.read(d, "model_trans.k"), kw) == rows(deck, kw), f"rc={rc} {left}")
+    # *LOAD_BODY_RX~RZ + CID — 회전 중심이 CID 기준인지 R16 이 적지 않는다: 어느 쪽으로 읽어도 그대로인 때만 조용하다
+    def rz(c):
+        return "".join(f"*LOAD_BODY_{a}\n" + f10(1, 1.0, 0, *c, 7) for a in ("RX", "RY", "RZ"))
+    for c, line, red in (((5.0, 0.0, 1.0), "Translation,1,2,3", True), ((5.0, 0.0, 1.0), "Rotation,0,0,90", True), ((5.0, 0.0, 1.0), "Scale,2,2,2", True),
+                         ((5.0, 0.0, 1.0), "Mirror,YZ", True), ((0.0, 0.0, 0.0), "Translation,1,2,3", True), ((0.0, 0.0, 0.0), "Rotation,0,0,90", False),
+                         ((0.0, 0.0, 1.0), "Rotation,0,0,30", False), ((0.0, 0.0, 1.0), "Scale,2,1,1", True),
+                         ((0.0, 0.0, 0.0), "Scale,2,2,2", False), ((0.0, 0.0, 0.0), "Mirror,YZ", False)):
+        d, rc, log = R.run("a309r", {"model.k": R.cube_deck(base + W.CS292 + rz(c))}, trans(line))
+        t = R.read(d, "model_trans.k")
+        got = [fl(r)[3:7] for a in ("RX", "RY", "RZ") for r in rows(t, "*LOAD_BODY_" + a)]
+        lines = [l for l in log.splitlines() if "🔴" in l and "회전 중심" in l and all("LOAD_BODY_R" + a in l for a in "XYZ")]
+        check(f"*LOAD_BODY_RX~RZ + CID, 중심 {c} · {line}: 덱 그대로" + (" + 🔴 한 줄" if red else " · 알림 없음"),
+              rc == 0 and got == [[*c, 7.0]] * 3 and len(lines) == red and ("회전 중심" in log) == red, f"rc={rc} {got} {lines}")
+
+
+SECTIONS = [("A308", a308), ("A309", a309), ("A315", a315)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

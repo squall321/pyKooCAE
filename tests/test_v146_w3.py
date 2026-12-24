@@ -516,14 +516,15 @@ def a292():
                 v = T.mul(Q, g)
                 want = {"p": v, "a": [-x for x in v], "x": [s * x + y for x, y in zip(v, b)]}[kind]
                 ok = k in p1 and vec_near(p1[k][1], want, 1e-5)
-            if k == ("LOAD_BODY_GENERALIZED", 10, "XC") and any(b):   # 원점이 (0,0,0) 에 남는 좌표계로 적은 점 — 🔴 로 알린다
-                ok = "🔴" in log and "회전 중심" in log
             if not ok:
                 bad.setdefault(k[0], []).append((k[1:], p1.get(k, ("없음",))[-1], want))
         for kw in dict.fromkeys(k[0] for k in p0):
             check(f"{label}: *{kw} — 좌표계 여섯(점·CIDL·_VECTOR·_NODES DIR X·Y·Z)", rc == 0 and kw not in bad, f"rc={rc} {bad.get(kw)}")
-        check(f"  {label}: 견준 양 {len(p0)}개" + ("" if any(b) else " · 부호를 다 바꿨으면 🔴 는 없다"), len(p0) > 200
-              and (any(b) or not [l for l in log.splitlines() if "🔴" in l and "부호를 바꾸지 못했다" in l]), log[-600:])
+        # 이동이 섞이면 *LOAD_BODY_RX~RZ 의 빈 회전 중심(CID 기준인지 R16 이 적지 않음)만 🔴 다(미룬 일 A309 — 예전엔 _VECTOR 좌표계의 회전 중심도)
+        red = [l for l in log.splitlines() if "🔴" in l and "부호를 바꾸지 못했다" in l]
+        said = set(re.findall(r"\*([A-Z_]+)\(CID", " ".join(red)))
+        check(f"  {label}: 견준 양 {len(p0)}개 · 🔴 는 " + ("*LOAD_BODY_RX~RZ 회전 중심뿐" if any(b) else "없다"), len(p0) > 200
+              and said == ({"LOAD_BODY_RX", "LOAD_BODY_RY", "LOAD_BODY_RZ"} if any(b) else set()), log[-600:])
     # 손셈 — 국부 z 로 적은 힘 하나(좌표계가 전역 축과 나란할 때): 거울 YZ 는 힘 +z 를 +z 로 두므로 국부 z(= x'×y' = −z)로는 SF 부호가 바뀐다
     axis = "*DEFINE_COORDINATE_SYSTEM\n" + f10(7, 0, 0, 0, 1, 0, 0, 0) + f10(0, 1, 0)
     d, rc, log = R.run("a292_hand", {"model.k": R.cube_deck(axis + "*LOAD_NODE_SET\n" + f10(1, 3, 1, 5.0, 7) + f10(1, 1, 1, 5.0, 7) + f10(1, 7, 1, 5.0, 7)
@@ -560,14 +561,17 @@ def a292():
               and re.search(rf"\b{cid}\b", said.get(kw, "" if cid else "x")) is not None and kw in said, f"rc={rc} {red} " + log[-300:])
     d, rc, log = R.run("a292_tell", {"model.k": deck}, trans("Rotation,0,0,90"))
     check("  같은 덱의 돌림에는 그 🔴 가 없다 · 종료 0", rc == 0 and "부호를 바꾸지 못했다" not in log, f"rc={rc} " + log[-300:])
-    # 거울이 아니면(돌림·이동·배율, 거울 두 번) 국부 칸은 덱 글자 그대로
+    # 거울이 아니면(돌림·이동·배율, 거울 두 번) 국부 칸은 덱 글자 그대로 — 국부 좌표로 적은 *LOAD_BODY_GENERALIZED 회전 중심은 길이·점이라 배율과,
+    # _VECTOR 좌표계(원점 (0,0,0))면 이동도 받는다(미룬 일 A309 — 값은 test_v147_w1 이 판정한다)
     deck = R.cube_deck(base + CS292 + "".join(cid_cards(c)[name] for c in CIDS for name in names))
     l0 = local_cells(deck)
     for lines in (("Rotation,10,20,30",), ("Translation,1,2,3",), ("Scale,2,2,2",), ("Mirror,YZ", "Mirror,XY")):
         d, rc, log = R.run("a292_keep", {"model.k": deck}, trans(*lines))
         l1 = local_cells(R.read(d, "model_trans.k"))
-        check(f"지킴: {'·'.join(lines)} — 국부 성분은 덱 값 그대로", rc == 0 and len(l0) > 200 and l0 == l1,
-              f"rc={rc} " + str({k: (v, l1.get(k)) for k, v in l0.items() if l1.get(k) != v})[:600])
+        moves = {("LOAD_BODY_GENERALIZED", c, "XC") for c in (CIDS if lines[0].startswith("Scale") else (10,) if lines[0].startswith("Trans") else ())}
+        diff = {k: (v, l1.get(k)) for k, v in l0.items() if l1.get(k) != v}
+        check(f"지킴: {'·'.join(lines)} — 국부 성분은 덱 값 그대로" + (" (국부 회전 중심만 옮긴다)" if moves else ""),
+              rc == 0 and len(l0) > 200 and set(l1) == set(l0) and set(diff) == moves, f"rc={rc} " + str(diff)[:600])
 
 
 def local_cells(text):

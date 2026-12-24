@@ -441,6 +441,8 @@ class _Mover:
         self.trans_only = all(M.A[i][j] == (1.0 if i == j else 0.0) for i in range(3) for j in range(3))
         self.red = {}       # 거울에서 국부 좌표계(CID)로 적은 부호를 바꾸지 못한 키워드 → 까닭 목록(미룬 일 A292)
         self._flips = None  # CID → 거울상의 반대로 서는 국부 축(0 x·1 y·2 z) 또는 None(셀 수 없다)
+        self.stuck = {}     # 뜻을 정할 수 없거나 한 카드로 옮길 수 없는 키워드 → 까닭 목록(🔴, 미룬 일 A309)
+        self._vec0 = self._raw_frames("DEFINE_COORDINATE_VECTOR")   # 옮기기 전 두 벡터 — 원문은 덱 차례로 고쳐 써서 나중에 읽으면 섞인다
 
     def done(self, kw):
         self.moved[kw] = self.moved.get(kw, 0) + 1
@@ -460,6 +462,11 @@ class _Mover:
     # 거울이 아니면(거울 두 번 포함) 좌표계가 그대로 따라가 아무 칸도 바꾸지 않는다.
     def tell(self, kw, why):
         reasons = self.red.setdefault(kw, [])
+        if why not in reasons:
+            reasons.append(why)
+
+    def cannot(self, kw, why):
+        reasons = self.stuck.setdefault(kw, [])
         if why not in reasons:
             reasons.append(why)
 
@@ -1246,8 +1253,11 @@ class _Mover:
                     if sf is not None:
                         ld.sf = sf if float(ld.sf) else 0.0   # 덱에 적은 0 은 0 그대로 — 빈 칸은 읽을 때 1.0 이다(미룬 일 A315)
                         self.done(kw)
-                    if rot and M.dsign < 0 and any(float(x or 0.0) for x in (ld.xc, ld.yc, ld.zc)):
-                        self.tell(kw, f"CID {ld.cid} — 회전 중심(XC YC ZC)이 CID 기준인지 R16 이 적지 않아 덱 그대로 두었다")
+                    # 회전 중심 — CID 기준인지 R16 이 적지 않는다. 전역 점으로도 국부 점으로도 덱 그대로가 맞을 때만 조용하다(미룬 일 A309)
+                    c = [float(x or 0.0) for x in (ld.xc, ld.yc, ld.zc)] if rot else []
+                    if rot and (any(c) and (M.dsign < 0 or not M.sim or _differs(M.s, 1.0)) or any(_differs(x, y) for x, y in zip(M.pt(c), c))):
+                        (self.tell if M.dsign < 0 else self.cannot)(
+                            kw, f"CID {ld.cid} — 회전 중심(XC YC ZC)이 CID 기준인지 R16 이 적지 않아 덱 그대로 두었다")
                 continue
             if isinstance(ld, L.KooLoadBodyVector):
                 v = [float(ld.fx), float(ld.fy), float(ld.fz)]
@@ -1428,7 +1438,9 @@ class _Mover:
                 self.done(kw)
 
     # 원문 *LOAD_BODY_GENERALIZED(_SET_NODE·_SET_PART) — 카드 1(N1/SID N2 LCID DRLCID XC YC ZC — 회전 중심 점), 카드 2(AX AY AZ 가속도 ·
-    # OMX OMY OMZ 각속도 — 유사 벡터 · CID ANGTYP). CID 가 있으면 그 국부 좌표계로 적은 칸이라 거울에서 부호만
+    # OMX OMY OMZ 각속도 — 유사 벡터 · CID ANGTYP). CID 가 있으면 그 국부 좌표계로 적은 칸이라 가속도·각속도는 거울에서 부호만 바뀌고, 회전 중심은
+    # 국부 점 c 다(R16 33-32): p = o + R·c → A·p + b = o' + R'·(s·σ·c)(σ 거울의 축 부호). 원점이 (0,0,0) 에 남는 *DEFINE_COORDINATE_VECTOR 면
+    # 이동 b 를 새 축으로 적어 더한다(미룬 일 A292·A309)
     def load_body_generalized(self, kw):
         M, dk = self.M, self.dk
         groups = _groups(dk, kw, 2, 0)
@@ -1438,19 +1450,24 @@ class _Mover:
             for j1, j2 in ents:
                 c2 = dk.fields(lines[j2], fmt, 8)
                 v = [dk.num(x, 0.0) for x in c2[0:6]]
-                if dk.int(c2[6], 0) != 0:   # CID 국부 좌표 — 거울이면 성분 부호와 국부 좌표로 적은 회전 중심(R16 33-32, 미룬 일 A292)
-                    cid = dk.int(c2[6], 0)
+                cid = dk.int(c2[6], 0)
+                if cid != 0:
                     new = self._flip6(kw, cid, v)
-                    if new is None:
+                    if new is None and (M.dsign < 0 or not any(v[3:6])):   # 부호를 못 정했다(🔴) · 회전 중심은 돌림에만 쓴다
                         continue
-                    self.ed.put(block, pos, lines, j2, fmt, {i: x for i, x in enumerate(new)})
-                    p = _fields_f(dk, lines[j1], fmt, 7)[4:7]
-                    if any(M.b) and cid in self._raw_frames("DEFINE_COORDINATE_VECTOR"):
-                        if any(v[3:6]):   # 회전 중심은 돌림에만 쓴다
-                            self.tell(kw, f"CID {cid} — 원점이 (0,0,0) 에 남는 *DEFINE_COORDINATE_VECTOR 라 회전 중심(XC YC ZC)을 옮기지 않았다")
-                    else:
-                        self.ed.put(block, pos, lines, j1, fmt, {4 + k: M.s * x * s for k, (x, s) in enumerate(zip(p, self._signs(kw, cid)[0]))})
-                    self.done(kw)
+                    if not M.sim:
+                        self.skip(kw, f"CID {cid} — 축마다 다른 배율이라 국부 좌표로 적은 회전 중심(XC YC ZC)을 정할 수 없다")
+                        continue
+                    sg = [1.0] * 3 if new is None else self._signs(kw, cid)[0]
+                    p = [M.s * g * x for g, x in zip(sg, _fields_f(dk, lines[j1], fmt, 7)[4:7])]
+                    if cid in self._vec0:
+                        axes = _vec_axes(*(_mv(M.Q, x) for x in self._vec0[cid])) or [[0.0] * 3] * 3   # 나란한 두 벡터는 좌표계가 아니다
+                        p = [x + _dot(e, M.b) for x, e in zip(p, axes)]
+                    put = self.ed.put(block, pos, lines, j1, fmt, {4: p[0], 5: p[1], 6: p[2]})
+                    if new is not None:
+                        self.ed.put(block, pos, lines, j2, fmt, dict(enumerate(new)))
+                    if put or new is not None:
+                        self.done(kw)
                     continue
                 r = self._turn(kw, v[0:3], v[3:6])
                 p = M.pt(_fields_f(dk, lines[j1], fmt, 7)[4:7])
@@ -2075,6 +2092,9 @@ def move_coord_cards(imp, aff, label="TRANSFORM"):
     if mv.red:
         print(f"  🔴 {label} 거울: 다음 카드는 국부 좌표계(CID)로 적은 방향·점의 부호를 바꾸지 못했다 — LS-DYNA 좌표계는 늘 오른손이라 거울상의 한 축(보통 "
               f"국부 z)이 반대로 선다. 덱에서 부호를 확인할 것: " + "; ".join(f"*{k}({' / '.join(whys)})" for k, whys in mv.red.items()))
+    if mv.stuck:
+        print(f"  🔴 {label}: 다음 카드는 뜻을 정할 수 없거나 한 카드로 옮길 수 없어 덱 그대로 썼다. 덱에서 확인할 것: "
+              + "; ".join(f"*{k}({' / '.join(whys)})" for k, whys in mv.stuck.items()))
     if mv.left:
         print(f"  ⚠️ {label}: 다음 좌표·방향 카드는 옮기지 않고 덱 그대로 썼다(덱 확인): "
               + "; ".join(f"*{k}({len(raw.get(k) or []) or '-'}) — {' / '.join(whys)}" for k, whys in mv.left.items()))
