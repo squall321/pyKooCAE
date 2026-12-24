@@ -3336,19 +3336,24 @@ class KooMeshModifier(KooSimulationGenerator):
         except_pids = curOption.get("ExceptPIDs", set())
         max_ar = curOption.get("MaxAspectRatio", 0.0)
         elem_ids = curOption.get("ElementIDs", None)
+        skipped = []
         rigid_pids = self.dynaImporter.partManager.RigidifySmallDtElements(
             self.dynaImporter.matManager,
             self.dynaImporter.sectionManager,
             dt_threshold=dt_threshold,
             exceptPIDs=except_pids,
             max_aspect_ratio=max_ar,
-            element_ids=elem_ids
+            element_ids=elem_ids,
+            skipped=skipped
         )
-        # 콕 집은 요소가 모두 없고 조건에 걸린 것도 없으면 한 일이 없다(사용자 결정 B63 의 단위, 미룬 일 A313). 번호 없이 조건만 준
-        # 때는 걸린 것이 없어도 맞는 답이라 예전처럼 0 이다
-        if elem_ids and not rigid_pids and not any(e in p.elementManager.elements for p in self.dynaImporter.partManager.parts.values() for e in elem_ids):
-            nothing_done("RIGIDIFY_SMALL_DT", f"*ElementIDs 의 요소 {', '.join(map(str, elem_ids[:10]))}{' …' if len(elem_ids) > 10 else ''} 가 덱의 파트에 "
-                                              "하나도 없고 조건(*DtThreshold·*MaxAspectRatio)에 걸린 요소도 없다")
+        # 번호를 콕 집었는데 강체로 한 요소가 하나도 없으면 한 일이 없다(사용자 결정 B63 의 단위) — 덱에 없는 번호(미룬 일 A313)뿐 아니라 재질을
+        # 못 읽었거나 *ExceptPID 로 뺀 파트의 요소(A331)도. 이미 강체인 파트의 요소는 바란 대로라 0 이다. 번호 없이 조건만 준 때는 걸린
+        # 것이 없어도 맞는 답이라 예전처럼 0 이다
+        if elem_ids and not rigid_pids and not any(type(p.material) is KooMaterialRigid and any(e in p.elementManager.elements for e in elem_ids)
+                                                   for p in self.dynaImporter.partManager.parts.values()):
+            why = (f" 를 강체로 하지 못했다({' / '.join(skipped[:3])}{' / …' if len(skipped) > 3 else ''})" if skipped else " 가 덱의 파트에 하나도 없다")
+            nothing_done("RIGIDIFY_SMALL_DT", f"*ElementIDs 의 요소 {', '.join(map(str, elem_ids[:10]))}{' …' if len(elem_ids) > 10 else ''}{why}. "
+                                              "조건(*DtThreshold·*MaxAspectRatio)에 걸린 요소도 없다")
 
     def GenerateRemeshTetra(self, modeid):
         curOption = self.modeIDOption[modeid]

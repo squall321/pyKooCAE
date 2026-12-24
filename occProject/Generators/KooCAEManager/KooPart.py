@@ -3210,7 +3210,7 @@ class KooPartManager():
                 
     
     def RigidifySmallDtElements(self, materialMan, sectionMan, dt_threshold,
-                               exceptPIDs=None, max_aspect_ratio=0.0, element_ids=None):
+                               exceptPIDs=None, max_aspect_ratio=0.0, element_ids=None, skipped=None):
         """stable dt/aspect ratio/수동 지정 기준으로 요소를 새 강체 파트로 분리.
 
         Args:
@@ -3220,6 +3220,7 @@ class KooPartManager():
             exceptPIDs: 제외할 PID set (None이면 없음)
             max_aspect_ratio: 이 값 초과 aspect ratio인 요소를 강체화 (0이면 비활성)
             element_ids: 수동 지정 요소 ID 리스트 (None이면 없음)
+            skipped: 리스트를 주면 강체로 하지 못한 수동 지정 요소와 그 까닭을 한 줄씩 넣는다
 
         Returns:
             rigid_pids: 생성된 강체 파트 PID 리스트
@@ -3235,8 +3236,8 @@ class KooPartManager():
         if missing:
             print(f"  ⚠️ 강체로 할 요소 {', '.join(map(str, missing[:10]))}{f' … ({len(missing)}개)' if len(missing) > 10 else ''} 가 KMM 이 읽은 파트의 "
                   f"요소에 없다 — 그 번호는 건너뛴다")
-        # LS-DYNA 는 요소 종류마다 EID 를 따로 매긴다 — 같은 번호가 솔리드·셸·빔에도 있으면 TSHELL 은 건드리지 않는다
-        # (v129 까지 TSHELL 은 요소로 읽지 않아 대상이 아니었다, 리뷰 W 🟡4). TSHELL 에만 있는 번호만 TSHELL 에 적용한다
+        # 요소 번호는 종류가 달라도 겹치지 않아야 한다(R16 *ELEMENT_SHELL EID 「Chose a unique number with respect to other elements」).
+        # 그래도 겹친 덱이면 — 같은 번호가 솔리드·셸·빔에도 있으면 TSHELL 은 건드리지 않는다(v129 까지 TSHELL 은 요소로 읽지 않아 대상이 아니었다, 리뷰 W 🟡4). TSHELL 에만 있는 번호만 TSHELL 에 적용한다
         from KooCAEManager.KooElement import is_tshell   # ConvertHexato,TShell 로 TShellMode 가 된 파트도 TSHELL 이다(v131 M7)
         _non_ts_eids = {e for p in self.parts.values() for e, el in p.elementManager.elements.items()
                         if not is_tshell(el, p.elementManager)} if manual_eids else set()
@@ -3246,12 +3247,22 @@ class KooPartManager():
             print(f"  ⚠️  RigidifyElementIDs: EID {', '.join(map(str, _ts_skipped[:10]))}{' …' if len(_ts_skipped) > 10 else ''} 는 "
                   f"솔리드·셸 등에도 있어 그쪽만 강체로 한다 — 같은 번호의 TSHELL 은 그대로 둔다")
 
+        def skip_pinned(pid, part, why):
+            # 콕 집은 요소가 이 파트에 있는데 파트를 건너뛴다 — 예전엔 말이 없었다(미룬 일 A331)
+            hit = sorted(manual_eids.intersection(part.elementManager.elements))
+            if hit:
+                line = f"요소 {', '.join(map(str, hit[:10]))}{f' … ({len(hit)}개)' if len(hit) > 10 else ''}(PID {pid}) — {why}"
+                print(f"  ⚠️ 강체로 하지 않은 {line}")
+                if skipped is not None:
+                    skipped.append(line)
+
         rigid_pids = []
         total_rigidified = 0
         parts_to_add = {}  # pid → new rigid part
 
         for pid, part in list(self.parts.items()):
             if pid in exceptPIDs:
+                skip_pinned(pid, part, "*ExceptPID 로 뺀 파트")
                 continue
             if not part.elementManager.elements:
                 continue
@@ -3262,6 +3273,8 @@ class KooPartManager():
             if mat is None:
                 mat = (getattr(materialMan, "passthroughMaterials", None) or {}).get(getattr(part, "mid", 0))
                 if mat is None:
+                    skip_pinned(pid, part, "*PART_COMPOSITE 라 강체 재질에 넣을 재질 하나가 없다" if type(part) == KooPartComposite else
+                                f"재질(MID {part.mid})을 KMM 이 읽지 못해(해석하지 않는 재질이거나 덱에 없다) 강체 재질에 넣을 밀도·영률을 모른다")
                     continue
                 if mat.GetE() <= 0:
                     print(f"  ⚠️ RigidifySmallDtElements: PID {pid} 의 원문 재질(MID {part.mid})은 카드 2 시험 곡선 맞춤이라 작은 변형 "
@@ -3270,6 +3283,7 @@ class KooPartManager():
             rho = mat.GetRho()
             nu = mat.GetNu()
             if E <= 0 or rho <= 0:
+                skip_pinned(pid, part, f"재질(MID {part.mid})에서 강체 재질에 넣을 밀도·영률을 얻지 못한다(0 이거나 KMM 이 그 값을 모르는 재질)")
                 continue
 
             # 이미 강체 재료면 skip
@@ -3277,6 +3291,7 @@ class KooPartManager():
                 continue
             mat_name = getattr(mat, 'name', '')
             if 'RIGID' in str(mat_name).upper():
+                skip_pinned(pid, part, f"재질(MID {part.mid})이 {'이미 강체' if type(mat) is KooMaterialRigid else '강체가 아닌데 제목에 RIGID 가 들어 있어 건너뛴다'}")
                 continue
 
             # TETRA만 대상 (HEXA 제외)

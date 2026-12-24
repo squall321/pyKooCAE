@@ -18,6 +18,8 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
          없었다 → 부른 이름 그대로(하위 폴더째) 함께 베낀다. 절대 경로는 그대로 두고, 없는 파일·폴더 밖(`../`)·같은 이름의 다른 파일은 ⚠️
   [A330] KMM 이 번호를 매기는 *BOUNDARY_SPC_SET_ID(DROP 바닥판 고정, ID 없이 적은 덱 *BOUNDARY_SPC_SET)가 덱의 *CONSTRAINED_LOCAL_ID 와 같은
          번호였다(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」) → 그 카드가 있는 덱에서만 그 번호 뒤로
+  [A331] RIGIDIFY_SMALL_DT 의 *ElementIDs 가 덱에 있어도 그 파트의 재질을 못 읽거나 *ExceptPID 로 뺀 파트면 그대로인 덱과 말 없는 0 이었다 → A313 과
+         같은 단위 — 한 일이 하나도 없으면 🔴·1(까닭을 적는다), 일부면 ⚠️·0. 이미 강체인 파트의 요소뿐이면 바란 대로라 ⚠️·0
 """
 import os
 import subprocess
@@ -392,7 +394,60 @@ def a330():
     check("지킴: ID 없는 *CONSTRAINED_LOCAL 이면 예전처럼 1·2", rc == 0 and (got, lid) == ([1, 2], []), f"rc={rc} {got} {lid} " + log[-300:])
 
 
-SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329), ("A330", a330)]
+# ── [A331] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a331():
+    print("[A331] RIGIDIFY_SMALL_DT — 콕 집은 요소가 덱에 있지만 강체로 하지 못할 때")
+    tet = {101: (50, 0, 0), 102: (51, 0, 0), 103: (50, 1, 0), 104: (50, 0, 1)}
+    shell = {201: (90, 0, 0), 202: (91, 0, 0), 203: (91, 1, 0), 204: (90, 1, 0)}
+    elas = lambda title="": "*MAT_ELASTIC" + (f"_TITLE\n{title}\n" if title else "\n") + f10(2, "1.0E-9", 1000., 0.3)   # noqa: E731
+
+    def deck(mat2):   # 파트 1(탄성) = 육면체 1 · 사면체 3, 파트 2(재질 mat2) = 육면체 2, 파트 5(적층) = 셸 5
+        return ("*KEYWORD\n" + R.node_block({**R.cubes(2), **tet, **shell}) + "*ELEMENT_SOLID\n" + R.hex_row(1, 1, 1) + R.hex_row(2, 2, 9)
+                + "".join(f"{n:8d}" for n in (3, 1, 101, 102, 103, 104, 104, 104, 104, 104)) + "\n*ELEMENT_SHELL\n"
+                + "".join(f"{n:8d}" for n in (5, 5, 201, 202, 203, 204)) + "\n" + R.part(1) + R.part(2, 1, 2)
+                + "*PART_COMPOSITE\nlam\n" + f10(5, 2) + f10(1, 0.1, 0., "", 1, 0.1, 0.) + R.SOLID1 + R.ELASTIC + mat2 + "*END\n")
+
+    def rig(tag, mat2, body):
+        d, rc, log = R.run("a331_" + tag, {"model.k": deck(mat2)},
+                           "*Inputfile\nmodel.k\n*Mode\nRIGIDIFY_SMALL_DT,1\n**RigidifySmallDt,1\n" + body + "**End\n*End\n")
+        t = R.read(d, "model_rsdt.k")
+        return rc, {e: v[0][0] for e, v in R.elements(t).items()}, t, log
+    line = lambda log, *marks: any(all(m in ln for m in marks) for ln in log.splitlines())   # noqa: E731
+    SPRING = "*MAT_SPRING_ELASTIC\n" + f10(2, 100.)   # KMM 이 해석하지 않는 재질
+    for tag, mat2, body, why in (
+            ("unread", SPRING, "*ElementIDs,2\n", ("재질(MID 2)", "읽지 못해")),
+            ("nomat", "", "*ElementIDs,2\n", ("재질(MID 2)", "읽지 못해")),
+            ("e0", "*MAT_ELASTIC\n" + f10(2, "1.0E-9", 0., 0.3), "*ElementIDs,2\n", ("재질(MID 2)", "영률")),
+            ("comp", elas(), "*ElementIDs,5\n", ("*PART_COMPOSITE",)),
+            ("except", elas(), "*ElementIDs,2\n*ExceptPID,2\n", ("*ExceptPID",)),
+            ("except_dt", elas(), "*ElementIDs,2\n*ExceptPID,2\n*DtThreshold,1e-30\n", ("*ExceptPID",)),
+            ("both", SPRING, "*ElementIDs,1,2,999\n*ExceptPID,1\n", ("*ExceptPID", "재질(MID 2)")),
+            ("title", elas("RIGID PLATE"), "*ElementIDs,2\n", ("제목에 RIGID",))):
+        rc, e, t, log = rig(tag, mat2, body)
+        check(f"한 일이 하나도 없다({tag}) — 🔴 에 까닭을 적고 종료 코드 1, 결과 덱 없음", rc == 1 and not t and R.no_tb(log)
+              and line(log, "🔴", "RIGIDIFY_SMALL_DT", "종료 코드 1", *why), f"rc={rc} {e} " + log[-500:])
+    rc, e, t, log = rig("part_mat", SPRING, "*ElementIDs,1,2\n")
+    check("일부만 했다 — 요소 1 은 새 강체 파트 6 으로, 재질을 못 읽은 요소 2 는 ⚠️ 에 까닭, 종료 코드 0", rc == 0 and e == {1: 6, 2: 2, 3: 1}
+          and line(log, "⚠️", "요소 2(PID 2)", "읽지 못해") and "🔴" not in log, f"rc={rc} {e} " + log[-500:])
+    rc, e, t, log = rig("part_exc", elas(), "*ElementIDs,1,2\n*ExceptPID,2\n")
+    check("일부만 했다 — *ExceptPID 로 뺀 요소 2 는 ⚠️ 에 까닭, 종료 코드 0", rc == 0 and e == {1: 6, 2: 2, 3: 1}
+          and line(log, "⚠️", "요소 2(PID 2)", "*ExceptPID"), f"rc={rc} {e} " + log[-500:])
+    rc, e, t, log = rig("cond", elas(), "*ElementIDs,2\n*ExceptPID,2\n*DtThreshold,1.0\n")
+    check("콕 집은 요소는 뺐지만 dt 문턱에 사면체 3 이 걸렸다 — ⚠️ 와 0", rc == 0 and e == {1: 1, 2: 2, 3: 6}
+          and line(log, "⚠️", "요소 2(PID 2)", "*ExceptPID"), f"rc={rc} {e} " + log[-500:])
+    rc, e, t, log = rig("rigid", "*MAT_RIGID\n" + f10(2, "1.0E-9", 1000., 0.3) + f10(0., 0., 0.) + f10(0.), "*ElementIDs,2\n")
+    check("이미 강체인 파트의 요소뿐이다 — 바란 대로인 덱이라 ⚠️ 와 0, 덱을 쓴다", rc == 0 and e == {1: 1, 2: 2, 3: 1}
+          and line(log, "⚠️", "요소 2(PID 2)", "이미 강체"), f"rc={rc} {e} " + log[-500:])
+    rc, e, t, log = rig("quiet", SPRING, "*ExceptPID,1\n")
+    check("지킴: 번호를 적지 않으면 *ExceptPID·못 읽은 재질이 있어도 예전처럼 알림 없이 0", rc == 0 and e == {1: 1, 2: 2, 3: 1}
+          and not line(log, "강체로 하지 않은"), f"rc={rc} {e} " + log[-500:])
+    d, rc, log = R.run("a331_drop", {"model.k": deck("")}, R.drop([0], "RigidifyElementIDs,2\n"))
+    check("DROP_ATTITUDE 의 RigidifyElementIDs — 낙하는 했으니 ⚠️ 에 까닭을 적고 0", rc == 0 and len(R.dropsets(d)) == 1
+          and line(log, "⚠️", "요소 2(PID 2)", "읽지 못해"), f"rc={rc} " + log[-500:])
+
+
+SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314), ("A328", a328), ("A329", a329), ("A330", a330),
+            ("A331", a331)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}
