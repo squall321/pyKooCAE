@@ -491,7 +491,7 @@ class KooInitialTemperatureSet:
         keyword = "*INITIAL_TEMPERATURE_SET\n"
         keyword += "$$    NSID      TEMP       LOC\n"
         keyword += format(self.nsid, ">10")
-        keyword += format(self.temp, ">10.3f")
+        keyword += _keep10(self.temp, ">10.3f")
         keyword += format(self.loc, ">10")
         keyword += "\n"
         return keyword

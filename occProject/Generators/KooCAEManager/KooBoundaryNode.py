@@ -18,7 +18,7 @@ from OCC.Core.GC import GC_MakeArcOfCircle
 from KooCAEManager.KooNode import NodeManager
 from KooCAEManager.KooElement import ElementManager
 from KooCAEManager.KooOperator import *
-from KooCAEManager.KooDefine import _real10   # SF 1.0E-4 를 >10.3f 로 쓰면 0.000 → LS-DYNA 기본값 1.0(운동 10⁴ 배)
+from KooCAEManager.KooDefine import _keep10, _real10   # SF 1.0E-4 를 >10.3f 로 쓰면 0.000 → LS-DYNA 기본값 1.0(운동 10⁴ 배)
 
 
 def _e10t(v):
@@ -754,13 +754,13 @@ class KooBoundaryConvectionSet(KooBoundaryNode):
         return getattr(self.ssid, "sid", self.ssid)
 
     def GetDynaKeyword(self, startID=0):
-        # 필드폭 10 고정. 실수는 검증된 덱(Test_ICThermal/ThermalSet.k) 관례와 같은 %10.3e
+        # 필드폭 10 고정. 실수는 검증된 덱(Test_ICThermal/ThermalSet.k) 관례와 같은 %10.3e — 4자리를 넘는 값은 10칸이 담는 만큼(미룬 일 A311)
         keywords = "*BOUNDARY_CONVECTION_SET\n"
         keywords += "$#    ssid\n"
         keywords += format(self._ssid(), ">10") + "\n"
         keywords += "$#   hlcid     hmult     tlcid     tmult       loc\n"
-        keywords += (format(self.hlcid, ">10") + format(self.h, ">10.3e")
-                     + format(self.tlcid, ">10") + format(self.tinf, ">10.3e")
+        keywords += (format(self.hlcid, ">10") + _keep10(self.h, ">10.3e")
+                     + format(self.tlcid, ">10") + _keep10(self.tinf, ">10.3e")
                      + format(self.loc, ">10") + "\n")
         return keywords
 
@@ -788,11 +788,11 @@ class KooBoundaryTemperatureSet(KooBoundaryNode):
         return getattr(self.nsid, "sid", self.nsid)
 
     def GetDynaKeyword(self, startID=0):
-        # 필드폭 10 고정. 실수는 %10.3e (검증된 덱 관례)
+        # 필드폭 10 고정. 실수는 %10.3e (검증된 덱 관례) — 4자리를 넘는 값은 10칸이 담는 만큼(미룬 일 A311)
         keywords = "*BOUNDARY_TEMPERATURE_SET\n"
         keywords += "$#    nsid      lcid     cmult       loc\n"
         keywords += (format(self._nsid(), ">10") + format(self.lcid, ">10")
-                     + format(self.temp, ">10.3e") + format(self.loc, ">10") + "\n")
+                     + _keep10(self.temp, ">10.3e") + format(self.loc, ">10") + "\n")
         return keywords
 
     def WriteStreamDynaKeyword(self, stream, startID=0):

@@ -17,6 +17,7 @@ from KooODBCADManager.Module import *
 from KooODBCADManager.ModuleManager import *
 
 from KooCAEManager.KooMeshImporter import *
+from KooCAEManager.KooDefine import _keep10   # 적은 값을 지키는 10칸 실수(미룬 일 A311)
 from KooCAEManager.KooPart import *
 
 from KooCAEManager.KooDynaAutomaticSimulationScriptGenerator import *
@@ -6852,18 +6853,18 @@ class KooDynaAdvancedModification:
         # 표본 i 마다 모든 변수를 그 i 번째 값(짧은 변수는 마지막 값)으로 한꺼번에 바꾼 카드로 파일 하나 — 예전엔 변수 루프 안에서 변수마다
         # 그 변수만 바꾼 카드로 파일을 따로 써, 다른 변수 자리에 템플릿 글(예: '       PR1')이 남아 재질 칸으로 읽혔다(숫자 꼴이면
         # ValueError traceback, 아니면 말없이 0 — 미룬 일 A219). 변수가 하나면 예전과 같은 이름·같은 카드다
+        # 카드에는 적은 값을 10칸이 담는 만큼 쓴다. 이름은 예전 4자리 글 그대로 두되, 4자리에서 같아지는 다른 표본이 있으면 그 표본들만
+        # 카드 글로 짓는다 — 예전엔 123410 과 123440 이 둘 다 1.234e+05 로 나가고 뒤 것이 앞 파일을 덮어썼다(rc 0, 미룬 일 A311)
+        samples = [[v[min(i, len(v) - 1)] for v in vars.values()] for i in range(size)]
+        nameTexts = [tuple(format(v, '>10.3e') for v in s) for s in samples]
+        cardTexts = [tuple(_keep10(v, '>10.3e') for v in s) for s in samples]
         for i in range(size):
+            clash = any(nameTexts[j] == nameTexts[i] and cardTexts[j] != cardTexts[i] for j in range(size))
             modifiedPath = ""
             modifiedMatKeywords = {matKeyword: copy.deepcopy(matKeywords[matKeyword]) for matKeyword in matKeywords}
-            for varKey in vars:
-                curVar = vars[varKey]
+            for varKey, curValStr, nameStr in zip(vars, cardTexts[i], cardTexts[i] if clash else nameTexts[i]):
                 # fill empty until the size becomes 10
                 varKey = format(varKey, '>10')
-                if i >= len(curVar):
-                    curVal = curVar[-1]
-                else:
-                    curVal = curVar[i]
-                curValStr = format(curVal, '>10.3e')
                 for matKeyword in matKeywords:
                     modifiedMatKeyword = modifiedMatKeywords[matKeyword]
                     for j in range(len(modifiedMatKeyword)):
@@ -6871,7 +6872,7 @@ class KooDynaAdvancedModification:
                             if modifiedMatKeyword[j][k] == varKey:
                                 modifiedMatKeyword[j][k] = curValStr
                     modifiedPath = modifiedPath + "_" + varKey + "_"
-                    modifiedPath = modifiedPath + curValStr
+                    modifiedPath = modifiedPath + nameStr
             for matKeyword in matKeywords:
                 self.dynaImporter.matManager.AddMaterialfromDyna(modifiedMatKeywords[matKeyword])
             modifiedPath = modifiedPath.strip()

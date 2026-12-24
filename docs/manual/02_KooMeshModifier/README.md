@@ -242,7 +242,8 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 - **셈하거나 돌린 값의 자릿수(2026-12-23, 미룬 일 B46)**: KMM 이 셈해 쓰는 값 — DROP·DWI 낙하 속도 √(2gh)·강체 회전 OMEGA·축, TRANSFORM·DROP
   이 돌린 `*INITIAL_VELOCITY`(`_NODE`·`_GENERATION`), 각도별 ENDTIM, 진동 SF(계수/질량), 발열 MULT, 온도 부하 TS — 도 10칸이 담는 만큼
   쓴다(√(2·9810·100) → `-1400.7141`, 예전 `-1.401e+03` — 상대 오차 최대 5e-4). 예전 글이 값을 그대로 담으면(250.5 → `2.505e+02`) 예전
-  글 그대로다. 사용자가 적은 값의 칸은 바꾸지 않았다.
+  글 그대로다. 사용자가 적은 값 — `MATERIAL_EXCHANGE` 의 `*VarList`, `THERMAL_LOAD` 의 `BaseTempC`·`InitialTemperatureC`·Ambient 의 `H`·`TempC` — 도 2026-12-24
+  부터 같은 규칙이다(미룬 일 A311 — 예전엔 23.4567 이 `23.457`, 0.0123456 이 `1.235e-02` 로 나갔다).
 - **남긴 인클루드와 새 번호(2026-12-23, 미룬 일 A290)**: KMM 이 읽지 않고 `*INCLUDE` 로 남기는 파일(IGA 자동 보존·`*PreserveIncludes`)이 있으면, 모드가 새로 만드는
   것(DROP 바닥판·바닥 벽, DWI 충격체·벽, `PART_EXCHANGE` 새 단면·재질, `COHESIVE_…` 층, `RIGIDIFY_SMALL_DT` 강체 파트, `FEM_TO_IGA` 등)의 절점·요소·파트·단면·재질·셋·
   접촉·강체벽·처방 운동 번호를 그 파일의 번호 뒤에서 매긴다. 예전엔 본 파일의 번호만 세어, 그 `*INCLUDE` 를 함께 쓰는 주 출력(`model_drop.k` 등)에 같은 번호가 두 벌이었다(종료 코드 0).

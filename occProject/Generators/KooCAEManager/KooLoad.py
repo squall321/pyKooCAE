@@ -211,7 +211,7 @@ class KooLoadThermalVariable:
         stream.write("\n")
         stream.write("$#      ts        tb      lcid\n")
         stream.write(_keep10(float(self.ts), ">10.3e"))   # 목표 − 기준 온도(셈한 값, B46)
-        stream.write(format(float(self.tb), ">10.3e"))
+        stream.write(_keep10(float(self.tb), ">10.3e"))
         stream.write(format(int(self.lcid), ">10"))
         stream.write("\n")
 
