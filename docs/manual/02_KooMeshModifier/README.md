@@ -247,8 +247,10 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
 - **남긴 인클루드와 새 번호(2026-12-23, 미룬 일 A290)**: KMM 이 읽지 않고 `*INCLUDE` 로 남기는 파일(IGA 자동 보존·`*PreserveIncludes`)이 있으면, 모드가 새로 만드는
   것(DROP 바닥판·바닥 벽, DWI 충격체·벽, `PART_EXCHANGE` 새 단면·재질, `COHESIVE_…` 층, `RIGIDIFY_SMALL_DT` 강체 파트, `FEM_TO_IGA` 등)의 절점·요소·파트·단면·재질·셋·
   접촉·강체벽·처방 운동 번호를 그 파일의 번호 뒤에서 매긴다. 예전엔 본 파일의 번호만 세어, 그 `*INCLUDE` 를 함께 쓰는 주 출력(`model_drop.k` 등)에 같은 번호가 두 벌이었다(종료 코드 0).
-  그런 덱은 `DropSet.k` 의 바닥판 번호도 같이 커진다. 남긴 파일이 없는 덱은 바이트까지 예전 그대로다. 세지 못하는 것 — 남긴 파일 안의 `*INCLUDE`, `*IGA_SHELL` 의 IDFNE 뒤로 LS-DYNA 가
-  매기는 요소 번호, 1억이 넘는 절점 번호(본 파일 `*NODE` 가 8칸일 때), D2R 의 SWSET.
+  그런 덱은 `DropSet.k` 의 바닥판 번호도 같이 커진다. 남긴 파일이 없는 덱은 바이트까지 예전 그대로다. 2026-12-24 부터(미룬 일
+  A314) 남긴 파일이 다시 `*INCLUDE` 한 파일(그 안의 것도, 없는 파일은 빼고)과 남긴 파일의 D2R SWSET(DROP 의 짝 20·10)도 본다. 세지 못하는 것 — 1억이 넘는 절점 번호(본 파일 `*NODE` 가 8칸일
+  때), `*IGA_SHELL` 의 IDFNE(카드 1 의 7번째 칸) 뒤로 LS-DYNA 가 매기는 요소 번호. 뒤 것은 모드가 만든 요소 번호가 IDFNE 에 닿으면 `⚠️ <모드>: 새 요소 번호가 … 까지 갔는데` 로
+  알린다(본 파일의 `*IGA_SHELL` 도, 종료 코드 0).
 - **새 키를 읽었다는 표식(2026-12-14)**: `KeepDeckDatabase`·`KeepDeckEndTime`(DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST·THERMAL_LOAD·
   WEAK_COUPLING)·`ImpactorElform`·`ImpactorRigidBody`·`D3plotDt`(DROP_WEIGHT_IMPACT_TEST)를 읽고 적용하면 로그에 `[키 이름]` 이 든 줄을
   한 번 찍는다(`EndTimeTable`·`RigidAngularVelocity` 의 `[…]` 줄과 같은 꼴) — KooChainRun 이 스텝 설정에 그 키를 썼는데 KMM 출력에

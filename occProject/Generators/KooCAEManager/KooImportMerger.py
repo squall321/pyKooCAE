@@ -1319,19 +1319,16 @@ def _same_card(a, b):
 
 def _raw_curve_family_ids(importer):
     """기준 덱이 곡선 매니저 밖에 정의한 곡선 번호 공간 번호 — 원문 *DEFINE_CURVE_FUNCTION·*DEFINE_TABLE…·*DEFINE_FUNCTION… 등(CURVE_ID_SPACE,
-    기하 곡선 CURVE_ID_NOT 은 뺀다 — 미룬 일 A189 와 같은 범위)의 카드 1 첫 칸과, 통과 인클루드(KMM 이 읽지 않고 *INCLUDE 로 남긴다) 안의
+    기하 곡선 CURVE_ID_NOT 은 뺀다 — 미룬 일 A189 와 같은 범위)의 카드 1 첫 칸과, 통과 인클루드(KMM 이 읽지 않고 *INCLUDE 로 남긴다)와 그 안의 *INCLUDE 파일 안의
     곡선류·*DEFINE_CURVE 번호. 표가 가리키는 곡선은 정의가 아니라 넣지 않는다."""
     from KooCAEManager.KooMeshImporter import CURVE_ID_SPACE, CURVE_ID_NOT
     from KooCAEManager.KooDynaKeyword import keyword_line_name, split_lines_keepends, strip_trailing_ctrl_z
     ids = set()
     for prefix in CURVE_ID_SPACE:
         ids |= _raw_ids(importer, prefix, skip=CURVE_ID_NOT)
-    for entry in getattr(importer.dynaManager, "_include_passthrough_data", None) or []:
-        text = entry.get("content") or ""
-        if entry.get("missing") or not text:
-            continue
+    for entry in importer.dynaManager._pt_kept_files():
         kw, rows, fmt = None, [], None
-        for ln in strip_trailing_ctrl_z(split_lines_keepends(text)) + ["*END\n"]:
+        for ln in strip_trailing_ctrl_z(split_lines_keepends(entry["content"])) + ["*END\n"]:
             if ln.startswith("*"):
                 if kw and kw.startswith(CURVE_ID_SPACE) and not kw.startswith(CURVE_ID_NOT):
                     data = [r for r in rows if r.strip()][1 if kw.endswith("_TITLE") else 0:]
@@ -1391,7 +1388,7 @@ def _merge_hourglasses(target, new):
 def _merge_boundaries(target, new, off, full=None):
     """경계 조건 — 가져온 조건은 기준 덱 번호 뒤 새 번호로 더한다(예전엔 같은 번호의 기준 덱 조건을 덮어썼다). 절점·절점 셋은
     객체라 오프셋을 따라가고, 정수로 지닌 참조(PZEPOT NSID·강체 PID)는 여기서 민다. 곡선 LCID 는 보존이라 그대로다. *BOUNDARY_PRESCRIBED_
-    MOTION_…_ID 의 ID 는 하나여야 한다(R16 「must be unique and cannot be shared with *BOUNDARY_SPC」) — 남긴 인클루드(full)의 번호도 넘는다."""
+    MOTION_…_ID 의 ID 는 겹쳐도 되지만(R16 「This ID does not need to be unique」) 구별되게 남긴 인클루드(full)의 번호도 넘는다."""
     from KooCAEManager.KooBoundaryNode import KooBoundaryPZEPOT, KooBoundaryPrescribedMotionRigid, _PartRef
     target.maxid = max([target.maxid or 0] + [k for k in target.boundaries if isinstance(k, int)])
     if full is not None and new.boundaries:

@@ -1089,8 +1089,8 @@ class KooDynaImporter():
         번호를 곡선 번호에 예약한다. KMM 이 새로 매기는 곡선(충격 벽 처방 운동 곡선 — CreateDefineCurve 의 maxid+1, 열 램프·환경 온도·진동
         곡선 — _alloc_lcid 의 reservedLCID)이 그 번호를 받아 같은 번호가 둘 생겼다(미룬 일 A189 — R16 「LS-DYNA allows load curve ID's and
         table ID's to be used interchangeably. A unique number has to be defined」). 인라인 인클루드의 원문은 본 파일 원문과 함께 이미 들어
-        있다. 통과 인클루드(*PreserveIncludes·IGA 자동 보존 — KMM 이 읽지 않고 *INCLUDE 로 남긴다) 안의 곡선류와 *DEFINE_CURVE 도 넣는다 —
-        주 출력이 그 *INCLUDE 를 함께 쓴다(그 파일 안의 *INCLUDE 는 따라가지 않는다). 원문 곡선류가 없거나 그 번호가 덱 곡선보다 작으면 예전과
+        있다. 통과 인클루드(*PreserveIncludes·IGA 자동 보존 — KMM 이 읽지 않고 *INCLUDE 로 남긴다)와 그 안의 *INCLUDE 파일 안의 곡선류와
+        *DEFINE_CURVE 도 넣는다 — 주 출력이 그 *INCLUDE 를 함께 쓴다. 원문 곡선류가 없거나 그 번호가 덱 곡선보다 작으면 예전과
         같다."""
         from KooCAEManager.KooDynaKeyword import keyword_line_name, split_lines_keepends, strip_trailing_ctrl_z
         raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
@@ -1103,12 +1103,9 @@ class KooDynaImporter():
             for bi, block in enumerate(blocks):
                 if isinstance(block, (list, tuple)):
                     top = max(top, curve_space_top(kw, block, fmts[bi] if bi < len(fmts) else None))
-        for entry in getattr(self.dynaManager, "_include_passthrough_data", None) or []:
-            text = entry.get("content") or ""
-            if entry.get("missing") or not text:
-                continue
+        for entry in self.dynaManager._pt_kept_files():
             kw, fmt, cur = None, None, []
-            for ln in strip_trailing_ctrl_z(split_lines_keepends(text)) + ["*END\n"]:
+            for ln in strip_trailing_ctrl_z(split_lines_keepends(entry["content"])) + ["*END\n"]:
                 if ln.startswith("*"):
                     if kw:
                         top = max(top, curve_space_top(kw, cur, fmt))
@@ -1129,16 +1126,15 @@ class KooDynaImporter():
         경계 번호도 번호 매기기에 예약한다. 예전엔 본 파일 번호만 세어 KMM 이 새로 만드는 것(DROP 바닥판 등)이 그 파일의 번호를 받았고, 그 *INCLUDE
         를 함께 쓰는 주 출력(model_drop.k 등)에 같은 PID·SECID·MID 가 두 벌이었다(종료 코드 0, 미룬 일 A290). 그 파일의 블록을 원문처럼 보고
         위 예약들을 그대로 쓴다. *INCLUDE 를 쓰지 않는 덱(DropSet.k)의 새 번호도 같이 커진다(뜻은 같다). 통과 인클루드가 없으면 하는 일이 없다.
-        그 파일 안의 *INCLUDE 와 *IGA_SHELL IDFNE 뒤로 LS-DYNA 가 매기는 요소 번호는 세지 못한다. 절점 번호는 8칸에 드는 것만 — 더 큰 번호를
-        예약하면 본 파일 *NODE 가 10칸 꼴로 바뀐다."""
+        그 파일 안의 *INCLUDE 파일도 본다(미룬 일 A314). *IGA_SHELL IDFNE 뒤로 LS-DYNA 가 매기는 요소는 개수를 몰라 예약하지 못하고
+        note_iga_first_eid 가 알린다. 절점 번호는 8칸에 드는 것만 — 더 큰 번호를 예약하면 본 파일 *NODE 가 10칸 꼴로 바뀐다."""
         import copy
         from types import SimpleNamespace
         from KooCAEManager.KooImportMerger import _part_like_pids, _raw_card1_max
         nm, pm, bm = self.nodeManager, self.partManager, self.boundaryNodeManager
         nid_lim = 2147483647 if getattr(nm, "output_i10", False) else 99999999
-        for entry in getattr(self.dynaManager, "_include_passthrough_data", None) or []:
-            if entry.get("missing") or not entry.get("content"):
-                continue
+        self._kept_swsets, first_eids = set(), self._iga_first_eids()
+        for entry in self.dynaManager._pt_kept_files():
             raw, fmts = {}, {}
             for kw, lines, fmt in self.dynaManager._pt_iter_blocks(entry["content"], entry.get("plan")):
                 raw.setdefault(kw, []).append(lines)
@@ -1148,16 +1144,50 @@ class KooDynaImporter():
             for reserve in (view._reserve_raw_set_ids, view._reserve_raw_part_elem_ids, view._reserve_raw_sec_mat_ids,
                             view._reserve_raw_contact_ids, view._reserve_rigidwall_ids):
                 reserve()
+            self._kept_swsets |= view._d2r_swsets()
+            first_eids |= view._iga_first_eids()
             self._raw_max_eid = max(getattr(self, "_raw_max_eid", 0) or 0, view._raw_max_eid)
             pids = _part_like_pids(view, raw=True) + list(self._pt_defs_pids(entry) if (entry.get("defs") or {}).get("PART") else [])
             pm.maxID = max([pm.maxID or 0] + pids)
-            bm.maxid = max(bm.maxid or 0, _raw_card1_max(view, "BOUNDARY_", tok="ID"))   # 처방 운동 ID 는 하나여야 한다(R16)
+            bm.maxid = max(bm.maxid or 0, _raw_card1_max(view, "BOUNDARY_", tok="ID"))   # R16 은 겹쳐도 된다고 한다 — 구별되게 뒤에서
             nids = [0]
             for lines, fmt in zip(raw.get("NODE", []), fmts.get("NODE", [])):
                 w = {"long": 20, "i10": 10}.get(fmt, 8)
                 toks = ((ln.split(",")[0] if "," in ln else ln[:w]).strip() for ln in lines)
                 nids += [int(t) for t in toks if t.isascii() and t.isdigit() and int(t) <= nid_lim]
             nm.maxID = max(nm.maxID or 0, max(nids))
+        self._iga_first_eid = min(first_eids, default=0)
+        self._eid_at_read = max([self._raw_max_eid] + [p.elementManager.GetMaxID() for p in pm.parts.values()])
+
+    def _d2r_swsets(self):
+        """원문 *DEFORMABLE_TO_RIGID_AUTOMATIC 이 쓰는 SWSET 모음 — 블록마다 첫 데이터 줄의 첫 칸. long('+') 블록은 20칸이다(v131 리뷰 R7)."""
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        from KooCAEManager.KooImportMerger import _cards
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        fmts = (getattr(self.dynaManager, "_block_formats", None) or {}).get("DEFORMABLE_TO_RIGID_AUTOMATIC", [])
+        heads = [[c for _, c in _cards(b, 20 if bi < len(fmts) and fmts[bi] == "long" else 10) if any(c)][:1]
+                 for bi, b in enumerate(raw.get("DEFORMABLE_TO_RIGID_AUTOMATIC", []))]
+        return {v for h in heads if h for v in [_whole_int(h[0][0])] if v}
+
+    def _iga_first_eids(self):
+        """원문 *IGA_SHELL 이 적은 IDFNE(R16 카드 1 의 7번째 칸 「Element ID of the first IGA element (knot span)」) 모음."""
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        from KooCAEManager.KooImportMerger import _cards
+        raw = getattr(self.dynaManager, "_raw_keyword_dict", None) or {}
+        fmts = (getattr(self.dynaManager, "_block_formats", None) or {}).get("IGA_SHELL", [])
+        cards = [c for bi, b in enumerate(raw.get("IGA_SHELL", [])) for _, c in _cards(b, 20 if bi < len(fmts) and fmts[bi] == "long" else 10)]
+        return {v for c in cards if len(c) > 6 for v in [_whole_int(c[6])] if v and v > 0}
+
+    def note_iga_first_eid(self, mode):
+        """모드가 새로 만든 요소 번호가 덱의 IDFNE 에 닿으면 알린다 — LS-DYNA 가 IDFNE 부터 매기는 IGA 요소와 겹칠 수 있는데, 그 개수는 매듭과 세분
+        (*IGA_REFINE_SHELL)이 정해 KMM 이 세지 못한다. 예전엔 말이 없었다(미룬 일 A314). SyncronizeMaxID 뒤에 부른다."""
+        first = getattr(self, "_iga_first_eid", 0)
+        if not first or self.maxEID <= self._eid_at_read:
+            return
+        if self.maxEID >= first and mode != "IMPORT_MERGE_K":   # 그 모드는 스스로 알린다(미룬 일 A289)
+            print(f"  ⚠️ {mode}: 새 요소 번호가 {self.maxEID} 까지 갔는데 덱의 *IGA_SHELL 이 IDFNE(첫 IGA 요소 번호) {first} 를 적었다 — LS-DYNA 가 그 "
+                  f"번호부터 매기는 IGA 요소와 겹칠 수 있다. IDFNE 를 {self.maxEID} 보다 크게 둘 것")
+        self._eid_at_read = self.maxEID
 
     def _index_table_curves(self):
         """옵션 없는 *DEFINE_TABLE(_TITLE) 원문 블록마다 덱에서 바로 뒤에 읽은 곡선 번호(점 카드 수만큼)를 적어 둔다 — R16 *DEFINE_TABLE: 「The

@@ -3760,6 +3760,7 @@ class KooMeshModifier(KooSimulationGenerator):
                 self._skip_default_write = True  # JSON·OBJ·표를 작업 폴더에 자체 write (VibrationLoad 결)
 
             self.dynaImporter.SyncronizeMaxID()
+            self.dynaImporter.note_iga_first_eid(mode)
         ## write modified File
         import time
         if getattr(self, '_skip_default_write', False):

@@ -4087,17 +4087,8 @@ class KooDynaAdvancedModification:
                 # 변화 감지" 라는 매뉴얼에 없는 해석으로 2↔4 를 바꿔 **충돌 중 강체·비행 중 변형체**가
                 # 됐었고 현장 관측(§9 #8)이 그것이었다. 비행 중 강체·충돌 중 변형체 = 아래가 맞다.
                 # 덱의 원문 D2R 이 SWSET 20·10 을 쓰면 짝 스위치가 그 번호와 겹친다 — 덱이 쓰지 않는 번호로 옮긴다(v131 리뷰 R4).
-                # 겹치지 않으면 예전처럼 20·10 이다
-                from KooCAEManager.KooDynaKeyword import _whole_int
-                _used_sw = set()
-                _fmts = (getattr(self.dynaImporter.dynaManager, "_block_formats", None) or {}).get("DEFORMABLE_TO_RIGID_AUTOMATIC", [])
-                for _bi, _blk in enumerate((getattr(self.dynaImporter.dynaManager, "_raw_keyword_dict", None) or {}).get("DEFORMABLE_TO_RIGID_AUTOMATIC", [])):
-                    _rows = [str(l) for l in _blk if str(l).strip() and not str(l).lstrip().startswith("$")]
-                    _w = 20 if _bi < len(_fmts) and _fmts[_bi] == "long" else 10   # long('+') 블록은 20칸(v131 리뷰 R7)
-                    if _rows:
-                        _v = _whole_int((_rows[0].split(",")[0] if "," in _rows[0] else _rows[0][:_w]).strip())
-                        if _v:
-                            _used_sw.add(_v)
+                # 겹치지 않으면 예전처럼 20·10 이다. *INCLUDE 로 남긴 파일의 SWSET 도 본다(미룬 일 A314 — R16 「Must be unique」)
+                _used_sw = self.dynaImporter._d2r_swsets() | self.dynaImporter._kept_swsets
                 sw_d2r, sw_r2d = 20, 10
                 if _used_sw & {sw_d2r, sw_r2d}:
                     sw_r2d = max(_used_sw | {20}) + 10

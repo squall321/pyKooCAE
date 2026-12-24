@@ -10,6 +10,9 @@ LS-DYNA 는 부르지 않는다(라이선스 없음) — 옵션 파일로 KMM �
          큰 요소 번호 다음부터(R16 *ELEMENT_SHELL EID 「Chose a unique number with respect to other elements」)
   [A313] RIGIDIFY_SMALL_DT 의 *ElementIDs 가 덱에 없는 번호뿐이어도 그대로인 덱과 종료 코드 0 이던 것 → 한 일이 하나도 없으면 🔴 와 종료 코드 1, 결과
          덱 없음(B63 의 단위 — 모드 하나). 일부만 없거나 조건(dt·종횡비)에 걸린 요소가 있으면 ⚠️ 와 0, 번호 없이 조건만 주고 걸린 것이 없으면 0
+  [A314] KMM 이 새로 매기는 번호가 아직 세지 않던 곳 — *INCLUDE 로 남긴 파일이 다시 *INCLUDE 한 파일(DROP 바닥판·DWI 충격체·COHESIVE 층 등이 그
+         파일의 번호를 받았다), 남긴 파일의 D2R SWSET(DROP 의 짝 20·10 과 같은 번호), *IGA_SHELL 의 IDFNE(R16 카드 1 의 7번째 칸 — 6번째 칸을 읽고
+         있었다) 뒤로 LS-DYNA 가 매기는 요소 번호. 마지막은 개수를 셀 수 없어 ⚠️ 로 알린다
 """
 import sys
 from pathlib import Path
@@ -165,7 +168,92 @@ def a313():
           and any("999" in ln for ln in line(log, "⚠️")), f"rc={rc} " + log[-400:])
 
 
-SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313)]
+# ── [A314] ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def a314():
+    print("[A314] 새 번호가 남긴 파일 안의 *INCLUDE·D2R SWSET·IGA 첫 요소 번호와도 겹치지 않는다")
+    import test_v146_w3 as W
+    import test_pre_deferred_t2 as T
+    K = "*KEYWORD\n"
+    keep_opt = "*Inputfile\nmodel.k\n*PreserveIncludes\nkeep.k\n"
+    drop = lambda extra="": R.drop([0], extra).split("model.k\n", 1)[1]   # noqa: E731
+    out = lambda d, name: next((p.read_text(errors="replace") for p in sorted(d.rglob(name))), "")   # noqa: E731
+
+    # 1. 남긴 파일 → 그 안의 *INCLUDE → 그 안의 *INCLUDE(처음 파일을 다시 부르는 순환까지)
+    was = W.number_spaces(K + W.two_hex(1, 0., 1, 1))
+    keep = K + W.two_hex(3, 500., 13, 2) + "*INCLUDE\ndeep.k\n*END\n"
+    deep = K + W.two_hex(21, 1000., 201, 21) + "*INCLUDE\ngone.k\ndeeper.k\n*END\n" + "*NODE\n" + "%8d" % 7777777 + "%16.8f" * 3 % (0, 0, 0) + "\n"
+    deeper = K + W.two_hex(31, 1500., 301, 31) + "*INCLUDE\nkeep.k\n*END\n"
+    kept = {}
+    for t in (keep, deep.split("*END")[0], deeper):
+        for k, v in W.number_spaces(t).items():
+            kept.setdefault(k, set()).update(v)
+    files = {"model.k": K + W.two_hex(1, 0., 1, 1) + "*INCLUDE\nkeep.k\n*END\n", "keep.k": keep, "deep.k": deep, "deeper.k": deeper}
+    dwi = ("*Mode\nDROP_WEIGHT_IMPACT_TEST,1\n**DropWeightImpactTest,1\nLocationX,5.0\nLocationY,5.0\nHeight,150\nInitialVelocityX,0\n"
+           "InitialVelocityY,0\nInitialVelocityZ,0\nType,Sphere\nDimension,4.0\nMeshSize,2.0\nDensityImpactor,7.85e-09\n"
+           "YoungsModulusImpactor,200000.0\nPoissonRatioImpactor,0.3\nDensityWall,1e-09\nYoungsModulusWall,10000.0\nPoissonRatioWall,0.3\n"
+           "WallNumX,2\nWallNumY,2\nWallNumZ,2\ntFinal,0.001\ndt,1e-05\nOffsetDistance,0.01\n**EndDropWeightImpactTest\n*End\n")
+    coh = ("*Mode\nCOHESIVE_BETWEEN_CONFORMAL_MESHES,1\n**CohesiveBetweenConformalMeshes,1\nRO,2.3e-9\nPair,1,2,0.15\n"
+           "**EndCohesiveBetweenConformalMeshes\n*End\n")
+    for name, tag, body, fn, want in (
+            ("DROP 바닥판", "drop", drop(), "model_drop.k", {"PID": 33, "SECID": 33, "MID": 33, "EID": 33, "NID": 313, "CID": 32}),
+            ("DROP 바닥 벽", "wall", drop("DropSurface,RigidWall,0,0,0,0,0,0\n"), "model_drop.k", {"RWID": 32}),
+            ("DWI 충격체·벽", "dwi", dwi, "model_dwit.k", {"PID": 33, "SECID": 33, "MID": 33, "NID": 313, "CID": 32, "LCID": 32}),
+            ("COHESIVE 층", "coh", coh, "model_cbcm.k", {"PID": 33, "SECID": 33, "MID": 33, "EID": 33, "NID": 313, "SSID": 32})):
+        d, rc, log = R.run("a314_" + tag, files, keep_opt + body)
+        now = W.number_spaces(out(d, fn))
+        new = {k: min(set(v) - set(was.get(k, ())), default=None) for k, v in now.items()}
+        hit = {k: sorted(set(v) & kept.get(k, set()))[:5] for k, v in now.items() if set(v) & kept.get(k, set())}
+        check(f"{name} — 남긴 파일 속 파일(31·32 번대)과도 겹치지 않고 그 뒤 번호를 받는다", rc == 0 and R.no_tb(log) and not hit
+              and {k: new.get(k) for k in want} == want, f"rc={rc} 겹침 {hit} 새 {new} " + log[-300:])
+
+    curve = "*DEFINE_CURVE\n" + f10(5) + "%20.10E%20.10E\n%20.10E%20.10E\n"
+    d, rc, log = R.run("a314_lcid", {"base.k": R.cube_deck("*INCLUDE\nkeep.k\n"), "keep.k": K + "*INCLUDE\ndeep.k\n*END\n",
+                                     "deep.k": K + curve % (0, 0, 1, 1) + "*END\n", "imp.k": R.cube_deck(curve % (0, 0, 1, 7))},
+                       R.IMO.replace("*Mode", "*PreserveIncludes\nkeep.k\n*Mode"))
+    check("IMPORT_MERGE_K — 가져온 곡선 5 와 남긴 파일 속 파일의 곡선 5 가 두 벌임을 ⚠️ 로 알린다", rc == 0
+          and any("⚠️" in ln and "LCID [5]" in ln for ln in log.splitlines()), f"rc={rc} " + log[-300:])
+
+    # 2. 짝 스위치 — 남긴 파일의 SWSET
+    d2r = lambda *sw: "".join("*DEFORMABLE_TO_RIGID_AUTOMATIC\n" + f10(x, 0, 0.0, 0.0, 0.0, 0, 0, 0) + f10(0, 0, 0, 0.0, 1) + f10(3, 0) for x in sw)   # noqa: E731
+    body = K + W.two_hex(3, 500., 13, 2)
+    opt = keep_opt + drop("DeformableToRigid,True\n")
+
+    def swsets(tag, extra, inner=None, main=""):
+        fs = {"model.k": K + W.two_hex(1, 0., 1, 1) + main + "*INCLUDE\nkeep.k\n*END\n",
+              "keep.k": body + extra + ("*INCLUDE\ndeep.k\n" if inner else "") + "*END\n"}
+        if inner:
+            fs["deep.k"] = K + inner + "*END\n"
+        d, rc, log = R.run("a314_sw_" + tag, fs, opt)
+        t = out(d, "model_drop.k")
+        return rc, [tuple(int(c[k]) for k in (0, 1, 6)) for _, rr in R.kw_blocks(t, "*DEFORMABLE_TO_RIGID_AUTOMATIC") for c in [cells(rr[0])]], log
+    rc, got, log = swsets("hit", d2r(20))
+    check("남긴 파일이 SWSET 20 을 쓴다 — 짝은 40·30(서로 가리킨다)", rc == 0 and got == [(40, 2, 30), (30, 4, 40)], f"rc={rc} {got} " + log[-300:])
+    rc, got, log = swsets("deep", "", d2r(10, 50))
+    check("그 안의 *INCLUDE 가 SWSET 10·50 을 쓴다 — 짝은 70·60", rc == 0 and got == [(70, 2, 60), (60, 4, 70)], f"rc={rc} {got} " + log[-300:])
+    rc, got, log = swsets("far", d2r(7))
+    check("지킴: 겹치지 않는 SWSET 7 이면 예전처럼 20·10", rc == 0 and got == [(20, 2, 10), (10, 4, 20)], f"rc={rc} {got} " + log[-300:])
+
+    # 3. *IGA_SHELL IDFNE — R16 Vol I 26-61 카드 1: SID PID NISR NISS RID (빈 칸) IDFNE
+    def iga(tag, idfne, opt, keep=True):
+        shell = K + T.iga_shell(3, 1, 50.0, n0=9, idfne=idfne) + "*END\n"
+        fs = {"model.k": R.cube_deck("*INCLUDE\nold.k\n"), "old.k": shell} if keep else {"model.k": R.cube_deck(shell[len(K):-5])}
+        d, rc, log = R.run("a314_iga_" + tag, fs, opt)
+        return rc, [ln for ln in log.splitlines() if "⚠️" in ln and "IDFNE" in ln], log
+    for tag, idfne, op, keep, want, why in (
+            ("hit", 2, R.drop([0]), True, 1, "남긴 파일의 IDFNE 2 — 바닥판 요소가 2 부터"), ("raw", 2, R.drop([0]), False, 1, "본 파일의 IDFNE 2"),
+            ("far", 1000000, R.drop([0]), True, 0, "IDFNE 1000000 — 새 요소가 거기까지 가지 않는다"), ("zero", 0, R.drop([0]), True, 0, "IDFNE 없음"),
+            ("none", 2, R.TRANS, True, 0, "새 요소를 만들지 않는 TRANSFORM")):
+        rc, got, log = iga(tag, idfne, op, keep)
+        check(f"{why} — ⚠️ {want}줄, 종료 코드 0", rc == 0 and R.no_tb(log) and len(got) == want, f"rc={rc} {got} " + log[-300:])
+    two = R.IMO.replace("IMPORT_MERGE_K,1\n", "IMPORT_MERGE_K,1\nTRANSFORM,2\n", 1)[:-len("*End\n")] + "**Transform,2\nTranslation,0,0,0\n**EndTransform\n*End\n"
+    d, rc, log = R.run("a314_iga_two", {"base.k": R.cube_deck("*INCLUDE\nold.k\n"), "old.k": K + T.iga_shell(3, 1, 50.0, n0=9, idfne=2) + "*END\n",
+                                        "imp.k": R.cube_deck()}, two)
+    got = [ln for ln in log.splitlines() if "⚠️" in ln and "IDFNE" in ln]
+    check("IMPORT_MERGE_K 뒤에 TRANSFORM — 가져온 요소는 IMPORT_MERGE_K 가 한 번만 알린다", rc == 0 and len(got) == 1 and "IMPORT_MERGE_K" in got[0],
+          f"rc={rc} {got} " + log[-300:])
+
+
+SECTIONS = [("A311", a311), ("A312", a312), ("A313", a313), ("A314", a314)]
 
 if __name__ == "__main__":
     want = {a.upper() for a in sys.argv[1:]}

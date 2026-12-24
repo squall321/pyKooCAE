@@ -13883,10 +13883,36 @@ class DynaManager():
             print(f"  Warning: {os.path.basename(path)} 의 *PART·단면·재질을 읽지 못했다(읽기 전용 등록 안 함): {e}")
             return {}, plan
 
+    def _pt_kept_files(self):
+        """번호를 세려고 보는 남긴 파일들 — 통과 인클루드(없는 파일 빼고)와 그 안에서 다시 *INCLUDE 한 파일(그 안의 *INCLUDE 도)을 같은 꼴로 차례로
+        준다(미룬 일 A314 — 예전엔 안의 파일을 따라가지 않아 KMM 이 새로 매긴 번호가 그 파일의 번호와 겹쳤다). 파일 이름은 리더처럼 부른 파일의
+        폴더에서 찾고, 없는 파일·이미 본 파일은 건너뛴다."""
+        todo = [e for e in self._include_passthrough_data if not e.get("missing") and e.get("content")]
+        seen = {os.path.realpath(e["file"]) for e in todo}
+        while todo:
+            entry = todo.pop(0)
+            yield entry
+            if not re.search(r'(?im)^\*include\b', entry["content"]):
+                continue
+            names = [ln.strip() for kw, lines, _ in self._pt_iter_blocks(entry["content"], entry.get("plan")) if kw == 'INCLUDE' for ln in lines]
+            for name in filter(None, names):
+                path = os.path.join(os.path.dirname(entry["file"]), name)
+                if os.path.realpath(path) in seen:
+                    continue
+                seen.add(os.path.realpath(path))
+                try:
+                    with open(path, 'r', errors='replace') as f:
+                        text = f.read()
+                except OSError:
+                    continue
+                inner = {"file": path, "content": text}
+                inner["defs"], inner["plan"] = self._pt_read_defs(path, text)
+                todo.append(inner)
+
     def _pt_iter_blocks(self, content, plan):
         """보존 인클루드 글의 키워드 블록을 차례로 (키워드, 줄들, 형식). 키워드 이름·*END·Ctrl-Z·주석·형식 표시('%'·'+'·'-')는 리더와 같은
         규칙이다. 계획이 없거나 맞지 않으면 치환하지 않은 줄 그대로 — &참조가 남은 칸은 임포터가 파트로 읽지 못해 예전처럼 둔다. 그 파일
-        안의 *INCLUDE 는 따라가지 않는다."""
+        안의 *INCLUDE 는 따라가지 않는다(번호를 셀 때는 _pt_kept_files)."""
         lines = strip_trailing_ctrl_z(split_lines_keepends(content))
         if plan is not None and all(i < len(lines) and lines[i] == old for i, (old, _) in plan.items()):
             for i, (_, new) in plan.items():
