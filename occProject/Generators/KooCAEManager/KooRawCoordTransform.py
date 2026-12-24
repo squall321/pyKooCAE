@@ -1236,7 +1236,7 @@ class _Mover:
                     kw, rot = "LOAD_BODY_" + key, key.startswith("R")
                     sf = self._flip_sf(kw, ld.cid, "XYZ".index(key[-1]) + (5 if rot else 1), ld.sf)
                     if sf is not None:
-                        ld.sf = sf
+                        ld.sf = sf if float(ld.sf) else 0.0   # 덱에 적은 0 은 0 그대로 — 빈 칸은 읽을 때 1.0 이다(미룬 일 A315)
                         self.done(kw)
                     if rot and M.dsign < 0 and any(float(x or 0.0) for x in (ld.xc, ld.yc, ld.zc)):
                         self.tell(kw, f"CID {ld.cid} — 회전 중심(XC YC ZC)이 CID 기준인지 R16 이 적지 않아 덱 그대로 두었다")
@@ -1263,7 +1263,7 @@ class _Mover:
                 ld.xc, ld.yc, ld.zc = M.pt([float(ld.xc), float(ld.yc), float(ld.zc)])   # 회전 중심(R16 — 각속도에만 쓴다)
             newkey = ("R" if rot else "") + "XYZ"[j]
             if newkey != key or s < 0:
-                sf = float(ld.sf) if s > 0 else -(float(ld.sf or 0.0) or 1.0)
+                sf = float(ld.sf) * s + 0.0   # 빈 SF 는 읽을 때 1.0, 덱에 적은 0 은 0 그대로(미룬 일 A315)
                 lm.bodyLoads[i] = cls[newkey](ld.lcid, sf, ld.lciddr, ld.xc, ld.yc, ld.zc, ld.cid)
                 self.done(kw)
             elif rot:

@@ -1000,6 +1000,9 @@ class KooLoadManager:
             parameters = dynaLoad[1]
             lcid = KooDynaInt(parameters[0])
             sf = KooDynaFloat(parameters[1])
+            if not parameters[1].strip():   # 빈 칸은 R16 기본값 1.0 — 예전엔 0 으로 써 내 하중이 사라졌다. 덱에 적은 0 은 그대로(미룬 일 A315)
+                sf = 1.0
+                print(f"  {dynaLoad[0]} LCID {lcid}: 빈 SF 를 R16 기본값 1.0 으로 썼다")
             lciddr = KooDynaInt(parameters[2],"")
             xc = KooDynaFloat(parameters[3])
             yc = KooDynaFloat(parameters[4])
