@@ -419,6 +419,8 @@
 - [x] 합친 뒤 전체 회귀(12-24, acbe6ee7) — 143개 가운데 141 통과, 둘은 다시 돌려 통과: test_load_body_dr_precision(고정한 나무에 예제 덱이 없음) · test_encoding_guard(StudyDeckVariants 의 encoding 빠짐 → d7496813)
 - [x] v146(f362eb71) 소스와 KMM 출력 대조(12-24) — 2,021 실행, 의도하지 않은 차이 없음. 바뀐 출력 표 = context-notes 끝 「v147 — v146 과 달라지는 출력」
 - [ ] 바뀐 출력 목록을 사용자에게 → 빌드·굽기·배포 승인(KooRemapper 는 cf8ec376 — 12-24 다시 봄, 그 뒤 커밋은 문서뿐)
+  - 승인 12-24(「ㄱㄱ v147 빌드하고 배포까지 해줘」), KooRemapper 는 15ff0c89 로 바꿈(「ㄱㄱ 새 판 15ff0c89로 바꿔서 구워줘」 — 결정 73)
+  - 🔴 **빌드가 멈춰 있다(12-26 확인)** — 12-25 에 네 번 걸어 네 번 다 rc 143(헤드 메모리 부족). 넷째는 09:17 UTC 에 KMM 의 파이썬 단계에서 끊겼다(빌드가 쓴 것 최고 5.0 GB, 가용 7.3 GB 에서 earlyoom). 설치 전이라 NFS·SIF 소스 트리·헤드는 v146 그대로이고, build_dist 의 추적 파일 206개는 지워진 채다(성공한 빌드가 되살린다). 다시 걸기 전에 사용자가 정할 것 — 임시 스왑 32 GB 를 쓸지, KooRemapper 를 b621de30 으로 바꿀지(결정 76). 경과는 /data/koopark/Pre_v147/notes.md
 - [x] KooRemapper 새 판 미리 보기(12-24 알림, 바이너리 cf8ec376 · 코드 2c5e0b45) — 바이너리 사본·기록 /data/koopark/Test_v147/kr_cf8ec376. KooRemapper 를 부르는 시험 11개(remap_chain·kooremapper_chain_config·design_study pkrl2·pkrl4·ready_deck·tick·kcr_endtime_presim·pre_deferred c1·c13·c14·v1) 통과, 우리 IGA 예제 넷은 앞 판과 결과가 같다(포털이 봐 달라고 한 REMAP 설정 확인). 정수로 읽는 설정 칸 이름 108개는 앞 판과 같다(_KR_INT_KEYS 에 더할 것 없음). 판정 r4 는 8/9 — 갈린 bom_merge_deck 은 merge 의 열팽창 계수 고침(1.0 → 1.167e-5) 때문이라 v147 판정에는 기대값을 새로 잰 사본을 쓴다(새 값이 맞다는 것은 KooRemapper 쪽이 손셈으로 확인: 부피가 같은 세 층 1.2e-5·0·2.3e-5 의 평균)
 - [x] A281 이어 확인 — 새 판의 `convert hex20` 덱(*ELEMENT_SOLID_H20)을 KMM TRANSFORM·DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 로 넘겨 종료 코드 0, 요소 줄 그대로, 낙하·충격 결과의 절점이 모두 있음. 5229ec13 의 꼴(옵션 없는 카드 3)은 KMM 이 종료 코드 1 로 멈춘다
 - [ ] v147 에 KooRemapper 새 판을 싣는다 — 굽기 전에 그쪽 최신 sha256 을 다시 받는다. 새 이미지가 나오면 포털에도 알린다(운영 안내에 「v146 의 KooRemapper 는 12-22 판」 이라고 적어 둠)
