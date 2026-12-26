@@ -457,12 +457,14 @@
   - 🔴 **배포 차례 — 후처리 v63 이 먼저(또는 함께)**. 지금 배포된 Post v62 는 변환기를 보통 접촉으로 읽어 충격량을 겹쳐 센다(후처리 세션 알림). 기본이 켬이라 v148 을 먼저 내면 모든 충격·낙하 리포트의 접촉 충격량이 부풀려진다
 - [ ] A344 (같은 요청, v148) RCFORC·MATSUM·GLSTAT·SLEOUT 이 원본 덱에 없으면 넣는다(있으면 덱 값 그대로). **기본 켬**, A343 과 같은 옵션으로 끈다. 지금 KEEP_DECK_DB_CARDS 는 NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 만 다룬다
 - [ ] A345 (같은 요청, v148) 누적 2단계 덱에 RCFORC·MATSUM·GLSTAT·SLEOUT 과 그 단계의 변환기가 남는지 — A147 시험(test_pre_deferred_f1.py)에 더한다(지금은 2단계의 GLSTAT 만 직접 본다)
+- [ ] A346 (메인 발견, 12-26, v148, S) `cnrb2spring` 의 `node_id_start`·`elem_id_start`·`card_id_start` 는 정수만 받는데 KooChainRun 작성기의 정수 칸 표(_KR_INT_KEYS)에 없다 — 90000001.0 꼴로 주면 rc 1, 덱 없음. v146·v147 에 싣는 판과 7c7e4ad4·b621de30 이 모두 같다(재현 /data/koopark/Test_v148/kr_b621de30/probe/probe_keys.py)
 - [ ] A343·A344 를 cae00 에서 실제 해석으로 확인(사용자가 돌림, 12-24) — 같은 덱을 옵션 켬·끔으로 짧게 풀어 ① 절점 변위·glstat 이 같은가 ② 임팩터 쪽 변환기 충격량 합 ≈ 임팩터 운동량 변화(matsum, 예전 0.52 배) ③ 누적 2단계. 시험 덱 묶음과 돌리는 법을 v148 과 함께 준비한다. 결과가 바뀌면 기본을 끈다
-- [ ] v148 에 실을 KooRemapper = **7c7e4ad4**(코드 72c0f531, 12-24 넷째 판 — 3ced97d5 를 대신함). v147 은 15ff0c89(결정 73·75)
+- [ ] v148 에 실을 KooRemapper = **b621de30**(코드 fd6446de, 12-26 셋째 판 dist-20261226-163249Z — 7c7e4ad4 와 그 뒤의 ace033f2·5f5faae3 을 대신함). v147 은 15ff0c89(결정 73·75·76)
   - 바뀐 것 — ① 🔴 `prestress`·`map` 의 prestress·`assemble` 의 `replace`(`prestress: true`)가 초기 응력을 전역 성분(코시)으로 적음(전엔 편 메시 좌표의 값이라 돌아간 요소의 방향이 틀림) ② battery `mode: side` 압입자의 자리와 구속 ③ battery `mode: bare`·`airbag_fill` 외압의 방향 ④ 처음 틈 `plate_gap` 기본 1.0 → 0.1 mm(전과 같게 하려면 1.0 을 적음) ⑤ battery `phase: 2` 는 열 해석을 켜지 않고 온도로 부푼 뒤 눌림
-  - [x] 싣기 전 시험(12-24, 사본 /data/koopark/Test_v148/kr_7c7e4ad4) — KooRemapper 회귀 여섯 모두 통과(38·143·50·102·42·44항), KooRemapper 를 부르는 우리 시험 여섯 rc 0. 솔버로는 못 잼
-  - [ ] 이미지 안 판정(sif_tests 의 KR feat_*)을 새 회귀 여섯으로 바꾸고 r5 판정을 다시 돌린다
-  - [ ] 매뉴얼 04_KooRemapper(deform_prestress.md·mesh_generate.md)를 위 ①~⑤ 에 맞춘다
+  - 7c7e4ad4 뒤로 바뀐 것(KooRemapper docs/requests/hwax-portal-cae00-checks-2026-10-30.md §1-33~35) — ⑥ 🔴 `replace` 의 `simple_bent` 는 휜 판을 납작하게 접었고, 반듯하지 않거나 두 방향으로 굽은 기준 셸을 준 `shellmap`·`replace` 는 요소를 뒤집거나 더 늘려 적었다(앞 판은 모두 rc 0 — 그 산출은 다시 만든다) ⑦ 설정 읽기가 엄격해짐 — 목록 항목을 `- {키: 값}` 한 줄로 적으면 rc 1, `True`·`on`·`yes` 는 이제 켜짐이고 모르는 낱말은 rc 1, 푸아송비 0.5 이상처럼 셀 수 없는 값도 rc 1(우리 작성기가 내는 글은 걸리지 않음 — 시험함) ⑧ `contact` 의 detect·facing 이 상대를 보지 않는 옆면을 넣지 않아 세그먼트가 준다 ⑨ 새로 rc 1 — ELFORM 25~28 파트의 겉면을 쓰는 op, 20절점 사면체를 원천으로 준 `offset`, 지운 절점 세트를 가리키는 카드가 남는 `cnrb2spring`(`pid_refs: warn` 이면 씀), 곡선으로 준 *MAT_027 의 초기 응력 ⑩ 새 op `place_fragment`, 메시를 고치는 op 이 *INITIAL_FOAM_REFERENCE_GEOMETRY 를 메시와 맞춤
+  - [x] 싣기 전 시험(12-26, 사본·기록 /data/koopark/Test_v148/kr_b621de30) — KooRemapper 회귀 37개 통과(같은 시험을 7c7e4ad4 에 돌리면 32개 실패), 바이너리를 실제로 부르는 우리 시험 다섯 통과(remap_chain·v147_w4·design_study_pkrl2·pre_deferred c13·c14 끝단), 이미지 판정 묶음 r5 9/9, IGA 예제 넷의 산출은 15ff0c89·7c7e4ad4 와 바이트 같음, 정수로 읽는 설정 칸은 그대로. 솔버로는 못 잼
+  - [ ] 이미지 안 판정(sif_tests 의 KR feat_*)을 새 회귀로 바꾸고 r5 판정을 다시 돌린다 — 재질 DB 는 실행 파일 옆 `materials/`·`../materials/` 에서 찾고, c14 끝단은 해시가 a1da83c5 일 때만 돌므로 Test_v148/kr_b621de30/c14_bin.py 로 돌린다(결정 76)
+  - [ ] 매뉴얼 04_KooRemapper 를 위 ①~⑩ 에 맞춘다 — README 의 기준 판, deform_prestress·mesh_generate·mesh_mapping·load_bc_contact·surface_remesh·mesh_edit
 
 ## 합치기·배포
 - [x] 첫 차례 R1·M2·C1 → main(rebase 뒤 fast-forward, 0b8db21)
