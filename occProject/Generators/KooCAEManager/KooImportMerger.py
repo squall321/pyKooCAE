@@ -56,6 +56,15 @@ def import_merge_k(simGenerator, option):
         new_importer.importDynaFile(import_file, writeLog=False)
         new_importer.importKeywordstoManager()
     new_importer.SyncronizeMaxID()
+    # KMM 이 DROP·DWI 덱에 넣은 접촉 출력 변환기는 옮기지 않는다 — 다음 DROP·DWI 가 새로 만든다(미룬 일 A343). 두면 원문 블록 소실로 세어 rc 3 이다
+    from KooCAEManager.KooContactOutput import KEYWORD, labeled_blocks
+    ours = labeled_blocks(new_importer.dynaManager)
+    if ours:
+        raw = new_importer.dynaManager._raw_keyword_dict
+        raw[KEYWORD] = [b for bi, b in enumerate(raw[KEYWORD]) if bi not in ours]
+        if not raw[KEYWORD]:
+            raw.pop(KEYWORD)
+        print(f"[IMPORT_MERGE_K] 가져온 덱의 접촉 출력 변환기 {len(ours)}장은 옮기지 않는다(다음 DROP·DWI 가 새로 만든다)")
     print(f"[IMPORT_MERGE_K] 새 모델 로드 완료: parts={len(new_importer.partManager.parts)}, "
           f"nodes={len(new_importer.nodeManager.nodes)}")
 

@@ -1259,6 +1259,8 @@ class KooMeshModifier(KooSimulationGenerator):
                         if line.split(",")[0].strip().lower() in KEEP_DECK_KEYS:
                             # 덱 카드를 지키는 키(기본 꺼짐) — 키 이름 전체가 같을 때만, 'dt'·'type' 같은 부분 문자열 검사보다 먼저
                             curOptions[KEEP_DECK_KEYS[line.split(",")[0].strip().lower()]] = _BoolValue(line, "DROP_WEIGHT_IMPACT_TEST")
+                        elif line.split(",")[0].strip().lower() == "contactoutput":   # 파트별 접촉 출력(기본 켬 — 미룬 일 A343)
+                            curOptions["ContactOutput"] = _BoolValue(line, "DROP_WEIGHT_IMPACT_TEST")
                         elif line.split(",")[0].strip().lower() in ("impactorelform", "impactorrigidbody", "d3plotdt"):
                             # 충격체 키(기본 꺼짐 — 미룬 일 A252). 키 이름 전체가 같을 때만 — D3plotDt 가 아래 'dt' 검사에 먹히지 않게 먼저
                             k0 = line.split(",")[0].strip().lower()
@@ -1700,6 +1702,9 @@ class KooMeshModifier(KooSimulationGenerator):
                         # 덱 카드를 지키는 키(KeepDeck…,True/False — 기본 꺼짐). 키 이름 전체가 같을 때만 — 아래 부분 문자열 검사에 걸리기 전에
                         if line.split(",")[0].strip().lower() in KEEP_DECK_KEYS:
                             curOptions[KEEP_DECK_KEYS[line.split(",")[0].strip().lower()]] = _BoolValue(line, "DROP_ATTITUDE")
+                            continue
+                        if line.split(",")[0].strip().lower() == "contactoutput":   # 파트별 접촉 출력(기본 켬 — 미룬 일 A343)
+                            curOptions["ContactOutput"] = _BoolValue(line, "DROP_ATTITUDE")
                             continue
                         # 새 키와 비슷하지만 이름이 정확하지 않은 줄(EndTimeTabel·'EndTimeTable;…'·쉼표 없는 'EndTimeTable /…'·축 없는
                         # RigidAngularVelocity)은 아래 부분 문자열 검사에 걸리기 전에 멈춘다 — 'EndTimeTable;/data/height/t.csv' 가 경로의
@@ -3829,7 +3834,8 @@ class KooMeshModifier(KooSimulationGenerator):
             self.dynaImporter._pt_defer = [] if passthrough_data else None
             PASSTHROUGH_OUTPUT["on"] = True
             try:
-                f.write(self.dynaImporter.WriteStreamDynaKeyword())
+                deck = self.dynaImporter.WriteStreamDynaKeyword()
+                f.write(deck)
             finally:
                 deferred, self.dynaImporter._pt_defer = self.dynaImporter._pt_defer, None
                 PASSTHROUGH_OUTPUT["on"] = False
@@ -3854,6 +3860,7 @@ class KooMeshModifier(KooSimulationGenerator):
             # 스텝을 거듭할수록 배로 늘어난다(실측: NCFORC 1→2, CTE 2→4).
             # self._write_uninterpreted_raw_blocks(f)  ← 중복 출력이라 제거
 
+            f.write(self.advancedModification.ContactOutputCards(deck))   # 파트별 접촉력 변환기(ContactOutput — DROP·DWI 만, A343)
             f.write("*END\n")
         self._base_out_open = None
 

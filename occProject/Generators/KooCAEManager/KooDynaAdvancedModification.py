@@ -18,6 +18,7 @@ from KooODBCADManager.ModuleManager import *
 
 from KooCAEManager.KooMeshImporter import *
 from KooCAEManager.KooDefine import _keep10   # 적은 값을 지키는 10칸 실수(미룬 일 A311)
+from KooCAEManager import KooContactOutput as ContactOutput   # 파트별 접촉력 변환기(미룬 일 A343)
 from KooCAEManager.KooPart import *
 
 from KooCAEManager.KooDynaAutomaticSimulationScriptGenerator import *
@@ -211,6 +212,8 @@ class KooDynaAdvancedModification:
         self.runFolders = []
         self._deckDbCards = None   # 덱에 원래 있던 DATABASE 카드(KeepDeckDatabase — 처음 SetControlandDatabaseExplicit 때 본다, A250)
         self._notedOnce = set()    # 한 번만 찍는 알림 줄(각도마다 다시 부를 때 되풀이하지 않게)
+        self._contactOutput = None     # 접촉 출력 변환기의 대상(ContactOutput — _BeginContactOutput, A343). None 이면 쓰지 않는다
+        self._contactOutputDb = []     # 접촉 출력이 새로 넣은 *DATABASE_ 카드 이름(A344)
         
     def WriteModifiedFile(self, filePath,modifiedKeyword="",copytoOutputFolder=False):
         if ".k" in modifiedKeyword:
@@ -223,7 +226,9 @@ class KooDynaAdvancedModification:
 
         with open(curPath, "w") as f:
             f.write(self.dynaImporter.GetKeywordLine())   # 원본 옵션(I10=Y 등) 보존
-            f.write(self.dynaImporter.WriteStreamDynaKeyword())
+            deck = self.dynaImporter.WriteStreamDynaKeyword()
+            f.write(deck)
+            f.write(self.ContactOutputCards(deck))
             f.write("*END\n")
 
         self.dynaImporter.AddMetaDatafromManager()
@@ -1778,6 +1783,7 @@ class KooDynaAdvancedModification:
         
         psid = part.id
         self.dynaImporter.partManager.RemovePart(part.id)
+        self._DropContactOutput(psid)
         
         pids = []
         
@@ -2114,6 +2120,67 @@ class KooDynaAdvancedModification:
             self._deckDbCards = cards
         return self._deckDbCards
 
+    # ── 접촉 출력(ContactOutput — 기본 켬, 미룬 일 A343~A345): 장치 파트마다 힘 변환기 + RCFORC·MATSUM·GLSTAT·SLEOUT ──
+    def _DropContactOutput(self, pid=None):
+        """읽은 덱에서 제목 표지(KooFT)가 붙은 변환기를 지운다 — 앞 단계의 것이라 이 단계에 없는 충격체·바닥판을 가리킨다(A345). DTI·DROP·DWI 가
+        시작할 때 ContactOutput 과 상관없이 부른다. pid 를 주면 그 파트를 가리키는 것만. 사용자 변환기(표지 없음)와 표지 없는 덱은 그대로다."""
+        ours = ContactOutput.labeled_blocks(self.dynaImporter.dynaManager)
+        if pid is None:
+            self._contactOutput, self._contactOutputDb = None, []
+        else:
+            ours = {bi: pids for bi, pids in ours.items() if pid in pids}
+        if ours:
+            self._DropRawBlocks({ContactOutput.KEYWORD: set(ours)})
+            print(f"  덱에 있던 접촉 출력 변환기(제목 {ContactOutput.LABEL.strip()}) {len(ours)}장을 지운다 — "
+                  + ("앞 단계 것이라 그 단계의 충격체·바닥판을 가리킨다" if pid is None else f"없어진 파트 {pid} 를 가리킨다"))
+
+    def _BeginContactOutput(self, option, impactor=None, floor=None, others=()):
+        """이 모드가 쓰는 덱에 변환기를 넣게 한다 — impactor 는 충격 접촉이 쓰는 파트, floor 는 받침 벽·바닥판(강체벽이면 None), others 는 나머지
+        장치. 카드는 덱을 쓰는 순간에 만든다(ContactOutputCards). ContactOutput,False 면 넣지 않는다."""
+        if not option.get("ContactOutput", True):
+            self._NoteOnce("[ContactOutput] 끔 — 파트별 힘 변환기와 RCFORC·MATSUM·GLSTAT·SLEOUT 을 넣지 않는다")
+            return
+        from KooCAEManager.KooImpactorPlacement import raw_element_shapes
+        raw, unknown, _ = raw_element_shapes(self.dynaImporter)
+        self._contactOutput = {"impactor": impactor, "floor": floor, "others": others,
+                               "raw": {e.pid for e in raw if len(e.nodes) >= 3}}   # 원문으로 넘기는 요소(*ELEMENT_SOLID_H20 등)의 파트
+        if unknown:
+            print(f"  ⚠️ [ContactOutput] KMM 이 꼴을 모르는 요소({', '.join('*' + k for k in unknown)})만 있는 파트에는 힘 변환기를 넣지 못한다")
+
+    def ContactOutputCards(self, *deck):
+        """쓰려는 덱 글(deck — *END 앞까지) 뒤에 붙일 변환기 카드. 장치 파트(지금 접촉면 있는 요소가 있는 파트 — 이 모드가 만든 장치는 빼고, 강체 짝
+        파트는 넣는다)마다 ↔ 충격체, ↔ 받침 벽·바닥판, ↔ 전체. 접촉 매니저에는 넣지 않는다 — 덱 접촉 번호·D2R ENTNO·각도마다의 번호·
+        dynaintoinitial.txt 가 끈 덱과 같다. 번호는 덱 접촉(원문·남긴 인클루드까지 예약한 maxid)과 번호 없는 접촉이 받는 정의 차례 번호 다음부터다."""
+        co = self._contactOutput
+        if co is None:
+            return ""
+        made = "·".join(self._contactOutputDb) or "없음"
+        names = [n for text in deck for n in ContactOutput.contact_names(text)]
+        if not ContactOutput.measurable(names):
+            self._NoteOnce(f"[ContactOutput] 덱에 힘 변환기가 잴 접촉이 없어 변환기를 넣지 않는다(강체벽 힘은 RWFORC), 새 출력 카드 {made}")
+            return ""
+        pm, cm = self.dynaImporter.partManager, self.dynaImporter.contactManager
+        partners = [(what, co[key].id) for what, key in (("Impactor", "impactor"), ("Floor", "floor")) if co[key] is not None]
+        rig = {pid for _, pid in partners} | {p.id for p in co["others"] if p is not None}
+        pids = {p.id for p in list(pm.parts.values()) + list(getattr(pm, "partsRigid", {}).values())
+                if any(e.type not in ContactOutput.NO_FACE for e in p.elementManager.elements.values())} | co["raw"]
+        cid = max(cm.maxid or 0, max(cm.contacts, default=0), len(names))
+        out = []
+        for pid in sorted(pids - rig):
+            for what, partner in partners + [("All", None)]:
+                cid += 1
+                out.append(ContactOutput.transducer(cid, pid, partner, what))
+        n = len(pids - rig)
+        count = {what: n for what, _ in partners}
+        self._NoteOnce(f"[ContactOutput] 파트별 힘 변환기 {len(out)}장(임팩터 {count.get('Impactor', 0)}·바닥 {count.get('Floor', 0)}·전체 {n}), "
+                       f"새 출력 카드 {made}")
+        if partners and not ContactOutput.two_sided(names):
+            self._NoteOnce("  ⚠️ [ContactOutput] " + (
+                "덱의 접촉이 AUTOMATIC_GENERAL 뿐이라 상대를 적은 변환기(임팩터·바닥)는 MPP 에서만 재진다(R16)" if any(
+                    k.startswith("AUTOMATIC_GENERAL") for k in names) else
+                "상대를 적은 변환기(임팩터·바닥)를 재는 접촉 종류(R16)가 덱에 없다 — 그 힘은 0 으로 나올 수 있다"))
+        return "".join(out)
+
     def _NoteOnce(self, text):
         if text not in self._notedOnce:
             self._notedOnce.add(text)
@@ -2158,7 +2225,7 @@ class KooDynaAdvancedModification:
         return option.get("ImpactorElform", 1)
 
     def SetControlandDatabaseExplicit(self, tFinal, dt, control_timestep=None, control_hourglass=None,
-                                      dtmin=None, keep_database=False, keep_endtime=False, d3plot_dt=None):
+                                      dtmin=None, keep_database=False, keep_endtime=False, d3plot_dt=None, contact_output=False):
         # keep_database(KeepDeckDatabase,True — 기본 꺼짐, 미룬 일 A250): 덱에 이미 있는 *DATABASE_NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·
         # BINARY_INTFOR 는 모든 칸 그대로 두고, 없는 카드만 시나리오 값(dt·NPLTC)으로 만든다. 꺼져 있으면 예전처럼 다섯을 통째로 바꾼다
         deckDb = self._DeckDatabaseCards()
@@ -2260,6 +2327,18 @@ class KooDynaAdvancedModification:
         # DATABASE_BINARY_INTFOR: 접촉 인터페이스 상세 출력
         if "BINARY_INTFOR" not in keepDb:
             self.dynaImporter.databaseManager.SetDatabaseBinaryIntfor(DTCYCL, LCDT, BEAM, NPLTC, PSETID, CID, ioopt)
+
+        # 접촉 출력(ContactOutput, 미룬 일 A344) — 덱에 없는 것만 이력과 같은 dt 로 넣는다. 있으면(원문으로 지나는 것까지) 모든 칸 그대로.
+        # BINARY 3 = ASCII 와 binout 둘 다(R16 — SMP 기본 1 은 ASCII 뿐인데 후처리는 binout 을 읽는다. MPP 는 어느 값이든 binout)
+        if contact_output:
+            dm, dbm = self.dynaImporter.dynaManager, self.dynaImporter.databaseManager
+            raw = list(getattr(dm, "_raw_keyword_dict", None) or {}) + list(getattr(dm, "_empty_keyword_names", None) or [])
+            made = [k for k in ContactOutput.DB_CARDS if k not in dbm.database
+                    and not any(r == "DATABASE_" + k or r.startswith("DATABASE_" + k + "_") for r in raw)]
+            for k in made:
+                getattr(dbm, "SetDatabase" + k.capitalize())(dt, 3, 0, 0)
+            if made:   # 각도마다 다시 부르면(EndTimeTable) 앞에서 넣은 것이 이미 있다
+                self._contactOutputDb = made
 
         
     
@@ -2413,6 +2492,7 @@ class KooDynaAdvancedModification:
             f.write(self.dynaImporter.GetKeywordLine())   # 원본 옵션(I10=Y 등) 보존
             f.write(cached_base)
             f.write(delta)
+            f.write(self.ContactOutputCards(cached_base, delta))
             f.write("*END\n")
         self.dynaImporter.AddMetaDatafromManager()
         with open(jsonPath, "w") as f:
@@ -2651,7 +2731,8 @@ class KooDynaAdvancedModification:
             control_hourglass=option.get("ControlHourglass"),
             dtmin=option.get("DTMIN"),
             keep_database=option.get("KeepDeckDatabase", False),
-            keep_endtime=option.get("KeepDeckEndTime", False))
+            keep_endtime=option.get("KeepDeckEndTime", False),
+            contact_output=option.get("ContactOutput", True))
         if cached_base is None:
             return None
         if cached_base.count(old) != 1:
@@ -2785,6 +2866,7 @@ class KooDynaAdvancedModification:
         return float(min(ex.max(), -ex.min(), ey.max(), -ey.min()))
 
     def DropAttitude(self, option, filePath):
+        self._DropContactOutput()
         # 이전 열 스텝에서 이월된 열하중 처리 (THERM→DROP 방향). 열하중이 없으면 무동작
         self._ApplyThermalCarryPolicy(option, "DROP_ATTITUDE")
         # 원문 *_INERTIA 몸체 — 무게중심은 아래 원점 이동 때 같이 옮긴다(move_coord_cards). 모델은 돌리지 않으므로(바닥판 법선·
@@ -2860,7 +2942,8 @@ class KooDynaAdvancedModification:
                 control_hourglass=option.get("ControlHourglass"),
                 dtmin=option.get("DTMIN"),
                 keep_database=option.get("KeepDeckDatabase", False),
-                keep_endtime=option.get("KeepDeckEndTime", False))
+                keep_endtime=option.get("KeepDeckEndTime", False),
+                contact_output=option.get("ContactOutput", True))
 
 
         # Select All Nodes as node set
@@ -3541,6 +3624,7 @@ class KooDynaAdvancedModification:
                 elif styp == 0 and robust_contact and sid == ss_seg_set.sid:
                     iwgSegSets.add(sid)
 
+        self._BeginContactOutput(option)
         # === FastDOE: 베이스 캐시 초기화 ===
         use_fast_mode = len(RxList) > 1
         cached_base = None
@@ -3805,6 +3889,8 @@ class KooDynaAdvancedModification:
 
                     print(f"DROP_ATTITUDE: 최소 SPC — N{n_xyz.id}(xyz), N{n_x.id}(yz), N{n_y.id}(z)")
 
+            if self._contactOutput is not None:
+                self._contactOutput["floor"] = part
             # 바닥판 접촉 생성 (RigidWall이면 part=None → 접촉/D2R 전체 skip). includeWallInGeneral 은 각도 루프 앞에서 읽었다
 
             if part is not None and includeWallInGeneral:
@@ -4782,6 +4868,7 @@ class KooDynaAdvancedModification:
         print("       모델이 ton-mm-s 라면 단위가 10^12 배 어긋납니다. 옵션 파일에 명시하세요.")
 
     def DropWeightImpactTestwithPartialRigid(self, option, filePath):
+        self._DropContactOutput()
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
         self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections),
@@ -4981,7 +5068,8 @@ class KooDynaAdvancedModification:
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
         self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
-                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"))         
+                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"),
+                                           contact_output=option.get("ContactOutput", True))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -5062,6 +5150,7 @@ class KooDynaAdvancedModification:
                 
         self.dynaImporter.matManager.GenerateRigidMaterialswithOffsetID(maxMatID)
         self.dynaImporter.partManager.GenerateRigidPartforAll(self.dynaImporter.matManager, self.dynaImporter.sectionManager)                
+        self._BeginContactOutput(option, impactFrontPart or impactorPart, wallPart, (impactorPart, impactMidPart))
         
         for i in range(len(locX)):
             Vx = VxList[i]
@@ -5483,6 +5572,7 @@ class KooDynaAdvancedModification:
             df.write("done")
 
     def DropWeightImpactTest(self, option, filePath):
+        self._DropContactOutput()
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
         self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections),
@@ -5719,7 +5809,8 @@ class KooDynaAdvancedModification:
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager              
         self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
-                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"))         
+                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"),
+                                           contact_output=option.get("ContactOutput", True))         
         matMan = self.dynaImporter.matManager
         secMan = self.dynaImporter.sectionManager
         
@@ -5814,6 +5905,7 @@ class KooDynaAdvancedModification:
         self.dynaImporter.boundaryNodeManager.CreateBoundaryPrescribedMotionRigid(wallPart, 2, 2, curve.lcid)
         self.dynaImporter.boundaryNodeManager.CreateBoundaryPrescribedMotionRigid(wallPart, 3, 2, curve.lcid)
 
+        self._BeginContactOutput(option, impactFrontPart or impactorPart, wallPart, (impactorPart, impactMidPart, beamPart))
         # === FastDOE 초기화 ===
         use_fast_mode = len(locX) > 1 and stressWaveDistance == 0.0
         cached_base = None
@@ -6378,6 +6470,7 @@ class KooDynaAdvancedModification:
                         self.WriteModifiedFile(filePath, modifiedKeyword)
 
     def DropWeightImpactTestbyPart(self, option, filePath):
+        self._DropContactOutput()
         # 시편 파트 — 이 DWI 가 만드는 나머지 파트(충격체·받침 벽·앞·가운데 단·댐퍼 등)는 다음 단계 DTI 가 모두 지운다(누적 체인 2026-11-08)
         self._dwiSpecPIDs = set(self.dynaImporter.partManager.parts)
         self._dwiBaseMatSec = (set(self.dynaImporter.matManager.materials), set(self.dynaImporter.sectionManager.sections),
@@ -6506,7 +6599,8 @@ class KooDynaAdvancedModification:
         # 다음 단계(누적 체인)가 쓸 dynain 요청 카드 — 장치 파트를 만들기 전(시편 파트만)
         self._EnsureSpringbackCard("Dynamic Relaxation Set", "DROP/IMPACT")
         self.SetControlandDatabaseExplicit(tfinal, dt, dtmin=option.get("DTMIN"), keep_database=option.get("KeepDeckDatabase", False),
-                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"))
+                                           keep_endtime=option.get("KeepDeckEndTime", False), d3plot_dt=option.get("D3plotDt"),
+                                           contact_output=option.get("ContactOutput", True))
         
         nodeMan = self.dynaImporter.nodeManager
         nodeSetMan = self.dynaImporter.nodeSetManager
@@ -6538,6 +6632,7 @@ class KooDynaAdvancedModification:
         self.dynaImporter.boundaryNodeManager.CreateBoundaryPrescribedMotionRigid(wallPart, 2, 2, curve.lcid)
         self.dynaImporter.boundaryNodeManager.CreateBoundaryPrescribedMotionRigid(wallPart, 3, 2, curve.lcid)
 
+        self._BeginContactOutput(option, impactFrontPart or impactorPart, wallPart, (impactorPart, impactMidPart))
         # === FastDOE 초기화 ===
         use_fast_mode = len(partIDs) > 0
         cached_base = None
@@ -8771,6 +8866,7 @@ class KooDynaAdvancedModification:
                   f"시편을 자르거나 강체로 바꾸지 않게(BoundaryDistance 0, StressWaveVelocity·DistanceMargin 없이) 앞 단계를 다시 돌릴 것 "
                   f"(종료 코드 1)")
             sys.exit(1)
+        self._DropContactOutput()
         dynainpath = option["DynainPath"]
         if dynainpath == "dynain":
             dynainpath = filePath
