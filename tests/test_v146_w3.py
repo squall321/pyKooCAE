@@ -407,7 +407,7 @@ def a290():
     check("지킴: 남긴 파일의 절점 번호가 1억을 넘어도 TRANSFORM 의 본 파일 *NODE 는 8칸 그대로", rc == 0 and "*NODE\n" in t and "*NODE %" not in t,
           f"rc={rc} " + "".join(l for l in t.splitlines(True) if l.startswith("*NODE")))
     # 남긴 파일이 없는 덱 — 예전 번호(바닥판 = 최댓값 + 1)
-    d, rc, log = R.run("a290_plain", {"model.k": K + two_hex(1, 0., 1, 1) + "*END\n"}, "*Inputfile\nmodel.k\n" + drop() + "*End\n")
+    d, rc, log = R.run("a290_plain", {"model.k": K + two_hex(1, 0., 1, 1) + "*END\n"}, "*Inputfile\nmodel.k\n" + drop("ContactOutput,False\n") + "*End\n")
     t = next(iter(sorted(d.rglob("model_drop.k")))).read_text() if rc == 0 else ""
     new = {k: sorted(set(v) - set(was.get(k, ()))) for k, v in number_spaces(t).items()}
     check("지킴: 남긴 파일이 없는 덱의 바닥판은 예전 번호(PID·SECID·MID 3, 절점 13 부터, 접촉 2)", rc == 0 and new.get("PID") == [3]

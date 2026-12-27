@@ -347,7 +347,9 @@ def test_drop():
         d_off, rcp_off, rc_off = drop_campaign(f"drop_off_{label}", kmm)
         off = runner_kmm(rcp_off, rc_off)
         t_on, t_off = dropset(on), dropset(off)
-        off_decks[label] = norm(t_off, d_off)
+        # 바이트 대조용 — 접촉 출력(v148 — 기본 켬)도 끈다
+        d_ft, rcp_ft, rc_ft = drop_campaign(f"drop_ft_{label}", kmm, {"contact_output": False})
+        off_decks[label] = norm(dropset(runner_kmm(rcp_ft, rc_ft)), d_ft)
         blk = C13.block_of(on["cfg"], "**DropAttitude,", "**EndDropAttitude")
         check(f"{label}: KCR 단계 설정 — DropAttitude 블록 끝 KeepDeckDatabase,True·KeepDeckEndTime,True, 키 끔 설정과 그 두 줄만 다르다",
               blk[-2:] == ["KeepDeckDatabase,True", "KeepDeckEndTime,True"]

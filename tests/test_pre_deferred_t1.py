@@ -899,7 +899,7 @@ def test_a41():
     drop_opt = ("*Inputfile\n{m}\n*Mode\nDROP_ATTITUDE,1\n**DropAttitude,1\nEulerRolling,0\nEulerPitching,0\nEulerYawing,0\n"
                 "Height,50\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nInitialAngularVelocityX,0\n"
                 "InitialAngularVelocityY,0\nInitialAngularVelocityZ,0\nOffsetDistance,0.05\nDensity,1.9e-09\n"
-                "YoungsModulus,24000.0\nPoissonRatio,0.15\ntFinal,0.001\ndt,0.0001{x}\n**EndDropAttitude\n*End\n")
+                "YoungsModulus,24000.0\nPoissonRatio,0.15\ntFinal,0.001\ndt,0.0001{x}\nContactOutput,False\n**EndDropAttitude\n*End\n")
     d, rc_, log = kmm("a41g1", therm_opt(uni, hdr), model=model_stack())
     (d / "opt2.txt").write_text(drop_opt.format(m="model_therm.k", x=""))
     r = subprocess.run([PY, str(GEN / "KooMeshModifier.py"), "opt2.txt"], cwd=d, capture_output=True, text=True, timeout=900)

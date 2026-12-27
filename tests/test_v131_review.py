@@ -1083,7 +1083,7 @@ def r7():
            "DT,1e-05\nLocationX,1.5\nLocationY,1.5\nHeight,100\nInitialVelocityX,0\nInitialVelocityY,0\nInitialVelocityZ,0\nGravity,9810\n"
            "@IMP@MeshSize,0.25\nDensityImpactor,7.85e-09\nYoungsModulusImpactor,200000.0\nPoissonRatioImpactor,0.3\n"
            "GenerationMode,OutsideRigidElement\nOffsetDistance,0.05\nYoungsModulusWall,10000.0\nPoissonRatioWall,0.3\n"
-           "DensityWall,1e-09\n**EndDropWeightImpactTest\n*End\n")
+           "DensityWall,1e-09\nContactOutput,False\n**EndDropWeightImpactTest\n*End\n")   # 접촉 번호 표만 본다 — 힘 변환기(v148)는 뺀다
     dyn = "*KEYWORD\n" + node_block({k: (x, y, z + 0.01) for k, (x, y, z) in grid.items()}) + "*END\n"
     for name, imp in (("sphere", "ImpactorType,Sphere\nImpactorDimension,0.5\n"),
                       ("cyl3", "ImpactorType,Cylinder\nImpactorDimension,0.3,0.4,0.2,0.35,0.2,0.4,0.2\n")):
