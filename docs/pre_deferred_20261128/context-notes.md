@@ -96,6 +96,13 @@
     - 산출 덱을 다시 읽는 모드 — 가리키는 파트가 없어지는 것은 PART_EXCHANGE 의 SolidComp 하나였고 그 파트를 가리키는 변환기만 지운다. IMPORT_MERGE_K 는 가져온 덱의 원문 접촉을 옮기지 못해 rc 3 이 되므로 우리 변환기는 미리 빼고 알린다.
     - 넣지 못하는 곳 — ① 한 옵션 파일에서 DROP 뒤에 TRANSLATION_DOE·PART_LOCATION_DOE·재질 스윕을 이을 때 그 모드가 쓰는 덱에는 변환기가 없다(출력 카드 넷은 있다). ② 요소가 남긴 인클루드 안이나 꼴을 모르는 카드(IGA 등)에만 있는 파트. ③ 남긴 인클루드 안에 이미 있는 출력 카드·접촉은 보지 않는다.
     - 기본이 켬이라 갈린 기존 시험은 넷이다(test_v131_review R7·test_pre_deferred_t1 A41·test_pre_deferred_e1·test_v146_w3). 모두 예전 판과 글을 견주거나 접촉 번호를 세는 자리라, 판정은 두고 그 덱의 옵션에 ContactOutput,False 를 적었다.
+80. **FEM_TO_IGA 를 고치며 정한 것(A348, 12-27)** — 근거는 R16 Vol I 의 *IGA_REFINE_SOLID·*IGA_SOLID·*PARAMETER 다.
+    - 상자는 늘 제어점 2×2×2·1차로 쓰고 차수는 *IGA_REFINE_SOLID 카드 3(TR·TS·TT = 목표 차수)이 올린다. 길이로 나누는 세분(HRTYP 2)은 상자가 그 꼴일 때만 된다(Remark 1).
+    - pr/ps/pt 의 기본은 2 다. 예전 덱이 늘 2 2 2 를 썼으므로 기본값 덱의 차수는 그대로이고, 틀린 것은 「기본 1차」 라는 안내였다. pr 을 적던 덱은 결과가 바뀐다.
+    - *SECTION_IGA_SOLID 는 본 덱에 한 벌만 쓴다. IGA 파일은 그 번호를 Isecid 로 가리킨다.
+    - 상자는 덱을 쓰는 순간의 메시로 다시 잰다(WriteBeside). 뒤 모드가 모델을 옮겨도 따라간다.
+    - 원 재질에서 옮기는 것은 *MAT_ADD_…·PZELECTRIC(재질 번호)과 THERMAL_EXPANSION(파트 번호)·EOSID 다. HGID·TMID 는 IGA 솔리드에서의 뜻을 확인하지 못해 옮기지 않고 알린다.
+    - 모드 덱(PASSTHROUGH_OUTPUT 이 꺼진 자리)에 IGA 파트가 없으면 종료 코드 3 이다. 요소 소실과 같은 규칙이다.
 
 ## v147 — v146 과 달라지는 출력
 
