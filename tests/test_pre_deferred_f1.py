@@ -80,8 +80,8 @@ USER_CTL = ("*CONTROL_TIMESTEP\n" + f10(0.0, 0.5, 0, 0.0, "-1.0E-7", 0, 1, 0)
             + "*CONTROL_SOLID\n" + f10(1, 0, 0, 0, 0)
             + "*DATABASE_GLSTAT\n" + f10("1.0E-5") + "*DATABASE_MATSUM\n" + f10("1.0E-5"))
 CTL_KEYS = ("*CONTROL_TIMESTEP", "*CONTROL_CONTACT", "*CONTROL_ACCURACY", "*CONTROL_ENERGY", "*CONTROL_HOURGLASS", "*CONTROL_SOLID",
-            "*CONTROL_TERMINATION", "*DATABASE_GLSTAT", "*DATABASE_MATSUM", "*DATABASE_NODOUT", "*DATABASE_ELOUT",
-            "*DATABASE_BINARY_D3PLOT", "*DATABASE_BINARY_INTFOR")
+            "*CONTROL_TERMINATION", "*DATABASE_GLSTAT", "*DATABASE_MATSUM", "*DATABASE_RCFORC", "*DATABASE_SLEOUT",   # RCFORC·SLEOUT 은 KMM 이 넣는다(A345)
+            "*DATABASE_NODOUT", "*DATABASE_ELOUT", "*DATABASE_BINARY_D3PLOT", "*DATABASE_BINARY_INTFOR")
 
 
 def dr_card(t):
@@ -111,7 +111,7 @@ def a147():
           f"rc={rc2} {card} " + log2[-300:])
     lost = [k for k in CTL_KEYS if first_rows(deck1, k) and card_values(first_rows(t_dr, k)) != card_values(first_rows(deck1, k))]
     check("[A147] DTI(DR): 1단계 덱의 *CONTROL_*·*DATABASE_* 카드가 값 그대로 남는다(예전엔 모두 지워졌다)",
-          not lost and all(first_rows(deck1, k) for k in CTL_KEYS[:9]), f"사라지거나 바뀐 카드 {lost}")
+          not lost and all(first_rows(deck1, k) for k in CTL_KEYS[:11]), f"사라지거나 바뀐 카드 {lost}")
     check("[A147] DTI(DR) 덱 = DR 없는 DTI 덱 + DR 카드 한 장(나머지 글 바이트 같음)",
           rc3 == 0 and dr_card(t_nodr) is None and bool(t_dr)
           and without_blocks(t_dr, {"*CONTROL_DYNAMIC_RELAXATION"}) == without_blocks(t_nodr, set()),
@@ -126,6 +126,9 @@ def a147():
           and len(hg) == 1 and R.ints(hg[0][:10], 10) == [6] and R.near(R.floats(hg[0], 10)[1], 0.05)
           and bool(first_rows(deck4, "*DATABASE_GLSTAT")) and isinstance(dr_card(deck4), list),
           f"rc={rc4} TIMESTEP={ts} HOURGLASS={hg} DR={dr_card(deck4)} " + log4[-200:])
+    db = {k: first_rows(deck4, k) for k in ("*DATABASE_RCFORC", "*DATABASE_MATSUM", "*DATABASE_SLEOUT")}
+    check("[A345] 2단계 DROP: RCFORC·MATSUM·SLEOUT 이 한 장씩 1단계 값 그대로",
+          all(len(v) == 1 and card_values(v) == card_values(first_rows(deck1, k)) for k, v in db.items()), db)
 
 
 # ── A149 DTI 가 지운 바닥판 절점을 쓰는 세그먼트 ─────────────────────────────────────────────────────────────────
