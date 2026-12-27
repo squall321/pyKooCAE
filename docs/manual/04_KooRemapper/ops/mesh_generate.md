@@ -205,7 +205,7 @@ config 필드는 예제 관찰 기반이다(examples/battery/swell/stacked/stack
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC, NMC 양극/흑연 음극 팽창률 |
 | `swelling.enabled` | 적으면 그 값이 이긴다 — `false` 면 `mode: swell` 이어도 팽창 카드를 쓰지 않는다. 생략하면 phase 2 · `mode: swell` 에서 켠다(help) |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | (stacked) 탭 크기와 두 탭의 가운데 x. 셀과 겹치지 않으면 rc 1 |
-| `dr_endtim` / `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `dr_endtim` 은 끝 시간이다. 나머지 셋은 이완 카드의 칸에 적힐 뿐 해석에 쓰이지 않는다 — `IDRFLG` 가 0 이라 이완 단계가 없다(help) |
+| `dr_endtim` / `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `dr_endtim` 은 끝 시간이다. `bare` 의 외압과 `swell` 의 온도는 이 시간의 앞 절반에 오르고 그 뒤로 그대로다. 온도를 올리는 덱에서 0 이하면 rc 1 이다. 나머지 셋은 이완 카드의 칸에 적힐 뿐 해석에 쓰이지 않는다 — `IDRFLG` 가 0 이라 이완 단계가 없다(help) |
 | `timestep_safety` / `output_interval` | 타임스텝 안전계수·출력 간격 |
 
 ### 예제
@@ -228,6 +228,11 @@ apptainer exec SmartTwinPreprocessor.sif \
 
 - 위 표는 예제 YAML 과 help 에 근거한다. 표 밖에도 `indenter.*` · `ground_plate.*` · `pcm.*` · `contact.*` · `materials.<층>.*` · `batch.*` · `no_fixture` · `no_impactor` · `target_thickness` 등을 읽는다. 모르는 키는 `[WARN] [battery] 모르는 키 …` 를 남기고 무시한다(rc 0). `model_type` 이 `stacked` · `wound` 밖이면, `contact.depth` 가 0 이상의 정수가 아니면 rc 1 이다.
 - `mode: swell` · `bare` 를 단독으로 쓰면 압입자 · 바닥판 · PCM · 탭을 짓지 않는다(help).
+- **`mode: swell` 의 온도는 0 에서 1 로 오른다(v147 부터, help).** v146 까지는 처음부터 1 이었다. LS-DYNA 는 시작 온도를 기준으로 바뀐 만큼만 팽창시키므로 매뉴얼대로면 그 덱은 부풀지 않는다 — 다시 지어 다시 푼다. 솔버로는 재지 못했으니, 처음 돌릴 때 전극 두께가 늘었는지와 `glstat` 의 내부에너지를 본다.
+  - 앞 단계에서 이미 부푼 `use_dynain` 사슬(`phase_modes: [swell, swell]`)의 뒤 덱은 온도를 1 로 붙든다. `dynain_file` 을 손으로 적은 덱은 늘 올린다.
+  - 온도로 부풀리는 `phase: 2` 덱(`use_dynain`)은 열 해석 카드를 쓰지 않는다. 켜면 온도 하중이 무시된다.
+  - assemble 의 `battery` 는 기존 덱의 `ENDTIM` 이 `dr_endtim` 의 절반보다 짧거나 온도 하중이 이미 있으면 `[WARN]` 으로 알린다.
+- 🔴 v147 의 `battery` 에는 받침 · 외압 방향 · `side` 압입자의 결함이 남아 있다 — [이 판에 남아 있는 결함](../README.md#이-판에-남아-있는-결함pre-v147).
 - help 는 config 파일 경로를 인자로 요구하며, 파일을 못 열면 `[ERROR] Cannot open battery config: ...` 로 실패한다(help).
 - **`output` 의 상대 경로는 YAML 폴더 기준이다.** `KooRemapper battery cfg/b.yaml` 의 `output: bat_out` 은 `cfg/bat_out_tier0_phase1.k` 로 나간다.
 - **`dynain_file` 만은 경로 해석 대상이 아니다.** `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히고 KooRemapper 는 그 파일을 열지 않는다. 솔버가 산출 덱이 있는 폴더 기준으로 읽으므로, `dynain_file: ../state/my.dynain` 은 덱에도 `../state/my.dynain` 이 그대로 들어간다. **산출 덱 옆에서 솔버가 찾을 이름**으로 적어라. 배치 체이닝(`use_dynain: true` + `batch.phases: [1, 2]`)에서 자동 계산되는 값도 같은 규칙이다.

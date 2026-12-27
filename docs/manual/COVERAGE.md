@@ -195,7 +195,7 @@ SIF 의 KooRemapper 가 47 op(09-18 문서) → 63 op 이 되어 `04_KooRemapper
 
 ## 11. 2026-12-24 갱신 — KooRemapper 69 op 판 (v147)
 
-`04_KooRemapper` 를 Pre v147 에 들어가는 KooRemapper(소스 `2c5e0b45` · 바이너리 `cf8ec376…`)에 맞췄다. 두 판의 `help` 를 견주고, 바뀌었다는
+`04_KooRemapper` 를 Pre v147 에 들어갈 예정이던 KooRemapper(소스 `2c5e0b45` · 바이너리 `cf8ec376…`)에 맞췄다. 두 판의 `help` 를 견주고, 바뀌었다는
 동작은 작은 덱 80여 경우를 두 바이너리로 나란히 돌려 확인했다. 돌리지 않은 것은 「KooRemapper 쪽 보고」 나 「help」 로 적었다.
 
 - **신규** — `export_solver` · `decktables` · `meshtables` 절, 「옛 판으로 만들었으면 다시 지을 덱」 표, Pre v147 에서 새로 rc 1 이 된 것 표.
@@ -203,3 +203,6 @@ SIF 의 KooRemapper 가 47 op(09-18 문서) → 63 op 이 되어 `04_KooRemapper
   재질에만, `operations` 항목의 `type` 은 첫 키가 아니어도 된다.
 - **고쳐진 「알려진 결함」** — `refine` 의 절점 구속 · 매달린 절점 · 겹친 EID, `merge` 의 사면체, `ale` 의 겹친 PID, assemble 의 `dynamic_relaxation`,
   `map --target-pids x`, `matdb` 의 제목이 같은 파트. 그 줄은 지우지 않고 「v146 까지는」 으로 남겼다 — 옛 덱을 가진 사람이 봐야 한다.
+
+**2026-12-27 덧붙임** — v147 에 실제로 실은 것은 바이너리 `15ff0c89…`(소스 `6dcbcc85`)다. 앞 판과 다른 `contact` · `battery` 의 글을 그 판에 맞추고,
+README 에 「이 판에 남아 있는 결함」 표를 더했다.

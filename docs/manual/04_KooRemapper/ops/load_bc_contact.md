@@ -278,7 +278,7 @@ contacts:
 | 형태 | 결과 (SSTYP/MSTYP) |
 |---|---|
 | `{ pid: N }` | 파트 ID 직접 (SSTYP=3) |
-| `{ pids: [a, b, ...] }` | `*SET_PART` 자동 생성 (SSTYP=2). 인라인 목록과 블록 목록(`pids:` 다음 줄부터 `- a` / `- b`)은 같은 덱을 만든다 |
+| `{ pids: [a, b, ...] }` | `*SET_PART` 자동 생성 (SSTYP=2). 인라인 목록과 블록 목록(`pids:` 다음 줄부터 `- a` / `- b`)은 같은 덱을 만든다. assemble 안에서도 같다 — v146 까지는 assemble 이 첫 파트만 쓰고 rc 0 이었다 |
 | `{ pid: N, as_segment: true }` | 외곽면 추출 → `*SET_SEGMENT` (SSTYP=0) |
 | `{ pid: N, as_segment: true, facing: true }` | 세그먼트 중 마주보는 면만 추출(얇은 파트에서 반대면 포함 방지) |
 
@@ -325,7 +325,7 @@ LS-DYNA 쪽에서 거절된다. (정본 §25.2, `examples/contact/15_create_ther
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `scope` | — | `all`: 모든 파트 쌍 탐색 |
-| `include` / `exclude` | — | 파트 이름 키워드로 대상/제외 선택(대소문자 무시). assemble 안에서도 `scope: all` 과 함께 적은 `exclude` 를 따른다(이 판부터 — KooRemapper 쪽 보고). **`create` 는 이 키를 쓰지 않고 말도 없다** — 빼려던 파트까지 접촉에 든다 |
+| `include` / `exclude` | — | 파트 이름 키워드로 대상/제외 선택(대소문자 무시). assemble 안에서도 `scope: all` 과 함께 적은 `exclude` 를 따른다(이 판부터 — KooRemapper 쪽 보고). **`detect` 만 쓴다** — `create` 등 다른 동작에 적으면 `scope` 와 함께 쓰지 않고 `[WARN]` 한 줄로 알린다(rc 0). `create` 는 `slave` · `master` 의 `pid` · `pids` 로 파트를 고른다 |
 | `tolerance` | 0.1 | 접촉 간격 허용치 |
 | `normal_angle` | 45.0 | 법선 방향 허용 각도(°) |
 | `auto_create` | false | 검출 쌍마다 접촉 자동 생성 |

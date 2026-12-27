@@ -16,15 +16,16 @@ LS-DYNA 키워드(`.k`) 모델의 **메쉬·재료를 변환·리매핑**하는 
 
 ## 기준 판
 
-이 README 와 `ops/` 아홉 쪽은 **Pre v147 에 들어가는 판**을 적는다 — KooRemapper 소스 `2c5e0b45`, 바이너리 sha256 `cf8ec376…`,
-69 op. 다른 말이 없으면 여기 적은 rc · 메시지 · 동작은 그 바이너리의 `help` 와 실행으로 본 것이다(2026-12-24). 실행하지 않고
+이 README 와 `ops/` 아홉 쪽은 **Pre v147 에 든 판**을 적는다 — KooRemapper 소스 `6dcbcc85`, 바이너리 sha256 `15ff0c89…`,
+69 op. 다른 말이 없으면 여기 적은 rc · 메시지 · 동작은 바로 앞 판 `cf8ec376…`(소스 `2c5e0b45`)의 `help` 와 실행으로 본 것이다(2026-12-24).
+두 판 사이에 바뀐 소스는 `contact` 와 `battery` 뿐이고(assemble 안의 것도 같다), 그 자리는 `15ff0c89…` 의 글로 고쳤다. 실행하지 않고
 KooRemapper 쪽 기록을 옮긴 것은 「KooRemapper 쪽 보고」 라고 적었다. LS-DYNA · Abaqus · ANSYS 로 풀어 본 것은 아니다.
 
 | Pre | 바이너리 sha256 | op | 글에서 부르는 이름 |
 |---|---|---|---|
 | v144 | `448b2dbc…` | 65 | 「v144」 |
 | v145 · v146 | `5229ec13…` | 66(`deck_variants` 더함) | 「v146」 |
-| v147 | `cf8ec376…` | 69(`export_solver` · `decktables` · `meshtables` 더함) | 「이 판」 |
+| v147 | `15ff0c89…` | 69(`export_solver` · `decktables` · `meshtables` 더함) | 「이 판」 |
 
 - 판끼리 다르게 도는 것 가운데 부딪힐 만한 것만 적었다. 옛 판으로 만든 덱을 갖고 있으면
   [다시 지어야 하는 덱](#옛-판으로-만들었으면-다시-지을-덱)부터 본다.
@@ -288,6 +289,25 @@ rc 0 이고 `Remap_dti.k` 파일이 있어야 성공으로 친다. 그 배선을
 | `offset_direction: x`(부호 없음) | `+z` 로 만들었다 | rc 1 |
 | 파트를 나눠 2차 요소로 올림(`convert` · `elform`) | 맞닿은 면의 중간절점이 두 벌이라 이어지지 않는다(KooRemapper 쪽 보고) | 이웃의 중간절점을 다시 쓴다 |
 | `*END` 없는 덱의 `assemble` | 새 카드가 들어가지 않았다 | 들어간다 |
+| `assemble` 의 `contact` `mode: create` 에 `pids` 를 둘 이상 적음 | 첫 파트만 접촉에 들었다 | 적은 파트를 모두 든 `*SET_PART_LIST` 로 만든다 |
+| `battery` 의 `mode: swell` | 온도가 처음부터 1 이라 매뉴얼대로면 부풀지 않는다 | 온도가 `dr_endtim` 의 앞 절반에 0 에서 1 로 오른다 |
+
+### 이 판에 남아 있는 결함(Pre v147)
+
+KooRemapper 가 이 판 뒤에 고친 것이다. **v147 과 그 앞 판에서는 종료 코드 0 으로 틀린 덱이 나온다.** 아래에 드는 산출은 해석에 쓰지 말고,
+고친 KooRemapper 를 실은 Pre 가 나오면 다시 짓는다. 까닭은 KooRemapper 쪽 보고이고, 표의 줄마다 KooRemapper 의 회귀 시험을 이 판에 돌려 실패하는 것을 보았다(2026-12-27).
+
+| 설정 | 이 판의 덱 |
+|---|---|
+| `squeeze` 의 초기 응력 | 부호가 반대다(LS-DYNA 는 당김이 +) |
+| `indent` 의 `stress: true` | + 방향으로 누르면 응력이 제 굽힘과 반대다. - 방향이라도 셸 법선이 - 쪽이면 윗면과 아랫면이 바뀐다 |
+| `prestress` · `map` 의 prestress · `assemble` 의 `replace`(`prestress: true`) | 굽히거나 감아 돌아간 요소의 응력 방향이 틀린다 — 편 메시 좌표의 값이다 |
+| `replace` 의 `simple_bent` | 휜 판을 납작하게 접는다 |
+| `shellmap` · `replace` 에 사각형이 반듯하지 않은 기준 셸 | 뒤집힌 요소가 나온다 |
+| `battery` 의 `mode: side` | 누르는 X 방향까지 SPC 가 묶는다. 권취는 압입자가 셀에 닿지 않는다 |
+| `battery` 의 `mode: bare` · `airbag_fill: true` | 외압이 파우치를 바깥으로 당긴다 |
+| 적층 `battery` 전부, 권취의 `dent` · `side` | 셀을 받치는 것이 없다. 적층은 파우치와 전극이 묶이지 않는 경우가 있다 |
+| `offset` 의 `prestress_mode: dual_offset` | 초기 응력의 식이 정해지지 않은 값이다. 쓰지 않는다 |
 
 ### 이 판에서 새로 rc 1 로 멈추는 것(Pre v147)
 
@@ -307,6 +327,7 @@ v146 에서 rc 0 으로 지나가던 설정이 이 판에서는 스텝 실패가
 | `ale` 의 `ale_parts` 와 `fsi_pids` 가 겹친다 · 2차 솔리드가 있다(뒤의 것은 보고) | 자기와 커플링하는 덱 | 겹친 PID 를 한쪽에서 뺀다. 2차는 먼저 `elform` 으로 1차로 |
 | 단독 `prestress` 에 재질을 못 찾은 파트가 있다 | 그 파트의 응력을 0 으로 | 재질 카드를 넣거나 `--E` · `--nu` 를 준다 |
 | `matdb` 규칙의 `match` 이름이 DB 에 없다(`mid` · `match_part` 와 함께) | 다른 재질을 넣음 | DB 이름을 고친다 |
+| `battery` 의 온도로 부풀리는 덱에 `dr_endtim` 이 0 이하(help) | 부풀지 않는 덱 | 0 보다 큰 시간을 적는다 |
 
 ### Pre v145 에서 새로 rc 1 이 된 것 — REMAP 스텝을 고치는 법
 
