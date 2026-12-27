@@ -264,6 +264,9 @@ KMM을 호출한다. scenario.json 자체는 KMM이 직접 읽는 입력이 아�
   한 번 찍는다(`EndTimeTable`·`RigidAngularVelocity` 의 `[…]` 줄과 같은 꼴) — KooChainRun 이 스텝 설정에 그 키를 썼는데 KMM 출력에
   표식이 없으면 옛 판 KMM(키를 무시하거나 `D3plotDt` 를 `dt` 로 잘못 읽는다)으로 본다. 키 이름 전체가 같을 때만 받으므로 새 키 줄을
   `tFinal`·`dt` 줄 앞에 써도 `dt` 로 읽히지 않는다. 키가 없으면 표식도 없다.
+- **파트별 접촉 출력(2026-12-27, 미룬 일 A343~A345)**: DROP_ATTITUDE·DROP_WEIGHT_IMPACT_TEST 는 기본으로 파트별 힘 변환기와 RCFORC·MATSUM·
+  GLSTAT·SLEOUT 을 덱에 더한다(`ContactOutput,False` 로 끈다 — 두 모드의 키 표). 켜면 넣은 장수를, 끄면 껐다는 것을 `[ContactOutput]` 줄로 찍는다.
+  IMPORT_MERGE_K 는 가져오는 덱에서 제목이 `KooFT ` 로 시작하는 변환기를 옮기지 않고 알린다.
 - **리더 덤프의 FLAT_DISPLAY(2026-12-01, 미룬 일 A173)**: `<모델>_dump.k` 가 번호 없는 `*RIGIDWALL_GEOMETRIC_FLAT_DISPLAY` 의 DISPLAY 카드
   (R16 Card 5 — PID RO E PR)도 쓴다. 예전엔 `_ID` 꼴과 같은 카드 수 조건으로 봐 빠졌다(모드 출력은 예전부터 썼다). `_ID` 꼴 덤프의 DISPLAY
   카드 머리 주석도 `PID RO E PR` 로 쓴다(2026-12-12, 미룬 일 A195 — 예전엔 카드 3 주석 `XHEV YHEV ZHEV LENL`).
