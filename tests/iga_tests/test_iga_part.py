@@ -153,9 +153,14 @@ def test_iga_part_creation():
 
     # 6. 판정 — IGA 파일에 IGA 키워드(바운딩박스 = 박스 ±1 × 기본 여유), 메인 모델은 FEM 파트와 IGA 파일 *INCLUDE
     fails = []
-    for kw in ('*PARAMETER_LOCAL', '*SECTION_IGA_SOLID', '*IGA_SOLID', '*IGA_3D_NURBS_XYZ'):
+    for kw in ('*PARAMETER_LOCAL', '*IGA_SOLID', '*IGA_3D_NURBS_XYZ'):
         if kw not in iga_text:
             fails.append(f"iga_sld_box_Part1.k 에 {kw} 없음")
+    # 단면은 본 덱(단면 매니저)에 한 벌만 — IGA 파일이 한 벌 더 쓰면 같은 번호의 덱 단면과 겹친다
+    if '*SECTION_IGA_SOLID' in iga_text:
+        fails.append("iga_sld_box_Part1.k 가 *SECTION_IGA_SOLID 를 또 씀")
+    if '*SECTION_IGA_SOLID' not in sectionManager.sections[iga_part.secid].GenerateDynaKeyword():
+        fails.append(f"단면 매니저의 {iga_part.secid} 번이 *SECTION_IGA_SOLID 가 아님")
     if (iga_part.pid, iga_part.mid, iga_part.secid) != (100, 2, 2):
         fails.append(f"IGA 파트 번호·재질·단면 (100, 2, 2) 아님: {(iga_part.pid, iga_part.mid, iga_part.secid)}")
     if not (iga_part.bbox['xmin'] < -1.0 < 1.0 < iga_part.bbox['xmax']):

@@ -3611,6 +3611,7 @@ class KooDynaImporter():
         모두 빠졌다(v131 M3). 매니저가 같은 내용으로 이미 쓴 블록은 written_before + 이 stream 에 쓴 글로 판단한다."""
         written = lambda: written_before + stream.getvalue()
         self._warn_passthrough_dropped()
+        self._note_iga_dropped()
         # 미인터프리트 키워드 raw 보존 — 매니저에 없는 키워드(SET_BEAM,
         # MAT_GENERAL_VISCOELASTIC 등)가 DropSet.k/ThermalSet.k 출력에서 유실되는 것 방지.
         # (WriteModifiedFile._write_uninterpreted_raw_blocks 와 동일 규약을 공유 writer 에도 적용)
@@ -3674,6 +3675,15 @@ class KooDynaImporter():
                               f"{', '.join('*' + k for k in kept)} (LS-DYNA 는 빈 카드를 기본값으로 읽는다)")
         except Exception as e:
             print(f"  Warning: uninterpreted raw 보존 실패 (skip): {e}")
+
+    def _note_iga_dropped(self):
+        """FEM_TO_IGA 가 만든 IGA 파일은 주 출력에만 *INCLUDE 로 남는다. 모드가 쓰는 덱(DropSet.k 등)에는 IGA 파트가 없고 원 파트만 있는데
+        예전엔 종료 코드 0 이었다 — 카드 소실로 적어 종료 코드 3 으로 끝낸다."""
+        from KooCAEManager.KooPart import PASSTHROUGH_OUTPUT
+        from KooCAEManager.KooElement import CONTENT_LOSS
+        iga = getattr(self.partManager, "igaParts", None)
+        if iga and not PASSTHROUGH_OUTPUT["on"]:
+            CONTENT_LOSS["모드가 쓴 덱(DropSet.k 등)에 없는 IGA 파트(FEM_TO_IGA 를 마지막 모드로 둘 것)"] = len(iga)
 
     def _warn_passthrough_dropped(self):
         """통과 인클루드(IGA 자동 보존·*PreserveIncludes)는 주 출력·MERGE_K 에만 *INCLUDE 로 남는다(R21 결정 17). 모드가 쓰는 덱

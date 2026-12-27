@@ -3,9 +3,9 @@ import copy
 import os
 
 if __name__ == "__main__":
-    from KooSection import KooSectionIGASolid
+    from KooDefine import _keep10
 else:
-    from KooCAEManager.KooSection import KooSectionIGASolid
+    from KooCAEManager.KooDefine import _keep10
 
 
 # 디폴트 옵션 (예제 파일 기반)
@@ -31,10 +31,9 @@ DEFAULT_OPTIONS = {
     'bbox_offset_ratio': 1.1,  # 1.0 = 확장 없음, 1.1 = 10% 확장
     'manual_bbox': None,  # {'xmin': ..., 'xmax': ..., ...}
 
-    # === IGA_3D_NURBS_XYZ ===
+    # === IGA_3D_NURBS_XYZ === 상자는 늘 제어점 2×2×2·1차다. 길이로 나누는 세분(hrtyp 2)은 그때만 된다
+    # (R16 *IGA_REFINE_SOLID Remark 1). 차수는 refine_params 의 tr/ts/tt 로 올린다
     'nurbs_params': {
-        'nr': 2, 'ns': 2, 'nt': 2,          # knot 개수
-        'pr': 1, 'ps': 1, 'pt': 1,          # 다항식 차수
         'unir': 1, 'unis': 1, 'unit': 1     # uniform knot vector
     },
 
@@ -49,9 +48,9 @@ DEFAULT_OPTIONS = {
     'refine_params': {
         'rtyp': 2,      # refinement type
         'hrtyp': 2,     # h-refinement type
-        'itr': 2,       # r-direction iterations
-        'its': 2,       # s-direction iterations
-        'itt': 2        # t-direction iterations
+        'tr': 2,        # r 방향 목표 차수(R16 카드 3 TR — 반복 횟수가 아니다)
+        'ts': 2,        # s 방향 목표 차수
+        'tt': 2         # t 방향 목표 차수
     },
 
     # === IGA_DEV_VOLUME_XYZ ===
@@ -77,7 +76,7 @@ class KooIGAPart:
             source_part: 원본 FEM 파트 (KooPart)
             pid: IGA Part ID (VID, SID, PATCHID, RID와 동일)
             mid: Material ID (MaterialManager가 할당)
-            secid: Section ID (SectionManager가 할당)
+            secid: Section ID (SectionManager가 할당 — 단면 카드는 본 덱이 쓴다)
             options: 사용자 옵션 딕셔너리
         """
         self.source_part = source_part
@@ -105,9 +104,6 @@ class KooIGAPart:
 
         # 요소 크기
         self.element_edge_length = self.options['element_edge_length']
-
-        # Integration rule
-        self.integration_rule = self.options['integration_rule']
 
         # Stabilization
         self.stabilization = self.options['stabilization']
@@ -219,70 +215,54 @@ class KooIGAPart:
         # 4. PART
         keywords += self._GeneratePart()
 
-        # 5. SECTION_IGA_SOLID
-        keywords += self._GenerateSectionIGASolid()
-
-        # 6. IGA_DEV_VOLUME_XYZ
+        # 5. IGA_DEV_VOLUME_XYZ — *SECTION_IGA_SOLID 는 본 덱이 쓴다. 예전엔 이 파일도 SECID = IGA 파트 번호로 한 벌 더 써서 본 덱의
+        # 같은 번호 단면과 겹칠 수 있었다
         keywords += self._GenerateIGADevVolumeXYZ()
 
-        # 7. IGA_SOLID
+        # 6. IGA_SOLID
         keywords += self._GenerateIGASolid()
 
-        # 8. IGA_3D_NURBS_XYZ
+        # 7. IGA_3D_NURBS_XYZ
         keywords += self._GenerateIGA3DNurbsXYZ()
 
-        # 9. IGA_REFINE_SOLID
+        # 8. IGA_REFINE_SOLID
         keywords += self._GenerateIGARefineSolid()
 
         return keywords
 
     def _GenerateParameterLocal(self):
         """*PARAMETER_LOCAL 생성"""
+        # 이름 10칸 + 값 10칸(R16 *PARAMETER). 예전엔 번호를 「빈칸 + 5칸」 으로 써 일곱 자리면 칸을 넘었고, 실수는 유효숫자 4자리였다
+        num = lambda name, v: f"{name:<10}{v:>10d}\n"
+        real = lambda name, v: f"{name:<10}{_keep10(float(v), '>10.3e')}\n"
         s = "*PARAMETER_LOCAL\n"
         s += "$    PRMR1      VAL1\n"
         s += "$ 1. Unique input file ID\n"
-        s += f"Iid           {self.pid:5d}\n"
+        s += num("Iid", self.pid)
         s += "$ 2. Material ID\n"
-        s += f"Imid          {self.mid:5d}\n"
+        s += num("Imid", self.mid)
         s += "$ 3. FE Solid PID\n"
-        s += f"Ifepid        {self.source_part.id:5d}\n"
+        s += num("Ifepid", self.source_part.id)
+        s += "$    Section ID (in the main deck)\n"
+        s += num("Isecid", self.secid)
         s += "$ 4. Box corner points\n"
-        s += f"Rxmin     {self.bbox['xmin']:10.3e}\n"
-        s += f"Rxmax     {self.bbox['xmax']:10.3e}\n"
-        s += f"Rymin     {self.bbox['ymin']:10.3e}\n"
-        s += f"Rymax     {self.bbox['ymax']:10.3e}\n"
-        s += f"Rzmin     {self.bbox['zmin']:10.3e}\n"
-        s += f"Rzmax     {self.bbox['zmax']:10.3e}\n"
+        s += real("Rxmin", self.bbox['xmin'])
+        s += real("Rxmax", self.bbox['xmax'])
+        s += real("Rymin", self.bbox['ymin'])
+        s += real("Rymax", self.bbox['ymax'])
+        s += real("Rzmin", self.bbox['zmin'])
+        s += real("Rzmax", self.bbox['zmax'])
         s += "$ 5. Element edge length\n"
-        s += f"Rrr       {self.element_edge_length['rr']:10.3e}\n"
-        s += f"Rrs       {self.element_edge_length['rs']:10.3e}\n"
-        s += f"Rrt       {self.element_edge_length['rt']:10.3e}\n"
-        s += "$ 6. Integration rule\n"
-        s += f"Iir           {self.integration_rule:5d}\n"
-        s += "$ 7. Stabilization\n"
-        s += f"Istyp         {self.stabilization['styp']:5d}\n"
-        s += f"Rtollg    {self.stabilization['tollg']:10.3e}\n"
+        s += real("Rrr", self.element_edge_length['rr'])
+        s += real("Rrs", self.element_edge_length['rs'])
+        s += real("Rrt", self.element_edge_length['rt'])
+        s += "$ 6. Stabilization\n"
+        s += num("Istyp", self.stabilization['styp'])
+        s += real("Rtollg", self.stabilization['tollg'])
         return s
 
-    # 축별 (파라미터 접두사, 최소, 최대, 제어점 개수 키)
-    _AXES = (('x', 'xminn', 'xmaxx', 'nr'),
-             ('y', 'yminn', 'ymaxx', 'ns'),
-             ('z', 'zminn', 'zmaxx', 'nt'))
-
-    def _AxisCPNames(self, axis, lo, hi, n):
-        """한 축의 제어점 좌표 파라미터 이름 n개. 양 끝은 기존 &xminn/&xmaxx 재사용."""
-        if n <= 2:
-            return [lo, hi]
-        return [lo] + [f"{axis}c{i}" for i in range(1, n - 1)] + [hi]
-
     def _GenerateParameterExpressionLocal(self):
-        """*PARAMETER_EXPRESSION_LOCAL 생성
-
-        🔴 차수가 1보다 크면 제어점이 nr x ns x nt 격자로 필요하다. 중간 제어점
-           좌표를 여기서 표현식으로 만들어 둔다(카드 필드에는 인라인 사칙연산을
-           쓸 수 없어 파라미터로 빼야 한다). n<=2 인 축은 한 줄도 늘지 않으므로
-           기존(1차) 출력은 바이트 동일하다.
-        """
+        """*PARAMETER_EXPRESSION_LOCAL 생성"""
         s = "*PARAMETER_EXPRESSION_LOCAL\n"
         s += "rxminn, &xmin-&rr\n"
         s += "rxmaxx, &xmax+&rr\n"
@@ -290,12 +270,6 @@ class KooIGAPart:
         s += "rymaxx, &ymax+&rs\n"
         s += "rzminn, &zmin-&rt\n"
         s += "rzmaxx, &zmax+&rt\n"
-        np_ = self.nurbs_params
-        for axis, lo, hi, nkey in self._AXES:
-            n = int(np_[nkey])
-            for i in range(1, max(0, n - 1)):
-                # lo + i/(n-1) * (hi-lo) — 균등 분할
-                s += f"r{axis}c{i}, &{lo}+({i}.0/{n - 1}.0)*(&{hi}-&{lo})\n"
         return s
 
     def _GenerateIGAStabilization(self):
@@ -311,14 +285,8 @@ class KooIGAPart:
         s += "$#\n"
         s += f"{self.name}\n"
         s += "$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid\n"
-        s += f"       &id       &id      &mid\n"
-        return s
-
-    def _GenerateSectionIGASolid(self):
-        """*SECTION_IGA_SOLID 생성"""
-        s = "*SECTION_IGA_SOLID\n"
-        s += "$#   secid    elform        ir\n"
-        s += f"       &id         0       &ir\n"
+        eosid = int(getattr(self.source_part, "eosid", 0) or 0)   # 상태방정식이 있어야 하는 재질(*MAT_NULL·JOHNSON_COOK 등) — 예전엔 빠졌다
+        s += "       &id    &secid      &mid" + (f"{eosid:>10d}" if eosid else "") + "\n"
         return s
 
     def _GenerateIGADevVolumeXYZ(self):
@@ -347,7 +315,7 @@ class KooIGAPart:
         np = self.nurbs_params
         s = "*IGA_3D_NURBS_XYZ\n"
         s += "$# patchid        nr        ns        nt        pr        ps        pt\n"
-        s += f"       &id    {np['nr']:6d}    {np['ns']:6d}    {np['nt']:6d}    {np['pr']:6d}    {np['ps']:6d}    {np['pt']:6d}\n"
+        s += "       &id         2         2         2         1         1         1\n"
         s += "$#    unir      unis      unit\n"
         s += f"    {np['unir']:6d}    {np['unis']:6d}    {np['unit']:6d}\n"
         s += "$#            rfirst               rlast\n"
@@ -358,18 +326,10 @@ class KooIGAPart:
         s += "              &zminn              &zmaxx\n"
         s += "$#                 x                   y                   z                 wgt\n"
 
-        # 제어점 nr x ns x nt 격자 (t 최외곽 → s → r 순서, LS-DYNA 규약)
-        # 🔴 예전에는 박스 꼭짓점 8개를 하드코딩했다. 차수를 올려 nr/ns/nt 가 2를
-        #    넘으면 제어점이 모자라 LS-DYNA 가 패치를 만들지 못한다.
-        #    nr=ns=nt=2(1차)면 아래 루프가 정확히 그 8줄을 같은 순서로 낸다 → 회귀 0.
-        xs = self._AxisCPNames('x', 'xminn', 'xmaxx', np['nr'])
-        ys = self._AxisCPNames('y', 'yminn', 'ymaxx', np['ns'])
-        zs = self._AxisCPNames('z', 'zminn', 'zmaxx', np['nt'])
-        for z in zs:
-            for y in ys:
-                for x in xs:
-                    # 🔴 20칸 우측정렬. 파라미터 이름 길이가 제각각(&xminn 6자 vs &xc1 4자)
-                    #    이라 고정 공백으로 이어붙이면 필드 경계가 밀린다.
+        # 상자 꼭짓점 8개 (t 최외곽 → s → r 순서, LS-DYNA 규약)
+        for z in ('zminn', 'zmaxx'):
+            for y in ('yminn', 'ymaxx'):
+                for x in ('xminn', 'xmaxx'):
                     s += (f"{'&' + x:>20}{'&' + y:>20}{'&' + z:>20}{'1.0':>20}\n")
 
         return s
@@ -382,8 +342,8 @@ class KooIGAPart:
         s += f"       &id    {rp['rtyp']:6d}\n"
         s += "$    hrtyp        rr        rs        rt\n"
         s += f"    {rp['hrtyp']:6d}       &rr       &rs       &rt\n"
-        s += "$      itr       its       itt\n"
-        s += f"    {rp['itr']:6d}    {rp['its']:6d}    {rp['itt']:6d}\n"
+        s += "$       tr        ts        tt\n"
+        s += f"    {rp['tr']:6d}    {rp['ts']:6d}    {rp['tt']:6d}\n"
         return s
 
     def WriteToFile(self):
@@ -393,12 +353,24 @@ class KooIGAPart:
         Returns:
             str: 생성된 파일 경로
         """
-        with open(self.output_file, 'w') as f:
+        self._Write(self.output_file)
+        return self.output_file
+
+    def _Write(self, path):
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        with open(path, 'w') as f:
             f.write('*KEYWORD\n')
             f.write(self.GenerateIGAKeywords())
             f.write('*END\n')
 
-        return self.output_file
+    def WriteBeside(self, deckDir):
+        """본 덱을 쓰는 폴더에 지금 메시로 다시 쓴다. 변환한 뒤에 다른 모드가 메시를 옮길 수 있다(DROP_ATTITUDE 는 모델을 원점으로 옮긴다) —
+        예전엔 변환할 때 한 번만 써 IGA 상자가 옮기기 전 자리에 남았고, Run 폴더 덱 옆에는 파일이 없었다. *INCLUDE 는 옵션에 적은 이름
+        그대로(하위 폴더 포함) 쓴다."""
+        if self.options['auto_bbox']:
+            self.bbox = self.CalculateBoundingBox()
+        self._Write(os.path.join(deckDir, self.output_file))
+        self.include_name = self.output_file
 
     def WriteStreamIGAKeyword(self, stream):
         """
@@ -420,7 +392,7 @@ class KooIGAPart:
             str: "*INCLUDE\nfilename\n"
         """
         if relative_path:
-            filename = os.path.basename(self.output_file)
+            filename = getattr(self, 'include_name', None) or os.path.basename(self.output_file)
         else:
             filename = os.path.abspath(self.output_file)
 

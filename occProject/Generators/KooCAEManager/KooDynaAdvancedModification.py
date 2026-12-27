@@ -9966,6 +9966,28 @@ class KooDynaAdvancedModification:
             return 0
         return self.dynaImporter.contactManager.RemoveDuplicateTiedContacts()
 
+    def _CopyRawMatAddCards(self, iga_part):
+        """원문으로 둔 *MAT_ADD_… 가운데 원 재질(열·화학·SOC·외부 변수 팽창은 원 파트)에 붙은 블록을 IGA 의 새 번호로 한 벌 더 둔다.
+        접착 요소용 *MAT_ADD_COHESIVE 는 IGA 솔리드에 맞지 않아 두지 않는다."""
+        from KooCAEManager.KooDynaKeyword import _whole_int
+        from KooCAEManager.KooImportMerger import _append_raw_block, _first_field
+        imp = self.dynaImporter
+        raw, fmts = getattr(imp.dynaManager, "_raw_keyword_dict", None) or {}, getattr(imp.dynaManager, "_block_formats", None) or {}
+        src = iga_part.source_part
+        for kw in [k for k in raw if k.startswith("MAT_ADD_") and not k.startswith("MAT_ADD_COHESIVE")
+                   and not (getattr(imp, "keywordInterpreted", None) or {}).get(k, False)]:
+            by_part = kw.startswith(("MAT_ADD_THERMAL_EXPANSION", "MAT_ADD_CHEM_SHRINKAGE", "MAT_ADD_SOC_EXPANSION", "MAT_ADD_EXTVAR_EXPANSION"))
+            old, new = (src.id, iga_part.pid) if by_part else (src.mid, iga_part.mid)
+            for bi, block in enumerate(list(raw[kw])):
+                rows = [i for i, x in enumerate(block) if str(x).strip() and not str(x).startswith("$")][1 if kw.endswith("_TITLE") else 0:]
+                w = 20 if bi < len(fmts.get(kw) or []) and fmts[kw][bi] == "long" else 10
+                if not rows or _whole_int(_first_field(block[rows[0]], w)) != old:
+                    continue
+                line = block[rows[0]]
+                copied = list(block)
+                copied[rows[0]] = f"{new}," + line.split(",", 1)[1] if "," in line else f"{new:>{w}d}" + line[w:]
+                _append_raw_block(imp, kw, copied, imp, bi)
+
     def FEMtoIGA(self, option):
         """
         FEM 파트들을 IGA로 일괄 변환
@@ -10013,14 +10035,19 @@ class KooDynaAdvancedModification:
                         'bbox_offset_ratio': config['bbox_offset_ratio'],
                         'integration_rule': config['integration_rule'],
                         # 🔴 옵션을 명시적으로 나열하는 구조라, 새 키를 여기에 추가하지
-                        #    않으면 파서가 읽어도 조용히 버려진다. nurbs_params(차수)는
-                        #    지정됐을 때만 넘겨 기존 디폴트(1차)를 건드리지 않는다.
-                        **({'nurbs_params': config['nurbs_params']}
-                           if config.get('nurbs_params') else {}),
+                        #    않으면 파서가 읽어도 조용히 버려진다. refine_params(목표 차수)는
+                        #    지정됐을 때만 넘겨 기존 디폴트(2차)를 건드리지 않는다.
+                        **({'refine_params': config['refine_params']}
+                           if config.get('refine_params') else {}),
                         **({'iga_solid_params': config['iga_solid_params']}
                            if config.get('iga_solid_params') else {})
                     }
                 )
+
+                self._CopyRawMatAddCards(iga_part)
+                lost = [f"{k} {v}" for k, v in (("HGID", iga_part.source_part.hgid), ("TMID", iga_part.source_part.tmid)) if str(v or 0).strip() not in ("", "0")]
+                if lost:
+                    print(f"  ⚠️ PID {config['source_pid']} 의 {'·'.join(lost)} 는 IGA 파트 {config['iga_id']} 에 옮기지 않았다")
 
                 # IGA 파일 생성
                 iga_part.WriteToFile()

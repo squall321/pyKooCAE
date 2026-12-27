@@ -64,7 +64,7 @@ pyKooCAE 매뉴얼 작성 현황과 후속 보완 대상을 정리한다. 본 �
 | [02_KooMeshModifier/dev_status.md](02_KooMeshModifier/dev_status.md) | KooMeshModifier 개발 현황 | REMESH_TETRA 고도화·SIMULATION_AUTOMATION 구버전 경로 등 부분구현 항목 집계 |
 | [02_KooMeshModifier/modes/mesh_ops/REMESH_TETRA.md](02_KooMeshModifier/modes/mesh_ops/REMESH_TETRA.md) | REMESH_TETRA | 기본 gmsh 리메시는 동작하나 외곽면 품질·최소 dt 보장 고도화는 계획 단계. scenario→step_config 변환 경로 미확인 |
 | [02_KooMeshModifier/modes/mesh_ops/DEFEATURE_MESH.md](02_KooMeshModifier/modes/mesh_ops/DEFEATURE_MESH.md) | DEFEATURE_MESH | collapse 이웃 평균화 로직 대부분 주석 처리(단순 node merge로만 동작). 전용 예제 부재. output.stl 고정 파일명 충돌 가능성 |
-| [02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md](02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md) | FEM_TO_IGA | 입력 옵션 8개로 제한, NURBS 차수·세분화는 고정 디폴트. 비솔리드 파트 변환 미명시. 입력 .k 예제 부재 |
+| [02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md](02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md) | FEM_TO_IGA | 입력 옵션 14개(차수 pr/ps/pt·보간 요소 nisr/niss/nist 포함), 나머지는 고정 디폴트. 비솔리드 파트 변환 미명시. 입력 .k 예제 부재 |
 | [02_KooMeshModifier/modes/material_part/DIMENSIONAL_TOLERANCE.md](02_KooMeshModifier/modes/material_part/DIMENSIONAL_TOLERANCE.md) | DIMENSIONAL_TOLERANCE | WEIBULL 모드 미구현(주석만). NORM/LHS 동적완화 자동제어 주석 처리. 수렴 정확도 미검증 |
 | [02_KooMeshModifier/modes/validation_contact/WEAK_COUPLING.md](02_KooMeshModifier/modes/validation_contact/WEAK_COUPLING.md) | WEAK_COUPLING | 좌표 수집부 `tuple(node.x, node.y, node.z)` 호출이 TypeError 유발 의심. 트리거 키워드 불일치(weak_coupling vs *weakcoupling). 예제 부재 |
 | [02_KooMeshModifier/modes/automation/SIMULATION_AUTOMATION.md](02_KooMeshModifier/modes/automation/SIMULATION_AUTOMATION.md) | SIMULATION_AUTOMATION | generate_for_all() 파싱 결과가 호출부에서 버려져 config 미저장. 다운스트림 전달 경로 미확인 |

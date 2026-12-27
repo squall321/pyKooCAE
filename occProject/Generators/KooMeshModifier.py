@@ -2578,18 +2578,17 @@ class KooMeshModifier(KooSimulationGenerator):
                             rt = float(svector[6]) if len(svector) > 6 else 0.6
                             ratio = float(svector[7]) if len(svector) > 7 else 1.1
                             ir = int(svector[8]) if len(svector) > 8 else 0
-                            # NURBS 다항식 차수 (r/s/t). 미지정이면 1차 = 기존 동작 그대로.
-                            # 🔴 nr(=knot 개수)은 pr+1 이상이어야 한다. 차수만 올리고 nr 을
-                            #    2로 두면 제어점이 모자라 LS-DYNA 가 패치를 못 만든다.
-                            #    그래서 nr = max(2, pr+1) 로 함께 올린다.
-                            pr = int(svector[9]) if len(svector) > 9 else 1
+                            # NURBS 목표 차수 (r/s/t) → *IGA_REFINE_SOLID 의 TR/TS/TT. 미지정이면 2차 = 기존 덱 그대로
+                            # (카드에 늘 2 2 2 가 나갔다 — 예전 안내의 「1차」 는 틀렸다). 상자는 늘 1차다: 예전엔 여기 차수로 상자를
+                            # 올려 길이 기준 세분(HRTYP 2)이 되지 않는 덱이 나갔다(R16 *IGA_REFINE_SOLID Remark 1).
+                            pr = int(svector[9]) if len(svector) > 9 else 2
                             ps = int(svector[10]) if len(svector) > 10 else pr
                             pt = int(svector[11]) if len(svector) > 11 else pr
                             for _nm, _v in (('pr', pr), ('ps', ps), ('pt', pt)):
                                 if _v < 1:
                                     print(f"Invalid option in FEMtoIGA: {_nm}={_v} (1 이상이어야 한다)")
                                     sys.exit(1)
-                            # 방향별 Gauss 적분점 수. 1=reduced(기본), 2=정밀(고차 권장)
+                            # IGA 요소마다 접촉·후처리용 보간 요소 수(R16 *IGA_SOLID NISR — Gauss 적분점 수가 아니다. 적분은 ir)
                             nisr = int(svector[12]) if len(svector) > 12 else 1
                             niss = int(svector[13]) if len(svector) > 13 else nisr
                             nist = int(svector[14]) if len(svector) > 14 else nisr
@@ -2597,9 +2596,6 @@ class KooMeshModifier(KooSimulationGenerator):
                                 if _v < 1:
                                     print(f"Invalid option in FEMtoIGA: {_nm}={_v} (1 이상이어야 한다)")
                                     sys.exit(1)
-                            if max(pr, ps, pt) > 1 and max(nisr, niss, nist) < 2:
-                                print(f"  Note: PID {source_pid} 차수 {pr}/{ps}/{pt} 인데 적분점이 1 이다. "
-                                      f"고차 NURBS 는 2 를 권장한다(*IGA 12~14번째 인자).")
 
                             iga_config = {
                                 'source_pid': source_pid,
@@ -2608,11 +2604,7 @@ class KooMeshModifier(KooSimulationGenerator):
                                 'element_edge_length': {'rr': rr, 'rs': rs, 'rt': rt},
                                 'bbox_offset_ratio': ratio,
                                 'integration_rule': ir,
-                                'nurbs_params': {
-                                    'nr': max(2, pr + 1), 'ns': max(2, ps + 1), 'nt': max(2, pt + 1),
-                                    'pr': pr, 'ps': ps, 'pt': pt,
-                                    'unir': 1, 'unis': 1, 'unit': 1
-                                },
+                                'refine_params': {'tr': pr, 'ts': ps, 'tt': pt},
                                 'iga_solid_params': {
                                     'nisr': nisr, 'niss': niss, 'nist': nist
                                 }
@@ -3824,6 +3816,11 @@ class KooMeshModifier(KooSimulationGenerator):
             filePath = os.path.join(runFolders[-1], os.path.basename(filePath))
             print(f"RunDirectoryMode — 기본 출력은 Run 폴더에 쓴다: {filePath}")
         outputDir = os.path.dirname(filePath)
+        for iga_part in self.dynaImporter.partManager.igaParts.values():   # FEM_TO_IGA 의 IGA 파일 — 이 덱 옆에, 지금 메시로
+            iga_part.WriteBeside(outputDir)
+        iga = self.dynaImporter.partManager.igaParts
+        if iga and {"DROP_ATTITUDE", "DROP_WEIGHT_IMPACT_TEST"} & set(self.modeList):
+            print(f"  ⚠️ IGA 파트 {', '.join(map(str, iga))} 는 낙하·충격 모드가 만든 초기 속도·접촉 셋에 들어 있지 않다(원 파트만 있다) — 필요하면 덱에 직접 넣을 것")
         passthrough_data = getattr(self.dynaImporter.dynaManager, '_include_passthrough_data', [])
         with open(filePath, "w") as f:
             self._base_out_open = filePath   # 연 파일 — 쓰다 멈추면 RunDirectoryMode 는 지운다(미룬 일 A186, _BaseOutputFailed)
@@ -3876,17 +3873,6 @@ class KooMeshModifier(KooSimulationGenerator):
                     shutil.copy2(src, dst)
                     self._base_out_open = None
                     print(f"  Include 파일 복사: {os.path.basename(src)}")
-
-        # IGA 파트 파일도 복사 (FEM_TO_IGA 모드)
-        for iga_part in self.dynaImporter.partManager.igaParts.values():
-            src = getattr(iga_part, 'output_file_path', '')
-            if src and os.path.exists(src):
-                dst = os.path.join(outputDir, os.path.basename(src))
-                if not os.path.exists(dst):
-                    self._base_out_open = dst
-                    shutil.copy2(src, dst)
-                    self._base_out_open = None
-                    print(f"  IGA 파일 복사: {os.path.basename(src)}")
 
     def _CopyKeptIncludes(self, outputDir):
         """남긴 파일(통과 인클루드)과 그 안에서 다시 *INCLUDE 한 파일을 기본 출력 폴더에 베낀다 — 예전엔 안의 파일을 베끼지 않아 Run 폴더의

@@ -1,5 +1,7 @@
 # IGA Part Generator 개발 계획서
 
+> 옛 설계 문서다. `nurbs_params` 의 nr·pr 과 `refine_params` 의 itr/its/itt 는 v148 부터 없다 — 상자는 늘 1차이고 차수는 `refine_params` 의 tr/ts/tt(목표 차수)로 준다. 지금 동작은 `docs/manual/02_KooMeshModifier/modes/mesh_ops/FEM_TO_IGA.md` 를 본다.
+
 ## 1. 개요
 
 ### 목적

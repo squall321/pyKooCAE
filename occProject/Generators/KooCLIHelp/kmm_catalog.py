@@ -1074,11 +1074,11 @@ mode("FEM_TO_IGA", "FEM 파트를 IGA(NURBS) 파트로 변환",
      when=["파트를 IGA 솔리드로 바꿔 LS-DYNA IGA 해석을 할 때"],
      syntax=["**FEMtoIGA,<ID>", "*IGA,<PID>,<IGAID>,<출력파일>[,rr,rs,rt,ratio,ir,pr,ps,pt,nisr,niss,nist]  (앞 셋 필수, 뒤는 차례로 생략 가능)",
              "**EndFEMtoIGA"],
-     keys=[K("*IGA", "위 형식", "rr=rs=rt=0.6, ratio=1.1, ir=0, pr=1, ps=pt=pr, nisr=1, niss=nist=nisr",
+     keys=[K("*IGA", "위 형식", "rr=rs=rt=0.6, ratio=1.1, ir=0, pr=2, ps=pt=pr, nisr=1, niss=nist=nisr",
              "파트별 한 줄. 4~6 rr/rs/rt = 방향별 요소 크기(element edge length), 7 ratio = bbox 확장 배율, 8 ir = 적분 규칙(0/1), "
-             "9~11 pr/ps/pt = NURBS 차수(1 이상 — 제어점 수는 max(2, 차수+1) 로 함께 오른다, ps·pt 를 빼면 pr), 12~14 nisr/niss/nist = 방향별 "
-             "Gauss 적분점 수(1 이상, 1 = reduced·2 = 정밀 — niss·nist 를 빼면 nisr). 차수가 2 이상인데 적분점이 1 이면 안내 한 줄(2 권장). "
-             "차수·적분점이 1 보다 작으면 종료 코드 1. 15번째 뒤 인자는 읽지 않는다")],
+             "9~11 pr/ps/pt = NURBS 목표 차수(1 이상, ps·pt 를 빼면 pr — *IGA_REFINE_SOLID 의 TR/TS/TT 로 나가고 상자는 늘 1차다), "
+             "12~14 nisr/niss/nist = IGA 요소마다 접촉·후처리용 보간 요소 수(1 이상, niss·nist 를 빼면 nisr — 적분점 수가 아니다). "
+             "차수·보간 요소 수가 1 보다 작으면 종료 코드 1. 15번째 뒤 인자는 읽지 않는다")],
      examples=[Example("파트 1·3 을 IGA 로", _opt("MinimumModel.k", "FEM_TO_IGA,22", """**FEMtoIGA,22
 # PID 1 기본 옵션
 *IGA,1,101,iga_part_01.k
@@ -1088,6 +1088,11 @@ mode("FEM_TO_IGA", "FEM 파트를 IGA(NURBS) 파트로 변환",
                        explain=["`#` 줄은 주석. IGA 파일은 원본 .k 에 *INCLUDE 로 연결된다."],
                        verify={"mode": "FEM_TO_IGA", "id": 22, "expect": {"@len:IGAParts": 2, "IGAParts.1.element_edge_length": {"rr": 0.4, "rs": 0.4, "rt": 0.4},
                                                                   "IGAParts.0.bbox_offset_ratio": 1.1}})],
+     notes=["v147 까지는 차수를 1 로 안내했지만 카드에는 늘 2차가 나갔다. 차수를 빼면 지금도 2차다. 2 이상을 적은 v147 까지의 IGA 파일은 상자 차수를 "
+            "올려 길이 기준 세분(HRTYP 2)이 되지 않으므로 다시 만들 것.",
+            "원 재질의 *MAT_ADD_…(파손 기준·열팽창 등)와 *PART 의 EOSID 는 IGA 파트에도 간다. HGID·TMID 는 가지 않고 ⚠️ 로 알린다.",
+            "Run 폴더 덱(DropSet.k 등)에는 IGA 파트를 넣지 못한다 — FEM_TO_IGA 뒤에 그런 모드를 이으면 종료 코드 3. 낙하·충격 모드의 초기 속도·접촉 셋에도 "
+            "IGA 파트가 없다(⚠️)."],
      related=["MERGE_K"])
 
 

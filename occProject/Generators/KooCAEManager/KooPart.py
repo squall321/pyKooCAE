@@ -3531,6 +3531,7 @@ class KooPartManager():
                 }
             )
         """
+        import copy
         from KooCAEManager.KooIGAPart import KooIGAPart
 
         # 원본 파트 확인
@@ -3561,6 +3562,13 @@ class KooPartManager():
             name_suffix='_IGA'
         )
         material_id = new_material.id
+        # 원 재질·파트에 덧붙은 카드도 새 번호로 — 예전엔 IGA 파트만 파손 기준·열팽창 없이 풀렸다(원문으로 둔 *MAT_ADD_… 는 FEMtoIGA 가 옮긴다)
+        for cards, old, new, attr in ((materialManager.addErosions, source_part.mid, material_id, "id"),
+                                      (materialManager.addPZElectric, source_part.mid, material_id, "id"),
+                                      (materialManager.addThermalExpansions, source_pid, iga_pid, "pid")):
+            if old in cards:
+                cards[new] = copy.copy(cards[old])
+                setattr(cards[new], attr, new)
 
         # === 3. Section 생성 (SectionManager가 자동 ID 할당) ===
         ir = options.get('integration_rule', 0)

@@ -56,9 +56,9 @@ DEFAULT_OPTIONS = {
     'stabilization': {'styp': 4, 'tollg': 1.0e-3},
     'auto_bbox': True,
     'bbox_offset_ratio': 1.1,  # 10% 확장
-    'nurbs_params': {'nr': 2, 'ns': 2, 'nt': 2, 'pr': 1, 'ps': 1, 'pt': 1},
+    'nurbs_params': {'unir': 1, 'unis': 1, 'unit': 1},
     'iga_solid_params': {'nisr': 1, 'niss': 1, 'nist': 1},
-    'refine_params': {'rtyp': 2, 'hrtyp': 2, 'itr': 2, 'its': 2, 'itt': 2},
+    'refine_params': {'rtyp': 2, 'hrtyp': 2, 'tr': 2, 'ts': 2, 'tt': 2},
     'volume_params': {'tetmsh': -1, 'esid': None, 'fsid': None}
 }
 ```

@@ -33,41 +33,39 @@ IGA 변환은 원본 FEM 솔리드의 테트메시를 그대로 임베딩하는 
 | 6 | `rt` | element edge length (t 방향) | 선택 | `0.6` | `KooMeshModifier.py:2573` |
 | 7 | `ratio` (`bbox_offset_ratio`) | bounding box 확장 비율 (1.0=확장 없음, 1.1=10% 확장) | 선택 | `1.1` | `KooMeshModifier.py:2574` |
 | 8 | `ir` (`integration_rule`) | 적분 규칙 (0=reduced Gauss, 1=Full Gauss) | 선택 | `0` | `KooMeshModifier.py:2575`, `KooIGAPart.py:21` |
-| 9 | `pr` | NURBS 다항식 차수 (r 방향) | 선택 | `1` | 2026-08 추가 |
-| 10 | `ps` | 〃 (s 방향). 생략 시 `pr` | 선택 | `pr` | 2026-08 추가 |
-| 11 | `pt` | 〃 (t 방향). 생략 시 `pr` | 선택 | `pr` | 2026-08 추가 |
-| 12 | `nisr` | Gauss 적분점 수 (r 방향). 1=reduced, 2=정밀 | 선택 | `1` | 2026-08 추가 |
-| 13 | `niss` | 〃 (s 방향). 생략 시 `nisr` | 선택 | `nisr` | 2026-08 추가 |
-| 14 | `nist` | 〃 (t 방향). 생략 시 `nisr` | 선택 | `nisr` | 2026-08 추가 |
+| 9 | `pr` | NURBS 목표 차수 (r 방향) | 선택 | `2` | `KooMeshModifier.py` `**femtoiga` 블록 |
+| 10 | `ps` | 〃 (s 방향). 생략 시 `pr` | 선택 | `pr` | 〃 |
+| 11 | `pt` | 〃 (t 방향). 생략 시 `pr` | 선택 | `pr` | 〃 |
+| 12 | `nisr` | IGA 요소마다 접촉·후처리용 보간 요소 수 (r 방향) | 선택 | `1` | 〃 |
+| 13 | `niss` | 〃 (s 방향). 생략 시 `nisr` | 선택 | `nisr` | 〃 |
+| 14 | `nist` | 〃 (t 방향). 생략 시 `nisr` | 선택 | `nisr` | 〃 |
 
-### 차수(pr/ps/pt)와 적분점(nisr/niss/nist) — 2026-08 추가
+### 차수(pr/ps/pt)와 보간 요소(nisr/niss/nist)
 
 ```
 *IGA,1,100,iga.k,2.0,2.0,2.0,1.1,0,2          → 전 축 2차
 *IGA,1,100,iga.k,2.0,2.0,2.0,1.1,0,3,2,1      → 축별 3/2/1
-*IGA,1,100,iga.k,2.0,2.0,2.0,1.1,0,2,2,2,2    → 2차 + 적분점 2 균일
+*IGA,1,100,iga.k,2.0,2.0,2.0,1.1,0,2,2,2,2    → 2차 + 요소마다 보간 요소 2×2×2
 ```
 
-- 제어점 개수 `nr/ns/nt` 는 `max(2, p+1)` 로 자동 산정된다. 차수만 올리고
-  `nr` 을 2로 두면 제어점이 모자라 LS-DYNA 가 패치를 만들지 못한다.
-- 차수가 2 이상인데 적분점이 1 이면 안내가 출력된다(가이드 권장은 2).
-  경고가 아니라 정보다 — explicit 해석에서 reduced 는 의도적 선택일 수 있다.
-- 차수·적분점을 생략하면 1차/적분점1 로, 출력이 예전과 **바이트 동일**하다.
+- 차수는 `*IGA_REFINE_SOLID` 카드 3 의 `TR/TS/TT`(목표 차수)로 나간다. 상자(`*IGA_3D_NURBS_XYZ`)는 늘 제어점 2×2×2 · 1차다 — 길이로 나누는
+  세분(`HRTYP = 2`)은 그때만 된다(R16 Vol I `*IGA_REFINE_SOLID` Remark 1).
+- `nisr/niss/nist` 는 적분점 수가 아니다. 접촉과 후처리에 쓰는 보간 요소의 수다(R16 `*IGA_SOLID`). 적분 규칙은 8번째 인자 `ir` 이다.
 
-> 🔴 **과거 결함 (2026-08 수정)**: 제어점 생성이 "박스 꼭짓점 8개" 로 하드코딩돼
-> 있었다. `nr/ns/nt` 를 올려도 제어점이 8개 그대로라 고차 패치가 성립하지
-> 않았다(예: `pr=2` → `nr=3`, 27개 필요한데 8개). 지금은 `nr×ns×nt` 격자로
-> 생성하며, 중간 제어점 좌표는 `*PARAMETER_EXPRESSION_LOCAL` 로 나간다.
+> 🔴 **v147 까지의 결함 (v148 에서 고침)**: ① 차수를 2 이상으로 적으면 상자의 차수와 제어점 수를 올려, 길이 기준 세분을 쓸 수 없는 덱이
+> 나갔다. 그 IGA 파일은 다시 만든다. ② 안내에는 기본이 1차라고 적었지만 카드 3 에 늘 `2 2 2` 가 나가 실제로는 2차였다(차수를 빼면 지금도
+> 2차 — 덱이 같다). `1` 을 적으면 이제 1차다. ③ 상자와 요소 크기가 유효숫자 4자리였고, 일곱 자리 번호는 값 칸을 넘었다. ④ 원 재질의
+> `*MAT_ADD_…` 카드와 `*PART` 의 EOSID 가 IGA 파트에 가지 않았다. ⑤ 변환 뒤 낙하 모드가 모델을 옮겨도 상자는 옛 자리에 남았다.
 
 선택 인자는 위치 기반이므로 뒤쪽 인자를 쓰려면 앞쪽 인자를 모두 채워야 합니다.
 
 ### 코드 디폴트로만 정해지는 옵션 (`*IGA` 줄로 못 바꿈)
 
-`*IGA` 줄로는 위 14개만 지정할 수 있다(차수 `pr/ps/pt`·적분점 `nisr/niss/nist` 는 2026-08-28 `9f4036b1` 부터 9~14번째 인자). 아래 파라미터는 `KooIGAPart.DEFAULT_OPTIONS` 의 고정 디폴트로만 적용된다 — 입력 파서(`KooMeshModifier.py` 의 `**femtoiga` 블록)가 받지 않고 `KooDynaAdvancedModification.FEMtoIGA` 도 넘기지 않는다. 15번째 뒤 인자는 읽지 않고 버린다.
+`*IGA` 줄로는 위 14개만 지정할 수 있다(차수 `pr/ps/pt`·보간 요소 `nisr/niss/nist` 는 2026-08-28 `9f4036b1` 부터 9~14번째 인자). 아래 파라미터는 `KooIGAPart.DEFAULT_OPTIONS` 의 고정 디폴트로만 적용된다 — 입력 파서(`KooMeshModifier.py` 의 `**femtoiga` 블록)가 받지 않고 `KooDynaAdvancedModification.FEMtoIGA` 도 넘기지 않는다. 15번째 뒤 인자는 읽지 않고 버린다.
 
 - `stabilization`: `styp=4`, `tollg=1.0e-3`
-- `nurbs_params`: `nr/ns/nt` = `max(2, 차수+1)` 자동, `unir/unis/unit=1` 고정 (`pr/ps/pt` 는 9~11번째 인자)
-- `refine_params`: `rtyp=2`, `hrtyp=2`, `itr/its/itt=2`
+- `nurbs_params`: `unir/unis/unit=1` 고정 (상자는 늘 제어점 2×2×2 · 1차)
+- `refine_params`: `rtyp=2`, `hrtyp=2` (`tr/ts/tt` 는 9~11번째 인자)
 - `volume_params`: `tetmsh=-1` (FE embedding 고정)
 - `part_name_template`: `'Nurbs-Solid_{source_name}'`
 
@@ -113,8 +111,9 @@ FEM_TO_IGA,22
 
 - 메인 출력 파일: `<input>_iga.k` (`additionalword += "_iga"`, `KooMeshModifier.py:3737`; 파일명 조립은 `KooMeshModifier.py:3792~3796`)
 - IGA 파트 파일: 각 `*IGA` 줄의 `File` 이름으로 생성 (`KooIGAPart.WriteToFile`, `KooIGAPart.py:389~401`)
+- IGA 파일은 기본 출력 덱 옆에, 덱을 쓰는 때의 메시로 쓴다(하위 폴더를 적으면 그대로)
+- Run 폴더 덱(`DropSet.k` 등)에는 IGA 파트가 들어가지 않는다 — 그 뒤에 그런 모드를 이으면 종료 코드 3
 - 메인 파일 내부에 IGA include 문 자동 추가 (`KooMeshModifier.py:3826~3828`, `KooPart.WriteIGAIncludes` `KooPart.py:3626~3648`)
-- IGA 파트 파일은 출력 폴더로 복사 (`KooMeshModifier.py:3861~3870`)
 
 ---
 
@@ -144,35 +143,33 @@ FEM_TO_IGA,22
 6. **bounding box 계산** — 원본 파트의 모든 요소 노드 좌표에서 min/max를 구하고 중심 기준 `bbox_offset_ratio`만큼 확장
    - `KooIGAPart.CalculateBoundingBox`, `KooIGAPart.py:149-199`
 
-7. **IGA 키워드 생성** — `GenerateIGAKeywords`가 다음 9개 블록을 순서대로 조립
+7. **IGA 키워드 생성** — `GenerateIGAKeywords`가 다음 8개 블록을 순서대로 조립
    - `*PARAMETER_LOCAL` (Iid/Imid/Ifepid, bbox 코너, edge length, ir, stabilization): `KooIGAPart.py:239-265`
    - `*PARAMETER_EXPRESSION_LOCAL` (bbox±edge length): `KooIGAPart.py:278-299`
    - `*IGA_DEV_STABILIZATION`: `KooIGAPart.py:301-306`
    - `*PART`: `KooIGAPart.py:308-315`
-   - `*SECTION_IGA_SOLID`: `KooIGAPart.py:317-322`
    - `*IGA_DEV_VOLUME_XYZ` (TETMSH=-1, FE solid PID 임베딩): `KooIGAPart.py:324-333`
    - `*IGA_SOLID`: `KooIGAPart.py:335-343`
-   - `*IGA_3D_NURBS_XYZ` (제어점 `nr×ns×nt` 격자 — 1차 기본이면 박스 코너 8개): `KooIGAPart.py:345-375`
+   - `*IGA_3D_NURBS_XYZ` (제어점 박스 코너 8개 — `*SECTION_IGA_SOLID` 는 본 덱이 쓴다): `KooIGAPart.py:345-375`
    - `*IGA_REFINE_SOLID`: `KooIGAPart.py:377-387`
    - 전체 순서: `KooIGAPart.py:201-237`
 
-8. **파일 출력** — `WriteToFile`이 `*KEYWORD ... *END`로 IGA 키워드 파일 작성
+8. **파일 출력** — 변환할 때 `WriteToFile`이, 기본 출력 덱을 쓸 때 `WriteBeside`가 그 덱 옆에 지금 메시로 `*KEYWORD ... *END` 파일 작성
    - `KooIGAPart.py:389-401`
 
-9. **메인 파일에 include 연결 및 복사** — 메인 출력(`WriteModifiedFile`) 시 `igaParts`가 있으면 `WriteIGAIncludes`로 `*INCLUDE` 추가, 이후 IGA 파일을 출력 폴더로 복사
-   - `KooMeshModifier.py:3826-3828`, `KooMeshModifier.py:3861-3870`, `KooPart.py:3626-3648`
+9. **메인 파일에 include 연결** — 메인 출력(`WriteModifiedFile`) 시 `igaParts`가 있으면 `WriteIGAIncludes`로 `*INCLUDE` 추가. 이름은 `*IGA` 줄에 적은 그대로(하위 폴더 포함)
 
 ---
 
 ## 5. 주의사항·한계
 
 - **솔리드 임베딩 전제**: `*IGA_DEV_VOLUME_XYZ`의 `TETMSH = -1` 고정으로, 원본 FEM 솔리드 메시를 임베딩하는 방식입니다 (`KooIGAPart.py:59`, `:328`). 코드는 원본 파트의 요소 종류를 검사하지 않는다 — 셸·빔 파트를 주어도 멈추지 않고 그 파트 번호로 같은 IGA 카드를 쓴다(`KooPartManager.CreateIGAPart` 는 파트 존재·IGAID 겹침·재질만 본다). 비솔리드 파트를 LS-DYNA 가 받아 주는지는 LS-DYNA 실행 확인 필요(C-1, 라이선스 만료).
-- **bounding box 형 NURBS 패치**: NURBS 제어점이 bbox 를 덮는 `nr×ns×nt` 격자로 구성되며(1차 기본이면 8개 코너, 2026-08 전에는 차수와 상관없이 8개 코너로 고정돼 고차 패치가 성립하지 않았다), 곡면/복잡 형상의 정밀 재현이 아니라 박스형 NURBS 패치에 FEM 메시를 임베딩하는 방식입니다.
+- **bounding box 형 NURBS 패치**: NURBS 제어점은 bbox 를 덮는 8개 코너이고 차수는 `*IGA_REFINE_SOLID` 가 올리며, 곡면/복잡 형상의 정밀 재현이 아니라 박스형 NURBS 패치에 FEM 메시를 임베딩하는 방식입니다.
 - **선택 인자는 위치 기반**: `ratio`(7번)만 바꾸려 해도 `rr/rs/rt`(4~6번)를 먼저 채워야 합니다 (`KooMeshModifier.py:2571~2574`).
 - **PID 중복 / 원본 부재 시 오류**: `IGAID`가 기존 part 또는 igaParts와 겹치거나(`KooPart.py:3530-3531`), 원본 `PID`가 없으면(`KooPart.py:3517-3518`) `ValueError`로 중단됩니다.
 - **Material 필수**: 원본 파트의 material ID가 MaterialManager에 없으면 `ValueError` (`KooPart.py:3534-3535`).
 - **보존 include 충돌 검사**: `*PreserveIncludes`로 보존 지정된 include 안의 PID를 변환 대상으로 삼으면 `_check_pids_not_in_preserved_includes`에서 제지됩니다 (`KooDynaAdvancedModification.py:9818-9820`, `KooTetraRemesher.py:18`).
-- **고정 디폴트 파라미터**: 세분화(`*IGA_REFINE_SOLID`)·stabilization·`TETMSH`·파트 이름은 입력 .k에서 조정할 수 없고 코드 디폴트에 의존합니다(섹션 2 참조). 바꾸려면 코드 수정이 필요하다 — 파서와 `FEMtoIGA` 가 이 키를 넘기지 않는다. 차수·적분점은 `*IGA` 9~14번째 인자로 조정한다.
+- **고정 디폴트 파라미터**: 세분화(`*IGA_REFINE_SOLID`)·stabilization·`TETMSH`·파트 이름은 입력 .k에서 조정할 수 없고 코드 디폴트에 의존합니다(섹션 2 참조). 바꾸려면 코드 수정이 필요하다 — 파서와 `FEMtoIGA` 가 이 키를 넘기지 않는다. 차수·보간 요소 수는 `*IGA` 9~14번째 인자로 조정한다.
 - **`**End` 종료 판정**: 블록 종료는 `**end` 문자열 포함 여부로 판정하므로(`KooMeshModifier.py:2556`), `**EndFEMtoIGA` 외에 `**end`를 포함하는 표기면 종료됩니다.
 
 ---

@@ -60,17 +60,11 @@ def example_custom_options(partManager, materialManager, sectionManager):
         # 바운딩박스 20% 확장
         'bbox_offset_ratio': 1.2,
 
-        # NURBS 파라미터 (2차 다항식)
-        'nurbs_params': {
-            'nr': 3, 'ns': 3, 'nt': 2,
-            'pr': 2, 'ps': 2, 'pt': 1
-        },
-
-        # Refinement 반복 횟수 증가
+        # 방향별 목표 차수 (상자는 늘 1차로 쓰고 *IGA_REFINE_SOLID 가 차수를 올린다)
         'refine_params': {
-            'itr': 3,
-            'its': 3,
-            'itt': 2
+            'tr': 3,
+            'ts': 3,
+            'tt': 2
         }
     }
 
@@ -264,19 +258,17 @@ def print_option_reference():
 
     NURBS (선택):
       - nurbs_params:
-          nr, ns, nt: 2, 2, 2  # knot 개수
-          pr, ps, pt: 1, 1, 1  # 다항식 차수
           unir, unis, unit: 1  # uniform knot vector
 
     IGA_SOLID (선택):
       - iga_solid_params:
-          nisr, niss, nist: 1, 1, 1
+          nisr, niss, nist: 1, 1, 1  # 접촉·후처리용 보간 요소 수
 
     Refinement (선택):
       - refine_params:
           rtyp: 2              # refinement type
           hrtyp: 2             # h-refinement type
-          itr, its, itt: 2, 2, 2
+          tr, ts, tt: 2, 2, 2  # 방향별 목표 차수
 
     Volume (선택):
       - volume_params:
