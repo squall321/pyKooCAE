@@ -496,6 +496,11 @@ mode("DROP", "낙하 시나리오 — 자세 DOE(피보나치·육면체·스윕
            "표식이 로그에 보인 뒤에만 DOE 잡을 내고(끝까지 없으면 한 건도 내지 않고 🔴 종료 1), drop_weight_impact run.sh 는 그 케이스를 "
            "FAIL (KMM version skew)로 두고 LS-DYNA 를 돌리지 않는다. 충격 블록은 tFinal·dt 줄 앞에 써 옛 KMM 이 "
            "dt 로 잘못 읽어도 뒤 dt 줄이 덮는다"),
+         K("simulation_params.contact_output", "bool", "true",
+           "false 면 KMM 모드 블록 키 ContactOutput,False 를 넘겨 파트별 접촉력 출력(장치 파트마다 힘 변환기, RCFORC·MATSUM·GLSTAT·"
+           "SLEOUT)을 넣지 않는다. 생략·true 는 줄이 없다 — KMM(v148 부터) 기본이 켬이다. DROP(누적·large-scale·배치)·IMPACT("
+           "impact.contact_output 이 앞선다)·drop_weight_impact 에 걸린다. false 인데 KMM 출력에 [ContactOutput] 표식이 없으면 "
+           "keep_deck_* 처럼 KMM 판 어긋남(v147 이하)으로 실패로 둔다 — v147 이하는 접촉 출력을 넣지 않으니 키를 뺄 것"),
          K("postprocess.hotspot_clusters (+ hotspot_top_percent·hotspot_distance_factor·hotspot_min_elements·hotspot_max_clusters·hotspot_criterion·hotspot_time_aggregate)",
            "bool / 수 / 문자", "false", "DOE 마다 deep report 에 핫스팟 군집. 기준 7종(von_mises·max_principal·min_principal·max_shear·x/y/z_tension), 시간 집계 3종 (--help postprocess_json)"),
          K("postprocess.hotspot_part", "정수 · 목록 · \"12,15\"", "전 파트", "전각도 리포트의 핫스팟 군집을 이 파트로만"),
@@ -586,6 +591,9 @@ mode("IMPACT", "충격 시나리오 — 모델 윗면 격자 위치마다 구·�
          K("simulation_params.impact.keep_deck_database / keep_deck_endtime", "bool", "simulation_params 값",
            "덱 *DATABASE_*·ENDTIM 을 그대로(KMM KeepDeckDatabase·KeepDeckEndTime — --help DROP 의 같은 키). 이 IMPACT 단계에서 "
            "simulation_params.keep_deck_* 보다 앞선다"),
+         K("simulation_params.impact.contact_output", "bool", "simulation_params 값",
+           "false 면 파트별 접촉력 출력을 넣지 않는다(KMM ContactOutput,False — --help DROP 의 같은 키). 이 IMPACT 단계에서 "
+           "simulation_params.contact_output 보다 앞선다"),
          K("simulation_params.wall.density / youngs_modulus / poisson_ratio / num_x,y,z", "-", "1e-9 / 1e4 / 0.3 / 10", "바닥 벽"),
      ],
      notes=["impact 아래 모르는 키·하위 객체(예 \"sphere\": {\"diameter\": …})는 러너가 읽지 않는다 — prepare 가 경고한다. 구 크기는 impact.dimension(반지름)",
@@ -839,6 +847,8 @@ mode("drop_weight_impact", "(구) 전위치 부분충격 워크플로우 — IMP
          K("simulation_params.boundary_distance / offset_distance", "실수", "0 / -", "강체화 반경 / 초기 간격"),
          K("simulation_params.keep_deck_database / keep_deck_endtime", "bool", "false / false",
            "덱 *DATABASE_*·ENDTIM 을 그대로(KMM KeepDeckDatabase·KeepDeckEndTime — --help DROP 의 같은 키)"),
+         K("simulation_params.contact_output", "bool", "true",
+           "false 면 파트별 접촉력 출력을 넣지 않는다(KMM ContactOutput,False — --help DROP 의 같은 키)"),
          K("environment.sif_path / solver_command", "문자", "- / ls-dyna",
            "LS-DYNA 컨테이너 SIF / 솔버 명령. sif_path 를 주면 run.sh 의 apptainer exec 에 environment.lsdyna_apptainer_env(라이선스 "
            "env)·shm_btl(self,vader)·lsdyna_apptainer_bind 를 준 것만 넣는다(--help environment 의 같은 키 — bind 기본값은 넣지 "

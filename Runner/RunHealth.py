@@ -648,8 +648,12 @@ def evaluate_run(run_dir: str, thresholds: Optional[Dict[str, Any]] = None, solv
             if H["part_ie_jump"]:
                 warn.append(f"파트 IE 튐 {[x['part'] for x in H['part_ie_jump']]}(출력 한 칸에 기준 에너지의 {frac * 100:g} % 넘게)")
     sl = (bo or {}).get("sleout") or {}
-    if sl.get("min"):
-        H["contact_energy_min"], H["contact_energy_source"] = min(sl["min"]), "sleout(접촉별 최저)"
+    # MPP 는 힘 변환기도 sleout 에 적는다(R16) — 접촉이 아니라 뺀다(A343)
+    ft = {c.get("cid") for c in (deck_info or {}).get("contacts", []) if "FORCE_TRANSDUCER" in c["kw"]}
+    ids = sl.get("ids") or []
+    sl_min = [m for k, m in enumerate(sl.get("min") or []) if not (k < len(ids) and ids[k] in ft)]
+    if sl_min:
+        H["contact_energy_min"], H["contact_energy_source"] = min(sl_min), "sleout(접촉별 최저)"
     else:
         H["contact_energy_min"] = gl.get("sliding_energy_min")
         H["contact_energy_source"] = "glstat(전체 미끄럼 에너지)" if gl.get("sliding_energy_min") is not None else None

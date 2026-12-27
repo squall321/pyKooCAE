@@ -853,10 +853,13 @@ class LargeScaleDOEManager:
             # 덱 그대로 키 줄(KeepDeckDatabase·KeepDeckEndTime — A250·A255)도 같은 이름 표식으로 — v143 KMM 은 KeepDeckDatabase 를 무시하고
             # 0 으로 끝나 덱 *DATABASE_* 를 시나리오 dt 로 덮는다(누적 러너 _unread_table_keys 와 같은 표식)
             for key, mark in (("EndTimeTable,", "EndTimeTable"), ("RigidAngularVelocity", "RigidAngularVelocity"),
-                              ("KeepDeckDatabase,True", "KeepDeckDatabase"), ("KeepDeckEndTime,True", "KeepDeckEndTime")):
+                              ("KeepDeckDatabase,True", "KeepDeckDatabase"), ("KeepDeckEndTime,True", "KeepDeckEndTime"),
+                              ("ContactOutput,False", "ContactOutput")):
                 if mark in check_tables:
                     old, misread, need = (("v131", "다른 키로 잘못 읽는다", "v132 이상으로")
                                           if mark in ("EndTimeTable", "RigidAngularVelocity") else
+                                          ("v147", "무시한다(그 판은 접촉 출력을 넣지 않는다 — 줄을 빼면 그 판에서도 돈다)", "v148 이상으로")
+                                          if mark == "ContactOutput" else
                                           ("v143", "무시한다(덱 *DATABASE_*·ENDTIM 을 시나리오 값으로 덮는다)", "그 키를 읽는 판(v143 다음)으로"))
                     f.write(f'if grep -q "^{key}" "$INPUT_TXT" && ! grep -qF "[{mark}]" "$STEP_DIR/kmm_drop_attitude.log"; then\n')
                     f.write(f'    echo "❌ [KMM version skew] KMM 이 {mark} 줄을 읽지 않았다(출력에 [{mark}] 없음) — 이 노드의 KMM 이 '
@@ -1211,13 +1214,15 @@ class LargeScaleDOEManager:
 
     def _table_keys_in_use(self) -> List[str]:
         """runner_config 에 종료 시간 표·충격 조건 상태·덱 그대로 키(simulation_params.keep_deck_database·keep_deck_endtime true —
-        단계 설정에 KeepDeckDatabase,True·KeepDeckEndTime,True 줄이 생긴다)가 있으면 그 줄 이름(KMM 표식) — 없으면 []."""
+        단계 설정에 KeepDeckDatabase,True·KeepDeckEndTime,True 줄이 생긴다)·contact_output false(ContactOutput,False 줄)가 있으면
+        그 줄 이름(KMM 표식) — 없으면 []."""
         sc = (self.runner_config or {}).get("scenario") or {}
         sim = (self.runner_config or {}).get("simulation_params") or {}
         return ((["EndTimeTable"] if sc.get("endtime_tables") else [])
                 + (["RigidAngularVelocity"] if sc.get("doe_impact_state") else [])
                 + (["KeepDeckDatabase"] if sim.get("keep_deck_database") is True else [])
-                + (["KeepDeckEndTime"] if sim.get("keep_deck_endtime") is True else []))
+                + (["KeepDeckEndTime"] if sim.get("keep_deck_endtime") is True else [])
+                + (["ContactOutput"] if sim.get("contact_output") is False else []))
 
     def _finish_step_command(self, step_number: int) -> Optional[str]:
         """배열 작업이 LS-DYNA 뒤에 부를 단계 마무리(KooChainRun finish-step) 줄 — runner_config 에 health 블록(enabled 가 false

@@ -24,7 +24,8 @@ from typing import Any, Dict, List, Optional
 # 러너 IMPACT 갈래(CumulativeScenarioRunner._create_step_config)가 읽는 키
 IMPACT_KEYS = {"height", "type", "dimension", "cylinder_stages", "mesh_size", "dimension_damper", "density",
                "youngs_modulus", "poisson_ratio", "poisson", "tFinal", "dt", "offset_distance", "gravity", "dtmin",
-               "keep_deck_database", "keep_deck_endtime", "material_id", "rigid_body", "elform", "d3plot_dt"}
+               "keep_deck_database", "keep_deck_endtime", "material_id", "rigid_body", "elform", "d3plot_dt",
+               "contact_output"}
 STAGE_KEYS = {"role", "diameter", "outer_diameter", "height", "density", "youngs_modulus", "poisson", "poisson_ratio",
               "material_id"}
 RUNNER_DEFAULTS = {"height": 0.5, "dimension": 0.008, "dt": 1e-6, "tFinal": 0.001}
@@ -303,6 +304,8 @@ def analyze_impact_run(run_dir: str, sim_params: Dict[str, Any], gravity_cfg: Op
     mkeys = {(c.get("kw"), c.get("cid"), (c.get("title") or "").strip()) for c in (model_contacts or [])}
     touching = []
     for c in info["contacts"]:
+        if "FORCE_TRANSDUCER" in c["kw"]:   # 힘을 재기만 한다 — 접촉이 아니다(A343)
+            continue
         sides = [part_ids_of_contact_side(info, c.get("ssid"), c.get("sstyp")),
                  part_ids_of_contact_side(info, c.get("msid"), c.get("mstyp"))]
         hit = any(sd is not None and imp_set & set(sd) for sd in sides)

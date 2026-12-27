@@ -415,7 +415,90 @@ def option():
                                                                                        "DropWeightImpactTestSet.k")[0][1])), f"{rc}")
 
 
-ALL = (cases, none, db, chain, modes, option)
+def kcr():
+    print("[kcr] 시나리오 contact_output — 생략·true 는 예전 바이트, false 는 ContactOutput,False 한 줄")
+    import test_pre_deferred_c13 as K   # 러너 단계 설정·배치·배열 스크립트를 짓는 도우미와 예전 바이트(GOLDEN) — pkill 은 가짜로 막는다
+    from Runner.CumulativeScenarioRunner import CumulativeScenarioRunner as CSR
+    import Runner.ImpactGate as IG
+    import Runner.RunHealth as RH
+    line = "ContactOutput,False"
+
+    def same(key, text):
+        return K.hashlib.sha256(K.norm(text).encode("utf-8")).hexdigest() == K.GOLDEN[key]
+
+    def one_line(on, off, end):
+        """on = off + 그 한 줄 — 블록 안(끝 표지 end 앞)에 있다."""
+        return (on.count(line) == 1 and "\n".join(x for x in on.split("\n") if x != line) == off
+                and on.index(line) < on.index(end))
+
+    # DROP — 누적 러너·배치 사전 생성·large-scale
+    _, _, rc0 = K.ls_campaign("a250_drop_off", num_points=2)
+    t0 = K.runner_step1(rc0, 1)
+    check("[kcr] DROP 생략: 단계 설정이 예전 바이트", same("a250:drop_off", t0), t0[-400:])
+    for v, want in ((True, False), (False, True), ("false", False)):
+        rc = json.loads(json.dumps(rc0))
+        rc["simulation_params"]["contact_output"] = v
+        t = K.runner_step1(rc, 1)
+        check(f"[kcr] DROP contact_output {v!r}: {'한 줄' if want else '줄 없음'}",
+              one_line(t, t0, "**EndDropAttitude") if want else t == t0, t[-300:])
+    _, rcp, rc = K.ls_campaign("v148_drop_false", sim_extra={"contact_output": False})
+    check("[kcr] Designer 가 runner_config 로 넘긴다", rc["simulation_params"].get("contact_output") is False)
+    bt, _ = K.batch_text(K.load_kcr(), rc)
+    check("[kcr] 배치 사전 생성에도 한 줄", (bt or "").count("\n" + line + "\n") == 1, (bt or "")[-300:])
+    sh, sh0 = K.ls_script(rcp), K.ls_script(K.ls_campaign("v148_drop_none")[1])
+    check("[kcr] large-scale 배열: 표식 [ContactOutput] 을 grep 하고, 키가 없으면 그 글이 없다",
+          f'if grep -q "^{line}" "$INPUT_TXT" && ! grep -qF "[ContactOutput]"' in sh and "v147 이하" in sh
+          and "ContactOutput" not in sh0 and "<실패" not in sh0, sh[-600:])
+
+    # IMPACT — impact.contact_output 이 simulation_params.contact_output 보다 앞선다
+    i0 = K.runner_step1(K.impact_rc("a250_imp_off"), 1)
+    check("[kcr] IMPACT 생략: 단계 설정이 예전 바이트", same("a250:impact_off", i0), i0[-400:])
+    for n, (imp, sim, want) in enumerate((({"contact_output": False}, {}, True), ({}, {"contact_output": False}, True),
+                                          ({"contact_output": True}, {"contact_output": False}, False),
+                                          ({"contact_output": False}, {"contact_output": True}, True))):
+        t = K.runner_step1(K.impact_rc(f"v148_imp{n}", imp, sim), 1).replace(f"v148_imp{n}", "a250_imp_off")
+        check(f"[kcr] IMPACT impact {imp} · simulation_params {sim}: {'한 줄' if want else '줄 없음'}",
+              (one_line(t, i0, "**EndDropWeightImpactTest") if want else t == i0), t[-500:])
+    check("[kcr] 관문이 아는 키", not IG.check_impact_keys({"impact": {"contact_output": False}}))
+
+    # drop_weight_impact
+    d0 = K.dwi_config()
+    check("[kcr] drop_weight_impact 생략: 예전 바이트", same("a250:dwi_off", d0), d0[-400:])
+    d1 = K.dwi_config({"contact_output": False})
+    check("[kcr] drop_weight_impact false: 한 줄", one_line(d1, d0, "**EndDropWeightImpactTest"), d1[:600])
+
+    # 판 어긋남 — 소스 KMM 은 끈 줄을 읽었다는 표식을 찍는다
+    impact = dwi("DampingSpring", C.IMPS[0][1])
+    runs = {}
+    for tag, model, opt in (("DROP", CUBE2, drop([0])), ("DWI", C.PLATE, impact)):
+        d, rc, log = R.run("kcr_mark", {"model.k": model}, add(opt, OFF))
+        cfg = d / "kcr_step.txt"
+        cfg.write_text(add(opt, OFF), encoding="utf-8")
+        check(f"[kcr] {tag}: 읽은 KMM 은 어긋남 없음, 표식 없는 출력은 ContactOutput", rc == 0
+              and CSR._unread_table_keys(str(cfg), log) == [] and CSR._unread_table_keys(str(cfg), "") == ["ContactOutput"], log[-300:])
+    check("[kcr] 알림 글 — v147 이하, 다른 키와 함께면 예전 글",
+          CSR._skew_words(["ContactOutput"])[0] == "v147" and CSR._skew_words(["KeepDeckDatabase"])[0] == "v143"
+          and CSR._skew_words(["KeepDeckDatabase", "ContactOutput"])[0] == "v143")
+
+    # 힘 변환기는 힘을 주지 않는다 — 관문의 충격추 접촉 표·건강 판정의 접촉 에너지에 들지 않는다
+    for tag, extra in (("on", ""), ("off", OFF)):
+        d, rc, log = R.run("kcr_deck", {"model.k": C.PLATE}, add(impact, extra) if extra else impact)
+        runs[tag] = next((d / "runs").glob("Run_*"))
+    cards = {k: IG.analyze_impact_run(str(v), {"impact": {}}).get("contact_cards") for k, v in runs.items()}
+    check("[kcr] prepare --check-impact 의 접촉 표가 켠 덱·끈 덱에서 같다", bool(cards["on"]) and cards["on"] == cards["off"], cards)
+    cid = ours((runs["on"] / "DropWeightImpactTestSet.k").read_text(encoding="utf-8"))[0][0]
+    real, RH.binout_health = RH.binout_health, lambda *a, **k: {"sleout": {"ids": [1, cid], "min": [-1.0, -50.0]}}
+    try:
+        h = RH.evaluate_run(str(runs["on"]))
+    finally:
+        RH.binout_health = real
+    check("[kcr] 접촉 에너지 최저(sleout)에서 변환기를 뺀다", h["contact_energy_min"] == -1.0, h["contact_energy_min"])
+
+    text = [K.kcr_help(t) for t in ("DROP", "IMPACT", "drop_weight_impact")]
+    check("[kcr] 도움말 DROP·IMPACT·drop_weight_impact 에 contact_output", all("contact_output" in t for t in text))
+
+
+ALL = (cases, none, db, chain, modes, option, kcr)
 
 
 def main():

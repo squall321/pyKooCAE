@@ -60,6 +60,12 @@ def build_keep_deck_lines(keep_database, keep_endtime) -> str:
             + ("\nKeepDeckEndTime,True" if keep_endtime is True else ""))
 
 
+def build_contact_output_line(contact_output) -> str:
+    """파트별 접촉 출력을 끄는 KMM 모드 블록 키 ContactOutput,False 줄(A343). false 일 때만 줄이 생긴다 — KMM 기본이 켬이라 생략·true 는
+    줄이 없다. 줄은 "\n" 으로 시작한다."""
+    return "\nContactOutput,False" if contact_output is False else ""
+
+
 def _int_text(v) -> str:
     """정수 칸 글 — JSON 의 5.0 은 5 로(KMM KooDynaInt 는 정수 꼴을 기대한다)."""
     return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
@@ -276,6 +282,7 @@ def build_drop_attitude_common(sim_params: dict, end_time_table: Optional[str] =
     control_line += build_dtmin_line(sim_params.get("dtmin"), sim_params)
     # 덱 *DATABASE_*·ENDTIM 그대로(simulation_params.keep_deck_database·keep_deck_endtime — A250·A255, 기본 꺼짐이면 "")
     control_line += build_keep_deck_lines(sim_params.get("keep_deck_database"), sim_params.get("keep_deck_endtime"))
+    control_line += build_contact_output_line(sim_params.get("contact_output"))
 
     # 각도별 종료 시간 표 — 있으면 KMM 이 tFinal 대신 표에서 찾은 이 자세의 값을 쓴다. 없으면 "" (바이트 동일)
     end_time_line = f"\nEndTimeTable,{end_time_table}" if end_time_table else ""

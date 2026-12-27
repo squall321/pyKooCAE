@@ -2135,10 +2135,12 @@ class CumulativeScenarioRunner:
             # DTMIN 발산 자동종료 (DROP 과 동일 — impact_params.dtmin > sim_params.dtmin, DR 게이팅)
             dtmin_block = build_dtmin_line(impact_params.get("dtmin", sim_params.get("dtmin")), sim_params)
             # 덱 *DATABASE_*·ENDTIM 그대로(A250·A255 — impact.keep_deck_* > simulation_params.keep_deck_*, 기본 꺼짐이면 "")
-            from Runner.StepConfigBuilder import build_keep_deck_lines
+            from Runner.StepConfigBuilder import build_keep_deck_lines, build_contact_output_line
             keep_block = build_keep_deck_lines(
                 impact_params.get("keep_deck_database", sim_params.get("keep_deck_database")),
                 impact_params.get("keep_deck_endtime", sim_params.get("keep_deck_endtime")))
+            # 파트별 접촉 출력 끄기(A343 — impact.contact_output > simulation_params.contact_output, false 가 아니면 "")
+            keep_block += build_contact_output_line(impact_params.get("contact_output", sim_params.get("contact_output")))
             # 자유낙하 g (모델 단위). 없으면 KMM 이 모델 재질 밀도로 단위계를 판정한다
             _g = impact_params.get("gravity", sim_params.get("gravity"))
             gravity_block = f"\nGravity,{_g}" if _g else ""
@@ -2680,7 +2682,7 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
     KMM_MARKED_LINES = (("EndTimeTable,", "EndTimeTable"), ("RigidAngularVelocity", "RigidAngularVelocity"),
                         ("KeepDeckDatabase,True", "KeepDeckDatabase"), ("KeepDeckEndTime,True", "KeepDeckEndTime"),
                         ("ImpactorRigidBody,True", "ImpactorRigidBody"), ("ImpactorElform,", "ImpactorElform"),
-                        ("D3plotDt,", "D3plotDt"))
+                        ("D3plotDt,", "D3plotDt"), ("ContactOutput,False", "ContactOutput"))
     KMM_TABLE_MARKS = ("EndTimeTable", "RigidAngularVelocity")
 
     @staticmethod
@@ -2701,6 +2703,8 @@ DefaultCTE,{default_cte}{dtmin_block}{dr_block}{profile_block}{ambient_block}
         drop_weight_impact run.sh 의 [KMM version skew] 알림 글."""
         if any(k in CumulativeScenarioRunner.KMM_TABLE_MARKS for k in unread):
             return "v131", "다른 키로 잘못 읽으므로(Height=0·tFinal 덮기 등)", "v132 이상으로"
+        if unread == ["ContactOutput"]:
+            return "v147", "무시하므로(그 판은 접촉 출력을 넣지 않는다 — 줄을 빼면 그 판에서도 돈다)", "v148 이상으로"
         return ("v143", "무시하므로(덱 *DATABASE_*·ENDTIM 덮기·충격체 탄성 ELFORM 1·d3plot 간격 = dt 등)",
                 "그 키를 읽는 판(v143 다음)으로")
 
