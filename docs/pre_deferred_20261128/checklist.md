@@ -477,6 +477,7 @@
   - b621de30 뒤로 바뀐 것(같은 문서 §1-36) — ⑪ 🔴 `squeeze` 로 만든 덱 전부의 초기 응력 부호가 반대였고, `stress: true` 인 `indent` 는 + 방향으로 누르거나 셸 법선이 - 쪽이면 틀렸다(앞 판은 모두 rc 0 — 다시 만든다) ⑫ `battery` 가 바닥판·고정을 스스로 넣고 적층은 묶기 접촉을 고침 — 손으로 넣은 받침은 뺀다 ⑬ `offset` 의 `prestress_mode: dual_offset` 은 rc 1(우리 러너·시험·매뉴얼 예제에 쓰는 곳 없음) ⑭ 새 op 다섯(pressmap·prestressgate·relaxbundle·relaxjudge·statetransfer) — 종료 코드 2~5 를 쓰므로 REMAP 스텝으로 부르면 러너가 실패로 친다
   - [x] d7fbea2f 싣기 전 시험(12-27, 사본·기록 /data/koopark/Test_v148/kr_d7fbea2f) — KooRemapper 회귀 40개 통과, 바이너리를 부르는 우리 시험 다섯 rc 0, 이미지 판정 묶음 r5 9/9(산출 해시는 b621de30 과 같음). 솔버로는 못 잼
   - [ ] 이미지 안 판정(sif_tests 의 KR feat_*)을 새 회귀로 바꾸고 r5 판정을 다시 돌린다 — 재질 DB 는 실행 파일 옆 `materials/`·`../materials/` 에서 찾고, c14 끝단은 해시가 a1da83c5 일 때만 돌므로 Test_v148/kr_b621de30/c14_bin.py 로 돌린다(결정 76)
+  - [x] 「이 판에 남아 있는 결함(Pre v147)」 표에 다섯 줄을 더함(12-28 — battery phase 2, 폼 기준 형상, contact 의 detect·facing·as_segment, 켬·끔 낱말, 한 줄 구역). 15ff0c89 에 KooRemapper 회귀를 돌려 실패한 기록이 근거다(/data/koopark/Test_v148/kr_d7fbea2f/regress_logs_15ff)
   - [ ] 매뉴얼 04_KooRemapper 를 위 ①~⑭ 에 맞춘다(README 의 「이 판에 남아 있는 결함」 표도 비운다) — README 의 기준 판, deform_prestress·mesh_generate·mesh_mapping·load_bc_contact·surface_remesh·mesh_edit
 
 ## 합치기·배포

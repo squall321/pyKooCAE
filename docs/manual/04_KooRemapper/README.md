@@ -308,6 +308,11 @@ KooRemapper 가 이 판 뒤에 고친 것이다. **v147 과 그 앞 판에서는
 | `battery` 의 `mode: bare` · `airbag_fill: true` | 외압이 파우치를 바깥으로 당긴다 |
 | 적층 `battery` 전부, 권취의 `dent` · `side` | 셀을 받치는 것이 없다. 적층은 파우치와 전극이 묶이지 않는 경우가 있다 |
 | `offset` 의 `prestress_mode: dual_offset` | 초기 응력의 식이 정해지지 않은 값이다. 쓰지 않는다 |
+| `battery` 의 `phase: 2`(`use_dynain` 없이) | 부풂을 `*INITIAL_STRAIN_…` 카드로만 적는다. 매뉴얼대로면 후처리에만 쓰이는 카드라 부풀지 않은 셀을 누른다 |
+| `*INITIAL_FOAM_REFERENCE_GEOMETRY` 가 든 덱의 메시를 옮기거나 돌리거나 쪼개거나 굽힘(`deck_variants` · `refine` · `convert` · `bend` · `map` · `shellmap` 등) | 기준 형상이 옛 자리에 남고 새 절점의 줄은 없다. 경고도 없어, 그 파트가 없던 응력을 안고 시작한다 |
+| `contact` 의 `detect` · `facing` · `as_segment` | `detect` · `facing` 은 상대를 보지 않는 옆면까지 넣고, `detect` 는 허용 거리보다 먼 블록에도 접촉을 만들 수 있다. 단독 `contact` 에서 `pids` 로 적은 쪽의 `as_segment: true` 는 무시되고 파트 세트가 나온다 |
+| 켬 · 끔 칸에 `True` · `on` · `YES` 를 글로 적음(`indent` 의 `stress`, `control` 의 `energy`, `implicit` 의 `stab` 등) | 말없이 꺼짐으로 읽는다. 소문자 `true` · `false` 로 적는다. scenario.json 의 따옴표 없는 `true` 는 괜찮고 `"on"` 같은 글은 걸린다 |
+| 설정 파일의 맨 위 구역을 `material: {E: 1000.0, nu: 0.2}` 처럼 한 줄로 적음(`squeeze` · `assemble` · `battery` · `database` 등) | 그 구역을 말없이 버린다. 줄을 나눠 적는다. KooChainRun 이 짓는 설정은 늘 줄을 나눈 꼴이라 괜찮다 |
 
 ### 이 판에서 새로 rc 1 로 멈추는 것(Pre v147)
 
