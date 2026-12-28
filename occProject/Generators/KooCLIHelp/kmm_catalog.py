@@ -1406,7 +1406,7 @@ mode("IMPORT_MERGE_K", "다른 .k 파일을 불러와 ID 충돌 없이 현재 �
             "기준 덱이 *INCLUDE 로 남기는 파일(IGA 자동 보존·*PreserveIncludes)의 번호도 넘게 민다 — 2026-12-23 전에는 IGA 카드가 없는 덱을 가져오면 그 파일과 같은 PID·NID·EID·SECID 가 두 벌이었다(구속 CNSID·ICID·JID, 강체벽 RWID, D2R SWSET, 처방 운동 ID 도 같다). "
             "그 파일을 읽을 수 없으면 🔴(종료 코드 3).",
             "IGA 카드(*IGA_·*SECTION_IGA_·*SET_IGA_)는 R16 에서 번호 칸을 확인한 카드만 있으면 IGA 번호를 기준 덱 IGA 번호 뒤로 함께 밀어 옮긴다. 모르는 IGA 카드"
-            "(*IGA_DEV_…, …_BEZIER_XYZ·BASIS_TRANSFORM)나 읽을 수 없는 칸이 하나라도 있으면 IGA 카드를 하나도 옮기지 않고 이름과 까닭을 🔴 로 알린다(종료 코드 3) — "
+            "(*IGA_DEV_…, …_BEZIER_XYZ·BASIS_TRANSFORM)나 읽을 수 없는 칸이 하나라도 있거나, 두 덱의 *IGA_SHELL 이 둘 다 IDFNE(첫 IGA 요소 번호)를 적었으면 IGA 카드를 하나도 옮기지 않고 이름과 까닭을 🔴 로 알린다(종료 코드 3) — "
             "FEM_TO_IGA·KooRemapper 가 만든 IGA 파일은 *IGA_DEV_ 카드를 써서 아직 가져올 수 없다(*INCLUDE 로 붙일 것).",
             "CONTROL·DATABASE·DAMPING_GLOBAL 설정은 기준 덱 것을 쓴다(가져온 설정은 알리기만 한다)."],
      examples=[Example("new_part.k 를 base_model 에 합침", _opt("base_model.k", "IMPORT_MERGE_K,1", """**ImportMergeK,1

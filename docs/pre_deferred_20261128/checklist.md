@@ -461,7 +461,7 @@
 - [x] A344 (같은 요청, v148) RCFORC·MATSUM·GLSTAT·SLEOUT 이 원본 덱에 없으면 넣는다(있으면 덱 값 그대로). **기본 켬**, A343 과 같은 옵션으로 끈다. 지금 KEEP_DECK_DB_CARDS 는 NODOUT·ELOUT·NCFORC·BINARY_D3PLOT·BINARY_INTFOR 만 다룬다
 - [x] A345 (같은 요청, v148) 누적 2단계 덱에 RCFORC·MATSUM·GLSTAT·SLEOUT 과 그 단계의 변환기가 남는지 — A147 시험(test_pre_deferred_f1.py)에 더한다(지금은 2단계의 GLSTAT 만 직접 본다)
 - [ ] A346 (메인 발견, 12-26, v148, S) `cnrb2spring` 의 `node_id_start`·`elem_id_start`·`card_id_start` 는 정수만 받는데 KooChainRun 작성기의 정수 칸 표(_KR_INT_KEYS)에 없다 — 90000001.0 꼴로 주면 rc 1, 덱 없음. v146·v147 에 싣는 판과 7c7e4ad4·b621de30 이 모두 같다(재현 /data/koopark/Test_v148/kr_b621de30/probe/probe_keys.py)
-- [ ] A347 (SmartTwinMCP 세션 발견, v148, S) IMPORT_MERGE_K 의 「두 덱 모두 IDFNE 가 있으면 종료 코드 3」 을 도움말(kmm_catalog.py)에 적는다
+- [x] A347 (SmartTwinMCP 세션 발견, v148, S) IMPORT_MERGE_K 의 「두 덱 모두 IDFNE 가 있으면 종료 코드 3」 을 도움말(kmm_catalog.py)에 적는다
 - [x] A348 (KooRemapper 세션 알림 + 메인 발견, 12-27, v148) FEM_TO_IGA 가 만든 IGA 파트가 종료 코드 0 으로 틀리던 것 아홉 — 시험 tests/test_v148_fem_to_iga.py(고치기 전 소스에서 18개 실패), 까닭은 결정 80
   - 알림받은 넷 — ① 일곱 자리 번호가 *PARAMETER_LOCAL 의 칸을 넘음 ② 상자 좌표가 유효숫자 4자리(100.02345 → 100.0) ③ pr=2 면 상자가 3×3×3·2차가 되어 길이 기준 세분(HRTYP 2)의 조건에 어긋남 ④ *MAT_ADD_EROSION·EOSID 가 IGA 파트에 없음
   - 더 찾은 다섯 — ⑤ *IGA_REFINE_SOLID 카드 3 은 목표 차수인데 늘 2 2 2 라, 「기본 1차」 라는 안내와 달리 실제는 2차이고 pr=3 도 r 방향이 2차 ⑥ IGA 파일의 *SECTION_IGA_SOLID 가 SECID = IGA 번호로 덱 단면과 겹침 ⑦ FEM_TO_IGA 뒤 DROP 이 모델을 옮기면 상자는 옛 자리(작은 덱에서 100 mm) ⑧ Run 폴더 덱에 IGA 파트가 통째로 없음, 기본 출력 옆에 IGA 파일 없음, 하위 폴더를 적으면 *INCLUDE 가 없는 파일을 가리킴 ⑨ nisr/niss/nist 를 적분점 수로 안내
