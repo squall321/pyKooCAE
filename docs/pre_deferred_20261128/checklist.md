@@ -613,6 +613,7 @@
 | B63 | (A271) KMM 이 시킨 일을 하나도 하지 않은 때의 끝 코드 — PART_EXCHANGE 의 없는 PID·TRANSFORM 의 모르는 줄 | rc 1 / rc 0 + ⚠️(현행) | **사용자 결정(12-23): rc 1** → v146 W3 (9676f196) |
 | B64 | (A314) 덱의 *SENSOR_DEFINE_FORCE 등이 처방 운동·SPC 를 ID 로 가리킬 때, KMM 이 새로 만드는 *BOUNDARY_…_ID 가 해석하지 않는 덱 카드와 같은 번호를 받을 수 있다(R16 은 겹침을 허용) | 지금대로 / 덱 번호를 피한다 | 사용자 판단(권장 — 피한다) |
 | B65 | (A348) FEM_TO_IGA 로 만든 IGA 파트에 낙하·충격의 초기 속도와 접촉을 어떻게 걸까 — 지금은 둘 다 안 걸고 ⚠️ 만 | 카드를 정해 건다 / 그대로 알림 | 그대로 알림(현행) — KooRemapper 도 걸지 않고 LS-DYNA 확인도 없음(12-27 답). 매뉴얼에서 확인한 것은 *IGA_SOLID Remark 3(접촉은 보간 요소로 다룸)뿐. 실제 해석으로 잰 뒤 정한다. 목표 차수 1(TR=1)을 LS-DYNA 가 받는지도 그때 함께 |
+| B66 | (포털 계약 §9.1 초안, 2027-01-02) 연구가 파트 이용률 한 줄을 낼까 — 지금 StudyKpi 는 안전율이 없는 런을 말없이 건너뛰고(넷 중 하나만 있어도 값이 나옴) 마지막 단계만 읽으며, 한계 일부를 못 쟀다는 표지가 오지 않는다 | v1.9 가 굳으면 만든다 / 안 만든다 | v1.9 가 굳은 뒤 만든다 — 케이스 = DOE × 단계, counted = 그 파트의 비를 실제로 낸 런, 한계는 DropSet.json model.part_yield 로 보고 그 목록이 있고 다 쟀을 때만 complete 참. deep 의 안전율은 MAT_024 LCSS 에서도 SIGY 를 써 정본으로 못 쓴다(후처리 세션에 알림) |
 
 ## C — 막힘(풀리면 확인)
 - C-1 LS-DYNA 라이선스(10-16 만료): 강체 회전 IVATN·STYP·OMEGA 부호, 열-낙하 실제 완주, D2R LRB·MRB=0+CNRB, 진동 회로별 응답, IMPACT·누적 DWI 실행, DOE 비용 보정, DR 수렴, 바닥 벽 MOVING_FORCES, harvest --impact-map, v141 덱 수준 변화, IRIGID(문서 상충), 빈 셋 카드, _ID·_TITLE 여러 개체, NHISV 실 dynain.
